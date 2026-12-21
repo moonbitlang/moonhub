@@ -248,26 +248,26 @@ try {
   const db = new PostgresFixture(database);
   try {
     // Reuse the freshly generated bootstrap hash; tests log in via the real route.
-    const { password_hash } = db.prepare('SELECT password_hash FROM invitation WHERE kind = ?').get('root');
-    db.prepare('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES (?, ?, ?, 1)').run('alice', 'Alice', password_hash);
-    db.prepare('INSERT INTO "user" (name_key, display_name, password_hash) VALUES (?, ?, ?)').run('outsider', 'Outside user', password_hash);
+    const { password_hash } = db.prepare('SELECT password_hash FROM invitation WHERE kind = $1').get('root');
+    db.prepare('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)').run('alice', 'Alice', password_hash);
+    db.prepare('INSERT INTO "user" (name_key, display_name, password_hash) VALUES ($1, $2, $3)').run('outsider', 'Outside user', password_hash);
     db.exec(`INSERT INTO team (name_key, display_name, kind) VALUES ('alice', 'Alice', 'personal');
       INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner');
       INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master');`);
     db.exec(`INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Public issue');
       INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES
-        (2, 1, 1, 'Public pull request', 'feature/breadcrumbs', 'master', 0),
-        (2, 2, 1, 'Public draft pull request', 'feature/context', 'master', 1);`);
-    db.prepare('INSERT INTO repository_variable (repository_id, name, value, updated_at) VALUES (1, ?, ?, ?)')
+        (2, 1, 1, 'Public pull request', 'feature/breadcrumbs', 'master', FALSE),
+        (2, 2, 1, 'Public draft pull request', 'feature/context', 'master', TRUE);`);
+    db.prepare('INSERT INTO repository_variable (repository_id, name, value, updated_at) VALUES (1, $1, $2, $3)')
       .run('REGION', 'eu-west-1\n  <region> & edge\n' + 'x'.repeat(256), '2026-11-19 12:00:00');
-    db.exec("INSERT INTO branch_rule(repository_id, branch, allow_self_approval) VALUES(1, 'pr-ux-base', 1)");
-    db.exec("INSERT INTO branch_rule(repository_id, branch, required_approvals, allow_self_approval) VALUES(1, 'pr-ux-checks-base', 0, 1); INSERT INTO branch_required_check(repository_id, branch, workflow_path) VALUES(1, 'pr-ux-checks-base', '.github/workflows/review-check.yml')");
+    db.exec("INSERT INTO branch_rule(repository_id, branch, allow_self_approval) VALUES(1, 'pr-ux-base', TRUE)");
+    db.exec("INSERT INTO branch_rule(repository_id, branch, required_approvals, allow_self_approval) VALUES(1, 'pr-ux-checks-base', 0, TRUE); INSERT INTO branch_required_check(repository_id, branch, workflow_path) VALUES(1, 'pr-ux-checks-base', '.github/workflows/review-check.yml')");
     const head = git(['rev-parse', 'refs/heads/master']);
     // The view's CHECK OPTION rejects stale snapshot versions at fixture startup.
     const insertRun = db.prepare(`INSERT INTO pipeline_current_run
       (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch,
        commit_sha, source_ref, definition_version, workflow_source, definition_json, status, conclusion)
-      VALUES (1, ?, 1, ?, ?, 'master', ?, ?, 10, '', ?, 'completed', ?)`);
+      VALUES (1, $1, 1, $2, $3, 'master', $4, $5, 10, '', $6, 'completed', $7)`);
     const reportDefinition = {
       id: 'report', name: 'Build report', needs: [], runs_on: ['self-hosted'], timeout_minutes: 60,
       continue_on_error: '', context_prefix: '', deployment_environment: '', deployment_url: '',
@@ -287,13 +287,13 @@ try {
         `refs/moonhub/pipelines/browser-${number}`, JSON.stringify({ name, run_name: '', jobs: number === 1 ? [reportDefinition] : [] }), conclusion);
     }
     const reportJob = db.prepare("INSERT INTO pipeline_job(run_id,job_key,ordinal,status,conclusion) VALUES(1,'report',0,'completed','success') RETURNING id").get().id;
-    const reportAttempt = db.prepare("INSERT INTO pipeline_job_attempt(job_id,number,status,conclusion,finished_at) VALUES(?,1,'completed','success',datetime('now')) RETURNING id").get(reportJob).id;
-    for (const [ordinal, step] of ['first', 'second'].entries()) db.prepare("INSERT INTO pipeline_step(attempt_id,step_id,ordinal,state,exit_code) VALUES(?,?,?,'success',0)").run(reportAttempt,step,ordinal);
+    const reportAttempt = db.prepare("INSERT INTO pipeline_job_attempt(job_id,number,status,conclusion,finished_at) VALUES($1,1,'completed','success',datetime('now')) RETURNING id").get(reportJob).id;
+    for (const [ordinal, step] of ['first', 'second'].entries()) db.prepare("INSERT INTO pipeline_step(attempt_id,step_id,ordinal,state,exit_code) VALUES($1,$2,$3,'success',0)").run(reportAttempt,step,ordinal);
     const report = {revision:1,truncated:false,entries:[
       {step_id:'first',summary:'## First summary\n<script>globalThis.reportUnsafe=true</script>\n[unsafe](javascript:alert)',annotations:[{severity:'error',message:'<img src=x onerror=alert(1)>',title:'Compiler diagnostic',file:'src/main.mbt',line:12,end_line:14,column:2,end_column:5}]},
       {step_id:'second',summary:'## Second summary\nAll done',annotations:[{severity:'notice',message:'completed successfully',title:'',file:'',line:0,end_line:0,column:0,end_column:0}]}
     ]};
-    db.prepare('INSERT INTO pipeline_attempt_report(attempt_id,revision,payload_hash,content_json) VALUES(?,1,?,?)').run(reportAttempt,'browser-fixture',JSON.stringify(report));
+    db.prepare('INSERT INTO pipeline_attempt_report(attempt_id,revision,payload_hash,content_json) VALUES($1,1,$2,$3)').run(reportAttempt,'browser-fixture',JSON.stringify(report));
   } finally { db.close(); }
   console.log('MoonHub browser fixture ready');
 } catch (error) {

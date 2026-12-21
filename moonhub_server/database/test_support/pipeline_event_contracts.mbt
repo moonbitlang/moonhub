@@ -1,5 +1,5 @@
 ///|
-pub async fn seed_event_webhook(client : @database.DbClient) -> Unit {
+pub async fn seed_event_webhook(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events) VALUES(1,1,'https://example.test/hook','secret','[]');
@@ -26,7 +26,7 @@ pub struct WebhookEventsRow {
 
 ///|
 pub async fn webhook_events(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Array[WebhookEventsRow] {
   client
   .query_all("SELECT kind,payload FROM webhook_event ORDER BY id")
@@ -34,7 +34,7 @@ pub async fn webhook_events(
 }
 
 ///|
-pub async fn workflow_event_payload(client : @database.DbClient) -> String {
+pub async fn workflow_event_payload(client : @database.Database) -> String {
   client
   .query_one(
     "SELECT payload_json FROM pipeline_workflow_event WHERE event_name='workflow_run'",
@@ -43,7 +43,7 @@ pub async fn workflow_event_payload(client : @database.DbClient) -> String {
 }
 
 ///|
-pub async fn queued_event_payload(client : @database.DbClient) -> String {
+pub async fn queued_event_payload(client : @database.Database) -> String {
   client
   .query_one(
     "SELECT payload_json FROM pipeline_workflow_event WHERE event_name='pull_request'",
@@ -52,33 +52,34 @@ pub async fn queued_event_payload(client : @database.DbClient) -> String {
 }
 
 ///|
-pub async fn ready_ref_events(client : @database.DbClient) -> Int32 {
+pub async fn ready_ref_events(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository_ref_event SET state = 'ready'")
 }
 
 ///|
 pub async fn revoke_membership(
-  client : @database.DbClient,
+  client : @database.Database,
   actor_id : @ids.UserId,
   scope_team_id : Int64,
 ) -> Int32 {
-  client.execute("DELETE FROM team_member WHERE user_id = ? AND team_id = ?", params=[
-    actor_id, scope_team_id,
-  ])
+  client.execute(
+    "DELETE FROM team_member WHERE user_id = $1 AND team_id = $2",
+    params=[actor_id.0, scope_team_id],
+  )
 }
 
 ///|
-pub async fn restore_default_branch(client : @database.DbClient) -> Int32 {
+pub async fn restore_default_branch(client : @database.Database) -> Int32 {
   client.execute("UPDATE repository SET default_branch='master' WHERE id=1")
 }
 
 ///|
-pub async fn reset_workflow_events(client : @database.DbClient) -> Int32 {
+pub async fn reset_workflow_events(client : @database.Database) -> Int32 {
   client.execute("UPDATE pipeline_workflow_event SET state='pending'")
 }
 
 ///|
-pub async fn revert_workflow_event_schema(client : @database.DbClient) -> Unit {
+pub async fn revert_workflow_event_schema(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|ALTER TABLE pipeline_workflow_event DROP CONSTRAINT pipeline_workflow_event_event_name_check;
@@ -96,7 +97,7 @@ pub struct WorkflowEventStateRow {
 
 ///|
 pub async fn workflow_event_state(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> WorkflowEventStateRow {
   let row = client.query_one(
     "SELECT state,last_error FROM pipeline_workflow_event WHERE source_key='future'",

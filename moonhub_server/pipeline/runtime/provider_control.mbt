@@ -114,55 +114,53 @@ pub async fn Coordinator::register_runner(
       message="Disposable EC2 profiles require ASG enrollment.",
     )
   }
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let hash = @identity.hash_token(registration_token)
-      let credential_hash = @identity.hash_token(request.provider_token)
-      let row = @queries.registration_provider(tx, request.name, hash)
-      guard row is Some(row) else {
-        raise @domain.Unauthorized(message="Invalid provider registration.")
-      }
-      let id : Int64 = row.id
-      let mode : String = row.mode
-      if execution_os == Some("macos") {
-        validate_macos_asg_labels(
-          @queries.provider_labels(tx, id).map(label => label.label),
+  self.pool.with_transaction(tx => {
+    let hash = @identity.hash_token(registration_token)
+    let credential_hash = @identity.hash_token(request.provider_token)
+    let row = @queries.registration_provider(tx, request.name, hash)
+    guard row is Some(row) else {
+      raise @domain.Unauthorized(message="Invalid provider registration.")
+    }
+    let id : Int64 = row.id
+    let mode : String = row.mode
+    if execution_os == Some("macos") {
+      validate_macos_asg_labels(
+        @queries.provider_labels(tx, id).map(label => label.label),
+      )
+    }
+    if !mode.is_empty() {
+      guard mode == request.mode &&
+        (row.token_hash : String) == credential_hash &&
+        row.matches_schema(request.schema) else {
+        raise Conflict(
+          "Provider already registered with another identity, mode or schema.",
         )
       }
-      if !mode.is_empty() {
-        guard mode == request.mode &&
-          (row.token_hash : String) == credential_hash &&
-          row.matches_schema(request.schema) else {
-          raise Conflict(
-            "Provider already registered with another identity, mode or schema.",
-          )
-        }
-        return ()
-      }
-      guard @queries.credential_conflict(tx, credential_hash) is None else {
-        raise Conflict("Credential already in use.")
-      }
-      guard @queries.active_attempt(tx, id) is None else {
-        raise Conflict("Drain the legacy provider before registration.")
-      }
-      ignore(
-        @queries.register_controller(
-          tx,
-          request.mode,
-          hash,
-          credential_hash,
-          request.schema,
-          request.defaults,
-          id,
-        ),
-      )
-    })
-    client.with_read_snapshot(snapshot => {
-      control_snapshot(
-        snapshot,
-        authenticate_provider(snapshot, request.provider_token),
-      )
-    })
+      return ()
+    }
+    guard @queries.credential_conflict(tx, credential_hash) is None else {
+      raise Conflict("Credential already in use.")
+    }
+    guard @queries.active_attempt(tx, id) is None else {
+      raise Conflict("Drain the legacy provider before registration.")
+    }
+    ignore(
+      @queries.register_controller(
+        tx,
+        request.mode,
+        hash,
+        credential_hash,
+        request.schema,
+        request.defaults,
+        id,
+      ),
+    )
+  })
+  self.pool.with_read_snapshot(snapshot => {
+    control_snapshot(
+      snapshot,
+      authenticate_provider(snapshot, request.provider_token),
+    )
   })
 }
 
@@ -173,21 +171,19 @@ pub async fn Coordinator::provider_control(
   id : Int64,
 ) -> ProviderControl {
   require_provider_admin(self.pool, actor)
-  self.pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      let row = @queries.control_provider(tx, id)
-      guard row is Some(row) else {
-        raise @domain.NotFound(message="Provider not found.")
-      }
-      {
-        linux_environments: configurable_environments(tx, row),
-        environment_protocol: (row.environment_protocol : Int64).to_int(),
-        snapshot: control_snapshot(tx, row),
-        observed_revision: row.observed_revision,
-        applied_revision: row.applied_revision,
-        status: row.control_status,
-      }
-    })
+  self.pool.with_read_snapshot(tx => {
+    let row = @queries.control_provider(tx, id)
+    guard row is Some(row) else {
+      raise @domain.NotFound(message="Provider not found.")
+    }
+    {
+      linux_environments: configurable_environments(tx, row),
+      environment_protocol: (row.environment_protocol : Int64).to_int(),
+      snapshot: control_snapshot(tx, row),
+      observed_revision: row.observed_revision,
+      applied_revision: row.applied_revision,
+      status: row.control_status,
+    }
   })
 }
 
@@ -200,34 +196,32 @@ pub async fn Coordinator::save_provider_config(
   config : Map[String, String],
 ) -> Unit {
   require_provider_admin(self.pool, actor)
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @queries.configured_provider(tx, id)
-      guard row is Some(row) else {
-        raise @domain.NotFound(message="Provider not found.")
-      }
-      guard !(row.mode : String).is_empty() else {
-        raise @domain.BadRequest(
-          message="Connect moonhub-runner before editing execution settings.",
+  self.pool.with_transaction(tx => {
+    let row = @queries.configured_provider(tx, id)
+    guard row is Some(row) else {
+      raise @domain.NotFound(message="Provider not found.")
+    }
+    guard !(row.mode : String).is_empty() else {
+      raise @domain.BadRequest(
+        message="Connect moonhub-runner before editing execution settings.",
+      )
+    }
+    guard (row.config_revision : Int64) == revision else {
+      raise Conflict("Configuration changed. Reload before saving.")
+    }
+    let schema : Array[@protocol.ConfigField] = row.schema()
+    if @protocol.validate_config(schema, config) is Some(message) {
+      raise @domain.BadRequest(message~)
+    }
+    if (row.mode : String) == "asg" {
+      let old : Map[String, String] = row.settings.values()
+      guard config.get("execution_mode") == old.get("execution_mode") else {
+        raise Conflict(
+          "Changing the execution mode requires a separate provider enrollment.",
         )
       }
-      guard (row.config_revision : Int64) == revision else {
-        raise Conflict("Configuration changed. Reload before saving.")
-      }
-      let schema : Array[@protocol.ConfigField] = row.schema()
-      if @protocol.validate_config(schema, config) is Some(message) {
-        raise @domain.BadRequest(message~)
-      }
-      if (row.mode : String) == "asg" {
-        let old : Map[String, String] = row.settings.values()
-        guard config.get("execution_mode") == old.get("execution_mode") else {
-          raise Conflict(
-            "Changing the execution mode requires a separate provider enrollment.",
-          )
-        }
-      }
-      ignore(@queries.update_configuration(tx, config, id))
-    })
+    }
+    ignore(@queries.update_configuration(tx, config, id))
   })
 }
 
@@ -256,102 +250,98 @@ pub async fn Coordinator::sync_provider(
     "Invalid applied revision.",
   )
   ignore(self.expire_attempts())
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = authenticate_provider(tx.reader(), token)
-      let id : Int64 = row.id
-      guard [Some(1), Some(2)].contains(request.environment_protocol) ||
-        provider_environments(tx.reader(), id).is_empty() else {
-        raise Conflict(
-          "This provider requires a controller with multiple-environment support.",
-        )
-      }
-      let registered_revision : Int64 = row.config_revision
-      let now = (self.clock)()
-      guard !(row.mode : String).is_empty() &&
-        applied <= observed &&
-        observed <= registered_revision else {
-        raise @domain.BadRequest(
-          message="Invalid configuration acknowledgement.",
-        )
-      }
-      let owner : String? = row.controller_id
-      guard owner is None ||
-        owner == Some(request.controller_id) ||
-        (row.controller_until_ms : Int64) <= now else {
-        raise Conflict("Another controller holds this provider lease.")
-      }
-      match (request.schema, request.defaults) {
-        (Some(schema), Some(defaults)) => {
-          if @protocol.validate_config(schema, defaults) is Some(message) {
-            raise @domain.BadRequest(message~)
-          }
-          let old_schema : Array[@protocol.ConfigField] = row.schema()
-          guard old_schema.length() <= schema.length() else {
+  self.pool.with_transaction(tx => {
+    let row = authenticate_provider(tx.reader(), token)
+    let id : Int64 = row.id
+    guard [Some(1), Some(2)].contains(request.environment_protocol) ||
+      provider_environments(tx.reader(), id).is_empty() else {
+      raise Conflict(
+        "This provider requires a controller with multiple-environment support.",
+      )
+    }
+    let registered_revision : Int64 = row.config_revision
+    let now = (self.clock)()
+    guard !(row.mode : String).is_empty() &&
+      applied <= observed &&
+      observed <= registered_revision else {
+      raise @domain.BadRequest(message="Invalid configuration acknowledgement.")
+    }
+    let owner : String? = row.controller_id
+    guard owner is None ||
+      owner == Some(request.controller_id) ||
+      (row.controller_until_ms : Int64) <= now else {
+      raise Conflict("Another controller holds this provider lease.")
+    }
+    match (request.schema, request.defaults) {
+      (Some(schema), Some(defaults)) => {
+        if @protocol.validate_config(schema, defaults) is Some(message) {
+          raise @domain.BadRequest(message~)
+        }
+        let old_schema : Array[@protocol.ConfigField] = row.schema()
+        guard old_schema.length() <= schema.length() else {
+          raise Conflict(
+            "Controller schema can only append configuration fields.",
+          )
+        }
+        for i in 0..<old_schema.length() {
+          guard ToJson::to_json(old_schema[i]).stringify() ==
+            ToJson::to_json(schema[i]).stringify() else {
             raise Conflict(
               "Controller schema can only append configuration fields.",
             )
           }
-          for i in 0..<old_schema.length() {
-            guard ToJson::to_json(old_schema[i]).stringify() ==
-              ToJson::to_json(schema[i]).stringify() else {
+        }
+        if old_schema.length() < schema.length() {
+          let config : Map[String, String] = row.settings.values()
+          for i in old_schema.length()..<schema.length() {
+            let field = schema[i]
+            guard field.name != "execution_mode" ||
+              (
+                (row.mode : String) != "asg" &&
+                defaults.get(field.name).bind(disposable_runner_os) is None
+              ) else {
               raise Conflict(
-                "Controller schema can only append configuration fields.",
+                "A disposable VM profile must be set at ASG enrollment.",
               )
             }
+            config[field.name] = defaults.get(field.name).unwrap_or("")
           }
-          if old_schema.length() < schema.length() {
-            let config : Map[String, String] = row.settings.values()
-            for i in old_schema.length()..<schema.length() {
-              let field = schema[i]
-              guard field.name != "execution_mode" ||
-                (
-                  (row.mode : String) != "asg" &&
-                  defaults.get(field.name).bind(disposable_runner_os) is None
-                ) else {
-                raise Conflict(
-                  "A disposable VM profile must be set at ASG enrollment.",
-                )
-              }
-              config[field.name] = defaults.get(field.name).unwrap_or("")
-            }
-            if @protocol.validate_config(schema, config) is Some(message) {
-              raise @domain.BadRequest(message~)
-            }
-            ignore(@queries.publish_configuration(tx, schema, config, id))
+          if @protocol.validate_config(schema, config) is Some(message) {
+            raise @domain.BadRequest(message~)
           }
+          ignore(@queries.publish_configuration(tx, schema, config, id))
         }
-        (None, None) => ()
-        _ =>
-          raise @domain.BadRequest(
-            message="Controller schema and defaults must be sent together.",
-          )
       }
-      let revision : Int64 = @queries.config_revision(tx, id)
-      ignore(@queries.drain_stale_workers(tx, id, now - 180000L))
-      ignore(
-        @queries.sync_controller(
-          tx,
-          request.controller_id,
-          now + 60000L,
-          now,
-          observed,
-          applied,
-          if observed < revision {
-            "pending"
-          } else {
-            request.status
-          },
-          request.environment_protocol.unwrap_or(0).to_int64(),
-          id,
-        ),
-      )
-      // A zero-standby controller cannot rely on a worker claim to expose demand.
-      advance_all_runs(tx, now)
-    })
-    client.with_read_snapshot(snapshot => {
-      control_snapshot(snapshot, authenticate_provider(snapshot, token))
-    })
+      (None, None) => ()
+      _ =>
+        raise @domain.BadRequest(
+          message="Controller schema and defaults must be sent together.",
+        )
+    }
+    let revision : Int64 = @queries.config_revision(tx, id)
+    ignore(@queries.drain_stale_workers(tx, id, now - 180000L))
+    ignore(
+      @queries.sync_controller(
+        tx,
+        request.controller_id,
+        now + 60000L,
+        now,
+        observed,
+        applied,
+        if observed < revision {
+          "pending"
+        } else {
+          request.status
+        },
+        request.environment_protocol.unwrap_or(0).to_int64(),
+        id,
+      ),
+    )
+    // A zero-standby controller cannot rely on a worker claim to expose demand.
+    advance_all_runs(tx, now)
+  })
+  self.pool.with_read_snapshot(snapshot => {
+    control_snapshot(snapshot, authenticate_provider(snapshot, token))
   })
 }
 
@@ -366,27 +356,25 @@ pub async fn Coordinator::register_worker(
   guard @domain.valid_segment(request.key) && request.key.length() <= 100 else {
     raise @domain.BadRequest(message="Invalid worker key.")
   }
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let parent = authenticate_provider(tx.reader(), token)
-      let id : Int64 = parent.id
-      guard !(parent.mode : String).is_empty() else {
-        raise @domain.BadRequest(message="Not a managed provider.")
+  self.pool.with_transaction(tx => {
+    let parent = authenticate_provider(tx.reader(), token)
+    let id : Int64 = parent.id
+    guard !(parent.mode : String).is_empty() else {
+      raise @domain.BadRequest(message="Not a managed provider.")
+    }
+    let hash = @identity.hash_token(request.token)
+    if @queries.worker_key(tx, id, request.key) is Some(existing) {
+      guard (existing.token_hash : String) == hash else {
+        raise Conflict("Worker key already registered.")
       }
-      let hash = @identity.hash_token(request.token)
-      if @queries.worker_key(tx, id, request.key) is Some(existing) {
-        guard (existing.token_hash : String) == hash else {
-          raise Conflict("Worker key already registered.")
-        }
-      } else {
-        guard @queries.credential_conflict(tx, hash) is None else {
-          raise Conflict("Credential already in use.")
-        }
-        let now = (self.clock)()
-        ignore(@queries.register_worker(tx, id, request.key, hash, now))
+    } else {
+      guard @queries.credential_conflict(tx, hash) is None else {
+        raise Conflict("Credential already in use.")
       }
-      worker_view(@queries.worker_view(tx, id, request.key))
-    })
+      let now = (self.clock)()
+      ignore(@queries.register_worker(tx, id, request.key, hash, now))
+    }
+    worker_view(@queries.worker_view(tx, id, request.key))
   })
 }
 
@@ -422,132 +410,129 @@ pub async fn Coordinator::sync_worker(
   let historical_after = request.historical_environment_after.map(value => {
     parse_protocol_int64(value, "Invalid historical environment cursor.")
   })
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = authenticate_worker(tx, token)
-      let id : Int64 = row.id
-      let revision : Int64 = row.config_revision
-      let environments = provider_environments(
-        tx.reader(),
+  self.pool.with_transaction(tx => {
+    let row = authenticate_worker(tx, token)
+    let id : Int64 = row.id
+    let revision : Int64 = row.config_revision
+    let environments = provider_environments(
+      tx.reader(),
+      (row.provider_id : Int64),
+    )
+    guard applied <= revision else {
+      raise @domain.BadRequest(message="Unknown worker revision.")
+    }
+    let protocol = request.environment_protocol.unwrap_or(1)
+    guard protocol == 1 || protocol == 2 else {
+      raise @domain.BadRequest(message="Unsupported environment protocol.")
+    }
+    let historical = if protocol == 2 {
+      next_historical_environment(
+        tx,
         (row.provider_id : Int64),
+        historical_after,
       )
-      guard applied <= revision else {
-        raise @domain.BadRequest(message="Unknown worker revision.")
+    } else {
+      None
+    }
+    let prepared = request.environments.unwrap_or([])
+    guard prepared.length() <= (if protocol == 2 { 9 } else { 8 }) &&
+      prepared.all(id => {
+        @protocol.parse_decimal(id) is Some(value) && value > 0L
+      }) else {
+      raise @domain.BadRequest(message="Invalid prepared environments.")
+    }
+    if request.state == "ready" &&
+      applied == revision &&
+      !environments.is_empty() {
+      let seen : Map[String, Bool] = Map([])
+      for id in prepared {
+        seen[id] = true
       }
-      let protocol = request.environment_protocol.unwrap_or(1)
-      guard protocol == 1 || protocol == 2 else {
-        raise @domain.BadRequest(message="Unsupported environment protocol.")
-      }
-      let historical = if protocol == 2 {
-        next_historical_environment(
-          tx,
-          (row.provider_id : Int64),
-          historical_after,
-        )
-      } else {
-        None
-      }
-      let prepared = request.environments.unwrap_or([])
-      guard prepared.length() <= (if protocol == 2 { 9 } else { 8 }) &&
-        prepared.all(id => {
-          @protocol.parse_decimal(id) is Some(value) && value > 0L
-        }) else {
-        raise @domain.BadRequest(message="Invalid prepared environments.")
-      }
-      if request.state == "ready" &&
-        applied == revision &&
-        !environments.is_empty() {
-        let seen : Map[String, Bool] = Map([])
+      let complete = seen.length() == prepared.length() &&
+        environments.all(profile => prepared.contains(profile.id))
+      let mut valid = complete
+      if complete {
         for id in prepared {
-          seen[id] = true
-        }
-        let complete = seen.length() == prepared.length() &&
-          environments.all(profile => prepared.contains(profile.id))
-        let mut valid = complete
-        if complete {
-          for id in prepared {
-            if !environments.any(profile => profile.id == id) &&
-              (
-                protocol != 2 ||
-                @queries.has_environment(
-                  tx,
-                  parse_protocol_int64(id, "Invalid environment identity."),
-                  (row.provider_id : Int64),
-                )
-                is None
-              ) {
-              valid = false
-              break
-            }
+          if !environments.any(profile => profile.id == id) &&
+            (
+              protocol != 2 ||
+              @queries.has_environment(
+                tx,
+                parse_protocol_int64(id, "Invalid environment identity."),
+                (row.provider_id : Int64),
+              )
+              is None
+            ) {
+            valid = false
+            break
           }
         }
-        guard valid &&
-          prepared.length() <=
-          environments.length() + (if protocol == 2 { 1 } else { 0 }) else {
-          raise Conflict(
-            "Prepare every current environment and at most one historical environment before reporting readiness.",
-          )
-        }
       }
-      let active = @queries.worker_busy(tx, id) is Some(_)
-      guard !active || ["busy", "failed"].contains(request.state) else {
-        raise Conflict("Worker still has an active task.")
+      guard valid &&
+        prepared.length() <=
+        environments.length() + (if protocol == 2 { 1 } else { 0 }) else {
+        raise Conflict(
+          "Prepare every current environment and at most one historical environment before reporting readiness.",
+        )
       }
-      let old_state : String = row.state
-      let draining : Bool = row.draining
-      guard !["failed", "drained"].contains(old_state) ||
-        request.state == old_state else {
-        raise Conflict("Worker is terminal.")
-      }
-      let now = (self.clock)()
-      // Prepared VMs and Windows workspace volumes remain owned while idle.
-      // Wait for their workers to explicitly acknowledge resource cleanup.
-      // Linux Docker/ASG workers retain the legacy ready acknowledgement.
-      let state = if draining &&
-        request.state == "ready" &&
-        (row.provider_mode : String) != "tart" &&
-        row.settings.execution_mode().bind(disposable_runner_os) !=
-        Some("macos") &&
-        !(row.windows_provider : Bool) {
-        "drained"
+    }
+    let active = @queries.worker_busy(tx, id) is Some(_)
+    guard !active || ["busy", "failed"].contains(request.state) else {
+      raise Conflict("Worker still has an active task.")
+    }
+    let old_state : String = row.state
+    let draining : Bool = row.draining
+    guard !["failed", "drained"].contains(old_state) ||
+      request.state == old_state else {
+      raise Conflict("Worker is terminal.")
+    }
+    let now = (self.clock)()
+    // Prepared VMs and Windows workspace volumes remain owned while idle.
+    // Wait for their workers to explicitly acknowledge resource cleanup.
+    // Linux Docker/ASG workers retain the legacy ready acknowledgement.
+    let state = if draining &&
+      request.state == "ready" &&
+      (row.provider_mode : String) != "tart" &&
+      row.settings.execution_mode().bind(disposable_runner_os) != Some("macos") &&
+      !(row.windows_provider : Bool) {
+      "drained"
+    } else {
+      request.state
+    }
+    let idle = if old_state != "ready" && state == "ready" {
+      now
+    } else {
+      (row.idle_since_ms : Int64)
+    }
+    ignore(
+      @queries.sync_worker(
+        tx,
+        state,
+        now,
+        applied,
+        idle,
+        protocol.to_int64(),
+        prepared,
+        id,
+      ),
+    )
+    {
+      historical_environment_after: request.historical_environment_after,
+      historical_environment: historical,
+      environments: if environments.is_empty() {
+        None
       } else {
-        request.state
-      }
-      let idle = if old_state != "ready" && state == "ready" {
-        now
-      } else {
-        (row.idle_since_ms : Int64)
-      }
-      ignore(
-        @queries.sync_worker(
-          tx,
-          state,
-          now,
-          applied,
-          idle,
-          protocol.to_int64(),
-          prepared,
-          id,
-        ),
-      )
-      {
-        historical_environment_after: request.historical_environment_after,
-        historical_environment: historical,
-        environments: if environments.is_empty() {
-          None
-        } else {
-          Some(environments)
-        },
-        version: 1,
-        provider_id: (row.provider_id : Int64).to_string(),
-        worker_id: id.to_string(),
-        paused: row.paused,
-        draining,
-        config_revision: revision.to_string(),
-        isolation_revision: Some((row.isolation_revision : Int64).to_string()),
-        config: row.settings.values(),
-      }
-    })
+        Some(environments)
+      },
+      version: 1,
+      provider_id: (row.provider_id : Int64).to_string(),
+      worker_id: id.to_string(),
+      paused: row.paused,
+      draining,
+      config_revision: revision.to_string(),
+      isolation_revision: Some((row.isolation_revision : Int64).to_string()),
+      config: row.settings.values(),
+    }
   })
 }
 
@@ -557,14 +542,12 @@ pub async fn Coordinator::drain_worker(
   token : String,
   worker_id : Int64,
 ) -> Unit {
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let parent = authenticate_provider(tx.reader(), token)
-      let id : Int64 = parent.id
-      guard @queries.drain_worker(tx, worker_id, id) == 1 else {
-        raise @domain.NotFound(message="Worker not found.")
-      }
-    })
+  self.pool.with_transaction(tx => {
+    let parent = authenticate_provider(tx.reader(), token)
+    let id : Int64 = parent.id
+    guard @queries.drain_worker(tx, worker_id, id) == 1 else {
+      raise @domain.NotFound(message="Worker not found.")
+    }
   })
 }
 
@@ -576,26 +559,19 @@ pub async fn Coordinator::arm_ci_worker(
   worker_id : Int64,
   revision : Int64,
 ) -> Unit {
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let parent = authenticate_provider(tx.reader(), token)
-      guard (parent.mode : String) == "asg" &&
-        parent.settings.execution_mode().bind(disposable_runner_os) is Some(_) &&
-        parent.controller_id == Some(controller_id) &&
-        (parent.controller_until_ms : Int64) > (self.clock)() &&
-        (parent.config_revision : Int64) == revision else {
-        raise Conflict("CI isolation acknowledgement is stale or unauthorized.")
-      }
-      guard @queries.isolate_worker(
-          tx,
-          revision,
-          worker_id,
-          (parent.id : Int64),
-        ) ==
-        1 else {
-        raise Conflict("CI worker has already been used or retired.")
-      }
-    })
+  self.pool.with_transaction(tx => {
+    let parent = authenticate_provider(tx.reader(), token)
+    guard (parent.mode : String) == "asg" &&
+      parent.settings.execution_mode().bind(disposable_runner_os) is Some(_) &&
+      parent.controller_id == Some(controller_id) &&
+      (parent.controller_until_ms : Int64) > (self.clock)() &&
+      (parent.config_revision : Int64) == revision else {
+      raise Conflict("CI isolation acknowledgement is stale or unauthorized.")
+    }
+    guard @queries.isolate_worker(tx, revision, worker_id, (parent.id : Int64)) ==
+      1 else {
+      raise Conflict("CI worker has already been used or retired.")
+    }
   })
 }
 

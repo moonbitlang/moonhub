@@ -151,18 +151,18 @@ async test "repository secrets require managers validate inputs and survive dele
     )
     let updated = @runtime.list_secrets(pool, actor, protocol_repo)[0]
     assert_true(updated.version > metadata.version)
-    pool.with_client(client => {
-      assert_eq((@db_test.stored_secret(client) : String), credentials_fixture)
+    {
+      assert_eq((@db_test.stored_secret(pool) : String), credentials_fixture)
       assert_eq(
-        (@db_test.run_definition(client, run.id) : String).contains(
+        (@db_test.run_definition(pool, run.id) : String).contains(
           credentials_fixture,
         ),
         false,
       )
-      for row in @db_test.secret_audit(client) {
+      for row in @db_test.secret_audit(pool) {
         assert_true(!(row.detail : String).contains("private"))
       }
-    })
+    }
     @runtime.delete_secret(
       pool,
       actor,
@@ -236,26 +236,24 @@ async test "secret policy rejects different branches workflows and MR contexts b
         after: run.commit_sha,
       })
       try
-        pool.with_client(client => {
-          client.with_transaction(tx => {
-            ignore(
-              @runtime.insert_run_snapshot(
-                tx,
-                Initial(event, {
-                  repository_id: repo_id,
-                  actor_id: actor.id,
-                  workflow_path: run.workflow_path,
-                  workflow_name: run.workflow_name,
-                  branch: "pipeline",
-                  sha: run.commit_sha,
-                  pin: "refs/moonhub/pipelines/rejected",
-                  source: run.workflow_source,
-                  definition: run.definition,
-                  repository: "alice/demo",
-                }),
-              ),
-            )
-          })
+        pool.with_transaction(tx => {
+          ignore(
+            @runtime.insert_run_snapshot(
+              tx,
+              Initial(event, {
+                repository_id: repo_id,
+                actor_id: actor.id,
+                workflow_path: run.workflow_path,
+                workflow_name: run.workflow_name,
+                branch: "pipeline",
+                sha: run.commit_sha,
+                pin: "refs/moonhub/pipelines/rejected",
+                source: run.workflow_source,
+                definition: run.definition,
+                repository: "alice/demo",
+              }),
+            ),
+          )
         })
       catch {
         @domain.BadRequest(_) => ()
@@ -451,12 +449,12 @@ async test "step secret delivery binds execution and step masks issued values ac
       .map(chunk => chunk.text)
       .join("")
     assert_eq(logs, "credential=***\ntoken=***\ntruncated=***")
-    pool.with_client(client => {
-      assert_true(@db_test.secret_delivery_count(client) == 0)
-      for row in @db_test.log_chunks(client) {
+    {
+      assert_true(@db_test.secret_delivery_count(pool) == 0)
+      for row in @db_test.log_chunks(pool) {
         assert_true(!(row.content : String).contains("private-token"))
       }
-    })
+    }
     try ignore(rerun_run(pool, root, actor, protocol_repo, run.number)) catch {
       @domain.BadRequest(_) => ()
       err => raise err
@@ -580,9 +578,7 @@ async test "rotated values apply to later steps and reruns without changing the 
 async test "repository members cannot manage secrets and revoked provider grants prevent delivery" {
   with_secret_fixture((pool, _, coordinator, _) => {
     let bob = @identity.active_user_by_name(pool, "bob")
-    pool.with_client(client => {
-      ignore(@db_test.grant_run_membership(client, bob.id))
-    })
+    ignore(@db_test.grant_run_membership(pool, bob.id))
     try ignore(@runtime.list_secrets(pool, bob, protocol_repo)) catch {
       @domain.Forbidden(_) => ()
       err => raise err

@@ -2,11 +2,11 @@
 async test "production browser hides unregistered and unauthorized repositories" {
   @web_testkit.with_production_test_app((_, port, pool) => {
     let key = @identity.hash_password("sshBrowserPassword")
-    pool.with_client(client => {
-      let _ = @db_test.seed_browser_user(client, key)
-      let _ = @db_test.seed_browser_team(client)
-      let _ = @db_test.seed_browser_repository(client)
-    })
+    {
+      let _ = @db_test.seed_browser_user(pool, key)
+      let _ = @db_test.seed_browser_team(pool)
+      let _ = @db_test.seed_browser_repository(pool)
+    }
     let cookie = @web_testkit.login_test_user(
       port, "ssh_browser", "sshBrowserPassword",
     )
@@ -19,16 +19,16 @@ async test "production browser hides unregistered and unauthorized repositories"
       port, "/alice/demo", cookie,
     )
     assert_eq(denied.code, 404)
-    pool.with_client(client => {
-      let _ = @db_test.publish_repositories(client)
-    })
+    {
+      let _ = @db_test.publish_repositories(pool)
+    }
     let (allowed, _) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", cookie,
     )
     assert_eq(allowed.code, 200)
-    pool.with_client(client => {
-      let _ = @db_test.delete_repositories(client)
-    })
+    {
+      let _ = @db_test.delete_repositories(pool)
+    }
     let (unregistered, _) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", cookie,
     )
@@ -105,7 +105,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       let branch = "topic/it's-ready"
       let branch_ref = "refs/heads/\{branch}"
       ignore(@gitops.run_git(git_dir, ["symbolic-ref", "HEAD", branch_ref]))
-      pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
+      ignore(@db_test.add_bob_to_alice(pool))
       let (writer, body) = @web_testkit.http_get_path_with_cookie(
         port, path, bob,
       )

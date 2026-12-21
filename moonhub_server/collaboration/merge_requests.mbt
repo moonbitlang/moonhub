@@ -21,18 +21,14 @@ pub async fn refresh_merge_request(
       // Bind a pending reopen to the first observed source, even when its
       // refs are unchanged. A later push must become synchronize independently
       // of when the Pipeline worker next discovers workflows.
-      pool.with_client(client => {
-        client.with_transaction(tx => finish_comparison(tx, mr, "current"))
-      })
+      pool.with_transaction(tx => finish_comparison(tx, mr, "current"))
       return mr
     }
   }
   let revision = prepare_merge_revision(git_dir, mr, comparison)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      record_merge_revision(tx, mr, revision, source_changed)
-      finish_comparison(tx, mr, "current")
-    })
+  pool.with_transaction(tx => {
+    record_merge_revision(tx, mr, revision, source_changed)
+    finish_comparison(tx, mr, "current")
   })
   require_merge_request(pool, scope, mr.number)
 }
@@ -172,50 +168,44 @@ pub async fn create_merge_request(
   guard comparison.source_sha != comparison.base_sha else {
     raise @domain.BadRequest(message="source branch has no new commits")
   }
-  let number : Int64 = pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @store.existing_merge(tx, scope.id, source, target) is None else {
-        raise @domain.BadRequest(
-          message="an open merge request already exists for these branches",
-        )
-      }
-      let row = @store.next_merge(tx, scope.id)
-      let number : Int64 = row.number
-      let id : Int64 = @store.insert_merge(
-        tx,
-        scope.id,
-        number,
-        actor.id,
-        title,
-        description,
-        source,
-        target,
-        draft,
-        issue_id,
+  let number : Int64 = pool.with_transaction(tx => {
+    guard @store.existing_merge(tx, scope.id, source, target) is None else {
+      raise @domain.BadRequest(
+        message="an open merge request already exists for these branches",
       )
-      @attachments.replace_references(
-        tx,
-        scope.id,
-        actor.id,
-        MergeRequest(id),
-        description,
-      )
-      number
-    })
+    }
+    let row = @store.next_merge(tx, scope.id)
+    let number : Int64 = row.number
+    let id : Int64 = @store.insert_merge(
+      tx,
+      scope.id,
+      number,
+      actor.id,
+      title,
+      description,
+      source,
+      target,
+      draft,
+      issue_id,
+    )
+    @attachments.replace_references(
+      tx,
+      scope.id,
+      actor.id,
+      MergeRequest(id),
+      description,
+    )
+    number
   })
   // A failed initial comparison must not leave an invisible duplicate reservation.
   errdefer @async.protect_from_cancel(() => {
-    pool.with_client(client => {
-      let _ = @store.discard_merge(client, scope.id, number)
-    })
+    let _ = @store.discard_merge(pool, scope.id, number)
   })
   let mr = require_merge_request(pool, scope, number)
   let revision = prepare_merge_revision(git_dir, mr, comparison)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      record_merge_revision(tx, mr, revision, false)
-      finish_comparison(tx, mr, "current")
-    })
+  pool.with_transaction(tx => {
+    record_merge_revision(tx, mr, revision, false)
+    finish_comparison(tx, mr, "current")
   })
   let created = require_merge_request(pool, scope, number)
   if authorize_checks {
@@ -284,16 +274,14 @@ pub async fn update_merge_request(
   require_merge_editor(pool, scope, actor, current, expected)
   if target == current.target {
     if title != current.title || description != current.description {
-      pool.with_client(client => {
-        client.with_transaction(tx => {
-          write_merge_request_edit(
-            tx,
-            scope,
-            actor,
-            current,
-            Modify(Edit(title, description)),
-          )
-        })
+      pool.with_transaction(tx => {
+        write_merge_request_edit(
+          tx,
+          scope,
+          actor,
+          current,
+          Modify(Edit(title, description)),
+        )
       })
     }
     return
@@ -331,53 +319,51 @@ pub async fn update_merge_request(
     block_reason: reason,
   }
   pin_merge_revision(git_dir, current, revision)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @store.conflicting_merge(
-          tx,
-          scope.id,
-          current.source,
-          target,
-          current.id,
-        )
-        is None else {
-        raise @domain.BadRequest(
-          message="another open merge request already uses these branches",
-        )
-      }
-      let changed = @store.retarget(
-        tx,
-        target,
-        title,
-        description,
-        version,
-        previous.source_sha != comparison.source_sha,
-        current.id,
-        expected,
-        current.version,
-      )
-      guard changed == 1 else {
-        raise @domain.StaleVersion(
-          message="merge request changed; reload before saving",
-        )
-      }
-      insert_merge_revision(tx, current, revision)
-      finish_comparison(tx, current, "current")
-      @attachments.replace_references(
+  pool.with_transaction(tx => {
+    guard @store.conflicting_merge(
         tx,
         scope.id,
-        actor.id,
-        MergeRequest(current.id),
-        description,
+        current.source,
+        target,
+        current.id,
       )
-      merge_activity(
-        tx,
-        { ..current, target, version, },
-        Some(actor.id),
-        "retargeted",
-        body="Changed target branch from `\{current.target}` to `\{target}`.",
+      is None else {
+      raise @domain.BadRequest(
+        message="another open merge request already uses these branches",
       )
-    })
+    }
+    let changed = @store.retarget(
+      tx,
+      target,
+      title,
+      description,
+      version,
+      previous.source_sha != comparison.source_sha,
+      current.id,
+      expected,
+      current.version,
+    )
+    guard changed == 1 else {
+      raise @domain.StaleVersion(
+        message="merge request changed; reload before saving",
+      )
+    }
+    insert_merge_revision(tx, current, revision)
+    finish_comparison(tx, current, "current")
+    @attachments.replace_references(
+      tx,
+      scope.id,
+      actor.id,
+      MergeRequest(current.id),
+      description,
+    )
+    merge_activity(
+      tx,
+      { ..current, target, version, },
+      Some(actor.id),
+      "retargeted",
+      body="Changed target branch from `\{current.target}` to `\{target}`.",
+    )
   })
   let updated = require_merge_request(pool, scope, current.number)
   if authorize_checks {
@@ -422,7 +408,7 @@ pub async fn edit_merge_request(
   let mr = require_merge_request(pool, scope, mr.number)
   let queue_entry : Int64? = if action is (Close | Draft) &&
     mr.job_status == "pending" {
-    pool.with_client(client => @store.queued(client, mr.id).map(row => row.id))
+    @store.queued(pool, mr.id).map(row => row.id)
   } else {
     None
   }
@@ -434,20 +420,18 @@ pub async fn edit_merge_request(
     expected,
     closing_queued=queue_entry is Some(_),
   )
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      if queue_entry is Some(entry) {
-        withdraw_queue_entry(
-          tx,
-          mr,
-          entry,
-          actor.id,
-          "Removed from the merge queue.",
-          dequeued=true,
-        )
-      }
-      write_merge_request_edit(tx, scope, actor, mr, Modify(action))
-    })
+  pool.with_transaction(tx => {
+    if queue_entry is Some(entry) {
+      withdraw_queue_entry(
+        tx,
+        mr,
+        entry,
+        actor.id,
+        "Removed from the merge queue.",
+        dequeued=true,
+      )
+    }
+    write_merge_request_edit(tx, scope, actor, mr, Modify(action))
   })
 }
 
@@ -477,20 +461,18 @@ pub async fn activate_merge_request(
     _ => Some(prepare_merge_revision(git_dir, mr, comparison))
   }
   require_merge_editor(pool, scope, actor, mr, expected)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      write_merge_request_edit(tx, scope, actor, mr, Activate(activation))
-      if revision is Some(revision) {
-        record_merge_revision(
-          tx,
-          mr,
-          revision,
-          previous is Some(previous) &&
-          previous.source_sha != comparison.source_sha,
-        )
-      }
-      finish_comparison(tx, mr, "current")
-    })
+  pool.with_transaction(tx => {
+    write_merge_request_edit(tx, scope, actor, mr, Activate(activation))
+    if revision is Some(revision) {
+      record_merge_revision(
+        tx,
+        mr,
+        revision,
+        previous is Some(previous) &&
+        previous.source_sha != comparison.source_sha,
+      )
+    }
+    finish_comparison(tx, mr, "current")
   })
   require_merge_request(pool, scope, mr.number)
 }
@@ -598,48 +580,44 @@ pub async fn submit_merge_review(
     Withdraw(text) => ("withdrawn", text)
     Comment(text) => ("comment", text)
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let allowed = @store.review_access(tx, mr.repository_id, actor.id)
-        is Some(_)
-      guard allowed else {
+  pool.with_transaction(tx => {
+    let allowed = @store.review_access(tx, mr.repository_id, actor.id)
+      is Some(_)
+    guard allowed else {
+      raise @domain.Forbidden(message="repository contributor access required")
+    }
+    let mr = @store.lock_merge(tx, mr.repository_id, mr.id)
+    guard body.length() <= 20000 else {
+      raise @domain.BadRequest(message="comment is too long")
+    }
+    guard version == mr.version else {
+      raise @domain.StaleVersion(
+        message="the branches changed; reload and review the current version",
+      )
+    }
+    if review is Comment(_) {
+      guard !body.trim().is_empty() else {
+        raise @domain.BadRequest(message="comment cannot be empty")
+      }
+    } else {
+      require_mutable_merge(mr)
+      guard mr.status == "open" && !mr.draft else {
+        raise @domain.BadRequest(
+          message="only open, ready merge requests can be reviewed",
+        )
+      }
+      guard actor.id != mr.author_id ||
+        (
+          review is Approve(_) &&
+          @store.allow_self(tx, mr.repository_id, mr.target) is Some(_)
+        ) else {
         raise @domain.Forbidden(
-          message="repository contributor access required",
+          message="authors may only approve when self approval is enabled for the target branch",
         )
       }
-      let mr = @store.lock_merge(tx, mr.repository_id, mr.id)
-      guard body.length() <= 20000 else {
-        raise @domain.BadRequest(message="comment is too long")
-      }
-      guard version == mr.version else {
-        raise @domain.StaleVersion(
-          message="the branches changed; reload and review the current version",
-        )
-      }
-      if review is Comment(_) {
-        guard !body.trim().is_empty() else {
-          raise @domain.BadRequest(message="comment cannot be empty")
-        }
-      } else {
-        require_mutable_merge(mr)
-        guard mr.status == "open" && !mr.draft else {
-          raise @domain.BadRequest(
-            message="only open, ready merge requests can be reviewed",
-          )
-        }
-        guard actor.id != mr.author_id ||
-          (
-            review is Approve(_) &&
-            @store.allow_self(tx, mr.repository_id, mr.target) is Some(_)
-          ) else {
-          raise @domain.Forbidden(
-            message="authors may only approve when self approval is enabled for the target branch",
-          )
-        }
-        let _ = @store.submit_review(tx, mr.id, actor.id, version, decision)
-      }
-      merge_activity(tx, mr, Some(actor.id), decision, body~)
-    })
+      let _ = @store.submit_review(tx, mr.id, actor.id, version, decision)
+    }
+    merge_activity(tx, mr, Some(actor.id), decision, body~)
   })
 }
 
@@ -649,29 +627,27 @@ pub async fn merge_review_counts(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
 ) -> (Int64, Int64) {
-  pool.with_client(client => {
-    let rows = @store.decisions(
-      client,
-      scope.team_id,
-      mr.id,
-      mr.version,
-      mr.author_id,
-      mr.repository_id,
-      mr.target,
-    )
-    let mut approved = 0L
-    let mut blocked = 0L
-    for row in rows {
-      let decision : String = row.decision
-      if decision == "approved" {
-        approved += 1L
-      }
-      if decision == "changes_requested" {
-        blocked += 1L
-      }
+  let rows = @store.decisions(
+    pool,
+    scope.team_id,
+    mr.id,
+    mr.version,
+    mr.author_id,
+    mr.repository_id,
+    mr.target,
+  )
+  let mut approved = 0L
+  let mut blocked = 0L
+  for row in rows {
+    let decision : String = row.decision
+    if decision == "approved" {
+      approved += 1L
     }
-    (approved, blocked)
-  })
+    if decision == "changes_requested" {
+      blocked += 1L
+    }
+  }
+  (approved, blocked)
 }
 
 ///|
@@ -680,9 +656,7 @@ pub async fn merge_self_approval_allowed(
   pool : @database.Database,
   mr : MergeRequest,
 ) -> Bool {
-  pool.with_client(client => {
-    @store.self_allowed(client, mr.repository_id, mr.target) is Some(_)
-  })
+  @store.self_allowed(pool, mr.repository_id, mr.target) is Some(_)
 }
 
 ///|
@@ -691,13 +665,11 @@ pub async fn required_merge_approvals(
   scope : @repository.RepositoryScope,
   branch : String,
 ) -> Int64 {
-  pool.with_client(client => {
-    if @store.approvals(client, scope.id, branch) is Some(row) {
-      row.required_approvals
-    } else {
-      0L
-    }
-  })
+  if @store.approvals(pool, scope.id, branch) is Some(row) {
+    row.required_approvals
+  } else {
+    0L
+  }
 }
 
 ///|
@@ -748,7 +720,7 @@ pub async fn require_current_merge_comparison(
   guard source == Some(revision.source_sha) &&
     target == Some(revision.target_sha) &&
     revision.target_branch == mr.target else {
-    pool.with_client(client => ignore(@store.request_comparison(client, mr.id)))
+    ignore(@store.request_comparison(pool, mr.id))
     if source is None || target is None {
       let branch = if source is None { mr.source } else { mr.target }
       raise @domain.BadRequest(
@@ -873,39 +845,37 @@ pub async fn enqueue_merge(
       actor?=if authorize_queue_checks { Some(actor) } else { None },
     )
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let queued = @store.queue_enabled(tx, scope.id, mr.target) is Some(_)
-      guard !jump_queue || queued else {
-        raise @domain.BadRequest(
-          message="the target branch does not have a merge queue",
+  pool.with_transaction(tx => {
+    let queued = @store.queue_enabled(tx, scope.id, mr.target) is Some(_)
+    guard !jump_queue || queued else {
+      raise @domain.BadRequest(
+        message="the target branch does not have a merge queue",
+      )
+    }
+    let changed = @store.enqueue_job(tx, mr.id, actor.id, mr.version)
+    guard changed == 1 else {
+      raise @domain.BadRequest(message="a merge is already in progress")
+    }
+    if queued {
+      guard queue_execution_approved(
+        tx.reader(),
+        scope.team_id,
+        mr,
+        revision.source_sha,
+      ) else {
+        raise @domain.Forbidden(
+          message="Approve checks for the current source before adding this pull request to the merge queue.",
         )
       }
-      let changed = @store.enqueue_job(tx, mr.id, actor.id, mr.version)
-      guard changed == 1 else {
-        raise @domain.BadRequest(message="a merge is already in progress")
+      let priority : Int64 = if jump_queue {
+        let previous : Int64 = @store.priority(tx, scope.id, mr.target)
+        invalidate_queue_groups(tx, scope.id, mr.target)
+        previous - 1L
+      } else {
+        0L
       }
-      if queued {
-        guard queue_execution_approved(
-          tx.reader(),
-          scope.team_id,
-          mr,
-          revision.source_sha,
-        ) else {
-          raise @domain.Forbidden(
-            message="Approve checks for the current source before adding this pull request to the merge queue.",
-          )
-        }
-        let priority : Int64 = if jump_queue {
-          let previous : Int64 = @store.priority(tx, scope.id, mr.target)
-          invalidate_queue_groups(tx, scope.id, mr.target)
-          previous - 1L
-        } else {
-          0L
-        }
-        ignore(@store.enqueue_merge(tx, mr.id, priority))
-      }
-      merge_activity(tx, mr, Some(actor.id), "merge_queued")
-    })
+      ignore(@store.enqueue_merge(tx, mr.id, priority))
+    }
+    merge_activity(tx, mr, Some(actor.id), "merge_queued")
   })
 }

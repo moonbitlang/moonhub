@@ -16,40 +16,39 @@ pub async fn rerun_environment_change(
     #|  SELECT j.id, j.requires_containers, r.repository_id, saved.environment_json
     #|  FROM pipeline_job j JOIN pipeline_current_run r ON r.id=j.run_id
     #|  JOIN pipeline_job_saved_runner_image saved ON saved.job_id=j.id
-    #|  WHERE j.run_id=?
+    #|  WHERE j.run_id=$1
     #|), candidates AS (
     #|  SELECT j.id AS job_id, route.use_saved_environment,
     #|    ROW_NUMBER() OVER (PARTITION BY j.id, p.id, route.use_saved_environment
     #|      ORDER BY route.is_default DESC, route.environment_id) AS preference,
-    #|    CASE WHEN
-    #|      json_extract(route.environment_json,'$.image')=json_extract(j.environment_json,'$.image')
-    #|      AND json_extract(route.environment_json,'$.selector')=json_extract(j.environment_json,'$.selector')
-    #|      AND json_extract(route.environment_json,'$.architecture')=json_extract(j.environment_json,'$.architecture')
-    #|      THEN 1 ELSE 0
-    #|    END AS same_environment
+    #|    (
+    #|      (route.environment_json::jsonb->>'image')=(j.environment_json::jsonb->>'image')
+    #|      AND (route.environment_json::jsonb->>'selector')=(j.environment_json::jsonb->>'selector')
+    #|      AND (route.environment_json::jsonb->>'architecture')=(j.environment_json::jsonb->>'architecture')
+    #|    ) IS TRUE AS same_environment
     #|  FROM pinned_jobs j
     #|  JOIN pipeline_provider_job_routing_by_policy route ON route.job_id=j.id
     #|  JOIN pipeline_provider p ON p.id=route.provider_id
-    #|  WHERE p.revoked=0 AND p.paused=0
+    #|  WHERE p.revoked=FALSE AND p.paused=FALSE
     #|    AND (p.repository_scope='all' OR EXISTS (
     #|      SELECT 1 FROM pipeline_provider_repository grant_
     #|      WHERE grant_.provider_id=p.id AND grant_.repository_id=j.repository_id))
-    #|    AND (j.requires_containers=0 OR (p.mode='asg' AND json_extract(p.config_json,'$.execution_mode')='linux-ci'))
+    #|    AND (j.requires_containers=FALSE OR (p.mode='asg' AND (p.config_json::jsonb->>'execution_mode')='linux-ci'))
     #|    AND ((EXISTS (SELECT 1 FROM pipeline_job_runner_group g WHERE g.job_id=j.id)
     #|      AND NOT EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label IN ('linux','windows','macos')))
     #|      OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=p.id AND os.label='linux'))
     #|), options AS (
     #|  SELECT j.id,
-    #|    MAX(CASE WHEN c.use_saved_environment=1 THEN 1 ELSE 0 END) AS saved_available,
-    #|    MAX(CASE WHEN c.use_saved_environment=0 AND c.same_environment=1 THEN 1 ELSE 0 END) AS current_same,
-    #|    MAX(CASE WHEN c.use_saved_environment=0 AND c.same_environment=0 THEN 1 ELSE 0 END) AS current_different
+    #|    bool_or(c.use_saved_environment) AS saved_available,
+    #|    bool_or(NOT c.use_saved_environment AND c.same_environment) AS current_same,
+    #|    bool_or(NOT c.use_saved_environment AND NOT c.same_environment) AS current_different
     #|  FROM pinned_jobs j LEFT JOIN candidates c ON c.job_id=j.id AND c.preference=1
     #|  GROUP BY j.id
     #|)
-    #|SELECT EXISTS (SELECT 1 FROM options WHERE saved_available=0) AS saved_unavailable,
-    #|  EXISTS (SELECT 1 FROM options WHERE current_same=0) AS changed,
-    #|  EXISTS (SELECT 1 FROM options WHERE current_different=1) AS may_change
-  let row = tx.query_one(query, params=[run_id])
+    #|SELECT EXISTS (SELECT 1 FROM options WHERE saved_available IS NOT TRUE) AS saved_unavailable,
+    #|  EXISTS (SELECT 1 FROM options WHERE current_same IS NOT TRUE) AS changed,
+    #|  EXISTS (SELECT 1 FROM options WHERE current_different) AS may_change
+  let row = tx.query_one(query, params=[run_id.0])
   if row.get_name("saved_unavailable") {
     SavedUnavailable
   } else if row.get_name("changed") {
@@ -70,12 +69,12 @@ pub async fn rerun_environment_changes(
   let changes : Map[RunNumber, RerunEnvironmentChange] = Map([])
   for
     row in tx.query_all(
-      "SELECT id, number FROM pipeline_current_run WHERE repository_id=? AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS BIGINT) FROM json_each(?))",
-      params=[repository_id, ToJson::to_json(numbers).stringify()],
+      "SELECT id, number FROM pipeline_current_run WHERE repository_id=$1 AND merge_check_id IS NOT NULL AND status='completed' AND number IN (SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text($2::text::jsonb))",
+      params=[repository_id.0, ToJson::to_json(numbers).stringify()],
     ) {
-    changes[row.get_name("number")] = rerun_environment_change(
+    changes[@ids.Id::new(row.get_name("number"))] = rerun_environment_change(
       tx,
-      row.get_name("id"),
+      @ids.Id::new(row.get_name("id")),
     )
   }
   changes
@@ -88,7 +87,7 @@ pub async fn provider_environments(
 ) -> Array[@environment.Profile] {
   tx
   .query_all(
-    "SELECT id,environment_json,is_default FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NULL ORDER BY ordinal,id",
+    "SELECT id,environment_json,is_default FROM pipeline_provider_environment WHERE provider_id=$1 AND current_environment_id IS NULL ORDER BY ordinal,id",
     params=[provider_id],
   )
   .map(row => {
@@ -106,7 +105,7 @@ pub async fn linux_provider(
   provider_id : Int64,
 ) -> Bool {
   tx.query_opt(
-    "SELECT 1 FROM pipeline_provider_label WHERE provider_id=? AND label='linux'",
+    "SELECT 1 FROM pipeline_provider_label WHERE provider_id=$1 AND label='linux'",
     params=[provider_id],
   )
   is Some(_)
@@ -119,7 +118,7 @@ pub async fn has_provider_label(
   label : String,
 ) -> Bool {
   tx.query_opt(
-    "SELECT 1 FROM pipeline_provider_label WHERE provider_id=? AND label=?",
+    "SELECT 1 FROM pipeline_provider_label WHERE provider_id=$1 AND label=$2",
     params=[provider_id, label],
   )
   is Some(_)
@@ -132,7 +131,7 @@ pub async fn delete_environment_profile(
   provider_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "DELETE FROM pipeline_provider_environment WHERE id=? AND provider_id=?",
+    "DELETE FROM pipeline_provider_environment WHERE id=$1 AND provider_id=$2",
     params=[id, provider_id],
   )
 }
@@ -143,7 +142,7 @@ pub async fn clear_profile_defaults(
   provider_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider_environment SET name='__editing_' || id,is_default=0 WHERE provider_id=? AND current_environment_id IS NULL",
+    "UPDATE pipeline_provider_environment SET name='__editing_' || id,is_default=FALSE WHERE provider_id=$1 AND current_environment_id IS NULL",
     params=[provider_id],
   )
 }
@@ -155,7 +154,7 @@ pub async fn archive_profile(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,?,environment_json,labels_json,0,ordinal,id,release_json FROM pipeline_provider_environment WHERE id=?",
+    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,$1,environment_json,labels_json,FALSE,ordinal,id,release_json FROM pipeline_provider_environment WHERE id=$2",
     params=[name, id],
   )
 }
@@ -170,7 +169,7 @@ pub async fn update_profile(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider_environment SET name=?,environment_json=?,labels_json=?,is_default=?,ordinal=?,release_json=CASE WHEN ? THEN release_json ELSE NULL END WHERE id=?",
+    "UPDATE pipeline_provider_environment SET name=$1,environment_json=$2,labels_json=$3,is_default=$4,ordinal=$5,release_json=CASE WHEN $6 THEN release_json ELSE NULL END WHERE id=$7",
     params=[
       value.name,
       ToJson::to_json(value).stringify(),
@@ -192,7 +191,7 @@ pub async fn insert_profile(
   ordinal : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES(?,?,?,?,?,?)",
+    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal) VALUES($1,$2,$3,$4,$5,$6)",
     params=[
       provider_id,
       value.name,
@@ -210,21 +209,21 @@ pub async fn publish_profiles(
   provider_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_provider SET config_revision=config_revision+1,control_status='pending' WHERE id=?",
+    "UPDATE pipeline_provider SET config_revision=config_revision+1,control_status='pending' WHERE id=$1",
     params=[provider_id],
   )
 }
 
 ///|
 pub async fn job_environments(
-  client : @database.DbClient,
+  client : @database.Database,
   run_id : RunId,
 ) -> Map[String, @environment.Definition] {
   let result : Map[String, @environment.Definition] = Map([])
   for
     row in client.query_all(
-      "SELECT j.job_key,e.environment_json FROM pipeline_job j JOIN pipeline_job_saved_runner_image e ON e.job_id=j.id WHERE j.run_id=?",
-      params=[run_id],
+      "SELECT j.job_key,e.environment_json FROM pipeline_job j JOIN pipeline_job_saved_runner_image e ON e.job_id=j.id WHERE j.run_id=$1",
+      params=[run_id.0],
     ) {
     result[row.get_name("job_key")] = @json.from_json(
       @json.parse((row.get_name("environment_json") : String)),

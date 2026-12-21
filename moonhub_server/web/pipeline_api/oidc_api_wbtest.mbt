@@ -173,14 +173,12 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),
           )
-          let text = pool.with_client(client => {
-            @db_test.attempt_logs(
-              client,
+          let text = @db_test.attempt_logs(
+              pool,
               @runtime.parse_attempt_id(assignment.attempt_id),
             )
             .map(row => (row.content : String))
             .join("")
-          })
           assert_eq(report.conclusion, "success", msg=text)
           assert_true(report.reported)
           if index == 0 {
@@ -189,12 +187,10 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
               "1111",
             )
             assert_true(!text.contains("eyJ"))
-            let outputs = pool.with_client(client => {
-              @db_test.job_outputs(
-                client,
-                @runtime.parse_attempt_id(assignment.attempt_id),
-              ).map(row => @json.parse((row.outputs_json : String)))
-            })
+            let outputs = @db_test.job_outputs(
+              pool,
+              @runtime.parse_attempt_id(assignment.attempt_id),
+            ).map(row => @json.parse((row.outputs_json : String)))
             assert_true(
               outputs is [Object(fields)] &&
               !fields.contains("jwt") &&
@@ -239,13 +235,11 @@ async test "OIDC upstream AWS Action exchanges a verifiable identity through rea
         version: 1,
         execution_id: "e".repeat(32),
       })
-      let repository_id = pool.with_client(client => {
-        (
-          @db_test.run_repository(
-            client,
-            @protocol.parse_decimal(a.run_id).unwrap(),
-          ) : Int64)
-      })
+      let repository_id = (
+        @db_test.run_repository(
+          pool,
+          @protocol.parse_decimal(a.run_id).unwrap(),
+        ) : Int64)
       let config : Json = {
         "root": root,
         "token": grant.token,

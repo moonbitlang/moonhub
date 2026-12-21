@@ -180,14 +180,16 @@ async test "runner LFS transfer reads only pinned repository objects" {
       assert_eq(code, 0, msg=output.text())
       assert_false(output.text().contains(grant.token))
     }
-    pool.with_client(connection => {
+    {
+      let connection = pool
+
       ignore(
         @db_test.exhaust_dependency_requests(
           connection,
           @identity.hash_token(grant.token),
         ),
       )
-    })
+    }
     let mut sent = 0
     try
       coordinator.stream_dependency_lfs(root, grant.token, repo.path(), sha, (

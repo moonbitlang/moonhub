@@ -12,7 +12,7 @@ pub async fn claim_source(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Clai
 
 pub async fn consume_request(@database.DbTransaction, String) -> Unit
 
-pub async fn expire_runtime(@database.DbClient, Int64) -> Unit
+pub async fn expire_runtime(@database.Database, Int64) -> Unit
 
 pub async fn grant_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
 

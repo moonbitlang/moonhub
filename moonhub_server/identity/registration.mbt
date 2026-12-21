@@ -22,19 +22,16 @@ pub async fn list_registration_codes(
     raise @domain.Forbidden(message="site administrator required")
   }
   let page_size = 25L
+  pool.with_read_snapshot(tx => {
+    let row = @queries.count_codes(tx, status, query)
 
-  pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      let row = @queries.count_codes(tx, status, query)
+    let total = row
+    let pages = if total == 0L { 1L } else { (total - 1L) / page_size + 1L }
+    let page = page.clamp(min=1L, max=pages)
+    let offset = (page - 1L) * page_size
+    let codes = @queries.list_codes(tx, status, query, page_size, offset)
 
-      let total = row
-      let pages = if total == 0L { 1L } else { (total - 1L) / page_size + 1L }
-      let page = page.clamp(min=1L, max=pages)
-      let offset = (page - 1L) * page_size
-      let codes = @queries.list_codes(tx, status, query, page_size, offset)
-
-      { codes, total, first: offset + 1L, page, pages, }
-    })
+    { codes, total, first: offset + 1L, page, pages, }
   })
 }
 
@@ -47,12 +44,10 @@ pub async fn get_registration_code(
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
-  pool.with_client(client => {
-    guard @queries.find_code(client, id) is Some(row) else {
-      raise @domain.NotFound(message="registration code not found")
-    }
-    row
-  })
+  guard @queries.find_code(pool, id) is Some(row) else {
+    raise @domain.NotFound(message="registration code not found")
+  }
+  row
 }
 
 ///|
@@ -71,14 +66,12 @@ pub async fn generate_registration_codes(
     )
   }
   let mnemonic = registration_mnemonic(mnemonic)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      for _ in 0..<count {
-        ignore(
-          @queries.insert_code(tx, "mh-\{random_hex(16)}", mnemonic, actor.id),
-        )
-      }
-    })
+  pool.with_transaction(tx => {
+    for _ in 0..<count {
+      ignore(
+        @queries.insert_code(tx, "mh-\{random_hex(16)}", mnemonic, actor.id),
+      )
+    }
   })
 }
 
@@ -104,11 +97,9 @@ pub async fn set_registration_code_mnemonic(
     raise @domain.Forbidden(message="site administrator required")
   }
   let mnemonic = registration_mnemonic(mnemonic)
-  pool.with_client(client => {
-    guard @queries.set_mnemonic(client, mnemonic, id) == 1 else {
-      raise @domain.NotFound(message="registration code not found")
-    }
-  })
+  guard @queries.set_mnemonic(pool, mnemonic, id) == 1 else {
+    raise @domain.NotFound(message="registration code not found")
+  }
 }
 
 ///|
@@ -120,11 +111,9 @@ pub async fn revoke_registration_code(
   guard actor.is_site_admin else {
     raise @domain.Forbidden(message="site administrator required")
   }
-  pool.with_client(client => {
-    guard @queries.revoke_code(client, id) == 1 else {
-      raise @domain.NotFound(message="unused registration code not found")
-    }
-  })
+  guard @queries.revoke_code(pool, id) == 1 else {
+    raise @domain.NotFound(message="unused registration code not found")
+  }
 }
 
 ///|
@@ -164,33 +153,31 @@ pub async fn request_registration_email(
   guard @domain.valid_email(email) else {
     raise @domain.BadRequest(message="Enter a valid email address.")
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let code_id = available_registration_code_id(tx, code)
-      let browser_hash = hash_token(browser_secret)
-      let recent = @queries.recent_verifications(tx, code_id)
+  pool.with_transaction(tx => {
+    let code_id = available_registration_code_id(tx, code)
+    let browser_hash = hash_token(browser_secret)
+    let recent = @queries.recent_verifications(tx, code_id)
 
-      guard !(recent.cooling_down : Bool) && (recent.count : Int64) < 5L else {
-        raise @domain.BadRequest(
-          message="Please wait before requesting another verification email.",
-        )
-      }
-      let verification_code = random_hex(16)
-      let row = @queries.insert_verification(
-        tx,
-        code_id,
-        browser_hash,
-        email,
-        hash_token(verification_code),
+    guard !(recent.cooling_down : Bool) && (recent.count : Int64) < 5L else {
+      raise @domain.BadRequest(
+        message="Please wait before requesting another verification email.",
       )
+    }
+    let verification_code = random_hex(16)
+    let row = @queries.insert_verification(
+      tx,
+      code_id,
+      browser_hash,
+      email,
+      hash_token(verification_code),
+    )
 
-      let id = row
-      let body =
-        $|Your MoonHub email verification code is \{verification_code}.
-        $|Enter it on the registration page within 30 minutes.
-        $|If you did not request this, you can ignore this email.
-      ignore(@outbox.enqueue_verification(tx, id, email, body))
-    })
+    let id = row
+    let body =
+      $|Your MoonHub email verification code is \{verification_code}.
+      $|Enter it on the registration page within 30 minutes.
+      $|If you did not request this, you can ignore this email.
+    ignore(@outbox.enqueue_verification(tx, id, email, body))
   })
 }
 
@@ -199,9 +186,7 @@ pub async fn registration_email(
   pool : @database.Database,
   browser_secret : String,
 ) -> String? {
-  pool.with_client(client => {
-    @queries.registration_email(client, hash_token(browser_secret))
-  })
+  @queries.registration_email(pool, hash_token(browser_secret))
 }
 
 ///|
@@ -230,42 +215,40 @@ pub async fn register_user(
   }
   let verification_code = verification_code.trim().to_owned().to_lower()
   let browser_hash = hash_token(browser_secret)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard verification_code.length() == 32 &&
-        @queries.find_verification(tx, browser_hash) is Some(verification) &&
-        (verification.token_hash : String) == hash_token(verification_code) else {
-        raise @domain.BadRequest(
-          message="The email verification code is invalid or expired.",
-        )
-      }
-      let email : String = verification.email
-      let code_id : Int64 = verification.registration_code_id
-      guard !@queries.username_reserved(tx, name_key) else {
-        raise @domain.BadRequest(message="This username is already in use.")
-      }
-      guard @queries.register_user(
-          tx,
-          name_key,
-          display_name,
-          email,
-          hash_password(password),
-        )
-        is Some(row) else {
-        raise @domain.BadRequest(
-          message="This username or email is already in use.",
-        )
-      }
-      let user_id = row
-      ensure_personal_namespace(tx, {
-        id: user_id,
+  pool.with_transaction(tx => {
+    guard verification_code.length() == 32 &&
+      @queries.find_verification(tx, browser_hash) is Some(verification) &&
+      (verification.token_hash : String) == hash_token(verification_code) else {
+      raise @domain.BadRequest(
+        message="The email verification code is invalid or expired.",
+      )
+    }
+    let email : String = verification.email
+    let code_id : Int64 = verification.registration_code_id
+    guard !@queries.username_reserved(tx, name_key) else {
+      raise @domain.BadRequest(message="This username is already in use.")
+    }
+    guard @queries.register_user(
+        tx,
         name_key,
         display_name,
-        is_site_admin: false,
-        time_zone: None,
-      })
-      redeem_registration_code(tx, code_id, user_id)
-      create_session_token(tx, user_id)
+        email,
+        hash_password(password),
+      )
+      is Some(row) else {
+      raise @domain.BadRequest(
+        message="This username or email is already in use.",
+      )
+    }
+    let user_id = row
+    ensure_personal_namespace(tx, {
+      id: user_id,
+      name_key,
+      display_name,
+      is_site_admin: false,
+      time_zone: None,
     })
+    redeem_registration_code(tx, code_id, user_id)
+    create_session_token(tx, user_id)
   })
 }

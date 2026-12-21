@@ -3,10 +3,9 @@ package "hackwaly/moonhub_server/database"
 
 import {
   "hackwaly/moonhub_api/v1",
-  "hackwaly/moonhub_shared_types/ids",
+  "moonbit-community/postgres/client",
   "moonbitlang/async",
   "moonbitlang/core/json",
-  "moonbitstack/moondb",
 }
 
 // Values
@@ -45,32 +44,26 @@ pub(all) struct CompletedRun {
 }
 
 type Database
+pub async fn Database::batch_execute(Self, String) -> Unit
 pub fn Database::close(Self) -> Unit
+pub async fn Database::execute(Self, String, params? : Array[&@client.ToSql]) -> Int32
 pub async fn Database::git_hook_environment(Self) -> Map[String, String]
-pub async fn[A] Database::with_client(Self, async (DbClient) -> A) -> A
-
-type DbClient
-pub async fn DbClient::batch_execute(Self, String) -> Unit raise @moondb.DbError
-pub async fn DbClient::execute(Self, String, params? : Array[&DbParam]) -> Int32 raise @moondb.DbError
-pub async fn DbClient::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
-pub async fn DbClient::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
-pub async fn DbClient::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
-pub async fn[A] DbClient::with_read_snapshot(Self, async (DbReadSnapshot) -> A) -> A
-pub async fn[A] DbClient::with_transaction(Self, async (DbTransaction) -> A) -> A
+pub async fn Database::query_all(Self, String, params? : Array[&@client.ToSql]) -> Array[@client.Row]
+pub async fn Database::query_one(Self, String, params? : Array[&@client.ToSql]) -> @client.Row
+pub async fn Database::query_opt(Self, String, params? : Array[&@client.ToSql]) -> @client.Row?
+pub async fn[A] Database::with_read_snapshot(Self, async (DbReadSnapshot) -> A) -> A
+pub async fn[A] Database::with_transaction(Self, async (DbTransaction) -> A) -> A
 
 type DbReadSnapshot
-pub async fn DbReadSnapshot::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
-pub async fn DbReadSnapshot::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
-pub async fn DbReadSnapshot::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
-
-type DbRow
-pub fn[T : DbFromValue] DbRow::get_name(Self, String) -> T raise @moondb.DbError
+pub async fn DbReadSnapshot::query_all(Self, String, params? : Array[&@client.ToSql]) -> Array[@client.Row]
+pub async fn DbReadSnapshot::query_one(Self, String, params? : Array[&@client.ToSql]) -> @client.Row
+pub async fn DbReadSnapshot::query_opt(Self, String, params? : Array[&@client.ToSql]) -> @client.Row?
 
 type DbTransaction
-pub async fn DbTransaction::execute(Self, String, params? : Array[&DbParam]) -> Int32 raise @moondb.DbError
-pub async fn DbTransaction::query_all(Self, String, params? : Array[&DbParam]) -> Array[DbRow] raise @moondb.DbError
-pub async fn DbTransaction::query_one(Self, String, params? : Array[&DbParam]) -> DbRow raise @moondb.DbError
-pub async fn DbTransaction::query_opt(Self, String, params? : Array[&DbParam]) -> DbRow? raise @moondb.DbError
+pub async fn DbTransaction::execute(Self, String, params? : Array[&@client.ToSql]) -> Int32
+pub async fn DbTransaction::query_all(Self, String, params? : Array[&@client.ToSql]) -> Array[@client.Row]
+pub async fn DbTransaction::query_one(Self, String, params? : Array[&@client.ToSql]) -> @client.Row
+pub async fn DbTransaction::query_opt(Self, String, params? : Array[&@client.ToSql]) -> @client.Row?
 pub fn DbTransaction::reader(Self) -> DbReadSnapshot
 
 #derive(@json.FromJson, @json.ToJson)
@@ -272,22 +265,3 @@ pub(all) struct WorkflowEvent {
 // Type aliases
 
 // Traits
-pub trait DbFromValue {
-  fn from_db_value(@moondb.Value) -> Self raise @moondb.DbError
-}
-pub impl DbFromValue for Bool
-pub impl DbFromValue for Int64
-pub impl DbFromValue for String
-pub impl[T : DbFromValue] DbFromValue for T?
-pub impl[Tag] DbFromValue for @ids.Id[Tag]
-pub impl[Tag] DbFromValue for @ids.Version[Tag]
-
-pub trait DbParam {
-  fn to_db_value(Self) -> @moondb.Value
-}
-pub impl DbParam for Bool
-pub impl DbParam for Int64
-pub impl DbParam for String
-pub impl[T : DbParam] DbParam for T?
-pub impl[Tag] DbParam for @ids.Id[Tag]
-pub impl[Tag] DbParam for @ids.Version[Tag]

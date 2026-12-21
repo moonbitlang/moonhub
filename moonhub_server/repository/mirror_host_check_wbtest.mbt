@@ -34,7 +34,7 @@ async test "host initialization binds confirmation to its scanned key saved addr
       _ => fail("confirmed superseded scan")
     }
     let second = push_mirrors(pool, actor, repo)[0].host_check.unwrap()
-    pool.with_client(client => ignore(@db_test.expire_host_check(client)))
+    ignore(@db_test.expire_host_check(pool))
     assert_true(push_mirrors(pool, actor, repo)[0].host_check is None)
     try
       confirm_mirror_host(pool, root, actor, repo, id, 1L, second.challenge)

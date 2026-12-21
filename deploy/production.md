@@ -238,6 +238,12 @@ only the default image. It rejects
 an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 (default 180 seconds, maximum 600).
 
+Preflight accepts only schemas 80 and 81. Before the stopped-write
+[upgrade to 81](../db/README.md), measure the boolean table rewrites and
+peak disk usage on a production-sized copy and confirm the startup budget.
+Keep the schema 80 backup and matching images together for rollback.
+Provider pause journals retain numeric flags across this transition.
+
 Failures after the recovery pointer is written attempt to restore old bindings and
 the matching binary and unit. Rollback archives the candidate definitions too;
 it does not restore the Web database. Recovery first checks the journal against

@@ -106,7 +106,7 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   assert.equal(assignment.version, 20);
   assert.deepEqual(assignment.job.steps[0].kind[1].reference, { kind: 'github', repository: 'actions/checkout', path: null, revision: 'v4' });
   assert.equal(report.steps[0].state, 'success');
-  const run = query('SELECT * FROM pipeline_run WHERE id = ?', Number(assignment.run_id))[0];
+  const run = query('SELECT * FROM pipeline_run WHERE id = $1', Number(assignment.run_id))[0];
   const context = JSON.parse(run.context_json);
   assert.equal(context.repository, 'root/demo');
   assert.equal(context.sha, run.commit_sha);
@@ -121,7 +121,7 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
   const step = assignment.job.steps.at(-1);
   assert.equal(step.env.TESTED_SHA, context.sha);
   assert.equal(step.env.SOURCE_BRANCH, context.head_ref);
-  const logs = query('SELECT step_id, content AS text FROM pipeline_log_chunk WHERE attempt_id = ? ORDER BY sequence', Number(assignment.attempt_id));
+  const logs = query('SELECT step_id, content AS text FROM pipeline_log_chunk WHERE attempt_id = $1 ORDER BY sequence', Number(assignment.attempt_id));
   if (setup) {
     assert.deepEqual(assignment.job.steps[1].kind, ['SetupMoonBit', moonbitVersion]);
     assert.equal(report.steps[1].state, 'success');

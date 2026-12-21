@@ -69,9 +69,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
     assert_eq(c.results.artifact_rpc(grant.token, "ListArtifacts", list), {
       "artifacts": [],
     })
-    let key : String = pool.with_client(client => {
-      @db_test.artifact_storage_key(client, id)
-    })
+    let key : String = @db_test.artifact_storage_key(pool, id)
     let directory = artifact_directory(root, key)
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"old")
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"abc")
@@ -86,10 +84,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
     } noraise {
       _ => fail("commit succeeded without its data directory")
     }
-    assert_eq(
-      pool.with_client(client => (@db_test.artifact_state(client, id) : String)),
-      "pending",
-    )
+    assert_eq((@db_test.artifact_state(pool, id) : String), "pending")
     @fs.rename(directory + "-offline", directory)
     c.results.commit_artifact_blocks(root, id, sig, ["Yg==", "YQ=="])
     // A lost response can replay the commit safely; reordered bytes cannot.
@@ -276,13 +271,13 @@ async test "artifact runtime credentials are execution fenced and separate from 
     } noraise {
       _ => fail("forged runtime job")
     }
-    pool.with_client(client => {
+    {
       assert_eq(
-        (@db_test.artifact_runtime_hash(client) : String),
+        (@db_test.artifact_runtime_hash(pool) : String),
         @identity.hash_token(grant.token),
       )
-      assert_false(@db_test.artifact_runtime_hash(client) == grant.token)
-    })
+      assert_false(@db_test.artifact_runtime_hash(pool) == grant.token)
+    }
     c.runtime.revoke_provider(
       @identity.active_user_by_name(pool, "admin"),
       provider.id,
@@ -694,9 +689,7 @@ async test "artifact upload exceeds the old byte and block limits while cache li
     )
     c.results.stage_artifact_block(root, id, sig, "first", b"x")
     // Account for a large staged block without allocating a multi-GiB fixture.
-    pool.with_client(client => {
-      ignore(@db_test.set_block_size(client, 2147483647L, id))
-    })
+    ignore(@db_test.set_block_size(pool, 2147483647L, id))
     c.results.stage_artifact_block(root, id, sig, "second", b"x")
     try c.results.stage_artifact_block(root, id, sig, "third", b"x") catch {
       @domain.BadRequest(_) => ()
@@ -754,9 +747,7 @@ async test "artifact upload exceeds the old byte and block limits while cache li
       "signed_upload_url",
     )
     c.results.stage_artifact_block(root, cache, cache_sig, "first", b"x")
-    pool.with_client(client => {
-      ignore(@db_test.set_block_size(client, 536870912L, cache))
-    })
+    ignore(@db_test.set_block_size(pool, 536870912L, cache))
     try
       c.results.stage_artifact_block(root, cache, cache_sig, "second", b"x")
     catch {
@@ -789,7 +780,7 @@ async test "artifact upload exceeds the old byte and block limits while cache li
     } noraise {
       _ => fail("cache accepted an oversized block list")
     }
-    assert_true(pool.with_client(client => @db_test.foreign_keys_valid(client)))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -849,11 +840,7 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
       _ => fail("oversized block accepted")
     }
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"abc")
-    pool.with_client(client => {
-      ignore(
-        @db_test.set_block_size(client, @results.maximum_artifact_bytes, id),
-      )
-    })
+    ignore(@db_test.set_block_size(pool, @results.maximum_artifact_bytes, id))
     try c.results.stage_artifact_block(root, id, sig, "Yg==", b"x") catch {
       @domain.BadRequest(_) => ()
       err => raise err
@@ -861,9 +848,7 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
       _ => fail("artifact quota ignored")
     }
     // The failed request did not leave its temporary block behind.
-    let key : String = pool.with_client(client => {
-      @db_test.artifact_storage_key(client, id)
-    })
+    let key : String = @db_test.artifact_storage_key(pool, id)
     assert_eq(@fs.readdir(artifact_directory(root, key)).length(), 1)
     let orphan = "d".repeat(64)
     @fs.mkdir(artifact_directory(root, orphan), permission=0o700)
@@ -872,12 +857,10 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
     c.results.cleanup_artifacts(root)
     assert_false(@fs.exists(artifact_directory(root, key)))
     assert_false(@fs.exists(artifact_directory(root, orphan)))
-    pool.with_client(client => {
-      assert_true(@db_test.artifact_count(client) == 0)
-      assert_true(@db_test.artifact_runtime_count(client) == 0)
-      assert_true(@db_test.artifact_capability_count(client) == 0)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    assert_true(@db_test.artifact_count(pool) == 0)
+    assert_true(@db_test.artifact_runtime_count(pool) == 0)
+    assert_true(@db_test.artifact_capability_count(pool) == 0)
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -890,9 +873,7 @@ async test "artifact capabilities expire independently and cancellation fences a
       c.results.artifact_rpc(grant.token, "CreateArtifact", create),
       "signed_upload_url",
     )
-    pool.with_client(client => {
-      ignore(@db_test.expire_artifact_capability(client, clock.val))
-    })
+    ignore(@db_test.expire_artifact_capability(pool, clock.val))
     try c.results.stage_artifact_block(root, id, sig, "YQ==", b"x") catch {
       @domain.Unauthorized(_) => ()
       err => raise err
@@ -914,15 +895,13 @@ async test "artifact capabilities expire independently and cancellation fences a
       execution_id: "e".repeat(32),
       origin: "https://moonhub.example",
     })
-    pool.with_client(client => {
-      ignore(
-        @db_test.expire_artifact_runtime(
-          client,
-          clock.val,
-          @identity.hash_token(grant.token),
-        ),
-      )
-    })
+    ignore(
+      @db_test.expire_artifact_runtime(
+        pool,
+        clock.val,
+        @identity.hash_token(grant.token),
+      ),
+    )
     try
       ignore(
         c.results.artifact_rpc(
@@ -979,15 +958,9 @@ async test "concurrent blocks share the last byte of artifact quota" {
       "signed_upload_url",
     )
     c.results.stage_artifact_block(root, id, sig, "first", b"x")
-    pool.with_client(client => {
-      ignore(
-        @db_test.set_block_size(
-          client,
-          @results.maximum_artifact_bytes - 1L,
-          id,
-        ),
-      )
-    })
+    ignore(
+      @db_test.set_block_size(pool, @results.maximum_artifact_bytes - 1L, id),
+    )
     @async.with_task_group(group => {
       let tasks = [
         for block in ["second", "third"] => {
@@ -1005,9 +978,7 @@ async test "concurrent blocks share the last byte of artifact quota" {
       ]
       assert_true(tasks[0].wait() != tasks[1].wait())
     })
-    pool.with_client(client => {
-      let row = @db_test.artifact_total_size(client, id)
-      assert_eq((row.total : Int64), @results.maximum_artifact_bytes)
-    })
+    let row = @db_test.artifact_total_size(pool, id)
+    assert_eq((row.total : Int64), @results.maximum_artifact_bytes)
   })
 }

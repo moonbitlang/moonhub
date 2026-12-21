@@ -5,8 +5,8 @@ pub async fn output_merge_number(
 ) -> Int64? {
   tx
   .query_one(
-    "SELECT m.number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=?",
-    params=[id],
+    "SELECT m.number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=$1",
+    params=[id.0],
   )
   .get_name("number")
 }
@@ -20,7 +20,7 @@ pub struct JobNeed {
 }
 
 ///|
-fn decode_job_need(row : @database.DbRow) -> JobNeed raise {
+fn decode_job_need(row : @pgclient.Row) -> JobNeed raise {
   {
     job_key: row.get_name("job_key"),
     matrix_group: row.get_name("matrix_group"),
@@ -41,8 +41,8 @@ pub async fn job_needs(
 ) -> Array[JobNeed] {
   tx
   .query_all(
-    "SELECT j.job_key,j.matrix_group,j.conclusion,COALESCE(o.outputs_json,call_output.outputs_json) AS outputs_json FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output call_output ON call_output.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=? AND j.status='completed' ORDER BY COALESCE(o.id,0),j.ordinal",
-    params=[run_id],
+    "SELECT j.job_key,j.matrix_group,j.conclusion,COALESCE(o.outputs_json,call_output.outputs_json) AS outputs_json FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output call_output ON call_output.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=$1 AND j.status='completed' ORDER BY COALESCE(o.id,0),j.ordinal",
+    params=[run_id.0],
   )
   .map(decode_job_need)
 }
@@ -53,8 +53,8 @@ pub async fn output_secrets(
   id : @ids.AttemptId,
 ) -> Array[SecretValue] {
   tx
-  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=?", params=[
-    id,
+  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=$1", params=[
+    id.0,
   ])
   .map(decode_secret_value)
 }
@@ -67,8 +67,8 @@ pub async fn insert_outputs(
   outputs : Map[String, String],
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_job_output(job_id,attempt_id,outputs_json) VALUES(?,?,?)",
-    params=[job_id, id, ToJson::to_json(outputs).stringify()],
+    "INSERT INTO pipeline_job_output(job_id,attempt_id,outputs_json) VALUES($1,$2,$3)",
+    params=[job_id.0, id.0, ToJson::to_json(outputs).stringify()],
   )
 }
 
@@ -79,8 +79,8 @@ pub async fn output_bytes(
 ) -> Int64 {
   tx
   .query_one(
-    "SELECT COALESCE(SUM(octet_length(COALESCE(o.outputs_json,c.outputs_json))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output c ON c.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=?",
-    params=[run_id],
+    "SELECT COALESCE(SUM(octet_length(COALESCE(o.outputs_json,c.outputs_json))),0) AS bytes FROM pipeline_job j LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id LEFT JOIN pipeline_job_output o ON o.job_id=COALESCE(reuse.source_job_id,j.id) LEFT JOIN pipeline_call_output c ON c.job_id=COALESCE(reuse.source_job_id,j.id) WHERE j.run_id=$1",
+    params=[run_id.0],
   )
   .get_name("bytes")
 }

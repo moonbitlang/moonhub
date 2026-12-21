@@ -298,9 +298,7 @@ async test "real runner terminates a job after the shared output budget rejects 
       if !logs.contains("coordinator rejected job outputs") {
         fail(logs)
       }
-      pool.with_client(client => {
-        assert_eq((@db_test.job_output_total(client) : Int64), 8L)
-      })
+      assert_eq((@db_test.job_output_total(pool) : Int64), 8L)
     },
     workflow~,
   )

@@ -57,111 +57,109 @@ pub async fn merge_check_details(
       rules.get_or_init(path, () => []).push((kind, name))
     }
   }
-  pool.with_client(client => {
-    let rows = @store.details(client, mr.id, version, use_rules)
-    let groups : Map[String, MergeCheckDetail] = Map([])
-    for row in rows {
-      let path : String = row.workflow_path
-      let raw_state : String = row.state
-      let candidate = (row.commit_sha : String?).unwrap_or("")
-      let run_id : @ids.RunId? = row.run_id
-      let deferred = raw_state == "completed" &&
-        run_id is None &&
-        (row.conclusion : String) == "skipped"
-      let results = []
-      let selectors = rules.get(path).unwrap_or([])
-      for kind in ["job", "check"] {
-        let required = selectors.filter_map(pair => {
-          let (selector_kind, name) = pair
-          if selector_kind == kind {
-            Some(name)
-          } else {
-            None
-          }
-        })
-        let counts : Map[String, Int32] = Map([])
-        let entries = if run_id is Some(id) {
-          merge_result_rows(client, scope.id, id, candidate, kind)
+  let rows = @store.details(pool, mr.id, version, use_rules)
+  let groups : Map[String, MergeCheckDetail] = Map([])
+  for row in rows {
+    let path : String = row.workflow_path
+    let raw_state : String = row.state
+    let candidate = (row.commit_sha : String?).unwrap_or("")
+    let run_id : @ids.RunId? = row.run_id
+    let deferred = raw_state == "completed" &&
+      run_id is None &&
+      (row.conclusion : String) == "skipped"
+    let results = []
+    let selectors = rules.get(path).unwrap_or([])
+    for kind in ["job", "check"] {
+      let required = selectors.filter_map(pair => {
+        let (selector_kind, name) = pair
+        if selector_kind == kind {
+          Some(name)
         } else {
-          []
+          None
         }
-        for entry in entries {
-          if (entry.name : String?) is Some(name) && required.contains(name) {
-            counts[name] = counts.get(name).unwrap_or(0) + 1
-          }
-        }
-        for entry in entries {
-          let configured_name : String? = entry.name
-          let name = configured_name.unwrap_or(entry.job_key)
-          let is_required = configured_name is Some(name) &&
-            counts.get(name) == Some(1)
-          results.push({
-            kind,
-            name,
-            job_id: Some(entry.job_id),
-            state: check_result_state(entry.status, entry.conclusion),
-            required: is_required,
-          })
-        }
-        for name in required {
-          let count = counts.get(name).unwrap_or(0)
-          if count != 1 {
-            let state = if count > 1 {
-              "ambiguous"
-            } else if deferred {
-              "deferred"
-            } else if raw_state == "completed" || raw_state == "error" {
-              "missing"
-            } else {
-              "waiting"
-            }
-            results.push({ kind, name, state, job_id: None, required: true, })
-          }
+      })
+      let counts : Map[String, Int32] = Map([])
+      let entries = if run_id is Some(id) {
+        merge_result_rows(pool, scope.id, id, candidate, kind)
+      } else {
+        []
+      }
+      for entry in entries {
+        if (entry.name : String?) is Some(name) && required.contains(name) {
+          counts[name] = counts.get(name).unwrap_or(0) + 1
         }
       }
+      for entry in entries {
+        let configured_name : String? = entry.name
+        let name = configured_name.unwrap_or(entry.job_key)
+        let is_required = configured_name is Some(name) &&
+          counts.get(name) == Some(1)
+        results.push({
+          kind,
+          name,
+          job_id: Some(entry.job_id),
+          state: check_result_state(entry.status, entry.conclusion),
+          required: is_required,
+        })
+      }
+      for name in required {
+        let count = counts.get(name).unwrap_or(0)
+        if count != 1 {
+          let state = if count > 1 {
+            "ambiguous"
+          } else if deferred {
+            "deferred"
+          } else if raw_state == "completed" || raw_state == "error" {
+            "missing"
+          } else {
+            "waiting"
+          }
+          results.push({ kind, name, state, job_id: None, required: true, })
+        }
+      }
+    }
+    groups[path] = {
+      path,
+      name: (row.workflow_name : String?).unwrap_or(path),
+      state: if deferred {
+        "deferred"
+      } else {
+        check_result_state(raw_state, row.conclusion)
+      },
+      run_number: row.linked_run_number,
+      candidate,
+      completed: raw_state == "completed",
+      error: row.last_error,
+      whole_required: whole.contains(path),
+      recorded_required: !use_rules && !(row.automatic : Bool),
+      results,
+    }
+  }
+  for selector in requirements {
+    let (path, _, _) = selector.parts()
+    if !groups.contains(path) {
+      let results = rules
+        .get(path)
+        .unwrap_or([])
+        .map(pair => {
+          let (kind, name) = pair
+          { kind, name, state: "waiting", job_id: None, required: true, }
+        })
       groups[path] = {
         path,
-        name: (row.workflow_name : String?).unwrap_or(path),
-        state: if deferred {
-          "deferred"
-        } else {
-          check_result_state(raw_state, row.conclusion)
-        },
-        run_number: row.linked_run_number,
-        candidate,
-        completed: raw_state == "completed",
-        error: row.last_error,
+        name: path,
+        state: "waiting",
+        run_number: None,
+        candidate: "",
+        completed: false,
+        error: "",
         whole_required: whole.contains(path),
-        recorded_required: !use_rules && !(row.automatic : Bool),
+        recorded_required: false,
         results,
       }
     }
-    for selector in requirements {
-      let (path, _, _) = selector.parts()
-      if !groups.contains(path) {
-        let results = rules
-          .get(path)
-          .unwrap_or([])
-          .map(pair => {
-            let (kind, name) = pair
-            { kind, name, state: "waiting", job_id: None, required: true, }
-          })
-        groups[path] = {
-          path,
-          name: path,
-          state: "waiting",
-          run_number: None,
-          candidate: "",
-          completed: false,
-          error: "",
-          whole_required: whole.contains(path),
-          recorded_required: false,
-          results,
-        }
-      }
-    }
-    let paths = groups.keys().collect()
-    paths.sort()
-    paths.map(path => groups[path])
-  })
+  }
+  let paths = groups.keys().collect()
+  paths.sort()
+  paths.map(path => groups[path])
 }

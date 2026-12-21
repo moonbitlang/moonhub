@@ -19,7 +19,7 @@ pub(all) struct MailSettings {
 }
 
 ///|
-pub async fn settings(client : @database.DbClient) -> MailSettings? {
+pub async fn settings(client : @database.Database) -> MailSettings? {
   client
   .query_opt(
     "SELECT transport, smtp_host, smtp_port, smtp_security, smtp_auth, smtp_username, smtp_password, smtp_tls_trust, smtp_tls_root_cert_file, smtp_helo_name, smtp_from FROM mail_settings WHERE id = 1",
@@ -102,11 +102,11 @@ pub async fn claim_next_email(
         #|  )
         #|  AND NOT EXISTS (
         #|  SELECT 1 FROM collaboration_notification_visible v JOIN "user" u ON u.id = v.user_id
-        #|  JOIN notification_preferences p ON p.user_id = u.id AND p.email_enabled = 1
+        #|  JOIN notification_preferences p ON p.user_id = u.id AND p.email_enabled = TRUE
         #|  JOIN collaboration_notification n ON n.id = v.id JOIN collaboration_event e ON e.id = n.event_id
         #|  LEFT JOIN notification_subscription s ON s.thread_id = v.thread_id AND s.user_id = u.id
         #|  WHERE v.id = email_outbox.notification_id AND u.email = email_outbox.to_email
-        #|    AND (e.recipient_id = u.id OR s.subscribed = 1)
+        #|    AND (e.recipient_id = u.id OR s.subscribed = TRUE)
         #|)
       ),
     ),
@@ -145,9 +145,9 @@ pub async fn claim_next_email(
       (
         #|UPDATE email_outbox
         #|SET locked_at = datetime('now'),
-        #|    locked_by = ? || ':' || gen_random_uuid()::text,
+        #|    locked_by = $1 || ':' || gen_random_uuid()::text,
         #|    attempt_count = attempt_count + 1
-        #|WHERE id = ? AND status = 'pending'
+        #|WHERE id = $2 AND status = 'pending'
         #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))
         #|RETURNING locked_by
       ),
@@ -171,7 +171,7 @@ pub async fn claim_next_email(
 
 ///|
 pub async fn mark_delivered(
-  client : @database.DbClient,
+  client : @database.Database,
   provider_message_id : String,
   id : Int64,
   claim : String,
@@ -181,13 +181,13 @@ pub async fn mark_delivered(
       #|UPDATE email_outbox
       #|SET status = 'sent',
       #|    sent_at = datetime('now'),
-      #|    provider_message_id = ?,
+      #|    provider_message_id = $1,
       #|    body = CASE template WHEN 'password_reset' THEN 'Password reset code removed after delivery.'
       #|      WHEN 'registration_verification' THEN 'Verification code removed after delivery.' ELSE body END,
       #|    locked_at = NULL,
       #|    locked_by = NULL,
       #|    last_error = NULL
-      #|WHERE id = ? AND status = 'pending' AND locked_by = ?
+      #|WHERE id = $2 AND status = 'pending' AND locked_by = $3
     ),
     params=[provider_message_id, id, claim],
   )
@@ -195,7 +195,7 @@ pub async fn mark_delivered(
 
 ///|
 pub async fn mark_failed(
-  client : @database.DbClient,
+  client : @database.Database,
   error : String,
   id : Int64,
   claim : String,
@@ -207,11 +207,11 @@ pub async fn mark_failed(
       #|      WHEN attempt_count >= 10 THEN 'failed'
       #|      ELSE 'pending'
       #|    END,
-      #|    next_attempt_at = datetime('now', '+' || MIN(attempt_count, 10) || ' minutes'),
+      #|    next_attempt_at = datetime('now', '+' || LEAST(attempt_count, 10) || ' minutes'),
       #|    locked_at = NULL,
       #|    locked_by = NULL,
-      #|    last_error = ?
-      #|WHERE id = ? AND status = 'pending' AND locked_by = ?
+      #|    last_error = $1
+      #|WHERE id = $2 AND status = 'pending' AND locked_by = $3
     ),
     params=[error, id, claim],
   )

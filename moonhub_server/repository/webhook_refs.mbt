@@ -56,7 +56,7 @@ pub async fn recover_webhook_refs_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
-  let rows = pool.with_client(client => @repo_db.webhook_refs(client, scope.id))
+  let rows = @repo_db.webhook_refs(pool, scope.id)
   for row in rows {
     let reference : String = row.reference
     let old : String = row.old_sha
@@ -78,9 +78,7 @@ pub async fn recover_webhook_refs_locked(
         message="unconfirmed webhook ref update; inspect repository refs before further writes",
       )
     }
-    pool.with_client(client => {
-      ignore(@repo_db.recover_webhook(client, state, id))
-    })
+    ignore(@repo_db.recover_webhook(pool, state, id))
   }
 }
 
@@ -94,24 +92,20 @@ pub async fn record_deploy_key_webhook_transaction(
   updates : String,
 ) -> Unit {
   guard ref_phase(source_key, phase) is Some(phase) else { return }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @repo_db.deploy_key(tx, key_id, scope.id) is Some(_) else {
-        raise @domain.Forbidden(
-          message="deploy key cannot write this repository",
-        )
-      }
-      let updates = parse_ref_updates(tx, scope.id, phase, updates)
-      record_comparison_refs(tx, scope.id, source_key, phase, updates)
-      record_mirror_refs(tx, scope.id, source_key, phase, updates)
-      record_webhook_refs(
-        tx,
-        scope,
-        DeployKey(key_id),
-        source_key,
-        phase,
-        updates,
-      )
-    })
+  pool.with_transaction(tx => {
+    guard @repo_db.deploy_key(tx, key_id, scope.id) is Some(_) else {
+      raise @domain.Forbidden(message="deploy key cannot write this repository")
+    }
+    let updates = parse_ref_updates(tx, scope.id, phase, updates)
+    record_comparison_refs(tx, scope.id, source_key, phase, updates)
+    record_mirror_refs(tx, scope.id, source_key, phase, updates)
+    record_webhook_refs(
+      tx,
+      scope,
+      DeployKey(key_id),
+      source_key,
+      phase,
+      updates,
+    )
   })
 }

@@ -6,8 +6,8 @@ pub async fn private_dependency(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM pipeline_dependency_grant WHERE repository_id=? AND kind='github' AND target=?",
-    params=[repository_id, target],
+    "SELECT id FROM pipeline_dependency_grant WHERE repository_id=$1 AND kind='github' AND target=$2",
+    params=[repository_id.0, target],
   )
   .map(_ => ())
 }

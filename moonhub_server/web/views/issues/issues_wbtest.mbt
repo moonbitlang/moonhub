@@ -292,7 +292,7 @@ async test "issue discussion pagination excludes creation activity before counti
       None,
     )
     let issue = @collaboration.require_issue(pool, scope, number)
-    pool.with_client(client => ignore(@db_test.backdate_issue(client, issue.id)))
+    ignore(@db_test.backdate_issue(pool, issue.id))
     let base = "/alice/demo/issues/\{number}"
     for i = 1; i <= 51; i = i + 1 {
       ignore(

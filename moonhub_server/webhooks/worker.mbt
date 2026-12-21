@@ -3,10 +3,8 @@ type Assignment = @queries.Assignment
 
 ///|
 async fn claim(pool : @database.Database) -> Assignment? {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      @queries.claim_delivery(tx, @identity.random_hex(16))
-    })
+  pool.with_transaction(tx => {
+    @queries.claim_delivery(tx, @identity.random_hex(16))
   })
 }
 
@@ -38,10 +36,8 @@ pub async fn deliver_next(pool : @database.Database, policy : Policy) -> Bool {
   } else {
     "HTTP \{code}; redirects are not followed"
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      @queries.finish_delivery(tx, job, success, code, error)
-    })
+  pool.with_transaction(tx => {
+    @queries.finish_delivery(tx, job, success, code, error)
   })
   true
 }
@@ -78,7 +74,5 @@ async fn ensure_current_delivery(
   pool : @database.Database,
   job : Assignment,
 ) -> Unit {
-  pool.with_client(client => {
-    guard @queries.is_current(client, job) else { raise Rejected }
-  })
+  guard @queries.is_current(pool, job) else { raise Rejected }
 }

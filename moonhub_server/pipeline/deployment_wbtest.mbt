@@ -142,13 +142,10 @@ async test "deployment waits after dependencies without capacity or credentials 
       c.runtime.queue_reasons(actor, protocol_repo, run.number).get("deploy")
       is Some(WaitingApproval),
     )
-    pool.with_client(client => {
-      assert_eq((@db_test.job_slot_count(client, pending.job_id) : Int64), 0L)
-      assert_eq(
-        (@db_test.job_attempt_count(client, pending.job_id) : Int64),
-        0L,
-      )
-    })
+    {
+      assert_eq((@db_test.job_slot_count(pool, pending.job_id) : Int64), 0L)
+      assert_eq((@db_test.job_attempt_count(pool, pending.job_id) : Int64), 0L)
+    }
     let stage = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
       .unwrap()
@@ -523,9 +520,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       pending.policy_version.0,
       "approved",
     )
-    pool.with_client(client => {
-      @db_test.set_site_admin(client, reviewer.id, false)
-    })
+    @db_test.set_site_admin(pool, reviewer.id, false)
     let claimed = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
       .unwrap()
@@ -534,10 +529,10 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       @runtime.job_deployments(pool, actor, protocol_repo, run.number)[0].state,
       Pending,
     )
-    pool.with_client(client => {
-      assert_eq((@db_test.job_slot_count(client, pending.job_id) : Int64), 0L)
-      @db_test.set_site_admin(client, reviewer.id, true)
-    })
+    {
+      assert_eq((@db_test.job_slot_count(pool, pending.job_id) : Int64), 0L)
+      @db_test.set_site_admin(pool, reviewer.id, true)
+    }
     for _ in 0..<2 {
       c.runtime.review_deployment(
         reviewer,

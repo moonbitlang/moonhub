@@ -109,7 +109,7 @@ async test "issues preserve authors assignees and reject stale edits" {
       _ => fail("assigned an outsider")
     }
     assert_eq(create_issue(pool, scope, alice, "Second", "", None).0, 2L)
-    assert_true(pool.with_client(@db_test.foreign_keys_valid))
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -149,9 +149,7 @@ async test "issues link only to merge requests in the same repository" {
       issue~,
     )
     assert_eq(mr.issue_number, issue.0)
-    let relation : Int64 = pool.with_client(client => {
-      @db_test.linked_issue_id(client, mr.id)
-    })
+    let relation : Int64 = @db_test.linked_issue_id(pool, mr.id)
     assert_eq(relation, require_issue(pool, scope, issue).id.0)
     enqueue_merge(pool, scope, alice, mr, mr.version)
     assert_true(run_next_merge_job(pool, root))
@@ -206,12 +204,12 @@ async test "failed replacement of issue attachment rolls back edit and prior ref
     })
     let original = "a".repeat(64)
     let rejected = "b".repeat(64)
-    pool.with_client(client => {
+    {
       for id in [original, rejected] {
-        ignore(@db_test.seed_issue_attachment(client, id))
+        ignore(@db_test.seed_issue_attachment(pool, id))
       }
-      @db_test.reject_attachment_link(client, rejected)
-    })
+      @db_test.reject_attachment_link(pool, rejected)
+    }
     let body = "![original](/alice/demo/attachments/\{original})"
     let number = create_issue(pool, scope, actor, "Original", body, None)
     let before = require_issue(pool, scope, number)
@@ -233,7 +231,11 @@ async test "failed replacement of issue attachment rolls back edit and prior ref
         ),
       )
     catch {
-      err => assert_true(err.to_string().contains("reject_link"))
+      err => {
+        let detail = @db_test.server_error_details(err)
+        assert_eq(detail.sqlstate, Some("23514"))
+        assert_true(detail.message.contains("reject_link"))
+      }
     } noraise {
       _ => fail("attachment constraint was bypassed")
     }
@@ -242,9 +244,7 @@ async test "failed replacement of issue attachment rolls back edit and prior ref
     assert_eq(after.description, before.description)
     assert_eq(after.edit_version, before.edit_version)
     assert_eq(list_issue_activity(pool, after, 1L).length(), activity.length())
-    pool.with_client(client => {
-      let row = @db_test.issue_attachment_ids(client, before.id)
-      assert_eq((row.attachment_id : String), original)
-    })
+    let row = @db_test.issue_attachment_ids(pool, before.id)
+    assert_eq((row.attachment_id : String), original)
   })
 }

@@ -5,11 +5,7 @@ async fn finish_merge(
   actor_id : @domain.UserId,
   sha : String,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      finish_merge_in_transaction(tx, mr, actor_id, sha)
-    })
-  })
+  pool.with_transaction(tx => finish_merge_in_transaction(tx, mr, actor_id, sha))
 }
 
 ///|
@@ -93,13 +89,13 @@ async fn validate_merging_actor(
   scope : @repository.RepositoryScope,
   actor_id : @domain.UserId,
 ) -> @domain.CurrentUser {
-  let actor_name : String = pool.with_client(client => {
-    let row = @store.actor_name(client, actor_id)
+  let actor_name : String = {
+    let row = @store.actor_name(pool, actor_id)
     guard row is Some(row) else {
       raise @domain.Forbidden(message="the merging user is no longer active")
     }
     row.name_key
-  })
+  }
   let actor = @identity.active_user_by_name(pool, actor_name)
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
@@ -161,9 +157,9 @@ async fn publish_merge_commit(
 ) -> Unit {
   // The intent precedes Git. Commit the marker and target update atomically so
   // recovery survives a crash followed by another push to the target.
-  pool.with_client(client => {
-    let _ = @store.save_result(client, result, mr.id)
-  })
+  {
+    let _ = @store.save_result(pool, result, mr.id)
+  }
   let source_sha = revision.source_sha
   let target_sha = revision.target_sha
   ignore(
@@ -181,7 +177,7 @@ pub async fn run_next_merge_job(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => @store.next_job(client))
+  let row = @store.next_job(pool)
   guard row is Some(row) else { return false }
   let scope : @repository.RepositoryScope = {
     id: row.repository_id,
@@ -209,16 +205,16 @@ pub async fn run_next_merge_job(
     if mr.job_status != "pending" && mr.job_status != "running" {
       return false
     }
-    let job = pool.with_client(client => @store.job(client, mr.id).unwrap())
+    let job = @store.job(pool, mr.id).unwrap()
     let actor_id : @domain.UserId = job.actor_id
     let version : Int64 = job.version
     let previous : String = job.result_sha
     if recover_merge(pool, git_dir, mr, actor_id, previous) {
       return true
     }
-    pool.with_client(client => {
-      let _ = @store.run_job(client, mr.id)
-    })
+    {
+      let _ = @store.run_job(pool, mr.id)
+    }
     (git_dir, mr, actor_id, version)
   }
   try {
@@ -260,9 +256,7 @@ pub async fn run_next_merge_job(
       defer lock.close()
       @repository.require_current_scope(pool, scope)
       println("merge request \{mr.id} failed: \{err}")
-      let result : String = pool.with_client(client => {
-        @store.job_result(client, mr.id).unwrap().result_sha
-      })
+      let result : String = @store.job_result(pool, mr.id).unwrap().result_sha
       if !recover_merge(pool, git_dir, mr, actor_id, result) {
         let message = match err {
           @domain.BadRequest(message~)
@@ -288,13 +282,11 @@ async fn fail_merge(
   actor_id : @domain.UserId,
   message : String,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let changed = @store.fail_job(tx, message, mr.id)
-      if changed == 1 {
-        merge_activity(tx, mr, Some(actor_id), "merge_failed", body=message)
-      }
-    })
+  pool.with_transaction(tx => {
+    let changed = @store.fail_job(tx, message, mr.id)
+    if changed == 1 {
+      merge_activity(tx, mr, Some(actor_id), "merge_failed", body=message)
+    }
   })
 }
 

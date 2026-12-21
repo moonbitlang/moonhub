@@ -184,22 +184,22 @@ async test "old comment and source links locate later file pages for add delete 
       // A stale/corrupt legacy path keeps its discussion and saved snippet visible.
       let (id, _, _, _) = targets[0]
       let original = @collaboration.merge_discussion(pool, scope, actor, mr, id).anchor.unwrap()
-      let id : Int64 = pool.with_client(client => {
+      let id : Int64 = {
         let id : Int64 = @db_test.seed_anchor_comment(
-          client,
+          pool,
           mr.id,
           actor.id,
           "Saved later-page comment",
         )
         ignore(
           @db_test.change_discussion_anchor(
-            client,
+            pool,
             Json(original).stringify(),
             id,
           ),
         )
         id
-      })
+      }
       let (response, html) = @web_testkit.http_get_path_with_cookie(
         port,
         "/alice/demo/merge-requests/1?tab=changes&version=1&discussion=\{id}&code=\{id}&file_id=stale-file",

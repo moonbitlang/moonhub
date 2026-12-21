@@ -8,7 +8,7 @@ pub async fn list_secrets(
   repo : @domain.RepoId,
 ) -> Array[RepositorySecret] {
   let scope = require_run_author(pool, actor, repo)
-  pool.with_client(client => @queries.list_secrets(client, scope.id))
+  @queries.list_secrets(pool, scope.id)
 }
 
 ///|
@@ -51,48 +51,44 @@ pub async fn save_secret(
     }
     // Git validation yields; recheck access before persisting any credential.
     ignore(require_run_author(pool, actor, scope.repo))
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        let existing = @queries.find_secret(tx, scope.id, name)
+    pool.with_transaction(tx => {
+      let existing = @queries.find_secret(tx, scope.id, name)
 
-        if existing is Some(existing) {
-          guard (existing.version : Int64) == version else {
-            raise Conflict("Secret changed. Reload its settings before saving.")
-          }
-        } else {
-          guard version == 0L else {
-            raise Conflict(
-              "Secret was deleted. Reload its settings before saving.",
-            )
-          }
-          guard value is Some(_) else {
-            raise @domain.BadRequest(
-              message="Enter a value for the new secret.",
-            )
-          }
-          let count : Int64 = @queries.secret_count(tx, scope.id)
-
-          guard count < 64L else {
-            raise @domain.BadRequest(
-              message="Each repository supports at most 64 secrets.",
-            )
-          }
+      if existing is Some(existing) {
+        guard (existing.version : Int64) == version else {
+          raise Conflict("Secret changed. Reload its settings before saving.")
         }
-        let saved_value = value.unwrap_or_else(() => existing.unwrap().value)
-        // The AUTOINCREMENT revision survives deletion/recreation of a name.
-        let saved = @queries.save_secret(
-          tx,
-          scope.id,
-          name,
-          saved_value,
-          branch,
-          workflow_path,
-        )
+      } else {
+        guard version == 0L else {
+          raise Conflict(
+            "Secret was deleted. Reload its settings before saving.",
+          )
+        }
+        guard value is Some(_) else {
+          raise @domain.BadRequest(message="Enter a value for the new secret.")
+        }
+        let count : Int64 = @queries.secret_count(tx, scope.id)
 
-        @audit.record_audit(tx, scope.id, actor.id, "secret_saved", name)
+        guard count < 64L else {
+          raise @domain.BadRequest(
+            message="Each repository supports at most 64 secrets.",
+          )
+        }
+      }
+      let saved_value = value.unwrap_or_else(() => existing.unwrap().value)
+      // The AUTOINCREMENT revision survives deletion/recreation of a name.
+      let saved = @queries.save_secret(
+        tx,
+        scope.id,
+        name,
+        saved_value,
+        branch,
+        workflow_path,
+      )
 
-        saved
-      })
+      @audit.record_audit(tx, scope.id, actor.id, "secret_saved", name)
+
+      saved
     })
   })
 }
@@ -106,21 +102,19 @@ pub async fn delete_secret(
   version : Int64,
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.delete_secret(tx, scope.id, name.to_upper(), version) == 1 else {
-        raise Conflict(
-          "Secret changed or was deleted. Reload its settings before deleting.",
-        )
-      }
-      @audit.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "secret_deleted",
-        name.to_upper(),
+  pool.with_transaction(tx => {
+    guard @queries.delete_secret(tx, scope.id, name.to_upper(), version) == 1 else {
+      raise Conflict(
+        "Secret changed or was deleted. Reload its settings before deleting.",
       )
-    })
+    }
+    @audit.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "secret_deleted",
+      name.to_upper(),
+    )
   })
 }
 
@@ -183,97 +177,92 @@ pub async fn Coordinator::step_secrets(
   check_version(request.version)
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = load_live_attempt(tx, id, token, (self.clock)())
-      guard (row.status : String) == "running" &&
-        (row.cancel_at_ms : Int64?) is None &&
-        (row.execution_id : String?) == Some(request.execution_id) &&
-        !request.execution_id.is_empty() else {
-        raise Conflict("Secrets require the active execution instance.")
-      }
-      guard @queries.secret_step_running(tx, id, request.step_id) else {
-        raise Conflict("Secrets require a running step.")
-      }
-      let job = attempt_job(row)
-      let step = job.steps.iter().find_first(step => step.id == request.step_id)
-      guard step is Some(step) else {
-        raise @domain.BadRequest(message="Unknown secret step.")
-      }
-      let run = @queries.secret_run(tx, (row.run_id : RunId))
+  self.pool.with_transaction(tx => {
+    let row = load_live_attempt(tx, id, token, (self.clock)())
+    guard (row.status : String) == "running" &&
+      (row.cancel_at_ms : Int64?) is None &&
+      (row.execution_id : String?) == Some(request.execution_id) &&
+      !request.execution_id.is_empty() else {
+      raise Conflict("Secrets require the active execution instance.")
+    }
+    guard @queries.secret_step_running(tx, id, request.step_id) else {
+      raise Conflict("Secrets require a running step.")
+    }
+    let job = attempt_job(row)
+    let step = job.steps.iter().find_first(step => step.id == request.step_id)
+    guard step is Some(step) else {
+      raise @domain.BadRequest(message="Unknown secret step.")
+    }
+    let run = @queries.secret_run(tx, (row.run_id : RunId))
 
-      let context = run.context
+    let context = run.context
 
-      guard (run.merge_check_id : Int64?) is None else {
-        raise @domain.Forbidden(
-          message="MR checks cannot access repository secrets.",
-        )
-      }
-      let env : Map[String, String] = Map([])
-      for variable, name in step.kind.secret_bindings(step.settings) {
-        require_secret_event(context)
-        let environment_secret = @queries.environment_secret(
+    guard (run.merge_check_id : Int64?) is None else {
+      raise @domain.Forbidden(
+        message="MR checks cannot access repository secrets.",
+      )
+    }
+    let env : Map[String, String] = Map([])
+    for variable, name in step.kind.secret_bindings(step.settings) {
+      require_secret_event(context)
+      let environment_secret = @queries.environment_secret(
+        tx,
+        (row.job_id : JobId),
+        name,
+      )
+
+      if environment_secret is None {
+        require_secret_policy(
           tx,
-          (row.job_id : JobId),
+          row.repository_id,
           name,
+          run.source_branch,
+          run.workflow_path,
+          context,
         )
-
-        if environment_secret is None {
-          require_secret_policy(
-            tx,
-            row.repository_id,
-            name,
-            run.source_branch,
-            run.workflow_path,
-            context,
-          )
-        }
-        let source_environment_id = environment_secret
-          .map(secret => (secret.environment_id : Int64))
-          .unwrap_or(0L)
-        let existing = @queries.delivered_secret(tx, id, step.id, variable)
-
-        let value : String = if existing is Some(delivery) {
-          guard (delivery.source_environment_id : Int64) ==
-            source_environment_id else {
-            raise @domain.Forbidden(
-              message="Secret scope changed during execution.",
-            )
-          }
-          delivery.value
-        } else {
-          let value : String = if environment_secret is Some(secret) {
-            secret.value
-          } else {
-            @queries.repository_secret(
-              tx,
-              (row.repository_id : @domain.RepositoryId),
-              name,
-            )
-          }
-          let bytes : Int64 = @queries.secret_delivery_bytes(tx, id)
-
-          guard bytes + @utf8.encode(value).length().to_int64() <= 262144L else {
-            raise @domain.BadRequest(
-              message="Job secret values exceed 256 KiB.",
-            )
-          }
-          ignore(
-            @queries.record_delivery(
-              tx,
-              id,
-              step.id,
-              variable,
-              value,
-              source_environment_id,
-            ),
-          )
-          value
-        }
-        env[variable] = value
       }
-      { version: @protocol.version, env, }
-    })
+      let source_environment_id = environment_secret
+        .map(secret => (secret.environment_id : Int64))
+        .unwrap_or(0L)
+      let existing = @queries.delivered_secret(tx, id, step.id, variable)
+
+      let value : String = if existing is Some(delivery) {
+        guard (delivery.source_environment_id : Int64) == source_environment_id else {
+          raise @domain.Forbidden(
+            message="Secret scope changed during execution.",
+          )
+        }
+        delivery.value
+      } else {
+        let value : String = if environment_secret is Some(secret) {
+          secret.value
+        } else {
+          @queries.repository_secret(
+            tx,
+            (row.repository_id : @domain.RepositoryId),
+            name,
+          )
+        }
+        let bytes : Int64 = @queries.secret_delivery_bytes(tx, id)
+
+        guard bytes + @utf8.encode(value).length().to_int64() <= 262144L else {
+          raise @domain.BadRequest(message="Job secret values exceed 256 KiB.")
+        }
+        ignore(
+          @queries.record_delivery(
+            tx,
+            id,
+            step.id,
+            variable,
+            value,
+            source_environment_id,
+          ),
+        )
+        value
+      }
+      env[variable] = value
+    }
+    { version: @protocol.version, env, }
   })
 }
 

@@ -6,7 +6,7 @@ const { isDeepStrictEqual } = require('node:util');
 async function runnerState(db, request) {
   const provider = async (id, includeRevoked = false) => {
     const query = db.prepare(`SELECT id,name,mode,paused,config_json,config_revision,observed_revision,revoked,
-      applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=?`);
+      applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=$1`);
     query.setReadBigInts(true);
     const row = await query.get(BigInt(id));
     if (!row || (!includeRevoked && Number(row.revoked))) throw new Error(`Missing release provider ${id}`);
@@ -23,13 +23,13 @@ async function runnerState(db, request) {
     const snapshots = [];
     for (const entry of request.providers) {
       const row = await provider(entry.id, request.include_revoked === true);
-      const active = await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=? AND status<>'completed'").get(BigInt(entry.id));
+      const active = await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'").get(BigInt(entry.id));
       snapshots.push({ ...row, active: Number(active.count) });
     }
     return snapshots;
   }
   if (request.operation === 'release-targets') {
-    const query = db.prepare("SELECT id,name,config_json FROM pipeline_provider WHERE revoked=0 AND paused=0 AND mode='asg'");
+    const query = db.prepare("SELECT id,name,config_json FROM pipeline_provider WHERE revoked='0' AND paused='0' AND mode='asg'");
     query.setReadBigInts(true);
     const ids = new Set(request.providers.map(entry => entry.id));
     for (const row of await query.all()) {
@@ -47,7 +47,7 @@ async function runnerState(db, request) {
       LEFT JOIN pipeline_runner_group_provider member ON member.group_id=g.id
       LEFT JOIN pipeline_provider p ON p.id=member.provider_id
       LEFT JOIN pipeline_provider_repository binding ON binding.provider_id=p.id AND binding.repository_id=repo.id
-      WHERE g.name=? AND t.name_key=? AND repo.name=? AND repo.ready=1`);
+      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready=1`);
     findGroup.setReadBigInts(true);
     for (const target of request.targets) {
       const members = await findGroup.all(target.group, request.owner, request.repo);
@@ -70,7 +70,7 @@ async function runnerState(db, request) {
       FROM pipeline_run r JOIN pipeline_job j ON j.run_id=r.id
       JOIN pipeline_job_attempt a ON a.job_id=j.id LEFT JOIN pipeline_worker w ON w.id=a.worker_id
       JOIN repository repo ON repo.id=r.repository_id JOIN team t ON t.id=repo.team_id
-      WHERE t.name_key=? AND repo.name=? AND r.number=? AND j.job_key=? AND r.commit_sha=?`).all(
+      WHERE t.name_key=$1 AND repo.name=$2 AND r.number=$3 AND j.job_key=$4 AND r.commit_sha=$5`).all(
       request.owner, request.repo, BigInt(request.number), request.job, request.commit);
     if (matches.length !== 1) throw new Error('Expected exactly one canary attempt and runner binding');
     const row = matches[0];
@@ -86,12 +86,12 @@ async function runnerState(db, request) {
     }
     if (request.operation === 'change') {
       if (!row.paused) throw new Error(`Pause ${entry.name} before changing its launch template`);
-      const active = await db.prepare("SELECT 1 FROM pipeline_job_attempt WHERE provider_id=? AND status<>'completed'").get(BigInt(entry.id));
+      const active = await db.prepare("SELECT 1 FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'").get(BigInt(entry.id));
       if (active) throw new Error(`Active job prevents replacing ${entry.name}`);
-      await db.prepare("UPDATE pipeline_provider SET config_json=?,config_revision=config_revision+1,control_status='pending' WHERE id=?").run(
+      await db.prepare("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2").run(
         JSON.stringify({ ...row.config, ...entry.changes }), BigInt(entry.id));
     } else {
-      await db.prepare('UPDATE pipeline_provider SET paused=? WHERE id=?').run(request.operation === 'pause' ? 1 : 0, BigInt(entry.id));
+      await db.prepare('UPDATE pipeline_provider SET paused=$1 WHERE id=$2').run(request.operation === 'pause' ? 1 : 0, BigInt(entry.id));
     }
   }
   return true;

@@ -55,7 +55,7 @@ async test "repository transfer preserves the Git history ID and data and switch
     let target : @domain.RepoId = { owner: "bob", name: "demo", }
     let scope = repository_scope(pool, alice, source)
     let sha = @gitops.branch_sha(source.git_dir(root), "master")
-    pool.with_client(client => @db_test.seed_transfer_resources(client))
+    @db_test.seed_transfer_resources(pool)
     let moved = transfer_repository(
       pool,
       root,
@@ -73,20 +73,20 @@ async test "repository transfer preserves the Git history ID and data and switch
     assert_false(can_read_repository(pool, Some(admin), source))
     assert_false(@fs.exists(source.git_dir(root)))
     assert_eq(@gitops.branch_sha(target.git_dir(root), "master"), sha)
-    pool.with_client(client => {
+    {
       for
         table in [
           "issue", "merge_request", "repository_release", "pipeline_run",
         ] {
-        let row = @db_test.transferred_repository(client, table)
+        let row = @db_test.transferred_repository(pool, table)
         assert_eq((row.repository_id : Int64), scope.id.0)
       }
-      let audit = @db_test.transfer_audit(client)
+      let audit = @db_test.transfer_audit(pool)
       assert_eq((audit.actor_id : Int64), admin.id.0)
       assert_eq((audit.detail : String), "alice/demo -> bob/demo")
-      assert_true(@db_test.transfer_count(client) == 0)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+      assert_true(@db_test.transfer_count(pool) == 0)
+      assert_true(@db_test.foreign_keys_valid(pool))
+    }
     create_managed_repository(pool, root, source, "private", false)
     assert_true(repository_scope(pool, alice, source).id != scope.id)
     assert_eq(@gitops.branch_sha(target.git_dir(root), "master"), sha)
@@ -110,7 +110,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
       _ => fail("transfer moved a repository with an admitted reader")
     }
     reader.close()
-    pool.with_client(client => @db_test.seed_active_merge(client))
+    @db_test.seed_active_merge(pool)
     try attempt() catch {
       @domain.BadRequest(message~) =>
         assert_true(message.contains("merge is queued"))
@@ -118,7 +118,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
     } noraise {
       _ => fail("transfer moved a repository with a queued merge")
     }
-    pool.with_client(client => @db_test.replace_merge_with_team(client))
+    @db_test.replace_merge_with_team(pool)
     try attempt() catch {
       @domain.BadRequest(message~) =>
         assert_true(message.contains("name is already taken"))
@@ -126,7 +126,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
     } noraise {
       _ => fail("transfer replaced a provisioning repository")
     }
-    pool.with_client(client => @db_test.replace_transfer_target(client))
+    @db_test.replace_transfer_target(pool)
     try attempt() catch {
       @domain.BadRequest(message~) =>
         assert_true(message.contains("files are still being deleted"))
@@ -134,7 +134,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
     } noraise {
       _ => fail("transfer used a path reserved for deletion")
     }
-    pool.with_client(client => @db_test.clear_repository_garbage(client))
+    @db_test.clear_repository_garbage(pool)
     @fs.mkdir(target.git_dir(root))
     let marker = "\{target.git_dir(root)}/keep"
     @fs.write_file(marker, "existing data")
@@ -180,9 +180,7 @@ async test "repository transfer rechecks destination authorization after waiting
           @async.sleep(10)
         }
       })
-      pool.with_client(client => {
-        @db_test.set_team_role(client, 3L, @db_test.alice_id, "member")
-      })
+      @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
       lock.close()
       pending.wait()
     })
@@ -201,11 +199,16 @@ async test "repository transfer rolls back a Git move when the final database up
     let source : @domain.RepoId = { owner: "alice", name: "demo", }
     let target : @domain.RepoId = { owner: "workshop", name: "demo", }
     let sha = @gitops.branch_sha(source.git_dir(root), "master")
-    pool.with_client(client => @db_test.reject_transfer(client))
+    @db_test.reject_transfer(pool)
     try
       transfer_repository(pool, root, alice, source, 1L, 3L, source.path())
     catch {
-      err => assert_true("\{err}".contains("injected transfer failure"))
+      err =>
+        assert_true(
+          @db_test.server_error_details(err).message.contains(
+            "injected transfer failure",
+          ),
+        )
     } noraise {
       _ => fail("transfer ignored database update failure")
     }
@@ -215,10 +218,8 @@ async test "repository transfer rolls back a Git move when the final database up
     )
     assert_false(@fs.exists(target.git_dir(root)))
     assert_eq(@gitops.branch_sha(source.git_dir(root), "master"), sha)
-    pool.with_client(client => {
-      assert_true(@db_test.transfer_count(client) == 0)
-      assert_true(@db_test.repository_audit_count(client) == 0)
-    })
+    assert_true(@db_test.transfer_count(pool) == 0)
+    assert_true(@db_test.repository_audit_count(pool) == 0)
   })
 }
 
@@ -239,7 +240,7 @@ async test "transfer recovery waits for the name lock and restores the source af
       Ready,
     )
     for moved in [false, true] {
-      pool.with_client(client => @db_test.begin_demo_transfer(client))
+      @db_test.begin_demo_transfer(pool)
       let pending = repository_details(pool, root, alice, source, addresses)
       assert_eq(pending.state, Transferring)
       assert_true(

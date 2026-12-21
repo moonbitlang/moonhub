@@ -19,15 +19,15 @@ pub async fn enqueue_verification(@database.DbTransaction, Int64, String, String
 
 pub async fn invalidate_resets(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
 
-pub async fn mark_delivered(@database.DbClient, String, Int64, String) -> Int32
+pub async fn mark_delivered(@database.Database, String, Int64, String) -> Int32
 
-pub async fn mark_failed(@database.DbClient, String, Int64, String) -> Int32
+pub async fn mark_failed(@database.Database, String, Int64, String) -> Int32
 
-pub async fn resend_invitation(@database.DbClient, Int64, Int64) -> Int32
+pub async fn resend_invitation(@database.Database, Int64, Int64) -> Int32
 
-pub async fn save_settings(@database.DbClient, String, String, Int64, String, String, String, String, String, String, String, String, @ids.Id[@ids.UserTag]) -> Int32
+pub async fn save_settings(@database.Database, String, String, Int64, String, String, String, String, String, String, String, String, @ids.Id[@ids.UserTag]) -> Int32
 
-pub async fn settings(@database.DbClient) -> MailSettings?
+pub async fn settings(@database.Database) -> MailSettings?
 
 // Errors
 

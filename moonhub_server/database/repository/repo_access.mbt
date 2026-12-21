@@ -6,7 +6,7 @@ pub struct PublicScope {
 
 ///|
 pub async fn public_scope(
-  client : @database.DbClient,
+  client : @database.Database,
   owner : String,
   name : String,
 ) -> PublicScope? {
@@ -15,20 +15,20 @@ pub async fn public_scope(
     (
       #|SELECT repository.id, repository.team_id FROM repository
       #|JOIN team ON team.id = repository.team_id
-      #|WHERE team.name_key = ? AND repository.name = ?
-      #|  AND repository.ready = 1 AND repository.visibility = 'public'
+      #|WHERE team.name_key = $1 AND repository.name = $2
+      #|  AND repository.ready = TRUE AND repository.visibility = 'public'
     ),
     params=[owner, name],
   )
   .map(row => PublicScope::{
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),
   })
 }
 
 ///|
 pub async fn visible_names(
-  client : @database.DbClient,
+  client : @database.Database,
   actor_id : @domain.UserId,
   owner : String,
   offset : Int64,
@@ -39,11 +39,11 @@ pub async fn visible_names(
       #|SELECT t.name_key AS owner, r.name
       #|FROM repository r JOIN team t ON t.id = r.team_id
       #|JOIN collaboration_access access ON access.repository_id = r.id
-      #|WHERE access.user_id = ? AND (? = '' OR t.name_key = ?)
+      #|WHERE access.user_id = $1 AND ($2 = '' OR t.name_key = $3)
       #|ORDER BY t.name_key, r.name
-      #|LIMIT 51 OFFSET ?
+      #|LIMIT 51 OFFSET $4
     ),
-    params=[actor_id, owner, owner, offset],
+    params=[actor_id.0, owner, owner, offset],
   )
   .map(row => Name::{
     owner: row.get_name("owner"),

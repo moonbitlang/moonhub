@@ -17,11 +17,11 @@ pub async fn count_active_tokens(
       #|SELECT COUNT(*) AS n FROM access_token a
       #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
       #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-      #|WHERE a.user_id = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
+      #|WHERE a.user_id = $1 AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
       #|AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL
       #|AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
   row.get_name("n")
 }
@@ -31,8 +31,8 @@ pub async fn is_active(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Bool {
-  tx.query_opt("SELECT id FROM \"user\" WHERE id = ? AND status = 'active'", params=[
-    user_id,
+  tx.query_opt("SELECT id FROM \"user\" WHERE id = $1 AND status = 'active'", params=[
+    user_id.0,
   ])
   is Some(_)
 }
@@ -47,9 +47,9 @@ pub async fn insert_token(
   days : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO access_token(user_id, name, token_hash, permission, permission_set, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now', '+' || ? || ' days'))",
+    "INSERT INTO access_token(user_id, name, token_hash, permission, permission_set, expires_at) VALUES ($1, $2, $3, $4, $5, datetime('now', '+' || $6::bigint || ' days'))",
     params=[
-      user_id,
+      user_id.0,
       name,
       token_hash,
       permission.primary(),
@@ -61,13 +61,13 @@ pub async fn insert_token(
 
 ///|
 pub async fn access_tokens(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[AccessToken] {
   client
   .query_all(
-    "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at FROM access_token WHERE user_id = ? ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
-    params=[user_id],
+    "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at FROM access_token WHERE user_id = $1 ORDER BY (revoked_at IS NULL AND expires_at > datetime('now')) DESC, id DESC LIMIT 100",
+    params=[user_id.0],
   )
   .map(row => {
     id: row.get_name("id"),
@@ -85,8 +85,8 @@ pub async fn revoke_access_token(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = ? AND user_id = ?",
-    params=[id, user_id],
+    "UPDATE access_token SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE id = $1 AND user_id = $2",
+    params=[id, user_id.0],
   )
 }
 
@@ -121,7 +121,7 @@ pub async fn find_token(
         #|JOIN "user" u ON u.id = a.user_id
         #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
         #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-        #|WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
+        #|WHERE a.token_hash = $1 AND a.revoked_at IS NULL AND a.expires_at > datetime('now')
         #|  AND u.status = 'active'
         #|  AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL AND parent.user_id = a.user_id
         #|       AND parent.revoked_at IS NULL AND parent.expires_at > datetime('now')))
@@ -137,7 +137,7 @@ pub async fn find_token(
   }
   Valid({
     actor: {
-      id: row.get_name("id"),
+      id: @ids.Id::new(row.get_name("id")),
       name_key: row.get_name("name_key"),
       display_name: row.get_name("display_name"),
       is_site_admin: row.get_name("is_site_admin"),
@@ -147,6 +147,9 @@ pub async fn find_token(
     permission,
     expires_at: row.get_name("expires_at"),
     delegation: row.get_name("delegation"),
-    repository_id: row.get_name("repository_id"),
+    repository_id: match (row.get_name("repository_id") : Int64?) {
+      Some(n) => Some(@ids.Id::new(n))
+      None => None
+    },
   })
 }

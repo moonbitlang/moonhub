@@ -332,7 +332,7 @@ async test "provider ensure is idempotent and refuses credential replacement" {
       [protocol_repo],
     )
     assert_eq(ensured.id, provider.id)
-    assert_eq(pool.with_client(client => @db_test.provider_count(client)), 1)
+    assert_eq(@db_test.provider_count(pool), 1)
     try
       ignore(
         coordinator.runtime.ensure_provider(
@@ -453,15 +453,13 @@ async test "claim allocation is idempotent across coordinator restarts and does 
     } noraise {
       _ => fail("provider token impersonated attempt")
     }
-    pool.with_client(client => {
-      assert_eq(@db_test.attempt_count(client), 1)
-      let row = @db_test.attempt_token_hash(client)
-      assert_eq((row.token_hash : String), @identity.hash_token(attempt_secret))
-      assert_eq(
-        (@db_test.provider_token_hash(client) : String),
-        @identity.hash_token(provider_secret),
-      )
-    })
+    assert_eq(@db_test.attempt_count(pool), 1)
+    let row = @db_test.attempt_token_hash(pool)
+    assert_eq((row.token_hash : String), @identity.hash_token(attempt_secret))
+    assert_eq(
+      (@db_test.provider_token_hash(pool) : String),
+      @identity.hash_token(provider_secret),
+    )
   })
 }
 
@@ -486,9 +484,7 @@ async test "only one provider claims a job and provider scope and labels are enf
     let first = coordinator.runtime
       .claim(provider_secret, claim_request())
       .unwrap()
-    let other_provider : Int64 = pool.with_client(client => {
-      @db_test.other_provider_id(client)
-    })
+    let other_provider : Int64 = @db_test.other_provider_id(pool)
     coordinator.runtime.set_provider_scope(
       admin,
       other_provider,
@@ -501,7 +497,7 @@ async test "only one provider claims a job and provider scope and labels are enf
     )
     assert_eq(
       @protocol.parse_decimal(first.job_id).unwrap(),
-      pool.with_client(client => @db_test.attempted_job_id(client)),
+      @db_test.attempted_job_id(pool),
     )
     let alice = @identity.active_user_by_name(pool, "alice")
     try
@@ -797,10 +793,7 @@ async test "cancellation is durable wins completion races and cannot renew forev
     )
     let result = coordinator.runtime.complete(id, attempt_secret, completion())
     assert_eq(result.conclusion, "cancelled")
-    assert_eq(
-      (pool.with_client(client => @db_test.reported_conclusion(client)) : String),
-      "success",
-    )
+    assert_eq((@db_test.reported_conclusion(pool) : String), "success")
     assert_true(
       @runtime.get_run(pool, actor, protocol_repo, run.number).state
       is Completed(Cancelled),
@@ -893,9 +886,7 @@ async test "revoked repository grant and revoked actor both stop active attempts
       )
       ignore(coordinator.runtime.start(id, attempt_secret, 1))
       if revoke_actor {
-        pool.with_client(client => {
-          @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
-        })
+        @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
       } else {
         coordinator.runtime.set_provider_scope(
           @identity.active_user_by_name(pool, "admin"),
@@ -1140,7 +1131,7 @@ async test "two consumers on separate PostgreSQL connections cannot allocate the
         (first is Some(_) && second is None) ||
         (first is None && second is Some(_)),
       )
-      assert_eq(one_db.with_client(client => @db_test.attempt_count(client)), 1)
+      assert_eq(@db_test.attempt_count(one_db), 1)
     })
   })
 }
@@ -1657,7 +1648,7 @@ async test "PostgreSQL serializes competing pipeline claims" {
         (first is Some(_) && second is None) ||
         (first is None && second is Some(_)),
       )
-      let attempts = pool.with_client(client => @db_test.attempt_count(client))
+      let attempts = @db_test.attempt_count(pool)
       assert_eq(attempts, 1)
     })
   })
@@ -1668,12 +1659,10 @@ async test "PostgreSQL runner demand and idle lease checks bypass the write lock
   with_protocol_fixture((fixture, pool, _, _, provider, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     @async.with_timeout(4000, () => {
-      pool.with_client(client => {
-        client.with_transaction(_ => {
-          assert_eq(fixture.runtime.expire_attempts(), 0)
-          let control = fixture.runtime.provider_control(admin, provider.id)
-          assert_eq(control.snapshot.queued_jobs, 1)
-        })
+      pool.with_transaction(_ => {
+        assert_eq(fixture.runtime.expire_attempts(), 0)
+        let control = fixture.runtime.provider_control(admin, provider.id)
+        assert_eq(control.snapshot.queued_jobs, 1)
       })
     })
   })

@@ -8,8 +8,8 @@ pub async fn record_audit(
 ) -> Unit {
   ignore(
     tx.execute(
-      "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES(?,?,?,?)",
-      params=[repository_id, actor_id, kind, detail],
+      "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES($1,$2,$3,$4)",
+      params=[repository_id.0, actor_id.0, kind, detail],
     ),
   )
 }
@@ -32,8 +32,8 @@ pub async fn deleted_body(
 ) -> String {
   tx
   .query_one(
-    "SELECT json_extract(detail, '$.body') AS body FROM repository_audit WHERE repository_id = ? AND kind = 'mr_comment_deleted' AND json_extract(detail, '$.comment') = ? AND json_extract(detail, '$.mr') = ? ORDER BY id DESC LIMIT 1",
-    params=[repository_id, comment.to_string(), merge_id.to_string()],
+    "SELECT (detail::jsonb->>'body') AS body FROM repository_audit WHERE repository_id = $1 AND kind = 'mr_comment_deleted' AND (detail::jsonb->>'comment') = $2 AND (detail::jsonb->>'mr') = $3 ORDER BY id DESC LIMIT 1",
+    params=[repository_id.0, comment.to_string(), merge_id.to_string()],
   )
   .get_name("body")
 }

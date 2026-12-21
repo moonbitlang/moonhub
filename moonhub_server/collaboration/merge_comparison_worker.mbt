@@ -67,12 +67,10 @@ async fn remove_comparison_refs(
       input=commands.to_string(),
     ),
   )
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      for id in ids {
-        ignore(@store.delete_work(tx, id))
-      }
-    })
+  pool.with_transaction(tx => {
+    for id in ids {
+      ignore(@store.delete_work(tx, id))
+    }
   })
 }
 
@@ -83,22 +81,18 @@ async fn capture_comparisons(
   dir : String,
 ) -> Array[ComparisonInput] {
   @repository.recover_comparison_refs_locked(pool, scope)
-  let abandoned : Array[Int64] = pool.with_client(client => {
-    @store.comparison_work(client, scope.id).map(row => row.merge_request_id)
+  let abandoned : Array[Int64] = @store.comparison_work(pool, scope.id).map(row => {
+    row.merge_request_id
   })
   remove_comparison_refs(pool, dir, abandoned)
-  let requests = pool.with_client(client => {
-    @store.due_comparisons(client, scope.id)
-  })
+  let requests = @store.due_comparisons(pool, scope.id)
   if requests.is_empty() {
     return []
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      for mr in requests {
-        ignore(@store.delay_comparison(tx, mr.id))
-      }
-    })
+  pool.with_transaction(tx => {
+    for mr in requests {
+      ignore(@store.delay_comparison(tx, mr.id))
+    }
   })
   let heads = @gitops.branch_shas(dir, comparison_branches(requests))
   let inputs : Array[ComparisonInput] = [
@@ -121,12 +115,10 @@ async fn capture_comparisons(
     !input.same_revision()
   })
   if !pinned.is_empty() {
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        for input in pinned {
-          ignore(@store.insert_work(tx, input.mr.id, scope.id))
-        }
-      })
+    pool.with_transaction(tx => {
+      for input in pinned {
+        ignore(@store.insert_work(tx, input.mr.id, scope.id))
+      }
     })
     let commands = StringBuilder()
     for input in pinned {
@@ -203,34 +195,30 @@ async fn publish_comparisons(
       heads.get(mr.target).unwrap_or("") != input.target_sha {
       // The newer request can already be due. Only change its scheduling
       // cursor if this capture is still responsible for the retry delay.
-      pool.with_client(client => {
-        client.with_transaction(tx => retry_comparison(tx, original))
-      })
+      pool.with_transaction(tx => retry_comparison(tx, original))
       continue
     }
     if revision is Some(revision) {
       pin_merge_revision(dir, mr, revision)
     }
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        @repository.require_current_scope_tx(tx, scope)
-        // A restored branch can reuse the same version. Fence its old runs
-        // before publishing either unavailability or recovery from it.
-        if state != "current" || mr.comparison_state != "current" {
-          ignore(@store.fail_checks(tx, mr.id))
-          request_run_cancellation(tx, mr.id)
-        }
-        if revision is Some(revision) {
-          record_merge_revision(
-            tx,
-            mr,
-            revision,
-            input.previous is Some(previous) &&
-            previous.source_sha != input.source_sha,
-          )
-        }
-        finish_comparison(tx, mr, state)
-      })
+    pool.with_transaction(tx => {
+      @repository.require_current_scope_tx(tx, scope)
+      // A restored branch can reuse the same version. Fence its old runs
+      // before publishing either unavailability or recovery from it.
+      if state != "current" || mr.comparison_state != "current" {
+        ignore(@store.fail_checks(tx, mr.id))
+        request_run_cancellation(tx, mr.id)
+      }
+      if revision is Some(revision) {
+        record_merge_revision(
+          tx,
+          mr,
+          revision,
+          input.previous is Some(previous) &&
+          previous.source_sha != input.source_sha,
+        )
+      }
+      finish_comparison(tx, mr, state)
     })
   }
   let pinned = results.filter_map(result => {
@@ -282,12 +270,10 @@ async fn refresh_repository_comparisons(
   guard @repository.try_repository_write_lock(root, scope.repo) is Some(writer) else {
     // The capture delay is for interrupted or failed Git work. A busy
     // publisher should be eligible again at the next queue poll.
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        for input in inputs {
-          retry_comparison(tx, input.mr)
-        }
-      })
+    pool.with_transaction(tx => {
+      for input in inputs {
+        retry_comparison(tx, input.mr)
+      }
     })
     return false
   }
@@ -303,15 +289,13 @@ pub async fn refresh_next_merge_request(
   request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Bool {
   for after = 0L {
-    let scopes = pool.with_client(client => {
-      @store.comparison_scopes(client, after).map(row => {
-        (
-          {
-            id: row.id,
-            team_id: row.team_id,
-            repo: { owner: row.owner, name: row.name, },
-          } : @repository.RepositoryScope)
-      })
+    let scopes = @store.comparison_scopes(pool, after).map(row => {
+      (
+        {
+          id: row.id,
+          team_id: row.team_id,
+          repo: { owner: row.owner, name: row.name, },
+        } : @repository.RepositoryScope)
     })
     if scopes.is_empty() {
       return false

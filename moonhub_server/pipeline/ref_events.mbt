@@ -3,12 +3,12 @@ pub async fn run_next_ref_event(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => @queries.next_ref(client))
+  let row = @queries.next_ref(pool)
   guard row is Some(row) else { return false }
   let id : Int64 = row.id
   // A broken repository or temporarily busy writer must not starve other repos.
   errdefer @async.protect_from_cancel(() => {
-    pool.with_client(client => ignore(@queries.defer_ref(client, id))) catch {
+    ignore(@queries.defer_ref(pool, id)) catch {
       _ => ()
     }
   })
@@ -33,7 +33,7 @@ pub async fn run_next_ref_event(
     @repository.require_current_scope(pool, scope)
     @repository.recover_ref_events_locked(pool, scope, git_dir)
   }
-  let row = pool.with_client(client => @queries.ref_event(client, id))
+  let row = @queries.ref_event(pool, id)
   guard (row.state : String) == "ready" else { return true }
   let release_branch : String? = row.release_branch
   let mut error = ""
@@ -106,9 +106,7 @@ pub async fn run_next_ref_event(
       let mut changes : Array[String]? = None
       let mut changes_loaded = false
       for path in paths {
-        let exists = pool.with_client(client => {
-          @queries.triggered_run(client, id, path) is Some(_)
-        })
+        let exists = @queries.triggered_run(pool, id, path) is Some(_)
         if exists {
           continue
         }
@@ -208,9 +206,7 @@ pub async fn run_next_ref_event(
             error = "Automatic push workflows are disabled."
             break
           }
-          let published = pool.with_client(client => {
-            @queries.triggered_run(client, id, path) is Some(_)
-          })
+          let published = @queries.triggered_run(pool, id, path) is Some(_)
           if published {
             continue
           }
@@ -229,30 +225,28 @@ pub async fn run_next_ref_event(
               if !ref_event_eligible(pool, scope.id, id) {
                 return ((), false)
               }
-              pool.with_client(client => {
-                client.with_transaction(tx => {
-                  ignore(
-                    insert_run_snapshot(
-                      tx,
-                      Initial(run_trigger, {
-                        repository_id: scope.id,
-                        actor_id: actor.id,
-                        workflow_path: path,
-                        workflow_name: if definition.name.is_empty() {
-                          path
-                        } else {
-                          definition.name
-                        },
-                        branch,
-                        sha,
-                        pin,
-                        source,
-                        definition,
-                        repository: context.repository,
-                      }),
-                    ),
-                  )
-                })
+              pool.with_transaction(tx => {
+                ignore(
+                  insert_run_snapshot(
+                    tx,
+                    Initial(run_trigger, {
+                      repository_id: scope.id,
+                      actor_id: actor.id,
+                      workflow_path: path,
+                      workflow_name: if definition.name.is_empty() {
+                        path
+                      } else {
+                        definition.name
+                      },
+                      branch,
+                      sha,
+                      pin,
+                      source,
+                      definition,
+                      repository: context.repository,
+                    }),
+                  ),
+                )
               })
               ((), true)
             },
@@ -276,13 +270,13 @@ pub async fn run_next_ref_event(
   } else {
     error = "Automatic push workflows are disabled."
   }
-  pool.with_client(client => ignore(@queries.fail_ref(client, error, id)))
+  ignore(@queries.fail_ref(pool, error, id))
   true
 }
 
 ///|
 async fn defer_busy_ref_event(pool : @database.Database, id : Int64) -> Unit {
-  pool.with_client(client => ignore(@queries.complete_ref(client, id)))
+  ignore(@queries.complete_ref(pool, id))
 }
 
 ///|
@@ -291,9 +285,7 @@ async fn ref_event_eligible(
   repository_id : @domain.RepositoryId,
   id : Int64,
 ) -> Bool {
-  pool.with_client(client => {
-    @queries.current_ref(client, id, repository_id) is Some(_)
-  })
+  @queries.current_ref(pool, id, repository_id) is Some(_)
 }
 
 ///|

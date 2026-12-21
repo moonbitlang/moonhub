@@ -31,24 +31,22 @@ pub async fn Coordinator::runner_groups(
   actor : @domain.CurrentUser,
 ) -> Array[RunnerGroup] {
   require_provider_admin(self.pool, actor)
-  self.pool.with_client(client => {
-    let rows = @queries.runner_groups(client)
-    [
-      for row in rows => {
-        let id : Int64 = row.id
-        {
-          name: row.name,
-          revision: row.revision,
-          providers: @queries.group_providers(client, id).map(entry => {
-            entry.provider_id
-          }),
-          repositories: @queries.group_repositories(client, id).map(grant_ => {
-            grant_.name
-          }),
-        }
+  let rows = @queries.runner_groups(self.pool)
+  [
+    for row in rows => {
+      let id : Int64 = row.id
+      {
+        name: row.name,
+        revision: row.revision,
+        providers: @queries.group_providers(self.pool, id).map(entry => {
+          entry.provider_id
+        }),
+        repositories: @queries.group_repositories(self.pool, id).map(grant_ => {
+          grant_.name
+        }),
       }
-    ]
-  })
+    }
+  ]
 }
 
 ///|
@@ -81,49 +79,45 @@ pub async fn Coordinator::save_runner_group(
       @repository.repository_scope(self.pool, actor, repo).id
     }
   ]
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let previous = @queries.group_named(tx, name)
-      let id : Int64 = match previous {
-        Some(row) => {
-          guard (row.revision : Int64) == revision else {
-            raise Conflict("Runner group changed. Reload before saving.")
-          }
-          row.id
+  self.pool.with_transaction(tx => {
+    let previous = @queries.group_named(tx, name)
+    let id : Int64 = match previous {
+      Some(row) => {
+        guard (row.revision : Int64) == revision else {
+          raise Conflict("Runner group changed. Reload before saving.")
         }
-        None => {
-          guard revision == 0L else {
-            raise Conflict("Runner group changed. Reload before saving.")
-          }
-          guard (@queries.group_count(tx) : Int64) < 100L else {
-            raise @domain.BadRequest(
-              message="At most 100 runner groups are supported.",
-            )
-          }
-          @queries.insert_group(tx, name)
-        }
+        row.id
       }
-      for provider in providers {
-        guard @queries.available_provider(tx, provider) is Some(_) else {
+      None => {
+        guard revision == 0L else {
+          raise Conflict("Runner group changed. Reload before saving.")
+        }
+        guard (@queries.group_count(tx) : Int64) < 100L else {
           raise @domain.BadRequest(
-            message="Select active registered providers.",
+            message="At most 100 runner groups are supported.",
           )
         }
+        @queries.insert_group(tx, name)
       }
-      ignore(@queries.clear_group_providers(tx, id))
-      ignore(@queries.clear_group_repositories(tx, id))
-      for provider in providers {
-        ignore(@queries.add_group_provider(tx, id, provider))
+    }
+    for provider in providers {
+      guard @queries.available_provider(tx, provider) is Some(_) else {
+        raise @domain.BadRequest(message="Select active registered providers.")
       }
-      for repo in repo_ids {
-        ignore(@queries.add_group_repository(tx, id, repo))
-      }
-      if previous is Some(_) {
-        ignore(@queries.advance_group(tx, id))
-      }
-      // Credentials become unusable immediately. Existing execution retains its
-      // worker slot until the established cancellation/fencing path finishes.
-      ignore(@queries.cancel_group_attempts(tx, (self.clock)(), name))
-    })
+    }
+    ignore(@queries.clear_group_providers(tx, id))
+    ignore(@queries.clear_group_repositories(tx, id))
+    for provider in providers {
+      ignore(@queries.add_group_provider(tx, id, provider))
+    }
+    for repo in repo_ids {
+      ignore(@queries.add_group_repository(tx, id, repo))
+    }
+    if previous is Some(_) {
+      ignore(@queries.advance_group(tx, id))
+    }
+    // Credentials become unusable immediately. Existing execution retains its
+    // worker slot until the established cancellation/fencing path finishes.
+    ignore(@queries.cancel_group_attempts(tx, (self.clock)(), name))
   })
 }

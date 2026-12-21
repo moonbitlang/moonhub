@@ -19,7 +19,7 @@ let registration_code_rows : String =
   #|FROM registration_code c LEFT JOIN "user" u ON u.id = c.redeemed_by_user_id
 
 ///|
-fn registration_code_from_row(row : @database.DbRow) -> RegistrationCode raise {
+fn registration_code_from_row(row : @pgclient.Row) -> RegistrationCode raise {
   {
     id: row.get_name("id"),
     code: row.get_name("code"),
@@ -34,8 +34,8 @@ fn registration_code_from_row(row : @database.DbRow) -> RegistrationCode raise {
 ///|
 let filtered : String =
   $|WITH codes AS (\{registration_code_rows}), filtered AS (
-  $|  SELECT * FROM codes WHERE (? = '' OR lower(status) = ?)
-  $|    AND (instr(lower(mnemonic), lower(?)) > 0 OR instr(lower(COALESCE(name_key, '')), lower(?)) > 0)
+  $|  SELECT * FROM codes WHERE ($1 = '' OR lower(status) = $2)
+  $|    AND (strpos(lower(mnemonic), lower($3)) > 0 OR strpos(lower(COALESCE(name_key, '')), lower($4)) > 0)
   $|)
 
 ///|
@@ -60,7 +60,7 @@ pub async fn list_codes(
 ) -> Array[RegistrationCode] {
   tx
   .query_all(
-    filtered + " SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?",
+    filtered + " SELECT * FROM filtered ORDER BY id DESC LIMIT $5 OFFSET $6",
     params=[status, status, query, query, page_size, offset],
   )
   .map(row => registration_code_from_row(row))
@@ -68,11 +68,11 @@ pub async fn list_codes(
 
 ///|
 pub async fn find_code(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> RegistrationCode? {
   client
-  .query_opt(registration_code_rows + " WHERE c.id = ?", params=[id])
+  .query_opt(registration_code_rows + " WHERE c.id = $1", params=[id])
   .map(row => registration_code_from_row(row))
 }
 
@@ -84,26 +84,26 @@ pub async fn insert_code(
   user_id : @domain.UserId,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO registration_code (code, mnemonic, created_by_user_id) VALUES (?, ?, ?)",
-    params=[code, mnemonic, user_id],
+    "INSERT INTO registration_code (code, mnemonic, created_by_user_id) VALUES ($1, $2, $3)",
+    params=[code, mnemonic, user_id.0],
   )
 }
 
 ///|
 pub async fn set_mnemonic(
-  client : @database.DbClient,
+  client : @database.Database,
   mnemonic : String,
   id : Int64,
 ) -> Int32 {
-  client.execute("UPDATE registration_code SET mnemonic = ? WHERE id = ?", params=[
+  client.execute("UPDATE registration_code SET mnemonic = $1 WHERE id = $2", params=[
     mnemonic, id,
   ])
 }
 
 ///|
-pub async fn revoke_code(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn revoke_code(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE registration_code SET revoked_at = datetime('now') WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')",
+    "UPDATE registration_code SET revoked_at = datetime('now') WHERE id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')",
     params=[id],
   )
 }
@@ -116,10 +116,10 @@ pub async fn redeem_code(
 ) -> Int32 {
   tx.execute(
     (
-      #|UPDATE registration_code SET redeemed_by_user_id = ?, redeemed_at = datetime('now')
-      #|WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+      #|UPDATE registration_code SET redeemed_by_user_id = $1, redeemed_at = datetime('now')
+      #|WHERE id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
     ),
-    params=[user_id, code_id],
+    params=[user_id.0, code_id],
   )
 }
 
@@ -132,7 +132,7 @@ pub async fn available_code(
   .query_opt(
     (
       #|SELECT id FROM registration_code
-      #|WHERE code = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
+      #|WHERE code = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')
     ),
     params=[code],
   )
@@ -155,7 +155,7 @@ pub async fn recent_verifications(
       #|SELECT COUNT(*) AS count,
       #|  COALESCE(MAX(created_at) > datetime('now', '-1 minute'), FALSE) AS cooling_down
       #|FROM registration_email_verification
-      #|WHERE registration_code_id = ? AND created_at > datetime('now', '-1 hour')
+      #|WHERE registration_code_id = $1 AND created_at > datetime('now', '-1 hour')
     ),
     params=[code_id],
   )
@@ -173,7 +173,7 @@ pub async fn insert_verification(
   let row = tx.query_one(
     (
       #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
-      #|VALUES (?, ?, ?, ?) RETURNING id
+      #|VALUES ($1, $2, $3, $4) RETURNING id
     ),
     params=[code_id, browser_hash, email, token_hash],
   )
@@ -182,7 +182,7 @@ pub async fn insert_verification(
 
 ///|
 pub async fn registration_email(
-  client : @database.DbClient,
+  client : @database.Database,
   browser_hash : String,
 ) -> String? {
   client
@@ -190,7 +190,7 @@ pub async fn registration_email(
     (
       #|SELECT v.email FROM registration_email_verification v
       #|JOIN registration_code c ON c.id = v.registration_code_id
-      #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
+      #|WHERE v.browser_hash = $1 AND v.expires_at > datetime('now')
       #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
       #|ORDER BY v.id DESC LIMIT 1
     ),
@@ -217,7 +217,7 @@ pub async fn find_verification(
       #|SELECT v.email, v.registration_code_id, v.token_hash
       #|FROM registration_email_verification v
       #|JOIN registration_code c ON c.id = v.registration_code_id
-      #|WHERE v.browser_hash = ? AND v.expires_at > datetime('now')
+      #|WHERE v.browser_hash = $1 AND v.expires_at > datetime('now')
       #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > datetime('now')
       #|ORDER BY v.id DESC LIMIT 1
     ),
@@ -237,9 +237,9 @@ pub async fn username_reserved(
 ) -> Bool {
   tx.query_opt(
     (
-      #|SELECT 1 FROM team WHERE name_key = ?
+      #|SELECT 1 FROM team WHERE name_key = $1
       #|UNION ALL
-      #|SELECT 1 FROM invitation WHERE name_key = ? AND invited_user_id IS NULL
+      #|SELECT 1 FROM invitation WHERE name_key = $2 AND invited_user_id IS NULL
       #|  AND status = 'sent' AND expires_at > datetime('now')
       #|LIMIT 1
     ),
@@ -260,9 +260,9 @@ pub async fn register_user(
   .query_opt(
     (
       #|INSERT INTO "user" (name_key, display_name, email, password_hash)
-      #|VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
+      #|VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id
     ),
     params=[name_key, display_name, email, password_hash],
   )
-  .map(row => row.get_name("id"))
+  .map(row => @ids.Id::new(row.get_name("id")))
 }

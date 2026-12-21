@@ -29,16 +29,14 @@ pub async fn Coordinator::set_provider_scope(
       @repository.repository_scope(self.pool, actor, repo).id
     }
   ]
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.change_scope(tx, scope.value(), id) == 1 else {
-        raise @domain.NotFound(message="provider not found")
-      }
-      ignore(@queries.clear_provider_repositories(tx, id))
-      for repo_id in ids {
-        ignore(@queries.add_repository(tx, id, repo_id))
-      }
-      cancel_unscoped_attempts(tx, id, (self.clock)())
-    })
+  self.pool.with_transaction(tx => {
+    guard @queries.change_scope(tx, scope.value(), id) == 1 else {
+      raise @domain.NotFound(message="provider not found")
+    }
+    ignore(@queries.clear_provider_repositories(tx, id))
+    for repo_id in ids {
+      ignore(@queries.add_repository(tx, id, repo_id))
+    }
+    cancel_unscoped_attempts(tx, id, (self.clock)())
   })
 }

@@ -14,19 +14,17 @@ pub async fn workflow_run_jobs(
     raise @domain.BadRequest(message="invalid jobs page")
   }
   let scope = @repository.repository_scope(pool, actor, repo)
-  pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      guard @queries.workflow_run_jobs(
-          tx,
-          scope.id,
-          public_run_id,
-          page,
-          per_page,
-        )
-        is Some(record) else {
-        raise @domain.NotFound(message="workflow run not found")
-      }
-      record
-    })
+  pool.with_read_snapshot(tx => {
+    guard @queries.workflow_run_jobs(
+        tx,
+        scope.id,
+        public_run_id,
+        page,
+        per_page,
+      )
+      is Some(record) else {
+      raise @domain.NotFound(message="workflow run not found")
+    }
+    record
   })
 }

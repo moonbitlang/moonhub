@@ -5,7 +5,7 @@ pub async fn pipeline_push_enabled(
   repo : @domain.RepoId,
 ) -> Bool {
   let scope = repository_scope(pool, actor, repo)
-  pool.with_client(client => @repo_db.push_enabled(client, scope.id))
+  @repo_db.push_enabled(pool, scope.id)
 }
 
 ///|
@@ -21,17 +21,15 @@ pub async fn set_pipeline_push_enabled(
     guard @identity.can_manage_team(pool, actor, scope.team_id) else {
       raise @domain.Forbidden(message="repository owner or admin required")
     }
-    pool.with_client(client => {
-      client.with_transaction(tx => {
-        ignore(@repo_db.set_push(tx, enabled, scope.id))
-        @repo_db.record_audit(
-          tx,
-          scope.id,
-          actor.id,
-          "pipeline_push",
-          enabled.to_string(),
-        )
-      })
+    pool.with_transaction(tx => {
+      ignore(@repo_db.set_push(tx, enabled, scope.id))
+      @repo_db.record_audit(
+        tx,
+        scope.id,
+        actor.id,
+        "pipeline_push",
+        enabled.to_string(),
+      )
     })
   })
 }
@@ -50,58 +48,56 @@ pub async fn record_received_transaction(
 ) -> Unit {
   let scope = repository_scope(pool, actor, repo)
   guard ref_phase(source_key, phase) is Some(phase) else { return }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let updates = parse_ref_updates(tx, scope.id, phase, updates)
-      record_comparison_refs(tx, scope.id, source_key, phase, updates)
-      record_mirror_refs(tx, scope.id, source_key, phase, updates)
-      record_webhook_refs(tx, scope, User(actor.id), source_key, phase, updates)
-      let enabled : Bool = @repo_db.requires_push(tx, scope.id)
-      for update in updates {
-        match update.change {
-          Delete(_) => continue
-          Create(_) | Update(_, _) => ()
-        }
-        let reference = update.reference.full_name()
-        let (old_sha, new_sha) = update.change.object_ids()
-        if phase is Prepared {
-          if !enabled || !workflow_events {
-            continue
-          }
-          // Automatic execution does not broaden the existing manager-only run policy.
-          guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
-            continue
-          }
-          ignore(
-            @repo_db.prepare_ref(
-              tx,
-              scope.id,
-              actor.id,
-              source_key,
-              reference,
-              old_sha,
-              new_sha,
-            ),
-          )
-        } else {
-          ignore(
-            @repo_db.finish_ref(
-              tx,
-              if phase is Committed {
-                "committed"
-              } else {
-                "aborted"
-              },
-              scope.id,
-              source_key,
-              reference,
-              old_sha,
-              new_sha,
-            ),
-          )
-        }
+  pool.with_transaction(tx => {
+    let updates = parse_ref_updates(tx, scope.id, phase, updates)
+    record_comparison_refs(tx, scope.id, source_key, phase, updates)
+    record_mirror_refs(tx, scope.id, source_key, phase, updates)
+    record_webhook_refs(tx, scope, User(actor.id), source_key, phase, updates)
+    let enabled : Bool = @repo_db.requires_push(tx, scope.id)
+    for update in updates {
+      match update.change {
+        Delete(_) => continue
+        Create(_) | Update(_, _) => ()
       }
-    })
+      let reference = update.reference.full_name()
+      let (old_sha, new_sha) = update.change.object_ids()
+      if phase is Prepared {
+        if !enabled || !workflow_events {
+          continue
+        }
+        // Automatic execution does not broaden the existing manager-only run policy.
+        guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
+          continue
+        }
+        ignore(
+          @repo_db.prepare_ref(
+            tx,
+            scope.id,
+            actor.id,
+            source_key,
+            reference,
+            old_sha,
+            new_sha,
+          ),
+        )
+      } else {
+        ignore(
+          @repo_db.finish_ref(
+            tx,
+            if phase is Committed {
+              "committed"
+            } else {
+              "aborted"
+            },
+            scope.id,
+            source_key,
+            reference,
+            old_sha,
+            new_sha,
+          ),
+        )
+      }
+    }
   })
 }
 
@@ -150,7 +146,7 @@ pub async fn recover_pipeline_ref_events_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
-  let rows = pool.with_client(client => @repo_db.ref_events(client, scope.id))
+  let rows = @repo_db.ref_events(pool, scope.id)
   for row in rows {
     let id : Int64 = row.id
     let sha : String = row.new_sha
@@ -163,7 +159,7 @@ pub async fn recover_pipeline_ref_events_locked(
       let old : String = row.old_sha
       if (code == 1 && old.iter().all(ch => ch == '0')) ||
         (code == 0 && current == old) {
-        pool.with_client(client => ignore(@repo_db.abort_ref(client, id)))
+        ignore(@repo_db.abort_ref(pool, id))
         continue
       }
       guard code == 0 && current == sha else {
@@ -193,6 +189,6 @@ pub async fn recover_pipeline_ref_events_locked(
     } else {
       ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
     }
-    pool.with_client(client => ignore(@repo_db.pin_ref(client, pin, id)))
+    ignore(@repo_db.pin_ref(pool, pin, id))
   }
 }

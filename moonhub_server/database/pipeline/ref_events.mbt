@@ -9,10 +9,10 @@ pub struct RefCandidate {
 }
 
 ///|
-fn decode_ref_candidate(row : @database.DbRow) -> RefCandidate raise {
+fn decode_ref_candidate(row : @pgclient.Row) -> RefCandidate raise {
   {
     id: row.get_name("id"),
-    repository_id: row.get_name("repository_id"),
+    repository_id: @ids.Id::new(row.get_name("repository_id")),
     team_id: row.get_name("team_id"),
     owner: row.get_name("owner"),
     name: row.get_name("name"),
@@ -21,18 +21,18 @@ fn decode_ref_candidate(row : @database.DbRow) -> RefCandidate raise {
 }
 
 ///|
-pub async fn next_ref(client : @database.DbClient) -> RefCandidate? {
+pub async fn next_ref(client : @database.Database) -> RefCandidate? {
   client
   .query_opt(
-    "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = 1 AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY e.id LIMIT 1",
+    "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = TRUE AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY e.id LIMIT 1",
   )
   .map(decode_ref_candidate)
 }
 
 ///|
-pub async fn defer_ref(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn defer_ref(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
+    "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = $1 AND state IN ('prepared', 'committed', 'ready')",
     params=[id],
   )
 }
@@ -50,7 +50,7 @@ pub struct RefEvent {
 }
 
 ///|
-fn decode_ref_event(row : @database.DbRow) -> RefEvent raise {
+fn decode_ref_event(row : @pgclient.Row) -> RefEvent raise {
   {
     state: row.get_name("state"),
     release_branch: row.get_name("release_branch"),
@@ -64,10 +64,10 @@ fn decode_ref_event(row : @database.DbRow) -> RefEvent raise {
 }
 
 ///|
-pub async fn ref_event(client : @database.DbClient, id : Int64) -> RefEvent {
+pub async fn ref_event(client : @database.Database, id : Int64) -> RefEvent {
   decode_ref_event(
     client.query_one(
-      "SELECT e.*, u.name_key AS actor_name, r.pipeline_push_enabled FROM repository_ref_event e JOIN \"user\" u ON u.id = e.actor_id JOIN repository r ON r.id = e.repository_id WHERE e.id = ?",
+      "SELECT e.*, u.name_key AS actor_name, r.pipeline_push_enabled FROM repository_ref_event e JOIN \"user\" u ON u.id = e.actor_id JOIN repository r ON r.id = e.repository_id WHERE e.id = $1",
       params=[id],
     ),
   )
@@ -75,13 +75,13 @@ pub async fn ref_event(client : @database.DbClient, id : Int64) -> RefEvent {
 
 ///|
 pub async fn triggered_run(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   path : String,
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT id FROM pipeline_run WHERE trigger_event_id = ? AND workflow_path = ?",
+    "SELECT id FROM pipeline_run WHERE trigger_event_id = $1 AND workflow_path = $2",
     params=[id, path],
   )
   .map(_ => ())
@@ -89,34 +89,34 @@ pub async fn triggered_run(
 
 ///|
 pub async fn fail_ref(
-  client : @database.DbClient,
+  client : @database.Database,
   error : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET state = 'processed', last_error = ? WHERE id = ? AND state = 'ready'",
+    "UPDATE repository_ref_event SET state = 'processed', last_error = $1 WHERE id = $2 AND state = 'ready'",
     params=[error, id],
   )
 }
 
 ///|
-pub async fn complete_ref(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn complete_ref(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 1 WHERE id = ? AND state IN ('prepared', 'committed', 'ready')",
+    "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 1 WHERE id = $1 AND state IN ('prepared', 'committed', 'ready')",
     params=[id],
   )
 }
 
 ///|
 pub async fn current_ref(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   repository_id : @ids.RepositoryId,
 ) -> Unit? {
   client
   .query_opt(
-    "SELECT e.id FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id WHERE e.id = ? AND r.id = ? AND r.ready = 1 AND e.state = 'ready' AND (e.release_branch IS NOT NULL OR r.pipeline_push_enabled = 1)",
-    params=[id, repository_id],
+    "SELECT e.id FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id WHERE e.id = $1 AND r.id = $2 AND r.ready = TRUE AND e.state = 'ready' AND (e.release_branch IS NOT NULL OR r.pipeline_push_enabled = TRUE)",
+    params=[id, repository_id.0],
   )
   .map(_ => ())
 }

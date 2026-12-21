@@ -218,7 +218,7 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
     const initial = change('saved version');
     git('push', 'origin', 'feature');
     assert.equal(run('git', ['--git-dir=' + gitDir, 'rev-parse', 'feature']), initial);
-    db(c => c.exec('UPDATE repository SET pipeline_push_enabled=1'));
+    db(c => c.exec('UPDATE repository SET pipeline_push_enabled=TRUE'));
     const form = await request('/root/demo/merge-requests/new');
     assert.equal(form.status, 200, form.body);
     const csrf = form.body.match(/name="csrf_token" value="([^"]+)"/)[1];

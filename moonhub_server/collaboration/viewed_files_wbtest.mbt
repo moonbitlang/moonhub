@@ -18,18 +18,14 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     }
     set(alice, true)
     set(alice, true)
-    pool.with_client(client => {
-      assert_eq((@db_test.viewed_file_count(client) : Int64), 1L)
-    })
+    assert_eq((@db_test.viewed_file_count(pool) : Int64), 1L)
     try set(bob, true) catch {
       @domain.Forbidden(_) | @domain.NotFound(_) => ()
       err => raise err
     } noraise {
       _ => fail("private repository progress was writable by outsider")
     }
-    pool.with_client(client => {
-      ignore(@db_test.publish_repository(client, scope.id))
-    })
+    ignore(@db_test.publish_repository(pool, scope.id))
     assert_false(@repository.can_access_repository(pool, bob, repo, Write))
     set(bob, true)
     set(alice, false)
@@ -87,9 +83,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       pool, scope, alice, changed, changed_manifest,
     )
     assert_true(changed_progress[changed_readme.id].viewed == false)
-    pool.with_client(client => {
-      ignore(@db_test.delete_merge_request(client, mr.id))
-      assert_eq((@db_test.viewed_file_count(client) : Int64), 0L)
-    })
+    ignore(@db_test.delete_merge_request(pool, mr.id))
+    assert_eq((@db_test.viewed_file_count(pool) : Int64), 0L)
   })
 }

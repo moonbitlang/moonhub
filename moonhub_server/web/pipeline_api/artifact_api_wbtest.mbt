@@ -418,11 +418,9 @@ async fn upstream_service_smoke(
         assert_eq(rerun.run_attempt.to_string(), "2")
       }
     }
-    pool.with_client(client => {
-      let row = @db_test.ready_artifact_count(client)
-      assert_eq((row.count : Int64), 2L)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    let row = @db_test.ready_artifact_count(pool)
+    assert_eq((row.count : Int64), 2L)
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

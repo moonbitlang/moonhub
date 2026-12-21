@@ -1,4 +1,5 @@
 import {
+  "moonbit-community/postgres/client" @pgclient,
   "hackwaly/moonhub_server/gitops/model",
   "moonbitlang/core/json",
   "hackwaly/moonhub_api/v1",

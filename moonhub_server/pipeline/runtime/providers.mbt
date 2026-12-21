@@ -135,34 +135,31 @@ pub async fn Coordinator::create_provider(
       @repository.repository_scope(self.pool, actor, repo).id
     }
   ]
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.provider_exists(tx, name, @identity.hash_token(token))
-        is None &&
-        @queries.provider_token_conflict(tx, @identity.hash_token(token))
-        is None else {
-        raise Conflict("provider name or credential already exists")
-      }
-      let id : Int64 = @queries.insert_provider(
-        tx,
-        name,
-        @identity.hash_token(token),
-        scope.value(),
-      )
-      for label in labels {
-        let _ = @queries.add_label(tx, id, label)
-      }
-      for repository_id in repository_ids {
-        let _ = @queries.add_repository(tx, id, repository_id)
-      }
-      let provider = @queries.provider_by_id(tx, id)
-      provider_from_record(
-        @queries.provider_repositories_tx(tx, provider.id),
-        @queries.provider_labels_tx(tx, provider.id),
-        provider,
-        (self.clock)(),
-      )
-    })
+  self.pool.with_transaction(tx => {
+    guard @queries.provider_exists(tx, name, @identity.hash_token(token))
+      is None &&
+      @queries.provider_token_conflict(tx, @identity.hash_token(token)) is None else {
+      raise Conflict("provider name or credential already exists")
+    }
+    let id : Int64 = @queries.insert_provider(
+      tx,
+      name,
+      @identity.hash_token(token),
+      scope.value(),
+    )
+    for label in labels {
+      let _ = @queries.add_label(tx, id, label)
+    }
+    for repository_id in repository_ids {
+      let _ = @queries.add_repository(tx, id, repository_id)
+    }
+    let provider = @queries.provider_by_id(tx, id)
+    provider_from_record(
+      @queries.provider_repositories_tx(tx, provider.id),
+      @queries.provider_labels_tx(tx, provider.id),
+      provider,
+      (self.clock)(),
+    )
   })
 }
 
@@ -215,23 +212,20 @@ pub async fn Coordinator::set_provider_labels(
   require_provider_admin(self.pool, actor)
   let labels = normalize_provider_labels(labels)
   let now = (self.clock)()
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.configured_provider(tx, id) is Some(row) else {
-        raise @domain.NotFound(message="provider not found")
-      }
-      if row.settings.execution_mode().bind(disposable_runner_os) ==
-        Some("macos") {
-        validate_macos_asg_labels(labels)
-      }
-      validate_environment_provider_labels(tx, id, labels)
-      let _ = @queries.clear_labels(tx, id)
-      for label in labels {
-        let _ = @queries.add_label(tx, id, label)
-      }
-      // Match claim's all-labels rule and cancel obsolete leases atomically.
-      let _ = @queries.expire_provider_attempts(tx, now, id)
-    })
+  self.pool.with_transaction(tx => {
+    guard @queries.configured_provider(tx, id) is Some(row) else {
+      raise @domain.NotFound(message="provider not found")
+    }
+    if row.settings.execution_mode().bind(disposable_runner_os) == Some("macos") {
+      validate_macos_asg_labels(labels)
+    }
+    validate_environment_provider_labels(tx, id, labels)
+    let _ = @queries.clear_labels(tx, id)
+    for label in labels {
+      let _ = @queries.add_label(tx, id, label)
+    }
+    // Match claim's all-labels rule and cancel obsolete leases atomically.
+    let _ = @queries.expire_provider_attempts(tx, now, id)
   })
 }
 
@@ -252,70 +246,66 @@ pub async fn Coordinator::ensure_provider(
     raise @domain.BadRequest(message="invalid provider name")
   }
   let hash = @identity.hash_token(token)
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      let existing = @queries.provider_named(tx, name)
-      if existing is Some(row) {
-        guard (row.token_hash : String) == hash else {
-          raise Conflict("provider name exists with a different credential")
-        }
-        guard !(row.revoked : Bool) else {
-          raise Conflict("provider is revoked")
-        }
-        if preserve_existing {
-          return {
-            let provider = row
-            provider_from_record(
-              @queries.provider_repositories_tx(tx, provider.id),
-              @queries.provider_labels_tx(tx, provider.id),
-              provider,
-              (self.clock)(),
-            )
-          }
+  self.pool.with_transaction(tx => {
+    let existing = @queries.provider_named(tx, name)
+    if existing is Some(row) {
+      guard (row.token_hash : String) == hash else {
+        raise Conflict("provider name exists with a different credential")
+      }
+      guard !(row.revoked : Bool) else { raise Conflict("provider is revoked") }
+      if preserve_existing {
+        return {
+          let provider = row
+          provider_from_record(
+            @queries.provider_repositories_tx(tx, provider.id),
+            @queries.provider_labels_tx(tx, provider.id),
+            provider,
+            (self.clock)(),
+          )
         }
       }
-      let labels = normalize_provider_labels(labels)
-      guard scope != Some(AllRepositories) || repositories.is_empty() else {
-        raise @domain.BadRequest(
-          message="All-repository scope cannot include a repository list.",
-        )
-      }
-      let repository_ids = [
-        for repo in repositories => {
-          @repository.repository_scope_tx(tx, actor, repo).id
-        }
-      ]
-      let row = if existing is Some(row) {
-        row
-      } else {
-        guard @queries.new_provider_conflict(tx, hash) is None else {
-          raise Conflict("provider credential is already in use")
-        }
-        @queries.ensure_provider(tx, name, hash)
-      }
-      let id : Int64 = row.id
-      validate_environment_provider_labels(tx, id, labels)
-      for label in labels {
-        let _ = @queries.add_label(tx, id, label)
-      }
-      for repository_id in repository_ids {
-        let _ = @queries.add_repository(tx, id, repository_id)
-      }
-      if scope is Some(scope) {
-        ignore(@queries.ensure_scope(tx, scope.value(), id))
-        if scope == AllRepositories {
-          ignore(@queries.clear_provider_repositories(tx, id))
-        }
-        cancel_unscoped_attempts(tx, id, (self.clock)())
-      }
-      let provider = @queries.provider_by_id(tx, id)
-      provider_from_record(
-        @queries.provider_repositories_tx(tx, provider.id),
-        @queries.provider_labels_tx(tx, provider.id),
-        provider,
-        (self.clock)(),
+    }
+    let labels = normalize_provider_labels(labels)
+    guard scope != Some(AllRepositories) || repositories.is_empty() else {
+      raise @domain.BadRequest(
+        message="All-repository scope cannot include a repository list.",
       )
-    })
+    }
+    let repository_ids = [
+      for repo in repositories => {
+        @repository.repository_scope_tx(tx, actor, repo).id
+      }
+    ]
+    let row = if existing is Some(row) {
+      row
+    } else {
+      guard @queries.new_provider_conflict(tx, hash) is None else {
+        raise Conflict("provider credential is already in use")
+      }
+      @queries.ensure_provider(tx, name, hash)
+    }
+    let id : Int64 = row.id
+    validate_environment_provider_labels(tx, id, labels)
+    for label in labels {
+      let _ = @queries.add_label(tx, id, label)
+    }
+    for repository_id in repository_ids {
+      let _ = @queries.add_repository(tx, id, repository_id)
+    }
+    if scope is Some(scope) {
+      ignore(@queries.ensure_scope(tx, scope.value(), id))
+      if scope == AllRepositories {
+        ignore(@queries.clear_provider_repositories(tx, id))
+      }
+      cancel_unscoped_attempts(tx, id, (self.clock)())
+    }
+    let provider = @queries.provider_by_id(tx, id)
+    provider_from_record(
+      @queries.provider_repositories_tx(tx, provider.id),
+      @queries.provider_labels_tx(tx, provider.id),
+      provider,
+      (self.clock)(),
+    )
   })
 }
 
@@ -325,20 +315,18 @@ pub async fn Coordinator::list_providers(
   actor : @domain.CurrentUser,
 ) -> Array[Provider] {
   require_provider_admin(self.pool, actor)
-  self.pool.with_client(client => {
-    let rows = @queries.all_providers(client)
-    [
-      for row in rows => {
-        let provider = row
-        provider_from_record(
-          @queries.provider_repositories_client(client, provider.id),
-          @queries.provider_labels_client(client, provider.id),
-          provider,
-          (self.clock)(),
-        )
-      }
-    ]
-  })
+  let rows = @queries.all_providers(self.pool)
+  [
+    for row in rows => {
+      let provider = row
+      provider_from_record(
+        @queries.provider_repositories_client(self.pool, provider.id),
+        @queries.provider_labels_client(self.pool, provider.id),
+        provider,
+        (self.clock)(),
+      )
+    }
+  ]
 }
 
 ///|
@@ -362,11 +350,9 @@ pub async fn Coordinator::set_provider_paused(
   paused : Bool,
 ) -> Unit {
   require_provider_admin(self.pool, actor)
-  self.pool.with_client(client => {
-    guard @queries.pause_provider(client, paused, id) == 1 else {
-      raise @domain.NotFound(message="provider not found")
-    }
-  })
+  guard @queries.pause_provider(self.pool, paused, id) == 1 else {
+    raise @domain.NotFound(message="provider not found")
+  }
 }
 
 ///|
@@ -377,13 +363,11 @@ pub async fn Coordinator::revoke_provider(
 ) -> Unit {
   require_provider_admin(self.pool, actor)
   let now = (self.clock)()
-  self.pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @queries.revoke_provider(tx, id) == 1 else {
-        raise @domain.NotFound(message="provider not found")
-      }
-      let _ = @queries.cancel_revoked_attempts(tx, now, id)
-    })
+  self.pool.with_transaction(tx => {
+    guard @queries.revoke_provider(tx, id) == 1 else {
+      raise @domain.NotFound(message="provider not found")
+    }
+    let _ = @queries.cancel_revoked_attempts(tx, now, id)
   })
 }
 
@@ -394,16 +378,14 @@ pub async fn Coordinator::require_active_provider(
   id : Int64,
 ) -> Provider {
   require_provider_admin(self.pool, actor)
-  self.pool.with_client(client => {
-    guard @queries.active_provider(client, id) is Some(row) else {
-      raise @domain.NotFound(message="provider not found")
-    }
-    let provider = row
-    provider_from_record(
-      @queries.provider_repositories_client(client, provider.id),
-      @queries.provider_labels_client(client, provider.id),
-      provider,
-      (self.clock)(),
-    )
-  })
+  guard @queries.active_provider(self.pool, id) is Some(row) else {
+    raise @domain.NotFound(message="provider not found")
+  }
+  let provider = row
+  provider_from_record(
+    @queries.provider_repositories_client(self.pool, provider.id),
+    @queries.provider_labels_client(self.pool, provider.id),
+    provider,
+    (self.clock)(),
+  )
 }

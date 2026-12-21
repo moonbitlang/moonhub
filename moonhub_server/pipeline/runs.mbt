@@ -99,14 +99,14 @@ async fn create_run_event(
       name.to_lower()
     })
     if scheduled_minute >= 0L {
-      let previous = pool.with_client(c => {
-        let config = @queries.schedule_actor(c, scope.id)
+      let previous = {
+        let config = @queries.schedule_actor(pool, scope.id)
         guard config is Some(config) &&
           (config.actor_id : @domain.UserId) == actor.id else {
           raise @domain.Forbidden(message="scheduled execution is disabled")
         }
-        @queries.scheduled_run(c, scope.id, workflow_path, scheduled_minute)
-      })
+        @queries.scheduled_run(pool, scope.id, workflow_path, scheduled_minute)
+      }
       if previous is Some(previous) {
         return @runtime.get_run(pool, actor, repo, previous.number)
       }
@@ -199,60 +199,58 @@ async fn create_run_event(
         } else {
           definition.name
         }
-        let run = pool.with_client(client => {
-          client.with_transaction(tx => {
-            if scheduled_minute >= 0L {
-              guard @queries.current_schedule(
-                  tx,
-                  scope.id,
-                  actor.id,
-                  scope.team_id,
-                  branch,
-                  schedule_revision,
-                  scheduled_minute,
-                )
-                is Some(_) else {
-                raise @domain.Forbidden(
-                  message="schedule changed before snapshot",
-                )
-              }
-            }
-            if runner_group is Some(group) {
-              guard @queries.available_runner_group(tx, group, scope.id)
-                is Some(_) else {
-                raise @domain.BadRequest(
-                  message="runner group is unavailable to this repository",
-                )
-              }
-            }
-            let run = insert_run_snapshot(
-              tx,
-              Initial(run_trigger, {
-                repository_id: scope.id,
-                actor_id: actor.id,
-                workflow_path,
-                workflow_name: name,
+        let run = pool.with_transaction(tx => {
+          if scheduled_minute >= 0L {
+            guard @queries.current_schedule(
+                tx,
+                scope.id,
+                actor.id,
+                scope.team_id,
                 branch,
-                sha,
-                pin,
-                source,
-                definition,
-                repository: context.repository,
-              }),
-            )
-            if scheduled_minute >= 0L {
-              ignore(
-                @queries.record_schedule(
-                  tx,
-                  scope.id,
-                  workflow_path,
-                  scheduled_minute,
-                  run.id,
-                ),
+                schedule_revision,
+                scheduled_minute,
+              )
+              is Some(_) else {
+              raise @domain.Forbidden(
+                message="schedule changed before snapshot",
               )
             }
-            run
-          })
+          }
+          if runner_group is Some(group) {
+            guard @queries.available_runner_group(tx, group, scope.id)
+              is Some(_) else {
+              raise @domain.BadRequest(
+                message="runner group is unavailable to this repository",
+              )
+            }
+          }
+          let run = insert_run_snapshot(
+            tx,
+            Initial(run_trigger, {
+              repository_id: scope.id,
+              actor_id: actor.id,
+              workflow_path,
+              workflow_name: name,
+              branch,
+              sha,
+              pin,
+              source,
+              definition,
+              repository: context.repository,
+            }),
+          )
+          if scheduled_minute >= 0L {
+            ignore(
+              @queries.record_schedule(
+                tx,
+                scope.id,
+                workflow_path,
+                scheduled_minute,
+                run.id,
+              ),
+            )
+          }
+          run
         })
         (run, true)
       },
@@ -286,30 +284,28 @@ pub async fn rerun_run(
   )
   @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let (merge_check_id, mr_number) = pool.with_client(client => {
-      client.with_read_snapshot(tx => {
-        let merge_check_id = previous.merge_check_id
-        let mr_number = if merge_check_id is Some(merge_check_id) {
-          Some(
-            require_rerunnable_merge_check(
-              tx,
-              scope.id,
-              merge_check_id,
-              previous.number,
-              selection,
-              from_merge_request=expected_mr is Some(_),
-            ),
-          )
-        } else {
-          None
-        }
-        if expected_mr is Some(number) && mr_number != Some(number) {
-          raise @domain.BadRequest(
-            message="Run does not belong to this merge request.",
-          )
-        }
-        (merge_check_id, mr_number)
-      })
+    let (merge_check_id, mr_number) = pool.with_read_snapshot(tx => {
+      let merge_check_id = previous.merge_check_id
+      let mr_number = if merge_check_id is Some(merge_check_id) {
+        Some(
+          require_rerunnable_merge_check(
+            tx,
+            scope.id,
+            merge_check_id,
+            previous.number,
+            selection,
+            from_merge_request=expected_mr is Some(_),
+          ),
+        )
+      } else {
+        None
+      }
+      if expected_mr is Some(number) && mr_number != Some(number) {
+        raise @domain.BadRequest(
+          message="Run does not belong to this merge request.",
+        )
+      }
+      (merge_check_id, mr_number)
     })
     if mr_number is Some(number) {
       validate_merge_check_rerun_refs(pool, scope, git_dir, number)
@@ -338,40 +334,38 @@ pub async fn rerun_run(
       }
     })
     ignore(@runtime.require_run_author(pool, actor, repo))
-    let run = pool.with_client(client => {
-      client.with_transaction(tx => {
-        if merge_check_id is Some(merge_check_id) {
-          // The pull request may have changed while the Git commands ran.
-          ignore(
-            require_rerunnable_merge_check(
-              tx.reader(),
-              scope.id,
-              merge_check_id,
-              previous.number,
-              selection,
-              from_merge_request=expected_mr is Some(_),
-            ),
-          )
+    let run = pool.with_transaction(tx => {
+      if merge_check_id is Some(merge_check_id) {
+        // The pull request may have changed while the Git commands ran.
+        ignore(
+          require_rerunnable_merge_check(
+            tx.reader(),
+            scope.id,
+            merge_check_id,
+            previous.number,
+            selection,
+            from_merge_request=expected_mr is Some(_),
+          ),
+        )
+      }
+      if selection is AllJobsOnSavedRunner {
+        match @runtime.rerun_environment_change(tx.reader(), previous.id) {
+          Changed | MayChange => ()
+          SavedUnavailable =>
+            raise @domain.BadRequest(
+              message="A saved runner image is no longer available. Rerun this check with the current runner configuration.",
+            )
+          Unchanged =>
+            raise @domain.BadRequest(
+              message="There is no different saved runner environment to replay. Rerun this check with the current runner configuration.",
+            )
         }
-        if selection is AllJobsOnSavedRunner {
-          match @runtime.rerun_environment_change(tx.reader(), previous.id) {
-            Changed | MayChange => ()
-            SavedUnavailable =>
-              raise @domain.BadRequest(
-                message="A saved runner image is no longer available. Rerun this check with the current runner configuration.",
-              )
-            Unchanged =>
-              raise @domain.BadRequest(
-                message="There is no different saved runner environment to replay. Rerun this check with the current runner configuration.",
-              )
-          }
-        }
-        let rerun = insert_run_snapshot(tx, Rerun(rerun_request))
-        if merge_check_id is None {
-          ignore(@queries.copy_environments(tx, rerun.id, previous.id))
-        }
-        rerun
-      })
+      }
+      let rerun = insert_run_snapshot(tx, Rerun(rerun_request))
+      if merge_check_id is None {
+        ignore(@queries.copy_environments(tx, rerun.id, previous.id))
+      }
+      rerun
     })
     committed = true
     run

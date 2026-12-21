@@ -5,8 +5,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 
-const symbols = ['DbRow', 'DbParam', 'DbFromValue', 'DbRow::get_name', 'DbClient::batch_execute'];
-for (const handle of ['DbClient', 'DbTransaction', 'DbReadSnapshot']) {
+const symbols = ['Database::batch_execute'];
+for (const handle of ['Database', 'DbTransaction', 'DbReadSnapshot']) {
   for (const method of ['query_all', 'query_one', 'query_opt', 'execute']) {
     if (handle !== 'DbReadSnapshot' || method !== 'execute') symbols.push(handle + '::' + method);
   }
@@ -35,10 +35,26 @@ function appErrorConstructors() {
 
 const constructors = appErrorConstructors();
 
+// Resolve imported names at their use sites. Name-only lookups can select an
+// unrelated workspace Row, or return no references for an external method.
+const driverLocations = new Map();
+for (const [symbol, file, token] of [
+  ['Row', 'db_driver.mbt', '@pgclient.Row'],
+  ['ToSql', 'db_driver.mbt', '@pgclient.ToSql'],
+  ['Row::get_name', 'schema.mbt', '.get_name('],
+]) {
+  const source = 'moonhub_server/database/' + file;
+  const lines = readFileSync(path.join(root, source), 'utf8').split('\n');
+  const line = lines.findIndex(text => text.includes(token));
+  assert.ok(line >= 0, 'Missing PostgreSQL reference for ' + symbol);
+  const column = lines[line].indexOf(token) + token.indexOf('.') + 2;
+  driverLocations.set(symbol, source + ':' + (line + 1) + ':' + column);
+}
+
 // Moon marks test blocks even when they occur in a production source file.
 function violations(symbol, refs) {
   const appError = constructors.has(symbol);
-  if (!appError && !symbols.includes(symbol)) return [];
+  if (!appError && !symbols.includes(symbol) && !driverLocations.has(symbol)) return [];
   const failures = [];
   for (const ref of refs) {
     const file = path.relative(root, ref.path).split(path.sep).join('/');
@@ -60,18 +76,20 @@ function violations(symbol, refs) {
 
 function inventory() {
   const failures = [];
-  for (const [index, symbol] of [...symbols, ...constructors.keys()].entries()) {
-    const lookup = constructors.has(symbol) ? ['--loc', constructors.get(symbol)] : [symbol];
+  for (const [index, symbol] of [...symbols, ...driverLocations.keys(), ...constructors.keys()].entries()) {
+    const location = constructors.get(symbol) ?? driverLocations.get(symbol);
+    const lookup = location ? ['--loc', location] : [symbol];
     const args = ['ide', 'find-references', ...lookup, '--json'];
     if (index) args.push('--no-check');
     const refs = JSON.parse(execFileSync('moon', args, { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+    if (location && driverLocations.has(symbol)) assert.ok(refs?.length, 'No references for ' + symbol);
     failures.push(...violations(symbol, refs || []));
   }
   return failures;
 }
 
 function checkInterface(source) {
-  return !/\b(DbRow|DbParam|DbFromValue|DbError|moondb|postgres|pgclient|pgpool|\w+_sql)\b/.test(source);
+  return !/\b(Row|ToSql|FromSql|ClientError|postgres|pgclient|pgpool|\w+_sql)\b/.test(source);
 }
 
 function forbiddenDependency(from, target, production) {
@@ -82,9 +100,11 @@ function forbiddenDependency(from, target, production) {
   if (server && from.rel === 'database') return false;
   if (server && from.rel === 'database/test_support') {
     if (target.module === modules.server.name) return target.rel !== 'database';
-    return target.module === 'moonbit-community/postgres';
+    return target.module === 'moonbit-community/postgres' && target.rel !== 'client';
   }
-  if (['moonbitstack/moondb', 'moonbit-community/postgres'].includes(target.module)) return true;
+  if (target.module === 'moonbit-community/postgres') {
+    return !(server && from.rel.startsWith('database/') && target.rel === 'client' && production);
+  }
   return production && server && from.rel.startsWith('database/') &&
     target.module === modules.server.name &&
     !['database', 'pipeline/workflow', 'identity/model', 'repository/model', 'gitops/model'].includes(target.rel);

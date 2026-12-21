@@ -63,27 +63,25 @@ pub async fn push_mirrors(
   repo : @domain.RepoId,
 ) -> Array[PushMirror] {
   let scope = require_mirror_manager(pool, actor, repo)
-  pool.with_client(client => {
-    @repo_db.list_mirrors(client, scope.id).map(row => {
-      id: row.id,
-      url: row.url,
-      branch: row.branch,
-      public_key: row.public_key,
-      host_keys: row.host_keys,
-      host_check: (row.challenge : String?).map(challenge => {
-        challenge,
-        fingerprints: mirror_host_fingerprints(row.candidate_keys.unwrap_or("")),
-      }),
-      active: row.active,
-      force_push: row.force_push,
-      prune: row.prune,
-      version: row.version,
-      status: row.status,
-      attempts: row.attempts,
-      error: row.last_error,
-      last_success_at: row.last_success_at,
-      next_attempt_at: row.next_attempt_at,
-    })
+  @repo_db.list_mirrors(pool, scope.id).map(row => {
+    id: row.id,
+    url: row.url,
+    branch: row.branch,
+    public_key: row.public_key,
+    host_keys: row.host_keys,
+    host_check: (row.challenge : String?).map(challenge => {
+      challenge,
+      fingerprints: mirror_host_fingerprints(row.candidate_keys.unwrap_or("")),
+    }),
+    active: row.active,
+    force_push: row.force_push,
+    prune: row.prune,
+    version: row.version,
+    status: row.status,
+    attempts: row.attempts,
+    error: row.last_error,
+    last_success_at: row.last_success_at,
+    next_attempt_at: row.next_attempt_at,
   })
 }
 
@@ -109,13 +107,11 @@ pub async fn mirror_history(
   id : Int64,
 ) -> Array[MirrorAttempt] {
   let scope = require_mirror_manager(pool, actor, repo)
-  pool.with_client(client => {
-    @repo_db.mirror_history(client, scope.id, id).map(row => {
-      status: row.status,
-      error: row.error,
-      started_at: row.started_at,
-      completed_at: row.completed_at,
-    })
+  @repo_db.mirror_history(pool, scope.id, id).map(row => {
+    status: row.status,
+    error: row.error,
+    started_at: row.started_at,
+    completed_at: row.completed_at,
   })
 }
 
@@ -238,14 +234,14 @@ pub async fn save_push_mirror(
     )
   }
   let inherited : String = if mutation is Update(id, version) {
-    let previous = pool.with_client(client => {
-      guard @repo_db.mirror_host(client, id, scope.id, version) is Some(row) else {
+    let previous = {
+      guard @repo_db.mirror_host(pool, id, scope.id, version) is Some(row) else {
         raise @domain.BadRequest(
           message="mirror changed or was removed; reload before saving",
         )
       }
       ((row.url : String), (row.host_keys : String))
-    })
+    }
     let old = parse_ssh_import_source(previous.0)
     if old.host == target.host && old.port == target.port {
       previous.1
@@ -259,34 +255,48 @@ pub async fn save_push_mirror(
   if active {
     ignore(mirror_known_hosts(target, host_keys))
   }
-  let key = if id is None ||
-    !pool.with_client(client => @repo_db.find_key(client, id) is Some(_)) {
+  let key = if id is None || @repo_db.find_key(pool, id) is None {
     Some(generate_mirror_key(root))
   } else {
     None
   }
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      require_mirror_write_tx(tx, actor, scope, write_token)
-      guard @repo_db.duplicate_destination(tx, scope.id, target.url, id) is None else {
-        raise @domain.BadRequest(
-          message="this mirror destination already exists",
+  pool.with_transaction(tx => {
+    require_mirror_write_tx(tx, actor, scope, write_token)
+    guard @repo_db.duplicate_destination(tx, scope.id, target.url, id) is None else {
+      raise @domain.BadRequest(message="this mirror destination already exists")
+    }
+    let saved = match mutation {
+      Create => {
+        guard @repo_db.mirror_ids(tx, scope.id).length() < 5 else {
+          raise @domain.BadRequest(
+            message="a repository supports up to five push mirrors",
+          )
+        }
+        @repo_db.create_mirror(
+          tx,
+          scope.id,
+          actor.id,
+          target.url,
+          branch.unwrap_or(""),
+          active,
+          force_push,
+          prune,
+          if active {
+            "pending"
+          } else {
+            "disabled"
+          },
+          host_keys,
         )
       }
-      let saved = match mutation {
-        Create => {
-          guard @repo_db.mirror_ids(tx, scope.id).length() < 5 else {
-            raise @domain.BadRequest(
-              message="a repository supports up to five push mirrors",
-            )
-          }
-          @repo_db.create_mirror(
+      Update(id, version) => {
+        guard @repo_db.update_mirror(
             tx,
-            scope.id,
             actor.id,
             target.url,
             branch.unwrap_or(""),
+            host_keys,
             active,
             force_push,
             prune,
@@ -295,49 +305,30 @@ pub async fn save_push_mirror(
             } else {
               "disabled"
             },
-            host_keys,
+            id,
+            scope.id,
+            version,
+          )
+          is Some(row) else {
+          raise @domain.BadRequest(
+            message="mirror changed or was removed; reload before saving",
           )
         }
-        Update(id, version) => {
-          guard @repo_db.update_mirror(
-              tx,
-              actor.id,
-              target.url,
-              branch.unwrap_or(""),
-              host_keys,
-              active,
-              force_push,
-              prune,
-              if active {
-                "pending"
-              } else {
-                "disabled"
-              },
-              id,
-              scope.id,
-              version,
-            )
-            is Some(row) else {
-            raise @domain.BadRequest(
-              message="mirror changed or was removed; reload before saving",
-            )
-          }
-          (row.id : Int64)
-        }
+        (row.id : Int64)
       }
-      ignore(@repo_db.clear_host_check(tx, saved))
-      if key is Some(key) {
-        ignore(@repo_db.insert_key(tx, saved, key.private_key, key.public_key))
-      }
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "push_mirror",
-        saved.to_string(),
-      )
-      saved
-    })
+    }
+    ignore(@repo_db.clear_host_check(tx, saved))
+    if key is Some(key) {
+      ignore(@repo_db.insert_key(tx, saved, key.private_key, key.public_key))
+    }
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "push_mirror",
+      saved.to_string(),
+    )
+    saved
   })
 }
 
@@ -359,29 +350,27 @@ pub async fn push_mirror_action(
   defer repository_lock.close()
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      require_mirror_write_tx(tx, actor, scope, write_token)
-      guard @repo_db.mirror_active(tx, id, scope.id, version) is Some(row) else {
-        raise @domain.BadRequest(
-          message="mirror changed or was removed; reload before continuing",
-        )
-      }
-      if action == "delete" {
-        ignore(@repo_db.delete_mirror(tx, id))
-      } else {
-        guard action == "sync" && (row.active : Bool) else {
-          raise @domain.BadRequest(message="enable the mirror before syncing")
-        }
-        ignore(@repo_db.request_sync(tx, id))
-      }
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "push_mirror_action",
-        action + ":" + id.to_string(),
+  pool.with_transaction(tx => {
+    require_mirror_write_tx(tx, actor, scope, write_token)
+    guard @repo_db.mirror_active(tx, id, scope.id, version) is Some(row) else {
+      raise @domain.BadRequest(
+        message="mirror changed or was removed; reload before continuing",
       )
-    })
+    }
+    if action == "delete" {
+      ignore(@repo_db.delete_mirror(tx, id))
+    } else {
+      guard action == "sync" && (row.active : Bool) else {
+        raise @domain.BadRequest(message="enable the mirror before syncing")
+      }
+      ignore(@repo_db.request_sync(tx, id))
+    }
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "push_mirror_action",
+      action + ":" + id.to_string(),
+    )
   })
 }

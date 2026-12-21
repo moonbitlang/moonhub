@@ -111,10 +111,10 @@ async test "different concurrency groups and non concurrency workflows remain in
       let other = create_run(
         pool, root, actor, protocol_repo, "other", ".github/workflows/build.yml",
       )
-      pool.with_client(client => {
-        let admitted : Bool = @db_test.run_admitted(client, other.id)
+      {
+        let admitted : Bool = @db_test.run_admitted(pool, other.id)
         assert_true(admitted)
-      })
+      }
       ignore(c.runtime.claim(provider_secret, claim_request()))
     },
     workflow=source,
@@ -323,14 +323,14 @@ async test "PR concurrency ref separates different pull requests from the same s
       let runs = @runtime.list_runs(pool, actor, protocol_repo)
       assert_eq(runs.length(), 2)
       assert_true(runs.all(run => !(run.state is Completed(_))))
-      pool.with_client(client => {
-        let groups = @db_test.scheduled_groups(client)
+      {
+        let groups = @db_test.scheduled_groups(pool)
         assert_eq(groups.length(), 2)
         assert_true(groups.all(row => (row.admitted : Bool)))
         assert_true(
           (groups[0].group_key : String) != (groups[1].group_key : String),
         )
-      })
+      }
       assert_true(other.number != mr.number)
     },
     workflow=source,
@@ -429,10 +429,10 @@ async test "ASG sees the next run after workflow concurrency is released" {
         is Queued,
       )
       // Simulate an older server stopping between finalization and handoff.
-      pool.with_client(client => {
-        ignore(@db_test.wait_for_run(client, next.id))
-        ignore(@db_test.clear_admission(client, next.id))
-      })
+      {
+        ignore(@db_test.wait_for_run(pool, next.id))
+        ignore(@db_test.clear_admission(pool, next.id))
+      }
       let restarted = test_services(pool)
       assert_eq(
         restarted.runtime.sync_provider("9".repeat(64), sync).queued_jobs,
@@ -524,9 +524,7 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
         )
       }
       // No concurrency slots. Only page reconciliation can make these jobs ready.
-      pool.with_client(client => {
-        ignore(@db_test.wait_for_later_runs(client, targets[0].id))
-      })
+      ignore(@db_test.wait_for_later_runs(pool, targets[0].id))
       assert_eq(
         c.runtime.claim(provider_secret, claim_request()).unwrap().run_id,
         targets[0].id.to_string(),
@@ -540,12 +538,12 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
       let arrival = create_run(
         pool, root, actor, protocol_repo, "pipeline", path,
       )
-      pool.with_client(client => {
-        let cursor = @db_test.reconciliation_state(client)
+      {
+        let cursor = @db_test.reconciliation_state(pool)
         assert_eq((cursor.after_id : Int64), targets[0].id.0)
         assert_eq((cursor.upper_id : Int64), targets[2].id.0)
-        ignore(@db_test.wait_for_two_runs(client, first.id, arrival.id))
-      })
+        ignore(@db_test.wait_for_two_runs(pool, first.id, arrival.id))
+      }
       let restarted = test_services(pool, clock=() => clock.val)
       // The provider is still busy, but its poll advances the next page.
       assert_true(
@@ -592,10 +590,10 @@ async test "lease worker recovers waiting work after restart without a claim" {
   with_protocol_fixture(
     (_, pool, _, run, _, clock) => {
       let actor = @identity.active_user_by_name(pool, "alice")
-      pool.with_client(client => {
-        ignore(@db_test.wait_for_all_jobs(client))
-        ignore(@db_test.clear_admissions(client))
-      })
+      {
+        ignore(@db_test.wait_for_all_jobs(pool))
+        ignore(@db_test.clear_admissions(pool))
+      }
       @async.with_timeout(10000, () => {
         @async.with_task_group(group => {
           test_services(pool, clock=() => clock.val).runtime.start_lease_worker(

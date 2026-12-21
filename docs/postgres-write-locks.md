@@ -1,6 +1,6 @@
 # PostgreSQL write coordination
 
-`DbClient::with_transaction` takes transaction advisory lock `6430126808`
+`Database::with_transaction` takes transaction advisory lock `6430126808`
 before running the callback. It orders participating writers across connections
 and processes in one database. Different schemas in that database share the
 lock. Plain SQL outside this wrapper does not participate.

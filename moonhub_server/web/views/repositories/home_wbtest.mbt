@@ -108,15 +108,15 @@ async test "repository home summarizes only stable releases using the service la
       assert_eq(response.code, 404)
       assert_true(!body.contains("Stable &lt;one&gt;"))
     }
-    pool.with_client(c => ignore(@db_test.publish_demo(c)))
+    ignore(@db_test.publish_demo(pool))
     let (response, body) = @web_testkit.http_get_path(port, "/alice/demo")
     assert_eq(response.code, 200)
     assert_true(body.contains("Stable &lt;one&gt;"))
     assert_true(!body.contains("Private draft"))
-    pool.with_client(c => {
-      ignore(@db_test.make_demo_private(c))
-      ignore(@db_test.add_bob_to_alice(c))
-    })
+    {
+      ignore(@db_test.make_demo_private(pool))
+      ignore(@db_test.add_bob_to_alice(pool))
+    }
     let (response, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo", outsider,
     )

@@ -300,7 +300,7 @@ async fn check_source_archive_capacity(
         raise InvalidRecord
       }
       let pin = "refs/moonhub/pipelines/" + suffix.to_owned()
-      let used = pool.with_client(client => @queries.has_source_ref(client, pin))
+      let used = @queries.has_source_ref(pool, pin)
       if !used {
         orphaned.write_string("delete \{reference} \{object}\n")
       } else if !unique.contains(object.to_owned()) {
@@ -511,27 +511,25 @@ async fn Coordinator::archive_source(
   hash : String,
   pinned? : ArchiveSource,
 ) -> ArchiveSource {
-  self.pool.with_client(client => {
-    let now = (self.clock)()
-    let row = @queries.archive_access(client, id, hash, now, pinned)
-    guard row is Some(row) else {
-      self.authenticate_attempt(id, token)
-      raise Conflict("source requires a running, authorized attempt")
-    }
-    if row is Denied {
-      // Recheck under the writer lock. Commit any cancellation before raising.
-      client.with_transaction(tx => {
-        ignore(load_live_attempt(tx, id, token, (self.clock)()))
-      })
-      raise Conflict("source requires a running, authorized attempt")
-    }
-    guard row is Initial(source, job) else { return pinned.unwrap() }
-    guard job.decode() is Some(job) else { raise InvalidRecord }
-    guard job.permissions.allows(Source) else {
-      raise @domain.Forbidden(message="job permissions deny contents access")
-    }
-    source
-  })
+  let now = (self.clock)()
+  let row = @queries.archive_access(self.pool, id, hash, now, pinned)
+  guard row is Some(row) else {
+    self.authenticate_attempt(id, token)
+    raise Conflict("source requires a running, authorized attempt")
+  }
+  if row is Denied {
+    // Recheck under the writer lock. Commit any cancellation before raising.
+    self.pool.with_transaction(tx => {
+      ignore(load_live_attempt(tx, id, token, (self.clock)()))
+    })
+    raise Conflict("source requires a running, authorized attempt")
+  }
+  guard row is Initial(source, job) else { return pinned.unwrap() }
+  guard job.decode() is Some(job) else { raise InvalidRecord }
+  guard job.permissions.allows(Source) else {
+    raise @domain.Forbidden(message="job permissions deny contents access")
+  }
+  source
 }
 
 ///|

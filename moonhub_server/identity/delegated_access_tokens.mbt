@@ -34,49 +34,47 @@ pub async fn issue_repository_token(
     )
   }
   let token = "mhr_" + random_hex(32)
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let parent = load_access_token(tx.reader(), hash_token(parent_token))
-      require_unscoped_token(parent)
-      guard parent.permission.can_delegate() else {
-        raise @domain.Forbidden(
-          message="access token cannot delegate repository permissions",
-        )
-      }
-      require_access_permission(parent, permission)
-      let actor = parent.actor
-      guard @queries.delegation_target(
-          tx,
-          actor.id,
-          repo.owner,
-          repo.name,
-          actor.is_site_admin,
-          permission,
-        )
-        is Some(row) else {
-        raise @domain.NotFound(message="repository not found or access denied")
-      }
-      let repository_id = row
-      require_token_capacity(tx, actor.id)
-      let requested : String = @queries.requested_expiry(tx, minutes)
-
-      let expires_at = if requested.lexical_compare(parent.expires_at) < 0 {
-        requested
-      } else {
-        parent.expires_at
-      }
-      let id : Int64 = @queries.insert_repository_token(
+  pool.with_transaction(tx => {
+    let parent = load_access_token(tx.reader(), hash_token(parent_token))
+    require_unscoped_token(parent)
+    guard parent.permission.can_delegate() else {
+      raise @domain.Forbidden(
+        message="access token cannot delegate repository permissions",
+      )
+    }
+    require_access_permission(parent, permission)
+    let actor = parent.actor
+    guard @queries.delegation_target(
         tx,
         actor.id,
-        name.trim().to_owned(),
-        hash_token("repository:" + token),
+        repo.owner,
+        repo.name,
+        actor.is_site_admin,
         permission,
-        expires_at,
       )
+      is Some(row) else {
+      raise @domain.NotFound(message="repository not found or access denied")
+    }
+    let repository_id = row
+    require_token_capacity(tx, actor.id)
+    let requested : String = @queries.requested_expiry(tx, minutes)
 
-      ignore(@queries.record_delegation(tx, id, parent.id, repository_id))
-      { id, token, expires_at, }
-    })
+    let expires_at = if requested.lexical_compare(parent.expires_at) < 0 {
+      requested
+    } else {
+      parent.expires_at
+    }
+    let id : Int64 = @queries.insert_repository_token(
+      tx,
+      actor.id,
+      name.trim().to_owned(),
+      hash_token("repository:" + token),
+      permission,
+      expires_at,
+    )
+
+    ignore(@queries.record_delegation(tx, id, parent.id, repository_id))
+    { id, token, expires_at, }
   })
 }
 
@@ -87,10 +85,8 @@ pub async fn authenticate_repository_token(
   required : String,
   repo : @domain.RepoId,
 ) -> (@domain.CurrentUser, @domain.RepositoryId?) {
-  pool.with_client(client => {
-    client.with_read_snapshot(reader => {
-      authenticate_repository(reader, token, required, repo)
-    })
+  pool.with_read_snapshot(reader => {
+    authenticate_repository(reader, token, required, repo)
   })
 }
 

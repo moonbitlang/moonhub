@@ -111,10 +111,8 @@ async test "dynamic matrices persist expansion and effective failures across res
         ),
         ToJson::to_json(run.definition),
       )
-      pool.with_client(client => {
-        assert_eq((@db_test.matrix_entry_count(client) : Int64), 1L)
-        assert_eq((@db_test.job_definition_count(client) : Int64), 2L)
-      })
+      assert_eq((@db_test.matrix_entry_count(pool) : Int64), 1L)
+      assert_eq((@db_test.job_definition_count(pool) : Int64), 2L)
     },
     workflow=dynamic_schedule_workflow,
   )
@@ -591,13 +589,15 @@ async test "failed-only reruns freeze expanded matrices while full reruns reeval
         jobs.iter().find_first(job => job.job_key == "build[1]").unwrap().reused_from,
         Some(run.number),
       )
-      pool.with_client(tx => {
+      {
+        let tx = pool
+
         let saved : String = @db_test.matrix_json(tx, again.id)
         assert_eq(
           @json.parse(saved),
           ({ "target": ["stable", "retry"] } : Json),
         )
-      })
+      }
       ignore(complete_output_job(c, retry, "d".repeat(64), Map([])))
       ignore(rerun_run(pool, root, actor, protocol_repo, again.number))
       let fresh = c.runtime

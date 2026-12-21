@@ -383,18 +383,16 @@ async test "expired workers are terminal and enrollment retries outlive bounded 
     } noraise {
       _ => fail("expired worker resumed task claims")
     }
-    pool.with_client(client => {
-      for i = 0; i < 101; i = i + 1 {
-        ignore(
-          @db_test.seed_worker_history(
-            client,
-            provider.id,
-            "history-" + i.to_string(),
-            "test-hash-" + i.to_string(),
-          ),
-        )
-      }
-    })
+    for i = 0; i < 101; i = i + 1 {
+      ignore(
+        @db_test.seed_worker_history(
+          pool,
+          provider.id,
+          "history-" + i.to_string(),
+          "test-hash-" + i.to_string(),
+        ),
+      )
+    }
     let control = c.runtime.provider_control(admin, provider.id)
     assert_eq(control.snapshot.workers.length(), 100)
     assert_true(!control.snapshot.workers.any(w => w.key == "oldest"))

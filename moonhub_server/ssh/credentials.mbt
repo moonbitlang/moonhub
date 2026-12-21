@@ -34,15 +34,13 @@ async fn deploy_key_binding(
   pool : @database.Database,
   key_id : Int64,
 ) -> (@repository.RepositoryScope, Bool) {
-  pool.with_client(client => {
-    guard @queries.deploy_key_binding(client, key_id) is Some(binding) else {
-      raise @domain.Unauthorized(message="SSH key is not authorized")
-    }
-    (
-      { id: binding.id, team_id: binding.team_id, repo: binding.repo, },
-      binding.write_access,
-    )
-  })
+  guard @queries.deploy_key_binding(pool, key_id) is Some(binding) else {
+    raise @domain.Unauthorized(message="SSH key is not authorized")
+  }
+  (
+    { id: binding.id, team_id: binding.team_id, repo: binding.repo, },
+    binding.write_access,
+  )
 }
 
 ///|

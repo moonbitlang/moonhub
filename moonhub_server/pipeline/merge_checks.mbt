@@ -11,17 +11,15 @@ async fn cancel_obsolete_merge_checks(
   pool : @database.Database,
   mr : @collaboration.MergeRequest,
 ) -> Unit {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let obsolete = @queries.obsolete_checks(tx, mr.id)
-      for row in obsolete {
-        let id : Int64 = row.id
-        for run in @queries.active_check_runs(tx, id) {
-          @runtime.cancel_run_in_transaction(tx, run.id)
-        }
-        ignore(@check_db.retire_check(tx, id))
+  pool.with_transaction(tx => {
+    let obsolete = @queries.obsolete_checks(tx, mr.id)
+    for row in obsolete {
+      let id : Int64 = row.id
+      for run in @queries.active_check_runs(tx, id) {
+        @runtime.cancel_run_in_transaction(tx, run.id)
       }
-    })
+      ignore(@check_db.retire_check(tx, id))
+    }
   })
 }
 
@@ -149,9 +147,7 @@ async fn try_create_merge_check_run(
       mr,
       mr.version,
     )
-    pool.with_client(client => {
-      ignore(@check_db.skip_queue_check(client, check_id, scope.id, mr.target))
-    })
+    ignore(@check_db.skip_queue_check(pool, check_id, scope.id, mr.target))
     return true
   }
   let definition = read_workflow_definition(git_dir, sha, source)
@@ -172,9 +168,7 @@ async fn try_create_merge_check_run(
   @collaboration.require_current_merge_comparison(pool, git_dir, mr, mr.version)
   let actor = @identity.active_user_by_name(pool, actor_name)
   ignore(@runtime.require_run_author(pool, actor, scope.repo))
-  let eligible = pool.with_client(client => {
-    @queries.may_approve_check(client, check_id, actor.id) is Some(_)
-  })
+  let eligible = @queries.may_approve_check(pool, check_id, actor.id) is Some(_)
   guard eligible else { return true }
   let pin = "refs/moonhub/pipelines/mr-" + check_id.to_string()
   ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
@@ -187,34 +181,32 @@ async fn try_create_merge_check_run(
     () => {
       @repository.require_current_scope(pool, scope)
       ignore(@runtime.require_run_author(pool, actor, scope.repo))
-      let committed = pool.with_client(client => {
-        client.with_transaction(tx => {
-          guard @queries.lock_check_approval(tx, check_id, actor.id) is Some(_) else {
-            return false
-          }
-          ignore(
-            insert_run_snapshot(
-              tx,
-              Initial(run_trigger, {
-                repository_id: scope.id,
-                actor_id: actor.id,
-                workflow_path,
-                workflow_name: if definition.name.is_empty() {
-                  workflow_path
-                } else {
-                  definition.name
-                },
-                branch: mr.source,
-                sha,
-                pin,
-                source,
-                definition,
-                repository: context.repository,
-              }),
-            ),
-          )
-          true
-        })
+      let committed = pool.with_transaction(tx => {
+        guard @queries.lock_check_approval(tx, check_id, actor.id) is Some(_) else {
+          return false
+        }
+        ignore(
+          insert_run_snapshot(
+            tx,
+            Initial(run_trigger, {
+              repository_id: scope.id,
+              actor_id: actor.id,
+              workflow_path,
+              workflow_name: if definition.name.is_empty() {
+                workflow_path
+              } else {
+                definition.name
+              },
+              branch: mr.source,
+              sha,
+              pin,
+              source,
+              definition,
+              repository: context.repository,
+            }),
+          ),
+        )
+        true
       })
       ((), committed)
     },
@@ -233,11 +225,9 @@ async fn defer_busy_merge_check(
   let generation : Int64 = attempt.check_generation
   let requested : Int64 = attempt.comparison_requested
   let deadline : Int64 = attempt.checks_poll_after
-  pool.with_client(client => {
-    ignore(
-      @queries.defer_check(client, id, version, generation, requested, deadline),
-    )
-  })
+  ignore(
+    @queries.defer_check(pool, id, version, generation, requested, deadline),
+  )
 }
 
 ///|
@@ -245,23 +235,19 @@ pub async fn run_next_merge_check(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let row = pool.with_client(client => @queries.next_check(client))
+  let row = @queries.next_check(pool)
   guard row is Some(row) else { return false }
   let id : Int64 = row.id
   // Persist the polling cursor before awaiting Git so a broken repo cannot
   // starve other requests. Cancellation also needs no access to the Git repo.
-  let attempt = pool.with_client(client => {
-    guard @queries.claim_check(client, id) is Some(attempt) else { return None }
-    if @queries.has_cancellations(client, id) is Some(_) {
-      client.with_transaction(tx => {
-        for run in @queries.pending_cancellations(tx, id) {
-          @runtime.cancel_run_in_transaction(tx, run.id)
-        }
-      })
-    }
-    Some(attempt)
-  })
-  guard attempt is Some(attempt) else { return true }
+  guard @queries.claim_check(pool, id) is Some(attempt) else { return true }
+  if @queries.has_cancellations(pool, id) is Some(_) {
+    pool.with_transaction(tx => {
+      for run in @queries.pending_cancellations(tx, id) {
+        @runtime.cancel_run_in_transaction(tx, run.id)
+      }
+    })
+  }
   let scope : @repository.RepositoryScope = {
     id: row.repository_id,
     team_id: row.team_id,
@@ -291,9 +277,7 @@ pub async fn run_next_merge_check(
     }
     let git_dir = @repository.resolve_repository_dir(root, scope.repo)
     @repository.recover_pipeline_ref_events_locked(pool, scope, git_dir)
-    let event : String = pool.with_client(client => {
-      @queries.merge_workflow_event(client, mr.id)
-    })
+    let event : String = @queries.merge_workflow_event(pool, mr.id)
     (git_dir, mr, event)
   }
   let workflows : Array[String] = []
@@ -369,7 +353,7 @@ pub async fn run_next_merge_check(
       return true
     }
     @collaboration.prepare_merge_checks(pool, scope, mr, workflows~)
-    pool.with_client(client => @queries.queued_checks(client, mr.id))
+    @queries.queued_checks(pool, mr.id)
   }
   for check in checks {
     let check_id : Int64 = check.id
@@ -409,16 +393,14 @@ pub async fn run_next_merge_check(
             "Execution permission was revoked; a repository manager must approve checks."
           _ => "Could not prepare checks; a repository manager can retry."
         }
-        pool.with_client(client => {
-          ignore(
-            @check_db.fail_check(
-              client,
-              message,
-              check_id,
-              (check.requested_by_user_id : Int64),
-            ),
-          )
-        })
+        ignore(
+          @check_db.fail_check(
+            pool,
+            message,
+            check_id,
+            (check.requested_by_user_id : Int64),
+          ),
+        )
       }
     } noraise {
       handled =>

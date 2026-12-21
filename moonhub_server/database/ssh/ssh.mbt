@@ -9,9 +9,9 @@ pub async fn insert_user_key(
   let row = tx.query_opt(
     (
       #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
-      #|VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO NOTHING RETURNING id
+      #|VALUES ($1, $2, $3, $4) ON CONFLICT (fingerprint) DO NOTHING RETURNING id
     ),
-    params=[user, title, public_key, fingerprint],
+    params=[user.0, title, public_key, fingerprint],
   )
   guard row is Some(row) else { return None }
   Some(row.get_name("id"))
@@ -19,20 +19,20 @@ pub async fn insert_user_key(
 
 ///|
 pub async fn active_key_user(
-  client : @database.DbClient,
+  client : @database.Database,
   key_id : Int64,
 ) -> @domain.CurrentUser? {
   let row = client.query_opt(
     (
       #|SELECT "user".id, "user".name_key, "user".display_name, "user".is_site_admin
       #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-      #|WHERE ssh_key.id = ? AND ssh_key.revoked_at IS NULL AND "user".status = 'active'
+      #|WHERE ssh_key.id = $1 AND ssh_key.revoked_at IS NULL AND "user".status = 'active'
     ),
     params=[key_id],
   )
   guard row is Some(row) else { return None }
   Some({
-    id: row.get_name("id"),
+    id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     is_site_admin: row.get_name("is_site_admin"),
@@ -42,7 +42,7 @@ pub async fn active_key_user(
 
 ///|
 pub async fn authorized_user_key(
-  client : @database.DbClient,
+  client : @database.Database,
   public_key : String,
 ) -> (Int64, String)? {
   client
@@ -50,7 +50,7 @@ pub async fn authorized_user_key(
     (
       #|SELECT ssh_key.id, ssh_key.public_key
       #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-      #|WHERE ssh_key.public_key = ? AND ssh_key.revoked_at IS NULL
+      #|WHERE ssh_key.public_key = $1 AND ssh_key.revoked_at IS NULL
       #|  AND "user".status = 'active'
     ),
     params=[public_key],
@@ -60,7 +60,7 @@ pub async fn authorized_user_key(
 
 ///|
 pub async fn authorized_deploy_key(
-  client : @database.DbClient,
+  client : @database.Database,
   public_key : String,
 ) -> (Int64, String)? {
   client
@@ -68,7 +68,7 @@ pub async fn authorized_deploy_key(
     (
       #|SELECT k.id, k.public_key FROM repository_deploy_key k
       #|JOIN repository r ON r.id = k.repository_id
-      #|WHERE k.public_key = ? AND k.revoked_at IS NULL AND r.ready = 1
+      #|WHERE k.public_key = $1 AND k.revoked_at IS NULL AND r.ready = TRUE
     ),
     params=[public_key],
   )
@@ -77,13 +77,13 @@ pub async fn authorized_deploy_key(
 
 ///|
 pub async fn record_usage(
-  client : @database.DbClient,
+  client : @database.Database,
   key_id : Int64,
   deploy : Bool,
 ) -> Unit {
   let table = if deploy { "repository_deploy_key" } else { "ssh_key" }
   let _ = client.execute(
-    "UPDATE \{table} SET last_used_at = datetime('now') WHERE id = ? AND revoked_at IS NULL",
+    "UPDATE \{table} SET last_used_at = datetime('now') WHERE id = $1 AND revoked_at IS NULL",
     params=[key_id],
   )
 }

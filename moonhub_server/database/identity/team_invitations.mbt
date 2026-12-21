@@ -1,6 +1,6 @@
 ///|
 pub async fn pending_invitations(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[PendingTeamInvitation] {
   client
@@ -8,11 +8,11 @@ pub async fn pending_invitations(
     (
       #|SELECT i.id, t.name_key, t.display_name, i.team_role
       #|FROM invitation AS i JOIN team AS t ON t.id = i.team_id
-      #|WHERE i.invited_user_id = ? AND i.status = 'sent'
+      #|WHERE i.invited_user_id = $1 AND i.status = 'sent'
       #|  AND i.expires_at > datetime('now') AND t.kind = 'org'
       #|ORDER BY i.id DESC
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
   .map(row => {
     id: row.get_name("id"),
@@ -38,13 +38,13 @@ pub async fn accept_team_invitation(
   .query_opt(
     (
       #|UPDATE invitation
-      #|SET status = 'accepted', accepted_at = datetime('now'), accepted_user_id = ?
-      #|WHERE id = ? AND invited_user_id = ? AND status = 'sent'
+      #|SET status = 'accepted', accepted_at = datetime('now'), accepted_user_id = $1
+      #|WHERE id = $2 AND invited_user_id = $3 AND status = 'sent'
       #|  AND expires_at > datetime('now')
       #|  AND EXISTS (SELECT 1 FROM team WHERE team.id = invitation.team_id AND kind = 'org')
       #|RETURNING team_id, team_role
     ),
-    params=[user_id, invitation_id, user_id],
+    params=[user_id.0, invitation_id, user_id.0],
   )
   .map(row => {
     team_id: row.get_name("team_id"),
@@ -61,16 +61,16 @@ pub async fn join_team(
 ) -> Int32 {
   tx.execute(
     (
-      #|INSERT INTO team_member (team_id, user_id, role) VALUES (?, ?, ?)
+      #|INSERT INTO team_member (team_id, user_id, role) VALUES ($1, $2, $3)
       #|ON CONFLICT (team_id, user_id) DO NOTHING
     ),
-    params=[team_id, user_id, role],
+    params=[team_id, user_id.0, role],
   )
 }
 
 ///|
 pub async fn team_name(tx : @database.DbTransaction, team_id : Int64) -> String {
-  let row = tx.query_one("SELECT name_key FROM team WHERE id = ?", params=[
+  let row = tx.query_one("SELECT name_key FROM team WHERE id = $1", params=[
     team_id,
   ])
   row.get_name("name_key")

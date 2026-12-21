@@ -1,12 +1,12 @@
 ///|
 pub async fn list_variables(
-  client : @database.DbClient,
+  client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[@v1.Variable] {
   client
   .query_all(
-    "SELECT name, value, version, created_at, updated_at FROM repository_variable WHERE repository_id = ? ORDER BY name",
-    params=[repository_id],
+    "SELECT name, value, version, created_at, updated_at FROM repository_variable WHERE repository_id = $1 ORDER BY name",
+    params=[repository_id.0],
   )
   .map(row => variable_from_row(row))
 }
@@ -20,8 +20,8 @@ pub async fn snapshot_variables(
   let values : Map[String, String] = Map([])
   for
     row in tx.query_all(
-      "SELECT name, value FROM repository_variable WHERE repository_id = ? ORDER BY name",
-      params=[repository_id],
+      "SELECT name, value FROM repository_variable WHERE repository_id = $1 ORDER BY name",
+      params=[repository_id.0],
     ) {
     values[row.get_name("name")] = row.get_name("value")
   }
@@ -36,10 +36,10 @@ pub async fn variable_version(
 ) -> @v1.Version? {
   tx
   .query_opt(
-    "SELECT version FROM repository_variable WHERE repository_id = ? AND name = ?",
-    params=[repository_id, name],
+    "SELECT version FROM repository_variable WHERE repository_id = $1 AND name = $2",
+    params=[repository_id.0, name],
   )
-  .map(row => row.get_name("version"))
+  .map(row => @ids.Version::new(row.get_name("version")))
 }
 
 ///|
@@ -50,8 +50,8 @@ pub async fn save_variable(
   value : String,
 ) -> @v1.Variable {
   let row = tx.query_one(
-    "INSERT INTO repository_variable (repository_id, name, value) VALUES (?, ?, ?) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now') RETURNING name, value, version, created_at, updated_at",
-    params=[repository_id, name, value],
+    "INSERT INTO repository_variable (repository_id, name, value) VALUES ($1, $2, $3) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = datetime('now') RETURNING name, value, version, created_at, updated_at",
+    params=[repository_id.0, name, value],
   )
   variable_from_row(row)
 }
@@ -64,17 +64,17 @@ pub async fn delete_variable(
   version : @v1.Version,
 ) -> Int32 {
   tx.execute(
-    "DELETE FROM repository_variable WHERE repository_id = ? AND name = ? AND version = ?",
-    params=[repository_id, name, version],
+    "DELETE FROM repository_variable WHERE repository_id = $1 AND name = $2 AND version = $3",
+    params=[repository_id.0, name, version.0],
   )
 }
 
 ///|
-fn variable_from_row(row : @database.DbRow) -> @v1.Variable raise {
+fn variable_from_row(row : @pgclient.Row) -> @v1.Variable raise {
   {
     name: row.get_name("name"),
     value: row.get_name("value"),
-    version: row.get_name("version"),
+    version: @ids.Version::new(row.get_name("version")),
     created_at: row.get_name("created_at"),
     updated_at: row.get_name("updated_at"),
   }

@@ -11,15 +11,15 @@ async fn readable_source_repository(
   actor : @domain.CurrentUser,
   id : Int64,
 ) -> @domain.RepoId {
-  let repo : @domain.RepoId = pool.with_client(client => {
-    let row = @repo_db.local_name(client, id)
+  let repo : @domain.RepoId = {
+    let row = @repo_db.local_name(pool, id)
     guard row is Some(row) else {
       raise @domain.NotFound(
         message="source repository not found or access denied",
       )
     }
     { owner: row.owner, name: row.name, }
-  })
+  }
   authorize_repository(pool, actor, repo, Read)
   repo
 }
@@ -43,15 +43,15 @@ pub async fn resolve_repository_import_source(
   }
   let repo = @domain.parse_transport_repo(source.path)
   authorize_repository(pool, actor, repo, Read)
-  let id : Int64 = pool.with_client(client => {
-    let row = @repo_db.local_id(client, repo.owner, repo.name)
+  let id : Int64 = {
+    let row = @repo_db.local_id(pool, repo.owner, repo.name)
     guard row is Some(row) else {
       raise @domain.NotFound(
         message="source repository not found or access denied",
       )
     }
     row.id
-  })
+  }
   guard addresses.internal is Some(internal) else {
     raise @domain.BadRequest(
       message="internal SSH connection is not configured",
@@ -80,13 +80,11 @@ pub async fn pin_legacy_repository_source(
     job.source_url,
     addresses,
   )
-  pool.with_client(client => {
-    if source.local_id is Some(id) {
-      let _ = @repo_db.pin_local(client, id, job.id)
-    } else {
-      let _ = @repo_db.pin_external(client, job.id)
-    }
-  })
+  if source.local_id is Some(id) {
+    let _ = @repo_db.pin_local(pool, id, job.id)
+  } else {
+    let _ = @repo_db.pin_external(pool, job.id)
+  }
   {
     ..job,
     source_kind: if source.local_id is Some(_) {

@@ -5,8 +5,8 @@ pub async fn saved_job(
 ) -> @workflow.Job? {
   tx
   .query_opt(
-    "SELECT definition_json FROM pipeline_job_definition WHERE job_id=?",
-    params=[job_id],
+    "SELECT definition_json FROM pipeline_job_definition WHERE job_id=$1",
+    params=[job_id.0],
   )
   .map(row => {
     @json.from_json(@json.parse((row.get_name("definition_json") : String)))
@@ -21,8 +21,8 @@ pub async fn saved_matrix(
 ) -> Json? {
   tx
   .query_opt(
-    "SELECT e.matrix_json FROM pipeline_run_reuse_source r JOIN pipeline_job previous ON previous.run_id=r.source_run_id JOIN pipeline_matrix_expansion e ON e.job_id=previous.id WHERE r.run_id=? AND previous.job_key=?",
-    params=[run_id, key],
+    "SELECT e.matrix_json FROM pipeline_run_reuse_source r JOIN pipeline_job previous ON previous.run_id=r.source_run_id JOIN pipeline_matrix_expansion e ON e.job_id=previous.id WHERE r.run_id=$1 AND previous.job_key=$2",
+    params=[run_id.0, key],
   )
   .map(row => @json.parse((row.get_name("matrix_json") : String)))
 }
@@ -34,8 +34,8 @@ pub async fn insert_matrix(
   matrix : Json,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_matrix_expansion(job_id,matrix_json) VALUES(?,?)",
-    params=[job_id, matrix.stringify()],
+    "INSERT INTO pipeline_matrix_expansion(job_id,matrix_json) VALUES($1,$2)",
+    params=[job_id.0, matrix.stringify()],
   )
 }
 
@@ -47,8 +47,8 @@ pub async fn matrix_conclusions(
 ) -> Array[Conclusion?] {
   tx
   .query_all(
-    "SELECT conclusion,actual_conclusion FROM pipeline_job WHERE run_id=? AND matrix_group=?",
-    params=[run_id, key],
+    "SELECT conclusion,actual_conclusion FROM pipeline_job WHERE run_id=$1 AND matrix_group=$2",
+    params=[run_id.0, key],
   )
   .map(row => decode_conclusion(row.get_name("conclusion")))
 }
@@ -60,8 +60,8 @@ pub async fn complete_barrier(
   job_id : JobId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_job SET status='completed',conclusion=? WHERE id=? AND status='waiting'",
-    params=[conclusion.to_string(), job_id],
+    "UPDATE pipeline_job SET status='completed',conclusion=$1 WHERE id=$2 AND status='waiting'",
+    params=[conclusion.to_string(), job_id.0],
   )
 }
 
@@ -78,8 +78,8 @@ pub async fn expanded_jobs(
 ) -> Array[ExpandedJob] {
   tx
   .query_all(
-    "SELECT d.definition_json FROM pipeline_job_definition d JOIN pipeline_job j ON j.id=d.job_id WHERE j.run_id=?",
-    params=[run_id],
+    "SELECT d.definition_json FROM pipeline_job_definition d JOIN pipeline_job j ON j.id=d.job_id WHERE j.run_id=$1",
+    params=[run_id.0],
   )
   .map(row => {
     let text : String = row.get_name("definition_json")
@@ -96,8 +96,8 @@ pub async fn next_ordinal(
   run_id : RunId,
 ) -> Int64 {
   let row = tx.query_one(
-    "SELECT COALESCE(MAX(ordinal),0)+1 AS ordinal FROM pipeline_job WHERE run_id=?",
-    params=[run_id],
+    "SELECT COALESCE(MAX(ordinal),0)+1 AS ordinal FROM pipeline_job WHERE run_id=$1",
+    params=[run_id.0],
   )
   row.get_name("ordinal")
 }
@@ -109,11 +109,12 @@ pub async fn insert_expanded_job(
   ordinal : Int64,
   child : @workflow.Job,
 ) -> JobId {
-  let id : JobId = tx
+  let id : JobId = @ids.Id::new(
+    tx
     .query_one(
-      "INSERT INTO pipeline_job(run_id,job_key,ordinal,status,matrix_group,max_parallel,matrix_fail_fast,requires_containers) VALUES(?,?,?,'waiting',?,?,?,?) RETURNING id",
+      "INSERT INTO pipeline_job(run_id,job_key,ordinal,status,matrix_group,max_parallel,matrix_fail_fast,requires_containers) VALUES($1,$2,$3,'waiting',$4,$5,$6,$7) RETURNING id",
       params=[
-        run_id,
+        run_id.0,
         child.id,
         ordinal,
         child.matrix_group,
@@ -122,25 +123,27 @@ pub async fn insert_expanded_job(
         child.containers is Some(_),
       ],
     )
-    .get_name("id")
+    .get_name("id"),
+  )
   ignore(
     tx.execute(
-      "INSERT INTO pipeline_job_definition(job_id,definition_json) VALUES(?,?)",
-      params=[id, ToJson::to_json(child).stringify()],
+      "INSERT INTO pipeline_job_definition(job_id,definition_json) VALUES($1,$2)",
+      params=[id.0, ToJson::to_json(child).stringify()],
     ),
   )
   for label in child.runs_on {
     ignore(
-      tx.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES(?,?)", params=[
-        id, label,
+      tx.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES($1,$2)", params=[
+        id.0,
+        label,
       ]),
     )
   }
   if !child.runner_group.is_empty() {
     ignore(
       tx.execute(
-        "INSERT INTO pipeline_job_runner_group(job_id,group_name) VALUES(?,?)",
-        params=[id, child.runner_group],
+        "INSERT INTO pipeline_job_runner_group(job_id,group_name) VALUES($1,$2)",
+        params=[id.0, child.runner_group],
       ),
     )
   }
@@ -155,8 +158,8 @@ pub async fn insert_need(
   need : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO pipeline_job_need(run_id,job_key,needs_job_key) VALUES(?,?,?)",
-    params=[run_id, key, need],
+    "INSERT INTO pipeline_job_need(run_id,job_key,needs_job_key) VALUES($1,$2,$3)",
+    params=[run_id.0, key, need],
   )
 }
 
@@ -167,8 +170,8 @@ pub async fn reuse_source(
 ) -> RunId? {
   tx
   .query_opt(
-    "SELECT source_run_id FROM pipeline_run_reuse_source WHERE run_id=?",
-    params=[run_id],
+    "SELECT source_run_id FROM pipeline_run_reuse_source WHERE run_id=$1",
+    params=[run_id.0],
   )
-  .map(row => row.get_name("source_run_id"))
+  .map(row => @ids.Id::new(row.get_name("source_run_id")))
 }

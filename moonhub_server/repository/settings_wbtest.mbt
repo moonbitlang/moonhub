@@ -42,7 +42,7 @@ async test "repository visibility changes enforce managers and current state" {
       _ => fail("accepted stale visibility")
     }
     for role in ["member", "admin", "owner"] {
-      pool.with_client(client => ignore(@db_test.set_bob_role(client, role)))
+      ignore(@db_test.set_bob_role(pool, role))
       if role == "admin" || role == "owner" {
         assert_eq(repository_settings(pool, bob, repo).visibility, "public")
       } else {
@@ -125,19 +125,15 @@ async test "waiting settings writes recheck identity and authorization" {
             }
           })
           @async.sleep(50)
-          pool.with_client(client => {
-            if mode == "permission" {
-              @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
-            } else {
-              @db_test.replace_demo(client)
-            }
-          })
+          if mode == "permission" {
+            @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
+          } else {
+            @db_test.replace_demo(pool)
+          }
           lock.close()
           waiting.wait()
         })
-        pool.with_client(client => {
-          @db_test.set_team_role(client, 1L, @db_test.alice_id, "owner")
-        })
+        @db_test.set_team_role(pool, 1L, @db_test.alice_id, "owner")
         assert_eq(repository_settings(pool, alice, repo).visibility, "private")
       }
     })
@@ -149,7 +145,7 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
   @test_support.with_repository_test_data((pool, root) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-    pool.with_client(client => @db_test.seed_blocking_run(client))
+    @db_test.seed_blocking_run(pool)
     for label in ["Actions", "mirror", "webhook"] {
       try delete_repository(pool, root, alice, repo, 1L, repo.path()) catch {
         @domain.BadRequest(message~) => assert_true(message.contains(label))
@@ -158,10 +154,8 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
         _ => fail("deleted a busy repository")
       }
       assert_true(can_read_repository(pool, Some(alice), repo))
-      pool.with_client(client => {
-        assert_true(@db_test.repository_garbage_count(client) == 0)
-        @db_test.advance_deletion_blocker(client, label)
-      })
+      assert_true(@db_test.repository_garbage_count(pool) == 0)
+      @db_test.advance_deletion_blocker(pool, label)
     }
     try delete_repository(pool, root, alice, repo, 1L, "alice/Demo") catch {
       @domain.BadRequest(_) => ()
@@ -169,23 +163,21 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
     } noraise {
       _ => fail("accepted incorrect confirmation")
     }
-    pool.with_client(client => @db_test.seed_repository_resources(client))
+    @db_test.seed_repository_resources(pool)
     delete_repository(pool, root, alice, repo, 1L, repo.path())
     assert_false(can_read_repository(pool, Some(alice), repo))
     assert_true(@fs.exists(repo.git_dir(root)))
-    pool.with_client(client => {
-      for
-        table in [
-          "pipeline_run", "pipeline_job", "pipeline_job_attempt", "pipeline_artifact",
-          "pipeline_cache", "repository_release", "release_asset", "repository_mirror",
-          "repository_webhook", "webhook_event", "webhook_delivery",
-        ] {
-        assert_true(@db_test.repository_child_count(client, table) == 0)
-      }
-      assert_eq(@db_test.repository_garbage_count(client), 2)
-      assert_eq(@db_test.pipeline_garbage_count(client), 2)
-      assert_eq(@db_test.release_garbage_count(client), 1)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    for
+      table in [
+        "pipeline_run", "pipeline_job", "pipeline_job_attempt", "pipeline_artifact",
+        "pipeline_cache", "repository_release", "release_asset", "repository_mirror",
+        "repository_webhook", "webhook_event", "webhook_delivery",
+      ] {
+      assert_true(@db_test.repository_child_count(pool, table) == 0)
+    }
+    assert_eq(@db_test.repository_garbage_count(pool), 2)
+    assert_eq(@db_test.pipeline_garbage_count(pool), 2)
+    assert_eq(@db_test.release_garbage_count(pool), 1)
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

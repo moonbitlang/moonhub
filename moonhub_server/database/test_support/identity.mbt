@@ -1,10 +1,10 @@
 ///|
 pub async fn stored_token_hash(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> String {
   client
-  .query_one("SELECT token_hash FROM access_token WHERE token_hash = ?", params=[
+  .query_one("SELECT token_hash FROM access_token WHERE token_hash = $1", params=[
     token_hash,
   ])
   .get_name("token_hash")
@@ -12,11 +12,11 @@ pub async fn stored_token_hash(
 
 ///|
 pub async fn expire_access_token(
-  client : @database.DbClient,
+  client : @database.Database,
   stored : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE access_token SET expires_at = datetime('now', '-1 day') WHERE token_hash = ?",
+    "UPDATE access_token SET expires_at = datetime('now', '-1 day') WHERE token_hash = $1",
     params=[stored],
   )
 }
@@ -29,11 +29,11 @@ pub struct TokenPermissionsRow {
 
 ///|
 pub async fn token_permissions(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> TokenPermissionsRow {
   let row = client.query_one(
-    "SELECT permission, permission_set FROM access_token WHERE token_hash = ?",
+    "SELECT permission, permission_set FROM access_token WHERE token_hash = $1",
     params=[token_hash],
   )
   {
@@ -44,58 +44,58 @@ pub async fn token_permissions(
 
 ///|
 pub async fn clear_token_permissions(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE access_token SET permission_set=NULL WHERE token_hash=?",
+    "UPDATE access_token SET permission_set=NULL WHERE token_hash=$1",
     params=[token_hash],
   )
 }
 
 ///|
 pub async fn corrupt_token_permissions(
-  client : @database.DbClient,
+  client : @database.Database,
   child_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE access_token SET permission_set='unknown' WHERE id=?",
+    "UPDATE access_token SET permission_set='unknown' WHERE id=$1",
     params=[child_id],
   )
 }
 
 ///|
 pub async fn set_token_permissions(
-  client : @database.DbClient,
+  client : @database.Database,
   malformed : String,
   token_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE access_token SET permission_set=? WHERE token_hash=?",
+    "UPDATE access_token SET permission_set=$1 WHERE token_hash=$2",
     params=[malformed, token_hash],
   )
 }
 
 ///|
 pub async fn extend_token_expiry(
-  client : @database.DbClient,
+  client : @database.Database,
   parent_id : Int64,
 ) -> String {
   client
   .query_one(
-    "UPDATE access_token SET expires_at=datetime('now', '+10 minutes') WHERE id=? RETURNING expires_at",
+    "UPDATE access_token SET expires_at=datetime('now', '+10 minutes') WHERE id=$1 RETURNING expires_at",
     params=[parent_id],
   )
   .get_name("expires_at")
 }
 
 ///|
-pub async fn delete_team_demo(client : @database.DbClient) -> Int32 {
+pub async fn delete_team_demo(client : @database.Database) -> Int32 {
   client.execute("DELETE FROM repository WHERE team_id=1 AND name='demo'")
 }
 
 ///|
-pub async fn seed_private_demo(client : @database.DbClient) -> Int32 {
+pub async fn seed_private_demo(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO repository(team_id,name,visibility) VALUES (1,'demo','private')",
   )
@@ -109,12 +109,12 @@ pub struct DelegationDetailsRow {
 
 ///|
 pub async fn delegation_details(
-  client : @database.DbClient,
+  client : @database.Database,
   child_id : Int64,
   token_hash : String,
 ) -> DelegationDetailsRow {
   let row = client.query_one(
-    "SELECT a.expires_at,p.permission_set,d.parent_token_id FROM access_token a JOIN delegated_access_token d ON d.token_id=a.id JOIN access_token p ON p.id=d.parent_token_id WHERE a.id=? AND p.token_hash=?",
+    "SELECT a.expires_at,p.permission_set,d.parent_token_id FROM access_token a JOIN delegated_access_token d ON d.token_id=a.id JOIN access_token p ON p.id=d.parent_token_id WHERE a.id=$1 AND p.token_hash=$2",
     params=[child_id, token_hash],
   )
   {
@@ -124,7 +124,7 @@ pub async fn delegation_details(
 }
 
 ///|
-pub async fn seed_invitations(client : @database.DbClient) -> Unit {
+pub async fn seed_invitations(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO invitation (id, kind, email, name_key, display_name,
@@ -143,7 +143,7 @@ pub struct AcceptedInvitationRow {
 
 ///|
 pub async fn accepted_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> AcceptedInvitationRow {
   let row = client.query_one(
     "SELECT status, accepted_user_id FROM invitation WHERE id = 1",
@@ -163,7 +163,7 @@ pub struct PendingInvitationRow {
 
 ///|
 pub async fn pending_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> PendingInvitationRow {
   let row = client.query_one(
     "SELECT status, accepted_user_id, accepted_at FROM invitation WHERE id = 4",
@@ -176,7 +176,7 @@ pub async fn pending_invitation(
 }
 
 ///|
-pub async fn reject_invitation_acceptance(client : @database.DbClient) -> Unit {
+pub async fn reject_invitation_acceptance(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO invitation (id, kind, email, name_key, display_name,
@@ -188,24 +188,24 @@ pub async fn reject_invitation_acceptance(client : @database.DbClient) -> Unit {
 }
 
 ///|
-pub async fn guest_exists(client : @database.DbClient) -> Bool {
+pub async fn guest_exists(client : @database.Database) -> Bool {
   client.query_opt("SELECT id FROM \"user\" WHERE name_key = 'guest'")
   is Some(_)
 }
 
 ///|
-pub async fn guest_membership_exists(client : @database.DbClient) -> Bool {
+pub async fn guest_membership_exists(client : @database.Database) -> Bool {
   client.query_opt("SELECT user_id FROM team_member WHERE user_id = 4")
   is Some(_)
 }
 
 ///|
-pub async fn guest_session_exists(client : @database.DbClient) -> Bool {
+pub async fn guest_session_exists(client : @database.Database) -> Bool {
   client.query_opt("SELECT id FROM session WHERE user_id = 4") is Some(_)
 }
 
 ///|
-pub async fn allow_invitation_acceptance(client : @database.DbClient) -> Unit {
+pub async fn allow_invitation_acceptance(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE invitation DROP CONSTRAINT reject_acceptance",
   )
@@ -213,16 +213,16 @@ pub async fn allow_invitation_acceptance(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn set_fixture_password(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
-  client.execute("UPDATE \"user\" SET password_hash = ? WHERE id IN (1, 2)", params=[
+  client.execute("UPDATE \"user\" SET password_hash = $1 WHERE id IN (1, 2)", params=[
     password_hash,
   ])
 }
 
 ///|
-pub async fn set_work_email(client : @database.DbClient) -> Int32 {
+pub async fn set_work_email(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE \"user\" SET email = 'alice+work@example.com' WHERE id = 1",
   )
@@ -230,14 +230,14 @@ pub async fn set_work_email(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn seed_guest_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash,
       #|  team_id, team_role, invited_by_user_id)
-      #|VALUES (41, 'team_member', 'guest+team@example.com', 'guest', 'Guest', ?, 3, 'member', 3)
+      #|VALUES (41, 'team_member', 'guest+team@example.com', 'guest', 'Guest', $1, 3, 'member', 3)
     ),
     params=[password_hash],
   )
@@ -245,7 +245,7 @@ pub async fn seed_guest_invitation(
 
 ///|
 pub async fn invalidate_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   mutation : String,
 ) -> Unit {
   client.batch_execute(
@@ -264,7 +264,7 @@ pub async fn invalidate_invitation(
 }
 
 ///|
-pub async fn restore_invitation(client : @database.DbClient) -> Int32 {
+pub async fn restore_invitation(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE invitation SET status = 'sent', expires_at = datetime('now', '+1 day') WHERE id = 41",
   )
@@ -272,48 +272,48 @@ pub async fn restore_invitation(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn set_alice_credentials(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE \"user\" SET email = 'alice@example.com', password_hash = ? WHERE id = 1",
+    "UPDATE \"user\" SET email = 'alice@example.com', password_hash = $1 WHERE id = 1",
     params=[password_hash],
   )
 }
 
 ///|
 pub async fn seed_alice_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash,
       #|  team_id, team_role, invited_by_user_id)
-      #|VALUES ('team_member', 'alice@example.com', 'alice', 'Alice', ?, 3, 'member', 3)
+      #|VALUES ('team_member', 'alice@example.com', 'alice', 'Alice', $1, 3, 'member', 3)
     ),
     params=[password_hash],
   )
 }
 
 ///|
-pub async fn session_count(client : @database.DbClient) -> Int32 {
+pub async fn session_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM session").length()
 }
 
 ///|
-pub async fn invitation_session_count(client : @database.DbClient) -> Int32 {
+pub async fn invitation_session_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM invitation_session").length()
 }
 
 ///|
 pub async fn session_revision(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> String {
   client
   .query_one(
-    "SELECT xmin::text AS revision FROM session WHERE token_hash = ?",
+    "SELECT xmin::text AS revision FROM session WHERE token_hash = $1",
     params=[token_hash],
   )
   .get_name("revision")
@@ -321,11 +321,11 @@ pub async fn session_revision(
 
 ///|
 pub async fn expire_session(
-  client : @database.DbClient,
+  client : @database.Database,
   token_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE session SET expires_at = datetime('now') WHERE token_hash = ?",
+    "UPDATE session SET expires_at = datetime('now') WHERE token_hash = $1",
     params=[token_hash],
   )
 }
@@ -337,7 +337,7 @@ pub struct LatestResetBodyRow {
 
 ///|
 pub async fn latest_reset_body(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> LatestResetBodyRow {
   let row = client.query_one(
     "SELECT body FROM email_outbox WHERE template = 'password_reset' ORDER BY id DESC LIMIT 1",
@@ -353,21 +353,21 @@ pub struct PasswordResetStateRow {
 
 ///|
 pub async fn password_reset_state(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> PasswordResetStateRow {
   let row = client.query_one("SELECT token_hash, used_at FROM password_reset")
   { token_hash: row.get_name("token_hash"), used_at: row.get_name("used_at"), }
 }
 
 ///|
-pub async fn age_reset(client : @database.DbClient) -> Int32 {
+pub async fn age_reset(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE password_reset SET created_at = datetime('now', '-2 minutes')",
   )
 }
 
 ///|
-pub async fn unused_reset_count(client : @database.DbClient) -> Int32 {
+pub async fn unused_reset_count(client : @database.Database) -> Int32 {
   client
   .query_all("SELECT id FROM password_reset WHERE used_at IS NULL")
   .length()
@@ -381,7 +381,7 @@ pub struct ResetMessagesRow {
 
 ///|
 pub async fn reset_messages(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> Array[ResetMessagesRow] {
   client
   .query_all(
@@ -397,7 +397,7 @@ pub struct PasswordChangeRecipientRow {
 
 ///|
 pub async fn password_change_recipient(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> PasswordChangeRecipientRow {
   let row = client.query_one(
     "SELECT to_email FROM email_outbox WHERE template = 'password_changed'",
@@ -406,13 +406,13 @@ pub async fn password_change_recipient(
 }
 
 ///|
-pub async fn set_alice_email(client : @database.DbClient) -> Int32 {
+pub async fn set_alice_email(client : @database.Database) -> Int32 {
   client.execute("UPDATE \"user\" SET email = 'alice@example.com' WHERE id = 1")
 }
 
 ///|
 pub async fn invalidate_reset(
-  client : @database.DbClient,
+  client : @database.Database,
   mutation : String,
 ) -> Unit {
   client.batch_execute(
@@ -428,7 +428,7 @@ pub async fn invalidate_reset(
 }
 
 ///|
-pub async fn restore_reset(client : @database.DbClient) -> Unit {
+pub async fn restore_reset(client : @database.Database) -> Unit {
   client.batch_execute(
     "UPDATE password_reset SET expires_at = datetime('now', '+30 minutes'); UPDATE \"user\" SET email = 'alice@example.com', status = 'active' WHERE id = 1;",
   )
@@ -441,48 +441,48 @@ pub struct AlicePasswordHashRow {
 
 ///|
 pub async fn alice_password_hash(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> AlicePasswordHashRow {
   let row = client.query_one("SELECT password_hash FROM \"user\" WHERE id = 1")
   { password_hash: row.get_name("password_hash"), }
 }
 
 ///|
-pub async fn delete_alice(client : @database.DbClient) -> Int32 {
+pub async fn delete_alice(client : @database.Database) -> Int32 {
   client.execute("DELETE FROM \"user\" WHERE id = 1")
 }
 
 ///|
-pub async fn seed_reset_accounts(client : @database.DbClient) -> Unit {
+pub async fn seed_reset_accounts(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|UPDATE "user" SET email = 'alice@example.com' WHERE id = 1;
       #|UPDATE "user" SET email = 'bob@example.com', status = 'disabled' WHERE id = 2;
       #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, is_site_admin)
-      #|VALUES ('root', 'pending@example.com', 'pending', 'Pending', 'test', 1);
+      #|VALUES ('root', 'pending@example.com', 'pending', 'Pending', 'test', TRUE);
     ),
   )
 }
 
 ///|
-pub async fn reset_count(client : @database.DbClient) -> Int32 {
+pub async fn reset_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM password_reset").length()
 }
 
 ///|
-pub async fn outbox_count(client : @database.DbClient) -> Int32 {
+pub async fn outbox_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM email_outbox").length()
 }
 
 ///|
-pub async fn age_reset_past_limit(client : @database.DbClient) -> Int32 {
+pub async fn age_reset_past_limit(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE password_reset SET created_at = datetime('now', '-61 minutes')",
   )
 }
 
 ///|
-pub async fn reject_reset_mail(client : @database.DbClient) -> Unit {
+pub async fn reject_reset_mail(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|UPDATE "user" SET email = 'alice@example.com' WHERE id = 1;
@@ -492,31 +492,31 @@ pub async fn reject_reset_mail(client : @database.DbClient) -> Unit {
 }
 
 ///|
-pub async fn allow_reset_mail(client : @database.DbClient) -> Unit {
+pub async fn allow_reset_mail(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE email_outbox DROP CONSTRAINT reject_reset_mail",
   )
 }
 
 ///|
-pub async fn reject_reset_revocation(client : @database.DbClient) -> Unit {
+pub async fn reject_reset_revocation(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE access_token ADD CONSTRAINT reject_reset CHECK (revoked_at IS NULL)",
   )
 }
 
 ///|
-pub async fn reset_used_at(client : @database.DbClient) -> String? {
+pub async fn reset_used_at(client : @database.Database) -> String? {
   client.query_one("SELECT used_at FROM password_reset").get_name("used_at")
 }
 
 ///|
-pub async fn allow_reset_revocation(client : @database.DbClient) -> Unit {
+pub async fn allow_reset_revocation(client : @database.Database) -> Unit {
   client.batch_execute("ALTER TABLE access_token DROP CONSTRAINT reject_reset")
 }
 
 ///|
-pub async fn seed_reserved_names(client : @database.DbClient) -> Unit {
+pub async fn seed_reserved_names(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO team (name_key, display_name, kind) VALUES ('acme', 'Acme', 'org');
@@ -530,7 +530,7 @@ pub async fn seed_reserved_names(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn namespace_count(
-  client : @database.DbClient,
+  client : @database.Database,
   table : String,
   name : String,
 ) -> Int64 {
@@ -538,35 +538,35 @@ pub async fn namespace_count(
     fail("unknown fixture table")
   }
   client
-  .query_one("SELECT count(*) n FROM " + table + " WHERE name_key=?", params=[
+  .query_one("SELECT count(*) n FROM " + table + " WHERE name_key=$1", params=[
     name,
   ])
   .get_name("n")
 }
 
 ///|
-pub async fn seed_reserved_invitation(client : @database.DbClient) -> Int32 {
+pub async fn seed_reserved_invitation(client : @database.Database) -> Int32 {
   client.execute(
-    "INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin, expires_at) VALUES (90, 'root', 'api@localhost', 'api', 'API', 'test', 1, '2999-01-01')",
+    "INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin, expires_at) VALUES (90, 'root', 'api@localhost', 'api', 'API', 'test', TRUE, '2999-01-01')",
   )
 }
 
 ///|
-pub async fn api_user_count(client : @database.DbClient) -> Int64 {
+pub async fn api_user_count(client : @database.Database) -> Int64 {
   client
   .query_one("SELECT count(*) n FROM \"user\" WHERE name_key='api'")
   .get_name("n")
 }
 
 ///|
-pub async fn api_team_count(client : @database.DbClient) -> Int64 {
+pub async fn api_team_count(client : @database.Database) -> Int64 {
   client
   .query_one("SELECT count(*) n FROM team WHERE name_key='api'")
   .get_name("n")
 }
 
 ///|
-pub async fn invited_user_id(client : @database.DbClient) -> Int64? {
+pub async fn invited_user_id(client : @database.Database) -> Int64? {
   client
   .query_one("SELECT invited_user_id FROM invitation WHERE id=90")
   .get_name("invited_user_id")
@@ -574,25 +574,25 @@ pub async fn invited_user_id(client : @database.DbClient) -> Int64? {
 
 ///|
 pub async fn invalidate_admin(
-  client : @database.DbClient,
+  client : @database.Database,
   mutation : String,
 ) -> Int32 {
   client.execute(
     match mutation {
-      "demote_admin" => "UPDATE \"user\" SET is_site_admin = 0 WHERE id = 3"
+      "demote_admin" => "UPDATE \"user\" SET is_site_admin = FALSE WHERE id = 3"
       "disable_admin" =>
-        "UPDATE \"user\" SET is_site_admin = 1, status = 'disabled' WHERE id = 3"
+        "UPDATE \"user\" SET is_site_admin = TRUE, status = 'disabled' WHERE id = 3"
       _ => fail("unknown fixture")
     },
   )
 }
 
 ///|
-pub async fn seed_management_admin(client : @database.DbClient) -> Unit {
+pub async fn seed_management_admin(client : @database.Database) -> Unit {
   client.batch_execute(
     (
       #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
-      #|VALUES (1, 'admin', 'Admin', 'test', 1);
+      #|VALUES (1, 'admin', 'Admin', 'test', TRUE);
       #|INSERT INTO team (id, name_key, display_name, kind) VALUES (1, 'admin', 'Admin', 'personal');
       #|INSERT INTO repository (team_id, name, visibility) VALUES (1, 'demo', 'private');
     ),
@@ -601,26 +601,26 @@ pub async fn seed_management_admin(client : @database.DbClient) -> Unit {
 
 ///|
 pub async fn corrupt_account_token(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE access_token SET permission_set='unknown-sentinel' WHERE id=?",
+    "UPDATE access_token SET permission_set='unknown-sentinel' WHERE id=$1",
     params=[id],
   )
 }
 
 ///|
 pub async fn seed_team_invitations(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO invitation (id, kind, email, name_key, display_name,
       #|  password_hash, team_id, team_role, invited_by_user_id)
-      #|VALUES (4, 'team_member', 'first@example.com', 'first', 'First', ?, 3, 'admin', 3),
-      #|  (5, 'team_member', 'second@example.com', 'second', 'Second', ?, 3, 'member', 3)
+      #|VALUES (4, 'team_member', 'first@example.com', 'first', 'First', $1, 3, 'admin', 3),
+      #|  (5, 'team_member', 'second@example.com', 'second', 'Second', $2, 3, 'member', 3)
     ),
     params=[password_hash, password_hash],
   )
@@ -635,7 +635,7 @@ pub struct SecondInvitationRow {
 
 ///|
 pub async fn second_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> SecondInvitationRow {
   let row = client.query_one(
     "SELECT status, accepted_user_id, accepted_at FROM invitation WHERE id = 5",
@@ -649,24 +649,25 @@ pub async fn second_invitation(
 
 ///|
 pub async fn workshop_role(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : Int64,
 ) -> String {
   client
-  .query_one("SELECT role FROM team_member WHERE team_id = 3 AND user_id = ?", params=[
-    user_id,
-  ])
+  .query_one(
+    "SELECT role FROM team_member WHERE team_id = 3 AND user_id = $1",
+    params=[user_id],
+  )
   .get_name("role")
 }
 
 ///|
 pub async fn accepted_user_id(
-  client : @database.DbClient,
+  client : @database.Database,
   invitation_id : Int64,
 ) -> Int64 {
   client
   .query_one(
-    "SELECT accepted_user_id FROM invitation WHERE id = ? AND status = 'accepted'",
+    "SELECT accepted_user_id FROM invitation WHERE id = $1 AND status = 'accepted'",
     params=[invitation_id],
   )
   .get_name("accepted_user_id")
@@ -674,13 +675,13 @@ pub async fn accepted_user_id(
 
 ///|
 pub async fn seed_admin_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin)
-      #|VALUES (41, 'root', 'new-root@localhost', 'new-root', 'New root', ?, 1)
+      #|VALUES (41, 'root', 'new-root@localhost', 'new-root', 'New root', $1, TRUE)
     ),
     params=[password_hash],
   )
@@ -694,11 +695,11 @@ pub struct InvitationAcceptanceRow {
 
 ///|
 pub async fn invitation_acceptance(
-  client : @database.DbClient,
+  client : @database.Database,
   invitation_id : Int64,
 ) -> InvitationAcceptanceRow {
   let row = client.query_one(
-    "SELECT status, accepted_user_id FROM invitation WHERE id = ?",
+    "SELECT status, accepted_user_id FROM invitation WHERE id = $1",
     params=[invitation_id],
   )
   {
@@ -716,12 +717,12 @@ pub struct PersonalTeamRow {
 
 ///|
 pub async fn personal_team(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @ids.UserId,
 ) -> PersonalTeamRow {
   let row = client.query_one(
-    "SELECT t.name_key, t.kind, m.role FROM team_member AS m JOIN team AS t ON t.id = m.team_id WHERE m.user_id = ?",
-    params=[user_id],
+    "SELECT t.name_key, t.kind, m.role FROM team_member AS m JOIN team AS t ON t.id = m.team_id WHERE m.user_id = $1",
+    params=[user_id.0],
   )
   {
     name_key: row.get_name("name_key"),
@@ -731,7 +732,7 @@ pub async fn personal_team(
 }
 
 ///|
-pub async fn seed_conflicting_invitation(client : @database.DbClient) -> Int64 {
+pub async fn seed_conflicting_invitation(client : @database.Database) -> Int64 {
   client
   .query_one(
     (
@@ -745,7 +746,7 @@ pub async fn seed_conflicting_invitation(client : @database.DbClient) -> Int64 {
 
 ///|
 pub async fn conflict_with_guest(
-  client : @database.DbClient,
+  client : @database.Database,
   field : String,
 ) -> Int32 {
   client.execute(
@@ -758,19 +759,19 @@ pub async fn conflict_with_guest(
 }
 
 ///|
-pub async fn user_count(client : @database.DbClient) -> Int32 {
+pub async fn user_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM \"user\"").length()
 }
 
 ///|
-pub async fn bob_password_hash(client : @database.DbClient) -> String {
+pub async fn bob_password_hash(client : @database.Database) -> String {
   client
   .query_one("SELECT password_hash FROM \"user\" WHERE id = 2")
   .get_name("password_hash")
 }
 
 ///|
-pub async fn bob_membership(client : @database.DbClient) -> Bool {
+pub async fn bob_membership(client : @database.Database) -> Bool {
   client.query_opt(
     "SELECT user_id FROM team_member WHERE team_id = 3 AND user_id = 2",
   )
@@ -779,50 +780,50 @@ pub async fn bob_membership(client : @database.DbClient) -> Bool {
 
 ///|
 pub async fn set_alice_work_credentials(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE \"user\" SET email = 'alice+work@example.com', password_hash = ? WHERE id = 1",
+    "UPDATE \"user\" SET email = 'alice+work@example.com', password_hash = $1 WHERE id = 1",
     params=[password_hash],
   )
 }
 
 ///|
 pub async fn seed_login_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO invitation (id, kind, email, name_key, display_name,
       #|  password_hash, team_id, team_role, invited_by_user_id)
-      #|VALUES (41, 'team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3)
+      #|VALUES (41, 'team_member', 'guest@example.com', 'guest', 'Guest', $1, 3, 'member', 3)
     ),
     params=[password_hash],
   )
 }
 
 ///|
-pub async fn message_body(client : @database.DbClient) -> String {
+pub async fn message_body(client : @database.Database) -> String {
   client.query_one("SELECT body FROM email_outbox").get_name("body")
 }
 
 ///|
-pub async fn seed_reset_invitation(client : @database.DbClient) -> Int32 {
+pub async fn seed_reset_invitation(client : @database.Database) -> Int32 {
   client.execute(
-    "INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin) VALUES (44, 'root', 'pending@example.com', 'pending', 'Pending', 'test', 1)",
+    "INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin) VALUES (44, 'root', 'pending@example.com', 'pending', 'Pending', 'test', TRUE)",
   )
 }
 
 ///|
-pub async fn registered_guest_id(client : @database.DbClient) -> Bool {
+pub async fn registered_guest_id(client : @database.Database) -> Bool {
   client.query_opt("SELECT id FROM \"user\" WHERE email = 'guest@example.com'")
   is Some(_)
 }
 
 ///|
-pub async fn verification_message_body(client : @database.DbClient) -> String {
+pub async fn verification_message_body(client : @database.Database) -> String {
   client
   .query_one(
     "SELECT body FROM email_outbox WHERE template = 'registration_verification'",
@@ -832,22 +833,22 @@ pub async fn verification_message_body(client : @database.DbClient) -> String {
 
 ///|
 pub async fn backdate_issue(
-  client : @database.DbClient,
+  client : @database.Database,
   issue_id : @ids.IssueId,
 ) -> Int32 {
   client.execute(
-    "UPDATE issue SET created_at = '2020-01-02 03:04:05' WHERE id = ?",
-    params=[issue_id],
+    "UPDATE issue SET created_at = '2020-01-02 03:04:05' WHERE id = $1",
+    params=[issue_id.0],
   )
 }
 
 ///|
 pub async fn seed_namespace_user(
-  client : @database.DbClient,
+  client : @database.Database,
   password_hash : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO \"user\" (name_key, display_name, email, password_hash) VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', ?)",
+    "INSERT INTO \"user\" (name_key, display_name, email, password_hash) VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', $1)",
     params=[password_hash],
   )
 }
@@ -861,7 +862,7 @@ pub struct InvitationDeliveryRow {
 
 ///|
 pub async fn invitation_delivery(
-  client : @database.DbClient,
+  client : @database.Database,
   outbox_id : Int64,
 ) -> InvitationDeliveryRow {
   let row = client.query_one(
@@ -871,7 +872,7 @@ pub async fn invitation_delivery(
       #|  status AS status,
       #|  provider_message_id
       #|FROM email_outbox
-      #|WHERE id = ?
+      #|WHERE id = $1
     ),
     params=[outbox_id],
   )
@@ -890,7 +891,7 @@ pub struct AdminInvitationRow {
 
 ///|
 pub async fn admin_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
 ) -> AdminInvitationRow {
   let row = client.query_one(
     (
@@ -906,7 +907,7 @@ pub async fn admin_invitation(
 
 ///|
 pub async fn fail_invitation_delivery(
-  client : @database.DbClient,
+  client : @database.Database,
   outbox_id : Int64,
 ) -> Int32 {
   client.execute(
@@ -915,7 +916,7 @@ pub async fn fail_invitation_delivery(
       #|SET status = 'failed',
       #|    attempt_count = 10,
       #|    last_error = 'test delivery failure'
-      #|WHERE id = ?
+      #|WHERE id = $1
     ),
     params=[outbox_id],
   )
@@ -932,7 +933,7 @@ pub struct InvitationRetryStateRow {
 
 ///|
 pub async fn invitation_retry_state(
-  client : @database.DbClient,
+  client : @database.Database,
   outbox_id : Int64,
 ) -> InvitationRetryStateRow {
   let row = client.query_one(
@@ -944,7 +945,7 @@ pub async fn invitation_retry_state(
       #|  provider_message_id,
       #|  sent_at AS sent_at
       #|FROM email_outbox
-      #|WHERE id = ?
+      #|WHERE id = $1
     ),
     params=[outbox_id],
   )
@@ -964,14 +965,14 @@ pub struct InvitationStatusRow {
 
 ///|
 pub async fn invitation_status(
-  client : @database.DbClient,
+  client : @database.Database,
   invitation_id : Int64,
 ) -> InvitationStatusRow {
   let row = client.query_one(
     (
       #|SELECT status AS status
       #|FROM invitation
-      #|WHERE id = ?
+      #|WHERE id = $1
     ),
     params=[invitation_id],
   )
@@ -991,7 +992,7 @@ pub async fn seed_invitation_credentials(
   let row = client.query_one(
     (
       #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
-      #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3) RETURNING id
+      #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', $1, 3, 'member', 3) RETURNING id
     ),
     params=[password_hash],
   )
@@ -1005,73 +1006,76 @@ pub async fn seed_invitation_mail(
   body : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO email_outbox (invitation_id, to_email, subject, body, template) VALUES (?, 'guest@example.com', 'Invitation', ?, 'team_invitation')",
+    "INSERT INTO email_outbox (invitation_id, to_email, subject, body, template) VALUES ($1, 'guest@example.com', 'Invitation', $2, 'team_invitation')",
     params=[id, body],
   )
 }
 
 ///|
 pub async fn set_invitation_delivery(
-  client : @database.DbClient,
+  client : @database.Database,
   status : String,
   id : Int64,
 ) -> Int32 {
-  client.execute("UPDATE email_outbox SET status = ? WHERE invitation_id = ?", params=[
-    status, id,
-  ])
+  client.execute(
+    "UPDATE email_outbox SET status = $1 WHERE invitation_id = $2",
+    params=[status, id],
+  )
 }
 
 ///|
-pub async fn disable_site_admin(client : @database.DbClient) -> Int32 {
+pub async fn disable_site_admin(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE \"user\" SET is_site_admin = 1, status = 'disabled' WHERE id = 3",
+    "UPDATE \"user\" SET is_site_admin = TRUE, status = 'disabled' WHERE id = 3",
   )
 }
 
 ///|
 pub async fn set_invitation_expiry(
-  client : @database.DbClient,
+  client : @database.Database,
   status : String,
   offset : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE invitation SET status = ?, expires_at = datetime('now', ?) WHERE id = ?",
+    "UPDATE invitation SET status = $1, expires_at = datetime('now', $2) WHERE id = $3",
     params=[status, offset, id],
   )
 }
 
 ///|
 pub async fn delete_invitation_mail(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> Int32 {
-  client.execute("DELETE FROM email_outbox WHERE invitation_id = ?", params=[id])
+  client.execute("DELETE FROM email_outbox WHERE invitation_id = $1", params=[
+    id,
+  ])
 }
 
 ///|
 pub async fn seed_sent_invitation_mail(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
   body : String,
 ) -> Int32 {
   client.execute(
     (
       #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template, status, last_error, sent_at)
-      #|VALUES (?, 'guest@example.com', '<img src=x>', ?, 'team_invitation', 'failed', '<script>error</script>', datetime('now')),
-      #|  (?, 'guest@example.com', 'Other email', 'Unrelated secret', 'plain', 'pending', NULL, NULL)
+      #|VALUES ($1, 'guest@example.com', '<img src=x>', $2, 'team_invitation', 'failed', '<script>error</script>', datetime('now')),
+      #|  ($3, 'guest@example.com', 'Other email', 'Unrelated secret', 'plain', 'pending', NULL, NULL)
     ),
     params=[id, body, id],
   )
 }
 
 ///|
-pub async fn invitation_count(client : @database.DbClient) -> Int32 {
+pub async fn invitation_count(client : @database.Database) -> Int32 {
   client.query_all("SELECT id FROM invitation").length()
 }
 
 ///|
-pub async fn set_private_member_email(client : @database.DbClient) -> Int32 {
+pub async fn set_private_member_email(client : @database.Database) -> Int32 {
   client.execute(
     "UPDATE \"user\" SET email = 'private-member@example.com' WHERE id = 1",
   )
@@ -1079,53 +1083,53 @@ pub async fn set_private_member_email(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn expire_team_invitation(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE invitation SET expires_at = datetime('now', '-1 second') WHERE id = ?",
+    "UPDATE invitation SET expires_at = datetime('now', '-1 second') WHERE id = $1",
     params=[id],
   )
 }
 
 ///|
 pub async fn set_invitation_status(
-  client : @database.DbClient,
+  client : @database.Database,
   state : String,
   id : Int64,
 ) -> Int32 {
-  client.execute("UPDATE invitation SET status = ? WHERE id = ?", params=[
+  client.execute("UPDATE invitation SET status = $1 WHERE id = $2", params=[
     state, id,
   ])
 }
 
 ///|
 pub async fn set_previous_delivery_error(
-  client : @database.DbClient,
+  client : @database.Database,
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE email_outbox SET last_error = 'prior failure' WHERE invitation_id = ?",
+    "UPDATE email_outbox SET last_error = 'prior failure' WHERE invitation_id = $1",
     params=[id],
   )
 }
 
 ///|
-pub async fn reject_invitation_mail(client : @database.DbClient) -> Unit {
+pub async fn reject_invitation_mail(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE email_outbox ADD CONSTRAINT \"private-diagnostic-sentinel\" CHECK (false) NOT VALID",
   )
 }
 
 ///|
-pub async fn allow_invitation_mail(client : @database.DbClient) -> Unit {
+pub async fn allow_invitation_mail(client : @database.Database) -> Unit {
   client.batch_execute(
     "ALTER TABLE email_outbox DROP CONSTRAINT \"private-diagnostic-sentinel\"",
   )
 }
 
 ///|
-pub async fn grant_variable_access(client : @database.DbClient) -> Int32 {
+pub async fn grant_variable_access(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO team_member(team_id,user_id,role) SELECT team_id,2,'member' FROM repository WHERE id=1",
   )
@@ -1133,32 +1137,30 @@ pub async fn grant_variable_access(client : @database.DbClient) -> Int32 {
 
 ///|
 pub async fn reset_auth_test_data(pool : @database.Database) -> Unit {
-  pool.with_client(client => {
-    let _ = client.execute(
-      (
-        #|DELETE FROM team
-        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
-      ),
-    )
-    let _ = client.execute(
-      (
-        #|DELETE FROM "user"
-        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
-      ),
-    )
-    let _ = client.execute(
-      (
-        #|DELETE FROM invitation
-        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
-      ),
-    )
-    let _ = client.execute(
-      (
-        #|DELETE FROM email_outbox
-        #|WHERE to_email IN ('invited-admin@example.com')
-      ),
-    )
-  })
+  let _ = pool.execute(
+    (
+      #|DELETE FROM team
+      #|WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
+    ),
+  )
+  let _ = pool.execute(
+    (
+      #|DELETE FROM "user"
+      #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
+    ),
+  )
+  let _ = pool.execute(
+    (
+      #|DELETE FROM invitation
+      #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
+    ),
+  )
+  let _ = pool.execute(
+    (
+      #|DELETE FROM email_outbox
+      #|WHERE to_email IN ('invited-admin@example.com')
+    ),
+  )
 }
 
 ///|
@@ -1178,42 +1180,43 @@ pub let admin_id : @ids.UserId = @ids.UserId::new(3L) catch {
 
 ///|
 pub async fn set_user_status(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @ids.UserId,
   status : String,
 ) -> Unit {
   ignore(
-    client.execute("UPDATE \"user\" SET status = ? WHERE id = ?", params=[
-      status, user_id,
+    client.execute("UPDATE \"user\" SET status = $1 WHERE id = $2", params=[
+      status,
+      user_id.0,
     ]),
   )
 }
 
 ///|
 pub async fn set_site_admin(
-  client : @database.DbClient,
+  client : @database.Database,
   user_id : @ids.UserId,
   enabled : Bool,
 ) -> Unit {
-  let flag = if enabled { 1L } else { 0L }
   ignore(
-    client.execute("UPDATE \"user\" SET is_site_admin = ? WHERE id = ?", params=[
-      flag, user_id,
+    client.execute("UPDATE \"user\" SET is_site_admin = $1 WHERE id = $2", params=[
+      enabled,
+      user_id.0,
     ]),
   )
 }
 
 ///|
 pub async fn set_team_role(
-  client : @database.DbClient,
+  client : @database.Database,
   team_id : Int64,
   user_id : @ids.UserId,
   role : String,
 ) -> Unit {
   ignore(
     client.execute(
-      "UPDATE team_member SET role = ? WHERE team_id = ? AND user_id = ?",
-      params=[role, team_id, user_id],
+      "UPDATE team_member SET role = $1 WHERE team_id = $2 AND user_id = $3",
+      params=[role, team_id, user_id.0],
     ),
   )
 }

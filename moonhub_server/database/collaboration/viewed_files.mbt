@@ -1,26 +1,26 @@
 ///|
 pub async fn view_file(
-  client : @database.DbClient,
+  client : @database.Database,
   actor_id : @domain.UserId,
   merge_id : Int64,
   file_id : String,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO merge_viewed_file(user_id,merge_request_id,file_id) VALUES(?,?,?) ON CONFLICT DO NOTHING",
-    params=[actor_id, merge_id, file_id],
+    "INSERT INTO merge_viewed_file(user_id,merge_request_id,file_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+    params=[actor_id.0, merge_id, file_id],
   )
 }
 
 ///|
 pub async fn unview_file(
-  client : @database.DbClient,
+  client : @database.Database,
   actor_id : @domain.UserId,
   merge_id : Int64,
   file_id : String,
 ) -> Int32 {
   client.execute(
-    "DELETE FROM merge_viewed_file WHERE user_id=? AND merge_request_id=? AND file_id=?",
-    params=[actor_id, merge_id, file_id],
+    "DELETE FROM merge_viewed_file WHERE user_id=$1 AND merge_request_id=$2 AND file_id=$3",
+    params=[actor_id.0, merge_id, file_id],
   )
 }
 
@@ -30,25 +30,25 @@ pub struct File {
 }
 
 ///|
-fn decode_file(row : @database.DbRow) -> File raise {
+fn decode_file(row : @pgclient.Row) -> File raise {
   { file_id: row.get_name("file_id"), }
 }
 
 ///|
 pub async fn viewed(
-  client : @database.DbClient,
+  client : @database.Database,
   actor_id : @domain.UserId,
   merge_id : Int64,
   files : Array[String],
 ) -> Array[File] {
-  let params : Array[&@database.DbParam] = [actor_id, merge_id]
+  let params : Array[&@pgclient.ToSql] = [actor_id.0, merge_id]
   for id in files {
     params.push(id)
   }
-  let placeholders = files.map(_ => "?").join(",")
+  let placeholders = files.mapi((i, _) => "$" + (i + 3).to_string()).join(",")
   client
   .query_all(
-    "SELECT file_id FROM merge_viewed_file WHERE user_id=? AND merge_request_id=? AND file_id IN (\{placeholders})",
+    "SELECT file_id FROM merge_viewed_file WHERE user_id=$1 AND merge_request_id=$2 AND file_id IN (\{placeholders})",
     params~,
   )
   .map(decode_file)
@@ -62,7 +62,7 @@ pub struct Anchors {
 }
 
 ///|
-fn decode_anchors(row : @database.DbRow) -> Anchors raise {
+fn decode_anchors(row : @pgclient.Row) -> Anchors raise {
   {
     old_path: row.get_name("old_path"),
     new_path: row.get_name("new_path"),
@@ -72,14 +72,14 @@ fn decode_anchors(row : @database.DbRow) -> Anchors raise {
 
 ///|
 pub async fn anchor_counts(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   base_sha : String,
   head_sha : String,
 ) -> Array[Anchors] {
   client
   .query_all(
-    "SELECT json_extract(anchor,'$.old_path') AS old_path,json_extract(anchor,'$.new_path') AS new_path,COUNT(*) AS n FROM merge_discussion WHERE merge_request_id=? AND json_extract(anchor,'$.base_sha')=? AND json_extract(anchor,'$.head_sha')=? GROUP BY 1,2",
+    "SELECT (anchor::jsonb->>'old_path') AS old_path,(anchor::jsonb->>'new_path') AS new_path,COUNT(*) AS n FROM merge_discussion WHERE merge_request_id=$1 AND (anchor::jsonb->>'base_sha')=$2 AND (anchor::jsonb->>'head_sha')=$3 GROUP BY 1,2",
     params=[merge_id, base_sha, head_sha],
   )
   .map(decode_anchors)
@@ -87,7 +87,7 @@ pub async fn anchor_counts(
 
 ///|
 pub async fn discussions_for_file(
-  client : @database.DbClient,
+  client : @database.Database,
   merge_id : Int64,
   after : Int64,
   base_sha : String,
@@ -97,7 +97,7 @@ pub async fn discussions_for_file(
 ) -> Array[Identifier] {
   client
   .query_all(
-    "SELECT id FROM merge_discussion WHERE merge_request_id=? AND id>? AND json_extract(anchor,'$.base_sha')=? AND json_extract(anchor,'$.head_sha')=? AND json_extract(anchor,'$.old_path')=? AND json_extract(anchor,'$.new_path')=? ORDER BY id LIMIT 51",
+    "SELECT id FROM merge_discussion WHERE merge_request_id=$1 AND id>$2 AND (anchor::jsonb->>'base_sha')=$3 AND (anchor::jsonb->>'head_sha')=$4 AND (anchor::jsonb->>'old_path')=$5 AND (anchor::jsonb->>'new_path')=$6 ORDER BY id LIMIT 51",
     params=[merge_id, after, base_sha, head_sha, old_path, new_path],
   )
   .map(decode_identifier)
@@ -105,13 +105,13 @@ pub async fn discussions_for_file(
 
 ///|
 pub async fn file_comments(
-  client : @database.DbClient,
+  client : @database.Database,
   discussion : Int64,
   after : Int64,
 ) -> Array[Activity] {
   client
   .query_all(
-    "SELECT a.*,COALESCE(u.display_name,'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id=a.actor_id WHERE a.discussion_id=? AND a.id<>? AND a.id>? AND a.kind IN ('comment','comment_deleted') ORDER BY a.id LIMIT 51",
+    "SELECT a.*,COALESCE(u.display_name,'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id=a.actor_id WHERE a.discussion_id=$1 AND a.id<>$2 AND a.id>$3 AND a.kind IN ('comment','comment_deleted') ORDER BY a.id LIMIT 51",
     params=[discussion, discussion, after],
   )
   .map(decode_activity)

@@ -12,8 +12,8 @@ pub async fn mirror_url(
 ) -> Destination? {
   tx
   .query_opt(
-    "SELECT url FROM repository_mirror WHERE id=? AND repository_id=? AND version=? AND active=0",
-    params=[id, repository_id, version],
+    "SELECT url FROM repository_mirror WHERE id=$1 AND repository_id=$2 AND version=$3 AND active=FALSE",
+    params=[id, repository_id.0, version],
   )
   .map(row => Destination::{ url: row.get_name("url"), })
 }
@@ -23,7 +23,7 @@ pub async fn clear_host_check(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=?", params=[id])
+  tx.execute("DELETE FROM mirror_host_check WHERE mirror_id=$1", params=[id])
 }
 
 ///|
@@ -36,7 +36,7 @@ pub async fn save_host_check(
   keys : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES(?,?,?,?,?) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=datetime('now')",
+    "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES($1,$2,$3,$4,$5) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=datetime('now')",
     params=[id, version, url, challenge, keys],
   )
 }
@@ -56,8 +56,8 @@ pub async fn host_check(
 ) -> HostCheck? {
   tx
   .query_opt(
-    "SELECT c.host_keys FROM mirror_host_check c JOIN repository_mirror m ON m.id=c.mirror_id WHERE m.id=? AND m.repository_id=? AND m.version=? AND m.active=0 AND c.version=m.version AND c.url=m.url AND c.challenge=? AND c.created_at>=datetime('now','-10 minutes')",
-    params=[id, repository_id, version, challenge],
+    "SELECT c.host_keys FROM mirror_host_check c JOIN repository_mirror m ON m.id=c.mirror_id WHERE m.id=$1 AND m.repository_id=$2 AND m.version=$3 AND m.active=FALSE AND c.version=m.version AND c.url=m.url AND c.challenge=$4 AND c.created_at>=datetime('now','-10 minutes')",
+    params=[id, repository_id.0, version, challenge],
   )
   .map(row => HostCheck::{ host_keys: row.get_name("host_keys"), })
 }
@@ -70,7 +70,7 @@ pub async fn confirm_host(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET host_keys=?,creator_id=?,version=version+1,generation=generation+1,status='disabled',attempts=0,last_error='',lease=NULL,locked_at=NULL WHERE id=?",
-    params=[keys, actor_id, id],
+    "UPDATE repository_mirror SET host_keys=$1,creator_id=$2,version=version+1,generation=generation+1,status='disabled',attempts=0,last_error='',lease=NULL,locked_at=NULL WHERE id=$3",
+    params=[keys, actor_id.0, id],
   )
 }

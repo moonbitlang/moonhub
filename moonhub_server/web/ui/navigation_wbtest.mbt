@@ -169,9 +169,9 @@ async test "workspace shell selects the team view and keeps private actions auth
 ///|
 async test "repository sidebar matches the current page and hides management for members" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, bob, _) => {
-    pool.with_client(client => {
-      let _ = @db_test.add_bob_to_alice(client)
-    })
+    {
+      let _ = @db_test.add_bob_to_alice(pool)
+    }
     for
       (suffix, label) in [
         ("/issues", "All issues"),
@@ -312,7 +312,7 @@ async test "invalid invitation forms retain entered values in the invitations vi
 ///|
 async test "successful invitation submission returns to its list with distinct acceptance and delivery states" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    pool.with_client(client => ignore(@db_test.set_bob_address(client)))
+    ignore(@db_test.set_bob_address(pool))
     let (response, _) = @web_testkit.http_post_path_with_cookie(
       port, "/workshop/-/invitations", "email=bob@example.com", alice,
     )

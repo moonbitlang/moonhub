@@ -1,7 +1,7 @@
 ///|
 async test "accepting an invitation cannot mark another invitation accepted for an existing user" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => @db_test.seed_invitations(client))
+    @db_test.seed_invitations(pool)
     let login = accept_invitation(
       pool,
       {
@@ -16,25 +16,23 @@ async test "accepting an invitation cannot mark another invitation accepted for 
     let guest = lookup_session_user(pool, login.token).unwrap()
     assert_eq(guest.id, @domain.UserId::new(4L))
     assert_eq(guest.name_key, "guest")
-    pool.with_client(client => {
-      let accepted = @db_test.accepted_invitation(client)
-      assert_eq((accepted.status : String), "accepted")
-      assert_eq((accepted.accepted_user_id : Int64), guest.id.0)
-      let pending = @db_test.pending_invitation(client)
-      assert_eq((pending.status : String), "sent")
-      assert_true((pending.accepted_user_id : Int64?) is None)
-      assert_true((pending.accepted_at : String?) is None)
-      assert_true(@db_test.foreign_keys_valid(client))
-    })
+    let accepted = @db_test.accepted_invitation(pool)
+    assert_eq((accepted.status : String), "accepted")
+    assert_eq((accepted.accepted_user_id : Int64), guest.id.0)
+    let pending = @db_test.pending_invitation(pool)
+    assert_eq((pending.status : String), "sent")
+    assert_true((pending.accepted_user_id : Int64?) is None)
+    assert_true((pending.accepted_at : String?) is None)
+    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
 ///|
 async test "failed invitation acceptance rolls back and the same invitation can be retried" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => @db_test.reject_invitation_acceptance(client))
-    let token = pool.with_client(client => {
-      client.with_transaction(tx => create_invitation_session_token(tx, 4L))
+    @db_test.reject_invitation_acceptance(pool)
+    let token = pool.with_transaction(tx => {
+      create_invitation_session_token(tx, 4L)
     })
     let invitation = lookup_invitation_session(pool, token).unwrap()
     let code = @db_test.seed_registration_code(pool)
@@ -56,16 +54,16 @@ async test "failed invitation acceptance rolls back and the same invitation can 
       _ => fail("expected acceptance to roll back")
     }
     assert_true(lookup_invitation_session(pool, token) is Some(_))
-    pool.with_client(client => {
-      assert_true(!@db_test.guest_exists(client))
-      assert_true(!@db_test.guest_membership_exists(client))
-      assert_true(!@db_test.guest_session_exists(client))
-      let row = @db_test.pending_invitation(client)
+    {
+      assert_true(!@db_test.guest_exists(pool))
+      assert_true(!@db_test.guest_membership_exists(pool))
+      assert_true(!@db_test.guest_session_exists(pool))
+      let row = @db_test.pending_invitation(pool)
       assert_eq((row.status : String), "sent")
       assert_true((row.accepted_at : String?) is None)
       assert_true((row.accepted_user_id : Int64?) is None)
-      @db_test.allow_invitation_acceptance(client)
-    })
+      @db_test.allow_invitation_acceptance(pool)
+    }
     let login = accept_invitation(
       pool,
       invitation,

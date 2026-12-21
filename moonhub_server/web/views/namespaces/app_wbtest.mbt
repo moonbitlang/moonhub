@@ -29,14 +29,12 @@ async test "root invitation creates team and revoked membership invitations cann
     )
 
     let invitee_password = "ExistingAccountPassword123"
-    pool.with_client(client => {
-      ignore(
-        @db_test.seed_namespace_user(
-          client,
-          @identity.hash_password(invitee_password),
-        ),
-      )
-    })
+    ignore(
+      @db_test.seed_namespace_user(
+        pool,
+        @identity.hash_password(invitee_password),
+      ),
+    )
     let invite_body = "email=invited-admin%40example.com&role=admin"
     let (invite_response, _) = @web_testkit.http_post_path_with_cookie(
       port, "/moonhub_test_team/-/invitations", invite_body, root_cookie,
@@ -57,9 +55,7 @@ async test "root invitation creates team and revoked membership invitations cann
         @mail.File(outbox_dir=@test_support.test_mail_outbox_dir),
       ),
     )
-    let outbox_row = pool.with_client(client => {
-      @db_test.invitation_delivery(client, outbox_id)
-    })
+    let outbox_row = @db_test.invitation_delivery(pool, outbox_id)
     assert_eq((outbox_row.status : String), "sent")
     assert_eq((outbox_row.provider_message_id : String), "file-\{outbox_id}")
     let mail_text = @fs.read_file(
@@ -67,15 +63,13 @@ async test "root invitation creates team and revoked membership invitations cann
     ).text()
     assert_true(mail_text.contains("To: invited-admin@example.com"))
     assert_true(!mail_text.contains("One-time password:"))
-    let invitation_row = pool.with_client(client => {
-      @db_test.admin_invitation(client)
-    })
+    let invitation_row = @db_test.admin_invitation(pool)
     let invitation_id : Int64 = invitation_row.id
     assert_eq((invitation_row.status : String), "sent")
     assert_eq((outbox_row.invitation_id : Int64), invitation_id)
-    pool.with_client(client => {
-      let _ = @db_test.fail_invitation_delivery(client, outbox_id)
-    })
+    {
+      let _ = @db_test.fail_invitation_delivery(pool, outbox_id)
+    }
     let (_, failed_page_body) = @web_testkit.http_get_path_with_cookie(
       port, "/moonhub_test_team", root_cookie,
     )
@@ -87,9 +81,7 @@ async test "root invitation creates team and revoked membership invitations cann
       root_cookie,
     )
     assert_eq(resend_response.code, 303)
-    let resent_row = pool.with_client(client => {
-      @db_test.invitation_retry_state(client, outbox_id)
-    })
+    let resent_row = @db_test.invitation_retry_state(pool, outbox_id)
     assert_eq((resent_row.status : String), "pending")
     assert_eq((resent_row.attempt_count : Int64), 0L)
     assert_true((resent_row.last_error : String?) is None)
@@ -115,9 +107,7 @@ async test "root invitation creates team and revoked membership invitations cann
       root_cookie,
     )
     assert_eq(revoke_response.code, 303)
-    let revoked_row = pool.with_client(client => {
-      @db_test.invitation_status(client, invitation_id)
-    })
+    let revoked_row = @db_test.invitation_status(pool, invitation_id)
     assert_eq((revoked_row.status : String), "revoked")
 
     let invitee = @web_testkit.login_test_user(

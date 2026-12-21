@@ -12,9 +12,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
     let mr = create_merge_request(
       pool, scope, dir, alice, "Comments", "", "comments", "master", false,
     )
-    pool.with_client(client => {
-      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
-    })
+    ignore(@db_test.grant_team_membership(pool, scope.team_id, bob.id))
     submit_merge_review(pool, alice, mr, 1L, Comment("Redundant text"))
     let comment = list_merge_activity(pool, mr, 1L)[0]
     assert_eq(comment.actor_id, Some(alice.id))
@@ -50,12 +48,12 @@ async test "comment deletion is scoped reversible and cannot change review decis
     assert_eq(deleted.id, comment.id)
     assert_eq(deleted.kind, "comment_deleted")
     assert_eq(deleted.body, "")
-    pool.with_client(client => {
-      let body : String = @db_test.comment_body(client, comment.id)
+    {
+      let body : String = @db_test.comment_body(pool, comment.id)
       assert_eq(body, "")
-      let count : Int64 = @db_test.comment_audit_count(client)
+      let count : Int64 = @db_test.comment_audit_count(pool)
       assert_eq(count, 1L)
-    })
+    }
     assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
     set_merge_comment_deleted(pool, scope, admin, mr, comment.id, 1L, false)
     let restored = list_merge_activity(pool, mr, 1L)[1]

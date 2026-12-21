@@ -169,12 +169,10 @@ async test "neither another user nor a site administrator can manage someone els
 ///|
 async test "SSH key mutation rejects missing forged and different-session CSRF tokens" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, bob, _) => {
-    let other_session = pool.with_client(client => {
-      client.with_transaction(tx => {
-        @web_context.session_cookie(
-          @identity.create_session_token(tx, @domain.UserId::new(1L)),
-        )
-      })
+    let other_session = pool.with_transaction(tx => {
+      @web_context.session_cookie(
+        @identity.create_session_token(tx, @domain.UserId::new(1L)),
+      )
     })
     let foreign = @web_testkit.settings_form_token(port, bob)
     let stale = @web_testkit.settings_form_token(port, other_session)
@@ -324,9 +322,7 @@ async test "SSH key settings require a full active login" {
       assert_eq(response.code, 303)
       assert_true(response.headers.get("location") is Some("/-/login"))
     }
-    pool.with_client(client => {
-      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
-    })
+    @db_test.set_user_status(pool, @db_test.alice_id, "disabled")
     let (disabled, _) = @web_testkit.http_get_path_with_cookie(
       port, "/-/settings/ssh-keys", alice,
     )
@@ -351,9 +347,7 @@ async test "invalid permissions do not block token management or expose stored t
     let actor = @identity.active_user_by_name(pool, "alice")
     ignore(@identity.create_access_token(pool, actor, "Broken", "read", 30))
     let id = @identity.access_tokens(pool, actor)[0].id
-    pool.with_client(client => {
-      ignore(@db_test.corrupt_account_token(client, id))
-    })
+    ignore(@db_test.corrupt_account_token(pool, id))
     let path = "/-/settings/tokens"
     let (page, body) = @web_testkit.http_get_path_with_cookie(port, path, alice)
     assert_eq(page.code, 200)

@@ -88,11 +88,9 @@ pub async fn inbox_items(
     page <= 100000L else {
     raise @domain.BadRequest(message="invalid inbox filter or page")
   }
-  pool.with_client(client => {
-    @store.inbox(client, actor.id, (page - 1L) * 50L, filter).map(
-      InboxItem::from_record,
-    )
-  })
+  @store.inbox(pool, actor.id, (page - 1L) * 50L, filter).map(
+    InboxItem::from_record,
+  )
 }
 
 ///|
@@ -100,7 +98,7 @@ pub async fn unread_notification_count(
   pool : @database.Database,
   actor : @domain.CurrentUser,
 ) -> Int64 {
-  pool.with_client(client => @store.unread(client, actor.id))
+  @store.unread(pool, actor.id)
 }
 
 ///|
@@ -109,15 +107,13 @@ pub async fn mark_notification_read(
   actor : @domain.CurrentUser,
   id : Int64,
 ) -> InboxItem {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @store.open_notification(tx, id, actor.id)
-      guard row is Some(row) else {
-        raise @domain.NotFound(message="notification not found")
-      }
-      ignore(@store.read_notification(tx, id))
-      InboxItem::from_record(row)
-    })
+  pool.with_transaction(tx => {
+    let row = @store.open_notification(tx, id, actor.id)
+    guard row is Some(row) else {
+      raise @domain.NotFound(message="notification not found")
+    }
+    ignore(@store.read_notification(tx, id))
+    InboxItem::from_record(row)
   })
 }
 
@@ -127,7 +123,7 @@ pub async fn mark_all_notifications_read(
   actor : @domain.CurrentUser,
   through : Int64,
 ) -> Unit {
-  pool.with_client(client => ignore(@store.mark_read(client, actor.id, through)))
+  ignore(@store.mark_read(pool, actor.id, through))
 }
 
 ///|
@@ -145,13 +141,11 @@ pub async fn thread_subscription(
   issue : Bool,
 ) -> ThreadSubscription {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Read)
-  pool.with_client(client => {
-    let row = @store.subscription(client, actor.id, scope.id, object_id, issue)
-    guard row is Some(row) else {
-      raise @domain.NotFound(message="discussion not found")
-    }
-    { id: row.id, subscribed: row.subscribed, }
-  })
+  let row = @store.subscription(pool, actor.id, scope.id, object_id, issue)
+  guard row is Some(row) else {
+    raise @domain.NotFound(message="discussion not found")
+  }
+  { id: row.id, subscribed: row.subscribed, }
 }
 
 ///|
@@ -161,19 +155,17 @@ pub async fn set_thread_subscription(
   id : Int64,
   subscribed : Bool,
 ) -> String {
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      let row = @store.thread(tx, actor.id, id)
-      guard row is Some(row) else {
-        raise @domain.NotFound(message="discussion not found")
-      }
-      ignore(@store.subscribe(tx, id, actor.id, subscribed))
-      let owner : String = row.owner
-      let name : String = row.repository_name
-      let number : Int64 = row.number
-      let issue : Bool = row.is_issue
-      "/\{owner}/\{name}/\{if issue { "issues" } else { "merge-requests" }}/\{number}"
-    })
+  pool.with_transaction(tx => {
+    let row = @store.thread(tx, actor.id, id)
+    guard row is Some(row) else {
+      raise @domain.NotFound(message="discussion not found")
+    }
+    ignore(@store.subscribe(tx, id, actor.id, subscribed))
+    let owner : String = row.owner
+    let name : String = row.repository_name
+    let number : Int64 = row.number
+    let issue : Bool = row.is_issue
+    "/\{owner}/\{name}/\{if issue { "issues" } else { "merge-requests" }}/\{number}"
   })
 }
 
@@ -182,7 +174,7 @@ pub async fn notification_email_enabled(
   pool : @database.Database,
   actor : @domain.CurrentUser,
 ) -> Bool {
-  pool.with_client(client => @store.email_enabled(client, actor.id))
+  @store.email_enabled(pool, actor.id)
 }
 
 ///|
@@ -191,10 +183,8 @@ pub async fn set_notification_email(
   actor : @domain.CurrentUser,
   enabled : Bool,
 ) -> Unit {
-  pool.with_client(client => {
-    guard @store.active_user(client, actor.id) is Some(_) else {
-      raise @domain.Forbidden(message="active account required")
-    }
-    ignore(@store.set_email(client, actor.id, enabled))
-  })
+  guard @store.active_user(pool, actor.id) is Some(_) else {
+    raise @domain.Forbidden(message="active account required")
+  }
+  ignore(@store.set_email(pool, actor.id, enabled))
 }

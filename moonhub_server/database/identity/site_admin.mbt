@@ -6,9 +6,9 @@ pub async fn is_site_admin(
   tx.query_opt(
     (
       #|SELECT 1 FROM "user"
-      #|WHERE id = ? AND status = 'active' AND is_site_admin = 1
+      #|WHERE id = $1 AND status = 'active' AND is_site_admin = TRUE
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
   is Some(_)
 }
@@ -20,8 +20,8 @@ pub async fn active_username(
 ) -> String? {
   tx
   .query_opt(
-    "SELECT name_key FROM \"user\" WHERE id = ? AND status = 'active'",
-    params=[user_id],
+    "SELECT name_key FROM \"user\" WHERE id = $1 AND status = 'active'",
+    params=[user_id.0],
   )
   .map(row => row.get_name("name_key"))
 }
@@ -34,9 +34,9 @@ pub async fn grant_site_admin(
   tx.execute(
     (
       #|UPDATE "user"
-      #|SET is_site_admin = 1, updated_at = datetime('now')
-      #|WHERE id = ? AND is_site_admin = 0
+      #|SET is_site_admin = TRUE, updated_at = datetime('now')
+      #|WHERE id = $1 AND is_site_admin = FALSE
     ),
-    params=[user_id],
+    params=[user_id.0],
   )
 }

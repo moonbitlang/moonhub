@@ -34,11 +34,9 @@ async test "reserved account and namespace admission fails before creating resou
         err => raise err
       }
       assert_true(root_rejected)
-      pool.with_client(client => {
-        for table in ["team", "\"user\"", "invitation"] {
-          assert_eq((@db_test.namespace_count(client, table, name) : Int64), 0L)
-        }
-      })
+      for table in ["team", "\"user\"", "invitation"] {
+        assert_eq((@db_test.namespace_count(pool, table, name) : Int64), 0L)
+      }
     }
     assert_true(create_team(pool, actor, "api-tools", "API tools"))
   })
@@ -47,7 +45,7 @@ async test "reserved account and namespace admission fails before creating resou
 ///|
 async test "legacy reserved invitation acceptance is atomic" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => ignore(@db_test.seed_reserved_invitation(client)))
+    ignore(@db_test.seed_reserved_invitation(pool))
     let rejected = try {
       ignore(
         accept_invitation(
@@ -67,10 +65,8 @@ async test "legacy reserved invitation acceptance is atomic" {
       err => raise err
     }
     assert_true(rejected)
-    pool.with_client(client => {
-      assert_eq((@db_test.api_user_count(client) : Int64), 0L)
-      assert_eq((@db_test.api_team_count(client) : Int64), 0L)
-      assert_true(@db_test.invited_user_id(client) is (None : Int64?))
-    })
+    assert_eq((@db_test.api_user_count(pool) : Int64), 0L)
+    assert_eq((@db_test.api_team_count(pool) : Int64), 0L)
+    assert_true(@db_test.invited_user_id(pool) is (None : Int64?))
   })
 }

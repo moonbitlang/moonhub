@@ -93,69 +93,67 @@ pub async fn save_branch_rule(
     }
     unique.push(selector)
   }
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      // A token can be revoked while the request waits for the body or lock.
-      if write_token is Some(token) {
-        let current = @identity.authenticate_access_token_tx(tx, token, "write")
-        guard current.id == actor.id &&
-          @identity.can_manage_team_tx(tx, current, scope.team_id) else {
-          raise @domain.Forbidden(message="team owner or admin required")
-        }
+  pool.with_transaction(tx => {
+    // A token can be revoked while the request waits for the body or lock.
+    if write_token is Some(token) {
+      let current = @identity.authenticate_access_token_tx(tx, token, "write")
+      guard current.id == actor.id &&
+        @identity.can_manage_team_tx(tx, current, scope.team_id) else {
+        raise @domain.Forbidden(message="team owner or admin required")
       }
-      let previous_queue = @store.lock_rule(tx, scope.id, branch).bind(row => {
-        row.merge_queue
-      })
-      let merge_queue = if mutation is Protect(rule) {
-        rule.merge_queue.apply(previous_queue)
-      } else {
-        None
-      }
-      let previous = @store.required_results(tx.reader(), scope.id, branch)
-      let changed = previous.length() != checks.length() ||
-        previous.iter().any(path => !checks.contains(path))
-      if mutation is Protect(rule) {
-        let _ = @store.put_rule(
-          tx,
-          scope.id,
-          branch,
-          rule.approvals,
-          rule.allow_self_approval,
-          merge_queue,
-        )
-      } else {
-        let _ = @store.delete_rule(tx, scope.id, branch)
-      }
-      ignore(@store.clear_checks(tx, scope.id, branch))
-      for check in checks {
-        @store.put_check(tx, scope.id, branch, check)
-      }
-      ignore(
-        @store.refresh_checks(
-          tx,
-          if changed || (previous_queue is Some(_)) != (merge_queue is Some(_)) {
-            1L
-          } else {
-            0L
-          },
-          scope.id,
-          branch,
-        ),
-      )
-      if previous_queue != merge_queue || (previous_queue is Some(_) && changed) {
-        invalidate_queue_groups(tx, scope.id, branch)
-      }
-      let (kind, detail) = match mutation {
-        Protect(rule) =>
-          (
-            "branch_protected",
-            "\{branch}; required approvals: \{rule.approvals}; allow self approval: \{rule.allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
-            checks.map(check => check.selector()).join(", "),
-          )
-        Remove => ("branch_unprotected", branch)
-      }
-      let _ = @repo_db.record_audit(tx, scope.id, actor.id, kind, detail)
+    }
+    let previous_queue = @store.lock_rule(tx, scope.id, branch).bind(row => {
+      row.merge_queue
     })
+    let merge_queue = if mutation is Protect(rule) {
+      rule.merge_queue.apply(previous_queue)
+    } else {
+      None
+    }
+    let previous = @store.required_results(tx.reader(), scope.id, branch)
+    let changed = previous.length() != checks.length() ||
+      previous.iter().any(path => !checks.contains(path))
+    if mutation is Protect(rule) {
+      let _ = @store.put_rule(
+        tx,
+        scope.id,
+        branch,
+        rule.approvals,
+        rule.allow_self_approval,
+        merge_queue,
+      )
+    } else {
+      let _ = @store.delete_rule(tx, scope.id, branch)
+    }
+    ignore(@store.clear_checks(tx, scope.id, branch))
+    for check in checks {
+      @store.put_check(tx, scope.id, branch, check)
+    }
+    ignore(
+      @store.refresh_checks(
+        tx,
+        if changed || (previous_queue is Some(_)) != (merge_queue is Some(_)) {
+          1L
+        } else {
+          0L
+        },
+        scope.id,
+        branch,
+      ),
+    )
+    if previous_queue != merge_queue || (previous_queue is Some(_) && changed) {
+      invalidate_queue_groups(tx, scope.id, branch)
+    }
+    let (kind, detail) = match mutation {
+      Protect(rule) =>
+        (
+          "branch_protected",
+          "\{branch}; required approvals: \{rule.approvals}; allow self approval: \{rule.allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
+          checks.map(check => check.selector()).join(", "),
+        )
+      Remove => ("branch_unprotected", branch)
+    }
+    let _ = @repo_db.record_audit(tx, scope.id, actor.id, kind, detail)
   })
 }
 
@@ -243,9 +241,12 @@ pub async fn check_received_ref_rules(
       guard !@gitops.is_merge_queue_branch(branch.to_owned()) else {
         raise @domain.Forbidden(message="merge queue branches are read-only")
       }
-      let is_protected = pool.with_client(client => {
-        @store.protected_branch(client, scope.id, branch.to_owned()) is Some(_)
-      })
+      let is_protected = @store.protected_branch(
+          pool,
+          scope.id,
+          branch.to_owned(),
+        )
+        is Some(_)
       guard !is_protected else {
         raise @domain.Forbidden(
           message="branch '\{branch}' is protected; use a merge request",
@@ -269,21 +270,19 @@ pub async fn branch_rules(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
 ) -> Array[BranchRule] {
-  pool.with_client(client => {
-    client.with_read_snapshot(tx => {
-      let rows = @store.list_rules(tx, scope.id)
-      [
-        for row in rows => {
-          let branch : String = row.branch
-          {
-            branch,
-            required_approvals: row.required_approvals,
-            allow_self_approval: row.allow_self_approval,
-            checks: @store.required_results(tx, scope.id, branch),
-            merge_queue: row.merge_queue,
-          }
+  pool.with_read_snapshot(tx => {
+    let rows = @store.list_rules(tx, scope.id)
+    [
+      for row in rows => {
+        let branch : String = row.branch
+        {
+          branch,
+          required_approvals: row.required_approvals,
+          allow_self_approval: row.allow_self_approval,
+          checks: @store.required_results(tx, scope.id, branch),
+          merge_queue: row.merge_queue,
         }
-      ]
-    })
+      }
+    ]
   })
 }

@@ -13,7 +13,7 @@ let clone_databases : Bool = @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") ==
 // Serialize the first initialization across test binaries on the maintenance
 // database. CREATE DATABASE must use a separate, non-transactional connection.
 async fn ensure_template(
-  admin : @database.DbClient,
+  admin : @database.Database,
   config : Map[String, Json],
   dir : String,
 ) -> Unit {
@@ -52,7 +52,7 @@ async fn ensure_template(
     if @env.get_env_var("MOONHUB_TEST_POSTGRES_CONTAINER") is Some(_) {
       ignore(
         admin.execute(
-          "INSERT INTO fixture_times(scenario,elapsed_ms) VALUES ('Template initialization',?)",
+          "INSERT INTO fixture_times(scenario,elapsed_ms) VALUES ('Template initialization',$1)",
           params=[(@env.now() - started).reinterpret_as_int64()],
         ),
       )
@@ -82,8 +82,8 @@ pub async fn[G] test_database_config(
     connections=2,
   )
   defer admin.close()
-  let name : String = admin.with_client(client => {
-    let name : String = client
+  let name : String = {
+    let name : String = admin
       .query_one(
         "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS name",
       )
@@ -93,16 +93,14 @@ pub async fn[G] test_database_config(
     @async.protect_from_cancel(() => {
       if clone_databases {
         let template = if initialized {
-          ensure_template(client, config, dir)
+          ensure_template(admin, config, dir)
           "moonhub_fixture"
         } else {
           "template0"
         }
-        client.batch_execute(
-          "CREATE DATABASE " + name + " TEMPLATE " + template,
-        )
+        admin.batch_execute("CREATE DATABASE " + name + " TEMPLATE " + template)
       } else {
-        client.batch_execute("CREATE SCHEMA " + name)
+        admin.batch_execute("CREATE SCHEMA " + name)
       }
       group.add_defer(() => {
         @async.protect_from_cancel(() => {
@@ -113,19 +111,17 @@ pub async fn[G] test_database_config(
               connections=1,
             )
             defer db.close()
-            db.with_client(client => {
-              if clone_databases {
-                client.batch_execute("DROP DATABASE " + name + " WITH (FORCE)")
-              } else {
-                client.batch_execute("DROP SCHEMA " + name + " CASCADE")
-              }
-            })
+            if clone_databases {
+              db.batch_execute("DROP DATABASE " + name + " WITH (FORCE)")
+            } else {
+              db.batch_execute("DROP SCHEMA " + name + " CASCADE")
+            }
           })
         })
       })
     })
     name
-  })
+  }
   config[if clone_databases { "database" } else { "schema" }] = Json::string(
     name,
   )
@@ -163,30 +159,26 @@ pub async fn with_ssh_test_db(
   @async.with_task_group(group => {
     let pool = open_test_database(group, connections~, fresh~)
     defer pool.close()
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
-          #|VALUES (1, 'alice', 'Alice', 'test', 0), (2, 'bob', 'Bob', 'test', 0),
-          #|  (3, 'admin', 'Admin', 'test', 1);
-          #|INSERT INTO team (id, name_key, display_name, kind)
-          #|VALUES (1, 'alice', 'Alice', 'personal'), (2, 'bob', 'Bob', 'personal'),
-          #|  (3, 'workshop', 'Workshop', 'org'), (4, 'squad', 'Squad', 'org');
-          #|INSERT INTO team_member (team_id, user_id, role)
-          #|VALUES (1, 1, 'owner'), (2, 2, 'owner'), (3, 1, 'owner'), (4, 2, 'owner');
-          #|INSERT INTO repository (team_id, name, visibility)
-          #|VALUES (1, 'demo', 'private'), (1, 'public', 'public');
-        ),
-      )
-    })
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|SELECT setval(pg_get_serial_sequence('"user"','id'), 3);
-          #|SELECT setval(pg_get_serial_sequence('team','id'), 4);
-        ),
-      )
-    })
+    pool.batch_execute(
+      (
+        #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
+        #|VALUES (1, 'alice', 'Alice', 'test', FALSE), (2, 'bob', 'Bob', 'test', FALSE),
+        #|  (3, 'admin', 'Admin', 'test', TRUE);
+        #|INSERT INTO team (id, name_key, display_name, kind)
+        #|VALUES (1, 'alice', 'Alice', 'personal'), (2, 'bob', 'Bob', 'personal'),
+        #|  (3, 'workshop', 'Workshop', 'org'), (4, 'squad', 'Squad', 'org');
+        #|INSERT INTO team_member (team_id, user_id, role)
+        #|VALUES (1, 1, 'owner'), (2, 2, 'owner'), (3, 1, 'owner'), (4, 2, 'owner');
+        #|INSERT INTO repository (team_id, name, visibility)
+        #|VALUES (1, 'demo', 'private'), (1, 'public', 'public');
+      ),
+    )
+    pool.batch_execute(
+      (
+        #|SELECT setval(pg_get_serial_sequence('"user"','id'), 3);
+        #|SELECT setval(pg_get_serial_sequence('team','id'), 4);
+      ),
+    )
     f(pool)
   })
 }

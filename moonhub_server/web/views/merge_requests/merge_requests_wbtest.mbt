@@ -161,18 +161,16 @@ async test "conversation cursor pages chronological roots and preserves old repl
     let reply = @collaboration.reply_merge_discussion(
       pool, scope, alice, mr, first, "First reply",
     )
-    pool.with_client(client => {
-      for i in 1..<52 {
-        ignore(
-          @db_test.seed_merge_comment(
-            client,
-            mr.id,
-            alice.id,
-            "Comment number \{i}.",
-          ),
-        )
-      }
-    })
+    for i in 1..<52 {
+      ignore(
+        @db_test.seed_merge_comment(
+          pool,
+          mr.id,
+          alice.id,
+          "Comment number \{i}.",
+        ),
+      )
+    }
     ignore(
       @test_support.merge_test_commit(
         dir, "feature", source, "Another revision\n",
@@ -214,7 +212,7 @@ async fn reconcile_direct_branch_change(
   root : String,
   mr_id : Int64,
 ) -> Unit {
-  pool.with_client(client => ignore(@db_test.poll_comparison(client, mr_id)))
+  ignore(@db_test.poll_comparison(pool, mr_id))
   assert_true(
     @collaboration.refresh_next_merge_request(
       pool,

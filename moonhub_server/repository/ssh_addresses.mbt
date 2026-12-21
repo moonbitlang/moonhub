@@ -153,13 +153,11 @@ pub async fn effective_ssh_endpoint(
   if config.public_override is Some(endpoint) {
     return Some(endpoint)
   }
-  pool.with_client(client => {
-    let row = @repo_db.ssh_settings(client)
-    guard row is Some(row) else { return None }
-    let host : String = row.ssh_public_host
-    let port : Int64 = row.ssh_public_port
-    Some(SshEndpoint::from_fields(host, port.to_string()))
-  })
+  let row = @repo_db.ssh_settings(pool)
+  guard row is Some(row) else { return None }
+  let host : String = row.ssh_public_host
+  let port : Int64 = row.ssh_public_port
+  Some(SshEndpoint::from_fields(host, port.to_string()))
 }
 
 ///|
@@ -179,12 +177,10 @@ pub async fn save_ssh_endpoint(
     )
   }
   let endpoint = SshEndpoint::from_fields(host, port)
-  pool.with_client(client => {
-    let _ = @repo_db.set_ssh(
-      client,
-      endpoint.host,
-      endpoint.port.to_int().to_int64(),
-      actor.id,
-    )
-  })
+  let _ = @repo_db.set_ssh(
+    pool,
+    endpoint.host,
+    endpoint.port.to_int().to_int64(),
+    actor.id,
+  )
 }

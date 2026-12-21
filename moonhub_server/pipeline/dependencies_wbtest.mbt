@@ -274,9 +274,7 @@ async test "full history includes ancestral tags and secondary source grants pin
         ]),
         0,
       )
-      pool.with_client(client => {
-        ignore(@db_test.seed_dependency_repository(client))
-      })
+      ignore(@db_test.seed_dependency_repository(pool))
       try
         ignore(
           c.runtime.dependency_source(
@@ -382,9 +380,7 @@ async test "full history includes ancestral tags and secondary source grants pin
 async test "dependency grant revisions reject stale writes after deletion and recreation" {
   with_protocol_fixture((_, pool, _, _, _, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
-    let revision = () => {
-      pool.with_client(client => (@db_test.dependency_version(client) : Int64))
-    }
+    let revision = () => (@db_test.dependency_version(pool) : Int64)
     @runtime.save_dependency_grant(
       pool,
       admin,
@@ -454,11 +450,9 @@ async test "dependency grant revisions reject stale writes after deletion and re
       current,
     )
     assert_true(revision() != current)
-    pool.with_client(client => {
-      assert_eq(
-        (@db_test.dependency_credential(client) : String),
-        "updated-download-credential",
-      )
-    })
+    assert_eq(
+      (@db_test.dependency_credential(pool) : String),
+      "updated-download-credential",
+    )
   })
 }

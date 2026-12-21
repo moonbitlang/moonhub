@@ -1,11 +1,11 @@
 ///|
 pub async fn protect_main(
-  client : @database.DbClient,
+  client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Int32 {
   client.execute(
-    "INSERT INTO branch_rule (repository_id, branch) VALUES (?, 'main')",
-    params=[scope_id],
+    "INSERT INTO branch_rule (repository_id, branch) VALUES ($1, 'main')",
+    params=[scope_id.0],
   )
 }
 
@@ -17,13 +17,13 @@ pub struct AuditEntriesRow {
 
 ///|
 pub async fn audit_entries(
-  client : @database.DbClient,
+  client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Array[AuditEntriesRow] {
   client
   .query_all(
-    "SELECT kind, actor_id FROM repository_audit WHERE repository_id = ? ORDER BY id",
-    params=[scope_id],
+    "SELECT kind, actor_id FROM repository_audit WHERE repository_id = $1 ORDER BY id",
+    params=[scope_id.0],
   )
   .map(row => {
     kind: row.get_name("kind"),
@@ -32,12 +32,12 @@ pub async fn audit_entries(
 }
 
 ///|
-pub async fn delete_demo(client : @database.DbClient) -> Int32 {
+pub async fn delete_demo(client : @database.Database) -> Int32 {
   client.execute("DELETE FROM repository WHERE name = 'demo'")
 }
 
 ///|
-pub async fn seed_demo(client : @database.DbClient) -> Int32 {
+pub async fn seed_demo(client : @database.Database) -> Int32 {
   client.execute("INSERT INTO repository (team_id, name) VALUES (1, 'demo')")
 }
 
@@ -49,11 +49,11 @@ pub struct DeletedDeployKeyRow {
 
 ///|
 pub async fn deleted_deploy_key(
-  client : @database.DbClient,
+  client : @database.Database,
   deleted_id : Int64,
 ) -> DeletedDeployKeyRow {
   let row = client.query_one(
-    "SELECT repository_id, revoked_at FROM repository_deploy_key WHERE id = ?",
+    "SELECT repository_id, revoked_at FROM repository_deploy_key WHERE id = $1",
     params=[deleted_id],
   )
   {
@@ -63,26 +63,26 @@ pub async fn deleted_deploy_key(
 }
 
 ///|
-pub async fn add_bob_to_alice(client : @database.DbClient) -> Int32 {
+pub async fn add_bob_to_alice(client : @database.Database) -> Int32 {
   client.execute(
     "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
   )
 }
 
 ///|
-pub async fn mark_demo_unready(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE repository SET ready = 0 WHERE name = 'demo'")
+pub async fn mark_demo_unready(client : @database.Database) -> Int32 {
+  client.execute("UPDATE repository SET ready = FALSE WHERE name = 'demo'")
 }
 
 ///|
-pub async fn mark_demo_ready(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE repository SET ready = 1 WHERE name = 'demo'")
+pub async fn mark_demo_ready(client : @database.Database) -> Int32 {
+  client.execute("UPDATE repository SET ready = TRUE WHERE name = 'demo'")
 }
 
 ///|
-pub async fn revoke_ssh_key(client : @database.DbClient, id : Int64) -> Int32 {
+pub async fn revoke_ssh_key(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE ssh_key SET revoked_at = datetime('now') WHERE id = ?",
+    "UPDATE ssh_key SET revoked_at = datetime('now') WHERE id = $1",
     params=[id],
   )
 }

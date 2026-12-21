@@ -282,7 +282,7 @@ const { openDeploymentPostgres } = require("/app/deploy/postgres-client.cjs");
 (async () => {
   const db = await openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, true);
   try {
-    const job = await db.prepare("SELECT j.last_error FROM repository_job j JOIN repository r ON r.id = j.repository_id WHERE r.name = ?").get("imported");
+    const job = await db.prepare("SELECT j.last_error FROM repository_job j JOIN repository r ON r.id = j.repository_id WHERE r.name = $1").get("imported");
     if (!/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(job?.last_error || "")) {
       throw new Error("The rejected import did not record a host-verification failure");
     }

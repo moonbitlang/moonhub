@@ -18,7 +18,7 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
       #|    steps:
       #|      - run: echo release
     let sha = @test_support.workflow_commit(protocol_repo.git_dir(root), source)
-    pool.with_client(c => ignore(@db_test.set_pipeline_branch(c)))
+    ignore(@db_test.set_pipeline_branch(pool))
     let when = 1794463200000L
     run_due_schedules(pool, root, now_ms=when)
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
@@ -30,7 +30,7 @@ async test "scheduled snapshots are opt in use UTC default branch and deduplicat
     assert_eq(runs[0].commit_sha, sha)
     assert_eq(runs[0].context.unwrap().event_name, "schedule")
     assert_eq(runs[0].display_title, "Release daily by @alice")
-    pool.with_client(c => ignore(@db_test.reset_schedule_poll(c)))
+    ignore(@db_test.reset_schedule_poll(pool))
     run_due_schedules(pool, root, now_ms=when)
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
     let manual = create_run(
@@ -77,15 +77,13 @@ async test "scheduled repository batches pick up the due minute after rollover" 
       )
       set_scheduled_runs(pool, root, alice, repo, true, now_ms=when - 60000L)
     }
-    pool.with_client(c => ignore(@db_test.set_all_pipeline_branches(c)))
+    ignore(@db_test.set_all_pipeline_branches(pool))
     set_scheduled_runs(pool, root, alice, protocol_repo, true, now_ms=when)
     run_due_schedules(pool, root, now_ms=when)
     assert_true(@runtime.list_runs(pool, alice, protocol_repo).is_empty())
     run_due_schedules(pool, root, now_ms=when + 60000L)
     run_due_schedules(pool, root, now_ms=when + 120000L)
-    let ticks = pool.with_client(c => {
-      @db_test.schedule_ticks(c).map(row => (row.minute : Int64))
-    })
+    let ticks = @db_test.schedule_ticks(pool).map(row => (row.minute : Int64))
     assert_eq(ticks, [when / 60000L])
     assert_eq(@runtime.list_runs(pool, alice, protocol_repo).length(), 1)
     assert_false(scheduled_runs_status(pool, alice, protocol_repo).1.is_empty())
@@ -300,7 +298,7 @@ async fn with_failed_scan(
   @test_support.with_repository_test_data((pool, root) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     ignore(@test_support.workflow_commit(protocol_repo.git_dir(root), source))
-    pool.with_client(c => ignore(@db_test.set_pipeline_branch(c)))
+    ignore(@db_test.set_pipeline_branch(pool))
     set_scheduled_runs(pool, root, actor, protocol_repo, true, now_ms=daily_due)
     run_due_schedules(pool, root + "/unavailable", now_ms=daily_due)
     let error = scheduled_runs_status(pool, actor, protocol_repo).1
@@ -327,9 +325,7 @@ async test "PostgreSQL restart recovers the failed minute but skips the downtime
     (pool, root, actor) => {
       let start = daily_due / 60000L + 4L
       run_due_schedules(pool, root, started_minute=start, now_ms=start * 60000L)
-      let ticks = pool.with_client(c => {
-        @db_test.ordered_ticks(c).map(row => (row.minute : Int64))
-      })
+      let ticks = @db_test.ordered_ticks(pool).map(row => (row.minute : Int64))
       assert_eq(ticks, [start - 4L, start])
       assert_true(
         scheduled_runs_status(pool, actor, protocol_repo).1.is_empty(),
@@ -348,7 +344,7 @@ async test "expired schedule failure survives idle scans until a later due succe
       assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
       assert_eq(scheduled_runs_status(pool, actor, protocol_repo).1, error)
     }
-    assert_true(pool.with_client(c => @db_test.retry_count(c) == 0))
+    assert_true(@db_test.retry_count(pool) == 0)
     run_due_schedules(pool, root, now_ms=daily_due + 86400000L)
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
     assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
@@ -358,12 +354,12 @@ async test "expired schedule failure survives idle scans until a later due succe
 ///|
 async test "schedule retries respect revoked access and reconfiguration" {
   with_failed_scan((pool, root, actor) => {
-    pool.with_client(c => @db_test.set_team_role(c, 1L, actor.id, "member"))
+    @db_test.set_team_role(pool, 1L, actor.id, "member")
     run_due_schedules(pool, root, now_ms=daily_due + 60000L)
-    pool.with_client(c => {
-      assert_true(@db_test.schedule_tick_count(c) == 0)
-      @db_test.set_team_role(c, 1L, actor.id, "owner")
-    })
+    {
+      assert_true(@db_test.schedule_tick_count(pool) == 0)
+      @db_test.set_team_role(pool, 1L, actor.id, "owner")
+    }
     set_scheduled_runs(
       pool,
       root,
@@ -394,7 +390,7 @@ async test "schedule retries load current triggers on the current default branch
     let sha = @test_support.workflow_commit(dir, daily_workflow)
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/changed", sha]))
     ignore(@test_support.workflow_commit(dir, daily_workflow))
-    pool.with_client(c => ignore(@db_test.change_default_branch(c)))
+    ignore(@db_test.change_default_branch(pool))
     run_due_schedules(pool, root, now_ms=daily_due + 60000L)
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
   })
@@ -441,13 +437,13 @@ async test "PostgreSQL only retries the failed tick when another minute commits"
   with_failed_scan(
     (pool, root, actor) => {
       let minute = daily_due / 60000L
-      pool.with_client(c => @db_test.reject_schedule_minute(c, minute))
+      @db_test.reject_schedule_minute(pool, minute)
       run_due_schedules(pool, root, now_ms=daily_due + 60000L)
-      pool.with_client(c => {
-        assert_eq((@db_test.scheduled_minute(c) : Int64), minute + 1L)
-        assert_eq((@db_test.retry_minute(c) : Int64), minute)
-        @db_test.allow_schedule_minutes(c)
-      })
+      {
+        assert_eq((@db_test.scheduled_minute(pool) : Int64), minute + 1L)
+        assert_eq((@db_test.retry_minute(pool) : Int64), minute)
+        @db_test.allow_schedule_minutes(pool)
+      }
       run_due_schedules(pool, root, now_ms=daily_due + 75000L)
       assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
       assert_true(
@@ -477,11 +473,11 @@ async test "saving enabled schedules retains the retry and uses updated steps" {
       now_ms=daily_due + 60000L,
     )
     assert_eq(scheduled_runs_status(pool, actor, protocol_repo).1, error)
-    pool.with_client(c => {
-      let row = @db_test.schedule_progress(c)
+    {
+      let row = @db_test.schedule_progress(pool)
       assert_eq((row.scan_revision : Int64), 1L)
       assert_eq((row.polled_minute : Int64), daily_due / 60000L)
-    })
+    }
     run_due_schedules(pool, root, now_ms=daily_due + 60000L)
     run_due_schedules(pool, root, now_ms=daily_due + 75000L)
     let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -546,9 +542,7 @@ async test "only unchanged matching rules recover their original minutes" {
       let runs = @runtime.list_runs(pool, actor, protocol_repo)
       assert_eq(runs.length(), 1)
       assert_eq(runs[0].commit_sha, sha)
-      pool.with_client(c => {
-        assert_eq((@db_test.scheduled_minute(c) : Int64), daily_due / 60000L)
-      })
+      assert_eq((@db_test.scheduled_minute(pool) : Int64), daily_due / 60000L)
     },
     source~,
   )
@@ -564,7 +558,7 @@ async test "unknown schedule history skips missed ticks while current rules run"
         daily_workflow.replace(old="0 6", new="* 6"),
       ),
     )
-    pool.with_client(c => ignore(@db_test.set_pipeline_branch(c)))
+    ignore(@db_test.set_pipeline_branch(pool))
     set_scheduled_runs(
       pool,
       root + "/missing",
@@ -575,9 +569,10 @@ async test "unknown schedule history skips missed ticks while current rules run"
     )
     run_due_schedules(pool, root + "/missing", now_ms=daily_due)
     run_due_schedules(pool, root, now_ms=daily_due + 120000L)
-    pool.with_client(c => {
-      assert_eq((@db_test.scheduled_minute(c) : Int64), daily_due / 60000L + 2L)
-    })
+    assert_eq(
+      (@db_test.scheduled_minute(pool) : Int64),
+      daily_due / 60000L + 2L,
+    )
     assert_false(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
     set_scheduled_runs(
       pool,
@@ -599,7 +594,7 @@ async test "delayed polling respects a confirmed empty baseline" {
     ignore(
       @test_support.workflow_commit(dir, @test_support.single_job_workflow),
     )
-    pool.with_client(c => ignore(@db_test.set_pipeline_branch(c)))
+    ignore(@db_test.set_pipeline_branch(pool))
     set_scheduled_runs(pool, root, actor, protocol_repo, true, now_ms=daily_due)
     ignore(@test_support.workflow_commit(dir, daily_workflow))
     set_scheduled_runs(

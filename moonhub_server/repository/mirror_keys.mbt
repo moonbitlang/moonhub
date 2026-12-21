@@ -54,31 +54,27 @@ pub async fn rotate_mirror_key(
   defer repository_lock.close()
   require_current_scope(pool, scope)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  guard pool.with_client(client => {
-    @repo_db.mirror_version(client, id, scope.id, version) is Some(_)
-  }) else {
+  guard @repo_db.mirror_version(pool, id, scope.id, version) is Some(_) else {
     raise @domain.BadRequest(
       message="mirror changed or was removed; reload before rotating its key",
     )
   }
   let key = generate_mirror_key(root)
   ignore(require_mirror_manager(pool, mirror_actor(pool, actor.id), repo))
-  pool.with_client(client => {
-    client.with_transaction(tx => {
-      guard @repo_db.rotate_mirror_key(tx, actor.id, id, scope.id, version)
-        is Some(_) else {
-        raise @domain.BadRequest(
-          message="mirror changed or was removed; reload before rotating its key",
-        )
-      }
-      ignore(@repo_db.insert_key(tx, id, key.private_key, key.public_key))
-      @repo_db.record_audit(
-        tx,
-        scope.id,
-        actor.id,
-        "push_mirror_key_rotated",
-        id.to_string(),
+  pool.with_transaction(tx => {
+    guard @repo_db.rotate_mirror_key(tx, actor.id, id, scope.id, version)
+      is Some(_) else {
+      raise @domain.BadRequest(
+        message="mirror changed or was removed; reload before rotating its key",
       )
-    })
+    }
+    ignore(@repo_db.insert_key(tx, id, key.private_key, key.public_key))
+    @repo_db.record_audit(
+      tx,
+      scope.id,
+      actor.id,
+      "push_mirror_key_rotated",
+      id.to_string(),
+    )
   })
 }

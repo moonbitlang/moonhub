@@ -50,25 +50,23 @@ pub async fn require_current_scope(
   pool : @database.Database,
   expected : RepositoryScope,
 ) -> Unit {
-  pool.with_client(client => {
-    guard @repo_db.lookup_scope(
-        client,
-        expected.id,
-        expected.repo.owner,
-        expected.repo.name,
-      )
-      is Some(row) else {
-      raise @domain.NotFound(message="repository not found")
-    }
-    guard (row.id : @domain.RepositoryId) == expected.id &&
-      (row.team_id : Int64) == expected.team_id &&
-      (row.owner : String) == expected.repo.owner &&
-      (row.name : String) == expected.repo.name else {
-      raise @domain.BadRequest(
-        message="repository has changed; reload its settings",
-      )
-    }
-  })
+  guard @repo_db.lookup_scope(
+      pool,
+      expected.id,
+      expected.repo.owner,
+      expected.repo.name,
+    )
+    is Some(row) else {
+    raise @domain.NotFound(message="repository not found")
+  }
+  guard (row.id : @domain.RepositoryId) == expected.id &&
+    (row.team_id : Int64) == expected.team_id &&
+    (row.owner : String) == expected.repo.owner &&
+    (row.name : String) == expected.repo.name else {
+    raise @domain.BadRequest(
+      message="repository has changed; reload its settings",
+    )
+  }
 }
 
 ///|
