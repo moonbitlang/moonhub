@@ -126,14 +126,7 @@ async test "deploy identity is repository scoped and read-only until explicitly 
     set_repository_deploy_key_access(pool, alice, repo, id, true)
     ignore(authorize_git_operation(pool, credential, repo, @repository.Write))
     let sha = "a".repeat(40)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO branch_rule (repository_id, branch) VALUES (?, 'main')",
-          params=[scope.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.protect_main(client, scope.id)))
     @collaboration.check_received_ref_rules(
       pool,
       scope,
@@ -171,17 +164,12 @@ async test "deploy identity is repository scoped and read-only until explicitly 
       revoke_repository_deploy_key(pool, alice, repo, id)
     })
     pool.with_client(client => {
-      let audit = client.query_all(
-        "SELECT kind, actor_id FROM repository_audit WHERE repository_id = ? ORDER BY id",
-        params=[scope.id],
-      )
-      assert_eq(audit.map(row => (row.get_name("kind") : String)), [
+      let audit = @db_test.audit_entries(client, scope.id)
+      assert_eq(audit.map(row => (row.kind : String)), [
         "deploy_key_added", "deploy_key_access_changed", "deploy_key_access_changed",
         "deploy_key_revoked",
       ])
-      assert_true(
-        audit.all(row => (row.get_name("actor_id") : Int64) == alice.id.0),
-      )
+      assert_true(audit.all(row => (row.actor_id : Int64) == alice.id.0))
     })
   })
 }
@@ -254,18 +242,11 @@ async test "duplicates reuse and user-key collisions remain denied after revocat
       pool, alice, other, "Unaffected", other_key,
     )
     pool.with_client(client => {
-      ignore(client.execute("DELETE FROM repository WHERE name = 'demo'"))
-      ignore(
-        client.execute(
-          "INSERT INTO repository (team_id, name) VALUES (1, 'demo')",
-        ),
-      )
-      let row = client.query_one(
-        "SELECT repository_id, revoked_at FROM repository_deploy_key WHERE id = ?",
-        params=[deleted_id],
-      )
-      assert_true((row.get_name("repository_id") : Int64?) is None)
-      assert_true((row.get_name("revoked_at") : String?) is Some(_))
+      ignore(@db_test.delete_demo(client))
+      ignore(@db_test.seed_demo(client))
+      let row = @db_test.deleted_deploy_key(client, deleted_id)
+      assert_true((row.repository_id : Int64?) is None)
+      assert_true((row.revoked_at : String?) is Some(_))
     })
     assert_true(authorized_ssh_key(pool, deleted_key) is None)
     reject_deploy_operation(() => {
@@ -329,13 +310,7 @@ async test "only managers can administer bindings and deploy credentials do not 
     reject_deploy_operation(() => {
       revoke_repository_deploy_key(pool, alice, other, id)
     })
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     reject_deploy_operation(() => {
       ignore(repository_deploy_keys(pool, bob, repo))
     })
@@ -356,14 +331,8 @@ async test "only managers can administer bindings and deploy credentials do not 
       )
     })
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = ?", params=[
-          admin.id,
-        ]),
-      )
-      ignore(
-        client.execute("UPDATE repository SET ready = 0 WHERE name = 'demo'"),
-      )
+      ignore(@db_test.disable_user(client, admin.id))
+      ignore(@db_test.mark_demo_unready(client))
     })
     assert_true(authorized_ssh_key(pool, key) is None)
     reject_deploy_operation(() => {
@@ -371,11 +340,7 @@ async test "only managers can administer bindings and deploy credentials do not 
         authorize_git_operation(pool, DeployKey(id), repo, @repository.Read),
       )
     })
-    pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE repository SET ready = 1 WHERE name = 'demo'"),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.mark_demo_ready(client)))
     // A deploy key belongs to the repository, not to the creator's user account.
     ignore(
       authorize_git_operation(pool, DeployKey(id), repo, @repository.Write),

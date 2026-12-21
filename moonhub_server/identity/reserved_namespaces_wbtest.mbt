@@ -36,16 +36,7 @@ async test "reserved account and namespace admission fails before creating resou
       assert_true(root_rejected)
       pool.with_client(client => {
         for table in ["team", "\"user\"", "invitation"] {
-          assert_eq(
-            (
-              client
-              .query_one(
-                "SELECT count(*) n FROM " + table + " WHERE name_key=?",
-                params=[name],
-              )
-              .get_name("n") : Int64),
-            0L,
-          )
+          assert_eq((@db_test.namespace_count(client, table, name) : Int64), 0L)
         }
       })
     }
@@ -56,13 +47,7 @@ async test "reserved account and namespace admission fails before creating resou
 ///|
 async test "legacy reserved invitation acceptance is atomic" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin, expires_at) VALUES (90, 'root', 'api@localhost', 'api', 'API', 'test', 1, '2999-01-01')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.seed_reserved_invitation(client)))
     let rejected = try {
       ignore(
         accept_invitation(
@@ -83,26 +68,9 @@ async test "legacy reserved invitation acceptance is atomic" {
     }
     assert_true(rejected)
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT count(*) n FROM \"user\" WHERE name_key='api'")
-          .get_name("n") : Int64),
-        0L,
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT count(*) n FROM team WHERE name_key='api'")
-          .get_name("n") : Int64),
-        0L,
-      )
-      assert_true(
-        client
-        .query_one("SELECT invited_user_id FROM invitation WHERE id=90")
-        .get_name("invited_user_id")
-        is (None : Int64?),
-      )
+      assert_eq((@db_test.api_user_count(client) : Int64), 0L)
+      assert_eq((@db_test.api_team_count(client) : Int64), 0L)
+      assert_true(@db_test.invited_user_id(client) is (None : Int64?))
     })
   })
 }

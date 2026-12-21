@@ -55,3 +55,55 @@ pub async fn revert_mirror_branch_schema(client : @database.DbClient) -> Unit {
 pub async fn foreign_keys_valid(client : @database.DbClient) -> Bool {
   client.query_all(unvalidated_foreign_keys).is_empty()
 }
+
+///|
+pub async fn revert_step_timing_schema(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    "ALTER TABLE pipeline_step DROP COLUMN started_at_ms; ALTER TABLE pipeline_step DROP COLUMN finished_at_ms; ALTER TABLE pipeline_job_attempt DROP COLUMN finished_at_ms; ALTER TABLE pipeline_run DROP COLUMN finished_at_ms; DROP TABLE delegated_access_token;",
+  )
+}
+
+///|
+pub async fn set_schema_68(client : @database.DbClient) -> Unit {
+  client.batch_execute("UPDATE moonhub_schema SET version = 68")
+}
+
+///|
+pub async fn schema_version(client : @database.DbClient) -> Int64 {
+  client.query_one("SELECT version FROM moonhub_schema").get_name("version")
+}
+
+///|
+pub struct LastUsedTablesRow {
+  name : String
+}
+
+///|
+pub async fn last_used_tables(
+  client : @database.DbClient,
+) -> Array[LastUsedTablesRow] {
+  client
+  .query_all(
+    (
+      #|SELECT table_name::text AS name FROM information_schema.columns
+      #|WHERE table_schema=current_schema() AND column_name='last_used_at'
+      #|AND table_name IN ('access_token','ssh_key','repository_deploy_key')
+      #|ORDER BY table_name
+    ),
+  )
+  .map(row => { name: row.get_name("name"), })
+}
+
+///|
+pub async fn revert_token_usage_schema(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    "ALTER TABLE access_token ADD COLUMN last_used_at TEXT; UPDATE moonhub_schema SET version=76",
+  )
+}
+
+///|
+pub async fn seed_legacy_token_usage(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    "UPDATE access_token SET last_used_at='2026-09-01'; SELECT setval(pg_get_serial_sequence('access_token','id'),40)",
+  )
+}
