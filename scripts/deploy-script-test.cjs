@@ -96,7 +96,7 @@ try {
   assert.match(result.stderr, /No existing deployment/);
   result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0' });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(!result.commands.some(line => line.includes('node --no-warnings -')));
+  assert.ok(result.commands.some(line => line.endsWith('run --rm --no-deps -T web --migrate-only')));
   result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'build failure stopped services');
@@ -105,8 +105,31 @@ try {
   assert.ok(!result.commands.some(line => line.includes(' build ')), 'shared-host profile permitted unrestricted builds');
   result = run({ TEST_SCHEMA_VERSION: '80', MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.commands.includes('web-start-period 600s'));
-  assert.ok(result.commands.some(line => line.endsWith('--wait-timeout 720')));
+  assert.ok(result.commands.includes('web-start-period default'));
+  assert.ok(result.commands.some(line => line.endsWith('--wait-timeout 300')));
+  const migration = result.commands.findIndex(line => line.endsWith('--migrate-only'));
+  assert.ok(migration > result.commands.findIndex(line => line.startsWith('cp ssh-id:')));
+  assert.ok(migration < result.commands.findIndex(line => line.includes(' up ')));
+  const rollback = { TEST_SCHEMA_VERSION:'80', TEST_AFTER:'80', TEST_EXIT:'80', MOONHUB_BUILD_IMAGES:'0' };
+  for (const failure of [{}, {TEST_EXIT:'81'}, {TEST_EXIT:'1'}, {TEST_AFTER:'81'},
+    {TEST_FAIL:'rebound'}, {TEST_FAIL:'locked'}, {TEST_FAIL:'disconnected'}, {TEST_FAIL:'changed'}, {TEST_FAIL:'restart'}]) {
+    const marker = path.join(root, 'bin/web-switch-pending');
+    const attempt = run({...rollback,...failure,MOONHUB_SWITCH_MARKER:marker});
+    assert.equal(fs.existsSync(marker),Boolean(Object.keys(failure).length));
+    fs.rmSync(marker,{force:true});
+    assert.notEqual(attempt.status,0);
+    assert.ok(!attempt.commands.some(line=>line.includes(' up ')));
+    const starts = attempt.commands.filter(line=>line.startsWith('start '));
+    if (!Object.keys(failure).length) {
+      assert.match(attempt.stderr,/Original services restored/);
+      assert.deepEqual(starts,['start web-id','start ssh-id','start pipeline-docker-id','start pipeline-provider-id']);
+    } else {
+      assert.deepEqual(starts, failure.TEST_FAIL==='restart' ? ['start web-id'] : []);
+    }
+  }
+  const invalid = run({MOONHUB_MIGRATION_TIMEOUT_SECONDS:'2147484'});
+  assert.notEqual(invalid.status,0);
+  assert.ok(!invalid.commands.some(line=>line.endsWith(' stop')));
   assert.ok(result.commands.some(line => line.includes('compose.shared-host.yaml')));
   result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root }, 'build-base');
   assert.notEqual(result.status, 0);
@@ -120,6 +143,7 @@ try {
   result = run();
   assert.equal(result.status, 0, result.stderr);
   const lines = result.commands;
+  assert.ok(!lines.some(line => line.includes('--migrate-only')));
   assert.ok(lines.includes('web-start-period default'));
   assert.ok(lines.some(line => line.endsWith('--wait-timeout 300')));
   const stop = lines.findIndex(line => / stop$/.test(line));

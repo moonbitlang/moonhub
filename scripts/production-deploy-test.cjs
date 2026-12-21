@@ -193,6 +193,10 @@ fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-upgrade'])+String.fr
 const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);
 require('node:assert/strict').equal(db.prepare('SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=0 AND paused=0').get().count,0);
 db.close();
+if(process.env.TEST_UNKNOWN==='1'){
+ fs.writeFileSync(process.env.MOONHUB_SWITCH_MARKER,'');
+ process.exit(9);
+}
 if(process.env.TEST_WEB_FAIL==='1')process.exit(9);
 `,{mode:0o755});
   fs.writeFileSync(path.join(fixture, '.gitignore'), `deploy/production.env
@@ -693,6 +697,14 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.exec("UPDAT
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(paused(),1,'successful Web cutover resumed ASG claims ahead of runner rollout');
   assert.equal(dindPaused(),0,'runner handoff blocked DinD canary claims');
+  upgradeDb.exec('UPDATE pipeline_provider SET paused=0');
+  upgraded=runUpgrade({...handoffEnv,TEST_UNKNOWN:'1'},['123-2']);
+  assert.notEqual(upgraded.status,0);
+  assert.match(upgraded.stderr,/Web switch incomplete/);
+  assert.equal(paused(),1);
+  assert.equal(dindPaused(),1);
+  assert.ok(!upgraded.calls.some(a=>a[0]==='systemctl' && a[1]==='start'));
+  assert.ok(fs.existsSync(path.join(asgReleases,'pending.json')));
   upgradeDb.close();
   console.log('Production deployment: atomic pause/restore, idle-worker switch, strict controller drain, failure recovery, safe unit and builds passed.');
 } finally { fs.rmSync(root,{recursive:true,force:true}); }

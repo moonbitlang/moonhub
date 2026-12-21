@@ -7,6 +7,7 @@ import {
   "moonbit-community/postgres/client" @pgclient,
   "moonbit-community/postgres/pgpool",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 import {

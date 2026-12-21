@@ -23,18 +23,32 @@ pub async fn[A] Database::with_transaction(
   self : Database,
   f : async (DbTransaction) -> A,
 ) -> A {
+  self.write_transaction(f)
+}
+
+///|
+async fn[A] Database::write_transaction(
+  self : Database,
+  f : async (DbTransaction) -> A,
+  deadline? : @pgpool.Deadline,
+  record? : @pgpool.TransactionRecord,
+) -> A {
   match
-    self.pool.with_transaction(transaction => {
-      try {
-        // Keep the ordering of read-modify-write transactions across processes.
-        ignore(
-          transaction.query_one("SELECT pg_advisory_xact_lock(6430126808)"),
-        )
-        Ok(f(DbTransaction(transaction)))
-      } catch {
-        err => Err(err)
-      }
-    }) {
+    self.pool.with_transaction(
+      transaction => {
+        try {
+          // Keep the ordering of read-modify-write transactions across processes.
+          ignore(
+            transaction.query_one("SELECT pg_advisory_xact_lock(6430126808)"),
+          )
+          Ok(f(DbTransaction(transaction)))
+        } catch {
+          err => Err(err)
+        }
+      },
+      deadline?,
+      record?,
+    ) {
     Ok(result) => result
     Err(err) => raise err
   }

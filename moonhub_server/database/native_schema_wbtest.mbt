@@ -63,12 +63,29 @@ async test "schema 81 rejects unsupported versions and retries a rolled back upg
         .get_name("is_site_admin") : Int64),
       1L,
     )
-    db.batch_execute("DROP VIEW retained_admin")
-    initialize_db(db)
+    db.batch_execute(
+      (
+        #|DROP VIEW retained_admin;
+        #|INSERT INTO "user"(name_key,display_name,password_hash,is_site_admin)
+        #|SELECT 'member' || n, 'Member', 'hash', 0 FROM generate_series(1,999) n;
+      ),
+    )
     initialize_db(db)
     assert_true(
       db
-      .query_one("SELECT is_site_admin FROM \"user\"")
+      .query_one(
+        (
+          #|SELECT EXISTS (SELECT FROM pg_stats WHERE schemaname=current_schema()
+          #| AND tablename='user' AND attname='is_site_admin'
+          #| AND most_common_freqs[1] > 0.99) AS refreshed
+        ),
+      )
+      .get_name("refreshed"),
+    )
+    initialize_db(db)
+    assert_true(
+      db
+      .query_one("SELECT is_site_admin FROM \"user\" WHERE id=1")
       .get_name("is_site_admin"),
     )
     assert_eq(@db_test.schema_version(db), 81L)
@@ -113,5 +130,34 @@ async test "schema 81 rejects unsupported versions and retries a rolled back upg
       .map(row => (row.get_name("definition") : String))
     }
     assert_true(catalog(db) == catalog(fresh))
+  })
+}
+
+///|
+async test "migration deadline cancels lock wait and confirms rollback before retry" {
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    install_schema_80(db)
+    let record = @pgpool.TransactionRecord()
+    db.with_transaction(_ => {
+      try
+        db.write_transaction(
+          tx => tx.batch_execute("UPDATE moonhub_schema SET version=81"),
+          deadline=@pgpool.Deadline::after_ms(1000),
+          record~,
+        )
+      catch {
+        _ => assert_true(record.status() is RolledBack)
+      } noraise {
+        _ => fail("second writer bypassed the migration lock")
+      }
+    })
+    assert_eq(@db_test.schema_version(db), 80L)
+    initialize_db(db)
+    assert_eq(@db_test.schema_version(db), 81L)
   })
 }

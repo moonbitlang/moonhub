@@ -9,6 +9,7 @@ services:
     ports:
       - "${MOONHUB_HTTP_BIND:-127.0.0.1}:${MOONHUB_HTTP_PORT:-8080}:8080"
     environment:
+      MOONHUB_MIGRATION_TIMEOUT_SECONDS: "${MOONHUB_MIGRATION_TIMEOUT_SECONDS:-1800}"
       MOONHUB_POSTGRES_CONFIG: /run/moonhub/postgres.json
       MOONHUB_ROOT_USER: ${MOONHUB_ROOT_USER:-root}
       MOONHUB_ROOT_PASSWORD_FILE: /run/secrets/root_password
