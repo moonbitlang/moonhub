@@ -49,13 +49,10 @@ async test "repository variables snapshot atomically and survive edits deletion 
     assert_eq(captured.get("ENABLED"), Some("yes"))
     assert_eq(captured.get("LITERAL"), Some("${{ secrets.NOT_A_SECRET }}"))
     let scheduled = pool.with_client(client => {
-      client.query_one(
-        "SELECT group_key FROM pipeline_run_schedule WHERE run_id=?",
-        params=[run.id],
-      )
+      @db_test.schedule_group(client, run.id)
     })
     assert_eq(
-      (scheduled.get_name("group_key") : String),
+      (scheduled : String),
       "release-ap-southeast-1-refs/heads/pipeline",
     )
     for variable in @runtime.list_variables(pool, actor, repo) {

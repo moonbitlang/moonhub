@@ -29,13 +29,7 @@ async test "checkout requires a live authorized attempt and denies stale source 
             [],
           )
         "actor" =>
-          pool.with_client(client => {
-            ignore(
-              client.execute(
-                "UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1",
-              ),
-            )
-          })
+          pool.with_client(client => ignore(@db_test.demote_alice(client)))
         _ => ()
       }
       try
@@ -663,13 +657,7 @@ async test "archive records revoked access before sending a second chunk" {
     try
       c.runtime.stream_source_archive(root, id, attempt_secret, _ => {
         chunks += 1
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=1",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.demote_alice(client)))
       })
     catch {
       @runtime.Conflict(_) => ()
@@ -679,11 +667,8 @@ async test "archive records revoked access before sending a second chunk" {
     }
     assert_eq(chunks, 1)
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT cancel_at_ms FROM pipeline_job_attempt WHERE id=?",
-        params=[id],
-      )
-      assert_eq((row.get_name("cancel_at_ms") : Int64?), Some(clock.val))
+      let row = @db_test.cancellation_time(client, id)
+      assert_eq((row.cancel_at_ms : Int64?), Some(clock.val))
     })
   })
 }

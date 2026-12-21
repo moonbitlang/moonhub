@@ -261,12 +261,7 @@ async test "failed-only reusable reruns preserve inputs shared by reused and ret
         Some(run.number),
       )
       pool.with_client(client => {
-        let key : String = client
-          .query_one(
-            "SELECT group_key FROM pipeline_concurrency_slot WHERE run_id=?",
-            params=[again.id],
-          )
-          .get_name("group_key")
+        let key : String = @db_test.concurrency_group(client, again.id)
         assert_eq(key, "attempt-1")
       })
       let retry = c.runtime
@@ -479,13 +474,7 @@ async test "callee concurrency resolves typed callee inputs and run cancellation
     (c, pool, _, run, _) => {
       pool.with_client(client => {
         assert_eq(
-          (
-            client
-            .query_one(
-              "SELECT group_key FROM pipeline_concurrency_slot WHERE run_id=?",
-              params=[run.id],
-            )
-            .get_name("group_key") : String),
+          (@db_test.concurrency_group(client, run.id) : String),
           "pinned",
         )
       })

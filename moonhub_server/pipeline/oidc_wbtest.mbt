@@ -179,12 +179,7 @@ async test "OIDC checks permission execution binding cancellation expiration and
       execution_id: "e".repeat(32),
     })
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_job_attempt SET cancel_at_ms=? WHERE id=?",
-          params=[clock.val, id],
-        ),
-      )
+      ignore(@db_test.schedule_cancellation(client, clock.val, id))
     })
     try ignore(c.oidc.oidc_token(id, grant.token, "")) catch {
       @domain.Unauthorized(_) => ()
@@ -192,14 +187,7 @@ async test "OIDC checks permission execution binding cancellation expiration and
     } noraise {
       _ => fail("issued during cancellation")
     }
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_job_attempt SET cancel_at_ms=NULL WHERE id=?",
-          params=[id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.clear_cancellation(client, id)))
     let saved = clock.val
     clock.val += 60001L
     try ignore(c.oidc.oidc_token(id, grant.token, "")) catch {
@@ -210,11 +198,7 @@ async test "OIDC checks permission execution binding cancellation expiration and
     }
     clock.val = saved
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE pipeline_provider SET revoked=1 WHERE id=?", params=[
-          provider.id,
-        ]),
-      )
+      ignore(@db_test.revoke_provider(client, provider.id))
     })
     try ignore(c.oidc.oidc_token(id, grant.token, "")) catch {
       @domain.Unauthorized(_) => ()
@@ -259,12 +243,7 @@ async test "OIDC request budgets persist across expired grants and actor access 
       execution_id: "e".repeat(32),
     })
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_oidc_runtime SET requests=256,expires_ms=? WHERE attempt_id=?",
-          params=[clock.val, id],
-        ),
-      )
+      ignore(@db_test.exhaust_oidc_requests(client, clock.val, id))
     })
     let fresh = c.oidc.oidc_runtime(id, attempt_secret, {
       version: 1,
@@ -283,17 +262,8 @@ async test "OIDC request budgets persist across expired grants and actor access 
       _ => fail("reset request budget with a fresh grant")
     }
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_oidc_runtime SET requests=0 WHERE attempt_id=?",
-          params=[id],
-        ),
-      )
-      ignore(
-        client.execute(
-          "UPDATE \"user\" SET status='disabled' WHERE name_key='alice'",
-        ),
-      )
+      ignore(@db_test.reset_oidc_requests(client, id))
+      ignore(@db_test.disable_alice_by_name(client))
     })
     try ignore(c.oidc.oidc_token(id, fresh.token, "")) catch {
       @domain.Unauthorized(_) => ()

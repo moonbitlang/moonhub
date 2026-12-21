@@ -210,14 +210,7 @@ async test "queue diagnostics explain missing grants labels paused busy and rece
       coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
       is NoAuthorizedProvider,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_job_label (job_id, label) SELECT id, 'moonhub-build' FROM pipeline_job WHERE run_id = ?",
-          params=[run.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_build_labels(client, run.id)))
     coordinator.runtime.set_provider_scope(
       admin,
       provider.id,
@@ -273,13 +266,7 @@ async test "queue diagnostics explain missing grants labels paused busy and rece
       .queue_reasons(admin, protocol_repo, run.number)
       .is_empty(),
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.demote_alice(client)))
     assert_true(
       coordinator.runtime.heartbeat(
         @runtime.parse_attempt_id(attempt.attempt_id),
@@ -312,13 +299,7 @@ async test "queue diagnostics remain authorized and distinguish dependency waiti
     } noraise {
       _ => fail("exposed another repository queue")
     }
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.demote_alice(client)))
     assert_true(
       coordinator.runtime.queue_reasons(admin, repo, run.number)["build"]
       is RequesterUnavailable,

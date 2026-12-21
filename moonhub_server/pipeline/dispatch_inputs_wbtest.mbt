@@ -44,15 +44,9 @@ async test "dispatch captures typed inputs for scheduler assignment and immutabl
       assert_eq(captured.inputs.get("channel"), Some(Json::string("stable")))
       assert_eq(run.definition_version, @workflow.format_version)
       let group = pool.with_client(client => {
-        client.query_one(
-          "SELECT group_key FROM pipeline_run_schedule WHERE run_id=?",
-          params=[run.id],
-        )
+        @db_test.schedule_group(client, run.id)
       })
-      assert_eq(
-        (group.get_name("group_key") : String),
-        "release-stable-refs/heads/pipeline",
-      )
+      assert_eq((group : String), "release-stable-refs/heads/pipeline")
       let first = c.runtime.claim(provider_secret, claim_request()).unwrap()
       assert_eq(first.version, @protocol.assignment_version)
       assert_eq(first.job.id, "prepare")
@@ -199,12 +193,9 @@ async test "MR scheduler and runner agree on captured event reference with empty
       assert_eq(assignment.job.event.get("ref"), Some(Json::string(event_ref)))
       assert_true(assignment.job.event.get("inputs") is None)
       let scheduled = pool.with_client(client => {
-        client.query_one(
-          "SELECT group_key FROM pipeline_run_schedule WHERE run_id=?",
-          params=[run.id],
-        )
+        @db_test.schedule_group(client, run.id)
       })
-      assert_eq((scheduled.get_name("group_key") : String), event_ref)
+      assert_eq((scheduled : String), event_ref)
     },
     workflow~,
     required=false,

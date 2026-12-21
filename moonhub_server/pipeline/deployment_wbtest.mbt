@@ -143,24 +143,9 @@ async test "deployment waits after dependencies without capacity or credentials 
       is Some(WaitingApproval),
     )
     pool.with_client(client => {
+      assert_eq((@db_test.job_slot_count(client, pending.job_id) : Int64), 0L)
       assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT count(*) AS n FROM pipeline_concurrency_slot WHERE job_id=?",
-            params=[pending.job_id],
-          )
-          .get_name("n") : Int64),
-        0L,
-      )
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT count(*) AS n FROM pipeline_job_attempt WHERE job_id=?",
-            params=[pending.job_id],
-          )
-          .get_name("n") : Int64),
+        (@db_test.job_attempt_count(client, pending.job_id) : Int64),
         0L,
       )
     })
@@ -539,11 +524,7 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       "approved",
     )
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE \"user\" SET is_site_admin=0 WHERE id=?", params=[
-          reviewer.id,
-        ]),
-      )
+      ignore(@db_test.revoke_site_admin(client, reviewer.id))
     })
     let claimed = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
@@ -554,21 +535,8 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       Pending,
     )
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT count(*) AS n FROM pipeline_concurrency_slot WHERE job_id=?",
-            params=[pending.job_id],
-          )
-          .get_name("n") : Int64),
-        0L,
-      )
-      ignore(
-        client.execute("UPDATE \"user\" SET is_site_admin=1 WHERE id=?", params=[
-          reviewer.id,
-        ]),
-      )
+      assert_eq((@db_test.job_slot_count(client, pending.job_id) : Int64), 0L)
+      ignore(@db_test.restore_site_admin(client, reviewer.id))
     })
     for _ in 0..<2 {
       c.runtime.review_deployment(

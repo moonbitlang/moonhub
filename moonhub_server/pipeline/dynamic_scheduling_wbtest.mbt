@@ -112,20 +112,8 @@ async test "dynamic matrices persist expansion and effective failures across res
         ToJson::to_json(run.definition),
       )
       pool.with_client(client => {
-        assert_eq(
-          (
-            client
-            .query_one("SELECT count(*) AS n FROM pipeline_matrix_expansion")
-            .get_name("n") : Int64),
-          1L,
-        )
-        assert_eq(
-          (
-            client
-            .query_one("SELECT count(*) AS n FROM pipeline_job_definition")
-            .get_name("n") : Int64),
-          2L,
-        )
+        assert_eq((@db_test.matrix_entry_count(client) : Int64), 1L)
+        assert_eq((@db_test.job_definition_count(client) : Int64), 2L)
       })
     },
     workflow=dynamic_schedule_workflow,
@@ -604,12 +592,7 @@ async test "failed-only reruns freeze expanded matrices while full reruns reeval
         Some(run.number),
       )
       pool.with_client(tx => {
-        let saved : String = tx
-          .query_one(
-            "SELECT e.matrix_json FROM pipeline_matrix_expansion e JOIN pipeline_job j ON j.id=e.job_id WHERE j.run_id=? AND j.job_key='build'",
-            params=[again.id],
-          )
-          .get_name("matrix_json")
+        let saved : String = @db_test.matrix_json(tx, again.id)
         assert_eq(
           @json.parse(saved),
           ({ "target": ["stable", "retry"] } : Json),

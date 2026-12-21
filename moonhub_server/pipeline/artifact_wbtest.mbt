@@ -70,11 +70,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
       "artifacts": [],
     })
     let key : String = pool.with_client(client => {
-      client
-      .query_one("SELECT storage_key FROM pipeline_artifact WHERE id=?", params=[
-        id,
-      ])
-      .get_name("storage_key")
+      @db_test.artifact_storage_key(client, id)
     })
     let directory = artifact_directory(root, key)
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"old")
@@ -91,14 +87,7 @@ async test "artifact blocks retry without leaking files and finalize verifies ar
       _ => fail("commit succeeded without its data directory")
     }
     assert_eq(
-      pool.with_client(client => {
-        (
-          client
-          .query_one("SELECT state FROM pipeline_artifact WHERE id=?", params=[
-            id,
-          ])
-          .get_name("state") : String)
-      }),
+      pool.with_client(client => (@db_test.artifact_state(client, id) : String)),
       "pending",
     )
     @fs.rename(directory + "-offline", directory)
@@ -289,18 +278,10 @@ async test "artifact runtime credentials are execution fenced and separate from 
     }
     pool.with_client(client => {
       assert_eq(
-        (
-          client
-          .query_one("SELECT token_hash FROM pipeline_artifact_runtime")
-          .get_name("token_hash") : String),
+        (@db_test.artifact_runtime_hash(client) : String),
         @identity.hash_token(grant.token),
       )
-      assert_false(
-        client
-        .query_one("SELECT token_hash FROM pipeline_artifact_runtime")
-        .get_name("token_hash") ==
-        grant.token,
-      )
+      assert_false(@db_test.artifact_runtime_hash(client) == grant.token)
     })
     c.runtime.revoke_provider(
       @identity.active_user_by_name(pool, "admin"),
@@ -714,12 +695,7 @@ async test "artifact upload exceeds the old byte and block limits while cache li
     c.results.stage_artifact_block(root, id, sig, "first", b"x")
     // Account for a large staged block without allocating a multi-GiB fixture.
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_artifact_block SET size=2147483647 WHERE artifact_id=?",
-          params=[id],
-        ),
-      )
+      ignore(@db_test.set_block_size(client, 2147483647L, id))
     })
     c.results.stage_artifact_block(root, id, sig, "second", b"x")
     try c.results.stage_artifact_block(root, id, sig, "third", b"x") catch {
@@ -779,12 +755,7 @@ async test "artifact upload exceeds the old byte and block limits while cache li
     )
     c.results.stage_artifact_block(root, cache, cache_sig, "first", b"x")
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_artifact_block SET size=536870912 WHERE artifact_id=?",
-          params=[cache],
-        ),
-      )
+      ignore(@db_test.set_block_size(client, 536870912L, cache))
     })
     try
       c.results.stage_artifact_block(root, cache, cache_sig, "second", b"x")
@@ -880,10 +851,7 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"abc")
     pool.with_client(client => {
       ignore(
-        client.execute(
-          "UPDATE pipeline_artifact_block SET size=? WHERE artifact_id=?",
-          params=[@results.maximum_artifact_bytes, id],
-        ),
+        @db_test.set_block_size(client, @results.maximum_artifact_bytes, id),
       )
     })
     try c.results.stage_artifact_block(root, id, sig, "Yg==", b"x") catch {
@@ -894,11 +862,7 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
     }
     // The failed request did not leave its temporary block behind.
     let key : String = pool.with_client(client => {
-      client
-      .query_one("SELECT storage_key FROM pipeline_artifact WHERE id=?", params=[
-        id,
-      ])
-      .get_name("storage_key")
+      @db_test.artifact_storage_key(client, id)
     })
     assert_eq(@fs.readdir(artifact_directory(root, key)).length(), 1)
     let orphan = "d".repeat(64)
@@ -909,17 +873,9 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
     assert_false(@fs.exists(artifact_directory(root, key)))
     assert_false(@fs.exists(artifact_directory(root, orphan)))
     pool.with_client(client => {
-      assert_true(
-        client.query_all("SELECT * FROM pipeline_artifact").is_empty(),
-      )
-      assert_true(
-        client.query_all("SELECT * FROM pipeline_artifact_runtime").is_empty(),
-      )
-      assert_true(
-        client
-        .query_all("SELECT * FROM pipeline_artifact_capability")
-        .is_empty(),
-      )
+      assert_true(@db_test.artifact_count(client) == 0)
+      assert_true(@db_test.artifact_runtime_count(client) == 0)
+      assert_true(@db_test.artifact_capability_count(client) == 0)
       assert_true(@db_test.foreign_keys_valid(client))
     })
   })
@@ -935,11 +891,7 @@ async test "artifact capabilities expire independently and cancellation fences a
       "signed_upload_url",
     )
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE pipeline_artifact_capability SET expires_ms=?", params=[
-          clock.val,
-        ]),
-      )
+      ignore(@db_test.expire_artifact_capability(client, clock.val))
     })
     try c.results.stage_artifact_block(root, id, sig, "YQ==", b"x") catch {
       @domain.Unauthorized(_) => ()
@@ -964,9 +916,10 @@ async test "artifact capabilities expire independently and cancellation fences a
     })
     pool.with_client(client => {
       ignore(
-        client.execute(
-          "UPDATE pipeline_artifact_runtime SET expires_ms=? WHERE token_hash=?",
-          params=[clock.val, @identity.hash_token(grant.token)],
+        @db_test.expire_artifact_runtime(
+          client,
+          clock.val,
+          @identity.hash_token(grant.token),
         ),
       )
     })
@@ -1028,9 +981,10 @@ async test "concurrent blocks share the last byte of artifact quota" {
     c.results.stage_artifact_block(root, id, sig, "first", b"x")
     pool.with_client(client => {
       ignore(
-        client.execute(
-          "UPDATE pipeline_artifact_block SET size=? WHERE artifact_id=?",
-          params=[@results.maximum_artifact_bytes - 1L, id],
+        @db_test.set_block_size(
+          client,
+          @results.maximum_artifact_bytes - 1L,
+          id,
         ),
       )
     })
@@ -1052,14 +1006,8 @@ async test "concurrent blocks share the last byte of artifact quota" {
       assert_true(tasks[0].wait() != tasks[1].wait())
     })
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT SUM(size) AS total FROM pipeline_artifact_block WHERE artifact_id=?",
-        params=[id],
-      )
-      assert_eq(
-        (row.get_name("total") : Int64),
-        @results.maximum_artifact_bytes,
-      )
+      let row = @db_test.artifact_total_size(client, id)
+      assert_eq((row.total : Int64), @results.maximum_artifact_bytes)
     })
   })
 }

@@ -34,12 +34,7 @@ async test "Windows VM claims require isolation and route standard labels when e
     }
     // Mimic a reusable controller registered before the migration.
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_provider SET mode='asg', config_revision=1 WHERE id=?",
-          params=[retired.id],
-        ),
-      )
+      ignore(@db_test.configure_worker_scaling(client, retired.id))
     })
     let field : @protocol.ConfigField = {
       name: "execution_mode",

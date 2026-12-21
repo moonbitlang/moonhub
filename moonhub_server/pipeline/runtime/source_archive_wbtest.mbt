@@ -69,13 +69,11 @@ async test "saved source archive capacity counts unique live blobs and removes o
     for number, suffix in ["original", "same-content"] {
       pool.with_client(client => {
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json) VALUES(1,?,1,'build.yml','Build','master',?,?,1,'workflow','{}')",
-            params=[
-              number.to_int64() + 1L,
-              sha,
-              "refs/moonhub/pipelines/" + suffix,
-            ],
+          @db_test.seed_display_run(
+            client,
+            number.to_int64() + 1L,
+            sha,
+            "refs/moonhub/pipelines/" + suffix,
           ),
         )
       })

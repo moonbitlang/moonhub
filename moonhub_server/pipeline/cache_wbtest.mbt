@@ -236,18 +236,15 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
     // Model a server-created MR snapshot. Test-only replacement deliberately
     // drops no immutability guard and does not alter trusted run context.
     pool.with_client(client => {
+      ignore(@db_test.delete_cache_scope(client, next.id))
       ignore(
-        client.execute("DELETE FROM pipeline_cache_scope WHERE run_id=?", params=[
-          next.id,
-        ]),
-      )
-      ignore(
-        client.execute("INSERT INTO pipeline_cache_scope VALUES(?,?,?,?)", params=[
+        @db_test.seed_cache_scope(
+          client,
           next.id,
           "v10:refs/pull/77/merge",
           "v10:refs/heads/pipeline",
           "v10:refs/heads/pipeline",
-        ]),
+        ),
       )
     })
     ignore(cache_test_save(c, root, other.token, "trusted", b"untrusted"))
@@ -284,18 +281,15 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
     // Another MR can read the trusted fallback, but never this MR's cache.
     let own = cache_test_save(c, root, other.token, "pr-only", b"private-pr")
     pool.with_client(client => {
+      ignore(@db_test.delete_cache_scope(client, next.id))
       ignore(
-        client.execute("DELETE FROM pipeline_cache_scope WHERE run_id=?", params=[
-          next.id,
-        ]),
-      )
-      ignore(
-        client.execute("INSERT INTO pipeline_cache_scope VALUES(?,?,?,?)", params=[
+        @db_test.seed_cache_scope(
+          client,
           next.id,
           "v10:refs/pull/78/merge",
           "v10:refs/heads/pipeline",
           "v10:refs/heads/pipeline",
-        ]),
+        ),
       )
     })
     assert_eq(
@@ -316,11 +310,7 @@ async test "cache scope is snapshotted and PR caches cannot poison trusted branc
     )
     assert_true(fallback != own)
     pool.with_client(client => {
-      let scope : String = client
-        .query_one("SELECT scope FROM pipeline_cache_scope WHERE run_id=?", params=[
-          run.id,
-        ])
-        .get_name("scope")
+      let scope : String = @db_test.cache_scope(client, run.id)
       assert_eq(scope, "v10:refs/heads/pipeline")
     })
   })
@@ -442,12 +432,7 @@ async test "cache eviction reclaims least recently used data and expiration free
     let recent = cache_test_save(c, root, grant.token, "recent", b"recent")
     // Fake block accounting rather than allocating a 10 GiB test archive.
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_artifact_block SET size=10737418240 WHERE artifact_id=?",
-          params=[old],
-        ),
-      )
+      ignore(@db_test.set_block_size(client, 10737418240L, old))
     })
     ignore(cache_test_save(c, root, grant.token, "new", b"new"))
     assert_eq(
@@ -467,18 +452,8 @@ async test "cache eviction reclaims least recently used data and expiration free
       is { "ok": true, .. },
     )
     pool.with_client(client => {
-      assert_true(
-        client.query_opt("SELECT id FROM pipeline_artifact WHERE id=?", params=[
-          old,
-        ])
-        is None,
-      )
-      ignore(
-        client.execute("UPDATE pipeline_artifact SET expires_ms=? WHERE id=?", params=[
-          clock.val,
-          recent,
-        ]),
-      )
+      assert_true(!@db_test.artifact_exists(client, old))
+      ignore(@db_test.expire_artifact(client, clock.val, recent))
     })
     assert_eq(
       c.results.cache_rpc(
@@ -503,18 +478,8 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
     ignore(cache_test_save(c, root, grant.token, "recent", b"recent"))
     pool.with_client(client => {
       // Exercise record limits without creating a thousand physical archives.
-      ignore(
-        client.execute(
-          "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<998) INSERT INTO pipeline_artifact(repository_id,run_id,attempt_id,name,storage_key,state,kind,created_ms,expires_ms) SELECT repository_id,run_id,attempt_id,'filler-' || i,'cache-filler-' || i,'ready','cache',?,expires_ms FROM pipeline_artifact,n WHERE id=?",
-          params=[clock.val, old],
-        ),
-      )
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_cache(artifact_id,repository_id,scope,key,version,state,created_ms,last_access_ms) SELECT a.id,a.repository_id,c.scope,a.name,c.version,'ready',?,? FROM pipeline_artifact a,pipeline_cache c WHERE c.artifact_id=? AND a.name LIKE 'filler-%'",
-          params=[clock.val, clock.val, old],
-        ),
-      )
+      ignore(@db_test.seed_cache_history(client, clock.val, old))
+      ignore(@db_test.seed_cache_entry(client, clock.val, clock.val, old))
     })
     assert_true(
       c.results.cache_rpc(
@@ -525,29 +490,9 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
       is { "ok": true, .. },
     )
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT state FROM pipeline_cache WHERE artifact_id=?", params=[
-            old,
-          ])
-          .get_name("state") : String),
-        "deleted",
-      )
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT COUNT(*) AS count FROM pipeline_cache WHERE state <> 'deleted'",
-          )
-          .get_name("count") : Int64),
-        1000L,
-      )
-      ignore(
-        client.execute(
-          "UPDATE pipeline_cache SET state='pending' WHERE artifact_id IN (SELECT artifact_id FROM pipeline_cache WHERE key LIKE 'filler-%' LIMIT 99)",
-        ),
-      )
+      assert_eq((@db_test.cache_state(client, old) : String), "deleted")
+      assert_eq((@db_test.live_cache_count(client) : Int64), 1000L)
+      ignore(@db_test.mark_caches_pending(client))
     })
     try
       ignore(
@@ -564,15 +509,7 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
       _ => fail("pending reservation limit ignored")
     }
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT COUNT(*) AS count FROM pipeline_cache WHERE state='deleted'",
-          )
-          .get_name("count") : Int64),
-        1L,
-      )
+      assert_eq((@db_test.deleted_cache_count(client) : Int64), 1L)
       assert_true(@db_test.foreign_keys_valid(client))
     })
   })

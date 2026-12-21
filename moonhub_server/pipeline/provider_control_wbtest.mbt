@@ -386,13 +386,11 @@ async test "expired workers are terminal and enrollment retries outlive bounded 
     pool.with_client(client => {
       for i = 0; i < 101; i = i + 1 {
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,last_seen_ms,idle_since_ms) VALUES(?,?,?,'drained',0,0)",
-            params=[
-              provider.id,
-              "history-" + i.to_string(),
-              "test-hash-" + i.to_string(),
-            ],
+          @db_test.seed_worker_history(
+            client,
+            provider.id,
+            "history-" + i.to_string(),
+            "test-hash-" + i.to_string(),
           ),
         )
       }

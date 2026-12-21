@@ -45,14 +45,7 @@ async test "tag pushes peel annotated tags preserve event refs and isolate cache
       Some(Json::string("refs/tags/v1")),
     )
     assert_eq(
-      pool.with_client(c => {
-        (
-          c
-          .query_one("SELECT scope FROM pipeline_cache_scope WHERE run_id=?", params=[
-            runs[0].id,
-          ])
-          .get_name("scope") : String)
-      }),
+      pool.with_client(c => (@db_test.cache_scope(c, runs[0].id) : String)),
       "v10:refs/tags/v1",
     )
     let c = merge_check_provider(pool)
@@ -66,11 +59,7 @@ async test "workflow completion events deduplicate persist upstream context and 
   @test_support.with_repository_test_data((pool, root) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo = protocol_repo
-    pool.with_client(c => {
-      ignore(
-        c.execute("UPDATE repository SET default_branch='master' WHERE id=1"),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.restore_default_branch(c)))
     let dir = repo.git_dir(root)
     let source = @test_support.single_job_workflow.replace_all(
       old="name: Protocol fixture",
@@ -112,9 +101,7 @@ async test "workflow completion events deduplicate persist upstream context and 
       head == sha,
     )
     // Retrying after snapshot publication cannot duplicate the run.
-    pool.with_client(db => {
-      ignore(db.execute("UPDATE pipeline_workflow_event SET state='pending'"))
-    })
+    pool.with_client(db => ignore(@db_test.reset_workflow_events(db)))
     assert_true(run_next_workflow_event(pool, root))
     assert_eq(@runtime.list_runs(pool, actor, repo).length(), 2)
     for _ in 0..<3 {
@@ -385,22 +372,12 @@ async test "PR lifecycle path filters use captured merge bases after refs move" 
 async test "unknown workflow events finish with a diagnostic and do not retry" {
   @test_support.with_repository_test_data((pool, root) => {
     // Only this disposable fixture accepts event names from a newer producer.
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|ALTER TABLE pipeline_workflow_event DROP CONSTRAINT pipeline_workflow_event_event_name_check;
-          #|INSERT INTO pipeline_workflow_event(repository_id,actor_id,source_key,event_name,branch,payload_json)
-          #|VALUES(1,1,'future','future_event','master','{}');
-        ),
-      )
-    })
+    pool.with_client(client => @db_test.revert_workflow_event_schema(client))
     assert_true(run_next_workflow_event(pool, root))
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT state,last_error FROM pipeline_workflow_event WHERE source_key='future'",
-      )
-      assert_eq((row.get_name("state") : String), "processed")
-      assert_eq((row.get_name("last_error") : String), "unknown workflow event")
+      let row = @db_test.workflow_event_state(client)
+      assert_eq((row.state : String), "processed")
+      assert_eq((row.last_error : String), "unknown workflow event")
     })
     assert_false(run_next_workflow_event(pool, root))
   })
