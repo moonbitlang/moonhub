@@ -9,7 +9,7 @@ pub async fn pending_invitations(
       #|SELECT i.id, t.name_key, t.display_name, i.team_role
       #|FROM invitation AS i JOIN team AS t ON t.id = i.team_id
       #|WHERE i.invited_user_id = $1 AND i.status = 'sent'
-      #|  AND i.expires_at > datetime('now') AND t.kind = 'org'
+      #|  AND i.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AND t.kind = 'org'
       #|ORDER BY i.id DESC
     ),
     params=[user_id.0],
@@ -38,9 +38,9 @@ pub async fn accept_team_invitation(
   .query_opt(
     (
       #|UPDATE invitation
-      #|SET status = 'accepted', accepted_at = datetime('now'), accepted_user_id = $1
+      #|SET status = 'accepted', accepted_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), accepted_user_id = $1
       #|WHERE id = $2 AND invited_user_id = $3 AND status = 'sent'
-      #|  AND expires_at > datetime('now')
+      #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|  AND EXISTS (SELECT 1 FROM team WHERE team.id = invitation.team_id AND kind = 'org')
       #|RETURNING team_id, team_role
     ),

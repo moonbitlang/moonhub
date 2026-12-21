@@ -138,9 +138,10 @@ pub async fn touch_issue(
   tx : @database.DbTransaction,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  tx.execute("UPDATE issue SET updated_at = datetime('now') WHERE id = $1", params=[
-    issue_id.0,
-  ])
+  tx.execute(
+    "UPDATE issue SET updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
+    params=[issue_id.0],
+  )
 }
 
 ///|
@@ -152,7 +153,7 @@ pub async fn edit_issue(
   issue_id : @ids.IssueId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE issue SET title = $1, description = $2, assignee_id = $3, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = $4",
+    "UPDATE issue SET title = $1, description = $2, assignee_id = $3, edit_version = edit_version + 1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $4",
     params=[title, description, assignee.map(id => id.0), issue_id.0],
   )
 }
@@ -176,7 +177,7 @@ pub async fn set_issue_status(
   issue_id : @ids.IssueId,
 ) -> Int32 {
   tx.execute(
-    "UPDATE issue SET status = $1, closed_at = CASE WHEN $2 = 'closed' THEN datetime('now') ELSE NULL END, edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = $3",
+    "UPDATE issue SET status = $1, closed_at = CASE WHEN $2 = 'closed' THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END, edit_version = edit_version + 1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3",
     params=[status, status, issue_id.0],
   )
 }

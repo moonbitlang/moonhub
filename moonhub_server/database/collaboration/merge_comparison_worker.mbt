@@ -6,7 +6,7 @@ pub async fn finish_comparison(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET comparison_processed = $1, comparison_state = $2, comparison_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 60, workflow_event_pending = CASE WHEN $3 = 'current' THEN FALSE ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> $4 OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = $5",
+    "UPDATE merge_request SET comparison_processed = $1, comparison_state = $2, comparison_poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 60, workflow_event_pending = CASE WHEN $3 = 'current' THEN FALSE ELSE workflow_event_pending END, checks_poll_after = CASE WHEN comparison_state <> $4 OR comparison_requested <> comparison_processed THEN 0 ELSE checks_poll_after END WHERE id = $5",
     params=[comparison_requested, state, state, state, merge_id],
   )
 }
@@ -60,7 +60,7 @@ pub async fn due_comparisons(
 ) -> Array[MergeRequest] {
   client
   .query_all(
-    "\{merge_request_select} WHERE m.repository_id = $1 AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS BIGINT) AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
+    "\{merge_request_select} WHERE m.repository_id = $1 AND m.status = 'open' AND m.comparison_poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint AND COALESCE(j.status, '') NOT IN ('pending', 'running') ORDER BY (m.comparison_requested > m.comparison_processed) DESC, m.comparison_poll_after, m.id LIMIT 8",
     params=[repository_id.0],
   )
   .map(MergeRequest::from_row)
@@ -72,7 +72,7 @@ pub async fn delay_comparison(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET comparison_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = $1",
+    "UPDATE merge_request SET comparison_poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5 WHERE id = $1",
     params=[merge_id],
   )
 }
@@ -129,7 +129,7 @@ pub async fn comparison_scopes(
       #|WITH due AS (
       #|  SELECT m.repository_id FROM merge_request m
       #|  LEFT JOIN merge_job j ON j.merge_request_id = m.id
-      #|  WHERE m.repository_id > $1 AND m.status = 'open' AND m.comparison_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
+      #|  WHERE m.repository_id > $1 AND m.status = 'open' AND m.comparison_poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
       #|    AND COALESCE(j.status, '') NOT IN ('pending', 'running')
       #|  UNION SELECT repository_id FROM merge_comparison_ref_intent WHERE repository_id > $2
       #|  UNION SELECT repository_id FROM merge_comparison_work WHERE repository_id > $3

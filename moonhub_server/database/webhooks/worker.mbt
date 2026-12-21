@@ -18,19 +18,19 @@ pub async fn claim_delivery(
   // Restarted/expired attempts remain visible, and can be retried at least once.
   ignore(
     tx.execute(
-      "UPDATE webhook_attempt SET completed_at=datetime('now'),error='Delivery lease expired' WHERE completed_at IS NULL AND delivery_id IN (SELECT id FROM webhook_delivery WHERE status='sending' AND locked_at<=datetime('now','-1 minute'))",
+      "UPDATE webhook_attempt SET completed_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),error='Delivery lease expired' WHERE completed_at IS NULL AND delivery_id IN (SELECT id FROM webhook_delivery WHERE status='sending' AND locked_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS'))",
     ),
   )
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status=CASE WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,completed_at=CASE WHEN attempts>=max_attempts THEN datetime('now') ELSE NULL END,lease=NULL,locked_at=NULL,last_error='Delivery lease expired' WHERE status='sending' AND locked_at<=datetime('now','-1 minute')",
+      "UPDATE webhook_delivery SET status=CASE WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,completed_at=CASE WHEN attempts>=max_attempts THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END,lease=NULL,locked_at=NULL,last_error='Delivery lease expired' WHERE status='sending' AND locked_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS')",
     ),
   )
   ignore(
     tx.execute(
       (
         #|UPDATE webhook_delivery
-        #|SET status='cancelled',last_error='Webhook disabled or owner access revoked',completed_at=datetime('now')
+        #|SET status='cancelled',last_error='Webhook disabled or owner access revoked',completed_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
         #|WHERE status='pending'
         #|  AND webhook_id NOT IN (
         #|    SELECT h.id FROM repository_webhook h JOIN repository_transfer x ON x.repository_id=h.repository_id
@@ -50,7 +50,7 @@ pub async fn claim_delivery(
         #|SELECT d.id,d.event_id,d.attempts,e.kind,e.payload,h.url,h.secret
         #|FROM webhook_delivery d JOIN webhook_event e ON e.id=d.event_id
         #|JOIN repository_webhook h ON h.id=d.webhook_id
-        #|WHERE d.status='pending' AND d.next_attempt_at<=datetime('now')
+        #|WHERE d.status='pending' AND d.next_attempt_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
         #|  AND NOT EXISTS (SELECT 1 FROM repository_transfer x WHERE x.repository_id=h.repository_id)
         #|ORDER BY d.next_attempt_at,d.id LIMIT 1
       ),
@@ -63,7 +63,7 @@ pub async fn claim_delivery(
 
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status='sending',attempts=$1,lease=$2,locked_at=datetime('now') WHERE id=$3",
+      "UPDATE webhook_delivery SET status='sending',attempts=$1,lease=$2,locked_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$3",
       params=[attempt, lease, id],
     ),
   )
@@ -95,7 +95,7 @@ pub async fn finish_delivery(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE webhook_attempt SET response_code=$1,error=$2,completed_at=datetime('now') WHERE delivery_id=$3 AND attempt=$4 AND completed_at IS NULL",
+      "UPDATE webhook_attempt SET response_code=$1,error=$2,completed_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE delivery_id=$3 AND attempt=$4 AND completed_at IS NULL",
       params=[code.to_int64(), error, job.id, job.attempt],
     ),
   )
@@ -103,7 +103,7 @@ pub async fn finish_delivery(
   // retry cycle without resetting the cumulative attempt/history identity.
   ignore(
     tx.execute(
-      "UPDATE webhook_delivery SET status=CASE WHEN $1 THEN 'succeeded' WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,response_code=$2,last_error=$3,lease=NULL,locked_at=NULL,next_attempt_at=datetime('now','+' || CASE max_attempts-attempts WHEN 4 THEN 10 WHEN 3 THEN 60 WHEN 2 THEN 300 ELSE 1800 END || ' seconds'),completed_at=CASE WHEN $4 OR attempts>=max_attempts THEN datetime('now') ELSE NULL END WHERE id=$5 AND status='sending' AND lease=$6",
+      "UPDATE webhook_delivery SET status=CASE WHEN $1 THEN 'succeeded' WHEN attempts>=max_attempts THEN 'failed' ELSE 'pending' END,response_code=$2,last_error=$3,lease=NULL,locked_at=NULL,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + (CASE max_attempts-attempts WHEN 4 THEN 10 WHEN 3 THEN 60 WHEN 2 THEN 300 ELSE 1800 END) * interval '1 second', 'YYYY-MM-DD HH24:MI:SS'),completed_at=CASE WHEN $4 OR attempts>=max_attempts THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END WHERE id=$5 AND status='sending' AND lease=$6",
       params=[success, code.to_int64(), error, success, job.id, job.lease],
     ),
   )

@@ -858,7 +858,7 @@ class RolloutTest(unittest.TestCase):
             if (result.status !== 0) throw new Error(result.stderr || String(result.error));
             return JSON.parse(result.stdout);
           }
-          db.exec(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BOOLEAN,
+          db.query(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BOOLEAN,
             config_json TEXT, config_revision INTEGER, observed_revision INTEGER, applied_revision INTEGER,
             control_status TEXT, controller_until_ms BIGINT, revoked BOOLEAN, repository_scope TEXT);
             INSERT INTO pipeline_provider VALUES (1,'linux','asg',true,'{}',6,6,5,'pending',${Date.now() + 60000},false,'all');
@@ -890,28 +890,28 @@ class RolloutTest(unittest.TestCase):
             const providers = [{id:'1',name:'linux',revision:'6',paused:1,config:{}}];
             const resume = {operation:'resume',providers};
             await assert.rejects(runnerState(resume), /configuration changed/);
-            assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, true);
-            db.exec("UPDATE pipeline_provider SET applied_revision=6,control_status='applied'");
+            assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, true);
+            db.query("UPDATE pipeline_provider SET applied_revision=6,control_status='applied'");
             await runnerState(resume);
-            assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, false);
+            assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, false);
             const targets = {operation:'release-targets', owner:'ops', repo:'checkout', providers, targets:[{id:'1',group:'linux'}]};
             await assert.rejects(runnerState(targets), /missing from the release policy: windows/);
             targets.providers.push({id:'2'});
             await runnerState(targets);
-            db.exec('UPDATE repository SET ready=false');
+            db.query('UPDATE repository SET ready=false');
             await assert.rejects(runnerState(targets), /canary repository access/);
-            db.exec('UPDATE repository SET ready=true');
-            db.exec("UPDATE pipeline_provider SET repository_scope='selected' WHERE id=1");
+            db.query('UPDATE repository SET ready=true');
+            db.query("UPDATE pipeline_provider SET repository_scope='selected' WHERE id=1");
             await assert.rejects(runnerState(targets), /cannot accept the canary repository/);
-            db.exec('INSERT INTO pipeline_provider_repository VALUES (1,1)');
+            db.query('INSERT INTO pipeline_provider_repository VALUES (1,1)');
             await runnerState(targets);
-            db.exec('INSERT INTO pipeline_runner_group_provider VALUES (1,2)');
+            db.query('INSERT INTO pipeline_runner_group_provider VALUES (1,2)');
             await assert.rejects(runnerState(targets), /exactly provider 1/);
-            db.exec('DELETE FROM pipeline_runner_group_provider WHERE provider_id=2; DELETE FROM pipeline_runner_group_repository');
+            db.query('DELETE FROM pipeline_runner_group_provider WHERE provider_id=2; DELETE FROM pipeline_runner_group_repository');
             await assert.rejects(runnerState(targets), /canary repository access/);
             const attempt = {operation:'attempt', owner:'ops', repo:'checkout', number:'10', job:'linux', commit:'a'.repeat(40)};
             assert.equal((await runnerState(attempt)).checked_out, false);
-            db.exec("UPDATE pipeline_step SET state='success' WHERE step_id='verify-head'");
+            db.query("UPDATE pipeline_step SET state='success' WHERE step_id='verify-head'");
             assert.equal((await runnerState(attempt)).checked_out, true);
             await assert.rejects(runnerState({...attempt, commit:'b'.repeat(40)}), /exactly one canary attempt/);
           })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => db.close());

@@ -62,7 +62,7 @@ pub async fn next_group(client : @database.Database) -> GroupCandidate? {
       #|JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id
       #|JOIN team t ON t.id = r.team_id JOIN "user" u ON u.id = j.actor_id
       #|WHERE g.state = 'pending' AND q.active = TRUE AND r.ready = TRUE
-      #|  AND g.retry_after <= CAST(strftime('%s', 'now') AS BIGINT)
+      #|  AND g.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
       #|ORDER BY g.retry_after, g.id LIMIT 1
     ),
   )
@@ -72,7 +72,7 @@ pub async fn next_group(client : @database.Database) -> GroupCandidate? {
 ///|
 pub async fn defer_group(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE merge_queue_group SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 5 WHERE id = $1 AND state = 'pending'",
+    "UPDATE merge_queue_group SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5 WHERE id = $1 AND state = 'pending'",
     params=[id],
   )
 }

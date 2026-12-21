@@ -34,13 +34,13 @@ const cli = (args, input) => docker
   : run(binary, args, { input });
 function query(sql) {
   if (docker) return JSON.parse(dc(['exec', '-T', '--user', 'git', 'web', 'node', '--no-warnings', '-e',
-    `const { openDeploymentPostgres } = require('/app/deploy/postgres-client.cjs');
-     openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, true).then(async db => {
-       try { console.log(JSON.stringify(await db.prepare(process.argv[1]).all())); }
-       finally { await db.close(); }
+    `const { openPostgres } = require('/app/deploy/postgres-client.cjs');
+     openPostgres(process.env.MOONHUB_POSTGRES_CONFIG).then(async db => {
+       try { console.log(JSON.stringify((await db.query(process.argv[1])).rows)); }
+       finally { await db.end(); }
      });`, sql]));
   const db = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
-  try { return db.prepare(sql).all(); } finally { db.close(); }
+  try { return db.query(sql).rows; } finally { db.close(); }
 }
 async function request(route, fields) {
   const response = await fetch(base + route, { method: fields ? 'POST' : 'GET', redirect: 'manual',
@@ -214,14 +214,14 @@ async function main() {
   git(['commit', '--allow-empty', '-qm', 'deploy push'], 'user', userKey);
   git(['push', url('demo'), 'HEAD:main'], 'deploy', credential);
   denied(() => git(['push', url('other'), 'HEAD:main'], 'deploy', credential), 'write key escaped repository');
-  assert.equal(query('SELECT count(*) AS count FROM repository_ref_event')[0].count, 0);
+  assert.equal(query('SELECT COUNT(*)::int AS count FROM repository_ref_event')[0].count, 0);
   await delay(1200);
-  assert.equal(query('SELECT count(*) AS count FROM pipeline_run')[0].count, 0);
+  assert.equal(query('SELECT COUNT(*)::int AS count FROM pipeline_run')[0].count, 0);
   // The equivalent user push must still create an executable event.
   git(['commit', '--allow-empty', '-qm', 'user push'], 'user', userKey);
   git(['push', url('demo'), 'HEAD:main'], 'user', userKey);
   for (let i = 0; i < 100 && !query('SELECT id FROM pipeline_run').length; i++) await delay(100);
-  assert.equal(query('SELECT count(*) AS count FROM pipeline_run')[0].count, 1);
+  assert.equal(query('SELECT COUNT(*)::int AS count FROM pipeline_run')[0].count, 1);
   await page.goto(base + '/root/demo/settings/branches');
   await page.locator('[name=branch]').fill('main');
   await page.locator('form button[type=submit]').last().click();
@@ -230,7 +230,7 @@ async function main() {
   denied(() => git(['push', url('demo'), 'HEAD:main'], 'deploy', credential), 'protected push succeeded');
   denied(() => git(['push', url('demo'), ':refs/heads/main'], 'deploy', credential), 'protected deletion succeeded');
   denied(() => git(['push', url('demo'), 'HEAD:refs/moonhub/attack'], 'deploy', credential), 'internal ref push succeeded');
-  assert.equal(query('SELECT count(*) AS count FROM pipeline_run')[0].count, 1);
+  assert.equal(query('SELECT COUNT(*)::int AS count FROM pipeline_run')[0].count, 1);
   if (docker) {
     run('ssh', [...sshArgs('deploy'), '-M', '-S', path.join(temp, 'control'), '-fN', 'git@127.0.0.1']);
     denied(() => run('ssh', [...sshArgs('deploy', true), 'git@127.0.0.1', "git-upload-pack 'root/other.git'"]), 'changed SSH command escaped binding');

@@ -82,7 +82,7 @@ pub async fn mark_demo_ready(client : @database.Database) -> Int32 {
 ///|
 pub async fn revoke_ssh_key(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE ssh_key SET revoked_at = datetime('now') WHERE id = $1",
+    "UPDATE ssh_key SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
     params=[id],
   )
 }

@@ -2,7 +2,7 @@
 pub async fn due_cleanup_ids(client : @database.Database) -> Array[String] {
   client
   .query_all(
-    "SELECT id FROM attachment_file_garbage WHERE next_attempt_at<=datetime('now') LIMIT 100",
+    "SELECT id FROM attachment_file_garbage WHERE next_attempt_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') LIMIT 100",
   )
   .map(row => row.get_name("id"))
 }
@@ -24,7 +24,7 @@ pub async fn retry_cleanup(
 ) -> Unit {
   ignore(
     client.execute(
-      "UPDATE attachment_file_garbage SET attempts=attempts+1,last_error=$1,next_attempt_at=datetime('now','+1 minute') WHERE id=$2",
+      "UPDATE attachment_file_garbage SET attempts=attempts+1,last_error=$1,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 minute', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$2",
       params=[message, id],
     ),
   )

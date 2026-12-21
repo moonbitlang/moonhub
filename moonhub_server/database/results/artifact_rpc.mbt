@@ -111,7 +111,7 @@ pub async fn list_ready(
   .query_all(
     (
       $|\{visible_run_artifacts_sql}
-      $|SELECT a.*,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') AS created_iso
+      $|SELECT a.*,to_char(to_timestamp(a.created_ms / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_iso
       $|FROM visible_artifacts a ORDER BY a.id
     ),
     params=[run.0, now],

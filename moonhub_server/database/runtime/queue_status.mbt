@@ -147,7 +147,7 @@ pub async fn provider_candidates(
       #|EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.provider_id=p.id AND a.status<>'completed')
       #|AND (p.mode='' OR NOT EXISTS (SELECT 1 FROM pipeline_worker w WHERE w.provider_id=p.id
       #|  AND w.state='ready' AND w.draining=FALSE AND w.applied_revision=p.config_revision
-      #|  AND w.last_seen_ms>CAST(strftime('%s','now') AS BIGINT)*1000-180000)) AS busy
+      #|  AND w.last_seen_ms>floor(extract(epoch FROM clock_timestamp()))::bigint*1000-180000)) AS busy
       #|FROM pipeline_provider p WHERE p.revoked = FALSE AND (p.repository_scope = 'all'
       #|  OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = p.id AND g.repository_id = $2))
     ),

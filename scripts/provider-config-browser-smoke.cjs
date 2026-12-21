@@ -212,11 +212,11 @@ if (result !== null) console.log(JSON.stringify(result));
   // Seed only this isolated test database; production identities are untouched.
   const db = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
   try {
-    const { id } = db.prepare("SELECT id FROM pipeline_provider WHERE name='dind'").get();
+    const { id } = db.query("SELECT id FROM pipeline_provider WHERE name='dind'").rows[0];
     const now = Date.now();
-    const insert = db.prepare('INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,draining,applied_revision,last_seen_ms,idle_since_ms) VALUES($1,$2,$3,$4,$5,2,$6,$7)');
+    const insert = 'INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,draining,applied_revision,last_seen_ms,idle_since_ms) VALUES($1,$2,$3,$4,$5,2,$6,$7)';
     for (const [key, state, draining] of [['current-worker','ready',0],['draining-worker','ready',1],['old-failed-worker','failed',1],['stopped-worker','drained',1]]) {
-      insert.run(id, key, 'fixture-' + key, state, draining, now, now);
+      db.query(insert, [id, key, 'fixture-' + key, state, draining, now, now]);
     }
   } finally { db.close(); }
   await page.reload();

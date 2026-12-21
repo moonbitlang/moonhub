@@ -6,7 +6,7 @@ pub async fn set_revision(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET current_version = $1, workflow_event = CASE WHEN $2 AND workflow_event_pending = FALSE THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = FALSE, checks_poll_after = 0, updated_at = datetime('now') WHERE id = $3",
+    "UPDATE merge_request SET current_version = $1, workflow_event = CASE WHEN $2 AND workflow_event_pending = FALSE THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = FALSE, checks_poll_after = 0, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3",
     params=[version, source_changed, merge_id],
   )
 }
@@ -142,7 +142,7 @@ pub async fn retarget(
   source_version : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET target_branch = $1, title = $2, description = $3, current_version = $4, edit_version = edit_version + 1, check_generation = check_generation + 1, checks_poll_after = 0, workflow_event = CASE WHEN $5 AND workflow_event_pending = FALSE THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = FALSE, updated_at = datetime('now') WHERE id = $6 AND edit_version = $7 AND current_version = $8 AND status = 'open' AND NOT EXISTS (SELECT 1 FROM merge_job WHERE merge_request_id = $9 AND status IN ('pending', 'running'))",
+    "UPDATE merge_request SET target_branch = $1, title = $2, description = $3, current_version = $4, edit_version = edit_version + 1, check_generation = check_generation + 1, checks_poll_after = 0, workflow_event = CASE WHEN $5 AND workflow_event_pending = FALSE THEN 'synchronize' ELSE workflow_event END, workflow_event_pending = FALSE, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $6 AND edit_version = $7 AND current_version = $8 AND status = 'open' AND NOT EXISTS (SELECT 1 FROM merge_job WHERE merge_request_id = $9 AND status IN ('pending', 'running'))",
     params=[
       target,
       title,
@@ -178,7 +178,7 @@ pub async fn edit_merge(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET title = $1, description = $2, updated_at = datetime('now') WHERE id = $3",
+    "UPDATE merge_request SET title = $1, description = $2, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3",
     params=[title, description, merge_id],
   )
 }
@@ -190,7 +190,7 @@ pub async fn set_draft(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET draft = $1, updated_at = datetime('now') WHERE id = $2",
+    "UPDATE merge_request SET draft = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $2",
     params=[draft, merge_id],
   )
 }
@@ -218,7 +218,7 @@ pub async fn set_merge_status(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET status = $1, updated_at = datetime('now') WHERE id = $2",
+    "UPDATE merge_request SET status = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $2",
     params=[status, merge_id],
   )
 }
@@ -422,7 +422,7 @@ pub async fn enqueue_job(
   version : Int64,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO merge_job (merge_request_id, actor_id, version) VALUES ($1, $2, $3) ON CONFLICT (merge_request_id) DO UPDATE SET actor_id = excluded.actor_id, version = excluded.version, status = 'pending', result_sha = NULL, last_error = NULL, updated_at = datetime('now') WHERE merge_job.status = 'failed'",
+    "INSERT INTO merge_job (merge_request_id, actor_id, version) VALUES ($1, $2, $3) ON CONFLICT (merge_request_id) DO UPDATE SET actor_id = excluded.actor_id, version = excluded.version, status = 'pending', result_sha = NULL, last_error = NULL, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_job.status = 'failed'",
     params=[merge_id, actor_id.0, version],
   )
 }

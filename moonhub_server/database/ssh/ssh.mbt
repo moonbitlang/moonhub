@@ -83,7 +83,7 @@ pub async fn record_usage(
 ) -> Unit {
   let table = if deploy { "repository_deploy_key" } else { "ssh_key" }
   let _ = client.execute(
-    "UPDATE \{table} SET last_used_at = datetime('now') WHERE id = $1 AND revoked_at IS NULL",
+    "UPDATE \{table} SET last_used_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND revoked_at IS NULL",
     params=[key_id],
   )
 }

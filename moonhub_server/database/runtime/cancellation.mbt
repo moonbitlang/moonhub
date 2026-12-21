@@ -6,7 +6,7 @@ pub async fn cancel_run_jobs(
 ) -> Unit {
   ignore(
     tx.execute(
-      "UPDATE pipeline_current_run SET cancel_requested = TRUE,updated_at=datetime('now') WHERE id = $1 AND status <> 'completed'",
+      "UPDATE pipeline_current_run SET cancel_requested = TRUE,updated_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND status <> 'completed'",
       params=[run_id.0],
     ),
   )

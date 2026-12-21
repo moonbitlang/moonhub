@@ -36,7 +36,7 @@ pub async fn save_host_check(
   keys : String,
 ) -> Int32 {
   tx.execute(
-    "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES($1,$2,$3,$4,$5) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=datetime('now')",
+    "INSERT INTO mirror_host_check(mirror_id,version,url,challenge,host_keys) VALUES($1,$2,$3,$4,$5) ON CONFLICT(mirror_id) DO UPDATE SET version=excluded.version,url=excluded.url,challenge=excluded.challenge,host_keys=excluded.host_keys,created_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
     params=[id, version, url, challenge, keys],
   )
 }
@@ -56,7 +56,7 @@ pub async fn host_check(
 ) -> HostCheck? {
   tx
   .query_opt(
-    "SELECT c.host_keys FROM mirror_host_check c JOIN repository_mirror m ON m.id=c.mirror_id WHERE m.id=$1 AND m.repository_id=$2 AND m.version=$3 AND m.active=FALSE AND c.version=m.version AND c.url=m.url AND c.challenge=$4 AND c.created_at>=datetime('now','-10 minutes')",
+    "SELECT c.host_keys FROM mirror_host_check c JOIN repository_mirror m ON m.id=c.mirror_id WHERE m.id=$1 AND m.repository_id=$2 AND m.version=$3 AND m.active=FALSE AND c.version=m.version AND c.url=m.url AND c.challenge=$4 AND c.created_at>=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-10 minutes', 'YYYY-MM-DD HH24:MI:SS')",
     params=[id, repository_id.0, version, challenge],
   )
   .map(row => HostCheck::{ host_keys: row.get_name("host_keys"), })

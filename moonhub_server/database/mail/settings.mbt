@@ -35,7 +35,7 @@ pub async fn save_settings(
       #|  smtp_helo_name = excluded.smtp_helo_name,
       #|  smtp_from = excluded.smtp_from,
       #|  updated_by_user_id = excluded.updated_by_user_id,
-      #|  updated_at = datetime('now')
+      #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[
       transport,

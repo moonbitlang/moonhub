@@ -26,9 +26,10 @@ pub async fn requested_expiry(
   tx : @database.DbTransaction,
   minutes : Int64,
 ) -> String {
-  let row = tx.query_one("SELECT datetime('now', $1) AS expiry", params=[
-    "+\{minutes} minutes",
-  ])
+  let row = tx.query_one(
+    "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' + $1::bigint * interval '1 minute', 'YYYY-MM-DD HH24:MI:SS') AS expiry",
+    params=[minutes],
+  )
   row.get_name("expiry")
 }
 

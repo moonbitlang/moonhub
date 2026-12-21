@@ -34,7 +34,7 @@ pub async fn grant_site_admin(
   tx.execute(
     (
       #|UPDATE "user"
-      #|SET is_site_admin = TRUE, updated_at = datetime('now')
+      #|SET is_site_admin = TRUE, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE id = $1 AND is_site_admin = FALSE
     ),
     params=[user_id.0],

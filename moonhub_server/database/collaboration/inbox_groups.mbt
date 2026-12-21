@@ -117,7 +117,7 @@ pub async fn read_thread(
   thread : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE collaboration_notification SET read_at = COALESCE(read_at, datetime('now')) WHERE user_id = $1 AND id <= $2 AND id IN (SELECT id FROM collaboration_notification_visible WHERE thread_id = $3 AND user_id = $4)",
+    "UPDATE collaboration_notification SET read_at = COALESCE(read_at, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')) WHERE user_id = $1 AND id <= $2 AND id IN (SELECT id FROM collaboration_notification_visible WHERE thread_id = $3 AND user_id = $4)",
     params=[actor_id.0, through, thread, actor_id.0],
   )
 }

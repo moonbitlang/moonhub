@@ -70,7 +70,7 @@ fn decode_event_candidate(row : @pgclient.Row) -> EventCandidate raise {
 pub async fn next_event(c : @database.Database) -> EventCandidate? {
   c
   .query_opt(
-    "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=CAST(strftime('%s','now') AS BIGINT) ORDER BY e.id LIMIT 1",
+    "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=floor(extract(epoch FROM clock_timestamp()))::bigint ORDER BY e.id LIMIT 1",
   )
   .map(decode_event_candidate)
 }
@@ -78,7 +78,7 @@ pub async fn next_event(c : @database.Database) -> EventCandidate? {
 ///|
 pub async fn defer_event(c : @database.Database, id : Int64) -> Int32 {
   c.execute(
-    "UPDATE pipeline_workflow_event SET retry_after=CAST(strftime('%s','now') AS BIGINT)+30,last_error='Event processing interrupted; retrying.' WHERE id=$1 AND state='pending'",
+    "UPDATE pipeline_workflow_event SET retry_after=floor(extract(epoch FROM clock_timestamp()))::bigint+30,last_error='Event processing interrupted; retrying.' WHERE id=$1 AND state='pending'",
     params=[id],
   )
 }

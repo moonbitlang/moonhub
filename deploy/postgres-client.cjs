@@ -31,40 +31,4 @@ async function openPostgres(configPath, { statementTimeout = 15000 } = {}) {
   return client;
 }
 
-async function openDeploymentPostgres(configPath, readOnly) {
-  const client = await openPostgres(configPath);
-  return {
-    async exec(sql) {
-      if (sql === 'BEGIN' && readOnly) {
-        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      } else {
-        await client.query(sql);
-      }
-    },
-    prepare(sql) {
-      let bigInts = false;
-      const execute = async values => {
-        const result = await client.query(sql, values);
-        for (const field of result.fields) {
-          if (field.dataTypeID !== 20) continue;
-          for (const row of result.rows) {
-            if (row[field.name] === null) continue;
-            const value = BigInt(row[field.name]);
-            const number = Number(value);
-            row[field.name] = bigInts || !Number.isSafeInteger(number) ? value : number;
-          }
-        }
-        return result.rows;
-      };
-      return {
-        setReadBigInts(value) { bigInts = value; },
-        async get(...values) { return (await execute(values))[0]; },
-        all(...values) { return execute(values); },
-        async run(...values) { await execute(values); },
-      };
-    },
-    close() { return client.end(); },
-  };
-}
-
-module.exports = { openDeploymentPostgres, openPostgres };
+module.exports = { openPostgres };

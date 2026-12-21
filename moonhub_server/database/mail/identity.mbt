@@ -41,7 +41,7 @@ pub async fn resend_invitation(
       #|UPDATE email_outbox
       #|SET status = 'pending',
       #|    attempt_count = 0,
-      #|    next_attempt_at = datetime('now'),
+      #|    next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       #|    locked_at = NULL,
       #|    locked_by = NULL,
       #|    last_error = NULL,
@@ -55,7 +55,7 @@ pub async fn resend_invitation(
       #|    AND invitation.team_id = $2
       #|    AND invitation.kind = 'team_member'
       #|    AND invitation.status = 'sent'
-      #|    AND invitation.expires_at > datetime('now')
+      #|    AND invitation.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|    AND email_outbox.status IN ('pending', 'failed')
       #|    AND email_outbox.last_error IS NOT NULL
       #|    AND email_outbox.locked_at IS NULL

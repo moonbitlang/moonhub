@@ -1,14 +1,13 @@
 // Invoked only by the root-owned deployment on the Web host.
-const { openDeploymentPostgres } = require(require('node:path').resolve(__dirname,
+const { openPostgres } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 const { isDeepStrictEqual } = require('node:util');
 
 async function runnerState(db, request) {
   const provider = async (id, includeRevoked = false) => {
-    const query = db.prepare(`SELECT id,name,mode,paused,config_json,config_revision,observed_revision,revoked,
-      applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=$1`);
-    query.setReadBigInts(true);
-    const row = await query.get(BigInt(id));
+    const query = `SELECT id,name,mode,paused,config_json,config_revision,observed_revision,revoked,
+      applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=$1`;
+    const row = (await db.query(query, [BigInt(id)])).rows[0];
     if (!row || (!includeRevoked && row.revoked)) throw new Error(`Missing release provider ${id}`);
     return {
       id: String(row.id), name: row.name, mode: row.mode, paused: Number(row.paused),
@@ -23,23 +22,22 @@ async function runnerState(db, request) {
     const snapshots = [];
     for (const entry of request.providers) {
       const row = await provider(entry.id, request.include_revoked === true);
-      const active = await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'").get(BigInt(entry.id));
+      const active = (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'", [BigInt(entry.id)])).rows[0];
       snapshots.push({ ...row, active: Number(active.count) });
     }
     return snapshots;
   }
   if (request.operation === 'release-targets') {
-    const query = db.prepare("SELECT id,name,config_json FROM pipeline_provider WHERE revoked=FALSE AND paused=FALSE AND mode='asg'");
-    query.setReadBigInts(true);
+    const query = "SELECT id,name,config_json FROM pipeline_provider WHERE revoked=FALSE AND paused=FALSE AND mode='asg'";
     const ids = new Set(request.providers.map(entry => entry.id));
-    for (const row of await query.all()) {
+    for (const row of (await db.query(query)).rows) {
       const mode = JSON.parse(row.config_json).execution_mode;
       if (['linux-ci', 'windows-vm'].includes(mode) && !ids.has(String(row.id))) {
         throw new Error(`Enabled ASG provider is missing from the release policy: ${row.name}`);
       }
     }
-    const findGroup = db.prepare(`SELECT member.provider_id, p.mode, p.revoked,
-      CASE WHEN p.repository_scope='all' OR binding.repository_id IS NOT NULL THEN 1 ELSE 0 END AS authorized
+    const findGroup = `SELECT member.provider_id, p.mode, p.revoked,
+      (p.repository_scope='all' OR binding.repository_id IS NOT NULL) AS authorized
       FROM pipeline_runner_group g
       JOIN pipeline_runner_group_repository grant_repo ON grant_repo.group_id=g.id
       JOIN repository repo ON repo.id=grant_repo.repository_id
@@ -47,15 +45,14 @@ async function runnerState(db, request) {
       LEFT JOIN pipeline_runner_group_provider member ON member.group_id=g.id
       LEFT JOIN pipeline_provider p ON p.id=member.provider_id
       LEFT JOIN pipeline_provider_repository binding ON binding.provider_id=p.id AND binding.repository_id=repo.id
-      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready=TRUE`);
-    findGroup.setReadBigInts(true);
+      WHERE g.name=$1 AND t.name_key=$2 AND repo.name=$3 AND repo.ready=TRUE`;
     for (const target of request.targets) {
-      const members = await findGroup.all(target.group, request.owner, request.repo);
+      const members = (await db.query(findGroup, [target.group, request.owner, request.repo])).rows;
       const member = members[0];
       if (members.length !== 1 || String(member.provider_id) !== target.id) {
         throw new Error(`Canary group ${target.group} must grant the canary repository access to exactly provider ${target.id}`);
       }
-      if (member.revoked || !Number(member.authorized) ||
+      if (member.revoked || !member.authorized ||
           (!ids.has(target.id) || member.mode !== 'asg')) {
         throw new Error(`Provider ${target.id} cannot accept the canary repository through ${target.group}`);
       }
@@ -63,18 +60,16 @@ async function runnerState(db, request) {
     return true;
   }
   if (request.operation === 'attempt') {
-    const matches = await db.prepare(`SELECT a.provider_id,a.conclusion,w.worker_key,
-      CASE WHEN EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='checkout' AND s.state='success')
-            AND EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='verify-head' AND s.state='success')
-           THEN 1 ELSE 0 END AS checked_out
+    const matches = (await db.query(`SELECT a.provider_id,a.conclusion,w.worker_key,
+      (EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='checkout' AND s.state='success')
+            AND EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='verify-head' AND s.state='success')) AS checked_out
       FROM pipeline_run r JOIN pipeline_job j ON j.run_id=r.id
       JOIN pipeline_job_attempt a ON a.job_id=j.id LEFT JOIN pipeline_worker w ON w.id=a.worker_id
       JOIN repository repo ON repo.id=r.repository_id JOIN team t ON t.id=repo.team_id
-      WHERE t.name_key=$1 AND repo.name=$2 AND r.number=$3 AND j.job_key=$4 AND r.commit_sha=$5`).all(
-      request.owner, request.repo, BigInt(request.number), request.job, request.commit);
+      WHERE t.name_key=$1 AND repo.name=$2 AND r.number=$3 AND j.job_key=$4 AND r.commit_sha=$5`, [request.owner, request.repo, BigInt(request.number), request.job, request.commit])).rows;
     if (matches.length !== 1) throw new Error('Expected exactly one canary attempt and runner binding');
     const row = matches[0];
-    return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion, checked_out: Number(row.checked_out) === 1 };
+    return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion, checked_out: row.checked_out };
   }
   if (!['pause', 'change', 'resume'].includes(request.operation)) throw new Error('Invalid runner deployment operation');
   for (const entry of request.providers) {
@@ -86,12 +81,11 @@ async function runnerState(db, request) {
     }
     if (request.operation === 'change') {
       if (!row.paused) throw new Error(`Pause ${entry.name} before changing its launch template`);
-      const active = await db.prepare("SELECT 1 FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'").get(BigInt(entry.id));
+      const active = (await db.query("SELECT 1 FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'", [BigInt(entry.id)])).rows[0];
       if (active) throw new Error(`Active job prevents replacing ${entry.name}`);
-      await db.prepare("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2").run(
-        JSON.stringify({ ...row.config, ...entry.changes }), BigInt(entry.id));
+      await db.query("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2", [JSON.stringify({ ...row.config, ...entry.changes }), BigInt(entry.id)]);
     } else {
-      await db.prepare('UPDATE pipeline_provider SET paused=$1 WHERE id=$2').run(request.operation === 'pause', BigInt(entry.id));
+      await db.query('UPDATE pipeline_provider SET paused=$1 WHERE id=$2', [request.operation === 'pause', BigInt(entry.id)]);
     }
   }
   return true;
@@ -100,14 +94,17 @@ async function runnerState(db, request) {
 async function main() {
   const request = JSON.parse(process.argv[2]);
   const readOnly = ['state', 'attempt', 'release-targets'].includes(request.operation);
-  const db = await openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, readOnly);
+  const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
   try {
-    await db.exec(readOnly ? 'BEGIN' : 'BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+    await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
     const value = await runnerState(db, request);
-    await db.exec('COMMIT');
+    await db.query('COMMIT');
     console.log(JSON.stringify(value));
+  } catch (error) {
+    try { await db.query('ROLLBACK'); } catch {}
+    throw error;
   } finally {
-    await db.close();
+    await db.end();
   }
 }
 

@@ -70,7 +70,7 @@ pub async fn retry_delivery(
   delivery : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE webhook_delivery SET next_attempt_at=datetime('now') WHERE id=$1",
+    "UPDATE webhook_delivery SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1",
     params=[delivery],
   )
 }
@@ -82,7 +82,7 @@ pub async fn delivery_delay(
 ) -> Int64 {
   client
   .query_one(
-    "SELECT CAST(strftime('%s',d.next_attempt_at) AS BIGINT)-CAST(strftime('%s',a.completed_at) AS BIGINT) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=$1",
+    "SELECT floor(extract(epoch FROM d.next_attempt_at::timestamp))::bigint-floor(extract(epoch FROM a.completed_at::timestamp))::bigint AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=$1",
     params=[delivery],
   )
   .get_name("seconds")
@@ -101,7 +101,7 @@ pub async fn delivery_attempts(
   delivery : Int64,
 ) -> DeliveryAttemptsRow {
   let row = client.query_one(
-    "SELECT attempts,max_attempts,CAST(strftime('%s',d.next_attempt_at) AS BIGINT)-CAST(strftime('%s',a.completed_at) AS BIGINT) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=$1",
+    "SELECT attempts,max_attempts,floor(extract(epoch FROM d.next_attempt_at::timestamp))::bigint-floor(extract(epoch FROM a.completed_at::timestamp))::bigint AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=$1",
     params=[delivery],
   )
   {
@@ -139,13 +139,15 @@ pub async fn rename_issue(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn retry_failed_delivery(client : @database.Database) -> Int32 {
-  client.execute("UPDATE webhook_delivery SET next_attempt_at=datetime('now')")
+  client.execute(
+    "UPDATE webhook_delivery SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+  )
 }
 
 ///|
 pub async fn expire_delivery_claim(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE webhook_delivery SET locked_at=datetime('now','-2 minutes')",
+    "UPDATE webhook_delivery SET locked_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 minutes', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 

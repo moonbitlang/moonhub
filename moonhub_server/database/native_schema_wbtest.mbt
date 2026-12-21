@@ -1,5 +1,5 @@
 ///|
-async test "schema 81 rejects other versions and preserves native flags on reopen" {
+async test "schema 82 rejects other versions and preserves native flags on reopen" {
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
@@ -7,7 +7,7 @@ async test "schema 81 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 82L] {
+    for version in [80L, 83L] {
       ignore(
         db.execute("UPDATE moonhub_schema SET version=$1", params=[version]),
       )
@@ -21,7 +21,7 @@ async test "schema 81 rejects other versions and preserves native flags on reope
     }
     db.batch_execute(
       (
-        #|UPDATE moonhub_schema SET version=81;
+        #|UPDATE moonhub_schema SET version=82;
         #|INSERT INTO "user"(name_key,display_name,password_hash,is_site_admin) VALUES ('alice','Alice','hash',true);
         #|INSERT INTO team(name_key,display_name,kind) VALUES ('alice','Alice','personal');
         #|INSERT INTO repository(team_id,name,ready,pipeline_push_enabled) VALUES (1,'demo',false,true);
@@ -36,7 +36,7 @@ async test "schema 81 rejects other versions and preserves native flags on reope
       .query_one("SELECT is_site_admin FROM \"user\" WHERE id=1")
       .get_name("is_site_admin"),
     )
-    assert_eq(@db_test.schema_version(db), 81L)
+    assert_eq(@db_test.schema_version(db), 82L)
     let flags = db.query_one(
       (
         #|SELECT r.id, r.ready, r.pipeline_push_enabled, b.required_approvals,
@@ -55,5 +55,99 @@ async test "schema 81 rejects other versions and preserves native flags on reope
     assert_eq((flags.get_name("required_approvals") : Int64), 1L)
     assert_eq((flags.get_name("attachment_state") : Int64), 2L)
     assert_true(flags.get_name("claimed"))
+  })
+}
+
+///|
+async test "UTC defaults and epoch boundaries survive a non-UTC session" {
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    initialize_db(db)
+    db.with_transaction(tx => {
+      tx.batch_execute("SET LOCAL TIME ZONE 'America/New_York'")
+      let invitation = tx.query_one(
+        (
+          #|INSERT INTO invitation(kind,email,name_key,display_name,password_hash,is_site_admin)
+          #|VALUES ('root','root@example.com','root','Root','hash',TRUE)
+          #|RETURNING created_at::timestamp BETWEEN
+          #|  (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 second'
+          #|  AND (clock_timestamp() AT TIME ZONE 'UTC') AS utc,
+          #|  expires_at::timestamp - created_at::timestamp
+          #|    BETWEEN interval '7 days' AND interval '7 days 1 second' AS lifetime
+        ),
+      )
+      assert_true(invitation.get_name("utc"))
+      assert_true(invitation.get_name("lifetime"))
+      let row = tx.query_one(
+        (
+          #|SELECT floor(extract(epoch FROM timestamp '1969-12-31 23:59:59.999'))::bigint AS before_epoch,
+          #|  to_char(to_timestamp(-1 / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS millis,
+          #|  to_char(timestamp '2024-02-29 23:59:59' + interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS rollover
+        ),
+      )
+      assert_eq((row.get_name("before_epoch") : Int64), -1L)
+      assert_eq((row.get_name("millis") : String), "1969-12-31T23:59:59.999Z")
+      assert_eq((row.get_name("rollover") : String), "2024-03-01T00:00:00Z")
+    })
+  })
+}
+
+///|
+async test "schema 81 time upgrade rolls back on dependencies and retries in place" {
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    initialize_db(db)
+    // Recreate the old signatures and both kinds of consumers. PostgreSQL
+    // tracks the default dependency but not references inside PL/pgSQL.
+    db.batch_execute(
+      (
+        #|UPDATE moonhub_schema SET version=81;
+        #|CREATE FUNCTION moonhub_utc_time(text,text) RETURNS timestamp LANGUAGE sql RETURN timestamp '2000-01-01';
+        #|CREATE FUNCTION datetime(text,text DEFAULT NULL) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
+        #|CREATE FUNCTION strftime(text,text,text DEFAULT NULL) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
+        #|CREATE FUNCTION strftime(text,numeric,text) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
+        #|ALTER TABLE team ALTER COLUMN created_at SET DEFAULT datetime('now');
+        #|INSERT INTO team(name_key,display_name,kind) VALUES ('original','Original','org');
+        #|CREATE OR REPLACE FUNCTION mh_repository_deploy_key_delete() RETURNS trigger
+        #|LANGUAGE plpgsql AS $$ BEGIN PERFORM datetime('now'); RETURN OLD; END; $$;
+        #|CREATE VIEW extra_dependency AS SELECT datetime('now') AS stamp;
+      ),
+    )
+    try initialize_db(db) catch {
+      @pgclient.Database(detail) => assert_eq(detail.code, Some("2BP01"))
+      err => raise err
+    } noraise {
+      _ => fail("dropped a function with an external dependency")
+    }
+    assert_eq(@db_test.schema_version(db), 81L)
+    let before = db.query_one(
+      "INSERT INTO team(name_key,display_name,kind) VALUES ('retry','Retry','org') RETURNING created_at",
+    )
+    assert_eq((before.get_name("created_at") : String), "legacy")
+    db.batch_execute("DROP VIEW extra_dependency")
+    initialize_db(db)
+    initialize_db(db)
+    assert_eq(@db_test.schema_version(db), 82L)
+    let after = db.query_one(
+      (
+        #|INSERT INTO team(name_key,display_name,kind) VALUES ('new','New','org')
+        #|RETURNING created_at <> 'legacy' AS changed,
+        #|  (SELECT count(*) FROM team WHERE created_at='legacy') AS preserved,
+        #|  NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace=current_schema()::regnamespace
+        #|    AND (proname IN ('datetime','strftime','moonhub_utc_time')
+        #|      OR prosrc ~ '(datetime|strftime|moonhub_utc_time)\(')) AS clean
+      ),
+    )
+    assert_true(after.get_name("changed"))
+    assert_true(after.get_name("clean"))
+    assert_eq((after.get_name("preserved") : Int64), 2L)
   })
 }

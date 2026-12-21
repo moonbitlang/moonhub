@@ -26,7 +26,7 @@ pub async fn mirror_actor(
 ///|
 pub async fn expire_attempt(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE mirror_attempt SET status='failed',error='Worker lease expired',completed_at=datetime('now') WHERE mirror_id=$1 AND status='syncing' AND EXISTS(SELECT 1 FROM repository_mirror WHERE id=$2 AND status='syncing' AND locked_at<=datetime('now','-2 hours'))",
+    "UPDATE mirror_attempt SET status='failed',error='Worker lease expired',completed_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE mirror_id=$1 AND status='syncing' AND EXISTS(SELECT 1 FROM repository_mirror WHERE id=$2 AND status='syncing' AND locked_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 hours', 'YYYY-MM-DD HH24:MI:SS'))",
     params=[id, id],
   )
 }
@@ -34,7 +34,7 @@ pub async fn expire_attempt(tx : @database.DbTransaction, id : Int64) -> Int32 {
 ///|
 pub async fn expire_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET status=CASE WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,lease=NULL,locked_at=NULL,last_error='Worker lease expired' WHERE id=$1 AND status='syncing' AND locked_at<=datetime('now','-2 hours')",
+    "UPDATE repository_mirror SET status=CASE WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,lease=NULL,locked_at=NULL,last_error='Worker lease expired' WHERE id=$1 AND status='syncing' AND locked_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 hours', 'YYYY-MM-DD HH24:MI:SS')",
     params=[id],
   )
 }
@@ -59,7 +59,7 @@ pub async fn pending_mirror(
 ) -> PendingMirror? {
   tx
   .query_opt(
-    "SELECT m.*,r.name,r.team_id,t.name_key AS owner FROM repository_mirror m JOIN repository r ON r.id=m.repository_id JOIN team t ON t.id=r.team_id WHERE m.id=$1 AND m.active=TRUE AND r.ready=TRUE AND m.status='pending' AND m.next_attempt_at<=datetime('now')",
+    "SELECT m.*,r.name,r.team_id,t.name_key AS owner FROM repository_mirror m JOIN repository r ON r.id=m.repository_id JOIN team t ON t.id=r.team_id WHERE m.id=$1 AND m.active=TRUE AND r.ready=TRUE AND m.status='pending' AND m.next_attempt_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
     params=[id],
   )
   .map(row => PendingMirror::{
@@ -82,7 +82,7 @@ pub async fn start_mirror(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET status='syncing',attempts=attempts+1,lease=$1,locked_at=datetime('now') WHERE id=$2",
+    "UPDATE repository_mirror SET status='syncing',attempts=attempts+1,lease=$1,locked_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$2",
     params=[lease, id],
   )
 }
@@ -119,7 +119,7 @@ pub async fn private_key(client : @database.Database, id : Int64) -> Key? {
 pub async fn next_mirror(client : @database.Database) -> Identifier? {
   client
   .query_opt(
-    "SELECT id FROM repository_mirror WHERE active=TRUE AND ((status='pending' AND next_attempt_at<=datetime('now')) OR (status='syncing' AND locked_at<=datetime('now','-2 hours'))) ORDER BY next_attempt_at,id LIMIT 1",
+    "SELECT id FROM repository_mirror WHERE active=TRUE AND ((status='pending' AND next_attempt_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')) OR (status='syncing' AND locked_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 hours', 'YYYY-MM-DD HH24:MI:SS'))) ORDER BY next_attempt_at,id LIMIT 1",
   )
   .map(row => Identifier::{ id: row.get_name("id"), })
 }
@@ -140,7 +140,7 @@ pub async fn finish_attempt(
   attempt_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE mirror_attempt SET status=$1,error=$2,completed_at=datetime('now') WHERE id=$3 AND status='syncing'",
+    "UPDATE mirror_attempt SET status=$1,error=$2,completed_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$3 AND status='syncing'",
     params=[status, error, attempt_id],
   )
 }
@@ -155,7 +155,7 @@ pub async fn finish_mirror(
   lease : String,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository_mirror SET status=CASE WHEN generation<>$1 THEN 'pending' WHEN $2 THEN 'succeeded' WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,synced_generation=CASE WHEN $3 THEN $4 ELSE synced_generation END,last_success_at=CASE WHEN $5 THEN datetime('now') ELSE last_success_at END,last_error=$6,next_attempt_at=CASE WHEN generation<>$7 THEN datetime('now') ELSE datetime('now','+' || CASE attempts WHEN 1 THEN 10 WHEN 2 THEN 60 WHEN 3 THEN 300 ELSE 1800 END || ' seconds') END,lease=NULL,locked_at=NULL WHERE id=$8 AND lease=$9",
+    "UPDATE repository_mirror SET status=CASE WHEN generation<>$1 THEN 'pending' WHEN $2 THEN 'succeeded' WHEN attempts>=5 THEN 'failed' ELSE 'pending' END,synced_generation=CASE WHEN $3 THEN $4 ELSE synced_generation END,last_success_at=CASE WHEN $5 THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ELSE last_success_at END,last_error=$6,next_attempt_at=CASE WHEN generation<>$7 THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ELSE to_char(clock_timestamp() AT TIME ZONE 'UTC' + (CASE attempts WHEN 1 THEN 10 WHEN 2 THEN 60 WHEN 3 THEN 300 ELSE 1800 END) * interval '1 second', 'YYYY-MM-DD HH24:MI:SS') END,lease=NULL,locked_at=NULL WHERE id=$8 AND lease=$9",
     params=[
       generation, success, success, generation, success, error, generation, id, lease,
     ],

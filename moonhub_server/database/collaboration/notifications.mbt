@@ -68,7 +68,7 @@ pub async fn read_notification(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE collaboration_notification SET read_at = COALESCE(read_at, datetime('now')) WHERE id = $1",
+    "UPDATE collaboration_notification SET read_at = COALESCE(read_at, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')) WHERE id = $1",
     params=[id],
   )
 }
@@ -80,7 +80,7 @@ pub async fn mark_read(
   through : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE collaboration_notification SET read_at = datetime('now') WHERE user_id = $1 AND read_at IS NULL AND id <= $2 AND id IN (SELECT id FROM collaboration_notification_visible WHERE user_id = $3)",
+    "UPDATE collaboration_notification SET read_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE user_id = $1 AND read_at IS NULL AND id <= $2 AND id IN (SELECT id FROM collaboration_notification_visible WHERE user_id = $3)",
     params=[actor_id.0, through, actor_id.0],
   )
 }
