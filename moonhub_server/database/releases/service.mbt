@@ -215,7 +215,7 @@ pub async fn publish_release(
   pin : String?,
 ) -> Bool {
   tx.execute(
-    "UPDATE repository_release SET title=$1,body=$2,commit_sha=$3,source_ref=COALESCE(NULLIF($4,''),source_ref),prerelease=$5,draft=FALSE,published_at=COALESCE(published_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')),revision=revision+1 WHERE id=$6 AND revision=$7 AND deleted=FALSE",
+    "UPDATE repository_release SET title=$1,body=$2,commit_sha=$3,source_ref=COALESCE(NULLIF($4,''),source_ref),prerelease=$5,draft=FALSE,published_at=COALESCE(published_at,to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')),revision=revision+1 WHERE id=$6 AND revision=$7 AND deleted=FALSE",
     params=[
       release.title,
       release.body,

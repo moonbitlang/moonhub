@@ -1,7 +1,9 @@
 ///|
 pub async fn group_timestamp(client : @database.Database) -> String {
   client
-  .query_one("SELECT datetime('now') AS occurred_at")
+  .query_one(
+    "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS occurred_at",
+  )
   .get_name("occurred_at")
 }
 

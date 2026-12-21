@@ -61,7 +61,7 @@ async function request(route, fields) {
   if (response.headers.get('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
   return { status: response.status, body: await response.text() };
 }
-const repoId = () => db(c => c.prepare("SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE t.name_key='root' AND r.name='demo'").get()?.id);
+const repoId = () => db(c => c.query("SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE t.name_key='root' AND r.name='demo'").rows[0]?.id);
 async function main() {
   assert.equal(process.platform, 'linux', 'FD barriers require Linux (the self-check runner)');
   fs.mkdirSync(repos);
@@ -113,7 +113,7 @@ async function main() {
   fs.writeFileSync(gate, 'release\n');
   assert.equal(await ssh.done, 0, ssh.output);
   assert.equal((await deletion).status, 303);
-  await until(() => db(c => c.prepare('SELECT count(*) n FROM repository_file_garbage').get().n) === 0, 'cleanup journal was not drained');
+  await until(() => db(c => c.query('SELECT COUNT(*)::int n FROM repository_file_garbage').rows[0].n) === 0, 'cleanup journal was not drained');
   assert.equal(fs.existsSync(gitDir), false);
   run(binary, ['repo-create', 'root/demo']);
   assert.notEqual(repoId(), originalId);
@@ -134,9 +134,9 @@ async function main() {
     stale.stdin.end();
     await until(() => opened(stale.pid, admission), 'old SSH request did not queue');
     db(c => {
-      c.exec('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
-      c.prepare('DELETE FROM repository WHERE id=$1').run(repoId());
-      c.exec("INSERT INTO repository(team_id,name) SELECT id,'demo' FROM team WHERE name_key='root'; COMMIT");
+      c.query('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+      c.query('DELETE FROM repository WHERE id=$1', [repoId()]);
+      c.query("INSERT INTO repository(team_id,name) SELECT id,'demo' FROM team WHERE name_key='root'; COMMIT");
     });
     fs.rmSync(gitDir, { recursive: true });
     run('git', ['init', '--bare', gitDir]);
@@ -159,8 +159,8 @@ async function main() {
 
   // Admitted readers retain only the immutable ID's lifetime lock.
   db(c => {
-    c.exec(`INSERT INTO "user"(name_key,display_name,password_hash,is_site_admin) VALUES('reader','Reader','fixture',FALSE)`);
-    c.prepare("UPDATE repository SET visibility='public' WHERE id=$1").run(repoId());
+    c.query(`INSERT INTO "user"(name_key,display_name,password_hash,is_site_admin) VALUES('reader','Reader','fixture',FALSE)`);
+    c.query("UPDATE repository SET visibility='public' WHERE id=$1", [repoId()]);
   });
   run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path.join(temp, 'reader-key')]);
   const readerCredential = run(binary, ['ssh-key-add', 'reader'], { input: fs.readFileSync(path.join(temp, 'reader-key.pub')) }).split('\t')[0];
@@ -174,7 +174,7 @@ async function main() {
     assert.equal(form.status, 200, form.body);
     return form.body.match(/name="csrf_token" value="([^"]+)"/)[1];
   };
-  const journal = id => db(c => c.prepare("SELECT * FROM repository_file_garbage WHERE repository_id=$1 AND kind='git'").get(id));
+  const journal = id => db(c => c.query("SELECT * FROM repository_file_garbage WHERE repository_id=$1 AND kind='git'", [id]).rows[0]);
   async function gatedRead(label, { key = readerCredential, options = [], extra = {} } = {}) {
     const readGate = path.join(temp, `${label}-gate`);
     const readReady = path.join(temp, `${label}-ready`);
@@ -230,7 +230,7 @@ os.execv('/usr/bin/git',['git']+sys.argv[1:])
   const secretRoute = '/root/demo/settings/secrets';
   assert.equal((await request(secretRoute, { csrf_token: await csrfFor(secretRoute + '/new'),
     name: 'READ_TEST', value: 'fixture-secret', branch: 'main', workflow: '.github/workflows/test.yml', version: '0' })).status, 303);
-  assert.equal(db(c => c.prepare("SELECT count(*) n FROM repository_secret WHERE repository_id=$1 AND name='READ_TEST'").get(readId).n), 1);
+  assert.equal(db(c => c.query("SELECT COUNT(*)::int n FROM repository_secret WHERE repository_id=$1 AND name='READ_TEST'", [readId]).rows[0].n), 1);
   const visibilityRoute = '/root/demo/settings/danger-zone/visibility';
   assert.equal((await request(visibilityRoute, { csrf_token: await csrfFor(visibilityRoute),
     repository_id: String(readId), previous: 'public', visibility: 'private' })).status, 303);
@@ -258,7 +258,7 @@ os.execv('/usr/bin/git',['git']+sys.argv[1:])
     assert.equal(alive(reader.pid), true, 'Git exited before the cancellation barrier');
   }
   assert.ok(journal(readId));
-  assert.equal(journal(readId).attempts, 0, 'lock contention incremented failures');
+  assert.equal(journal(readId).attempts, '0', 'lock contention incremented failures');
   assert.equal(fs.existsSync(path.join(gitDir, 'HEAD')), true);
   assert.throws(() => run(binary, ['repo-create', 'root/demo']), /still being deleted/);
   fs.writeFileSync(deletedReaders[0].readGate, 'x');
@@ -278,7 +278,7 @@ os.execv('/usr/bin/git',['git']+sys.argv[1:])
   assert.equal(fs.statSync(readerPath(readId)).ino, readerInode, 'cleanup replaced reader control inode');
   run(binary, ['repo-create', 'root/demo']);
   assert.notEqual(repoId(), readId);
-  assert.equal(db(c => c.prepare('SELECT visibility FROM repository WHERE id=$1').get(repoId()).visibility), 'private');
+  assert.equal(db(c => c.query('SELECT visibility FROM repository WHERE id=$1', [repoId()]).rows[0].visibility), 'private');
   const replacementBlob = run('git', ['--git-dir=' + gitDir, 'hash-object', '-w', '--stdin'], { input: 'private replacement\n' });
   const replacementTree = run('git', ['--git-dir=' + gitDir, 'mktree'], { input: `100644 blob ${replacementBlob}\tprivate\n` });
   const replacementCommit = run('git', ['--git-dir=' + gitDir, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit-tree', replacementTree, '-m', 'Private replacement']);
@@ -298,8 +298,8 @@ os.execv('/usr/bin/git',['git']+sys.argv[1:])
     const reader = await gatedRead(reason, { key: credential,
       options: reason === 'maximum' ? ['--read-max-seconds', '1'] : [] });
     if (reason === 'external') reader.process.kill('SIGTERM');
-    if (reason === 'identity') db(c => c.prepare("UPDATE repository SET name='renamed' WHERE id=$1").run(currentId));
-    if (reason === 'validation') db(c => c.exec('ALTER TABLE repository RENAME TO unavailable_repository'));
+    if (reason === 'identity') db(c => c.query("UPDATE repository SET name='renamed' WHERE id=$1", [currentId]));
+    if (reason === 'validation') db(c => c.query('ALTER TABLE repository RENAME TO unavailable_repository'));
     await until(() => fs.existsSync(reader.terminated), `${reason} did not terminate Git`);
     assert.equal(alive(reader.pid), true);
     assert.equal(canLock(readerPath(currentId)), false, `${reason} released before Git exited`);
@@ -309,9 +309,9 @@ os.execv('/usr/bin/git',['git']+sys.argv[1:])
     assert.equal(canLock(readerPath(currentId)), true);
     assert.equal(canLock(lockPath), true);
     assert.equal(reader.process.stdoutText, '', 'diagnostic contaminated Git stdout');
-    if (reason === 'identity') db(c => c.prepare("UPDATE repository SET name='demo' WHERE id=$1").run(currentId));
+    if (reason === 'identity') db(c => c.query("UPDATE repository SET name='demo' WHERE id=$1", [currentId]));
     if (reason === 'validation') {
-      db(c => c.exec('ALTER TABLE unavailable_repository RENAME TO repository'));
+      db(c => c.query('ALTER TABLE unavailable_repository RENAME TO repository'));
       assert.doesNotMatch(reader.process.stderrText, /SELECT|unavailable_repository|no such table/);
     }
     if (reason === 'maximum') assert.match(reader.process.stderrText, /maximum duration/);

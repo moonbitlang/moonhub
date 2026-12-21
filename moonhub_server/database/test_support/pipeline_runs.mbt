@@ -97,7 +97,7 @@ pub async fn complete_attempt(
   job_id : @ids.JobId,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = 'lost', finished_at = datetime('now') WHERE job_id = $1",
+    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = 'lost', finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE job_id = $1",
     params=[job_id.0],
   )
 }

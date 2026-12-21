@@ -24,7 +24,7 @@ fn decode_ref_candidate(row : @pgclient.Row) -> RefCandidate raise {
 pub async fn next_ref(client : @database.Database) -> RefCandidate? {
   client
   .query_opt(
-    "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = TRUE AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY e.id LIMIT 1",
+    "SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner FROM repository_ref_event e JOIN repository r ON r.id = e.repository_id JOIN team t ON t.id = r.team_id WHERE r.ready = TRUE AND e.state IN ('prepared', 'committed', 'ready') AND e.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint ORDER BY e.id LIMIT 1",
   )
   .map(decode_ref_candidate)
 }
@@ -32,7 +32,7 @@ pub async fn next_ref(client : @database.Database) -> RefCandidate? {
 ///|
 pub async fn defer_ref(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = $1 AND state IN ('prepared', 'committed', 'ready')",
+    "UPDATE repository_ref_event SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 30, last_error = 'Trigger processing interrupted; retrying.' WHERE id = $1 AND state IN ('prepared', 'committed', 'ready')",
     params=[id],
   )
 }
@@ -102,7 +102,7 @@ pub async fn fail_ref(
 ///|
 pub async fn complete_ref(client : @database.Database, id : Int64) -> Int32 {
   client.execute(
-    "UPDATE repository_ref_event SET retry_after = CAST(strftime('%s', 'now') AS BIGINT) + 1 WHERE id = $1 AND state IN ('prepared', 'committed', 'ready')",
+    "UPDATE repository_ref_event SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 1 WHERE id = $1 AND state IN ('prepared', 'committed', 'ready')",
     params=[id],
   )
 }

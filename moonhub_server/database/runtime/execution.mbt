@@ -236,7 +236,7 @@ pub async fn finish_run(
   now : Int64,
 ) -> Unit {
   let _ = tx.execute(
-    "UPDATE pipeline_current_run SET status = 'completed', conclusion = $1, finished_at_ms = $2, updated_at = datetime('now') WHERE id = $3 AND status <> 'completed'",
+    "UPDATE pipeline_current_run SET status = 'completed', conclusion = $1, finished_at_ms = $2, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3 AND status <> 'completed'",
     params=[conclusion, now, run_id.0],
   )
 }
@@ -249,7 +249,7 @@ pub async fn finish_attempt(
   now : Int64,
 ) -> Unit {
   let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = $1, finished_at = datetime('now'), finished_at_ms = $2 WHERE id = $3 AND status <> 'completed'",
+    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = $1, finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), finished_at_ms = $2 WHERE id = $3 AND status <> 'completed'",
     params=[conclusion, now, id.0],
   )
 }
@@ -566,7 +566,7 @@ pub async fn mark_run_running(
   run_id : @ids.RunId,
 ) -> Unit {
   let _ = tx.execute(
-    "UPDATE pipeline_current_run SET status = 'running', updated_at = datetime('now') WHERE id = $1",
+    "UPDATE pipeline_current_run SET status = 'running', updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
     params=[run_id.0],
   )
 }

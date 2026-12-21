@@ -14,16 +14,16 @@ if (workerData?.postgresFixture) {
     let result;
     try {
       if (method === 'open') {
-        const { openDeploymentPostgres } = require('../../deploy/postgres-client.cjs');
-        clients.set(id, await openDeploymentPostgres(config, false));
+        const { openPostgres } = require('../../deploy/postgres-client.cjs');
+        clients.set(id, await openPostgres(config));
       } else if (method === 'close') {
-        await clients.get(id).close();
+        await clients.get(id).end();
         clients.delete(id);
       } else {
-        const db = clients.get(id);
-        result = method === 'exec'
-          ? await db.exec(sql)
-          : await db.prepare(sql)[method](...args);
+        const response = await clients.get(id).query(sql, args);
+        // Only transfer data, not pg's parser functions, across the worker boundary.
+        const data = ({ rows, rowCount }) => ({ rows, rowCount });
+        result = Array.isArray(response) ? response.map(data) : data(response);
       }
       reply.postMessage({ result });
     } catch (error) {
@@ -56,11 +56,7 @@ function request(message) {
 class PostgresFixture {
   #id = randomUUID();
   constructor(config) { request({ id: this.#id, method: 'open', config }); }
-  exec(sql) { request({ id: this.#id, method: 'exec', sql }); }
-  prepare(sql) {
-    const call = method => (...args) => request({ id: this.#id, method, sql, args });
-    return { run: call('run'), get: call('get'), all: call('all') };
-  }
+  query(sql, args) { return request({ id: this.#id, method: 'query', sql, args }); }
   close() { request({ id: this.#id, method: 'close' }); }
 }
 
@@ -77,7 +73,7 @@ function createTestDatabase({ previewDir, keep = process.env.MOONHUB_KEEP_PREVIE
   fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
   try {
     const db = new PostgresFixture(source);
-    try { db.exec('CREATE SCHEMA ' + schema); } finally { db.close(); }
+    try { db.query('CREATE SCHEMA ' + schema); } finally { db.close(); }
   } catch (error) {
     fs.unlinkSync(file);
     if (!directory) fs.rmdirSync(dir);
@@ -86,7 +82,7 @@ function createTestDatabase({ previewDir, keep = process.env.MOONHUB_KEEP_PREVIE
   // Detached previews keep the schema and config across restarts.
   if (!directory) process.once('exit', () => {
     const db = new PostgresFixture(file);
-    try { db.exec('DROP SCHEMA ' + schema + ' CASCADE'); }
+    try { db.query('DROP SCHEMA ' + schema + ' CASCADE'); }
     finally { db.close(); fs.rmSync(dir, { recursive: true }); }
   });
   return file;

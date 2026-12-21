@@ -5,7 +5,7 @@ pub async fn mark_merged(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_request SET status = 'merged', merged_sha = $1, updated_at = datetime('now') WHERE id = $2 AND status <> 'merged'",
+    "UPDATE merge_request SET status = 'merged', merged_sha = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $2 AND status <> 'merged'",
     params=[sha, merge_id],
   )
 }
@@ -16,7 +16,7 @@ pub async fn succeed_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = datetime('now') WHERE merge_request_id = $1",
+    "UPDATE merge_job SET status = 'succeeded', last_error = NULL, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_request_id = $1",
     params=[merge_id],
   )
 }
@@ -73,7 +73,7 @@ pub async fn closing_issue(
 ///|
 pub async fn close_issue(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE issue SET status = 'closed', closed_at = datetime('now'), edit_version = edit_version + 1, updated_at = datetime('now') WHERE id = $1 AND status = 'open'",
+    "UPDATE issue SET status = 'closed', closed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), edit_version = edit_version + 1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND status = 'open'",
     params=[id],
   )
 }
@@ -121,7 +121,7 @@ pub async fn save_result(
   merge_id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE merge_job SET result_sha = $1, updated_at = datetime('now') WHERE merge_request_id = $2",
+    "UPDATE merge_job SET result_sha = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_request_id = $2",
     params=[result, merge_id],
   )
 }
@@ -184,7 +184,7 @@ pub async fn job(client : @database.Database, merge_id : Int64) -> JobState? {
 ///|
 pub async fn run_job(client : @database.Database, merge_id : Int64) -> Int32 {
   client.execute(
-    "UPDATE merge_job SET status = 'running', updated_at = datetime('now') WHERE merge_request_id = $1",
+    "UPDATE merge_job SET status = 'running', updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_request_id = $1",
     params=[merge_id],
   )
 }
@@ -219,7 +219,7 @@ pub async fn fail_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'failed', last_error = $1, updated_at = datetime('now') WHERE merge_request_id = $2 AND status IN ('pending', 'running')",
+    "UPDATE merge_job SET status = 'failed', last_error = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_request_id = $2 AND status IN ('pending', 'running')",
     params=[message, merge_id],
   )
 }

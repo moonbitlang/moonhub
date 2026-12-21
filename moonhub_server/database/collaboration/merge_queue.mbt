@@ -155,7 +155,7 @@ pub async fn fail_queued_job(
   merge_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE merge_job SET status = 'failed', result_sha = NULL, last_error = $1, updated_at = datetime('now') WHERE merge_request_id = $2",
+    "UPDATE merge_job SET status = 'failed', result_sha = NULL, last_error = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_request_id = $2",
     params=[reason, merge_id],
   )
 }

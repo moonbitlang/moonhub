@@ -22,7 +22,7 @@ const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MOONHUB_REPO_RO
   MOONHUB_MIRROR_KEYSCAN: path.join(temp, 'keyscan') };
 function sql(statement, ...params) {
   const db = new PostgresFixture(database);
-  try { return db.prepare(statement).all(...params); } finally { db.close(); }
+  try { return db.query(statement, params).rows; } finally { db.close(); }
 }
 async function until(check, message) {
   for (let i = 0; i < 200; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 100)); }
@@ -88,7 +88,7 @@ async function until(check, message) {
   assert.equal(git(remote, ['rev-parse', 'refs/heads/main']), initial);
   assert.equal(git(remote, ['rev-parse', 'refs/tags/v1']), git(dir, ['rev-parse', 'refs/tags/v1']));
   assert.equal(git(remote, ['for-each-ref', 'refs/moonhub/']), '');
-  assert.equal(sql('SELECT COUNT(*) AS count FROM webhook_event')[0].count, 0);
+  assert.equal(sql('SELECT COUNT(*)::int AS count FROM webhook_event')[0].count, 0);
   // Real receive-pack and trusted reference-transaction hooks, with local SSH transport.
   const hooks = path.join(temp, 'hooks'); fs.mkdirSync(hooks);
   for (const name of ['pre-receive', 'reference-transaction']) {
@@ -165,7 +165,7 @@ async function until(check, message) {
   assert.ok(await nativePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await nativePage.getByRole('button', { name: 'Trust this host key', exact: true }).click();
   await nativePage.waitForURL(base + edit);
-  assert.equal(sql('SELECT COUNT(*) AS count FROM mirror_host_check')[0].count, 0);
+  assert.equal(sql('SELECT COUNT(*)::int AS count FROM mirror_host_check')[0].count, 0);
   assert.ok(!fs.existsSync(path.join(temp, 'credentials')));
   const oldPublicKey = keyPair().public_key;
   await nativePage.getByText('Rotate SSH key', { exact: true }).click();
@@ -232,7 +232,7 @@ async function until(check, message) {
   await assert.rejects(setup(args, execute), /read-only/);
   keys[0].read_only = false;
   assert.deepEqual(await setup(args, execute), applied);
-  assert.equal(sql('SELECT COUNT(*) AS n FROM repository_mirror')[0].n, 1);
+  assert.equal(sql('SELECT COUNT(*)::int AS n FROM repository_mirror')[0].n, 1);
   assert.equal(mirror().version, version);
   assert.equal(keys.length, 1);
   await assert.rejects(setup(['--repo', 'root/demo', '--branch', 'development', '--apply'], execute), /Conflicting mirror/);

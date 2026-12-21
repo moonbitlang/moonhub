@@ -12,31 +12,31 @@ function fixture(run) {
   const config = createTestDatabase();
   const db = new PostgresFixture(config);
   try {
-    db.exec(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,mode TEXT,revoked BOOLEAN,paused BOOLEAN,config_json TEXT,config_revision BIGINT,observed_revision BIGINT,applied_revision BIGINT,control_status TEXT,controller_id TEXT,controller_until_ms BIGINT);
+    db.query(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,mode TEXT,revoked BOOLEAN,paused BOOLEAN,config_json TEXT,config_revision BIGINT,observed_revision BIGINT,applied_revision BIGINT,control_status TEXT,controller_id TEXT,controller_until_ms BIGINT);
       CREATE TABLE pipeline_worker(provider_id BIGINT,state TEXT,draining BOOLEAN,worker_key TEXT,applied_revision BIGINT,last_seen_ms BIGINT);
       CREATE TABLE pipeline_job_attempt(provider_id BIGINT,status TEXT);
       INSERT INTO pipeline_provider VALUES(1,'dind','docker',false,true,'{"runner_image":"runner:old","cpus":"2","memory_mib":"3584"}',2,2,2,'applied','old',0);
       INSERT INTO pipeline_worker VALUES(1,'ready',false,'docker-old',2,0);`);
     const command = (...args) => spawnSync(process.execPath,['--no-warnings','deploy/production-dind-state.cjs',...args],{encoding:'utf8',env:{...process.env,MOONHUB_POSTGRES_CONFIG:config}});
-    const provider = () => db.prepare('SELECT * FROM pipeline_provider').get();
+    const provider = () => db.query('SELECT * FROM pipeline_provider').rows[0];
     run({db,command,provider});
   } finally {db.close();}
 }
 
 test('stopped worker retirement requires paused claims and no active attempt', () => fixture(({db,command}) => {
-  db.exec('UPDATE pipeline_provider SET paused=false');
+  db.query('UPDATE pipeline_provider SET paused=false');
   assert.notEqual(command('retire','dind').status,0);
-  db.exec("UPDATE pipeline_provider SET paused=true;INSERT INTO pipeline_job_attempt VALUES(1,'running')");
+  db.query("UPDATE pipeline_provider SET paused=true;INSERT INTO pipeline_job_attempt VALUES(1,'running')");
   assert.notEqual(command('retire','dind').status,0);
-  assert.equal(db.prepare('SELECT state FROM pipeline_worker').get().state,'ready');
-  db.exec('DELETE FROM pipeline_job_attempt');
+  assert.equal(db.query('SELECT state FROM pipeline_worker').rows[0].state,'ready');
+  db.query('DELETE FROM pipeline_job_attempt');
   const result=command('retire','dind');assert.equal(result.status,0,result.stderr);
   assert.equal(result.stdout.trim(),'old');
-  assert.deepEqual({...db.prepare('SELECT state,draining FROM pipeline_worker').get()},{state:'drained',draining:true});
+  assert.deepEqual({...db.query('SELECT state,draining FROM pipeline_worker').rows[0]},{state:'drained',draining:true});
 }));
 
 test('saved current image is read without pausing claims or changing configuration', () => fixture(({db,command,provider}) => {
-  db.exec('UPDATE pipeline_provider SET paused=false');
+  db.query('UPDATE pipeline_provider SET paused=false');
   const before=provider();
   const result=command('current-image','dind');
   assert.equal(result.status,0,result.stderr);
@@ -49,34 +49,34 @@ test('image upgrade and recovery preserve settings and monotonically advance rev
   const journal=result.stdout.trim();
   assert.deepEqual(JSON.parse(journal),{id:'1',name:'dind',previous_image:'runner:old',installed_image:'runner:new'});
   assert.deepEqual(JSON.parse(provider().config_json),{runner_image:'runner:new',cpus:'2',memory_mib:'3584'});
-  assert.equal(provider().config_revision,3);assert.equal(provider().control_status,'pending');
-  assert.equal(command('image','dind','runner:new').status,0);assert.equal(provider().config_revision,3);
-  db.exec(`UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{memory_mib}',to_jsonb('4096'::text))::text`);
+  assert.equal(provider().config_revision,'3');assert.equal(provider().control_status,'pending');
+  assert.equal(command('image','dind','runner:new').status,0);assert.equal(provider().config_revision,'3');
+  db.query(`UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{memory_mib}',to_jsonb('4096'::text))::text`);
   assert.equal(command('restore-image','dind',journal).status,0);
   assert.deepEqual(JSON.parse(provider().config_json),{runner_image:'runner:old',cpus:'2',memory_mib:'4096'});
-  assert.equal(provider().config_revision,4);
-  assert.equal(command('restore-image','dind',journal).status,0);assert.equal(provider().config_revision,4);
-  db.exec(`UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{runner_image}',to_jsonb('operator:changed'::text))::text`);
+  assert.equal(provider().config_revision,'4');
+  assert.equal(command('restore-image','dind',journal).status,0);assert.equal(provider().config_revision,'4');
+  db.query(`UPDATE pipeline_provider SET config_json=jsonb_set(config_json::jsonb,'{runner_image}',to_jsonb('operator:changed'::text))::text`);
   assert.notEqual(command('restore-image','dind',journal).status,0,'overwrote an operator image edit');
 }));
 
 test('verification requires a new live controller and a worker on the applied image', () => fixture(({db,command}) => {
   const verify=()=>command('verify','dind','runner:old','old');
   assert.notEqual(verify().status,0);
-  db.prepare('UPDATE pipeline_provider SET controller_until_ms=$1').run(Date.now()+60000);
+  db.query('UPDATE pipeline_provider SET controller_until_ms=$1', [Date.now()+60000]);
   assert.notEqual(verify().status,0,'accepted the previous controller');
-  db.exec("UPDATE pipeline_provider SET controller_id='new'");
+  db.query("UPDATE pipeline_provider SET controller_id='new'");
   assert.equal(verify().status,0,'paused provider needs observation, without resuming claims');
-  db.exec('UPDATE pipeline_provider SET paused=false');
+  db.query('UPDATE pipeline_provider SET paused=false');
   assert.notEqual(verify().status,0,'accepted an obsolete worker');
-  db.prepare("UPDATE pipeline_worker SET worker_key='docker-new',last_seen_ms=$1").run(Date.now());
+  db.query("UPDATE pipeline_worker SET worker_key='docker-new',last_seen_ms=$1", [Date.now()]);
   assert.equal(verify().status,0);
-  db.exec('UPDATE pipeline_provider SET applied_revision=1');
+  db.query('UPDATE pipeline_provider SET applied_revision=1');
   assert.notEqual(verify().status,0,'accepted unapplied image settings');
-  db.exec('UPDATE pipeline_provider SET applied_revision=2;UPDATE pipeline_worker SET applied_revision=1');
+  db.query('UPDATE pipeline_provider SET applied_revision=2;UPDATE pipeline_worker SET applied_revision=1');
   assert.notEqual(verify().status,0,'accepted a worker using the previous image');
   assert.equal(command('pause','dind').status,0);
-  assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused,true);
+  assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused,true);
 }));
 
 test('unit migration preserves hardening and rejects dynamic or ambiguous startup commands', () => {

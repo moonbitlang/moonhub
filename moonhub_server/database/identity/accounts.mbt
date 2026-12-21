@@ -32,7 +32,7 @@ pub async fn insert_root_invitation(
     #|  $3,
     #|  $4,
     #|  TRUE,
-    #|  datetime('now', '+365 days')
+    #|  to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+365 days', 'YYYY-MM-DD HH24:MI:SS')
     #|)
     #|ON CONFLICT DO NOTHING
   client.execute(sql, params=[name_key, name_key, name_key, password_hash])
@@ -48,7 +48,7 @@ fn login_query(by_email : Bool) -> String {
     $|  UNION ALL
     $|  SELECT id, password_hash, status, TRUE AS invitation FROM invitation
     $|  WHERE \{column} = $2 AND invited_user_id IS NULL AND status = 'sent'
-    $|    AND expires_at > datetime('now') AND password_hash <> ''
+    $|    AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AND password_hash <> ''
     $|) AS credential ORDER BY invitation, id DESC LIMIT 1
   )
 }
@@ -109,7 +109,7 @@ pub async fn session_user(
     #|JOIN "user" ON "user".id = session.user_id
     #|WHERE session.token_hash = $1
     #|  AND session.revoked_at IS NULL
-    #|  AND session.expires_at > datetime('now')
+    #|  AND session.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|  AND "user".status = 'active'
   client
   .query_opt(sql, params=[token_hash])
@@ -138,10 +138,10 @@ pub async fn invitation_session(
     #|JOIN invitation ON invitation.id = invitation_session.invitation_id
     #|WHERE invitation_session.token_hash = $1
     #|  AND invitation_session.revoked_at IS NULL
-    #|  AND invitation_session.expires_at > datetime('now')
+    #|  AND invitation_session.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|  AND invitation.invited_user_id IS NULL
     #|  AND invitation.status = 'sent'
-    #|  AND invitation.expires_at > datetime('now')
+    #|  AND invitation.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   client
   .query_opt(sql, params=[token_hash])
   .map(row => {
@@ -160,7 +160,7 @@ pub async fn revoke_session(
   client.execute(
     (
       #|UPDATE session
-      #|SET revoked_at = datetime('now')
+      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE token_hash = $1
       #|  AND revoked_at IS NULL
     ),
@@ -176,7 +176,7 @@ pub async fn revoke_invitation_session(
   client.execute(
     (
       #|UPDATE invitation_session
-      #|SET revoked_at = datetime('now')
+      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE token_hash = $1
       #|  AND revoked_at IS NULL
     ),
@@ -265,7 +265,7 @@ pub async fn find_invitation(
     #|WHERE id = $1
     #|  AND invited_user_id IS NULL
     #|  AND status = 'sent'
-    #|  AND expires_at > datetime('now')
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   tx
   .query_opt(invitation_sql, params=[invitation_id])
   .map(row => {
@@ -347,7 +347,7 @@ pub async fn accept_invitation(
     (
       #|UPDATE invitation
       #|SET status = 'accepted',
-      #|    accepted_at = datetime('now'),
+      #|    accepted_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       #|    accepted_user_id = $1
       #|WHERE id = $2
     ),
@@ -363,7 +363,7 @@ pub async fn end_invitation_sessions(
   tx.execute(
     (
       #|UPDATE invitation_session
-      #|SET revoked_at = datetime('now')
+      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE invitation_id = $1
     ),
     params=[invitation_id],
@@ -381,7 +381,7 @@ pub async fn namespace_reserved(
       #|UNION ALL
       #|SELECT 1 FROM invitation
       #|WHERE name_key = $2 AND invited_user_id IS NULL
-      #|  AND status = 'sent' AND expires_at > datetime('now')
+      #|  AND status = 'sent' AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|LIMIT 1
     ),
     params=[name_key, name_key],
@@ -575,7 +575,7 @@ pub async fn invitations(
       #|  invitation.display_name,
       #|  invitation.invited_user_id IS NOT NULL AS for_existing_account,
       #|  invitation.team_role AS role,
-      #|  CASE WHEN invitation.status = 'sent' AND invitation.expires_at <= datetime('now')
+      #|  CASE WHEN invitation.status = 'sent' AND invitation.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|    THEN 'expired' ELSE invitation.status END AS status,
       #|  (SELECT status FROM email_outbox
       #|   WHERE email_outbox.invitation_id = invitation.id
@@ -656,7 +656,7 @@ pub async fn expire_invitations(
   tx.execute(
     (
       #|UPDATE invitation SET status = 'expired'
-      #|WHERE status = 'sent' AND expires_at <= datetime('now')
+      #|WHERE status = 'sent' AND expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|  AND team_id = $1 AND invited_user_id = $2
     ),
     params=[team_id, user_id.0],
@@ -745,7 +745,7 @@ pub async fn revoke_invitation(
     (
       #|UPDATE invitation
       #|SET status = 'revoked',
-      #|    revoked_at = datetime('now')
+      #|    revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE id = $1
       #|  AND status = 'sent'
     ),
@@ -761,7 +761,7 @@ pub async fn revoke_invitation_sessions(
   tx.execute(
     (
       #|UPDATE invitation_session
-      #|SET revoked_at = datetime('now')
+      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE invitation_id = $1
       #|  AND revoked_at IS NULL
     ),
@@ -778,7 +778,7 @@ pub async fn insert_session(
   tx.execute(
     (
       #|INSERT INTO session (user_id, token_hash, expires_at)
-      #|VALUES ($1, $2, datetime('now', '+30 days'))
+      #|VALUES ($1, $2, to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+30 days', 'YYYY-MM-DD HH24:MI:SS'))
     ),
     params=[user_id.0, token_hash],
   )
@@ -793,7 +793,7 @@ pub async fn insert_invitation_session(
   tx.execute(
     (
       #|INSERT INTO invitation_session (invitation_id, token_hash, expires_at)
-      #|VALUES ($1, $2, datetime('now', '+2 hours'))
+      #|VALUES ($1, $2, to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+2 hours', 'YYYY-MM-DD HH24:MI:SS'))
     ),
     params=[invitation_id, token_hash],
   )

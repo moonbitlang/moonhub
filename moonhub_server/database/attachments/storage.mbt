@@ -54,7 +54,7 @@ pub async fn download_metadata(
 pub async fn expire_unclaimed(tx : @database.DbTransaction) -> Unit {
   ignore(
     tx.execute(
-      "DELETE FROM attachment WHERE id IN (SELECT a.id FROM attachment a WHERE a.claimed=FALSE AND (a.ready=2 OR a.created_at<datetime('now','-1 day')) AND NOT EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id=a.id) LIMIT 100)",
+      "DELETE FROM attachment WHERE id IN (SELECT a.id FROM attachment a WHERE a.claimed=FALSE AND (a.ready=2 OR a.created_at<to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 day', 'YYYY-MM-DD HH24:MI:SS')) AND NOT EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id=a.id) LIMIT 100)",
     ),
   )
 }

@@ -54,8 +54,8 @@ pub async fn list_run_artifacts(
     (
       $|\{visible_run_artifacts_sql}
       $|SELECT a.*,COALESCE(r.public_run_id,r.id) public_id,r.commit_sha,
-      $|strftime('%Y-%m-%dT%H:%M:%fZ',a.created_ms/1000.0,'unixepoch') created_iso,
-      $|strftime('%Y-%m-%dT%H:%M:%fZ',a.expires_ms/1000.0,'unixepoch') expires_iso
+      $|to_char(to_timestamp(a.created_ms / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') created_iso,
+      $|to_char(to_timestamp(a.expires_ms / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') expires_iso
       $|FROM visible_artifacts a JOIN pipeline_current_run r ON r.id=$1
       $|WHERE ($3='' OR a.name=$3) ORDER BY a.id DESC LIMIT $4 OFFSET $5
     ),

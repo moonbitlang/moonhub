@@ -16,7 +16,7 @@ pub async fn expire_access_token(
   stored : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE access_token SET expires_at = datetime('now', '-1 day') WHERE token_hash = $1",
+    "UPDATE access_token SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 day', 'YYYY-MM-DD HH24:MI:SS') WHERE token_hash = $1",
     params=[stored],
   )
 }
@@ -83,7 +83,7 @@ pub async fn extend_token_expiry(
 ) -> String {
   client
   .query_one(
-    "UPDATE access_token SET expires_at=datetime('now', '+10 minutes') WHERE id=$1 RETURNING expires_at",
+    "UPDATE access_token SET expires_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+10 minutes', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1 RETURNING expires_at",
     params=[parent_id],
   )
   .get_name("expires_at")
@@ -257,7 +257,7 @@ pub async fn invalidate_invitation(
       "accept_invitation" =>
         "UPDATE invitation SET status = 'accepted' WHERE id = 41"
       "expire_invitation" =>
-        "UPDATE invitation SET expires_at = datetime('now', '-1 second') WHERE id = 41"
+        "UPDATE invitation SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second', 'YYYY-MM-DD HH24:MI:SS') WHERE id = 41"
       _ => fail("unknown fixture")
     },
   )
@@ -266,7 +266,7 @@ pub async fn invalidate_invitation(
 ///|
 pub async fn restore_invitation(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE invitation SET status = 'sent', expires_at = datetime('now', '+1 day') WHERE id = 41",
+    "UPDATE invitation SET status = 'sent', expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 day', 'YYYY-MM-DD HH24:MI:SS') WHERE id = 41",
   )
 }
 
@@ -325,7 +325,7 @@ pub async fn expire_session(
   token_hash : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE session SET expires_at = datetime('now') WHERE token_hash = $1",
+    "UPDATE session SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE token_hash = $1",
     params=[token_hash],
   )
 }
@@ -362,7 +362,7 @@ pub async fn password_reset_state(
 ///|
 pub async fn age_reset(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE password_reset SET created_at = datetime('now', '-2 minutes')",
+    "UPDATE password_reset SET created_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-2 minutes', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -418,7 +418,7 @@ pub async fn invalidate_reset(
   client.batch_execute(
     match mutation {
       "expire_password_reset" =>
-        "UPDATE password_reset SET expires_at = datetime('now', '-1 second')"
+        "UPDATE password_reset SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second', 'YYYY-MM-DD HH24:MI:SS')"
       "disable_alice" => "UPDATE \"user\" SET status = 'disabled' WHERE id = 1"
       "change_alice_email" =>
         "UPDATE \"user\" SET email = 'other@example.com' WHERE id = 1"
@@ -430,7 +430,7 @@ pub async fn invalidate_reset(
 ///|
 pub async fn restore_reset(client : @database.Database) -> Unit {
   client.batch_execute(
-    "UPDATE password_reset SET expires_at = datetime('now', '+30 minutes'); UPDATE \"user\" SET email = 'alice@example.com', status = 'active' WHERE id = 1;",
+    "UPDATE password_reset SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+30 minutes', 'YYYY-MM-DD HH24:MI:SS'); UPDATE \"user\" SET email = 'alice@example.com', status = 'active' WHERE id = 1;",
   )
 }
 
@@ -477,7 +477,7 @@ pub async fn outbox_count(client : @database.Database) -> Int32 {
 ///|
 pub async fn age_reset_past_limit(client : @database.Database) -> Int32 {
   client.execute(
-    "UPDATE password_reset SET created_at = datetime('now', '-61 minutes')",
+    "UPDATE password_reset SET created_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-61 minutes', 'YYYY-MM-DD HH24:MI:SS')",
   )
 }
 
@@ -1038,7 +1038,7 @@ pub async fn set_invitation_expiry(
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE invitation SET status = $1, expires_at = datetime('now', $2) WHERE id = $3",
+    "UPDATE invitation SET status = $1, expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + $2::text::interval, 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3",
     params=[status, offset, id],
   )
 }
@@ -1062,7 +1062,7 @@ pub async fn seed_sent_invitation_mail(
   client.execute(
     (
       #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template, status, last_error, sent_at)
-      #|VALUES ($1, 'guest@example.com', '<img src=x>', $2, 'team_invitation', 'failed', '<script>error</script>', datetime('now')),
+      #|VALUES ($1, 'guest@example.com', '<img src=x>', $2, 'team_invitation', 'failed', '<script>error</script>', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')),
       #|  ($3, 'guest@example.com', 'Other email', 'Unrelated secret', 'plain', 'pending', NULL, NULL)
     ),
     params=[id, body, id],
@@ -1087,7 +1087,7 @@ pub async fn expire_team_invitation(
   id : Int64,
 ) -> Int32 {
   client.execute(
-    "UPDATE invitation SET expires_at = datetime('now', '-1 second') WHERE id = $1",
+    "UPDATE invitation SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
     params=[id],
   )
 }

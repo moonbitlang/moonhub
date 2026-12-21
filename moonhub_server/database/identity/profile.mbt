@@ -38,7 +38,7 @@ pub async fn set_display_name(
   tx.execute(
     (
       #|UPDATE "user"
-      #|SET display_name = $1, updated_at = datetime('now')
+      #|SET display_name = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE id = $2
     ),
     params=[display_name, user_id.0],
@@ -66,7 +66,7 @@ pub async fn rename_personal_namespace(
   tx.execute(
     (
       #|UPDATE team
-      #|SET display_name = $1, updated_at = datetime('now')
+      #|SET display_name = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|WHERE name_key = $2 AND kind = 'personal'
     ),
     params=[display_name, name_key],

@@ -65,7 +65,7 @@ pub async fn claim_next_email(
       #|  AND NOT EXISTS (
       #|    SELECT 1 FROM password_reset AS r JOIN "user" AS u ON u.id = r.user_id
       #|    WHERE r.id = email_outbox.password_reset_id AND r.used_at IS NULL
-      #|      AND r.expires_at > datetime('now') AND u.status = 'active'
+      #|      AND r.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AND u.status = 'active'
       #|      AND u.email = r.email
       #|  )
     ),
@@ -81,7 +81,7 @@ pub async fn claim_next_email(
         #|    SELECT 1 FROM registration_email_verification v
         #|    JOIN registration_code c ON c.id = v.registration_code_id
         #|    WHERE v.id = email_outbox.registration_verification_id
-        #|      AND v.expires_at > datetime('now') AND c.expires_at > datetime('now')
+        #|      AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
         #|      AND c.redeemed_at IS NULL AND c.revoked_at IS NULL
         #|  )
       ),
@@ -116,8 +116,8 @@ pub async fn claim_next_email(
       #|SELECT id, to_email, subject, body
       #|FROM email_outbox
       #|WHERE status = 'pending'
-      #|  AND next_attempt_at <= datetime('now')
-      #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))
+      #|  AND next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+      #|  AND (locked_at IS NULL OR locked_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-5 minutes', 'YYYY-MM-DD HH24:MI:SS'))
       #|  AND NOT EXISTS (
       #|    SELECT 1 FROM collaboration_notification n JOIN collaboration_event e ON e.id=n.event_id
       #|    JOIN collaboration_thread t ON t.id=e.thread_id JOIN repository_transfer x ON x.repository_id=t.repository_id
@@ -125,13 +125,13 @@ pub async fn claim_next_email(
       #|  )
       #|  AND ((invitation_id IS NULL AND template <> 'team_invitation') OR EXISTS (
       #|    SELECT 1 FROM invitation WHERE invitation.id = email_outbox.invitation_id
-      #|      AND invitation.status = 'sent' AND invitation.expires_at > datetime('now')
+      #|      AND invitation.status = 'sent' AND invitation.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|  ))
       #|  AND (template <> 'registration_verification' OR EXISTS (
       #|    SELECT 1 FROM registration_email_verification v
       #|    JOIN registration_code c ON c.id = v.registration_code_id
       #|    WHERE v.id = email_outbox.registration_verification_id
-      #|      AND v.expires_at > datetime('now') AND c.expires_at > datetime('now')
+      #|      AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|      AND c.redeemed_at IS NULL AND c.revoked_at IS NULL
       #|  ))
       #|ORDER BY next_attempt_at, id
@@ -144,11 +144,11 @@ pub async fn claim_next_email(
     let claimed = tx.query_opt(
       (
         #|UPDATE email_outbox
-        #|SET locked_at = datetime('now'),
+        #|SET locked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
         #|    locked_by = $1 || ':' || gen_random_uuid()::text,
         #|    attempt_count = attempt_count + 1
         #|WHERE id = $2 AND status = 'pending'
-        #|  AND (locked_at IS NULL OR locked_at <= datetime('now', '-5 minutes'))
+        #|  AND (locked_at IS NULL OR locked_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-5 minutes', 'YYYY-MM-DD HH24:MI:SS'))
         #|RETURNING locked_by
       ),
       params=[worker_id, id],
@@ -180,7 +180,7 @@ pub async fn mark_delivered(
     (
       #|UPDATE email_outbox
       #|SET status = 'sent',
-      #|    sent_at = datetime('now'),
+      #|    sent_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       #|    provider_message_id = $1,
       #|    body = CASE template WHEN 'password_reset' THEN 'Password reset code removed after delivery.'
       #|      WHEN 'registration_verification' THEN 'Verification code removed after delivery.' ELSE body END,
@@ -207,7 +207,7 @@ pub async fn mark_failed(
       #|      WHEN attempt_count >= 10 THEN 'failed'
       #|      ELSE 'pending'
       #|    END,
-      #|    next_attempt_at = datetime('now', '+' || LEAST(attempt_count, 10) || ' minutes'),
+      #|    next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC' + (LEAST(attempt_count, 10)) * interval '1 minute', 'YYYY-MM-DD HH24:MI:SS'),
       #|    locked_at = NULL,
       #|    locked_by = NULL,
       #|    last_error = $1

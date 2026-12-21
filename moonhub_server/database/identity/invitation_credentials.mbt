@@ -25,7 +25,7 @@ pub async fn invitation_credentials(
       #|FROM invitation AS i JOIN email_outbox AS e ON e.invitation_id = i.id
       #|WHERE i.id = $1 AND i.team_id = $2 AND i.kind = 'team_member'
       #|  AND i.invited_user_id IS NULL
-      #|  AND i.status = 'sent' AND i.expires_at > datetime('now')
+      #|  AND i.status = 'sent' AND i.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
       #|  AND e.template = 'team_invitation'
       #|ORDER BY e.id DESC LIMIT 1
     ),

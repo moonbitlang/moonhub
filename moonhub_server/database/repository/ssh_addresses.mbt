@@ -28,7 +28,7 @@ pub async fn set_ssh(
       #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
       #|VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE SET
       #|  ssh_public_host = excluded.ssh_public_host, ssh_public_port = excluded.ssh_public_port,
-      #|  updated_by_user_id = excluded.updated_by_user_id, updated_at = datetime('now')
+      #|  updated_by_user_id = excluded.updated_by_user_id, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     ),
     params=[host, port, actor_id.0],
   )

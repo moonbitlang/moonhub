@@ -40,7 +40,7 @@ pub async fn publish(
   id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE repository SET ready = TRUE, default_branch = $1, updated_at = datetime('now') WHERE id = $2",
+    "UPDATE repository SET ready = TRUE, default_branch = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $2",
     params=[branch, id],
   )
 }
@@ -48,7 +48,7 @@ pub async fn publish(
 ///|
 pub async fn finish_job(tx : @database.DbTransaction, id : Int64) -> Int32 {
   tx.execute(
-    "UPDATE repository_job SET status = 'succeeded', stage_token = '', last_error = NULL, updated_at = datetime('now') WHERE repository_id = $1",
+    "UPDATE repository_job SET status = 'succeeded', stage_token = '', last_error = NULL, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE repository_id = $1",
     params=[id],
   )
 }
@@ -80,7 +80,7 @@ pub async fn claim_job(
   stage_token : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET status = 'running', stage_token = $1, attempt_count = attempt_count + 1, updated_at = datetime('now'), last_error = NULL WHERE repository_id = $2 AND status = $3 AND stage_token = $4",
+    "UPDATE repository_job SET status = 'running', stage_token = $1, attempt_count = attempt_count + 1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), last_error = NULL WHERE repository_id = $2 AND status = $3 AND stage_token = $4",
     params=[token, id, status, stage_token],
   )
 }
@@ -94,7 +94,7 @@ pub async fn fail_job(
   stage_token : String,
 ) -> Int32 {
   client.execute(
-    "UPDATE repository_job SET status = 'failed', last_error = $1, updated_at = datetime('now') WHERE repository_id = $2 AND status=$3 AND stage_token=$4",
+    "UPDATE repository_job SET status = 'failed', last_error = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE repository_id = $2 AND status=$3 AND stage_token=$4",
     params=[message, id, status, stage_token],
   )
 }

@@ -278,15 +278,15 @@ if grep -Eq 'Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED
 fi
 # Verify the private failure reason through the trusted container, not the UI.
 "${compose[@]}" exec -T --user git web node --no-warnings -e '
-const { openDeploymentPostgres } = require("/app/deploy/postgres-client.cjs");
+const { openPostgres } = require("/app/deploy/postgres-client.cjs");
 (async () => {
-  const db = await openDeploymentPostgres(process.env.MOONHUB_POSTGRES_CONFIG, true);
+  const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
   try {
-    const job = await db.prepare("SELECT j.last_error FROM repository_job j JOIN repository r ON r.id = j.repository_id WHERE r.name = $1").get("imported");
+    const job = (await db.query("SELECT j.last_error FROM repository_job j JOIN repository r ON r.id = j.repository_id WHERE r.name = $1", ["imported"])).rows[0];
     if (!/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(job?.last_error || "")) {
       throw new Error("The rejected import did not record a host-verification failure");
     }
-  } finally { await db.close(); }
+  } finally { await db.end(); }
 })();
 '
 if git ls-remote "ssh://git@127.0.0.1:$ssh_port/smoke-team/imported.git" > "$tmp/denied" 2>&1; then

@@ -4,7 +4,7 @@ pub async fn cancel_merge_runs(
   merge_request_id : Int64,
 ) -> Int32 {
   tx.execute(
-    "UPDATE pipeline_current_run SET cancel_requested = TRUE, updated_at = datetime('now') WHERE merge_check_id IN (SELECT id FROM merge_check WHERE merge_request_id = $1) AND status <> 'completed' AND cancel_requested = FALSE",
+    "UPDATE pipeline_current_run SET cancel_requested = TRUE, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE merge_check_id IN (SELECT id FROM merge_check WHERE merge_request_id = $1) AND status <> 'completed' AND cancel_requested = FALSE",
     params=[merge_request_id],
   )
 }
@@ -95,7 +95,7 @@ pub async fn defer_check(
   client.execute(
     (
       #|UPDATE merge_request
-      #|SET checks_poll_after = LEAST(checks_poll_after, CAST(strftime('%s', 'now') AS BIGINT) + 1)
+      #|SET checks_poll_after = LEAST(checks_poll_after, floor(extract(epoch FROM clock_timestamp()))::bigint + 1)
       #|WHERE id = $1 AND current_version = $2 AND check_generation = $3
       #|  AND comparison_requested = $4 AND checks_poll_after = $5
     ),
@@ -132,7 +132,7 @@ pub async fn next_check(client : @database.Database) -> CheckCandidate? {
     (
       #|SELECT m.id, m.number, r.id AS repository_id, r.team_id, r.name, t.name_key AS owner
       #|FROM merge_request m JOIN repository r ON r.id = m.repository_id JOIN team t ON t.id = r.team_id
-      #|WHERE r.ready = TRUE AND m.checks_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
+      #|WHERE r.ready = TRUE AND m.checks_poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
       #|  AND ((m.status = 'open' AND m.draft = FALSE) OR EXISTS (
       #|    SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id
       #|      AND (c.state IN ('pending', 'queued', 'running', 'awaiting_approval') OR EXISTS (
@@ -173,8 +173,8 @@ pub async fn claim_check(
   client
   .query_opt(
     (
-      #|UPDATE merge_request SET checks_poll_after = CAST(strftime('%s', 'now') AS BIGINT) + 5
-      #|WHERE id = $1 AND checks_poll_after <= CAST(strftime('%s', 'now') AS BIGINT)
+      #|UPDATE merge_request SET checks_poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5
+      #|WHERE id = $1 AND checks_poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
       #|RETURNING id, current_version, check_generation, comparison_requested, checks_poll_after
     ),
     params=[id],
@@ -240,7 +240,7 @@ pub async fn queued_checks(
 ) -> Array[PendingCheck] {
   client
   .query_all(
-    "SELECT c.id, c.workflow_path, c.requested_by_user_id, u.name_key FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id JOIN \"user\" u ON u.id = c.requested_by_user_id WHERE m.id = $1 AND m.status = 'open' AND m.draft = FALSE AND c.version = m.current_version AND c.generation = m.check_generation AND c.state = 'pending' AND c.retry_after <= CAST(strftime('%s', 'now') AS BIGINT) ORDER BY c.id LIMIT 16",
+    "SELECT c.id, c.workflow_path, c.requested_by_user_id, u.name_key FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id JOIN \"user\" u ON u.id = c.requested_by_user_id WHERE m.id = $1 AND m.status = 'open' AND m.draft = FALSE AND c.version = m.current_version AND c.generation = m.check_generation AND c.state = 'pending' AND c.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint ORDER BY c.id LIMIT 16",
     params=[id],
   )
   .map(decode_pending_check)

@@ -67,7 +67,7 @@ pub async fn save_secret(
   workflow_path : String,
 ) -> RepositorySecret {
   let row = tx.query_one(
-    "INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path) VALUES ($1, $2, $3, $4, $5) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, branch = excluded.branch, workflow_path = excluded.workflow_path, version = excluded.version, updated_at = datetime('now') RETURNING name, branch, workflow_path, version, created_at, updated_at",
+    "INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path) VALUES ($1, $2, $3, $4, $5) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, branch = excluded.branch, workflow_path = excluded.workflow_path, version = excluded.version, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') RETURNING name, branch, workflow_path, version, created_at, updated_at",
     params=[repository_id.0, name, value, branch, workflow_path],
   )
   secret_metadata(row)
