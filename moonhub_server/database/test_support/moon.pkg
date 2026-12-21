@@ -1,4 +1,5 @@
 import {
+  "moonbitstack/moondb",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
   "moonbitlang/core/env",

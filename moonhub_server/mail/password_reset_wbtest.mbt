@@ -2,9 +2,7 @@
 async test "reset mail delivers through SMTP and removes the delivered code from the outbox" {
   @db_test.with_ssh_test_db(pool => {
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET email = 'alice@example.com' WHERE id = 1",
-      )
+      let _ = @db_test.set_alice_email(client)
     })
     @identity.request_password_reset(pool, "alice@example.com")
     @async.with_task_group(group => {
@@ -36,10 +34,10 @@ async test "reset mail delivers through SMTP and removes the delivered code from
       )
       assert_true(transcript.data.contains("Reset code: "))
       pool.with_client(client => {
-        let row = client.query_one("SELECT body, status FROM email_outbox")
-        assert_eq((row.get_name("status") : String), "sent")
+        let row = @db_test.only_message(client)
+        assert_eq((row.status : String), "sent")
         assert_eq(
-          (row.get_name("body") : String),
+          (row.body : String),
           "Password reset code removed after delivery.",
         )
       })
@@ -51,22 +49,17 @@ async test "reset mail delivers through SMTP and removes the delivered code from
 async test "mail worker discards invalid reset mail while continuing to deliver ordinary messages" {
   for
     mutation in [
-      "UPDATE password_reset SET expires_at = datetime('now', '-1 second')", "UPDATE password_reset SET used_at = datetime('now')",
-      "UPDATE \"user\" SET status = 'disabled' WHERE id = 1", "UPDATE \"user\" SET email = 'other@example.com' WHERE id = 1",
-      "DELETE FROM \"user\" WHERE id = 1",
+      "expire_password_reset", "use_password_reset", "disable_alice", "change_alice_email",
+      "delete_alice",
     ] {
     @db_test.with_ssh_test_db(pool => {
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE \"user\" SET email = 'alice@example.com' WHERE id = 1",
-        )
+        let _ = @db_test.set_alice_email(client)
       })
       @identity.request_password_reset(pool, "alice@example.com")
       pool.with_client(client => {
-        client.batch_execute(mutation)
-        let _ = client.execute(
-          "INSERT INTO email_outbox (to_email, subject, body) VALUES ('alice@example.com', 'Ordinary email', 'Unchanged')",
-        )
+        @db_test.invalidate_reset_mail(client, mutation)
+        let _ = @db_test.enqueue_alice_mail(client)
       })
       let message = claim_next_email(pool, "test-worker").unwrap()
       assert_eq(message.subject, "Ordinary email")
@@ -74,12 +67,10 @@ async test "mail worker discards invalid reset mail while continuing to deliver 
       mark_email_delivered(pool, message, "test-provider")
       assert_true(claim_next_email(pool, "test-worker") is None)
       pool.with_client(client => {
-        let row = client.query_one(
-          "SELECT body, status FROM email_outbox WHERE template = 'password_reset'",
-        )
-        assert_eq((row.get_name("status") : String), "failed")
+        let row = @db_test.reset_message(client)
+        assert_eq((row.status : String), "failed")
         assert_eq(
-          (row.get_name("body") : String),
+          (row.body : String),
           "Password reset code is no longer valid.",
         )
       })

@@ -3,13 +3,8 @@ async test "login accepts usernames and normalized full emails without changing 
   @db_test.with_ssh_test_db(pool => {
     let password = " LoginPassword123 "
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET password_hash = ? WHERE id IN (1, 2)",
-        params=[hash_password(password)],
-      )
-      let _ = client.execute(
-        "UPDATE \"user\" SET email = 'alice+work@example.com' WHERE id = 1",
-      )
+      let _ = @db_test.set_fixture_password(client, hash_password(password))
+      let _ = @db_test.set_work_email(client)
     })
     for
       identifier in [
@@ -51,14 +46,7 @@ async test "email login respects invitation activation revocation and expiry" {
   @db_test.with_ssh_test_db(pool => {
     let password = "InvitationPassword123"
     pool.with_client(client => {
-      let _ = client.execute(
-        (
-          #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash,
-          #|  team_id, team_role, invited_by_user_id)
-          #|VALUES (41, 'team_member', 'guest+team@example.com', 'guest', 'Guest', ?, 3, 'member', 3)
-        ),
-        params=[hash_password(password)],
-      )
+      let _ = @db_test.seed_guest_invitation(client, hash_password(password))
     })
     for
       identifier in [
@@ -77,17 +65,16 @@ async test "email login respects invitation activation revocation and expiry" {
     )
     for
       mutation in [
-        "UPDATE invitation SET status = 'revoked' WHERE id = 41", "UPDATE invitation SET status = 'expired' WHERE id = 41",
-        "UPDATE invitation SET status = 'accepted' WHERE id = 41", "UPDATE invitation SET expires_at = datetime('now', '-1 second') WHERE id = 41",
+        "revoke_invitation", "mark_invitation_expired", "accept_invitation", "expire_invitation",
       ] {
-      pool.with_client(client => client.batch_execute(mutation))
+      pool.with_client(client => {
+        @db_test.invalidate_invitation(client, mutation)
+      })
       assert_true(
         authenticate_user(pool, "guest+team@example.com", password) is None,
       )
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE invitation SET status = 'sent', expires_at = datetime('now', '+1 day') WHERE id = 41",
-        )
+        let _ = @db_test.restore_invitation(client)
       })
     }
     let login = authenticate_user(pool, "guest+team@example.com", password).unwrap()
@@ -116,17 +103,10 @@ async test "existing accounts never fall back to matching invitation credentials
     let password = "AccountPassword123"
     let invitation_password = "InvitationPassword123"
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET email = 'alice@example.com', password_hash = ? WHERE id = 1",
-        params=[hash_password(password)],
-      )
-      let _ = client.execute(
-        (
-          #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash,
-          #|  team_id, team_role, invited_by_user_id)
-          #|VALUES ('team_member', 'alice@example.com', 'alice', 'Alice', ?, 3, 'member', 3)
-        ),
-        params=[hash_password(invitation_password)],
+      let _ = @db_test.set_alice_credentials(client, hash_password(password))
+      let _ = @db_test.seed_alice_invitation(
+        client,
+        hash_password(invitation_password),
       )
     })
     for identifier in ["alice", "alice@example.com"] {
@@ -135,9 +115,7 @@ async test "existing accounts never fall back to matching invitation credentials
       )
     }
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET status = 'disabled' WHERE id = 1",
-      )
+      let _ = @db_test.disable_alice(client)
     })
     for identifier in ["alice", "ALICE@EXAMPLE.COM"] {
       assert_true(authenticate_user(pool, identifier, password) is None)
@@ -146,10 +124,8 @@ async test "existing accounts never fall back to matching invitation credentials
       )
     }
     pool.with_client(client => {
-      assert_true(client.query_all("SELECT id FROM session").is_empty())
-      assert_true(
-        client.query_all("SELECT id FROM invitation_session").is_empty(),
-      )
+      assert_true(@db_test.session_count(client) == 0)
+      assert_true(@db_test.invitation_session_count(client) == 0)
     })
   })
 }
@@ -161,10 +137,9 @@ async test "concurrent session lookups preserve the row and enforce account and 
     let token = pool.with_client(client => {
       client.with_transaction(tx => create_session_token(tx, alice))
     })
-    let params : Array[&@database.DbParam] = [hash_token(token)]
-    let version = "SELECT xmin::text AS revision FROM session WHERE token_hash = ?"
+    let token_hash = hash_token(token)
     let before : String = pool.with_client(client => {
-      client.query_one(version, params~).get_name("revision")
+      @db_test.session_revision(client, token_hash)
     })
     @async.with_task_group(group => {
       for _ in 0..<4 {
@@ -176,22 +151,15 @@ async test "concurrent session lookups preserve the row and enforce account and 
     assert_eq(lookup_session_user(pool, token).unwrap().id, alice)
     pool.with_client(client => {
       assert_eq(
-        (client.query_one(version, params~).get_name("revision") : String),
+        (@db_test.session_revision(client, token_hash) : String),
         before,
       )
-      client.batch_execute(
-        "UPDATE \"user\" SET status = 'disabled' WHERE id = 1",
-      )
+      ignore(@db_test.disable_alice(client))
     })
     assert_true(lookup_session_user(pool, token) is None)
     pool.with_client(client => {
-      client.batch_execute("UPDATE \"user\" SET status = 'active' WHERE id = 1")
-      ignore(
-        client.execute(
-          "UPDATE session SET expires_at = datetime('now') WHERE token_hash = ?",
-          params~,
-        ),
-      )
+      @db_test.activate_alice(client)
+      ignore(@db_test.expire_session(client, token_hash))
     })
     assert_true(lookup_session_user(pool, token) is None)
   })

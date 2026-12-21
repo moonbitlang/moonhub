@@ -1,17 +1,7 @@
 ///|
 async test "accepting a team invitation also provisions the member's personal namespace" {
   @db_test.with_ssh_test_db(pool => {
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO team (name_key, display_name, kind) VALUES ('acme', 'Acme', 'org');
-          #|INSERT INTO invitation (id, kind, email, name_key, display_name,
-          #|  password_hash, team_id, team_role, invited_by_user_id)
-          #|VALUES (9, 'team_member', 'newcomer@example.com', 'newcomer', 'Newcomer',
-          #|  'test', (SELECT id FROM team WHERE name_key='acme'), 'member', 3);
-        ),
-      )
-    })
+    pool.with_client(client => @db_test.seed_reserved_names(client))
     let invitation : InvitationSession = {
       id: 9L,
       name_key: "newcomer",
