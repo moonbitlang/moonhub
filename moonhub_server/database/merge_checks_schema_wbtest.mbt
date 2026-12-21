@@ -19,7 +19,6 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     assert_eq(
       (
         pool

@@ -13,9 +13,6 @@ if (a[0] === 'pipeline-provider-ensure') {
 }
 const line = a.join(' ');
 fs.appendFileSync(process.env.TEST_LOG, line + '\n');
-if (line.includes(' up ') && line.includes('web ssh')) {
-  fs.appendFileSync(process.env.TEST_LOG, 'web-start-period ' + (process.env.MOONHUB_WEB_START_PERIOD || 'default') + '\n');
-}
 if (a[0] === 'compose' && a.includes('build')) {
   fs.appendFileSync(process.env.TEST_LOG, 'compose-base ' + process.env.MOONHUB_BASE_IMAGE + '\n');
 }
@@ -31,7 +28,7 @@ const roles = process.env.TEST_BASIC === '1' ? ['web', 'ssh'] : ['web', 'ssh', '
 const volume = (Destination, Name) => ({ Type: 'volume', Destination, Name, RW: true });
 const bind = Destination => ({ Type: 'bind', Destination, Source: '/old/secret', RW: false });
 const containers = roles.map((role, i) => ({
-  State: { Running: role !== 'pipeline-provider' }, Id: role + '-id', Image: id(i < 2 ? 1 : i),
+  Id: role + '-id', Image: id(i < 2 ? 1 : i),
   Config: { Labels: { 'com.docker.compose.service': role }, Env: role === 'pipeline-provider' ? ['MOONHUB_RUNNER_IMAGE=old-runner:tag'] : ['LITERAL=$not_an_env'],
     Entrypoint: ['/entrypoint'], Cmd: [role], User: '', WorkingDir: '/app',
     Healthcheck: { Test: ['CMD-SHELL', 'test "$(true)" = ""'], Interval: 1000000000, Timeout: 1000000000, Retries: 3 } },
@@ -94,8 +91,7 @@ if (a[0] === 'compose' && line.endsWith('config --format json')) {
 else if (a.at(-1) === '-' && a.includes('node') && ['exec', 'run'].includes(a[0])) {
   if (!fs.readFileSync(0, 'utf8').includes('current_schema()')) process.exit(1);
   if (a[0] === 'run' && fail === 'empty-schema') process.exit(1);
-  const version = process.env.TEST_SCHEMA_VERSION || '81';
-  out(version + ':' + (a[0] === 'run' && fail === 'wrong-schema' ? '2' : '1').repeat(64));
+  out((a[0] === 'run' && fail === 'wrong-schema' ? '2' : '1').repeat(64));
 }
 else if (line.startsWith('image inspect ')) {
   if (fail === 'image') process.exit(1);

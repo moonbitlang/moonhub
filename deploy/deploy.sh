@@ -302,7 +302,7 @@ validate_upgrade() {
   candidate=$(docker run --rm -i --pull never --network "$network" \
     --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
     "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
-  if [[ ! "$live" =~ ^81:[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
+  if [[ ! "$live" =~ ^[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
     printf 'Candidate PostgreSQL database or schema differs from running Web. Refusing upgrade.\n' >&2
     return 1
   fi

@@ -7,7 +7,6 @@ async test "baseline preserves repository variables and cascades deletion" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     {
       assert_eq(
         (

@@ -5,7 +5,6 @@ async test "baseline disables self approval and validates policy updates" {
       "INSERT INTO branch_rule (repository_id, branch, required_approvals) VALUES (1, 'main', 1); INSERT INTO branch_required_check (repository_id, branch, workflow_path) VALUES (1, 'main', '.github/workflows/check.yml');",
     )
     initialize_db(pool)
-    initialize_db(pool)
     {
       let rule = pool.query_one(
         "SELECT required_approvals, allow_self_approval FROM branch_rule WHERE repository_id = 1 AND branch = 'main'",

@@ -19,7 +19,6 @@ async test "baseline defaults artifact kind and protects cache scope" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     let row = pool.query_one("SELECT * FROM pipeline_artifact WHERE id=1")
     assert_eq((row.get_name("kind") : String), "artifact")
     assert_eq((row.get_name("name") : String), "bundle")

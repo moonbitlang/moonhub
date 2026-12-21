@@ -17,7 +17,6 @@ async test "baseline keeps missing run context explicit and immutable" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     {
       let row = pool.query_one("SELECT * FROM pipeline_run WHERE id = 1")
       assert_true((row.get_name("context_json") : String?) is None)

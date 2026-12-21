@@ -48,6 +48,14 @@ test('managed preflight requires explicit provider identity and matching x64 dec
   assert.deepEqual(db.prepare('SELECT * FROM pipeline_provider ORDER BY id').all(),before,'read-only policy inspection mutated provider state');
 }));
 
+test('preflight refuses an incomplete schema even with no managed images',()=>fixture(({db,execute})=>{
+  db.exec('ALTER TABLE pipeline_provider_repository RENAME TO missing_repository_grants');
+  assert.notEqual(execute('preflight','dind',JSON.stringify({format:1,provider:{id:'1',name:'dind'},environments:[]})).status,0);
+  db.exec('ALTER TABLE missing_repository_grants RENAME TO pipeline_provider_repository');
+  db.exec('ALTER TABLE pipeline_provider_environment RENAME TO missing_environments');
+  assert.notEqual(execute('inventory','dind').status,0);
+}));
+
 test('one transaction updates all managed variants and preserves fixed environments, IDs and authorization',()=>fixture(({db,command,journal,provider})=>{
   const saved=journal(),unrelated=db.prepare('SELECT * FROM pipeline_provider WHERE id=2').get();
   assert.notEqual(provider().paused,true);db.exec('UPDATE pipeline_provider SET paused=TRUE WHERE id=1');

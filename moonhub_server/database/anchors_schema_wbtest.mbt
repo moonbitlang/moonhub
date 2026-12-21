@@ -20,7 +20,6 @@ async test "baseline preserves unanchored discussions and prevents moving saved 
     )
     let before = pool.query_all("SELECT id FROM collaboration_event").length()
     initialize_db(pool)
-    initialize_db(pool)
     let thread = pool.query_one("SELECT * FROM merge_discussion WHERE id=10")
     assert_eq((thread.get_name("anchor") : String?), None)
     assert_true((thread.get_name("resolved") : Bool))

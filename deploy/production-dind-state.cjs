@@ -26,23 +26,19 @@ async function main() {
       const active = (await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'").get(provider.id)).count;
       if (active) throw new Error('Active Docker attempts prevent controller replacement');
     };
-    const columns = (await db.prepare("SELECT column_name AS name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='pipeline_provider_environment'").all()).map(row => row.name);
-    const hasHistory = columns.includes('current_environment_id');
-    const environments = async () => columns.length ? (await db.prepare('SELECT * FROM pipeline_provider_environment WHERE provider_id=$1' + (hasHistory ? ' AND current_environment_id IS NULL ORDER BY ordinal,id' : ' ORDER BY id')).all(provider.id)).map((row,index) => ({
+    const environments = async () => (await db.prepare(`
+      SELECT id,name,environment_json,labels_json,is_default,ordinal,release_json
+      FROM pipeline_provider_environment
+      WHERE provider_id=$1 AND current_environment_id IS NULL ORDER BY ordinal,id
+    `).all(provider.id)).map(row => ({
       id:String(row.id), name:row.name, environment:JSON.parse(row.environment_json), labels_json:row.labels_json,
-      is_default:Number(row.is_default), ordinal:Number(row.ordinal === undefined ? index : row.ordinal), release_json:row.release_json || null,
-    })) : [];
-    const authorization = async () => {
-      const tables = ['pipeline_provider_label','pipeline_provider_repository','pipeline_runner_group_provider'];
-      const entries = [];
-      for (const table of tables) {
-        const exists = await db.prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=$1').get(table);
-        const order = table === 'pipeline_provider_label' ? 'label' : table === 'pipeline_provider_repository' ? 'repository_id' : 'group_id';
-        const rows = exists ? await db.prepare('SELECT * FROM ' + table + ' WHERE provider_id=$1 ORDER BY ' + order).all(provider.id) : [];
-        entries.push([table, rows]);
-      }
-      return entries;
-    };
+      is_default:Number(row.is_default), ordinal:Number(row.ordinal), release_json:row.release_json || null,
+    }));
+    const authorization = async () => [
+      ['pipeline_provider_label', await db.prepare('SELECT * FROM pipeline_provider_label WHERE provider_id=$1 ORDER BY label').all(provider.id)],
+      ['pipeline_provider_repository', await db.prepare('SELECT * FROM pipeline_provider_repository WHERE provider_id=$1 ORDER BY repository_id').all(provider.id)],
+      ['pipeline_runner_group_provider', await db.prepare('SELECT * FROM pipeline_runner_group_provider WHERE provider_id=$1 ORDER BY group_id').all(provider.id)],
+    ];
     const snapshot = async () => ({id:String(provider.id),name:provider.name,mode:provider.mode,revoked:Number(provider.revoked),
       repository_scope:provider.repository_scope, authorization:await authorization(), revision:String(provider.config_revision),
       config, environments:await environments()});
@@ -88,7 +84,6 @@ async function main() {
       console.log(JSON.stringify({format:1,policy:JSON.parse(argument),before:await snapshot(),managed:managed.map(value => value.id)}));
     } else if (operation === 'switch-release') {
       await inactive();
-      if (!hasHistory) fail('Upgrade Web to schema 68 before switching managed images');
       const journal = JSON.parse(argument);
       if (journal.format !== 2 || !equal(await snapshot(),journal.before)) fail('Configuration or authorization changed after preflight; refusing release switch');
       const managed = (await validatePolicy(journal.policy)).map(value => value.id);
