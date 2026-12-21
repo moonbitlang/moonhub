@@ -13,6 +13,7 @@ if [ -f /run/secrets/moonhub-postgres/root.crt ]; then
 fi
 
 case "${1:-web}" in
+  --migrate-only) exec gosu git moonhub "$@" ;;
   web)
     install -d -o git -g git -m 0750 /data /data/repos /data/mail_outbox
     install -d -m 0700 -o git -g git /run/moonhub /run/moonhub/ssh-import

@@ -6,7 +6,12 @@ const { openPostgres } = require('./deploy/postgres-client.cjs');
 async function main() {
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
   try {
-    await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await db.query('BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY');
+    // Take a fresh statement snapshot after acquiring the application's write lock.
+    if (process.env.MOONHUB_VERIFY_STOPPED === '1') {
+      const lock = await db.query('SELECT pg_try_advisory_xact_lock(6430126808) AS acquired');
+      if (!lock.rows[0].acquired) throw new Error('Database busy');
+    }
     const { rows } = await db.query(`
       SELECT current_database() AS database, current_schema() AS schema,
              version, 'moonhub_schema'::regclass::oid AS version_table,
@@ -22,9 +27,10 @@ async function main() {
     }
     await db.query('COMMIT');
     // Keep connection details and site identifiers out of the deployment log.
-    const identity = [db.host, db.port, rows[0]];
+    const { version, ...site } = rows[0];
+    const identity = [db.host, db.port, site];
     const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-    console.log(`${rows[0].version}:${digest}`);
+    console.log(`${version}:${digest}`);
   } finally {
     await db.end();
   }
