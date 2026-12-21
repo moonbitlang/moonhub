@@ -233,6 +233,9 @@ pub async fn initialize_db(pool : Database) -> Unit {
   let current_runs = @fs.read_file(
     database_asset_path("db/postgres/079_current_runs.sql"),
   ).text()
+  let remove_unused_columns = @fs.read_file(
+    database_asset_path("db/postgres/080_remove_unused_columns.sql"),
+  ).text()
   let remove_token_usage = @fs.read_file(
     database_asset_path(
       "db/migrations/077_remove_access_token_last_used_at.sql",
@@ -259,7 +262,7 @@ pub async fn initialize_db(pool : Database) -> Unit {
           ]),
         )
       } else if current is Some(row) &&
-        [68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L, 76L, 77L, 78L].contains(
+        [68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L, 76L, 77L, 78L, 79L].contains(
           row.get_name("version"),
         ) {
         if (row.get_name("version") : Int64) == 68L {
@@ -293,7 +296,10 @@ pub async fn initialize_db(pool : Database) -> Unit {
         if (row.get_name("version") : Int64) < 78L {
           tx.batch_execute(pipeline_scheduling)
         }
-        tx.batch_execute(current_runs)
+        if (row.get_name("version") : Int64) < 79L {
+          tx.batch_execute(current_runs)
+        }
+        tx.batch_execute(remove_unused_columns)
         ignore(
           tx.execute("UPDATE moonhub_schema SET version = ?", params=[
             database_schema_version,

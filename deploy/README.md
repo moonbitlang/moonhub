@@ -305,7 +305,7 @@ server configuration, not ordinary Git objects.
 repositories must be explicitly registered and associated with a team before
 they are available through either the web UI or SSH. Database initialization
 runs in `web` before the server becomes healthy. Web creates PostgreSQL schema
-79 on an empty database and upgrades schemas 68 through 78. See
+80 on an empty database and upgrades schemas 68 through 79. See
 [database initialization and upgrades](../db/README.md). SSH waits for Web
 initialization and never changes the schema from an authentication request.
 

@@ -1,17 +1,22 @@
 # Database initialization and upgrades
 
 MoonHub requires [PostgreSQL 16 or later](postgres/README.md). The current
-schema is **79**. Web runs `database.initialize_db` before becoming healthy.
+schema is **80**. Web runs `database.initialize_db` before becoming healthy.
 On an empty database it installs the functions, tables, constraints, triggers
 and merge queue definitions under `db/postgres/`. The version row in
 `moonhub_schema` commits in the same transaction. An existing database at
-version 68 through 78 receives only the missing migrations. Other versions
+version 68 through 79 receives only the missing migrations. Other versions
 are rejected. SSH, Git hooks and management commands require the current
 schema. Keep the SQL assets with the matching server executable.
 
-## Upgrading to 79
+## Upgrading to 80
 
-Read the [offline cutover and recovery procedure](../docs/schema-79.md).
+Migration 080 drops `session.last_seen_at`, `merge_request.reviews_poll_after`,
+`email_outbox.payload`, `repository.display_name` and `repository.git_path`.
+Check external queries and export any values you need before upgrading.
+Session lookups no longer write an activity timestamp.
+
+For versions before 79, also read the [offline cutover and recovery procedure](../docs/schema-79.md).
 Migration 079 isolates pre-V10 runs, expires their credentials and retires
 old concurrency reservations and merge checks while retaining historical rows.
 
@@ -19,7 +24,7 @@ old concurrency reservations and merge checks while retaining historical rows.
    Take a full backup. Capture a separate, consistent PostgreSQL recovery
    point alongside the repositories, file stores and deployment state.
 2. Start the new Web service. Wait for it to become healthy and verify that
-   `SELECT version FROM moonhub_schema` returns 79. Start the matching SSH
+   `SELECT version FROM moonhub_schema` returns 80. Start the matching SSH
    and worker services. Never mix versions during this upgrade.
 3. To roll back, stop the services and restore the pre-upgrade database, data
    and matching application images. See [recovery](../deploy/README.md#standard-restores).
