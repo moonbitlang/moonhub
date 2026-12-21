@@ -8,7 +8,7 @@ async function main() {
     const provider = process.argv[2];
     db = await openPostgres(config);
     const row = provider
-      ? (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt a JOIN pipeline_provider p ON p.id = a.provider_id WHERE p.name = $1 AND a.status <> 'completed'", [provider])).rows[0]
+      ? (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt a JOIN pipeline_provider p ON p.id = a.provider_id WHERE p.name = $1 AND p.revoked=FALSE AND a.status <> 'completed'", [provider])).rows[0]
       : (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'")).rows[0];
     console.log(row.count);
   } catch {

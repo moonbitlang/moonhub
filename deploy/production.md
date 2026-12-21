@@ -227,13 +227,14 @@ only the default image. It rejects
 an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 (default 180 seconds, maximum 600).
 
-Preflight accepts [schema 81 or 82](../db/README.md) and checks that the running
-and candidate images see the same database and version. Before switching from
-81, capture a consistent PostgreSQL backup alongside the stopped services'
-volumes. Web upgrades 81 to 82 on startup. Rolling back to an 81 image after
-the migration commits requires restoring that database recovery point too. Web health checks have a 15-second
-start period. Deployment waits up to 300 seconds by default, configurable
-with `MOONHUB_DEPLOY_WAIT_TIMEOUT`.
+Preflight accepts [schema 81, 82 or 83](../db/README.md) and checks that the
+running and candidate images see the same database and version. Before
+switching from 81, capture a consistent PostgreSQL backup alongside the stopped
+services' volumes. Web upgrades the database to schema 83 on startup. Rolling
+back to an older image after the migration commits requires restoring that
+database recovery point too. Web health checks have a 15-second start period.
+Deployment waits up to 300 seconds by default, configurable with
+`MOONHUB_DEPLOY_WAIT_TIMEOUT`.
 
 If the controller backup contains `web-switch-pending`, leave claims paused
 and controllers stopped. Preserve `provider-state.json`, DinD and runner

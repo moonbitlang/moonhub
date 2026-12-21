@@ -143,7 +143,7 @@ pub async fn provider_exists(
 ) -> Unit? {
   tx
   .query_opt(
-    "SELECT id FROM pipeline_provider WHERE name = $1 OR token_hash = $2 LIMIT 1",
+    "SELECT id FROM pipeline_provider WHERE (name = $1 AND revoked = FALSE) OR token_hash = $2 LIMIT 1",
     params=[name, hash],
   )
   .map(_ => ())
@@ -261,7 +261,10 @@ pub async fn provider_named(
   name : String,
 ) -> ProviderRecord? {
   tx
-  .query_opt("SELECT * FROM pipeline_provider WHERE name = $1", params=[name])
+  .query_opt(
+    "SELECT * FROM pipeline_provider WHERE name = $1 AND revoked = FALSE",
+    params=[name],
+  )
   .map(decode_provider)
 }
 

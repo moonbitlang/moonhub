@@ -16,7 +16,7 @@ async function main() {
       if (saved?.format !== 2 || !/^[1-9][0-9]*$/.test(saved.before?.id || '')) throw new Error('Invalid recovery provider identity');
       await db.query(`UPDATE pipeline_provider SET paused=TRUE WHERE id=$1`, [BigInt(saved.before.id)]);
     } else {
-    const query = 'SELECT * FROM pipeline_provider WHERE name=$1';
+    const query = 'SELECT * FROM pipeline_provider WHERE name=$1 AND revoked=FALSE';
     const provider = (await db.query(query, [name])).rows[0];
     if (!provider || provider.mode !== 'docker' || provider.revoked) throw new Error('Expected the existing active Docker provider');
     const config = JSON.parse(provider.config_json);

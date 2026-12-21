@@ -102,6 +102,30 @@ async test "site admins can create, pause, and revoke pipeline providers" {
         @identity.active_user_by_name(pool, "admin"),
       )[0].revoked,
     )
+    ignore(
+      @runtime.Coordinator::new(pool).create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "active-provider",
+        "b".repeat(64),
+        ["self-hosted", "linux"],
+        [],
+        scope=@runtime.ProviderScope::parse("all"),
+      ),
+    )
+    let (listed_response, listed_body) = @web_testkit.http_get_path_with_cookie(
+      port, "/-/admin/pipelines/providers", admin_cookie,
+    )
+    assert_eq(listed_response.code, 200)
+    assert_true(
+      listed_body.contains(
+        "<details class=\"secondary-details revoked-provider-history\"><summary>Revoked providers (1)</summary>",
+      ),
+    )
+    assert_true(listed_body.contains("web-provider"))
+    assert_true(!listed_body.contains("aria-label=\"Configure web-provider\""))
+    assert_true(
+      listed_body.contains("aria-label=\"Configure active-provider\""),
+    )
   })
 }
 
