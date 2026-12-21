@@ -34,7 +34,6 @@ async test "baseline stores image and file attachments and cascades references" 
       )
     }
     initialize_db(pool)
-    initialize_db(pool)
     assert_eq(pool.query_all("SELECT id FROM attachment").length(), 2)
     let row = pool.query_one(
       "SELECT filename,byte_size,claimed FROM attachment WHERE id=$1",

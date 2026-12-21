@@ -49,11 +49,9 @@ removal and wait ten minutes before deletion. The cleanup worker removes objects
 and unfinished multipart uploads and retries failed destinations after one minute.
 It does not apply a time-based expiry to published assets.
 
-Schema 040 also stores live job API grants, immutable run display titles and
-opt-in schedule configuration. Upgrade Web, SSH, controllers and runners together.
 Rollback requires a PostgreSQL backup consistent with the default fs volume.
 S3 objects require an independent recovery policy coordinated with database
-backup retention. Existing deployment identity isolation remains unchanged.
+backup retention.
 
 ## Canonical origin and proxy
 
@@ -78,7 +76,7 @@ location ~ ^/api/v3/repos/[^/]+/[^/]+/releases/[0-9]+/assets$ {
 
 Preserve the existing TLS/proxy headers and application limits. Apply the same
 bounded rule to `/-/api/v1/repos/.../releases/ID/assets` if clients use that native
-API prefix. This PR does not change a production proxy or publish a real release.
+API prefix.
 
 ## APIs and CLI
 
@@ -111,15 +109,13 @@ outside its temporary repository.
 
 Native CLI operations use separate `/-/api/v1` release adapters with `tag`,
 `target`, `title`, string IDs/sizes and POST publication. They require native
-account credentials. See the [API inventory and migration guide](api.md).
+account credentials. See the [API reference](api.md).
 
 ## Job permissions
 
 `permissions.contents` supports `none`, `read` and `write`; `permissions.actions`
 supports `none` and `read`. An explicit permission map resets unspecified rights.
-Jobs that explicitly grant contents read/write or actions-read require assignment version 12; older runners reject
-this contract rather than substituting an empty token. Jobs that rely only on the historical default retain their
-historical assignment behavior. `github.token` receives an opaque job credential
+`github.token` receives an opaque job credential
 only when API permissions are declared. It is repository-bound, tied to the live
 attempt/execution, masked in logs and invalid after cancellation, lease expiry,
 completion or permission revocation. Write APIs additionally reject MR runs and
@@ -169,8 +165,7 @@ Runs and reruns expose `github.event_name` as `release`, `github.ref` as
 includes `release.tag_name`, `release.target_commitish` (the pinned SHA),
 `release.draft` and `release.prerelease` and is available through `GITHUB_EVENT_PATH`.
 For shallow checkout, MoonHub advertises the captured tag as a lightweight tag
-at the pinned commit. Upgrade Web, SSH and the runner images together before
-using publication activities. The captured payload uses schema 051.
+at the pinned commit.
 
 ## Schedules and run history
 
@@ -222,7 +217,7 @@ unchanged.
 and `body`. The existing PR editor and optimistic-version policy still applies;
 this endpoint does not merge, retarget or close a PR. `checks: write` grants
 `POST /repos/OWNER/REPO/check-runs` and `PATCH /repos/OWNER/REPO/check-runs/ID`.
-Both scopes require assignment v18. Explicit job permissions replace inherited
+Explicit job permissions replace inherited
 permissions; reusable callees can only reduce them. Neither scope grants contents
 or Actions access.
 

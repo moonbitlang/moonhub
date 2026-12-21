@@ -91,135 +91,28 @@ pub async fn[G] open_configured_database(
 
 ///|
 pub async fn initialize_db(pool : Database) -> Unit {
-  initialize_schema(pool, @pgpool.TransactionRecord(), false)
-}
-
-///|
-pub async fn migrate_only() -> Int32 {
-  let started = @async.now()
-  let record = @pgpool.TransactionRecord()
-  println("migration starting target=81")
-  try {
-    @async.with_task_group(group => {
-      let db = open_configured_database(group, connections=1)
-      defer db.close()
-      initialize_schema(db, record, true)
-    })
-    println("migration verified schema=81 elapsed_ms=\{@async.now() - started}")
-    0
-  } catch {
-    _ => {
-      let (status, code) = match record.status() {
-        RolledBack => ("rolled-back", 80)
-        Committed => ("committed", 81)
-        _ => ("unknown", 1)
+  pool.with_transaction(tx => {
+    tx.batch_execute(
+      "CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)",
+    )
+    match tx.query_opt("SELECT version FROM moonhub_schema") {
+      Some(row) => {
+        let version : Int64 = row.get_name("version")
+        guard version == database_schema_version else {
+          raise @domain.BadRequest(message="unsupported database version")
+        }
       }
-      println(
-        "migration failed outcome=\{status} elapsed_ms=\{@async.now() - started}",
-      )
-      code
-    }
-  }
-}
-
-///|
-async fn initialize_schema(
-  pool : Database,
-  record : @pgpool.TransactionRecord,
-  verbose : Bool,
-) -> Unit {
-  let raw = @env.get_env_var("MOONHUB_MIGRATION_TIMEOUT_SECONDS").unwrap_or(
-    "1800",
-  )
-  let seconds = @string.parse_int(raw)
-  guard seconds > 0 && seconds <= 2147483 && seconds.to_string() == raw else {
-    raise @domain.BadRequest(message="invalid migration timeout")
-  }
-  let deadline = @pgpool.Deadline::after_ms(seconds * 1000)
-  pool.write_transaction(
-    tx => {
-      tx.batch_execute(
-        "CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)",
-      )
-      let version : Int64? = match
-        tx.query_opt("SELECT version FROM moonhub_schema") {
-        None => None
-        Some(row) => Some(row.get_name("version"))
-      }
-      if verbose {
-        println(
-          "migration source=\{version.unwrap_or(0L)} timeout_seconds=\{seconds}",
+      None => {
+        for file in ["db/postgres/schema.sql", "db/postgres/objects.sql"] {
+          tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
+        }
+        ignore(
+          tx.execute("INSERT INTO moonhub_schema VALUES ($1)", params=[
+            database_schema_version,
+          ]),
         )
       }
-      match version {
-        Some(81L) => ()
-        None | Some(80L) => {
-          if version is Some(_) {
-            require_namespace_policy(tx.reader())
-          }
-          let file = if version is None {
-            "db/postgres/schema.sql"
-          } else {
-            "db/postgres/081_native.sql"
-          }
-          tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
-          tx.batch_execute(
-            @fs.read_file(database_asset_path("db/postgres/objects.sql")).text(),
-          )
-          if version is Some(80L) {
-            if verbose {
-              println("migration analyzing converted columns")
-            }
-            tx.batch_execute(
-              (
-                #|ANALYZE attachment (claimed);
-                #|ANALYZE branch_required_check (whole_workflow);
-                #|ANALYZE branch_rule (allow_self_approval, merge_queue, queue_only_passing);
-                #|ANALYZE invitation (is_site_admin);
-                #|ANALYZE merge_check (automatic);
-                #|ANALYZE merge_discussion;
-                #|ANALYZE merge_queue_entry (active, batch_last);
-                #|ANALYZE merge_queue_group (ref_cleaned);
-                #|ANALYZE merge_request (draft, workflow_event_pending);
-                #|ANALYZE merge_review_request (pending);
-                #|ANALYZE notification_preferences (email_enabled);
-                #|ANALYZE notification_subscription (subscribed);
-                #|ANALYZE pipeline_call_expansion (cancel_requested);
-                #|ANALYZE pipeline_concurrency_slot (admitted);
-                #|ANALYZE pipeline_job (allow_failure, matrix_fail_fast, requires_containers);
-                #|ANALYZE pipeline_provider_environment (is_default);
-                #|ANALYZE pipeline_provider (paused, revoked);
-                #|ANALYZE pipeline_run (cancel_requested);
-                #|ANALYZE pipeline_schedule_config (enabled);
-                #|ANALYZE pipeline_worker (draining);
-                #|ANALYZE repository_deploy_key (write_access);
-                #|ANALYZE repository_mirror (active, force_push, prune);
-                #|ANALYZE repository (pipeline_push_enabled, ready);
-                #|ANALYZE repository_release (deleted, draft, prerelease);
-                #|ANALYZE repository_webhook (active);
-                #|ANALYZE "user" (is_site_admin);
-              ),
-            )
-          }
-          ignore(
-            tx.execute(
-              if version is None {
-                "INSERT INTO moonhub_schema VALUES ($1)"
-              } else {
-                "UPDATE moonhub_schema SET version=$1"
-              },
-              params=[database_schema_version],
-            ),
-          )
-        }
-        _ =>
-          raise @domain.BadRequest(
-            message="unsupported database version; upgrade older databases with the schema 80 release first",
-          )
-      }
-    },
-    deadline~,
-    record~,
-  )
+    }
+  })
   require_current_schema(pool)
 }

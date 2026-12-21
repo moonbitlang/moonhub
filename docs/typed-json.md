@@ -67,46 +67,37 @@ intentionally separate.
   CLI adds its MR URL to a decoded response. These custom encoders preserve
   the top-level fields and exclude unrecognized server data.
 
-## Public interface changes
+## Decoding rules
 
-`merge_file_progress` returns `Map[String, FileProgress]`. The optional progress
-argument to `render_structured_diff` accepts that same map. The runner protocol
-adds response, isolation and context records. Server packages expose database
-event decoders, release publication and Git HTTP context records.
-`CheckOutput` supports JSON encoding and decoding. No database migration or
-wire version change is required.
-
-## Compatibility review
-
-- [x] **Runner completion** uses `RunnerCompletion` in the runtime, Docker and
+- **Runner completion** uses `RunnerCompletion` in the runtime, Docker and
   Tart. The runtime retains the `Report` alias. Missing steps default to an
   empty list. Unconfirmed results still fail. Tart handles guest errors
   separately and only logs recognized reasons.
-- [x] **Action results** use one `ActionResult` read per file. Steps honor
+- **Action results** use one `ActionResult` read per file. Steps honor
   `skipped`. Post uses the exit code even for older files reporting failure
   after successful cleanup. Only post consumes outputs, and only versions
   supporting reports publish them, including reports from failed actions.
-- [x] **EC2 templates** decode AWS fields into `WorkerDisk` and
+- **EC2 templates** decode AWS fields into `WorkerDisk` and
   `WorkerPlacement`. Missing or null market means on-demand. Every EBS
   mapping must specify encryption and deletion. Mac placement must identify
   a Dedicated Host resource group in the configured region.
-- [x] **Guest health** uses `MacGuestHealth` and the guest script's
+- **Guest health** uses `MacGuestHealth` and the guest script's
   `macGuestHealth` producer. A standalone guest can omit the administrator
   flag. A managed guest must be an administrator running macOS 15.
-- [x] **Errors** use v1 `ErrorResponse` and `ToolErrorResponse` for CLI
+- **Errors** use v1 `ErrorResponse` and `ToolErrorResponse` for CLI
   output. GitHub uses a top-level message, uploads nest it under error, and
   runner errors carry a protocol version. Each adapter owns its envelope.
-- [x] **GitHub writes** use `ReleaseCreate`, `ReleaseEdit`, `PullEdit`,
+- **GitHub writes** use `ReleaseCreate`, `ReleaseEdit`, `PullEdit`,
   `ReleaseQuery`, `CheckRunWrite` and `CheckOutput`. Create and edit have
   separate defaults. Editing checks the persisted tag before applying fields.
-- [x] **OIDC** decodes `IssuerConfig` with disk and public-key allowlists.
+- **OIDC** decodes `IssuerConfig` with disk and public-key allowlists.
   Only the coordinator supplies the HTTP policy and signing input to the
   encode-only `SigningRequest`. Private keys travel to Node through stdin.
-- [x] **MCP** validates `RpcId` separately so errors can echo the original
+- **MCP** validates `RpcId` separately so errors can echo the original
   ID even when `RpcEnvelope` is invalid. Notifications cannot execute tools.
   `RpcRequest` selects discovery, listing or a catalog entry and arguments.
-- [x] **Run context** uses v1 `RunContext` throughout. Workflow's
-  `parse_run_context` replaces `RunContext::parse` and handles historical
+- **Run context** uses v1 `RunContext` throughout. Workflow's
+  `parse_run_context` handles
   defaults, nullable event and tag, release validation and numeric spelling.
 
 ## Shared types and independent projections
@@ -126,11 +117,9 @@ The [environment contract test](../moonhub_server/web/dto/environment_wbtest.mbt
 checks direct assignment and JSON round trips between v1 `JobEnvironment` and
 runner `Definition`. Both alias `moonhub_shared_types/environment.Definition`.
 
-Runner protocol module 0.2.0 removes its `LogChunk`. Import
-`hackwaly/moonhub_api/v1`, use `@v1.LogChunk` and change
-`chunk.step_id` to `chunk.step`. The coordinator returns `@v1.LogPage`.
+The coordinator returns `@v1.LogPage` with `@v1.LogChunk` entries.
 Use `page.next_cursor.0` for the numeric offset. Chunk IDs and cursors remain
-decimal strings in JSON. The runner wire version stays unchanged.
+decimal strings in JSON.
 
 Collaboration aliases v1 `IssueActivity`. The DTO converts only `created_at`
 from the database timestamp for the API.

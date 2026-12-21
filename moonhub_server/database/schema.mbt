@@ -20,15 +20,13 @@ pub async fn require_current_schema(pool : Database) -> Unit {
     row.get_name("version")
   }
   guard (version : Int64) == database_schema_version else {
-    raise @domain.BadRequest(
-      message="database requires migration; start the matching web service first",
-    )
+    raise @domain.BadRequest(message="unsupported database version")
   }
   pool.with_read_snapshot(snapshot => require_namespace_policy(snapshot))
 }
 
 ///|
-/// Refuse an upgrade before serving or starting workers when old identities
+/// Refuse startup before serving or starting workers when old identities
 /// collide with system mounts. Preserve data for the documented offline recovery.
 async fn require_namespace_policy(client : DbReadSnapshot) -> Unit {
   let rows = client.query_all(
@@ -50,7 +48,7 @@ async fn require_namespace_policy(client : DbReadSnapshot) -> Unit {
     raise @domain.BadRequest(
       message="reserved namespace conflicts: " +
         conflicts.join(", ") +
-        "; stop MoonHub and follow docs/api.md#reserved-namespace-recovery before upgrading",
+        "; stop MoonHub and follow docs/api.md#reserved-namespace-recovery before restarting",
     )
   }
 }

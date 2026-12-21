@@ -4,9 +4,7 @@ This is the current production deployment path. Web/SSH run in Compose on
 `moonhub-web`; a host systemd service runs the standalone ASG controller. Task
 containers for the Linux ASG provider run on single-job EC2 instances. An
 existing Docker/DinD provider can coexist on the Web host; upgrades preserve its
-original pause state as well. The `moonhub-legacy` SSH alias refers to the retired
-host.
-Do not add a management SSH alias or open port 22 on the new host: its port 22
+original pause state as well. Port 22 on the Web host
 is the application's Git transport. Use AWS Systems Manager Session Manager
 or Run Command with the existing instance role.
 
@@ -43,8 +41,7 @@ and restrict it to mode 0600. Set the real launch-template ID and preserve the
 existing Compose project name, data/SSH-key volume names, bootstrap secret bind,
 SSH-import bind, HTTP bind and Git SSH port. Do not recreate or rename data volumes.
 The dedicated provider uses the Linux CI profile and all-repository scope. Set
-`MOONHUB_ASG_RUNNER_IMAGE` to the exact CI image preloaded on its AMI. Use a new
-provider name and private state directory when migrating from a reusable ASG.
+`MOONHUB_ASG_RUNNER_IMAGE` to the exact CI image preloaded on its AMI.
 The [GitHub runner release](runner-releases.md) updates Linux and Windows
 runner images only when runner build inputs changed or the release input
 `refresh_runner_images=true` was selected. Application-only releases leave saved
@@ -107,14 +104,6 @@ controller defaults to numeric template version 1 on enrollment. On later
 releases, select the approved numeric version and its preloaded image in
 **Pipeline providers → Execution settings**. Keep the template ID and
 instance-type allowlist stable for an enrolled provider.
-
-Migrate a reusable ASG before deploying the ASG-only coordinator. Enroll and
-verify the replacement Linux provider against the running coordinator. Give it
-the same labels and repository grants, pause the legacy provider and wait for
-its active jobs and ASGs to drain. Set the production provider name, ASG,
-template, image and state path to the replacement so the updated production
-controller rejoins that enrollment. Revoke the retired provider after verifying
-its replacement. Historical attempts retain their provider identifiers.
 
 ## Upgrade and verification
 
@@ -238,34 +227,18 @@ only the default image. It rejects
 an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 (default 180 seconds, maximum 600).
 
-Preflight accepts only schemas 80 and 81. Before the stopped-write
-[upgrade to 81](../db/README.md), measure the boolean table rewrites and
-peak disk usage on a production-sized copy. Set
-`MOONHUB_MIGRATION_TIMEOUT_SECONDS` in production.env before draining
-(1 to 2147483 seconds, default 1800). The migration runs after backup and
-before Web, SSH and providers. Web health checks use
-`MOONHUB_WEB_START_PERIOD` (15s) and `MOONHUB_DEPLOY_WAIT_TIMEOUT` (300
-seconds) on both versions.
-
-Keep the schema 80 PostgreSQL recovery point, backup and matching images
-together. A confirmed transaction rollback permits automatic restart only
-when an independent connection acquires the write lock and sees the same
-database at 80, and the original containers and bindings still match.
-Only previously running services restart, by ID. The upgrade still fails.
-Check the log for restored service health and provider and controller
-recovery before retrying. Provider journals retain numeric flags across versions.
+Preflight requires [schema 81](../db/README.md) and checks that the running
+and candidate images see the same database. Web health checks have a 15-second
+start period. Deployment waits up to 300 seconds by default, configurable
+with `MOONHUB_DEPLOY_WAIT_TIMEOUT`.
 
 If the controller backup contains `web-switch-pending`, leave claims paused
 and controllers stopped. Preserve `provider-state.json`, DinD and runner
-release journals and the deployment log. Check for a remaining migration
-process, verify database identity, acquire the transaction lock
-(`pg_try_advisory_xact_lock(6430126808)` inside a transaction), then read
-the schema version. Resolve any uncertainty before restarting services.
-For version 81, repair the matching Web deployment or restore the complete
-pre-upgrade recovery point before starting old images. For version 80,
-check original bindings and service health before recovering controllers
-and restoring the saved provider states. Never rerun a release to clear
-an unresolved journal.
+release journals and the deployment log. Verify database identity, schema,
+volume bindings and service health. Repair the matching Web deployment or
+restore the complete recovery point before recovering controllers and
+restoring the saved provider states. Never rerun a release to clear an
+unresolved journal.
 
 Failures after the recovery pointer is written attempt to restore old bindings and
 the matching binary and unit. Rollback archives the candidate definitions too;
@@ -281,7 +254,7 @@ observed revision and preserved image bindings; an installation without earlier
 release provenance cannot pass the stronger release-status check until a managed
 release succeeds.
 
-Schema 68 preserves current environment IDs and immutable historical definitions.
+MoonHub preserves current environment IDs and immutable historical definitions.
 History does not count toward the eight-current-environment limit or appear in the
 editor. New jobs use current definitions. Saved jobs (including normal reruns,
 explicit MR replays and later dynamic/reusable expansions) can use retained exact
@@ -491,15 +464,15 @@ GitHub deployment run or change PR. Verify Web health and controller status agai
 after cleanup. Remove temporary root-private administration sessions/scripts used
 during rollout.
 
-## Troubleshooting observed during production rollout
+## Troubleshooting
 
 | Symptom | Check / resolution |
 | --- | --- |
 | Buildx stops with `additional privileges requested` for the temporary snapshot | Use the committed production entry point, which grants `fs.read` only for its own temporary snapshot. Do not disable filesystem entitlement checks globally. The running services remain untouched. |
-| Controller/worker exits immediately when its persistent directory already exists | Use the fixed runner version that accepts existing directories. Keep enrollment state and private tokens; deleting them can disconnect the enrolled identity. The lifecycle regression test covers pre-created directories and preserves their contents. |
+| Controller/worker exits immediately when its persistent directory already exists | Keep enrollment state and private tokens; deleting them can disconnect the enrolled identity. The lifecycle regression test covers pre-created directories and preserves their contents. |
 | Controller runs, observed revision advances, applied revision remains zero / status is failed | Check AWS authorization and resource constraints using the Web instance role. Controller logs deliberately omit AWS response bodies to avoid leaking secrets. |
 | ASG update reports `not authorized to use launch template` | Check EC2 launch/template permissions, PassRole, template resource ARNs and tag permissions, not only `autoscaling:UpdateAutoScalingGroup`. Verify from the production instance identity. |
-| Task is lost before its first log on a root-run host Worker | Use the version that explicitly sets the credential-free manifest to 0444 inside its 0700 host directory. Docker preserves host file ownership/mode; a 0600 root-owned manifest is unreadable to the non-root task UID. The credential still arrives only over stdin. |
+| Task is lost before its first log on a root-run host Worker | Verify that the worker sets the credential-free manifest to 0444 inside its 0700 host directory. Docker preserves host file ownership/mode; a 0600 root-owned manifest is unreadable to the non-root task UID. The credential still arrives only over stdin. |
 | EC2 exists but worker is not ready | In SSM, inspect `cloud-init status --long`, `/var/log/cloud-init-output.log`, Docker image pull and `journalctl -u moonhub-runner-worker`. User-data installation may take several minutes. Verify outbound SSM/ECR/MoonHub connectivity and the worker role. Do not print bootstrap JSON. |
 | Upgrade refuses active attempts or times out draining workers/ASGs | Let active tasks and cleanup finish, then retry. The script pauses/restores the provider automatically. Controller changes require full drain; unchanged controllers permit paused idle workers. Check controller/AWS health if draining stalls; do not force-stop tasks or lower desired capacity around protected busy instances. |
 | Upgrade reports provider pause restoration failure | Recover Web health and restore the original state with the reported `provider-state.json` journal as described above. The upgrade exits unsuccessfully if restoration fails. |

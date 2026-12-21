@@ -5,7 +5,6 @@ async test "baseline preserves display preferences and account timestamps" {
       "UPDATE \"user\" SET created_at='2024-01-02 03:04:05' WHERE id=1;",
     )
     initialize_db(pool)
-    initialize_db(pool)
     {
       assert_true(pool.query_all("SELECT * FROM user_preferences").is_empty())
       assert_eq(

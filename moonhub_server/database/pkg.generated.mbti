@@ -13,8 +13,6 @@ pub let database_schema_version : Int64
 
 pub async fn initialize_db(Database) -> Unit
 
-pub async fn migrate_only() -> Int32
-
 pub async fn[G] open_configured_database(@async.TaskGroup[G], connections? : Int32, postgres_config? : String) -> Database
 
 pub async fn require_current_schema(Database) -> Unit

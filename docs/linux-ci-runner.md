@@ -125,9 +125,7 @@ Success reports do not independently establish that arbitrary job code was hones
 
 ## Validation and rollout
 
-Upgrade the coordinator, controller, AMI worker and task image together. Migrate
-any reusable ASGs to dedicated one-job pools before deploying the ASG-only
-coordinator. Rollback requires the matching database backup.
+Upgrade the coordinator, controller, AMI worker and task image together.
 
 ```sh
 moon -C moonhub_server test --strip database pipeline

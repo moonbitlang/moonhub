@@ -136,16 +136,8 @@ prefer passing untrusted context through `env` rather than inserting it into she
 the resolved plan retains the 1 MiB cap.
 
 The collaboration API's run objects expose captured fields as `context`,
-including `release_tag` for Release runs. For historical runs
-created before context snapshots were introduced, `context` is `null`; their
-existing definitions and reruns continue to work unchanged. No context is
-fabricated from live state. The baseline schema protects context against
-updates. Back up the database and repositories together and upgrade Web/SSH
-together; see [database compatibility](../db/README.md). Simple public context
-references still use ordinary resolved env strings. Current definition-v4 runs
-use assignment version 7. Definition-v3 snapshots retain version 6 and
-definition-v2 snapshots retain version 5, including jobs containing only shell
-steps. Repository secrets retain the separate execution-time channel described
+including `release_tag` for Release runs. Public context references
+resolve to ordinary environment strings. Repository secrets retain the separate execution-time channel described
 below.
 
 ### Repository Secrets
@@ -155,7 +147,7 @@ repository navigation (`/:owner/:repo/settings/secrets`), or with the collaborat
 CLI. Each secret permits exactly one existing branch and one workflow path.
 Only authorized `workflow_dispatch`, `push`, opt-in schedule and
 [stable Release](releases.md#release-triggered-workflows) runs may use it.
-MR checks, other branches/workflows, and historical runs without captured
+MR checks, other branches/workflows, and runs without captured
 context cannot receive secrets. Adding a secret does not authorize code
 execution or enable push runs.
 
@@ -212,13 +204,7 @@ forms preserve metadata and clear the value field.
 
 The parser separates secret references from public env before resolving captured
 context, preventing recursive interpolation of branch or repository names. Run
-snapshots, reruns and provider assignments contain only secret names. New runs
-use assignment version 7; definition-v2/v3 snapshots retain versions 5 and 6,
-respectively.
-Historical runs with definition version 1 and secrets
-use assignment version 4; other historical jobs retain assignment versions 1–3.
-Upgrade server, provider/controller and task Runner together; older executors
-reject unsupported assignments. Older snapshots without secret fields remain readable.
+snapshots, reruns and provider assignments contain only secret names.
 
 After binding its execution instance and starting a step, the Runner calls
 `POST /-/runner-api/v1/attempts/:id/secrets` with its attempt credential,
@@ -310,9 +296,8 @@ it supports no history, alternate ref/path/repository, submodules, LFS or checko
 inputs. Its source workspace must be empty, so earlier steps must not leave
 files there. Jobs without an explicit checkout prepare source automatically.
 
-Newly parsed `actions/checkout@ref` uses the downloaded upstream action with a
-shallow Git Smart HTTP fetch of the pinned commit. Historical
-snapshots that used built-in checkout semantics retain them on rerun. See
+`actions/checkout@ref` uses the downloaded upstream action with a
+shallow Git Smart HTTP fetch of the pinned commit. See
 [source transport](github-actions.md#source-transport) for the exact limits.
 
 For example, include this workflow in the MR's merged candidate and provision a
@@ -409,27 +394,10 @@ also runs Runner execution tests using application-owned fixtures.
 
 ## Runner Protocol
 
-Assignment versions are separate from the HTTP request protocol version:
-
-| Saved definition | Assignment version |
-| --- | --- |
-| Current definition version 4, including job outputs and needs | 7 |
-| Historical definition version 3, including matrix/strategy contexts | 6 |
-| Historical definition version 2, including shell-only jobs | 5 |
-| Historical definition version 1 with repository secrets | 4 |
-| Historical definition version 1 with built-in MoonBit setup | 3 |
-| Historical definition version 1 with built-in checkout | 2 |
-| Historical definition version 1 with only shell steps | 1 |
-
-Reruns preserve the saved definition version. New decoders accept legacy steps
-without `uses` or `moonbit_version`; those fields are empty when unused. Lease,
-claim and result HTTP messages remain V1 under the existing API prefix. Older
-Runners/providers reject unsupported assignments. Upgrade Web, SSH, provider and
-Runner images together. Definition version 3 and assignment version 6 add
-matrix/strategy contexts backed by durable scheduling state. Definition version
-4 and assignment version 7 add job dataflow, with output storage in
-`pipeline_job_output`. Older definitions remain readable without reinterpreting
-their snapshots.
+MoonHub stores workflow definitions in format 10. Workers claim jobs with
+assignment version 20 and advertise their execution capabilities. The
+coordinator rejects incompatible claims. Deploy matching server, provider
+and runner builds together. The HTTP protocol uses version 1.
 
 The machine API is mounted at `/-/runner-api/v1` separately from browser session
 and login middleware. Its feature module requires an app-scoped `Coordinator`
@@ -440,7 +408,7 @@ headers or claim request bodies in a reverse proxy.
 Site administrators create, pause/revoke and edit provider access at
 `/-/admin/pipelines/providers`. Providers use selected-repository grants or an
 explicit all-repository scope and normalized labels including `self-hosted` and
-exactly one of `linux` or `windows`. No eligible grant means no work. The legacy Docker provider also supports
+exactly one of `linux` or `windows`. No eligible grant means no work. The Docker provider also supports
 the `pipeline-provider-create` operator command and Compose service below.
 Standalone controllers enroll through the authenticated registration API using
 the one-time token from the UI; see [standalone runner](standalone-runner.md).
@@ -571,10 +539,6 @@ distinguish allowed failures. An unassigned `attempt_id` and an absent
 revision, queue reason and `display.steps`. Match the Native `LogPage` chunk's
 `step` to the display step's `step_id`. Runner messages retain `step_id`.
 
-The previous polling URLs without `/live` return 404. An open page using those
-URLs stops polling and prompts the user to reload. The detail page URL stays
-the same.
-
 These endpoints require repository read access and use `Cache-Control: no-store`;
 runner/provider tokens do not authorize browser requests. Polling is serialized
 at two-second intervals, with immediate continuation for a log backlog. Each
@@ -667,8 +631,8 @@ Upgrade Web and SSH together: both trusted hooks (`pre-receive` and
 `reference-transaction`) must be installed and executable; missing or
 non-executable hooks fail closed. Docker installs both automatically. The hooks
 never come from the pushed repository. Enabling push workflows for a repository
-is still an explicit operator action. This repository uses GitHub CI; do not
-enable its retired MoonHub push workflows.
+requires an explicit operator action. Keep push workflows disabled for this
+repository, which uses GitHub CI.
 
 `node scripts/pipeline-push-smoke.cjs` runs the native SSH command, actual
 receive-pack and deployment hooks with an isolated database. Its local transport
@@ -690,30 +654,27 @@ not followed and response bodies/retries are bounded.
 The Runner generates a fresh `execution_id` before its first `/start` request.
 The database binds that ID once and persists per-step states. Start retries from
 the same instance are idempotent; a different Runner instance is rejected, even
-if it receives the same assignment and attempt credential. Older simulated
-clients may still use the legacy start shape, but real Runners require the
-echoed execution ID and fail closed against an older server.
+if it receives the same assignment and attempt credential. Runners require the echoed execution ID.
 
 The additional `/attempts/:id/steps` endpoint accepts `version`, `step_id`,
 `state`, and `exit_code`. It enforces pending -> running -> terminal transitions,
 ordered execution, and idempotent repeats. Fenced executions cannot report job
-success until every step succeeded (or was conditionally skipped in versions 5–7).
-Version 5 permits sequential cleanup steps after a failure without allowing that
+success until every step succeeded (or was conditionally skipped).
+The runner permits sequential cleanup steps after a failure without allowing that
 failure to become a successful job. Terminalization records interrupted running
 steps and skips pending ones. `Coordinator.read_steps` is repository-scoped;
 the run page exposes persisted per-step state.
 
 ### Execution and Isolation
 
-- Each `run` starts a new shell, with captured environment and, for versions 5–7,
+- Each `run` starts a new shell, with captured environment and
   runtime templates and earlier file-command updates applied. The workspace is
   shared within the job, but shell variables, `cd`, and ordinary exports do not
   leak into later shells.
 - Implicit Bash uses `-e`; explicit Bash uses `-e -o pipefail`; `sh` uses `-e`.
-  Custom shell templates are unsupported. Version 5 supports `GITHUB_ENV`,
+  Custom shell templates are unsupported. The runner supports `GITHUB_ENV`,
   `GITHUB_PATH`, `GITHUB_OUTPUT` and other bounded
-  [file commands](github-actions.md#supported-actions); historical assignments
-  retain their earlier shell execution behavior.
+  [file commands](github-actions.md#supported-actions).
 - The child environment is constructed explicitly, never inherited from the
   controller. It includes the assigned repository/SHA/workspace, CI markers and
   private HOME/TMPDIR directories. The image's MoonBit tools are read-only under
@@ -786,7 +747,7 @@ moon -C moonhub_runner test --strip --deny-warn provider
 moon -C moonhub_server test --strip --deny-warn pipeline web/views/pipelines web/pipeline_api
 ```
 
-Built-in checkout and older runners download a tar snapshot of the pinned commit.
+Built-in checkout downloads a tar snapshot of the pinned commit.
 The legacy tar response accepts regular files only. Action-capable runners
 stream a compressed archive of the pinned commit to the workspace for implicit
 checkout. When tracked attributes use `export-subst`, MoonHub evaluates the
@@ -796,8 +757,6 @@ bytes. Saved archives have a 64 MiB compressed limit and share a 1 GiB
 repository budget, counting identical blobs once. MoonHub removes archive refs
 from interrupted publication when saving a new archive. A new archive that
 exceeds either limit or times out fails with an explicit diagnostic.
-For older runs with `export-subst`, MoonHub generates and saves the archive
-on the first implicit checkout, using the run's saved refs when available.
 Other implicit archives are generated on demand.
 Both paths preserve executable files and binary data and leave runner-reserved
 paths to the runner. Implicit checkout preserves symlinks and empty submodule
@@ -808,15 +767,10 @@ not shared across jobs. Trusted local tests use the same source-fetch path.
 
 ## DAG Scheduling and Reruns
 
-Definition-v4 jobs first evaluate their server-side condition. Eligible roots enter
+The coordinator evaluates each job’s condition. Eligible roots enter
 `queued`; dependent jobs enter `waiting` until every dependency finishes. See
-[job dataflow](job-dataflow.md) for status guards and cleanup branches. Historical
-definitions retain their original behavior: after an
-attempt completes successfully, its direct dependents become queued when all
-their dependencies succeeded. If any dependency concludes with failure,
-timeout, cancellation, loss, or skip, the dependent job is completed as
-`skipped`; this propagates through deeper branches in the same transaction.
-Claims can continue from a Run whose status is already `running`. Each legacy
+[job dataflow](job-dataflow.md) for status guards and cleanup branches.
+Claims can continue from a Run whose status is already `running`. Each
 Docker provider or standalone worker has one active attempt; parallelism comes
 from multiple eligible workers/providers with matching labels and repository grants.
 
@@ -828,7 +782,7 @@ increments transactionally for each rerun. Historical run numbers and URLs still
 identify their original records, logs and artifacts. `ci view` and the run page
 link the attempts. The runner exposes these values as `github.run_id`,
 `github.run_attempt`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`; workflow attempts
-are separate from worker leases/attempt IDs. Reruns require assignment v15.
+are separate from worker leases/attempt IDs.
 
 `moonhub ci rerun NUMBER --failed` (API `failed_only: true`, or **Rerun failed
 jobs** on the run page) reexecutes failed, timed-out, lost and cancelled jobs,
@@ -847,7 +801,7 @@ not yet implemented.
 
 ## Docker Provider
 
-This section describes the supported legacy Compose/DinD deployment. For new
+This section describes the supported Compose/DinD deployment. For new
 Docker or ASG controllers with runtime configuration, see
 [standalone runner](standalone-runner.md).
 
@@ -886,7 +840,7 @@ Site administrators can also manage providers at
 access, pause/resume it, or revoke it. **Edit access** offers two scopes:
 
 - **Selected repositories**: only the listed repositories may use this provider.
-  An empty list allows no jobs. This is the default, including migrated providers.
+  An empty list allows no jobs. This is the default.
 - **All repositories**: all current and future repositories may use this
   provider, without individual grants. Labels still have to match, and the
   workflow requester must still be authorized to run jobs in the repository.
@@ -1021,8 +975,7 @@ needed when local Runner images are loaded into DinD by the deploy script.
 ## Repository self-check
 
 This repository's CI runs on GitHub-hosted Ubuntu 24.04 runners; see
-[GitHub CI and migration](github-ci.md). The old self-hosted full-source
-acceptance mode (`MOONHUB_E2E_SELFHOST`) has been removed. Product pipeline,
+[GitHub CI](github-ci.md). Product pipeline,
 runner, provider and ASG functionality remains covered by its existing package
 tests and dedicated acceptance scripts, including `scripts/pipeline-e2e.cjs`.
 Those tests do not read this repository's GitHub CI workflows.
@@ -1048,16 +1001,13 @@ and lifecycle verification, see [Windows runner setup](standalone-runner.md#wind
 
 Repository releases, `contents: write`, `actions: read`, live job API tokens, `run-name` and opt-in timezone-aware schedules are documented in [Releases](releases.md). Publishing uses independent durable assets rather than CI artifact retention. Schedule execution is disabled by default.
 
-
 ## Saved event payloads
 
-Definition v9 captures the event before scheduling. PR payloads include action,
+MoonHub captures the event before scheduling. PR payloads include action,
 number, title/body, state, draft status and head/base refs and SHAs. Push payloads
 include the original ref, before and after SHAs. Scheduling expressions, runner
 expressions and `GITHUB_EVENT_PATH` all read the same bounded payload; branch or
-MR changes cannot alter it. Older definitions retain their original synthesized
-event behavior when rerun. Public event snapshots never contain repository secrets.
-
+MR changes cannot alter it. Public event snapshots never contain repository secrets.
 
 ## Additional event triggers
 

@@ -74,7 +74,7 @@ eligible. Job-level `uses` currently accepts `name`, `needs`, `if`, `with`,
 `permissions` and `concurrency`; caller-level matrices and secret forwarding are
 outside this local-call contract.
 
-Schema 53 stores call expansion inputs and aggregate outputs separately from the
+MoonHub stores call expansion inputs and aggregate outputs separately from the
 original run definition. The definition retains the complete normalized callee
 and original callee source. Restart and duplicate completion reuse these records.
 A snapshot rerun never reloads a moved source branch. Failed-only reruns reuse
@@ -88,9 +88,7 @@ Cycles are rejected, nesting is limited to ten calls, and source discovery to
 64 files and 1 MiB. Nested executable jobs and steps share the workflow's 256-job,
 4096-step and 1-MiB normalized snapshot budgets; runtime expansion charges its
 additional stored definitions too. Output limits remain 100 values, 16 KiB per
-value, 32 KiB per producer and 256 KiB per run. Existing assignment protocols
-already carry the necessary inputs, matrix and output contexts; no runner
-protocol extension is needed for server-side calls.
+value, 32 KiB per producer and 256 KiB per run. Assignments carry the inputs, matrix and output contexts.
 
 Tests validate unchanged `ci.yml` selection and the original frontend source,
 plus local execution fixtures for pinning, typed inputs, outputs, nesting,

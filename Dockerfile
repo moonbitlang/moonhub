@@ -101,7 +101,7 @@ COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY db/ /app/db/
 COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/
 COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s3/node_modules
-# The git service user needs to read the migrations and S3 bridge. Preserve
+# The git service user needs to read the schema files and S3 bridge. Preserve
 # traversal on the bridge's directories and keep its scripts non-executable.
 RUN chmod -R a+rX /app/db \
     && chmod a+rx /app /app/moonhub_server /app/moonhub_server/storage /app/moonhub_server/storage/s3 \

@@ -1,7 +1,7 @@
 # GitHub continuous deployment
 
 GitHub is this repository's development entry point for code, PRs, Issues,
-merges and CI. See [CI configuration and cutover](../docs/github-ci.md).
+merges and CI. See [CI configuration](../docs/github-ci.md).
 
 ## Publish from the CLI
 
@@ -96,35 +96,13 @@ is shared types, domain, API, diff protocol, I/O, runner protocol, runner runtim
 has its own version and registry validation. See the
 [CI and version checks](../docs/github-ci.md#full-release-ci).
 
-## One-time cutover
+## Release configuration
 
-1. Identify the last actually deployed revision from a successful SSM health
-   marker and the live Web/SSH image labels. Set `RELEASE_BASELINE_SHA` to this
-   commit. The latest completed MoonHub GitHub Release supplies the baseline on
-   later runs. The last verified run before this migration was
-   [49072869231](https://github.com/moonbitlang/moonhub/actions/runs/49072869231)
-   for `791c0ebb542395c65da24c2a68cf7c73206d1bf8`. Check for a newer deployment
-   before applying that value.
+Use immutable releases. The latest completed MoonHub GitHub Release supplies
+the baseline for version checks. Verify the setting with
+`gh api "repos/$repo/immutable-releases" --jq '.enabled'`.
 
-   ```sh
-   gh variable set RELEASE_BASELINE_SHA --repo "$repo" --body "$deployed_sha"
-   gh api --method PUT "repos/$repo/immutable-releases"
-   gh api "repos/$repo/immutable-releases" --jq '.enabled'
-   ```
-
-2. Disable the former production push workflow and wait for any existing
-   deployments to reach a terminal state, including their SSM commands. The
-   workflow file still exists on the old branch even after the migration PR is
-   merged. Disable it by ID before or during the cutover:
-
-   ```sh
-   gh workflow disable 432450532 --repo "$repo"
-   gh api "repos/$repo/actions/workflows/432450532" --jq '.state'
-   gh api --paginate "repos/$repo/actions/workflows/432450532/runs" \
-     --jq '.workflow_runs[] | select(.status != "completed") | {id,status,html_url}'
-   ```
-
-3. Configure the `production` environment to accept exactly the `development`
+1. Configure the `production` environment to accept exactly the `development`
    branch, require the release reviewers designated by the repository owner,
    allow reviewer self-approval and disable administrator bypass. The environment PUT replaces the reviewer settings,
    so inspect the existing rules and include the full approved reviewer list.
@@ -141,19 +119,11 @@ has its own version and registry validation. See the
    gh api "repos/$repo/environments/production/deployment-branch-policies"
    ```
 
-   Remove the former `production` branch entry by its ID at cutover with `gh api
-   --method DELETE "repos/$repo/environments/production/deployment-branch-policies/$policy_id"`.
-   Check the final branch policy and reviewer settings with the GET endpoints.
-
-4. Copy `AWS_RELEASE_IMAGE_ROLE_ARN` and `RELEASE_ECR_PREFIX` from `release-images`
-   into the `production` environment using `gh variable set --env production`.
+2. Set `AWS_RELEASE_IMAGE_ROLE_ARN` and `RELEASE_ECR_PREFIX` in `production`.
    Keep the ECR publishing and deployment IAM roles separate. The ECR role's
    OIDC trust must include `repo:moonbitlang/moonhub:environment:production` with
    audience `sts.amazonaws.com`, while its permissions remain scoped to the ECR
-   release repositories. Inspect the trust with `aws iam get-role` and replace
-   the old `release-images` subject with the `production` subject using
-   `aws iam update-assume-role-policy --policy-document file://...` before the
-   first release. The deployment role already uses the `production` subject.
+   release repositories.
 
    The `production` environment also holds `MOONCAKES_CREDENTIALS`. Use the
    complete credentials file for an account authorized to publish all nine
@@ -164,12 +134,11 @@ has its own version and registry validation. See the
      --env production < /private/path/mooncakes-credentials.json
    ```
 
-5. The release workflow uses the built-in `GITHUB_TOKEN` with Actions read and
+3. The release workflow uses the built-in `GITHUB_TOKEN` with Actions read and
    Contents write permissions. No additional GitHub App credentials are
-   required. Keep GitHub's immutable Release setting enabled as configured in
-   step 1.
+   required. Keep GitHub's immutable Release setting enabled.
 
-6. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
+4. Install the reviewed `deploy/github-deploy.sh` as root on `moonhub-web` at
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
    file. Complete the [runner release setup](runner-releases.md#one-time-setup).
@@ -186,16 +155,7 @@ has its own version and registry validation. See the
    aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 5
    ```
 
-   If version 5 already exists, compare its content and use the reviewed version
-   pinned by `scripts/github-deploy.cjs`. Keep versions 1 through 3 available.
-   The updated wrapper handles their original arguments.
-
-7. After the release workflow reaches `development` and the first approved run
-   completes and passes validation, retire the old release branch/PR path,
-   the `RELEASE_IMAGE_PUBLISH` variable and the former `release-images` branch
-   access. The new workflow and host need no `production` branch. Treat the old
-   ref as recovery information until the first release and its retry path have
-   been verified. Deleting the protected ref is a separate cleanup step.
+   Verify the document against the version pinned by `scripts/github-deploy.cjs`.
 
 ## CI image batches
 
@@ -216,16 +176,11 @@ verified deployment of the same SHA keeps its original batch on retry.
 `PRODUCTION_IMAGE_SOURCE=ec2` selects the existing host build route while the
 approved job still publishes the tested batch to ECR.
 
-## Retired outbound mirror
+## Repository access
 
-Disable this repository's MoonHub outbound mirror to
-`git@github.com:moonbitlang/moonhub.git` and remove its `moonhub-outbound-mirror`
-write-enabled GitHub deploy key during cutover. Keep the separate production
-read-only key below. Also disable automatic push CI only for the old
-`compiler/moonhub` repository, migrate active MRs to GitHub PRs before closing
-them, cancel remaining checks and wait for running tasks. Other repositories'
-pipelines, runners, providers and ASGs remain operational. These runtime actions
-require separate verification; editing this documentation does not perform them.
+Keep the production read-only key separate. Keep outbound mirroring and
+push CI disabled for `compiler/moonhub` and the `moonhub-outbound-mirror`
+write key revoked. Leave other repositories and their providers unchanged.
 
 ## Provisioned production integration
 
@@ -266,13 +221,7 @@ GitHub Release deploys Web and SSH and can roll out release-managed ASG AMIs.
 The standalone DinD controller and its task images have a separate upgrade and
 recovery procedure in [production.md](production.md).
 
-## CI checkout transport upgrade
-
-The server and runner must switch together when a release removes
-`/source-bundle`. Drain and pause affected providers during the switch. Update
-both the worker and its task image for independently managed pools, including
-`linux-vm-asg`, before resuming those pools. Roll back the server and runner
-versions together if the switch fails.
+## CI checkout transport
 
 Verify `/-/ci-source/` reaches Web with the Authorization header and streams
 Git responses through the reverse proxy. Rerun a previously failing MoonHub
@@ -289,11 +238,7 @@ switch for both upgrade and rollback:
 3. Switch Web and SSH to matching versions, then reopen SSH after health checks.
 
 The deployment scripts stop Web and SSH before replacement; preserve their
-backup, draining, locking and health-verification steps. Never mix the previous
-name-lock-only SSH implementation with Web cleanup that expects ID-based reader
-locks, or the new SSH implementation with old cleanup. Old
-`moonhub-write.lock` writers also cannot coexist with `.locks` writers. No database
-or physical-directory migration is needed. Preserve `<repository-root>/.locks`,
+backup, draining, locking and health-verification steps. Preserve `<repository-root>/.locks`,
 including permanent `repository-readers/<id>.lock` files, across upgrades,
 backups, cleanup and same-name rebuilds; never delete control files to clear a lock.
 
@@ -332,20 +277,13 @@ For rollback, use the matching PostgreSQL, Web and controller backups described 
 [production.md](production.md). Resolve any pending draft and partial registry
 publication before starting a different release.
 
-Older workflows created the draft before image preparation. If one of those
-drafts blocks a newer release, inspect every attempt for its SHA. A draft can
-be removed if the production deployment and Mooncakes publication never ran
-and no release tag exists. If any attempt reached deployment, inspect the SSM
-command and resume the original run.
-
 If the final step reports a mutable Release, enable immutable releases and
 remove only the failed, mutable release record while retaining its exact tag.
 Then rerun the original workflow to recheck deployment and republish the record.
 The previous successful Release remains the version baseline.
 
 Local clones use GitHub as their development remote. The production checkout
-fetches GitHub with its host-only read key. Retiring the outbound mirror must
-not revoke this production key. Neither SSH key is an AWS credential.
+fetches GitHub with its host-only read key. Keep that key read-only.
 
 Validate changes with `node --test scripts/github-deploy-test.cjs` and
 `node --test scripts/production-deploy-test.cjs scripts/production-dind-test.cjs`.

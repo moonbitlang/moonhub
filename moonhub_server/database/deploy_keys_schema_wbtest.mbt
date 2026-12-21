@@ -16,7 +16,6 @@ async test "baseline defaults deploy keys to read only and protects credential i
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     let row = pool.query_one("SELECT * FROM ssh_key")
     assert_eq((row.get_name("title") : String), "existing")
     assert_true((row.get_name("revoked_at") : String?) is None)

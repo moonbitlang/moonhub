@@ -40,31 +40,6 @@ function query(sql) {
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
-  // No Web environment, password, assets or repository directory at this point.
-  const migrate = (status, extra = {}) => {
-    const result = spawnSync(serverBinary, ['--migrate-only'], {
-      cwd: temp, env: { MOONHUB_POSTGRES_CONFIG: database, ...extra },
-      encoding: 'utf8', timeout: 15000,
-    });
-    assert.equal(result.status, status, result.stdout + result.stderr);
-    return result.stdout;
-  };
-  assert.match(migrate(0), /verified schema=81/);
-  const migrationDb = new PostgresFixture(database);
-  try {
-    migrationDb.exec('UPDATE moonhub_schema SET version=79');
-    assert.match(migrate(80), /outcome=rolled-back/);
-    assert.equal(migrationDb.prepare('SELECT version FROM moonhub_schema').get().version, 79);
-    migrationDb.exec('UPDATE moonhub_schema SET version=81');
-    migrationDb.exec("INSERT INTO team(name_key,display_name,kind) VALUES ('api','API','org')");
-    assert.match(migrate(81), /outcome=committed/);
-    migrationDb.exec("DELETE FROM team WHERE name_key='api'");
-    migrationDb.exec('BEGIN');
-    migrationDb.exec('SELECT pg_advisory_xact_lock(6430126808)');
-    assert.match(migrate(80, { MOONHUB_MIGRATION_TIMEOUT_SECONDS: '1' }), /outcome=rolled-back/);
-    migrationDb.exec('ROLLBACK');
-    assert.match(migrate(0), /source=81/);
-  } finally { migrationDb.close(); }
   fs.mkdirSync(path.join(temp, 'repos'));
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const listener = net.createServer();

@@ -1,5 +1,5 @@
 ///|
-/// The migration boundary: only already-escaped, server-authorized presentation
+/// The rendering boundary: only already-escaped, server-authorized presentation
 /// enters this tree. Business services and HTTP objects never enter the browser.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Node {

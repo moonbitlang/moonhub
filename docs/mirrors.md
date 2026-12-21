@@ -5,8 +5,7 @@ A push mirror copies Git refs to an SSH destination such as
 `git@github.com:organization/repository.git`. A repository can have up to five
 destinations. Set **Sync branch** when creating or editing a mirror.
 
-- Leave the field blank to copy all branches and tags. Upgrading to schema 72
-  keeps this behavior and all existing mirror settings.
+- Leave the field blank to copy all branches and tags.
 - Enter one exact, case-sensitive branch name such as `main` or `release/stable`
   to copy just that branch to the same name. Tags, other branches and internal
   refs are excluded. Wildcards and lists are unsupported. Force updates and

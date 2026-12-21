@@ -18,7 +18,6 @@ async test "baseline cascades job outputs when deleting runs" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     assert_eq(
       (
         pool.query_one("SELECT version FROM moonhub_schema").get_name("version") :

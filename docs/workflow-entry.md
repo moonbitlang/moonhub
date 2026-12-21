@@ -19,8 +19,7 @@ complete environment must satisfy a job together; capabilities are never
 combined across different environment images.
 
 Windows 2025 x64 is available as `windows-2025`; scalar `windows-latest` resolves
-to that concrete label in the saved job definition. It requires assignment v11
-and a matching real environment. See [Windows build environment](windows-build-environment.md).
+to that concrete label in the saved job definition. It requires a matching real environment. See [Windows build environment](windows-build-environment.md).
 
 Single environment selectors `ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-latest` and
 `windows-2022` normalize to `self-hosted`, their OS, `x64`, and the **unchanged
@@ -134,26 +133,19 @@ workflow filter does not match. This preserves the existing merge gate rather
 than allowing changed YAML to bypass repository policy. Manual dispatch ignores
 automatic branch/path filters and still requires `workflow_dispatch`.
 
-## Read-only contents permissions
+## Workflow permissions
 
-Workflow/job `permissions` accepts `contents: read/none` and `id-token: write/none`,
-including an empty mapping. See [workflow OIDC](workflow-oidc.md) for identity
-grants. Job declarations replace workflow declarations. Omitted permissions retain
-the historical read-only source access; missing saved fields decode to that
-legacy default. Other API permission scopes and `read-all`/`write-all` remain rejected.
-
-The effective flag is saved in the immutable job definition and assignment.
-`none` denies both authenticated source endpoints even for a live attempt,
-disables automatic source fetching, and removes the checkout placeholder token
-from the runtime context. An explicit checkout then fails rather than receiving
-source. `read` remains limited to the pinned run snapshot and does not issue a
-GitHub/MoonHub API token, grant write access or change repository-secret policy.
+Job permissions replace workflow permissions. Omitted permissions default to
+read-only source access. `contents: none` disables automatic source fetching
+and denies explicit checkout. For API access and token issuance see
+[job permissions](releases.md#job-permissions). For identity grants see
+[workflow OIDC](workflow-oidc.md).
 
 ## Acceptance
 
 Offline tests cover the verbatim YAML, filtering (including rename/deletion and
 PR merge-base behavior), provider matching, image checks, permission inheritance,
-legacy JSON and source authorization. The opt-in smoke executes the unchanged
+source authorization. The opt-in smoke executes the unchanged
 workflow's eight steps and cleanup through the native runner and its HTTP
 protocol, using downloaded upstream checkout:
 
@@ -178,12 +170,6 @@ real native runner. The job installs its own MoonBit version and runs check,
 native/wasm tests, format and package. The smoke also verifies native step states,
 log sequencing, the final report and checkout post cleanup. Its test endpoint
 complements coordinator authorization/filter tests; it is not a production deployment.
-
-Verified acceptance on 2026-11-04: the native runner reported all eight original
-steps successful on Ubuntu 24.04 x64. Upstream checkout v5 resolved to
-`fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09`; the unmodified install step selected
-MoonBit `0.10.18+1fd8467c3-nightly`. Native and wasm suites each passed 46 tests,
-format and package succeeded, and checkout post removed its temporary extraheader.
 
 ### OpenSeek CLI release build
 

@@ -48,8 +48,7 @@ separate reminders. Obsolete check failures do not notify. Repeated refreshes,
 recovery and unchanged check results do not duplicate the same event.
 
 Notifications, source activity and optional mail queue entries commit in one
-PostgreSQL transaction. The migration backfills subscriptions from existing authors,
-assignees and activity without replaying old events.
+PostgreSQL transaction.
 
 All inbox queries, unread counts, notification actions and subscription changes
 check current repository access and active account status. Requested-review

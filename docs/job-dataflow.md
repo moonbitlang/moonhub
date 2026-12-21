@@ -6,8 +6,7 @@ their values are evaluated only after execution and post handlers. They support
 when the values depend on step outputs. Secret references and unavailable
 contexts remain forbidden. Existing output size limits and masking still apply.
 
-Definition version 4 adds job dataflow to the downloaded Actions runtime. The
-runner resolves declared job output templates after normal steps and Action post
+The runner resolves declared job output templates after normal steps and Action post
 handlers. Its completion report carries the resulting string map. The coordinator
 commits accepted outputs and terminal attempt state together, then evaluates
 dependent jobs in the same transaction.
@@ -102,16 +101,7 @@ credentials and post-handler masks. The server independently filters secrets
 delivered to that attempt, using log-mask variants. These substring checks do
 not guarantee protection against deliberately transformed secrets.
 
-Definition-v4 snapshots use assignment version 7. Dispatch definition-v5 runs use
-assignment version 8 for [dispatch inputs](dispatch-inputs.md). Definition-v6 runs use
-assignment version 9 for repository variables. Old
-runners reject unsupported versions. Upgrade coordinator, provider/controller
-and runner together. Definition versions 1-5 and their
-original assignment versions remain supported, including old completion hashes.
-The runner retains the original completion field set for legacy assignments.
-Reruns retain their saved definition version.
-
-## Verification and remaining migration work
+## Verification
 
 The reduced `openseek-release-dataflow.yml` fixture derives from desktop-release
 at openseek commit `bff9ae35088250ee8077262a8906ae8ca103130b`. It preserves six job
@@ -136,21 +126,11 @@ pinned node20 entry points. Production defaults still use the prepared Node 20
 runtime. All matrix instances here execute on the local host, not separate
 macOS/Windows release machines.
 
-Dynamic matrices, job continue-on-error other than literal `false`, scheduled
-triggers, API write permissions and authenticated release APIs remain separate
-work. OIDC identities with `id-token: write` are described in
+OIDC identities with `id-token: write` are described in
 [workflow OIDC](workflow-oidc.md). See [GitHub Actions](github-actions.md),
 [workflow scheduling](workflow-scheduling.md),
 [Artifact v4](artifact-v4.md) and [Cache v4](cache-v4.md).
 
-Repository configuration variables are available in job conditions and outputs
-from definition version 6 / assignment version 9; see
+Repository configuration variables are available in job conditions and outputs. See
 [repository variables](repository-variables.md). Values are captured with the run
 and snapshot reruns do not reload current repository settings.
-
-Current snapshots use definition v7 / assignment v10 for [workflow
-OIDC](workflow-oidc.md). Historical definition versions 1–6 and their assignment
-contracts remain readable.
-
-Definition-v7 jobs without `id-token: write` retain assignment v9 compatibility;
-only OIDC-enabled jobs require assignment v10.

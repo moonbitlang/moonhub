@@ -62,7 +62,7 @@ async fn ensure_template(
 
 ///|
 /// The private config follows child Git hooks and reopened connections.
-/// Raw configs default to empty namespaces for schema and migration tests.
+/// Raw configs default to empty namespaces for schema tests.
 pub async fn[G] test_database_config(
   group : @async.TaskGroup[G],
   initialized~ : Bool = false,

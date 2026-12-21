@@ -1,7 +1,5 @@
 # Source and dependency access
 
-New workflows with downloaded actions or `contents: write` use assignment v17.
-Saved definitions retain their existing checkout semantics.
 Every dependency request checks the live worker attempt, execution identity,
 lease, cancellation, requester, provider and deployment approval. Private
 dependencies are available to trusted branch push, manual and scheduled runs.

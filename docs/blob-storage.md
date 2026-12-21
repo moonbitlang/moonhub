@@ -120,8 +120,7 @@ request volume with realistic archives before production cutover.
 
 ## Cutover, rollback and cleanup
 
-Migration 039 adds storage locations and a durable deletion journal. Historical
-records without a location continue to read from `.pipeline-artifacts` under the
+Stored records without a location continue to read from `.pipeline-artifacts` under the
 repository root. New records capture their complete destination descriptor,
 including the filesystem root or S3 bucket/Region/prefix. Editing the default
 selection only affects newly reserved artifacts and caches; pending uploads,
@@ -141,8 +140,7 @@ For an incremental cutover:
 
 Rollback the backend selection by choosing fs again while keeping this version
 of the storage-aware service: existing S3 objects stay readable through their
-saved locations. A pre-migration binary cannot open the newer schema. Binary
-rollback requires the matching database/data backup and the normal recovery
+saved locations. Binary rollback requires the matching database/data backup and the normal recovery
 procedure; do not reinterpret S3 records as local paths.
 
 Every external write has a deletion intent before I/O begins. Linking a staged
@@ -172,7 +170,7 @@ still exist. Coordinate artifact retention/backup policy with the database's
 recovery window. Caches may be rebuilt; published artifacts may require separate
 remote protection. Backend errors never silently switch new writes to fs.
 
-Run the fs, cutover, migration and fault regressions with:
+Run the fs, cutover and fault regressions with:
 
 ```sh
 node scripts/test-module.cjs moonhub_server

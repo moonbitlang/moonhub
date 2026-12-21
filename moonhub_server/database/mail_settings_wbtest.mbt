@@ -13,7 +13,6 @@ async test "baseline defaults mail settings and preserves SSH settings" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     assert_eq(
       @repository.effective_ssh_endpoint(
         pool, @repository.no_ssh_address_config,

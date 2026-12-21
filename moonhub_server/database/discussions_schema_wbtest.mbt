@@ -31,7 +31,6 @@ async test "baseline projects discussion targets and preserves notification read
       .query_one("SELECT COUNT(*) AS n FROM email_outbox")
       .get_name("n")
     initialize_db(pool)
-    initialize_db(pool)
     let after = pool
       .query_all(
         "SELECT id, read_at FROM collaboration_notification ORDER BY id",

@@ -19,7 +19,6 @@ async test "step timing preserves historical NULLs and repeats safely" {
       ),
     )
     initialize_db(pool)
-    initialize_db(pool)
     let row = pool.query_one("SELECT * FROM pipeline_step WHERE attempt_id=1")
     assert_eq((row.get_name("started_at_ms") : Int64?), None)
     assert_eq((row.get_name("finished_at_ms") : Int64?), None)

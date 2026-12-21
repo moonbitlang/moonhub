@@ -187,19 +187,10 @@ The field `previous_keys` accepts inactive public keys in either rotation phase;
 active-key duplicates and private JWK fields are rejected. Back up private keys
 only through the operator's existing private-secret backup procedure.
 
-## Upgrade and acceptance
-
-Use the [supported database schema](../db/README.md) and upgrade coordinator,
-provider/controller and runner together for OIDC-enabled jobs. Definition v7
-captures explicit OIDC permission. Jobs granting `id-token: write` require
-assignment v10; other v7 jobs keep the v9 contract, so existing independent
-runners can continue ordinary work. Definition versions 1–6 remain readable and
-reruns retain saved versions. Historical JSON without `id_token_write` decodes
-to false. Old runners reject v10 rather than silently running an OIDC-enabled
-job. The lease/report protocol stays v1.
+## Verification
 
 Build browser assets before Web tests. Ordinary tests cover permission
-replacement, denied legacy snapshots, independent RSA verification, masking,
+replacement, independent RSA verification, masking,
 key rotation, lease/cancellation/revocation fencing, public discovery, query
 validation and a real two-job native runner with shell and JS pre/main/post.
 
@@ -223,10 +214,4 @@ Production runner runtime selection is unchanged.
 
 This acceptance does not create an IAM provider, change AWS trust, call real STS
 or publish anything. Real AWS validation requires the operator-owned public
-issuer and restricted role. Runner aliases/platform inventory, authenticated
-release APIs, full-history Git checkout and scheduled triggers remain separate
-openseek migration work.
-
-Observed local acceptance on November 10, 2026: the pinned upstream Action
-passed the OIDC → local STS exchange, GetCallerIdentity account check and post
-cleanup under the checksum-pinned Node 20.20.2 runtime.
+issuer and restricted role.

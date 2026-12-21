@@ -158,8 +158,7 @@ existing cancellation/lease protocol, not an unbounded synchronous wait.
 Check creation and run linking are transactional and keyed by MR, version,
 generation, and workflow path. Restarting the worker does not enqueue another
 copy of a published check. A crash before publication can leave an orphan Git
-pin, which is safe to retain; checks and pins have no new automatic retention
-policy in this release.
+pin. Check records and pins have no automatic expiry.
 
 Use **Approve and run checks** in Conversation to retry preparation errors.
 On the pipeline run page, **Rerun check** reruns all jobs in the check with the current runner routing and image
@@ -185,25 +184,12 @@ closing/reopening or marking draft/ready starts a new generation.
 
 ## Upgrade and Verification
 
-Candidate-workflow selection needs no database migration and does not rewrite
-saved runs. Previously published target-workflow runs retain their original YAML,
-plan and candidate on snapshot rerun. New comparisons use candidate definitions.
-Use compatible Web/provider/Runner versions when proposing new actions: a newer
-parser or setup action must actually execute on the MR's candidate, rather than
-only compile its implementation under the old workflow.
-
-The baseline schema stores the MR event, automatic/required checks and execution
-approvals. Existing run definitions without `uses` remain readable and runnable.
-New checkout assignments require matching provider and Runner images; see
-[assignment compatibility](pipelines.md#runner-protocol).
-
-The baseline schema includes MRs, reviews, branch rules, Pipeline runs, opt-in
-requirements, versioned check state, and immutable run-to-check links. The
-latest linked run updates check status transactionally in PostgreSQL. Upgrade Web
-and SSH together because trusted push hooks consult the new policy. Back up the
-database and repositories together before upgrading; an older binary cannot open
-the upgraded schema. Rollback requires the matching backup, not just an older
-executable. See [database compatibility](../db/README.md).
+Snapshot reruns retain the saved workflow and candidate.
+The latest linked run updates check status transactionally in PostgreSQL.
+Use [matching runner builds](pipelines.md#runner-protocol) to execute candidate
+workflows. Upgrade Web and SSH together because trusted push hooks consult
+the merge policy. Keep [database and repository backups](../db/README.md)
+at the same recovery point.
 
 ```sh
 moon -C moonhub_server check --deny-warn
