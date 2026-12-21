@@ -7,13 +7,7 @@ async test "inbox requests enforce session CSRF recipient ownership and current 
     alice_cookie,
     bob_cookie,
   ) => {
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -124,13 +118,7 @@ async test "inbox requests enforce session CSRF recipient ownership and current 
       port, "/-/notifications?filter=invalid", bob_cookie,
     )
     assert_eq(bad_filter.code, 400)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "DELETE FROM team_member WHERE team_id = 1 AND user_id = 2",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.remove_bob_membership(client)))
     let (_, private) = @web_testkit.http_get_path_with_cookie(
       port, "/-/notifications?filter=all", bob_cookie,
     )

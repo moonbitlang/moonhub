@@ -412,10 +412,8 @@ async fn upstream_service_smoke(
       }
     }
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE state='ready'",
-      )
-      assert_eq((row.get_name("count") : Int64), 2L)
+      let row = @db_test.ready_artifact_count(client)
+      assert_eq((row.count : Int64), 2L)
       assert_true(@db_test.foreign_keys_valid(client))
     })
   })

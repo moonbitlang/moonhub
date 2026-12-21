@@ -164,9 +164,11 @@ async test "conversation cursor pages chronological roots and preserves old repl
     pool.with_client(client => {
       for i in 1..<52 {
         ignore(
-          client.execute(
-            "INSERT INTO merge_activity(merge_request_id, actor_id, version, kind, body) VALUES (?, ?, 1, 'comment', ?)",
-            params=[mr.id, alice.id, "Comment number \{i}."],
+          @db_test.seed_merge_comment(
+            client,
+            mr.id,
+            alice.id,
+            "Comment number \{i}.",
           ),
         )
       }
@@ -212,14 +214,7 @@ async fn reconcile_direct_branch_change(
   root : String,
   mr_id : Int64,
 ) -> Unit {
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ?",
-        params=[mr_id],
-      ),
-    )
-  })
+  pool.with_client(client => ignore(@db_test.poll_comparison(client, mr_id)))
   assert_true(
     @collaboration.refresh_next_merge_request(
       pool,

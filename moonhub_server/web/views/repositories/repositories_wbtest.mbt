@@ -56,9 +56,7 @@ async test "team repository creation denies outsiders ordinary members and forge
     )
     assert_eq(outsider.code, 403)
     pool.with_client(client => {
-      let _ = client.execute(
-        "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-      )
+      let _ = @db_test.add_bob_to_alice(client)
     })
     let (member_response, _) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/-/repositories/new", bob,
@@ -135,9 +133,7 @@ async test "failed jobs can be discarded and permissions are rechecked before ex
       pool, root, alice, team, "failed", "private", "",
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "DELETE FROM team_member WHERE team_id = 1 AND user_id = 1",
-      )
+      let _ = @db_test.remove_alice_membership(client)
     })
     assert_true(@repository.run_next_repository_job(pool, root, None))
     assert_eq(
@@ -146,9 +142,7 @@ async test "failed jobs can be discarded and permissions are rechecked before ex
     )
     assert_true(!@fs.exists(repo.git_dir(root)))
     pool.with_client(client => {
-      let _ = client.execute(
-        "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner')",
-      )
+      let _ = @db_test.restore_alice_membership(client)
     })
     let (confirmation, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/-/repositories/failed/discard", alice_cookie,

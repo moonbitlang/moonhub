@@ -110,9 +110,7 @@ async test "repository API creates through namespace authorization and reports p
     )
     assert_eq(pending, 200)
     assert_true(json is { "state": String("pending"), .. })
-    pool.with_client(client => {
-      ignore(client.execute("UPDATE repository_job SET status = 'running'"))
-    })
+    pool.with_client(client => ignore(@db_test.start_repository_jobs(client)))
     let (running, json) = @web_testkit.api_request(
       port,
       "/repos/alice/hello-moon",
@@ -171,13 +169,7 @@ async test "repository API creates through namespace authorization and reports p
         ..
       },
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository_job SET status = 'failed' WHERE status = 'pending'",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.fail_running_jobs(client)))
     let (failed, json) = @web_testkit.api_request(
       port,
       "/repos/workshop/tools",
@@ -286,12 +278,7 @@ async test "repository listing filters by namespace and keeps private repositori
     )
     pool.with_client(client => {
       for i in 0..<50 {
-        ignore(
-          client.execute(
-            "INSERT INTO repository (team_id, name) VALUES (1, ?)",
-            params=["test-" + i.to_string()],
-          ),
-        )
+        ignore(@db_test.seed_named_repository(client, "test-" + i.to_string()))
       }
     })
     let (_, first) = @web_testkit.api_request(

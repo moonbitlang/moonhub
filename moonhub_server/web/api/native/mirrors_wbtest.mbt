@@ -57,13 +57,7 @@ async test "mirror API protects keys and enforces management, token scopes, vers
         ignore(mirror_request(port, child.token, "", status=401))
         ignore(mirror_request(port, child.token, "", body=create, status=401))
         ignore(mirror_request(port, other, "", status=404))
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
         ignore(mirror_request(port, other, "", status=403))
         ignore(mirror_request(port, other, "", body=create, status=403))
         ignore(mirror_request(port, read, "", body=create, status=403))
@@ -197,10 +191,7 @@ async test "mirror API protects keys and enforces management, token scopes, vers
         )
         pool.with_client(client => {
           ignore(
-            client.execute(
-              "INSERT INTO mirror_attempt(mirror_id,generation,status,completed_at) VALUES(?,1,'succeeded',datetime('now'))",
-              params=[@common.number(id)],
-            ),
+            @db_test.seed_successful_mirror_attempt(client, @common.number(id)),
           )
         })
         assert_true(

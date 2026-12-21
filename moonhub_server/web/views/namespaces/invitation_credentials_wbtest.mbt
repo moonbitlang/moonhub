@@ -3,18 +3,16 @@ async fn seed_legacy_invitation_credentials(pool : @database.Database) -> Int64 
   let password = "LegacyInvitation123"
   pool.with_client(client => {
     client.with_transaction(tx => {
-      let row = tx.query_one(
-        (
-          #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
-          #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', ?, 3, 'member', 3) RETURNING id
-        ),
-        params=[@identity.hash_password(password)],
+      let row = @db_test.seed_invitation_credentials(
+        tx,
+        @identity.hash_password(password),
       )
-      let id : Int64 = row.get_name("id")
+      let id : Int64 = row.id
       ignore(
-        tx.execute(
-          "INSERT INTO email_outbox (invitation_id, to_email, subject, body, template) VALUES (?, 'guest@example.com', 'Invitation', ?, 'team_invitation')",
-          params=[id, "One-time password: \{password}\nSign in to accept."],
+        @db_test.seed_invitation_mail(
+          tx,
+          id,
+          "One-time password: \{password}\nSign in to accept.",
         ),
       )
       id
@@ -42,10 +40,7 @@ async test "only site administrators can reveal invitation emails without exposi
     }
     for role in ["owner", "admin", "member"] {
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE team_member SET role = ? WHERE team_id = 3 AND user_id = 1",
-          params=[role],
-        )
+        let _ = @db_test.set_workshop_role(client, role)
       })
       let (_, listed) = @web_testkit.http_get_path_with_cookie(
         port, "/workshop", alice,
@@ -85,10 +80,7 @@ async test "only site administrators can reveal invitation emails without exposi
     )
     for status in ["pending", "failed", "sent"] {
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE email_outbox SET status = ? WHERE invitation_id = ?",
-          params=[status, id],
-        )
+        let _ = @db_test.set_invitation_delivery(client, status, id)
       })
       let (response, body) = @web_testkit.http_post_path_with_cookie(
         port,
@@ -195,9 +187,7 @@ async test "revealing invitation credentials requires an active admin session an
     assert_eq(invited.code, 303)
     assert_true(invited.headers.get("location") is Some("/-/change-password"))
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET is_site_admin = 0 WHERE id = 3",
-      )
+      let _ = @db_test.demote_site_admin(client)
     })
     let (demoted, _) = @web_testkit.http_post_path_with_cookie(
       port,
@@ -207,9 +197,7 @@ async test "revealing invitation credentials requires an active admin session an
     )
     assert_eq(demoted.code, 403)
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET is_site_admin = 1, status = 'disabled' WHERE id = 3",
-      )
+      let _ = @db_test.disable_site_admin(client)
     })
     let (disabled, _) = @web_testkit.http_post_path_with_cookie(
       port,
@@ -239,27 +227,22 @@ async test "invitation credentials reject mismatched teams and unavailable invit
     }
     for state in ["accepted", "revoked", "expired", "elapsed", "missing-email"] {
       pool.with_client(client => {
-        let _ = client.execute(
-          "UPDATE invitation SET status = ?, expires_at = datetime('now', ?) WHERE id = ?",
-          params=[
-            if state == "elapsed" || state == "missing-email" {
-              "sent"
-            } else {
-              state
-            },
-            if state == "elapsed" {
-              "-1 second"
-            } else {
-              "+7 days"
-            },
-            id,
-          ],
+        let _ = @db_test.set_invitation_expiry(
+          client,
+          if state == "elapsed" || state == "missing-email" {
+            "sent"
+          } else {
+            state
+          },
+          if state == "elapsed" {
+            "-1 second"
+          } else {
+            "+7 days"
+          },
+          id,
         )
         if state == "missing-email" {
-          let _ = client.execute(
-            "DELETE FROM email_outbox WHERE invitation_id = ?",
-            params=[id],
-          )
+          let _ = @db_test.delete_invitation_mail(client, id)
         }
       })
       let path = "/workshop/-/invitations/\{id}/credentials"
@@ -287,13 +270,10 @@ async test "invitation detail uses the latest invitation email and escapes all m
     let id = seed_legacy_invitation_credentials(pool)
     let original = @identity.invitation_credentials(pool, actor, team.id, id).body
     pool.with_client(client => {
-      let _ = client.execute(
-        (
-          #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template, status, last_error, sent_at)
-          #|VALUES (?, 'guest@example.com', '<img src=x>', ?, 'team_invitation', 'failed', '<script>error</script>', datetime('now')),
-          #|  (?, 'guest@example.com', 'Other email', 'Unrelated secret', 'plain', 'pending', NULL, NULL)
-        ),
-        params=[id, original + "\n</pre><script>mail</script>", id],
+      let _ = @db_test.seed_sent_invitation_mail(
+        client,
+        id,
+        original + "\n</pre><script>mail</script>",
       )
     })
     let (response, body) = @web_testkit.http_post_path_with_cookie(

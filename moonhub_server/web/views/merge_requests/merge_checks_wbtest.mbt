@@ -129,13 +129,7 @@ async test "MR workflow settings and execution approval require current authoriz
         preserve_files=true,
       ),
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let scope = @repository.repository_scope(pool, owner, repo)
     let settings = "/alice/demo/settings/branches"
     let (_, page) = @web_testkit.http_get_path_with_cookie(
@@ -306,17 +300,10 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_false(cancelled.contains("action=\"\{rerun_path}\""))
 
     pool.with_client(client => {
+      ignore(@db_test.succeed_first_run(client))
       ignore(
-        client.execute(
-          "UPDATE pipeline_run SET conclusion='success' WHERE number=1",
-        ),
-      )
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT id,? FROM pipeline_job WHERE job_key='build'",
-          params=[
-            "{\"name\":\"old\",\"image\":\"old\",\"selector\":\"ubuntu-24.04\",\"architecture\":\"x64\",\"labels\":[]}",
-          ],
+        @db_test.seed_job_environment(
+          client, "{\"name\":\"old\",\"image\":\"old\",\"selector\":\"ubuntu-24.04\",\"architecture\":\"x64\",\"labels\":[]}",
         ),
       )
     })
@@ -361,9 +348,12 @@ async test "MR workflow settings and execution approval require current authoriz
           "architecture": "x64",
         }
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default) VALUES(?,?,?,'[]',?)",
-            params=[provider.id, name, environment.stringify(), default_image],
+          @db_test.seed_provider_environment(
+            client,
+            provider.id,
+            name,
+            environment.stringify(),
+            default_image,
           ),
         )
       }
@@ -545,13 +535,7 @@ async test "Conversation retains preparation failures without runs and checks ac
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, actor, repo)
     let dir = repo.git_dir(root)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     @collaboration.save_branch_rule(
       pool,
       scope,

@@ -30,13 +30,10 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
         let repositories = @gitops.list_repositories(root)
         pool.with_client(client => {
           for repo in repositories {
-            let _ = client.execute(
-              "INSERT INTO team (name_key, display_name, kind) VALUES (?, ?, 'org') ON CONFLICT DO NOTHING",
-              params=[repo.owner, repo.owner],
-            )
-            let _ = client.execute(
-              "INSERT INTO repository (team_id, name, visibility) SELECT id, ?, 'public' FROM team WHERE name_key=?",
-              params=[repo.name, repo.owner],
+            @db_test.seed_browser_repository_entry(
+              client,
+              repo.owner,
+              repo.name,
             )
           }
         })
@@ -182,36 +179,6 @@ pub async fn login_test_user(
 }
 
 ///|
-async fn reset_auth_test_data(pool : @database.Database) -> Unit {
-  pool.with_client(client => {
-    let _ = client.execute(
-      (
-        #|DELETE FROM team
-        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
-      ),
-    )
-    let _ = client.execute(
-      (
-        #|DELETE FROM "user"
-        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
-      ),
-    )
-    let _ = client.execute(
-      (
-        #|DELETE FROM invitation
-        #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
-      ),
-    )
-    let _ = client.execute(
-      (
-        #|DELETE FROM email_outbox
-        #|WHERE to_email IN ('invited-admin@example.com')
-      ),
-    )
-  })
-}
-
-///|
 pub async fn with_production_test_app(
   f : async (@moonback.App, Int32, @database.Database) -> Unit,
 ) -> Unit {
@@ -222,7 +189,7 @@ pub async fn with_production_test_app(
       err => abort("database open failed: \{(err : Error)}")
     }
     defer pool.close()
-    reset_auth_test_data(pool) catch {
+    @db_test.reset_auth_test_data(pool) catch {
       err => abort("reset auth test data failed: \{err}")
     }
     @identity.ensure_root_invitation(pool, {
@@ -254,15 +221,7 @@ pub async fn with_production_test_app(
 ///|
 pub async fn latest_invited_admin_outbox_id(pool : @database.Database) -> Int64 {
   pool.with_client(client => {
-    let row = client.query_one(
-      (
-        #|SELECT id
-        #|FROM email_outbox
-        #|WHERE to_email = 'invited-admin@example.com'
-        #|ORDER BY id DESC
-        #|LIMIT 1
-      ),
-    )
-    row.get_name("id")
+    let row = @db_test.browser_invitation_mail(client)
+    row.id
   })
 }

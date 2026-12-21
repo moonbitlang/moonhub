@@ -133,9 +133,7 @@ async test "site administrator grants require the correct session and an active 
     assert_true(!@identity.active_user_by_name(pool, "bob").is_site_admin)
 
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE \"user\" SET status = 'disabled' WHERE id = 2",
-      )
+      let _ = @db_test.disable_bob(client)
     })
     let (inactive, _) = @web_testkit.http_post_path_with_cookie(
       port,

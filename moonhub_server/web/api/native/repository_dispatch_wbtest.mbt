@@ -3,11 +3,7 @@ async test "repository dispatch requires execution authority snapshots payload a
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-    pool.with_client(c => {
-      ignore(
-        c.execute("UPDATE repository SET default_branch='master' WHERE id=1"),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.restore_default_branch(c)))
     let dir = repo.git_dir(root)
     let source = @test_support.single_job_workflow.replace_all(
       old="on: workflow_dispatch",

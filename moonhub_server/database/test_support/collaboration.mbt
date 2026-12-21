@@ -254,3 +254,195 @@ pub async fn delete_merge_request(
 ) -> Int32 {
   client.execute("DELETE FROM merge_request WHERE id=?", params=[mr_id])
 }
+
+///|
+pub async fn fail_workflow_check(
+  client : @database.DbClient,
+  mr_id : Int64,
+  workflow_path : String,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_check SET state = 'completed', conclusion = 'failure' WHERE merge_request_id = ? AND workflow_path = ?",
+    params=[mr_id, workflow_path],
+  )
+}
+
+///|
+pub async fn succeed_workflow_checks(
+  client : @database.DbClient,
+  mr_id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_check SET state = 'completed', conclusion = 'success' WHERE merge_request_id = ?",
+    params=[mr_id],
+  )
+}
+
+///|
+pub async fn poll_all_checks(client : @database.DbClient) -> Int32 {
+  client.execute("UPDATE merge_request SET checks_poll_after = 0")
+}
+
+///|
+pub struct WorkflowEventStatusRow {
+  workflow_event : String
+  workflow_event_pending : Bool
+}
+
+///|
+pub async fn workflow_event_status(
+  client : @database.DbClient,
+  reopened_id : Int64,
+) -> WorkflowEventStatusRow {
+  let row = client.query_one(
+    "SELECT workflow_event, workflow_event_pending FROM merge_request WHERE id = ?",
+    params=[reopened_id],
+  )
+  {
+    workflow_event: row.get_name("workflow_event"),
+    workflow_event_pending: row.get_name("workflow_event_pending"),
+  }
+}
+
+///|
+pub async fn execution_approval_count(client : @database.DbClient) -> Int32 {
+  client.query_all("SELECT * FROM merge_execution_approval").length()
+}
+
+///|
+pub async fn linked_attachment_count(client : @database.DbClient) -> Int32 {
+  client.query_all("SELECT attachment_id FROM attachment_reference").length()
+}
+
+///|
+pub async fn issue_count(client : @database.DbClient) -> Int32 {
+  client.query_all("SELECT id FROM issue").length()
+}
+
+///|
+pub async fn seed_failed_merge(
+  client : @database.DbTransaction,
+  mr_id : Int64,
+  actor_id : @ids.UserId,
+  version : Int64,
+  error : String,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO merge_job (merge_request_id, actor_id, version, status, last_error) VALUES (?, ?, ?, 'failed', ?)",
+    params=[mr_id, actor_id, version, error],
+  )
+}
+
+///|
+pub async fn block_revision(
+  client : @database.DbTransaction,
+  reason : String,
+  mr_id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_revision SET block_reason = ? WHERE merge_request_id = ?",
+    params=[reason, mr_id],
+  )
+}
+
+///|
+pub async fn seed_error_activity(
+  client : @database.DbTransaction,
+  mr_id : Int64,
+  actor_id : @ids.UserId,
+  body : String,
+  version : Int64,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'merge_failed', ?, ?)",
+    params=[mr_id, actor_id, body, version],
+  )
+}
+
+///|
+pub async fn reject_issue_write(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "ALTER TABLE issue ADD CONSTRAINT \"private-secret-database-path\" CHECK (false) NOT VALID",
+  )
+}
+
+///|
+pub async fn succeed_first_run(client : @database.DbClient) -> Int32 {
+  client.execute("UPDATE pipeline_run SET conclusion='success' WHERE number=1")
+}
+
+///|
+pub async fn seed_job_environment(
+  client : @database.DbClient,
+  environment_json : String,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO pipeline_job_environment(job_id,environment_json) SELECT id,? FROM pipeline_job WHERE job_key='build'",
+    params=[environment_json],
+  )
+}
+
+///|
+pub async fn seed_provider_environment(
+  client : @database.DbClient,
+  provider_id : Int64,
+  name : String,
+  environment_json : String,
+  default_image : Int64,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default) VALUES(?,?,?,'[]',?)",
+    params=[provider_id, name, environment_json, default_image],
+  )
+}
+
+///|
+pub async fn seed_merge_comment(
+  client : @database.DbClient,
+  mr_id : Int64,
+  actor_id : @ids.UserId,
+  body : String,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO merge_activity(merge_request_id, actor_id, version, kind, body) VALUES (?, ?, 1, 'comment', ?)",
+    params=[mr_id, actor_id, body],
+  )
+}
+
+///|
+pub async fn poll_comparison(
+  client : @database.DbClient,
+  mr_id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_request SET comparison_poll_after = 0 WHERE id = ?",
+    params=[mr_id],
+  )
+}
+
+///|
+pub async fn seed_anchor_comment(
+  client : @database.DbClient,
+  mr_id : Int64,
+  actor_id : @ids.UserId,
+  body : String,
+) -> Int64 {
+  client
+  .query_one(
+    "INSERT INTO merge_activity(merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'comment', ?, 1) RETURNING id",
+    params=[mr_id, actor_id, body],
+  )
+  .get_name("id")
+}
+
+///|
+pub async fn change_discussion_anchor(
+  client : @database.DbClient,
+  anchor : String,
+  id : Int64,
+) -> Int32 {
+  client.execute(
+    "UPDATE merge_discussion SET anchor = jsonb_set(?::jsonb, '{new_path}', to_jsonb('missing.txt'::text))::text WHERE id = ?",
+    params=[anchor, id],
+  )
+}

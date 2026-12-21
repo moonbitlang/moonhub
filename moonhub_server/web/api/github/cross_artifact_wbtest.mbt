@@ -112,11 +112,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
           assert_false(output.text().contains(dependency))
           if i == 0 {
             artifact_id = pool.with_client(client => {
-              client
-              .query_one(
-                "SELECT id FROM pipeline_artifact WHERE name='bin-linux' AND state='ready'",
-              )
-              .get_name("id")
+              @db_test.binary_artifact_id(client)
             })
           }
         } else if i == 0 {
@@ -305,11 +301,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
               assert_true(bytes.length() > 0)
             }
             pool.with_client(client => {
-              ignore(
-                client.execute(
-                  "UPDATE pipeline_artifact_api_capability SET expires_ms=0",
-                ),
-              )
+              ignore(@db_test.expire_api_capability(client))
             })
             assert_eq(client.get(location).code, 401)
             ignore(client.read_all())
@@ -329,12 +321,7 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             _ => fail("Twirp escaped run scope")
           }
           pool.with_client(client => {
-            ignore(
-              client.execute(
-                "UPDATE pipeline_artifact SET expires_ms=0 WHERE id=?",
-                params=[artifact_id],
-              ),
-            )
+            ignore(@db_test.expire_download_artifact(client, artifact_id))
           })
           assert_eq(
             @web_testkit.api_request(

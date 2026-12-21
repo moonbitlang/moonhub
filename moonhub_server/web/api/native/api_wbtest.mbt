@@ -279,9 +279,10 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     )
     pool.with_client(client => {
       ignore(
-        client.execute(
-          "UPDATE merge_check SET state = 'completed', conclusion = 'failure' WHERE merge_request_id = ? AND workflow_path = ?",
-          params=[mr.id, ".github/workflows/verify.yml"],
+        @db_test.fail_workflow_check(
+          client,
+          mr.id,
+          ".github/workflows/verify.yml",
         ),
       )
     })
@@ -304,12 +305,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       },
     )
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE merge_check SET state = 'completed', conclusion = 'success' WHERE merge_request_id = ?",
-          params=[mr.id],
-        ),
-      )
+      ignore(@db_test.succeed_workflow_checks(client, mr.id))
     })
     let (_, checks) = @web_testkit.api_request(
       port,
@@ -583,9 +579,7 @@ async test "optional pull request discovery cannot turn API write permission int
       ).0,
       200,
     )
-    pool.with_client(client => {
-      ignore(client.execute("UPDATE merge_request SET checks_poll_after = 0"))
-    })
+    pool.with_client(client => ignore(@db_test.poll_all_checks(client)))
     assert_true(@pipeline.run_next_merge_check(pool, root))
     assert_eq(@runtime.list_runs(pool, actor, repo).length(), 1)
   })
@@ -678,15 +672,10 @@ async test "API reopen observes closed source updates before a later push synchr
       closed_source,
     )
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT workflow_event, workflow_event_pending FROM merge_request WHERE id = ?",
-        params=[reopened.id],
-      )
-      assert_eq((row.get_name("workflow_event") : String), "reopened")
-      assert_false((row.get_name("workflow_event_pending") : Bool))
-      assert_true(
-        client.query_all("SELECT * FROM merge_execution_approval").is_empty(),
-      )
+      let row = @db_test.workflow_event_status(client, reopened.id)
+      assert_eq((row.workflow_event : String), "reopened")
+      assert_false((row.workflow_event_pending : Bool))
+      assert_true(@db_test.execution_approval_count(client) == 0)
     })
     // No worker poll has occurred between the reopen request and this push.
     let next = @test_support.merge_test_commit(

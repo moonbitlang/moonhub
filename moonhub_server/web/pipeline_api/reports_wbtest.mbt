@@ -147,9 +147,8 @@ async test "report transport checks revision idempotency live scope locations qu
       )
       pool.with_client(client => {
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-            params=[id, "first", "SECRET", "report-secret"],
+          @db_test.seed_secret_delivery(
+            client, id, "first", "SECRET", "report-secret",
           ),
         )
       })
@@ -326,10 +325,7 @@ async test "server report masking preserves byte limits and truncates later cont
       )
       pool.with_client(client => {
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-            params=[id, "first", "SECRET", "x\ny"],
-          ),
+          @db_test.seed_secret_delivery(client, id, "first", "SECRET", "x\ny"),
         )
       })
       let item : @protocol.Annotation = {

@@ -87,3 +87,27 @@ pub async fn artifact_total_size(
   )
   { total: row.get_name("total"), }
 }
+
+///|
+pub async fn binary_artifact_id(client : @database.DbClient) -> Int64 {
+  client
+  .query_one(
+    "SELECT id FROM pipeline_artifact WHERE name='bin-linux' AND state='ready'",
+  )
+  .get_name("id")
+}
+
+///|
+pub async fn expire_api_capability(client : @database.DbClient) -> Int32 {
+  client.execute("UPDATE pipeline_artifact_api_capability SET expires_ms=0")
+}
+
+///|
+pub async fn expire_download_artifact(
+  client : @database.DbClient,
+  artifact_id : Int64,
+) -> Int32 {
+  client.execute("UPDATE pipeline_artifact SET expires_ms=0 WHERE id=?", params=[
+    artifact_id,
+  ])
+}

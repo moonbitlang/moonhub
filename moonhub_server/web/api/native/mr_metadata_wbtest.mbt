@@ -40,11 +40,7 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
       Approve("Reviewed"),
     )
     let initial_generation : Int64 = pool.with_client(client => {
-      client
-      .query_one("SELECT check_generation FROM merge_request WHERE id = ?", params=[
-        initial.id,
-      ])
-      .get_name("check_generation")
+      @db_test.check_generation(client, initial.id)
     })
     let (unknown, _) = @web_testkit.api_request(
       port,
@@ -128,20 +124,11 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
     assert_eq(@collaboration.merge_review_counts(pool, scope, latest).0, 1L)
     assert_eq(latest.version, initial.version)
     pool.with_client(client => {
-      let generation : Int64 = client
-        .query_one("SELECT check_generation FROM merge_request WHERE id = ?", params=[
-          initial.id,
-        ])
-        .get_name("check_generation")
+      let generation : Int64 = @db_test.check_generation(client, initial.id)
       assert_eq(generation, initial_generation)
     })
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (?, ?, 'member')",
-          params=[scope.team_id, bob.id],
-        ),
-      )
+      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
     })
     let (forbidden, _) = @web_testkit.api_request(
       port,

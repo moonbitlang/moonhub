@@ -212,9 +212,7 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
           @mail.load_mail_settings(pool),
         )
         pool.with_client(client => {
-          let _ = client.execute(
-            "INSERT INTO email_outbox (to_email, subject, body) VALUES ('reader@example.com', 'Live SMTP', 'Invitation body')",
-          )
+          let _ = @db_test.enqueue_settings_mail(client)
         })
       }
       let first = @socket.TcpServer::TcpServer(
@@ -251,11 +249,7 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
       @async.with_timeout(5000, () => {
         for ;; {
           let sent : Int64 = pool.with_client(client => {
-            client
-            .query_one(
-              "SELECT count(*) AS count FROM email_outbox WHERE status = 'sent'",
-            )
-            .get_name("count")
+            @db_test.sent_mail_count(client)
           })
           if sent == 2L {
             break

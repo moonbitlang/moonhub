@@ -159,12 +159,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       assert_eq(mr.version, 1L)
       // Cache results never bypass revocation of repository access.
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "DELETE FROM team_member WHERE team_id = ? AND user_id = ?",
-            params=[scope.team_id, actor.id],
-          ),
-        )
+        ignore(@db_test.remove_team_member(client, scope.team_id, actor.id))
       })
       let (status, _) = @web_testkit.api_request(
         port,

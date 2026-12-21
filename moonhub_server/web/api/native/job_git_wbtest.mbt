@@ -86,13 +86,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
         })
       }
       pool.with_client(client => {
-        assert_eq(
-          (
-            client
-            .query_one("SELECT count(*) n FROM repository_ref_event")
-            .get_name("n") : Int64),
-          0L,
-        )
+        assert_eq((@db_test.ref_event_total(client) : Int64), 0L)
         assert_true(@db_test.foreign_keys_valid(client))
       })
       for state in ["running", "success"] {

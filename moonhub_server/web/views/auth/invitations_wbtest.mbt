@@ -4,15 +4,7 @@ async test "team invitations accepted out of order reference the correct users" 
     let password = "InvitationPassword123"
     let password_hash = @identity.hash_password(password)
     pool.with_client(client => {
-      let _ = client.execute(
-        (
-          #|INSERT INTO invitation (id, kind, email, name_key, display_name,
-          #|  password_hash, team_id, team_role, invited_by_user_id)
-          #|VALUES (4, 'team_member', 'first@example.com', 'first', 'First', ?, 3, 'admin', 3),
-          #|  (5, 'team_member', 'second@example.com', 'second', 'Second', ?, 3, 'member', 3)
-        ),
-        params=[password_hash, password_hash],
-      )
+      let _ = @db_test.seed_team_invitations(client, password_hash)
     })
     let first_cookie = @web_testkit.login_test_user(port, "first", password)
     let second_cookie = @web_testkit.login_test_user(port, "second", password)
@@ -52,22 +44,15 @@ async test "team invitations accepted out of order reference the correct users" 
       @identity.lookup_invitation_session(pool, first_cookie.value) is Some(_),
     )
     pool.with_client(client => {
-      let first = client.query_one(
-        "SELECT status, accepted_user_id, accepted_at FROM invitation WHERE id = 4",
-      )
-      assert_eq((first.get_name("status") : String), "sent")
-      assert_true((first.get_name("accepted_user_id") : Int64?) is None)
-      assert_true((first.get_name("accepted_at") : String?) is None)
-      let second = client.query_one(
-        "SELECT status, accepted_user_id, accepted_at FROM invitation WHERE id = 5",
-      )
-      assert_eq((second.get_name("status") : String), "accepted")
-      assert_eq((second.get_name("accepted_user_id") : Int64), 4L)
-      assert_true((second.get_name("accepted_at") : String?) is Some(_))
-      let membership = client.query_one(
-        "SELECT role FROM team_member WHERE team_id = 3 AND user_id = 4",
-      )
-      assert_eq((membership.get_name("role") : String), "member")
+      let first = @db_test.pending_invitation(client)
+      assert_eq((first.status : String), "sent")
+      assert_true((first.accepted_user_id : Int64?) is None)
+      assert_true((first.accepted_at : String?) is None)
+      let second = @db_test.second_invitation(client)
+      assert_eq((second.status : String), "accepted")
+      assert_eq((second.accepted_user_id : Int64), 4L)
+      assert_true((second.accepted_at : String?) is Some(_))
+      assert_eq(@db_test.workshop_role(client, 4L), "member")
     })
     assert_true(
       @identity.accept_invitation(pool, second_invitation, "AnotherPassword123")
@@ -93,18 +78,9 @@ async test "team invitations accepted out of order reference the correct users" 
     assert_eq(first.id, @domain.UserId::new(5L))
     assert_eq(first.name_key, "first")
     pool.with_client(client => {
-      let first = client.query_one(
-        "SELECT accepted_user_id FROM invitation WHERE id = 4 AND status = 'accepted'",
-      )
-      assert_eq((first.get_name("accepted_user_id") : Int64), 5L)
-      let second = client.query_one(
-        "SELECT accepted_user_id FROM invitation WHERE id = 5 AND status = 'accepted'",
-      )
-      assert_eq((second.get_name("accepted_user_id") : Int64), 4L)
-      let membership = client.query_one(
-        "SELECT role FROM team_member WHERE team_id = 3 AND user_id = 5",
-      )
-      assert_eq((membership.get_name("role") : String), "admin")
+      assert_eq(@db_test.accepted_user_id(client, 4L), 5L)
+      assert_eq(@db_test.accepted_user_id(client, 5L), 4L)
+      assert_eq(@db_test.workshop_role(client, 5L), "admin")
       assert_true(@db_test.foreign_keys_valid(client))
     })
   })
@@ -115,12 +91,9 @@ async test "root activation records acceptance when user and invitation sequence
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
     let password = "RootInvitation123"
     pool.with_client(client => {
-      let _ = client.execute(
-        (
-          #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin)
-          #|VALUES (41, 'root', 'new-root@localhost', 'new-root', 'New root', ?, 1)
-        ),
-        params=[@identity.hash_password(password)],
+      let _ = @db_test.seed_admin_invitation(
+        client,
+        @identity.hash_password(password),
       )
     })
     let cookie = @web_testkit.login_test_user(port, "new-root", password)
@@ -135,19 +108,13 @@ async test "root activation records acceptance when user and invitation sequence
     assert_eq(user.id, @domain.UserId::new(4L))
     assert_true(user.id.0 != invitation.id)
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT status, accepted_user_id FROM invitation WHERE id = ?",
-        params=[invitation.id],
-      )
-      assert_eq((row.get_name("status") : String), "accepted")
-      assert_eq((row.get_name("accepted_user_id") : Int64), user.id.0)
-      let membership = client.query_one(
-        "SELECT t.name_key, t.kind, m.role FROM team_member AS m JOIN team AS t ON t.id = m.team_id WHERE m.user_id = ?",
-        params=[user.id],
-      )
-      assert_eq((membership.get_name("name_key") : String), "new-root")
-      assert_eq((membership.get_name("kind") : String), "personal")
-      assert_eq((membership.get_name("role") : String), "owner")
+      let row = @db_test.invitation_acceptance(client, invitation.id)
+      assert_eq((row.status : String), "accepted")
+      assert_eq((row.accepted_user_id : Int64), user.id.0)
+      let membership = @db_test.personal_team(client, user.id)
+      assert_eq((membership.name_key : String), "new-root")
+      assert_eq((membership.kind : String), "personal")
+      assert_eq((membership.role : String), "owner")
     })
   })
 }
@@ -157,15 +124,7 @@ async test "accepting an invitation whose identity was claimed returns a public 
   for field in ["email", "name_key"] {
     @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
       let id : Int64 = pool.with_client(client => {
-        client
-        .query_one(
-          (
-            #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, team_id, team_role, invited_by_user_id)
-            #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', 'test', 3, 'member', 1)
-            #|RETURNING id
-          ),
-        )
-        .get_name("id")
+        @db_test.seed_conflicting_invitation(client)
       })
       let cookie = pool.with_client(client => {
         client.with_transaction(tx => {
@@ -175,13 +134,7 @@ async test "accepting an invitation whose identity was claimed returns a public 
         })
       })
       pool.with_client(client => {
-        let _ = client.execute(
-          if field == "email" {
-            "UPDATE \"user\" SET email = 'guest@example.com' WHERE id = 2"
-          } else {
-            "UPDATE \"user\" SET name_key = 'guest' WHERE id = 2"
-          },
-        )
+        let _ = @db_test.conflict_with_guest(client, field)
       })
       let code = @db_test.seed_registration_code(pool)
       let (response, body) = @web_testkit.http_post_path_with_cookie(
@@ -195,20 +148,9 @@ async test "accepting an invitation whose identity was claimed returns a public 
       assert_true(!body.contains("UNIQUE"))
       assert_true(!body.contains("sql="))
       pool.with_client(client => {
-        assert_eq(client.query_all("SELECT id FROM \"user\"").length(), 3)
-        assert_eq(
-          (
-            client
-            .query_one("SELECT password_hash FROM \"user\" WHERE id = 2")
-            .get_name("password_hash") : String),
-          "test",
-        )
-        assert_true(
-          client.query_opt(
-            "SELECT user_id FROM team_member WHERE team_id = 3 AND user_id = 2",
-          )
-          is None,
-        )
+        assert_eq(@db_test.user_count(client), 3)
+        assert_eq((@db_test.bob_password_hash(client) : String), "test")
+        assert_true(!@db_test.bob_membership(client))
       })
     })
   }

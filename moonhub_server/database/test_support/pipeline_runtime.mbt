@@ -175,3 +175,168 @@ pub async fn public_repository(
 pub async fn delete_variables(client : @database.DbClient) -> Int32 {
   client.execute("DELETE FROM repository_variable WHERE repository_id=1")
 }
+
+///|
+pub struct ReadyArtifactCountRow {
+  count : Int64
+}
+
+///|
+pub async fn ready_artifact_count(
+  client : @database.DbClient,
+) -> ReadyArtifactCountRow {
+  let row = client.query_one(
+    "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE state='ready'",
+  )
+  { count: row.get_name("count"), }
+}
+
+///|
+pub async fn seed_windows_run(
+  client : @database.DbClient,
+  workflow_path : String,
+  workflow_name : String,
+  sha : String,
+  definition_version : Int64,
+  source : String,
+  definition_json : String,
+  context_json : String,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,context_json) VALUES(1,1,1,?,?,'desktop',?,'refs/moonhub/pipelines/desktop',?,?,?,?)",
+    params=[
+      workflow_path, workflow_name, sha, definition_version, source, definition_json,
+      context_json,
+    ],
+  )
+}
+
+///|
+pub async fn seed_windows_cache(client : @database.DbClient) -> Int32 {
+  client.execute(
+    "INSERT INTO pipeline_cache_scope(run_id,scope,base_scope,default_scope) VALUES(1,'v10:refs/pull/1/merge','v10:refs/heads/main','v10:refs/heads/main')",
+  )
+}
+
+///|
+pub async fn seed_windows_job(
+  client : @database.DbClient,
+  job_key : String,
+  ordinal : Int64,
+) -> Int32 {
+  client.execute(
+    "INSERT INTO pipeline_job(run_id,job_key,ordinal,status) VALUES(1,?,?,'queued')",
+    params=[job_key, ordinal],
+  )
+}
+
+///|
+pub async fn job_id_for_key(
+  client : @database.DbClient,
+  job_id : String,
+) -> Int64 {
+  client
+  .query_one("SELECT id FROM pipeline_job WHERE job_key=?", params=[job_id])
+  .get_name("id")
+}
+
+///|
+pub async fn add_job_label(
+  client : @database.DbClient,
+  id : Int64,
+  label : String,
+) -> Int32 {
+  client.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES(?,?)", params=[
+    id, label,
+  ])
+}
+
+///|
+pub async fn successful_job_count(client : @database.DbClient) -> Int64 {
+  client
+  .query_one(
+    "SELECT COUNT(*) AS count FROM pipeline_job WHERE status='completed' AND conclusion='success'",
+  )
+  .get_name("count")
+}
+
+///|
+pub async fn ready_file_count(client : @database.DbClient) -> Int64 {
+  client
+  .query_one(
+    "SELECT COUNT(*) AS count FROM pipeline_artifact WHERE kind='artifact' AND state='ready' AND name='SeekMoon-windows-x64'",
+  )
+  .get_name("count")
+}
+
+///|
+pub async fn ready_cache_count(client : @database.DbClient) -> Int64 {
+  client
+  .query_one("SELECT COUNT(*) AS count FROM pipeline_cache WHERE state='ready'")
+  .get_name("count")
+}
+
+///|
+pub struct AttemptLogsRow {
+  content : String
+}
+
+///|
+pub async fn attempt_logs(
+  client : @database.DbClient,
+  attempt_id : @ids.AttemptId,
+) -> Array[AttemptLogsRow] {
+  client
+  .query_all("SELECT content FROM pipeline_log_chunk WHERE attempt_id=?", params=[
+    attempt_id,
+  ])
+  .map(row => { content: row.get_name("content"), })
+}
+
+///|
+pub struct JobOutputsRow {
+  outputs_json : String
+}
+
+///|
+pub async fn job_outputs(
+  client : @database.DbClient,
+  attempt_id : @ids.AttemptId,
+) -> Array[JobOutputsRow] {
+  client
+  .query_all(
+    "SELECT outputs_json FROM pipeline_job_output WHERE attempt_id=?",
+    params=[attempt_id],
+  )
+  .map(row => { outputs_json: row.get_name("outputs_json"), })
+}
+
+///|
+pub async fn run_repository(
+  client : @database.DbClient,
+  run_id : Int64,
+) -> Int64 {
+  client
+  .query_one("SELECT repository_id FROM pipeline_run WHERE id=?", params=[
+    run_id,
+  ])
+  .get_name("repository_id")
+}
+
+///|
+pub async fn hide_provider_labels(client : @database.DbClient) -> Unit {
+  client.batch_execute(
+    "ALTER TABLE pipeline_provider_label RENAME TO unavailable_provider_label",
+  )
+}
+
+///|
+pub async fn exhaust_dependency_requests(
+  client : @database.DbClient,
+  token_hash : String,
+) -> Int32 {
+  client.execute(
+    "UPDATE pipeline_dependency_runtime SET requests=4095 WHERE token_hash=?",
+    params=[token_hash],
+  )
+}

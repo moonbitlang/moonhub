@@ -1,4 +1,8 @@
 import {
+  "hackwaly/moonhub_server/database/test_support" @db_test,
+} for "wbtest"
+
+import {
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_server/web/dto",
   "hackwaly/moonhub_shared_types/dispatch",

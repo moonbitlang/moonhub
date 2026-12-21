@@ -165,24 +165,12 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
       port, "/alice/public/settings/deploy-keys", bob,
     )
     assert_eq(public.code, 403)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let (member_response, _) = @web_testkit.http_get_path_with_cookie(
       port, route, bob,
     )
     assert_eq(member_response.code, 403)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE team_member SET role = 'admin' WHERE team_id = 1 AND user_id = 2",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.promote_bob(client)))
     let bob_token = deploy_form_token(port, bob)
     let (saved, _) = @web_testkit.http_post_path_with_cookie(
       port,

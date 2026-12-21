@@ -112,11 +112,7 @@ async test "release and manual workflow choices coexist and the release run snap
     assert_true(events_html.contains("<code>refs/tags/v1.2.3</code>"))
     assert_false(events_html.contains("View branch runs"))
     // Recover after a worker committed the run but had not finished the event.
-    pool.with_client(c => {
-      ignore(
-        c.execute("UPDATE repository_ref_event SET state='ready'", params=[]),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.ready_ref_events(c)))
     assert_true(@pipeline.run_next_ref_event(pool, root))
     assert_eq(@runtime.list_runs(pool, actor, repo).length(), 1)
 
@@ -220,13 +216,7 @@ async test "prereleases and untrusted release publishers do not create runs" {
     let member_token = @identity.create_access_token(
       pool, bob, "Member", "execute", 1,
     )
-    pool.with_client(c => {
-      ignore(
-        c.execute(
-          "INSERT INTO team_member(team_id,user_id,role) VALUES (1,2,'member')",
-        ),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.add_bob_to_alice(c)))
     let route = "/repos/alice/demo/releases"
     for
       (tag, target, prerelease, credential) in [
@@ -267,13 +257,7 @@ async test "prereleases and untrusted release publishers do not create runs" {
       ).0,
       201,
     )
-    pool.with_client(c => {
-      ignore(
-        c.execute(
-          "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=1",
-        ),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.demote_alice(c)))
     assert_true(@pipeline.run_next_ref_event(pool, root))
     let revoked = @runtime.list_trigger_events(pool, actor, repo)[0]
     assert_eq(revoked.reference, "refs/tags/v1.0.3")

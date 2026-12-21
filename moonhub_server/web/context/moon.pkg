@@ -1,4 +1,8 @@
 import {
+  "hackwaly/moonhub_server/database/test_support" @db_test,
+} for "wbtest"
+
+import {
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_server/database",
@@ -22,7 +26,6 @@ import {
 }
 
 import {
-  "moonbitstack/moondb",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/web/assets" @web_assets,

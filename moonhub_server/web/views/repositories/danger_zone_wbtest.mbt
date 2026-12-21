@@ -102,13 +102,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           port, base, bob,
         )
         assert_eq(outsider.code, 404)
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
         for suffix in ["", "/visibility", "/transfer", "/delete"] {
           let (ordinary, _) = @web_testkit.http_get_path_with_cookie(
             port,
@@ -117,13 +111,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           )
           assert_eq(ordinary.code, 403)
         }
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE team_member SET role='admin' WHERE team_id=1 AND user_id=2",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.promote_bob(client)))
         let token = danger_form_token(port, bob, "visibility")
         let (changed, _) = @web_testkit.http_post_path_with_cookie(
           port,
@@ -132,13 +120,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           bob,
         )
         assert_eq(changed.code, 303)
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=2",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.demote_bob(client)))
         let (revoked, _) = @web_testkit.http_post_path_with_cookie(
           port,
           base + "/visibility",
@@ -185,11 +167,7 @@ async test "repository deletion validates names cascades data and rejects forms 
     assert_eq(wrong.code, 400)
     assert_true(body.contains("value=\"alice/Demo\""))
     assert_true(body.contains("Enter the full repository name exactly"))
-    pool.with_client(client => {
-      client.batch_execute(
-        "INSERT INTO issue(repository_id,number,author_id,title) VALUES(1,1,1,'Deleted issue'); INSERT INTO merge_request(repository_id,number,author_id,title,source_branch,target_branch) VALUES(1,1,1,'Deleted pull request','feature','master'); INSERT INTO branch_rule(repository_id,branch) VALUES(1,'master'); INSERT INTO attachment(id,repository_id,uploader_id,filename,media_type,byte_size,sha256) VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,1,'test.txt','application/octet-stream',3,'digest');",
-      )
-    })
+    pool.with_client(client => @db_test.seed_deleted_repository_data(client))
     let (deleted, _) = @web_testkit.http_post_path_with_cookie(
       port,
       base + "/delete",
@@ -206,18 +184,12 @@ async test "repository deletion validates names cascades data and rejects forms 
     }
     pool.with_client(client => {
       for table in ["issue", "merge_request", "branch_rule", "attachment"] {
-        assert_true(client.query_all("SELECT * FROM \{table}").is_empty())
+        assert_true(@db_test.repository_child_count(client, table) == 0)
       }
-      let revoked = client.query_one(
-        "SELECT repository_id,revoked_at FROM repository_deploy_key WHERE id=?",
-        params=[key],
-      )
-      assert_true((revoked.get_name("repository_id") : Int64?) is None)
-      assert_true((revoked.get_name("revoked_at") : String?) is Some(_))
-      assert_eq(
-        client.query_all("SELECT * FROM attachment_file_garbage").length(),
-        1,
-      )
+      let revoked = @db_test.deleted_deploy_key(client, key)
+      assert_true((revoked.repository_id : Int64?) is None)
+      assert_true((revoked.revoked_at : String?) is Some(_))
+      assert_eq(@db_test.attachment_garbage_count(client), 1)
       assert_true(@db_test.foreign_keys_valid(client))
     })
     @repository.cleanup_deleted_repositories(pool, root)
@@ -246,11 +218,7 @@ async test "repository deletion validates names cascades data and rejects forms 
 async test "busy repository deletion retains the confirmation page and name" {
   @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
     let token = danger_form_token(port, alice, "delete")
-    pool.with_client(client => {
-      client.batch_execute(
-        "INSERT INTO repository_mirror(repository_id,creator_id,url,active,force_push,prune,status) VALUES(1,1,'git@example.test:repo',1,0,0,'syncing');",
-      )
-    })
+    pool.with_client(client => @db_test.seed_busy_mirror(client))
     let (busy, body) = @web_testkit.http_post_path_with_cookie(
       port,
       "/alice/demo/settings/danger-zone/delete",
@@ -314,11 +282,7 @@ async test "repository transfer form restricts destinations and preserves data a
     assert_true(
       body.contains("<option value=\"3\" selected=\"\">workshop</option>"),
     )
-    pool.with_client(client => {
-      client.batch_execute(
-        "INSERT INTO team_member(team_id,user_id,role) VALUES(3,2,'member'); INSERT INTO issue(repository_id,number,author_id,title) VALUES(1,1,1,'Transferred issue');",
-      )
-    })
+    pool.with_client(client => @db_test.grant_demo_access(client))
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let form = "csrf_token=\{transfer}&repository_id=1&target_team_id=3&confirmation=alice%2Fdemo"
     let (moved, _) = @web_testkit.http_post_path_with_cookie(
@@ -351,11 +315,7 @@ async test "repository transfer form restricts destinations and preserves data a
 ///|
 async test "repository transfer has no form when the actor cannot manage another namespace" {
   @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
-    pool.with_client(client => {
-      client.batch_execute(
-        "UPDATE team_member SET role='member' WHERE team_id=3 AND user_id=1",
-      )
-    })
+    pool.with_client(client => @db_test.demote_workshop_owner(client))
     let (page, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/settings/danger-zone/transfer", alice,
     )

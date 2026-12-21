@@ -9,12 +9,18 @@ async test "HTTP error boundary hides internal diagnostics and preserves public 
       ctx.get("/:kind", async fn(req, res) {
         match required_param(req, "kind", "kind") {
           "connect" =>
-            raise @moondb.ConnectError(@web_testkit.private_error_test_detail)
+            @db_test.simulate_database_error(
+              "connect", @web_testkit.private_error_test_detail,
+            )
           "query" =>
-            raise @moondb.QueryError(@web_testkit.private_error_test_detail)
+            @db_test.simulate_database_error(
+              "query", @web_testkit.private_error_test_detail,
+            )
           "type" =>
-            raise @moondb.TypeError(@web_testkit.private_error_test_detail)
-          "closed" => raise @moondb.Closed
+            @db_test.simulate_database_error(
+              "type", @web_testkit.private_error_test_detail,
+            )
+          "closed" => @db_test.simulate_database_error("closed", "")
           "git" =>
             ignore(
               @gitops.merge_git("/private-diagnostic-sentinel/missing.git", [
@@ -36,7 +42,9 @@ async test "HTTP error boundary hides internal diagnostics and preserves public 
           "git-validation" => ignore(@gitops.branch_sha("", ""))
           "committed" => {
             res.send_text("already sent")
-            raise @moondb.QueryError(@web_testkit.private_error_test_detail)
+            @db_test.simulate_database_error(
+              "query", @web_testkit.private_error_test_detail,
+            )
           }
           _ => res.send_text("healthy")
         }
@@ -105,9 +113,8 @@ async test "legacy repository and merge diagnostics are never rendered" {
       pool, root, actor, team, "failed", "private", "",
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository_job SET status = 'failed', last_error = ?",
-        params=[@web_testkit.private_error_test_detail],
+      let _ = @db_test.fail_import_job(
+        client, @web_testkit.private_error_test_detail,
       )
     })
     for suffix in ["status", "discard"] {
@@ -136,27 +143,24 @@ async test "legacy repository and merge diagnostics are never rendered" {
     )
     pool.with_client(client => {
       client.with_transaction(tx => {
-        let _ = tx.execute(
-          "INSERT INTO merge_job (merge_request_id, actor_id, version, status, last_error) VALUES (?, ?, ?, 'failed', ?)",
-          params=[
-            mr.id,
-            actor.id,
-            mr.version,
-            @web_testkit.private_error_test_detail,
-          ],
+        let _ = @db_test.seed_failed_merge(
+          tx,
+          mr.id,
+          actor.id,
+          mr.version,
+          @web_testkit.private_error_test_detail,
         )
-        let _ = tx.execute(
-          "UPDATE merge_revision SET block_reason = ? WHERE merge_request_id = ?",
-          params=[@web_testkit.private_error_test_detail, mr.id],
+        let _ = @db_test.block_revision(
+          tx,
+          @web_testkit.private_error_test_detail,
+          mr.id,
         )
-        let _ = tx.execute(
-          "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES (?, ?, 'merge_failed', ?, ?)",
-          params=[
-            mr.id,
-            actor.id,
-            @web_testkit.private_error_test_detail,
-            mr.version,
-          ],
+        let _ = @db_test.seed_error_activity(
+          tx,
+          mr.id,
+          actor.id,
+          @web_testkit.private_error_test_detail,
+          mr.version,
         )
       })
     })
