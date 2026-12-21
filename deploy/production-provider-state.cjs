@@ -10,7 +10,7 @@ async function main() {
     db = await openPostgres(config);
     await db.query('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
     if (operation === 'pause' || operation === 'pause-all') {
-      const query = 'SELECT id, name, paused, revoked, repository_scope FROM pipeline_provider WHERE name=$1';
+      const query = 'SELECT id, name, paused, revoked, repository_scope FROM pipeline_provider WHERE name=$1 AND revoked=FALSE';
       const row = argument && (await db.query(query, [argument])).rows[0];
       if (row && (row.revoked || row.repository_scope !== 'all')) throw new Error('Production provider needs active all-repository authorization');
       const active = (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'")).rows[0].count;

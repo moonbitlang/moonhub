@@ -1,5 +1,5 @@
 ///|
-async test "schema 82 rejects other versions and preserves native flags on reopen" {
+async test "schema 83 rejects other versions and preserves native flags on reopen" {
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
@@ -7,7 +7,7 @@ async test "schema 82 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 83L] {
+    for version in [80L, 84L] {
       ignore(
         db.execute("UPDATE moonhub_schema SET version=$1", params=[version]),
       )
@@ -21,7 +21,7 @@ async test "schema 82 rejects other versions and preserves native flags on reope
     }
     db.batch_execute(
       (
-        #|UPDATE moonhub_schema SET version=82;
+        #|UPDATE moonhub_schema SET version=83;
         #|INSERT INTO "user"(name_key,display_name,password_hash,is_site_admin) VALUES ('alice','Alice','hash',true);
         #|INSERT INTO team(name_key,display_name,kind) VALUES ('alice','Alice','personal');
         #|INSERT INTO repository(team_id,name,ready,pipeline_push_enabled) VALUES (1,'demo',false,true);
@@ -36,7 +36,7 @@ async test "schema 82 rejects other versions and preserves native flags on reope
       .query_one("SELECT is_site_admin FROM \"user\" WHERE id=1")
       .get_name("is_site_admin"),
     )
-    assert_eq(@db_test.schema_version(db), 82L)
+    assert_eq(@db_test.schema_version(db), 83L)
     let flags = db.query_one(
       (
         #|SELECT r.id, r.ready, r.pipeline_push_enabled, b.required_approvals,
@@ -97,7 +97,58 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 }
 
 ///|
-async test "schema 81 time upgrade rolls back on dependencies and retries in place" {
+async test "schema 82 migration allows a replacement name after revocation" {
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    initialize_db(db)
+    db.batch_execute(
+      (
+        #|DROP INDEX pipeline_provider_active_name;
+        #|ALTER TABLE pipeline_provider ADD CONSTRAINT pipeline_provider_name_key UNIQUE(name);
+        #|INSERT INTO pipeline_provider(name,token_hash,revoked) VALUES('linux-vm-asg','old-token',TRUE);
+        #|UPDATE moonhub_schema SET version=82;
+      ),
+    )
+    initialize_db(db)
+    initialize_db(db)
+    assert_eq(@db_test.schema_version(db), 83L)
+    ignore(
+      db.execute(
+        "INSERT INTO pipeline_provider(name,token_hash) VALUES($1,$2)",
+        params=["linux-vm-asg", "new-token"],
+      ),
+    )
+    let active = try {
+      ignore(
+        db.execute(
+          "INSERT INTO pipeline_provider(name,token_hash) VALUES($1,$2)",
+          params=["linux-vm-asg", "duplicate-token"],
+        ),
+      )
+      false
+    } catch {
+      @pgclient.Database(detail) => detail.code == Some("23505")
+      err => raise err
+    }
+    assert_true(active)
+    assert_eq(
+      (
+        db
+        .query_one(
+          "SELECT count(*) AS count FROM pipeline_provider WHERE name='linux-vm-asg'",
+        )
+        .get_name("count") : Int64),
+      2L,
+    )
+  })
+}
+
+///|
+async test "schema 81 migrations roll back on dependencies and retry in place" {
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
@@ -109,6 +160,8 @@ async test "schema 81 time upgrade rolls back on dependencies and retries in pla
     // tracks the default dependency but not references inside PL/pgSQL.
     db.batch_execute(
       (
+        #|DROP INDEX pipeline_provider_active_name;
+        #|ALTER TABLE pipeline_provider ADD CONSTRAINT pipeline_provider_name_key UNIQUE(name);
         #|UPDATE moonhub_schema SET version=81;
         #|CREATE FUNCTION moonhub_utc_time(text,text) RETURNS timestamp LANGUAGE sql RETURN timestamp '2000-01-01';
         #|CREATE FUNCTION datetime(text,text DEFAULT NULL) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
@@ -135,7 +188,7 @@ async test "schema 81 time upgrade rolls back on dependencies and retries in pla
     db.batch_execute("DROP VIEW extra_dependency")
     initialize_db(db)
     initialize_db(db)
-    assert_eq(@db_test.schema_version(db), 82L)
+    assert_eq(@db_test.schema_version(db), 83L)
     let after = db.query_one(
       (
         #|INSERT INTO team(name_key,display_name,kind) VALUES ('new','New','org')

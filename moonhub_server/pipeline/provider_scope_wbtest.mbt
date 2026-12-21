@@ -396,5 +396,16 @@ async test "deployment ensure preserves administrator settings despite stale boo
     } noraise {
       _ => fail("preserve resurrected revoked provider")
     }
+    let replacement = coordinator.runtime.ensure_provider(
+      admin,
+      provider.name,
+      "e".repeat(64),
+      ["self-hosted", "linux"],
+      [],
+      scope=Some(@runtime.ProviderScope::parse("all")),
+      preserve_existing=true,
+    )
+    assert_true(replacement.id != provider.id)
+    assert_eq(replacement.name, provider.name)
   })
 }

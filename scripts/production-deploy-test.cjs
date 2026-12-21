@@ -49,7 +49,7 @@ try {
   const upgradedSite = probe(config);
   assert.equal(upgradedSite.status, 0, upgradedSite.stderr);
   assert.notEqual(upgradedSite.stdout, baseline.stdout, 'schema version missing from identity');
-  db.query('UPDATE moonhub_schema SET version=83');
+  db.query('UPDATE moonhub_schema SET version=84');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.query(`CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);

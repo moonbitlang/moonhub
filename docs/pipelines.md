@@ -837,7 +837,9 @@ docker compose exec -T web sh -eu -c '
 
 Site administrators can also manage providers at
 `/-/admin/pipelines/providers`: create a provider, edit its labels or repository
-access, pause/resume it, or revoke it. **Edit access** offers two scopes:
+access, pause/resume it, or revoke it. Provider names are unique among active
+providers, and a replacement can reuse the name after the previous provider is
+revoked. **Edit access** offers two scopes:
 
 - **Selected repositories**: only the listed repositories may use this provider.
   An empty list allows no jobs. This is the default.

@@ -100,13 +100,31 @@ pub async fn initialize_db(pool : Database) -> Unit {
         let version : Int64 = row.get_name("version")
         if version == 81L {
           // Replace defaults and installed trigger bodies before removing the
-          // old functions. The write transaction also serializes Web startups.
+          // old functions, then apply later schema upgrades. The write
+          // transaction also serializes Web startups.
           for
             file in ["db/postgres/time.sql", "db/postgres/migrate-81-to-82.sql"] {
             tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
           }
           ignore(
             tx.execute("UPDATE moonhub_schema SET version=82 WHERE version=81"),
+          )
+          tx.batch_execute(
+            @fs.read_file(
+              database_asset_path("db/postgres/migrate-82-to-83.sql"),
+            ).text(),
+          )
+          ignore(
+            tx.execute("UPDATE moonhub_schema SET version=83 WHERE version=82"),
+          )
+        } else if version == 82L {
+          tx.batch_execute(
+            @fs.read_file(
+              database_asset_path("db/postgres/migrate-82-to-83.sql"),
+            ).text(),
+          )
+          ignore(
+            tx.execute("UPDATE moonhub_schema SET version=83 WHERE version=82"),
           )
         } else if version != database_schema_version {
           raise @domain.BadRequest(message="unsupported database version")

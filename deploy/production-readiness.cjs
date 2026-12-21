@@ -11,7 +11,7 @@ async function main() {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const active = (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'")).rows[0].count;
     if (active !== '0') throw new Error(`${active} active attempts prevent production switch`);
-    const provider = providerName && (await db.query('SELECT * FROM pipeline_provider WHERE name=$1', [providerName])).rows[0];
+    const provider = providerName && (await db.query('SELECT * FROM pipeline_provider WHERE name=$1 AND revoked=FALSE', [providerName])).rows[0];
     if (provider && (provider.repository_scope !== 'all' || provider.revoked)) throw new Error('Production provider needs active all-repository authorization');
     if (allowIdle && providerName) {
       if (!provider || provider.mode !== 'asg' || !provider.paused) throw new Error('Production ASG provider must be paused before keeping idle workers');
