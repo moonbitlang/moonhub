@@ -3,6 +3,7 @@
 priv struct TitleContext {
   github : TitleGithub
   inputs : Map[String, Json]
+  vars : Map[String, String]
 }
 
 ///|
@@ -302,7 +303,11 @@ pub async fn insert_run_snapshot(
       run_number: workflow_run_number.map(n => n.to_string()),
       event: run_event_context(context, event_ref~),
     }
-    guard ToJson::to_json(TitleContext::{ github, inputs: context.inputs, })
+    guard ToJson::to_json(TitleContext::{
+        github,
+        inputs: context.inputs,
+        vars: context.variables,
+      })
       is Object(fields) else {
       abort("expected title context")
     }

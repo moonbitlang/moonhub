@@ -43,6 +43,22 @@ fn yaml_as_optional_string(
 }
 
 ///|
+fn validate_schema_string(
+  value : @yaml.Yaml?,
+  ctx : String,
+) -> Unit raise InvalidWorkflow {
+  match value {
+    None | Some(Null | Boolean(_) | Integer(_) | Real(_, ..)) => ()
+    Some(String(text)) => {
+      guard !text.contains("${{") else {
+        raise InvalidWorkflow("\{ctx}: expressions are not supported")
+      }
+    }
+    _ => raise InvalidWorkflow("\{ctx} must be a scalar string value")
+  }
+}
+
+///|
 fn required_string(
   value : @yaml.Yaml?,
   ctx : String,
@@ -632,10 +648,12 @@ fn parse_definition(
   check_fields(
     fields,
     [
-      "name", "run-name", "on", "env", "defaults", "jobs", "permissions", "concurrency",
+      "name", "description", "run-name", "on", "env", "defaults", "jobs", "permissions",
+      "concurrency",
     ],
     "workflow",
   )
+  validate_schema_string(fields.get("description"), "description")
   ignore(parse_trigger(fields.get("on")))
   let env = yaml_to_string_map(fields.get("env"), "env")
   let defaults = parse_run_defaults(fields.get("defaults"), "defaults")

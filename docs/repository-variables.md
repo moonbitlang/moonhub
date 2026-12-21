@@ -91,8 +91,9 @@ not affect queued/running jobs or downstream jobs. Snapshot reruns preserve the
 original map even if settings were edited or deleted; create a new run to pick up
 new values. Manual, push and approved MR runs follow the same snapshot policy.
 
-This does not introduce dynamic matrices, variable-based `runs-on`/display names,
-organization/environment variable precedence, or environment approval policies.
+`run-name` can include captured repository variables. Dynamic matrices,
+variable-based `runs-on`, organization/environment variable precedence, and
+environment approval policies are not implemented.
 The AWS example requires explicit `id-token: write` and an operator-configured
 issuer; see [workflow OIDC](workflow-oidc.md).
 

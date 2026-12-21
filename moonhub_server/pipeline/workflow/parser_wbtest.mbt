@@ -50,6 +50,29 @@ test "workflow scalar trigger and normalized plan round trip" {
 }
 
 ///|
+test "workflow description accepts schema string scalars without expressions" {
+  for description in ["Builds the project", "42", "true", "null"] {
+    let workflow = parse(
+      "name: Build\ndescription: " +
+      description +
+      "\non: workflow_dispatch\njobs:\n  build:\n    runs-on: self-hosted\n    steps: [{run: echo hello}]\n",
+    )
+    assert_eq(workflow.name, "Build")
+  }
+  expect_invalid(
+    (
+      #|description: '${{ vars.DESCRIPTION }}'
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  build:
+      #|    runs-on: self-hosted
+      #|    steps: [{run: echo hello}]
+    ),
+    "description: expressions are not supported",
+  )
+}
+
+///|
 test "workflow job and step env and defaults have explicit precedence" {
   // The env/defaults precedence scenario follows actrun's docs compatibility fixtures.
   let workflow = parse(
