@@ -36,54 +36,75 @@ fn render_provider_admin(
       }
       b <+
         "<section class=\"repository-form\"><h2>Register provider</h2><form class=\"form-stack\" method=\"post\" action=\"/-/admin/pipelines/providers\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Name</span><input name=\"name\" value=\"\{registration.get("name").unwrap_or("")}\" required maxlength=\"64\"></label><label class=\"field\"><span>Labels</span><input name=\"labels\" value=\"\{registration.get("labels").unwrap_or("self-hosted,linux")}\" required maxlength=\"512\"><small class=\"muted\">Comma-separated labels. self-hosted and exactly one of linux, windows or macos are required.</small></label>\{render_provider_scope_fields(registration.get("scope").unwrap_or("selected"), registration.get("repositories").unwrap_or(""))}<button type=\"submit\">Create provider</button></form></section>"
+      let active_providers = providers.filter(provider => !provider.revoked)
+      let revoked_providers = providers.filter(provider => provider.revoked)
       b <+ "<section><h2>Registered providers</h2><ul class=\"mr-list\">"
-      for provider in providers {
-        let state = if provider.revoked {
-          "revoked"
-        } else if provider.paused {
-          "paused"
-        } else {
-          "active"
-        }
-        b <+
-          "<li><div class=\"mr-list-title\"><strong>\{pipeline_html(provider.name)}</strong><span class=\"mr-state\" data-state=\"\{state}\">\{state}</span></div><p class=\"muted\">#\{provider.id.to_string()} · labels \{pipeline_html(provider.labels.join(", "))}</p>"
-        let access = if provider.scope is @runtime.AllRepositories {
-          "All repositories (including new repositories)"
-        } else if provider.repositories.is_empty() {
-          "Selected repositories: none"
-        } else {
-          "Selected repositories: " + provider.repositories.join(", ")
-        }
-        let contact = if provider.last_seen_ms is None {
-          "Never connected"
-        } else if provider.online {
-          "Recent contact"
-        } else {
-          "No contact in the last minute"
-        }
-        b <+
-          "<p class=\"muted provider-access-summary\">\{access}</p><p class=\"muted\">\{contact}</p><div class=\"mr-actions\">"
-        if !provider.revoked {
-          b <+
-            "<a href=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/configuration\" aria-label=\"Configure \{provider.name}\">Execution settings</a>"
-          b <+
-            "<a href=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/labels\" aria-label=\"Edit labels for \{provider.name}\">Edit labels</a>"
-          b <+
-            "<a href=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/access\" aria-label=\"Edit access for \{provider.name}\">Edit access</a>"
-          b <+
-            "<form method=\"post\" action=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/pause\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"paused\" value=\"\{if provider.paused { "0" } else { "1" }}\"><button type=\"submit\">\{if provider.paused { "Resume" } else { "Pause" }}</button></form><form method=\"post\" action=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button\" type=\"submit\">Revoke</button></form>"
-        }
-        b <+ "</div></li>"
+      for provider in active_providers {
+        b <+ "\{render_provider_list_item(provider, csrf)}"
       }
-      if providers.is_empty() {
-        b <+ "<li class=\"muted\">No providers registered.</li>"
+      if active_providers.is_empty() {
+        b <+ "<li class=\"muted\">No active providers.</li>"
       }
-      b <+ "</ul></section>"
+      b <+ "</ul>"
+      if !revoked_providers.is_empty() {
+        b <+
+          "<details class=\"secondary-details revoked-provider-history\"><summary>Revoked providers (\{revoked_providers.length().to_string()})</summary><ul class=\"mr-list\">"
+        for provider in revoked_providers {
+          b <+ "\{render_provider_list_item(provider, csrf)}"
+        }
+        b <+ "</ul></details>"
+      }
+      b <+ "</section>"
     }),
     head_end=@web_assets.repository_assets_head(assets),
     current_user=Some(user),
     navigation=@web_ui.SiteNavigation("pipeline-providers"),
   )
+}
+
+///|
+fn render_provider_list_item(
+  provider : @runtime.Provider,
+  csrf : String,
+) -> @moonback.Html {
+  Html(b => {
+    let state = if provider.revoked {
+      "revoked"
+    } else if provider.paused {
+      "paused"
+    } else {
+      "active"
+    }
+    b <+
+      "<li><div class=\"mr-list-title\"><strong>\{pipeline_html(provider.name)}</strong><span class=\"mr-state\" data-state=\"\{state}\">\{state}</span></div><p class=\"muted\">#\{provider.id.to_string()} · labels \{pipeline_html(provider.labels.join(", "))}</p>"
+    let access = if provider.scope is @runtime.AllRepositories {
+      "All repositories (including new repositories)"
+    } else if provider.repositories.is_empty() {
+      "Selected repositories: none"
+    } else {
+      "Selected repositories: " + provider.repositories.join(", ")
+    }
+    let contact = if provider.last_seen_ms is None {
+      "Never connected"
+    } else if provider.online {
+      "Recent contact"
+    } else {
+      "No contact in the last minute"
+    }
+    b <+
+      "<p class=\"muted provider-access-summary\">\{pipeline_html(access)}</p><p class=\"muted\">\{contact}</p><div class=\"mr-actions\">"
+    if !provider.revoked {
+      b <+
+        "<a href=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/configuration\" aria-label=\"Configure \{pipeline_html(provider.name)}\">Execution settings</a>"
+      b <+
+        "<a href=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/labels\" aria-label=\"Edit labels for \{pipeline_html(provider.name)}\">Edit labels</a>"
+      b <+
+        "<a href=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/access\" aria-label=\"Edit access for \{pipeline_html(provider.name)}\">Edit access</a>"
+      b <+
+        "<form method=\"post\" action=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/pause\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"paused\" value=\"\{if provider.paused { "0" } else { "1" }}\"><button type=\"submit\">\{if provider.paused { "Resume" } else { "Pause" }}</button></form><form method=\"post\" action=\"/-/admin/pipelines/providers/\{provider.id.to_string()}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button\" type=\"submit\">Revoke</button></form>"
+    }
+    b <+ "</div></li>"
+  })
 }
 
 ///|
