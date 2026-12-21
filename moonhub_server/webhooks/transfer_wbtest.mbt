@@ -16,23 +16,11 @@ async test "pending webhook deliveries pause during repository transfer and resu
       Policy::new(),
     )
     ping(pool, actor, repo, hook)
-    pool.with_client(client => {
-      client.batch_execute(
-        "INSERT INTO repository_transfer(repository_id,target_team_id,name) VALUES(1,3,'demo'); UPDATE repository SET ready=0 WHERE id=1;",
-      )
-    })
+    pool.with_client(client => @db_test.begin_demo_transfer(client))
     assert_true(claim(pool) is None)
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT status FROM webhook_delivery")
-          .get_name("status") : String),
-        "pending",
-      )
-      client.batch_execute(
-        "UPDATE repository SET ready=1 WHERE id=1; DELETE FROM repository_transfer WHERE repository_id=1;",
-      )
+      assert_eq((@db_test.delivery_status(client) : String), "pending")
+      @db_test.restore_transferred_repository(client)
     })
     assert_true(claim(pool) is Some(_))
   })

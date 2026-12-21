@@ -86,13 +86,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
   @db_test.with_ssh_test_db(pool => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let scope = @repository.repository_scope(pool, alice, {
       owner: "alice",
       name: "demo",
@@ -168,13 +162,7 @@ async test "subscriptions mute ordinary activity but direct assignments still no
     mark_all_notifications_read(pool, bob, item.id)
     assert_eq(unread_notification_count(pool, bob), 0L)
     assert_eq(inbox_items(pool, bob, "assigned", 1L).length(), 1)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "DELETE FROM team_member WHERE team_id = 1 AND user_id = 2",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.remove_bob_membership(client)))
     assert_true(inbox_items(pool, bob, "all", 1L).is_empty())
     assert_true(inbox_items(pool, bob, "assigned", 1L).is_empty())
     try set_thread_subscription(pool, bob, subscription.id, true) catch {
@@ -225,8 +213,7 @@ async test "notification transaction rollback pagination and read watermark" {
     )
     mark_all_notifications_read(pool, admin, watermark)
     assert_eq(unread_notification_count(pool, admin), 1L)
-    let reject = "ALTER TABLE collaboration_notification ADD CONSTRAINT reject_notifications CHECK (false) NOT VALID"
-    pool.with_client(client => client.batch_execute(reject))
+    pool.with_client(client => @db_test.reject_notifications(client))
     let before = list_issue_activity(pool, issue, 1L).length()
     try
       ignore(
@@ -267,29 +254,14 @@ async test "check notifications are current deduplicated and never replay obsole
     let mr = create_merge_request(
       pool, scope, git_dir, alice, "Checks", "", "checks", "master", false,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO merge_check(merge_request_id, version, generation, workflow_path) VALUES (?, 1, 1, '.github/workflows/check.yml')",
-          params=[mr.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.seed_merge_check(client, mr.id)))
     assert_eq(
       inbox_items(pool, alice, "unread", 1L)[0].kind,
       "checks_awaiting_approval",
     )
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE merge_check SET state = 'completed', conclusion = 'failure'",
-        ),
-      )
-      ignore(
-        client.execute(
-          "UPDATE merge_check SET state = 'completed', conclusion = 'failure'",
-        ),
-      )
+      ignore(@db_test.fail_merge_checks(client))
+      ignore(@db_test.fail_merge_checks(client))
     })
     assert_eq(
       inbox_items(pool, alice, "unread", 1L)
@@ -302,13 +274,7 @@ async test "check notifications are current deduplicated and never replay obsole
     )
     ignore(refresh_merge_request(pool, scope, git_dir, mr))
     let before = unread_notification_count(pool, alice)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE merge_check SET state = 'completed', conclusion = 'timed_out'",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.time_out_merge_checks(client)))
     assert_eq(unread_notification_count(pool, alice), before)
   })
 }
@@ -323,13 +289,7 @@ async test "an administrator requesting review participates in the subsequent di
       owner: "alice",
       name: "demo",
     })
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let git_dir = scope.repo.git_dir(root)
     ignore(
       @test_support.merge_test_commit(

@@ -95,11 +95,7 @@ async test "draft assets publish immutable versions preserve bytes and reclaim d
       _ => fail("expected release asset not found")
     }
     assert_true(service.get(access, temporary.id).assets.is_empty())
-    assert_true(
-      pool.with_client(c => {
-        c.query_all("SELECT * FROM release_blob_garbage").is_empty()
-      }),
-    )
+    assert_true(pool.with_client(c => @db_test.release_garbage_count(c) == 0))
   })
 }
 
@@ -208,14 +204,7 @@ async test "a non-commit tag rejects publication without leaving a tag intent" {
       .trim()
       .to_owned()
     ignore(@gitops.merge_git(dir, ["update-ref", tag, tree]))
-    pool.with_client(c => {
-      ignore(
-        c.execute(
-          "INSERT INTO repository_webhook(repository_id,creator_id,url,secret,events,active) VALUES(1,?,'https://example.test/hook','fixture','push',1)",
-          params=[actor.id],
-        ),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.seed_release_webhook(c, actor.id)))
     try
       ignore(
         service.edit(
@@ -239,15 +228,7 @@ async test "a non-commit tag rejects publication without leaving a tag intent" {
       @gitops.merge_git(dir, ["rev-parse", tag]).trim().to_owned(),
       tree,
     )
-    assert_true(
-      pool.with_client(c => {
-        c
-        .query_all("SELECT id FROM webhook_ref_intent WHERE reference=?", params=[
-          tag,
-        ])
-        .is_empty()
-      }),
-    )
+    assert_true(pool.with_client(c => @db_test.tag_intent_count(c, tag) == 0))
   })
 }
 

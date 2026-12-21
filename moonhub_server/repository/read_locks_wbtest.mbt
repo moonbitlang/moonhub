@@ -55,25 +55,16 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
         first.close()
       }
       let started : String = pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE repository_file_garbage SET next_attempt_at=datetime('now')",
-          ),
-        )
-        client
-        .query_one("SELECT datetime('now') AS started")
-        .get_name("started")
+        ignore(@db_test.defer_repository_cleanup(client))
+        @db_test.database_time(client)
       })
       cleanup_deleted_repositories(pool, root)
       assert_true(@fs.exists("\{repo.git_dir(root)}/HEAD"))
       pool.with_client(client => {
-        let row = client.query_one(
-          "SELECT attempts,last_error,next_attempt_at>=datetime(?,'+1 second') AS deferred FROM repository_file_garbage",
-          params=[started],
-        )
-        assert_eq((row.get_name("attempts") : Int64), 0L)
-        assert_eq((row.get_name("last_error") : String), "")
-        assert_true(row.get_name("deferred"))
+        let row = @db_test.deferred_cleanup(client, started)
+        assert_eq((row.attempts : Int64), 0L)
+        assert_eq((row.last_error : String), "")
+        assert_true(row.deferred)
       })
       if phase == 0 {
         continue
@@ -93,13 +84,7 @@ async test "reader lifetimes permit writes and logical deletion but retain data 
     )
     defer retained.close()
     second.close()
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository_file_garbage SET next_attempt_at=datetime('now')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.defer_repository_cleanup(client)))
     cleanup_deleted_repositories(pool, root)
     assert_false(@fs.exists(repo.git_dir(root)))
     let same_id = repository_reader_lock(root, @domain.RepositoryId::new(1L))

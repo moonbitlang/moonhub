@@ -16,6 +16,14 @@ pub async fn activate_alice(@database.DbClient) -> Unit
 
 pub async fn add_bob_to_alice(@database.DbClient) -> Int32
 
+pub async fn add_webhook_comment(@database.DbTransaction) -> Int32
+
+pub async fn advance_deletion_blocker(@database.DbClient, String) -> Unit
+
+pub async fn age_attachment(@database.DbClient, String) -> Int32
+
+pub async fn age_attachments(@database.DbClient) -> Int32
+
 pub async fn age_reset(@database.DbClient) -> Int32
 
 pub async fn age_reset_past_limit(@database.DbClient) -> Int32
@@ -23,6 +31,8 @@ pub async fn age_reset_past_limit(@database.DbClient) -> Int32
 pub async fn alice_password_hash(@database.DbClient) -> AlicePasswordHashRow
 
 pub async fn allow_invitation_acceptance(@database.DbClient) -> Unit
+
+pub async fn allow_issue_closure(@database.DbClient) -> Unit
 
 pub async fn allow_reset_mail(@database.DbClient) -> Unit
 
@@ -38,17 +48,47 @@ pub async fn assert_foreign_keys_valid(@database.Database) -> Unit
 
 pub fn assert_rejected_acceptance(Error) -> Unit raise
 
+pub async fn attachment_cleanup_failure(@database.DbClient) -> AttachmentCleanupFailureRow
+
+pub async fn attachment_count(@database.DbClient) -> Int32
+
+pub async fn attachment_exists(@database.DbClient, String) -> Bool
+
+pub async fn attachment_garbage_count(@database.DbClient) -> Int32
+
+pub async fn attachment_reference_count(@database.DbClient) -> Int32
+
 pub async fn audit_entries(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Array[AuditEntriesRow]
 
 pub async fn begin_demo_transfer(@database.DbClient) -> Unit
 
+pub async fn claim_demo_name(@database.DbClient) -> Int32
+
+pub async fn claim_repository_job(@database.DbClient, String, Int64) -> Int32
+
+pub async fn clear_repository_garbage(@database.DbClient) -> Unit
+
 pub async fn clear_token_permissions(@database.DbClient, String) -> Int32
+
+pub async fn comment_audit_count(@database.DbClient) -> Int64
+
+pub async fn comment_body(@database.DbClient, Int64) -> String
+
+pub async fn comparison_intent_exists(@database.DbClient, String) -> Bool
+
+pub async fn configure_mirror_host(@database.DbClient, String, Bool, String, Int64) -> Int32
 
 pub async fn configure_notification_recipient(@database.DbClient) -> Unit
 
 pub async fn corrupt_token_permissions(@database.DbClient, Int64) -> Int32
 
 pub let database_test_slot : @semaphore.Semaphore
+
+pub async fn database_time(@database.DbClient) -> String
+
+pub async fn defer_repository_cleanup(@database.DbClient) -> Int32
+
+pub async fn deferred_cleanup(@database.DbClient, String) -> DeferredCleanupRow
 
 pub async fn delegation_details(@database.DbClient, Int64, String) -> DelegationDetailsRow
 
@@ -58,19 +98,45 @@ pub async fn delete_demo(@database.DbClient) -> Int32
 
 pub async fn delete_invitation(@database.DbClient, Int64) -> Int32
 
+pub async fn delete_merge_request(@database.DbClient, Int64) -> Int32
+
+pub async fn delete_release(@database.DbClient, Int64) -> Int32
+
+pub async fn delete_repository(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn delete_repository_in_transaction(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int32
+
 pub async fn delete_team_demo(@database.DbClient) -> Int32
 
 pub async fn deleted_deploy_key(@database.DbClient, Int64) -> DeletedDeployKeyRow
 
 pub async fn delivered_mail(@database.DbClient, Int64) -> DeliveredMailRow
 
+pub async fn delivery_attempts(@database.DbClient, Int64) -> DeliveryAttemptsRow
+
+pub async fn delivery_delay(@database.DbClient, Int64) -> Int64
+
+pub async fn delivery_status(@database.DbClient) -> String
+
+pub async fn demote_alice(@database.DbClient) -> Int32
+
+pub async fn demote_workshop_owner(@database.DbClient) -> Unit
+
 pub async fn disable_alice(@database.DbClient) -> Int32
+
+pub async fn disable_bob(@database.DbClient) -> Int32
 
 pub async fn disable_user(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn enable_admin_notifications(@database.DbClient) -> Unit
 
+pub async fn enable_push_pipeline(@database.DbClient) -> Int32
+
 pub async fn enqueue_alice_mail(@database.DbClient) -> Int32
+
+pub async fn enqueue_attachment_cleanup(@database.DbClient, String) -> Int32
+
+pub async fn enqueue_busy_repository(@database.DbClient, Int64, String, Int64, String) -> Int32
 
 pub async fn enqueue_fixture_mail(@database.DbClient) -> Int32
 
@@ -80,15 +146,29 @@ pub async fn enqueue_plain_mail(@database.DbClient) -> Int32
 
 pub async fn expire_access_token(@database.DbClient, String) -> Int32
 
+pub async fn expire_delivery_claim(@database.DbClient) -> Int32
+
+pub async fn expire_host_check(@database.DbClient) -> Int32
+
 pub async fn expire_mail_claim(@database.DbClient, Int64) -> Int32
 
 pub async fn expire_session(@database.DbClient, String) -> Int32
 
 pub async fn extend_token_expiry(@database.DbClient, Int64) -> String
 
+pub async fn fail_merge_checks(@database.DbClient) -> Int32
+
+pub async fn fail_mirror(@database.DbClient, Int64) -> Int32
+
+pub async fn failed_cleanup_count(@database.DbClient) -> Int32
+
 pub async fn finish_demo_transfer(@database.DbClient) -> Unit
 
+pub async fn first_attempt_error(@database.DbClient) -> FirstAttemptErrorRow
+
 pub async fn foreign_keys_valid(@database.DbClient) -> Bool
+
+pub async fn grant_team_membership(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn guest_exists(@database.DbClient) -> Bool
 
@@ -97,6 +177,8 @@ pub async fn guest_membership_exists(@database.DbClient) -> Bool
 pub async fn guest_session_exists(@database.DbClient) -> Bool
 
 pub async fn has_unlinked_mail(@database.DbClient) -> Bool
+
+pub async fn hide_public_repository(@database.DbClient) -> Int32
 
 pub async fn invalidate_admin(@database.DbClient, String) -> Int32
 
@@ -112,11 +194,17 @@ pub async fn invitation_session_count(@database.DbClient) -> Int32
 
 pub async fn invited_user_id(@database.DbClient) -> Int64?
 
+pub async fn issue_attachment_ids(@database.DbClient, @ids.Id[@ids.IssueTag]) -> IssueAttachmentIdsRow
+
 pub async fn last_used_tables(@database.DbClient) -> Array[LastUsedTablesRow]
 
 pub async fn latest_reset_body(@database.DbClient) -> LatestResetBodyRow
 
+pub async fn linked_issue_id(@database.DbClient, Int64) -> Int64
+
 pub async fn mail_claim(@database.DbClient, Int64) -> MailClaimRow
+
+pub async fn make_public_repo_private(@database.DbClient) -> Int32
 
 pub async fn mark_demo_ready(@database.DbClient) -> Int32
 
@@ -124,7 +212,17 @@ pub async fn mark_demo_unready(@database.DbClient) -> Int32
 
 pub async fn mark_invitation_mail_failed(@database.DbClient, Int64) -> Int32
 
+pub async fn mark_merge_running(@database.DbClient, String, Int64) -> Int32
+
 pub async fn measure_transfer(@database.Database, archive~ : Bool, async (@ref.Ref[Int64]) -> Unit) -> Unit
+
+pub async fn merge_activity_count(@database.DbClient, Int64) -> Int64
+
+pub async fn merge_activity_rows(@database.DbClient, Int64) -> MergeActivityRowsRow
+
+pub async fn mirror_attempt_count(@database.DbClient) -> Int32
+
+pub async fn mirror_key_exists(@database.DbClient, Int64) -> Bool
 
 pub async fn namespace_count(@database.DbClient, String, String) -> Int64
 
@@ -136,25 +234,89 @@ pub async fn[G] open_test_database(@async.TaskGroup[G], connections? : Int32, fr
 
 pub async fn outbox_count(@database.DbClient) -> Int32
 
+pub async fn outstanding_repository_cleanup(@database.DbClient) -> Bool
+
 pub async fn password_change_recipient(@database.DbClient) -> PasswordChangeRecipientRow
 
 pub async fn password_reset_state(@database.DbClient) -> PasswordResetStateRow
 
 pub async fn pending_invitation(@database.DbClient) -> PendingInvitationRow
 
+pub async fn pipeline_garbage_count(@database.DbClient) -> Int32
+
+pub async fn previous_intent_state(@database.DbClient) -> String
+
+pub async fn promote_alice(@database.DbClient) -> Int32
+
 pub async fn protect_main(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn publish_repository(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn reassign_demo_name(@database.DbClient) -> Int32
+
+pub async fn recreate_demo(@database.DbTransaction) -> Int32
 
 pub async fn ref_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefEvent]
 
+pub async fn ref_events_for_source(@database.DbClient, String) -> Array[RefEventsForSourceRow]
+
+pub async fn referenced_attachment_count(@database.DbTransaction) -> Int32
+
 pub async fn registration_message(@database.DbClient) -> RegistrationMessageRow
 
+pub async fn reject_attachment_link(@database.DbClient, String) -> Unit
+
 pub async fn reject_invitation_acceptance(@database.DbClient) -> Unit
+
+pub async fn reject_issue_closure(@database.DbClient) -> Unit
+
+pub async fn reject_notifications(@database.DbClient) -> Unit
 
 pub async fn reject_reset_mail(@database.DbClient) -> Unit
 
 pub async fn reject_reset_revocation(@database.DbClient) -> Unit
 
+pub async fn reject_transfer(@database.DbClient) -> Unit
+
+pub async fn release_demo_name(@database.DbClient) -> Int32
+
+pub async fn release_garbage_count(@database.DbClient) -> Int32
+
+pub async fn release_garbage_total(@database.DbClient) -> Int64
+
+pub async fn remaining_attachment_garbage(@database.DbClient) -> Array[RemainingAttachmentGarbageRow]
+
+pub async fn remaining_cleanup(@database.DbClient) -> Array[RemainingCleanupRow]
+
+pub async fn remove_alice_membership(@database.DbClient) -> Int32
+
+pub async fn remove_bob_membership(@database.DbClient) -> Int32
+
+pub async fn remove_team_member(@database.DbClient, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn rename_demo(@database.DbClient) -> Int32
+
+pub async fn rename_issue(@database.DbClient) -> Int32
+
+pub async fn replace_demo(@database.DbClient) -> Unit
+
+pub async fn replace_merge_with_team(@database.DbClient) -> Unit
+
+pub async fn replace_transfer_target(@database.DbClient) -> Unit
+
+pub async fn repository_attachment_count(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn repository_audit_count(@database.DbClient) -> Int32
+
+pub async fn repository_child_count(@database.DbClient, String) -> Int32
+
+pub async fn repository_cleanup_failure(@database.DbClient) -> RepositoryCleanupFailureRow
+
+pub async fn repository_garbage_count(@database.DbClient) -> Int32
+
 pub async fn reset_count(@database.DbClient) -> Int32
+
+pub async fn reset_merge_version(@database.DbClient) -> Unit
 
 pub async fn reset_message(@database.DbClient) -> ResetMessageRow
 
@@ -164,11 +326,27 @@ pub async fn reset_used_at(@database.DbClient) -> String?
 
 pub async fn restore_admin_notifications(@database.DbClient) -> Unit
 
+pub async fn restore_alice_membership(@database.DbClient) -> Int32
+
 pub async fn restore_invitation(@database.DbClient) -> Int32
+
+pub async fn restore_public_visibility(@database.DbClient) -> Int32
 
 pub async fn restore_reset(@database.DbClient) -> Unit
 
+pub async fn restore_transferred_repository(@database.DbClient) -> Unit
+
+pub async fn retry_attachment_cleanup(@database.DbClient) -> Int32
+
+pub async fn retry_delivery(@database.DbClient, Int64) -> Int32
+
+pub async fn retry_failed_delivery(@database.DbClient) -> Int32
+
+pub async fn retry_mirror(@database.DbClient, Int64) -> Int32
+
 pub async fn retry_notification_mail(@database.DbClient) -> Int32
+
+pub async fn retry_repository_cleanup(@database.DbClient) -> Int32
 
 pub async fn revert_merge_queue_schema(@database.DbClient) -> Unit
 
@@ -180,31 +358,79 @@ pub async fn revert_step_timing_schema(@database.DbClient) -> Unit
 
 pub async fn revert_token_usage_schema(@database.DbClient) -> Unit
 
+pub async fn review_event_count(@database.DbClient) -> Bool
+
 pub async fn revoke_notification_access(@database.DbClient, String) -> Int32
 
 pub async fn revoke_ssh_key(@database.DbClient, Int64) -> Int32
 
 pub async fn schema_version(@database.DbClient) -> Int64
 
+pub async fn seed_active_merge(@database.DbClient) -> Unit
+
 pub async fn seed_alice_invitation(@database.DbClient, String) -> Int32
+
+pub async fn seed_attached_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn seed_attachment_activity(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn seed_attachment_targets(@database.DbClient) -> Unit
+
+pub async fn seed_blocking_run(@database.DbClient) -> Unit
+
+pub async fn seed_cleanup_queue(@database.DbClient) -> Unit
 
 pub async fn seed_demo(@database.DbClient) -> Int32
 
 pub async fn seed_guest_invitation(@database.DbClient, String) -> Int32
 
+pub async fn seed_invalid_cleanup(@database.DbClient) -> Int32
+
 pub async fn seed_invitations(@database.DbClient) -> Unit
+
+pub async fn seed_issue_attachment(@database.DbClient, String) -> Int32
 
 pub async fn seed_legacy_token_usage(@database.DbClient) -> Unit
 
+pub async fn seed_merge_check(@database.DbClient, Int64) -> Int32
+
+pub async fn seed_mirror(@database.DbClient) -> Int32
+
+pub async fn seed_mirror_attempt(@database.DbClient, Int64) -> Int32
+
+pub async fn seed_mirror_cleanup(@database.DbClient) -> Int32
+
 pub async fn seed_private_demo(@database.DbClient) -> Int32
 
+pub async fn seed_rebuilt_mirror(@database.DbClient, @ids.Id[@ids.RepositoryTag]) -> Int32
+
 pub async fn seed_registration_code(@database.Database) -> String
+
+pub async fn seed_release_webhook(@database.DbClient, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn seed_repository_garbage(@database.DbClient) -> Unit
+
+pub async fn seed_repository_resources(@database.DbClient) -> Unit
 
 pub async fn seed_reserved_invitation(@database.DbClient) -> Int32
 
 pub async fn seed_reserved_names(@database.DbClient) -> Unit
 
 pub async fn seed_reset_accounts(@database.DbClient) -> Unit
+
+pub async fn seed_tag_release(@database.DbClient, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn seed_transfer_resources(@database.DbClient) -> Unit
+
+pub async fn seed_unavailable_repository(@database.DbClient, Int64, String) -> Int32
+
+pub async fn seed_versioned_merge(@database.DbClient, String) -> Unit
+
+pub async fn seed_webhook_intent(@database.DbClient, Int64, String, String, String) -> Int32
+
+pub async fn seed_webhook_issue(@database.DbClient) -> Int32
+
+pub async fn seed_webhook_membership(@database.DbClient) -> Unit
 
 pub async fn session_count(@database.DbClient) -> Int32
 
@@ -214,23 +440,53 @@ pub async fn set_alice_credentials(@database.DbClient, String) -> Int32
 
 pub async fn set_alice_email(@database.DbClient) -> Int32
 
+pub async fn set_alice_role(@database.DbClient, String) -> Int32
+
 pub async fn set_bob_email(@database.DbClient) -> Int32
+
+pub async fn set_bob_role(@database.DbClient, String) -> Int32
 
 pub async fn set_fixture_password(@database.DbClient, String) -> Int32
 
+pub async fn set_job_stage_token(@database.DbClient, String, Int64) -> Int32
+
 pub async fn set_schema_68(@database.DbClient) -> Unit
+
+pub async fn set_target_markdown(@database.DbTransaction, String, String, String) -> Int32
 
 pub async fn set_token_permissions(@database.DbClient, String, String) -> Int32
 
 pub async fn set_work_email(@database.DbClient) -> Int32
 
+pub async fn start_mirror_sync(@database.DbClient, Int64) -> Int32
+
+pub async fn start_repository_job(@database.DbClient, Int64) -> Int32
+
 pub async fn stored_token_hash(@database.DbClient, String) -> String
+
+pub async fn tag_intent_count(@database.DbClient, String) -> Int32
+
+pub async fn target_markdown(@database.DbTransaction, String, String) -> String
 
 pub async fn[G] test_database_config(@async.TaskGroup[G], initialized? : Bool) -> String
 
+pub async fn time_out_merge_checks(@database.DbClient) -> Int32
+
 pub async fn token_permissions(@database.DbClient, String) -> TokenPermissionsRow
 
+pub async fn transfer_audit(@database.DbClient) -> TransferAuditRow
+
+pub async fn transfer_count(@database.DbClient) -> Int32
+
+pub async fn transferred_repository(@database.DbClient, String) -> TransferredRepositoryRow
+
 pub async fn unused_reset_count(@database.DbClient) -> Int32
+
+pub async fn viewed_file_count(@database.DbClient) -> Int64
+
+pub async fn webhook_event_count(@database.DbClient) -> Int64
+
+pub async fn webhook_intent_state(@database.DbClient) -> String
 
 pub async fn with_ssh_test_db(async (@database.Database) -> Unit, fresh? : Bool, connections? : Int32) -> Unit
 
@@ -246,9 +502,20 @@ pub struct AlicePasswordHashRow {
   password_hash : String
 }
 
+pub struct AttachmentCleanupFailureRow {
+  attempts : Int64
+  last_error : String
+}
+
 pub struct AuditEntriesRow {
   kind : String
   actor_id : Int64
+}
+
+pub struct DeferredCleanupRow {
+  attempts : Int64
+  last_error : String
+  deferred : Bool
 }
 
 pub struct DelegationDetailsRow {
@@ -266,6 +533,20 @@ pub struct DeliveredMailRow {
   provider_message_id : String
 }
 
+pub struct DeliveryAttemptsRow {
+  attempts : Int64
+  max_attempts : Int64
+  seconds : Int64
+}
+
+pub struct FirstAttemptErrorRow {
+  error : String
+}
+
+pub struct IssueAttachmentIdsRow {
+  attachment_id : String
+}
+
 pub struct LastUsedTablesRow {
   name : String
 }
@@ -279,6 +560,12 @@ pub struct MailClaimRow {
   locked_by : String
   attempt_count : Int64
   last_error : String?
+}
+
+pub struct MergeActivityRowsRow {
+  actor_id : Int64
+  version : Int64
+  body : String
 }
 
 pub struct NotificationMailRow {
@@ -314,9 +601,30 @@ pub struct RefEvent {
   error : String
 }
 
+pub struct RefEventsForSourceRow {
+  actor_id : Int64
+  new_sha : String
+  state : String
+}
+
 pub struct RegistrationMessageRow {
   status : String
   body : String
+}
+
+pub struct RemainingAttachmentGarbageRow {
+  id : String
+  attempts : Int64
+}
+
+pub struct RemainingCleanupRow {
+  path : String
+  attempts : Int64
+}
+
+pub struct RepositoryCleanupFailureRow {
+  attempts : Int64
+  last_error : String
 }
 
 pub struct ResetMessageRow {
@@ -332,6 +640,15 @@ pub struct ResetMessagesRow {
 pub struct TokenPermissionsRow {
   permission : String
   permission_set : String
+}
+
+pub struct TransferAuditRow {
+  actor_id : Int64
+  detail : String
+}
+
+pub struct TransferredRepositoryRow {
+  repository_id : Int64
 }
 
 // Type aliases

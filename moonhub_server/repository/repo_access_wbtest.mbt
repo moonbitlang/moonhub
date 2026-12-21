@@ -15,24 +15,16 @@ async test "anonymous repository reads require public ready registration" {
       !can_read_repository(pool, None, { owner: "alice", name: "missing", }),
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET ready = 0 WHERE name = 'public'",
-      )
+      let _ = @db_test.hide_public_repository(client)
     })
     assert_true(!can_read_repository(pool, None, public_repo))
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET ready = 1, visibility = 'private' WHERE name = 'public'",
-      )
+      let _ = @db_test.make_public_repo_private(client)
     })
     assert_true(!can_read_repository(pool, None, public_repo))
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository SET visibility = 'public' WHERE name = 'public'",
-      )
-      let _ = client.execute(
-        "UPDATE \"user\" SET status = 'disabled' WHERE id = 2",
-      )
+      let _ = @db_test.restore_public_visibility(client)
+      let _ = @db_test.disable_bob(client)
     })
     assert_true(!can_read_repository(pool, Some(bob), public_repo))
   })
