@@ -88,6 +88,7 @@ pub struct DynamicMatrix {
   env : Map[String, String]
   shell : String?
   directory : String?
+  directory_template : String?
   permissions : @protocol.JobPermissions
 }
 
@@ -102,6 +103,7 @@ pub struct EventFilters {
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Job {
+  scheduled_fields : Array[ScheduledField]?
   continue_on_error : String
   concurrency : Concurrency?
   dynamic_matrix : DynamicMatrix?
@@ -130,6 +132,7 @@ pub struct Job {
 }
 pub fn Job::dependency_access(Self) -> @protocol.DependencyAccess
 pub fn Job::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Job::resolve_scheduled_fields(Self, Map[String, @json.Json]) -> Self raise InvalidWorkflow
 pub fn Job::to_json(Self) -> @json.Json
 pub fn Job::to_repr(Self) -> @debug.Repr
 
@@ -148,6 +151,15 @@ pub struct Schedule {
   timezone : String
 }
 pub fn Schedule::matches(Self, Int64, @time.Zone) -> Bool raise
+
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub enum ScheduledField {
+  JobName(String)
+  JobTimeout(String)
+  StepName(Int32, String)
+  StepTimeout(Int32, String)
+  Directory(Int32, String)
+}
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub struct Step {

@@ -14,6 +14,24 @@ pub async fn saved_job(
 }
 
 ///|
+pub async fn save_job_definition(
+  tx : @database.DbTransaction,
+  job_id : JobId,
+  definition : @workflow.Job,
+) -> Unit {
+  ignore(
+    tx.execute(
+      // Job definitions are immutable snapshots. Unresolved jobs do not get a
+      // row at expansion time, so this insert is the single publication point
+      // for the evaluated definition. A duplicate can only be a retry of the
+      // same scheduling pass and must retain the first snapshot.
+      "INSERT INTO pipeline_job_definition(job_id,definition_json) VALUES($1,$2) ON CONFLICT(job_id) DO NOTHING",
+      params=[job_id.0, ToJson::to_json(definition).stringify()],
+    ),
+  )
+}
+
+///|
 pub async fn saved_matrix(
   tx : @database.DbTransaction,
   run_id : RunId,
@@ -125,12 +143,13 @@ pub async fn insert_expanded_job(
     )
     .get_name("id"),
   )
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_job_definition(job_id,definition_json) VALUES($1,$2)",
-      params=[id.0, ToJson::to_json(child).stringify()],
-    ),
-  )
+  // A reusable child can still contain needs-based scheduled fields. Its
+  // immutable definition is published by the scheduler after those direct
+  // dependencies have completed. Matrix children and already concrete calls
+  // are safe to publish here.
+  if child.scheduled_fields is None {
+    save_job_definition(tx, id, child)
+  }
   for label in child.runs_on {
     ignore(
       tx.execute("INSERT INTO pipeline_job_label(job_id,label) VALUES($1,$2)", params=[

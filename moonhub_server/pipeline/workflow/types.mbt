@@ -38,6 +38,7 @@ pub struct DynamicMatrix {
   env : Map[String, String]
   shell : String?
   directory : String?
+  directory_template : String?
   permissions : @protocol.JobPermissions
 }
 
@@ -55,6 +56,7 @@ pub struct ReusableCall {
 ///|
 #derive(Debug, ToJson, FromJson)
 pub struct Job {
+  scheduled_fields : Array[ScheduledField]?
   continue_on_error : String
   concurrency : Concurrency?
   dynamic_matrix : DynamicMatrix?
@@ -96,6 +98,7 @@ pub struct Step {
 priv struct RunDefaults {
   shell : String?
   working_directory : String?
+  working_directory_template : String?
 }
 
 ///|

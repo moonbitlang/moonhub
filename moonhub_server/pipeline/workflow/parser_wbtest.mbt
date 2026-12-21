@@ -73,6 +73,19 @@ test "workflow description accepts schema string scalars without expressions" {
 }
 
 ///|
+test "workflow labels accept scalar schema values and reject unsupported roots" {
+  let workflow = parse(
+    "name: 42\nrun-name: '${{ vars.TITLE }}'\non: workflow_dispatch\njobs:\n  build:\n    runs-on: self-hosted\n    steps: [{run: echo build}]\n",
+  )
+  assert_eq(workflow.name, "42")
+  assert_eq(workflow.run_name, "${{ vars.TITLE }}")
+  expect_invalid(
+    "run-name: '${{ secrets.TITLE }}'\non: workflow_dispatch\njobs:\n  build:\n    runs-on: self-hosted\n    steps: [{run: echo build}]\n",
+    "secrets",
+  )
+}
+
+///|
 test "workflow job and step env and defaults have explicit precedence" {
   // The env/defaults precedence scenario follows actrun's docs compatibility fixtures.
   let workflow = parse(
@@ -258,13 +271,13 @@ test "unsupported execution semantics fail closed at every mapping level" {
     ),
     "expressions",
   )
-  expect_invalid(
+  let named = parse(
     basic_workflow.replace_all(
-      old="name: Build",
-      new="name: '${{ github.ref }}'",
+      old="    runs-on: [self-hosted, linux]",
+      new="    name: '${{ github.ref }}'\n    runs-on: [self-hosted, linux]",
     ),
-    "expressions",
   )
+  assert_eq(named.jobs[0].name, "build")
   expect_invalid(
     basic_workflow + "\n    env: {TOKEN: 'prefix-${{ secrets.TOKEN }}'}",
     "expressions",

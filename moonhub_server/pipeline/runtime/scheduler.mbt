@@ -42,6 +42,34 @@ async fn advance_run_jobs(
       if !needs.all(need => need is Completed) {
         continue
       }
+      let github = run_job_github(tx, run)
+      let context = job_needs_context(tx, run_id, job)
+      let job = if job.scheduled_fields is Some(_) && job.dynamic_matrix is None {
+        let scheduling : SchedulingContext = {
+          github,
+          inputs: job.call_inputs.unwrap_or(
+            run.context.map(c => c.inputs).unwrap_or(Map([])),
+          ),
+          vars: run.context.map(c => c.variables).unwrap_or(Map([])),
+          needs: context,
+          matrix: job.matrix,
+          strategy: job.strategy,
+        }
+        guard ToJson::to_json(scheduling) is Object(fields) else {
+          abort("expected scheduling context")
+        }
+        let resolved = job.resolve_scheduled_fields(fields)
+        let original_bytes = @utf8.encode(ToJson::to_json(job).stringify()).length()
+        let resolved_bytes = @utf8.encode(ToJson::to_json(resolved).stringify()).length()
+        let (_, _, bytes) = expansion_budget(tx, run)
+        guard bytes - original_bytes + resolved_bytes <= 1048576 else {
+          raise @domain.BadRequest(message="resolved workflow exceeds 1 MiB")
+        }
+        @queries.save_job_definition(tx, job_id, resolved)
+        resolved
+      } else {
+        job
+      }
       if job.reusable_call is Some(_) && @queries.call_expanded(tx, job_id) {
         complete_call_barrier(tx, run, job_id, job)
         changed = true
@@ -64,8 +92,6 @@ async fn advance_run_jobs(
       let success = ancestors.all(row => row is Some(Success))
       let failure = ancestors.any(row => row is Some(Failure | TimedOut | Lost))
       let cancelled = ancestors.any(row => row is Some(Cancelled))
-      let github = run_job_github(tx, run)
-      let context = job_needs_context(tx, run_id, job)
       let allowed = Some(
         @workflow.job_condition(
           job.condition,
@@ -87,12 +113,12 @@ async fn advance_run_jobs(
       let allowed = if allowed == Some(true) {
         try {
           let scheduling : SchedulingContext = {
-            github: run_job_github(tx, run),
+            github,
             inputs: job.call_inputs.unwrap_or(
               run.context.map(c => c.inputs).unwrap_or(Map([])),
             ),
             vars: run.context.map(c => c.variables).unwrap_or(Map([])),
-            needs: job_needs_context(tx, run_id, job),
+            needs: context,
             matrix: job.matrix,
             strategy: job.strategy,
           }

@@ -66,6 +66,22 @@ test "reusable snapshots retain typed declarations cap permissions and namespace
 }
 
 ///|
+test "empty reusable secret declarations and mappings are accepted" {
+  let callee = reusable_callee_fixture.replace(
+    old="    outputs:",
+    new="    secrets: {}\n    outputs:",
+  )
+  let caller = reusable_caller_fixture.replace(
+    old="  #|    with: {enabled: true, count: 3, label: release}",
+    new="  #|    with: {enabled: true, count: 3, label: release}\n  #|    secrets: {}",
+  )
+  assert_true(
+    parse(caller, reusable={ ".github/workflows/callee.yml": callee }).jobs[0].reusable_call
+    is Some(_),
+  )
+}
+
+///|
 test "reusable workflows reject moving refs cycles undeclared inputs and wrong types" {
   let sources = { ".github/workflows/callee.yml": reusable_callee_fixture }
   for

@@ -172,6 +172,22 @@ test "contents permissions inherit and override without granting other scopes" {
       "permissions",
     )
   }
+  assert_true(
+    parse("permissions: {issues: none, deployments: none}\n" + basic_workflow).jobs[0].permissions.contents
+    is @protocol.ContentsPermission::Denied,
+  )
+  for
+    permission in [
+      "issues: read", "deployments: write", "artifact-metadata: read",
+    ] {
+    try
+      ignore(parse("permissions: {" + permission + "}\n" + basic_workflow))
+    catch {
+      InvalidWorkflow(_) => ()
+    } noraise {
+      _ => fail("unsupported permission grant accepted")
+    }
+  }
   let job = parse(basic_workflow).jobs[0]
   guard ToJson::to_json(job) is Object(fields) else { fail("job object") }
   fields.remove("permissions")
@@ -216,6 +232,18 @@ test "job metadata check and actions scopes inherit replace and reject unsupport
     expect_invalid(
       "permissions: {" + key + ": read}\n" + basic_workflow,
       "permissions",
+    )
+  }
+  for value in ["issues: none", "deployments: none"] {
+    assert_eq(
+      parse("permissions: {" + value + "}\n" + basic_workflow).jobs[0].permissions.contents,
+      @protocol.Denied,
+    )
+  }
+  for value in ["issues: read", "deployments: write", "attestations: write"] {
+    expect_invalid(
+      "permissions: {" + value + "}\n" + basic_workflow,
+      "only none",
     )
   }
 }

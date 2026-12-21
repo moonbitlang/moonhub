@@ -226,9 +226,19 @@ fn parse_reusable_job(
   let fields = yaml_as_obj(value, "jobs." + id)
   check_fields(
     fields,
-    ["name", "uses", "needs", "if", "with", "permissions", "concurrency"],
+    [
+      "name", "uses", "needs", "if", "with", "secrets", "permissions", "concurrency",
+    ],
     "jobs." + id,
   )
+  if fields.get("secrets") is Some(value) {
+    let secrets = yaml_as_obj(value, "job.secrets")
+    guard secrets.is_empty() else {
+      raise InvalidWorkflow(
+        "reusable workflow secrets forwarding is not supported",
+      )
+    }
+  }
   let path = reusable_path(required_string(fields.get("uses"), "job.uses"))
   guard stack.length() < 10 && !stack.contains(path) else {
     raise InvalidWorkflow("reusable workflow cycle or nesting exceeds 10")
@@ -298,7 +308,7 @@ fn parse_reusable_job(
     id,
     @yaml.Map(placeholder),
     Map([]),
-    { shell: None, working_directory: None, },
+    { shell: None, working_directory: None, working_directory_template: None, },
     permissions,
   )
   guard job.concurrency is None || definition.concurrency is None else {

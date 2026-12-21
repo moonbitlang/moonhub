@@ -177,6 +177,7 @@ fn expand_job(
       env,
       shell: defaults.shell,
       directory: defaults.working_directory,
+      directory_template: defaults.working_directory_template,
       permissions,
     }
     let placeholder = fields.copy()
@@ -207,9 +208,6 @@ fn expand_job(
       max_parallel: Some(max_parallel),
     }
     context["strategy"] = ToJson::to_json(strategy)
-    if fields.get("name") is Some(String(text)) {
-      fields["name"] = @yaml.String(scheduling_template(text, context))
-    }
     if fields.get("runs-on") is Some(value) {
       fields["runs-on"] = match value {
         Map(selector) => {
@@ -227,20 +225,14 @@ fn expand_job(
         _ => expand_runner_labels(value, context)
       }
     }
-    // Step display names have scheduling context too; executable text remains
-    // a runtime template, never recursively interpolated from matrix values.
-    if fields.get("steps") is Some(Array(steps)) {
-      fields["steps"] = @yaml.Array(
-        steps.map(step => {
-          let step = yaml_as_obj(step, "step").copy()
-          if step.get("name") is Some(String(name)) {
-            step["name"] = @yaml.String(scheduling_template(name, context))
-          }
-          @yaml.Map(step)
-        }),
-      )
-    }
-    let job = parse_job(id, @yaml.Map(fields), env, defaults, permissions)
+    let job = parse_job(
+      id,
+      @yaml.Map(fields),
+      env,
+      defaults,
+      permissions,
+      available=context,
+    )
     let instance = {
       ..job,
       id: id + "[" + (index + 1).to_string() + "]",

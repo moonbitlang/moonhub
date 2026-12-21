@@ -105,6 +105,14 @@ pub async fn record_job_reuse(
   job_id : JobId,
   source : JobId,
 ) -> Int32 {
+  // A reused job skips scheduling. Preserve the source attempt's evaluated
+  // names and execution fields along with its outputs and conclusion.
+  ignore(
+    tx.execute(
+      "INSERT INTO pipeline_job_definition(job_id,definition_json) SELECT $1,definition_json FROM pipeline_job_definition WHERE job_id=$2 ON CONFLICT(job_id) DO NOTHING",
+      params=[job_id.0, source.0],
+    ),
+  )
   tx.execute(
     "INSERT INTO pipeline_job_reuse(job_id,source_job_id) VALUES($1,$2)",
     params=[job_id.0, source.0],

@@ -87,7 +87,7 @@ async test "manual workflow choices expose input definitions from the selected r
       ),
     )
     let invalid = dispatch_choices(pool, root, actor, repo, "pipeline").workflows[0]
-    assert_eq(invalid.reason, "environment dispatch inputs are not supported")
-    assert_true(invalid.inputs.is_empty())
+    assert_eq(invalid.reason, "")
+    assert_eq(invalid.inputs[0].kind, "environment")
   })
 }

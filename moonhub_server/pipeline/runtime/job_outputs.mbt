@@ -16,6 +16,8 @@ priv struct RunEvent {
 #derive(ToJson(fields(reference(rename="ref"))))
 priv struct JobGithub {
   reference : String
+  ref_name : String
+  actor : String
   repository : String
   sha : String
   workflow : String
@@ -146,6 +148,11 @@ async fn run_job_github(tx : @database.DbTransaction, run : Run) -> JobGithub {
   let event_ref = run_event_ref(run.context, run.source_branch, mr_number~)
   {
     reference: event_ref,
+    ref_name: event_ref
+    .strip_prefix("refs/heads/")
+    .unwrap_or(event_ref.strip_prefix("refs/tags/").unwrap_or(event_ref))
+    .to_owned(),
+    actor: @queries.actor_name(tx, run.requested_by_user_id),
     repository: run.context.map(c => c.repository).unwrap_or(""),
     sha: run.commit_sha,
     workflow: run.workflow_name,

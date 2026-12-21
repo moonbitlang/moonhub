@@ -15,6 +15,22 @@ pub async fn saved_call_inputs(
 }
 
 ///|
+pub async fn current_call_inputs(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+  key : String,
+) -> Map[String, Json]? {
+  tx
+  .query_opt(
+    "SELECT e.inputs_json FROM pipeline_call_expansion e JOIN pipeline_job p ON p.id=e.job_id WHERE p.run_id=$1 AND p.job_key=$2",
+    params=[run_id.0, key],
+  )
+  .map(row => {
+    @json.from_json(@json.parse((row.get_name("inputs_json") : String)))
+  })
+}
+
+///|
 pub async fn insert_call(
   tx : @database.DbTransaction,
   job_id : JobId,

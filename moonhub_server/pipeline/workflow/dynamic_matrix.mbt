@@ -61,7 +61,11 @@ pub fn expand_dynamic_matrix(
     job.id.strip_prefix(job.context_prefix).unwrap_or(job.id).to_owned(),
     @yaml.Map(fields),
     template.env,
-    { shell: template.shell, working_directory: template.directory, },
+    {
+      shell: template.shell,
+      working_directory: template.directory,
+      working_directory_template: template.directory_template,
+    },
     permissions,
     remaining_jobs~,
     remaining_steps~,

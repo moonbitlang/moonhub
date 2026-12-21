@@ -8,9 +8,26 @@ fn read_permissions(
   let fields = yaml_as_obj(value, ctx)
   check_fields(
     fields,
-    ["contents", "id-token", "actions", "pull-requests", "checks"],
+    [
+      "contents", "id-token", "actions", "pull-requests", "checks", "artifact-metadata",
+      "attestations", "code-quality", "copilot-requests", "deployments", "discussions",
+      "drives", "issues", "models", "packages", "pages", "repository-projects", "security-events",
+      "statuses", "vulnerability-alerts",
+    ],
     ctx,
   )
+  for
+    scope in [
+      "artifact-metadata", "attestations", "code-quality", "copilot-requests", "deployments",
+      "discussions", "drives", "issues", "models", "packages", "pages", "repository-projects",
+      "security-events", "statuses", "vulnerability-alerts",
+    ] {
+    match fields.get(scope) {
+      None | Some(String("none")) => ()
+      Some(_) =>
+        raise InvalidWorkflow("\{ctx}.\{scope} supports only none in MoonHub")
+    }
+  }
   let contents : @protocol.ContentsPermission = match fields.get("contents") {
     None | Some(String("none")) => Denied
     Some(String("read")) => Read

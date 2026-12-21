@@ -394,9 +394,13 @@ fn render_pipeline_form(
                 b <+ " (required)"
               }
               b <+ "</span>"
-              if input.kind == "boolean" || input.kind == "choice" {
+              if input.kind == "boolean" ||
+                input.kind == "choice" ||
+                input.kind == "environment" {
                 let options = if input.kind == "boolean" {
                   ["false", "true"]
+                } else if input.kind == "environment" {
+                  choices.environments
                 } else {
                   input.options
                 }
@@ -405,6 +409,13 @@ fn render_pipeline_form(
                   b <+ " required"
                 }
                 b <+ ">"
+                if input.kind == "environment" && !input.required {
+                  b <+ "<option value=\"\""
+                  if value.is_empty() {
+                    b <+ " selected"
+                  }
+                  b <+ "></option>"
+                }
                 if !options.contains(value) {
                   b <+
                     "<option value=\"\{value}\" selected>\{value} (invalid)</option>"

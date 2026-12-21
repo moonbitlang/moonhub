@@ -91,9 +91,14 @@ not affect queued/running jobs or downstream jobs. Snapshot reruns preserve the
 original map even if settings were edited or deleted; create a new run to pick up
 new values. Manual, push and approved MR runs follow the same snapshot policy.
 
-`run-name` can include captured repository variables. Dynamic matrices,
-variable-based `runs-on`, organization/environment variable precedence, and
-environment approval policies are not implemented.
+`run-name`, job and step display names, job and step timeouts, and run-step
+working directories can use supported scheduling expressions. Job-level values
+can read direct `needs` outputs, matrix and strategy values, dispatch inputs,
+repository variables and the pinned GitHub context. Step names and timeouts also
+accept the contexts the runner can resolve before a step starts. Working
+directories are validated after interpolation and must remain relative workspace
+paths without traversal segments. Environment approval policies remain attached
+to jobs that select a deployment environment.
 The AWS example requires explicit `id-token: write` and an operator-configured
 issuer; see [workflow OIDC](workflow-oidc.md).
 
