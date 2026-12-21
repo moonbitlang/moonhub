@@ -84,11 +84,17 @@ async fn named_result_readiness(
       run_id,
       run.commit_sha.unwrap_or(""),
       kind,
-    ).filter(row => (row.name : String?) == Some(name))
+    )
   } else {
     []
   }
   let state = run.map(row => (row.state : String)).unwrap_or("")
+  // An unscheduled job can still resolve to the required name and make it
+  // ambiguous. A template's fallback ID is only a display value.
+  let pending_name = rows.any(row => row.name_pending)
+  let rows = rows.filter(row => {
+    !row.name_pending && (row.name : String?) == Some(name)
+  })
   if rows.is_empty() {
     let message = if state == "completed" || state == "error" {
       "Required result is missing: " + label
@@ -112,6 +118,8 @@ async fn named_result_readiness(
           code="checks_failed",
           message="Merge group required checks timed out.",
         )
+      } else if pending_name {
+        incomplete_required_check(state, "Waiting for job names: " + label)
       } else {
         Ready
       }

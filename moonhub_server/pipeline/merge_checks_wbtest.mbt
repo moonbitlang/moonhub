@@ -2318,3 +2318,73 @@ async test "previous successful MR checks cannot replace current execution appro
     assert_eq(runs[0].definition_version, 10)
   })
 }
+
+///|
+async test "named required jobs wait for unresolved names that can collide" {
+  let workflow =
+    #|name: Named checks
+    #|on: pull_request
+    #|jobs:
+    #|  required:
+    #|    name: Ship
+    #|    runs-on: [self-hosted, linux]
+    #|    steps: [{run: echo required}]
+    #|  plan:
+    #|    runs-on: [self-hosted, linux]
+    #|    outputs: {name: '${{ steps.plan.outputs.name }}'}
+    #|    steps: [{id: plan, run: echo plan}]
+    #|  followup:
+    #|    name: '${{ needs.plan.outputs.name }}'
+    #|    needs: plan
+    #|    runs-on: [self-hosted, linux]
+    #|    steps: [{run: echo followup}]
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      @collaboration.save_branch_rule(
+        pool,
+        scope,
+        protocol_repo.git_dir(root),
+        actor,
+        "master",
+        Protect({
+          approvals: 0L,
+          checks: [
+            @collaboration.parse_required_check(
+              ".github/workflows/build.yml::job::Ship",
+            ),
+          ],
+          allow_self_approval: false,
+          merge_queue: Clear,
+        }),
+      )
+      poll_merge_checks(pool, root)
+      let checks = @collaboration.merge_checks(pool, mr)
+      assert_eq(checks.length(), 1)
+      if checks[0].state == "awaiting_approval" {
+        @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+        poll_merge_checks(pool, root)
+      }
+      let check = @collaboration.merge_checks(pool, mr)[0]
+      assert_eq(check.state, "queued", msg=check.state + ": " + check.error)
+      let coordinator = merge_check_provider(pool)
+      let (first, first_token) = claim_dag_attempt(coordinator, provider_secret)
+      assert_eq(first.job.id, "required")
+      ignore(complete_output_job(coordinator, first, first_token, Map([])))
+      let revision = @collaboration.merge_revision(pool, mr)
+      let waiting = @collaboration.merge_blocker(pool, scope, mr, revision)
+      assert_true(waiting.contains("Waiting for job names"), msg=waiting)
+      let (plan, plan_token) = claim_dag_attempt(coordinator, provider_secret)
+      assert_eq(plan.job.id, "plan")
+      ignore(
+        complete_output_job(coordinator, plan, plan_token, { "name": "Ship" }),
+      )
+      let ambiguous = @collaboration.merge_blocker(pool, scope, mr, revision)
+      assert_true(
+        ambiguous.contains("Required result is ambiguous"),
+        msg=ambiguous,
+      )
+    },
+    workflow~,
+    required=false,
+  )
+}
