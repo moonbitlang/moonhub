@@ -1,7 +1,6 @@
 # Windows Server 2025 build environment
 
-This slice supports a generic x64 Windows C++ environment, using the original
-openseek Windows TUI job as its first acceptance sample. The scheduler and task
+The Windows x64 C++ environment uses the openseek Windows TUI job for acceptance. The scheduler and task
 image do not identify repositories or replace upstream Actions with built-ins.
 The pinned upstream revision is
 62a6fba1dccf92c98d4b3c26f5dcf12a5788a8b5.
@@ -20,12 +19,6 @@ retain their existing all-labels matching behavior. A provider with only
 windows/x64 or windows-2022 cannot claim a windows-2025 job. If no matching
 provider exists, the job waits for matching capacity; it does not fall back.
 
-Windows 2025 jobs use assignment v11 so an older executor rejects the new
-environment contract rather than silently ignoring its OS verification.
-The lease/report protocol stays v1, and other jobs retain their existing
-assignment selection. Coordinator, provider and task runner must support v11
-before enabling a windows-2025 provider. No database migration is needed.
-
 Before readiness, the worker inspects the actual Docker daemon and task-image
 OS/architecture/version, starts an unprivileged probe through the selected
 isolation mode and verifies a prepared workspace volume's ACL. Supported pairs:
@@ -34,7 +27,7 @@ isolation mode and verifies a prepared workspace volume's ACL. Supported pairs:
 | --- | --- | --- |
 | Server 2022 x64 | Server 2022 x64 | process |
 | Server 2025 x64 | Server 2022 or 2025 x64 | process |
-| Windows 11 x64 | Server 2022 x64 | Hyper-V, as previously supported |
+| Windows 11 x64 | Server 2022 x64 | Hyper-V |
 
 The worker does not claim a Windows 11/Server 2025 combination or run a 2025
 image on Server 2022. Unknown images and architectures fail preflight. Each
@@ -91,13 +84,12 @@ with labels self-hosted,windows,x64,windows-2025 and the intended repository gra
 Do not add that capability to an existing Server 2022 provider. The bundle and
 image can be used by a dedicated PC provider or the existing disposable ASG
 worker path; all prior container/workspace cleanup requirements still apply.
-This change does not update a production provider or publish an image itself.
 
 ## Acceptance
 
 Both upstream workflow files are retained verbatim in pipeline/workflow/fixtures:
 openseek-ci-windows.yml and openseek-desktop-windows.yml. Parser tests cover their
-original selectors, and scheduling tests verify exact provider matching and v11.
+original selectors, and scheduling tests verify exact provider matching.
 
 Keep the application repository at its chosen commit. A manager can run the
 original `.github/workflows/ci.yml` with `--jobs tui-windows`, or the original

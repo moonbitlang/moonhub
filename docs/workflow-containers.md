@@ -1,6 +1,6 @@
 # Workflow containers
 
-Job `container`, `services` and `docker://` steps require assignment v16 and an
+Job `container`, `services` and `docker://` steps require an
 administrator-configured Linux CI ASG provider. Its outside controller must arm
 each fresh worker at the current configuration revision. The worker is consumed
 by one assignment. Labels alone never grant Docker access. Ordinary Docker,
@@ -53,8 +53,8 @@ contained Dockerfile path, or `docker://...`), `entrypoint` and `args`. Declared
 input defaults, `INPUT_*` values, command files, outputs, env and workspace are
 shared with other steps. Metadata pre/post-entrypoint hooks are unsupported.
 When metadata is downloaded at runtime, select the explicit `linux-ci` label to
-request v16. A job/service container or direct `docker://` step requests it
-automatically. Existing saved definitions retain their previous protocol.
+request container support. A job/service container or direct `docker://` step requests it
+automatically.
 
 Every created container, network and built action image carries the execution
 identity. Cleanup runs outside the cancelled step group before completion,

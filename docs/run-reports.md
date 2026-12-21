@@ -1,10 +1,7 @@
 # Workflow run reports
 
-New workflow snapshots use assignment v19 to persist `GITHUB_STEP_SUMMARY` and
-structured `::notice::`, `::warning::`, and `::error::` commands. Update server and
-runner together. Old snapshots decode reporting as disabled and retain their
-previous assignment and local-summary behavior; they do not silently acquire a
-new execution requirement when rerun.
+MoonHub stores `GITHUB_STEP_SUMMARY` and
+structured `::notice::`, `::warning::`, and `::error::` commands.
 
 The run page shows each job's combined summaries grouped by originating workflow
 step, followed by annotations with severity, title, message, file, line range and

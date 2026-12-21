@@ -7,11 +7,6 @@ async function main() {
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
   try {
     await db.query('BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY');
-    // Take a fresh statement snapshot after acquiring the application's write lock.
-    if (process.env.MOONHUB_VERIFY_STOPPED === '1') {
-      const lock = await db.query('SELECT pg_try_advisory_xact_lock(6430126808) AS acquired');
-      if (!lock.rows[0].acquired) throw new Error('Database busy');
-    }
     const { rows } = await db.query(`
       SELECT current_database() AS database, current_schema() AS schema,
              version, 'moonhub_schema'::regclass::oid AS version_table,
@@ -21,8 +16,7 @@ async function main() {
       WHERE current_setting('server_version_num')::int >= 160000
         AND to_regclass(format('%I.moonhub_schema', current_schema())) = 'moonhub_schema'::regclass
     `);
-    if (rows.length !== 1 || !Number.isInteger(Number(rows[0].version)) ||
-        Number(rows[0].version) < 80 || Number(rows[0].version) > 81) {
+    if (rows.length !== 1 || Number(rows[0].version) !== 81) {
       throw new Error('Missing or unsupported schema version');
     }
     await db.query('COMMIT');

@@ -94,15 +94,8 @@ if (a[0] === 'compose' && line.endsWith('config --format json')) {
 else if (a.at(-1) === '-' && a.includes('node') && ['exec', 'run'].includes(a[0])) {
   if (!fs.readFileSync(0, 'utf8').includes('current_schema()')) process.exit(1);
   if (a[0] === 'run' && fail === 'empty-schema') process.exit(1);
-  const stopped = a.includes('MOONHUB_VERIFY_STOPPED=1');
-  if (stopped && ['locked','disconnected'].includes(fail)) process.exit(1);
-  const version = stopped ? (process.env.TEST_AFTER || '81') : (process.env.TEST_SCHEMA_VERSION || '81');
-  out(version + ':' + ((stopped && fail === 'changed') || (a[0] === 'run' && fail === 'wrong-schema') ? '2' : '1').repeat(64));
-}
-else if (a.includes('--migrate-only')) process.exit(Number(process.env.TEST_EXIT || 0));
-else if (line.startsWith('inspect -f {{if .State.Health')) out('healthy');
-else if (line === 'start web-id' && fail === 'restart') {
-  process.exit(1);
+  const version = process.env.TEST_SCHEMA_VERSION || '81';
+  out(version + ':' + (a[0] === 'run' && fail === 'wrong-schema' ? '2' : '1').repeat(64));
 }
 else if (line.startsWith('image inspect ')) {
   if (fail === 'image') process.exit(1);
@@ -122,9 +115,6 @@ else if (line.startsWith('inspect -f {{.State.Paused}}')) out('false');
 else if (line.startsWith('inspect -f {{.State.Running}}')) out(a.at(-1) === 'pipeline-docker-id' ? 'true' : 'false');
 else if (line.startsWith('inspect -f {{.State.Status}}')) out('running');
 else if (line.startsWith('inspect ')) {
-  if (fail === 'rebound' && fs.readFileSync(process.env.TEST_LOG, 'utf8').includes('--migrate-only')) {
-    containers[0].Mounts[0].Name = 'different';
-  }
   out(containers);
 }
 else if (line.includes('image inspect -f {{.Id}}')) out('sha256:' + runnerHash);

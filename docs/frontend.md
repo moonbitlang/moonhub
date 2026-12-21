@@ -6,16 +6,14 @@ renders real HTML with Rabbita `App.render`; `moonhub_server/web/client.start` c
 `App.hydrate` to adopt it. Initial fields use HTML attributes rather than live
 property assignments, preserving input entered before JavaScript loads.
 
-## Migration boundary
+## Rendering boundary
 
 Feature route handlers and their existing Moonback templates still resolve
 page data on the server. `moonhub_server/web/ui.page_middleware` adapts their trusted, escaped
 full-page output into `moonhub_server/web/spa.Page`, a serializable tree of elements, string
 attributes and text. It is intentionally not a general HTML parser or a path
 for accepting untrusted HTML. Markdown sanitization and repository authorization
-remain upstream of this boundary. This first migration installs the common
-Rabbita rendering and navigation foundation; it does not rewrite every feature
-as independent client-side components or move business services into the browser.
+remain upstream of this boundary.
 
 The middleware runs around the existing browser error/authentication stack:
 
@@ -59,7 +57,7 @@ scripts are removed after hydration so stale authorized state is not retained in
 the document head.
 
 `js/src/page-shell.ts` retains the current sidebar, menus, drafts and accessibility
-behavior. The migration does not change the site's visual design.
+behavior.
 
 ## Display time zones
 

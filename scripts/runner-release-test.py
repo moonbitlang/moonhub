@@ -858,17 +858,17 @@ class RolloutTest(unittest.TestCase):
             if (result.status !== 0) throw new Error(result.stderr || String(result.error));
             return JSON.parse(result.stdout);
           }
-          db.exec(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BIGINT,
+          db.exec(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BOOLEAN,
             config_json TEXT, config_revision INTEGER, observed_revision INTEGER, applied_revision INTEGER,
-            control_status TEXT, controller_until_ms BIGINT, revoked BIGINT, repository_scope TEXT);
-            INSERT INTO pipeline_provider VALUES (1,'linux','asg',1,'{}',6,6,5,'pending',${Date.now() + 60000},0,'all');
-            INSERT INTO pipeline_provider VALUES (2,'windows','asg',0,'{"execution_mode":"windows-vm"}',1,1,1,'applied',0,0,'all');
-            INSERT INTO pipeline_provider VALUES (3,'macos','asg',0,'{"execution_mode":"macos-vm"}',1,1,1,'applied',0,0,'all');
+            control_status TEXT, controller_until_ms BIGINT, revoked BOOLEAN, repository_scope TEXT);
+            INSERT INTO pipeline_provider VALUES (1,'linux','asg',true,'{}',6,6,5,'pending',${Date.now() + 60000},false,'all');
+            INSERT INTO pipeline_provider VALUES (2,'windows','asg',false,'{"execution_mode":"windows-vm"}',1,1,1,'applied',0,false,'all');
+            INSERT INTO pipeline_provider VALUES (3,'macos','asg',false,'{"execution_mode":"macos-vm"}',1,1,1,'applied',0,false,'all');
             CREATE TABLE pipeline_provider_repository(provider_id INTEGER, repository_id INTEGER);
             CREATE TABLE team(id INTEGER, name_key TEXT);
             INSERT INTO team VALUES (1,'ops');
-            CREATE TABLE repository(id INTEGER, team_id INTEGER, name TEXT, ready BIGINT);
-            INSERT INTO repository VALUES (1,1,'checkout',1);
+            CREATE TABLE repository(id INTEGER, team_id INTEGER, name TEXT, ready BOOLEAN);
+            INSERT INTO repository VALUES (1,1,'checkout',true);
             CREATE TABLE pipeline_runner_group(id INTEGER, name TEXT);
             INSERT INTO pipeline_runner_group VALUES (1,'linux');
             CREATE TABLE pipeline_runner_group_repository(group_id INTEGER, repository_id INTEGER);
@@ -890,18 +890,13 @@ class RolloutTest(unittest.TestCase):
             const providers = [{id:'1',name:'linux',revision:'6',paused:1,config:{}}];
             const resume = {operation:'resume',providers};
             await assert.rejects(runnerState(resume), /configuration changed/);
-            assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, 1);
+            assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, true);
             db.exec("UPDATE pipeline_provider SET applied_revision=6,control_status='applied'");
             await runnerState(resume);
-            assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, 0);
+            assert.equal(db.prepare('SELECT paused FROM pipeline_provider').get().paused, false);
             const targets = {operation:'release-targets', owner:'ops', repo:'checkout', providers, targets:[{id:'1',group:'linux'}]};
             await assert.rejects(runnerState(targets), /missing from the release policy: windows/);
             targets.providers.push({id:'2'});
-            await runnerState(targets);
-            db.exec(`ALTER TABLE repository ALTER COLUMN ready TYPE boolean USING (ready=1);
-              ALTER TABLE pipeline_provider
-                ALTER COLUMN paused TYPE boolean USING (paused=1),
-                ALTER COLUMN revoked TYPE boolean USING (revoked=1)`);
             await runnerState(targets);
             db.exec('UPDATE repository SET ready=false');
             await assert.rejects(runnerState(targets), /canary repository access/);

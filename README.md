@@ -70,7 +70,7 @@ Actions subset. See [the workflow and runner contract](docs/pipelines.md) and
 The browser uses Rabbita with native server-side rendering and client hydration.
 Direct URLs return a complete page; subsequent same-origin page navigation and
 ordinary forms update the Rabbita view without replacing the document.
-See [SSR, hydration and browser tests](docs/frontend.md) for the current migration
+See [SSR, hydration and browser tests](docs/frontend.md) for the rendering
 boundary and development workflow.
 
 ## Docker and Git access
@@ -171,8 +171,6 @@ conflicts stop startup with a recovery diagnostic; see the
 ## Manual Testing
 
 Use a Git version that supports `git merge-tree --write-tree` for the full suite.
-Git 2.34.1 lacks this operation; select a newer Git on `PATH` instead of skipping
-merge assertions. The reader-lock acceptance changes were validated with Git 2.48.1.
 
 ### Native Development
 
@@ -205,9 +203,8 @@ The server requires PostgreSQL 16 or later. Create a dedicated database and
 export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
-Web initializes an empty database on first start and automatically upgrades
-schema 80 to schema 81. Read the [backup and upgrade
-instructions](db/README.md) before starting a new release.
+Web initializes an empty database on first start. Existing databases must use
+[schema 81](db/README.md).
 
 Use the tracked test fixture under `testdata/repos`:
 

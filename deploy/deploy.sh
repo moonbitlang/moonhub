@@ -267,21 +267,15 @@ validate_compose() {
   "${compose[@]}" config --quiet
 }
 
-UPGRADE_SOURCE=''
 validate_upgrade() {
-  local seconds=${MOONHUB_MIGRATION_TIMEOUT_SECONDS:-1800}
-  if [[ ! "$seconds" =~ ^[1-9][0-9]{0,6}$ ]] || (( seconds > 2147483 )); then
-    printf 'Invalid MOONHUB_MIGRATION_TIMEOUT_SECONDS (1..2147483)\n' >&2
-    return 1
-  fi
-  local ids target web live candidate
+  local ids target web live candidate network postgres
   target=$("${compose[@]}" config --format json | jq -ce '{
     data: .volumes.data.name, keys: .volumes["ssh-host-keys"].name,
     network: .networks.default.name,
     postgres: (.services.web.volumes[] | select(.target == "/run/secrets/moonhub-postgres").source)
   }')
-  PROBE_NETWORK=$(jq -er '.network' <<< "$target")
-  PROBE_POSTGRES=$(jq -er '.postgres' <<< "$target")
+  network=$(jq -er '.network' <<< "$target")
+  postgres=$(jq -er '.postgres' <<< "$target")
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")
   if [ -z "$ids" ]; then
     [ "$1" = allow-install ] && return 0
@@ -305,70 +299,13 @@ validate_upgrade() {
     else error("Web and SSH must both use PostgreSQL and match the configured mounts. Check MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME against the restored upgrade.env.")
     end')
   live=$(docker exec -i --user git "$web" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
-  candidate=$(probe_schema 0)
-  if [[ ! "$live" =~ ^(80|81):[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
+  candidate=$(docker run --rm -i --pull never --network "$network" \
+    --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
+    "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  if [[ ! "$live" =~ ^81:[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
     printf 'Candidate PostgreSQL database or schema differs from running Web. Refusing upgrade.\n' >&2
     return 1
   fi
-  UPGRADE_SOURCE=$live
-}
-
-probe_schema() {
-  docker run --rm -i --pull never --network "$PROBE_NETWORK" \
-    -e "MOONHUB_VERIFY_STOPPED=$1" \
-    --mount "type=bind,src=$PROBE_POSTGRES,dst=/run/secrets/moonhub-postgres,readonly" \
-    "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs"
-}
-
-restore_original_services() {
-  local saved=$BACKUP_DIR/containers.json ids service id state deadline observed
-  observed=$(probe_schema 1) || return 1
-  [[ "$observed" == "$UPGRADE_SOURCE" ]] || return 1
-  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT") || return 1
-  # shellcheck disable=SC2086
-  docker inspect $ids | jq -e --slurpfile saved "$saved" '
-    def bindings: map([.Id,.Image,.Mounts,.HostConfig.PortBindings,
-      (.NetworkSettings.Networks | map_values(.IPAMConfig))]) | sort;
-    bindings == ($saved[0] | bindings)' >/dev/null || return 1
-  for service in web ssh pipeline-docker pipeline-provider; do
-    # prepare_pipeline_switch stops the provider before the backup snapshot.
-    id=$(jq -r --arg role "$service" --arg stopped "$STOPPED_PROVIDER" '
-      .[] | select((.State.Running or .Id == $stopped) and
-      .Config.Labels["com.docker.compose.service"] == $role) | .Id' "$saved") || return 1
-    [ -n "$id" ] || continue
-    docker start "$id" || return 1
-    deadline=$((SECONDS + WAIT_TIMEOUT))
-    while true; do
-      state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id") || return 1
-      case "$state" in
-        healthy|running) break ;;
-        starting) (( SECONDS < deadline )) || return 1; sleep 1 ;;
-        *) return 1 ;;
-      esac
-    done
-  done
-}
-
-migrate_database() {
-  local result=0 observed
-  [[ "$UPGRADE_SOURCE" != 81:* ]] || return 0
-  "${compose[@]}" run --rm --no-deps -T web --migrate-only || result=$?
-  if [ "$result" = 0 ]; then
-    if observed=$(probe_schema 1) && [[ "$observed" =~ ^81:[a-f0-9]{64}$ ]] &&
-      [[ -z "$UPGRADE_SOURCE" || "$observed" == "81:${UPGRADE_SOURCE#*:}" ]]; then
-      return 0
-    fi
-    printf 'Post-migration identity or version mismatch.\n' >&2
-  elif [ "$result" = 80 ] && [[ "$UPGRADE_SOURCE" == 80:* ]]; then
-    if restore_original_services; then
-      printf 'Confirmed rollback. Original services restored. Upgrade failed.\n' >&2
-      if [ -n "${MOONHUB_SWITCH_MARKER:-}" ]; then rm -f -- "$MOONHUB_SWITCH_MARKER"; fi
-      return 1
-    fi
-    printf 'Could not verify rollback or restore original services.\n' >&2
-  fi
-  printf 'Manual recovery required. Backup: %s\n' "$BACKUP_DIR" >&2
-  return 1
 }
 
 build_images() {
@@ -537,7 +474,6 @@ upgrade() {
   SWITCH_STARTED=1
   "${compose[@]}" stop
   finish_backup
-  migrate_database
   start_services
   if [ -n "${MOONHUB_SWITCH_MARKER:-}" ]; then rm -f -- "$MOONHUB_SWITCH_MARKER"; fi
   prune_backups

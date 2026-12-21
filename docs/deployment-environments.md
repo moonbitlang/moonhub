@@ -84,14 +84,10 @@ its old ID return a conflict. Run details include `deployments`, independently
 of provider execution image metadata. Browser forms enforce the same business
 checks and CSRF binding.
 
-Schema 54 adds configuration, immutable public snapshots, per-job admission and
-append-only review records. No assignment protocol change is needed: execution
-uses the existing variable and scoped-secret channels. Older workflow snapshots
-without a deployment target keep their prior behavior.
+MoonHub stores configuration, immutable public snapshots, per-job admission and
+append-only review records.
 
 Tests read the environment declaration from this repository's `release.yml`,
 plan an equivalent job, exercise protection and
-credential boundaries, and verify the native API and the browser forms. The complete GitHub deployment workflow still uses
-`MOONHUB_DEPLOY_*` application variables that MoonHub intentionally reserves;
-this change does not relax that namespace policy. Tests do
+credential boundaries, and verify the native API and the browser forms. Tests do
 not configure a real cloud environment or perform a production deployment.

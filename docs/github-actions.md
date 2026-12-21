@@ -3,16 +3,10 @@
 MoonHub downloads public GitHub actions referenced as
 `owner/repository[/subdirectory]@ref`, resolves the ref to a commit, reads
 `action.yml` / `action.yaml`, and runs its declared entry points. There is no
-registry of hard-coded implementations for `actions/*`. Newly parsed
-`actions/checkout@v4` also takes this path. Historical snapshots without the
-`remote` field keep their previous built-in semantics; the explicit existing
-`moonhub/checkout@v1` and `moonhub/setup-moonbit@v1` remain available for old workflows.
+registry of hard-coded implementations for `actions/*`. `actions/checkout@v4` also takes this path.
 
 See [workflow entry compatibility](workflow-entry.md) for runner selectors,
 branch/path filters and scoped workflow permissions.
-
-This implements the execution foundation for the openseek migration, not full
-GitHub Actions service compatibility. See [the migration inventory](openseek-migration.md).
 
 ## Supported actions
 
@@ -124,7 +118,7 @@ separate path. Authorized
 `contents: write` jobs can push through the HTTPS Git endpoint; temporary job
 credentials are removed after invocations and checkout disables persistence.
 See [source access](source-access.md) for configuration, limits and examples.
-Historical built-in checkout still uses the archive endpoint.
+Built-in checkout uses the archive endpoint.
 
 Use `lfs: true` with upstream `actions/checkout` to materialize Git LFS
 objects referenced by the checkout's pinned commit. The coordinator reads
@@ -138,17 +132,12 @@ Jobs with `actions: read` can list a workflow run's latest job results with
 The response includes the expanded matrix job names and each job's actual
 conclusion, including failures allowed by `continue-on-error`.
 
-In versions 5–9, checkout is under `/workspace/repository`; the job HOME and temporary
-state are sibling directories, so checkout cleaning cannot delete action runtime
-state. Existing versions keep their old directory layout. Actions with no checkout
-step retain the previous automatic source extraction behavior.
-
 On Linux, `actions/setup-dotnet` installs into `$RUNNER_TEMP/dotnet` by default.
 Jobs can set `DOTNET_INSTALL_DIR` to choose another writable directory.
 
 ## Expressions and step status
 
-Server-resolved public references retain their historical nonrecursive behavior.
+The server resolves public references once.
 All other public templates are stored separately and evaluated once at runtime.
 A captured branch name or output containing `${{...}}` is never recursively parsed.
 
@@ -171,7 +160,7 @@ Shell names are validated during planning. Execution checks the platform and
 shell availability after evaluating a step's condition, so shared OS matrices
 can guard Windows `pwsh` or `cmd` steps with `if: runner.os == 'Windows'`.
 `cmd` supports step and run defaults, composite steps, batch exit codes and
-command files; the updated assignment v14 is required. A selected unsupported
+command files. A selected unsupported
 or unavailable shell fails with a diagnostic. Windows defaults remain PowerShell.
 
 Missing `matrix` fields evaluate to `null` and interpolate as empty strings.
@@ -180,9 +169,6 @@ Read matrix array elements with literal indexes such as
 An array index must be zero or a positive decimal integer without leading zeros.
 Out-of-range indexes and noncanonical string keys count as missing fields.
 Negative, fractional, exponent-form and computed numeric indexes fail validation.
-New plans require assignment v14 for numeric-index runtime templates.
-Upgrade providers and Runners before executing them; saved older snapshots keep
-their existing assignment requirement.
 
 The four relational operators compare strings by Unicode code point using
 case-insensitive ordinal comparison. Mixed primitive types are coerced to
@@ -236,26 +222,9 @@ cannot overwrite reserved executor or shell/loader-injection variables.
 
 ## Deployment and validation
 
-Upgrade the server, provider/controller and task runner together. Definition
-version 2 always uses assignment version 5, including jobs containing only `run`
-steps, so environment/output files work without an explicit expression or
-action. Older definition version 1 remains readable and runnable; reruns
-preserve its saved definition version. Reruns use assignment v15 for stable run
-identity while carrying the original snapshot's event/variable context gates.
-Historical definition-v3 snapshots use assignment version 6 for matrix/strategy
-contexts. Definition-v4 snapshots use assignment version 7 for job dataflow with
-attempt-bound output storage. Definition-v5 snapshots use assignment version 8
-for immutable dispatch input and event contexts. Definition-v6 snapshots use
-assignment version 9 for repository variables with persisted configuration
-storage. Current definition-v7 snapshots use assignment v10 for scoped [workflow
-OIDC identities](workflow-oidc.md) and execution-bound request grants. The
-baseline schema includes durable scheduling state; upgrade coordinator, provider
-and runner together. See [workflow scheduling](workflow-scheduling.md).
-
 The dependency base installs locked YAML dependencies and pinned Node 20/24
 binaries. Its fingerprint includes `moonhub_runner_runtime/runner/actions/package*.json`. Application
-image stages continue to run without network access. Rebuild the dependency base
-when deploying this change; an older manually supplied base image lacks the runtime.
+image stages continue to run without network access.
 
 Offline regression:
 
@@ -297,9 +266,6 @@ Cache Service v2. The server owns immutable branch/MR scopes, archive publicatio
 and lifecycle. Runtime expressions support asynchronous workspace hashFiles()
 with Actions glob semantics. See [Cache v4](cache-v4.md) for supported flows,
 isolation, limits and original Action acceptance.
-
-Definition-v7 jobs without `id-token: write` retain assignment v9 compatibility;
-only OIDC-enabled jobs require assignment v10.
 
 Deployment targets, required approvals and scoped configuration are described in
 [Deployment environments](deployment-environments.md).

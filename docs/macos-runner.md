@@ -102,8 +102,8 @@ jobs:
 ```
 
 Shells are Bash/sh; native Node20/24 and composite actions share the existing
-Actions runtime (assignment versions 5–7). Docker/service actions and Apple signing credentials are
-outside this first slice.
+Actions runtime. Docker/service actions and Apple signing credentials are
+unsupported on this backend.
 
 ## Acceptance and timing
 

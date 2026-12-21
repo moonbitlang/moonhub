@@ -26,9 +26,9 @@ optional trust root in `root.crt`. Export `MOONHUB_POSTGRES_CONFIG_DIR` pointing
 to this directory. In the JSON, set `root_certificate` to
 `/run/moonhub/postgres-root.crt` when using that file.
 
-## Upgrade and recovery
+## Initialization and recovery
 
-Follow the [schema 81 upgrade procedure](../README.md) before starting Web.
+Web handles [database initialization](../README.md).
 Write transactions use a transaction-scoped advisory lock shared by MoonHub
 and deployment commands. Read-only snapshots skip that lock. The pool needs
 a spare connection to serve reads while a write is in progress.

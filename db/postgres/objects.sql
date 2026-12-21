@@ -1,4 +1,3 @@
--- Shared by new installations and the upgrade from schema 80.
 CREATE UNIQUE INDEX repository_release_tag ON repository_release(repository_id,tag) WHERE deleted=FALSE;
 
 CREATE INDEX pipeline_concurrency_unadmitted_run ON pipeline_concurrency_slot(run_id, job_id)

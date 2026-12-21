@@ -14,8 +14,7 @@ flag accepts a boolean or a boolean expression and defaults to false.
 Groups are case-insensitive and repository-scoped,
 including when multiple workflow files intentionally use the same group.
 
-The coordinator saves admission in `pipeline_concurrency_slot`; the historical
-`pipeline_run_schedule` query is preserved as a view. Workflow admission happens
+The coordinator saves admission in `pipeline_concurrency_slot`. Workflow admission happens
 in the snapshot transaction; job admission happens after its dependencies and
 condition pass, and after its workflow is admitted. By default each group has
 one admitted run and at most one pending run.
@@ -115,7 +114,7 @@ JSON input is limited to 64 KiB, 32 levels and 8192 nodes. Empty matrices, malfo
 JSON, invalid runner selectors and budget overflows fail the consumer with a
 persisted diagnostic; producer completion remains committed.
 
-The original template remains in the immutable workflow snapshot. Schema 52 stores
+The original template remains in the immutable workflow snapshot. MoonHub stores
 the evaluated matrix and generated job definitions separately in the same database
 transaction. A logical barrier waits for every instance before releasing downstream
 jobs. Generated instances share the static matrix limits, provider authorization,
@@ -138,35 +137,17 @@ Template/format results are charged in UTF-8 bytes before appending, and matrix
 instances consume remaining job/step/plan budgets while they are constructed. The queue
 page distinguishes dependency, concurrency-group and matrix-capacity waits.
 
-## Upgrade and acceptance boundary
+## Scheduling defaults and verification
 
 The baseline schema includes concurrency admissions and matrix scheduling
 columns. Jobs default to no group, 256 parallel instances and fail-fast
-disabled. Definition versions 1 and 2 remain readable and reruns preserve their
-saved version. Historical scheduling snapshots use definition version 3 and
-assignment version 6. Job-dataflow snapshots use definition version 4 and
-assignment version 7; see [job dataflow](job-dataflow.md). Dispatch snapshots
-use definition version 5 and assignment version 8 for [dispatch
-inputs](dispatch-inputs.md). Definition-v6 snapshots use assignment version 9
-for [repository variables](repository-variables.md). Old providers/runners
-reject V6 instead of executing missing matrix contexts. Upgrade coordinator,
-provider and runner together. Initialization preserves existing runs; see
-[database compatibility](../db/README.md) for older databases.
+disabled.
 
 The scheduler is independent of runner OS. `macos-latest`, `macos-14` and
 `macos-15` selectors request exact `self-hosted,macos,arm64,ENVIRONMENT` capabilities.
 They do not route to a generic Linux machine or assert an entire GitHub software
 inventory. Actual macOS execution depends on the separate prepared-VM backend
-and an explicitly configured matching image. This change validates the original
-Editor plan and scheduler contracts, not a claim that its browser suite was run
-on a production macOS VM. Full Editor acceptance must include that environment's
-fonts, Homebrew/just, Playwright and browser geometry expectations.
-
-Regression coverage includes original Editor parsing, typed include/exclude,
-nonrecursive expressions, persistent group admission, pending replacement,
-cancellation fencing, distinct MR refs, multi-provider parallel caps, failure
-propagation, dependent-job aggregation, native V6 context delivery, schema-30
-upgrade/idempotence and legacy snapshots.
+and an explicitly configured matching image.
 
 The existing opt-in native HTTP smoke can also run the unchanged Linux matrix
 instance directly from the original Editor YAML:
@@ -181,30 +162,8 @@ docker run --rm --platform linux/amd64 \
 ```
 
 Prepare `/tmp/openseek.git` at the fixed commit as described in
-[workflow-entry acceptance](workflow-entry.md#acceptance). This smoke uses a V6
+[workflow-entry acceptance](workflow-entry.md#acceptance). This smoke uses an
 assignment with the Linux matrix and typed strategy context, while preserving
 all original step contents, scalar inputs and defaults. It complements the
 server's original-YAML expansion and transactional scheduling tests; it does not
 substitute for full Linux/macOS/Browser acceptance.
-
-Observed local Linux acceptance on November 5, 2026: the unchanged Editor Linux
-instance passed all five steps through the actual V6 runner and HTTP protocol.
-Upstream checkout v6 resolved to `d23441a48e516b6c34aea4fa41551a30e30af803`;
-MoonBit `0.10.18+1fd8467c3-nightly` was installed by the original script. All-target
-check and format passed; tests passed for wasm (1102), JS (1920) and native
-(1246), with no wasm-gc tests discovered. The final success report and checkout
-post cleanup were verified.
-
-The first run on the local 12-CPU/8-GiB emulated x64 Docker environment terminated
-several parallel link workers with `Killed`. Running the same commands with
-`--cpuset-cpus=0-1` passed; no upstream script or compiler optimization mode was
-changed. One intervening retry failed on a transient package-download TLS error.
-Use a runner whose CPU/parallelism and memory are provisioned together. This is
-Linux matrix-instance acceptance, not a claim of macOS/browser acceptance.
-
-Current snapshots use definition v7 / assignment v10 for [workflow
-OIDC](workflow-oidc.md). Historical definition versions 1–6 and their assignment
-contracts remain readable.
-
-Definition-v7 jobs without `id-token: write` retain assignment v9 compatibility;
-only OIDC-enabled jobs require assignment v10.

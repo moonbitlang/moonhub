@@ -217,7 +217,7 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
    ```
 
 7. Install the reviewed `deploy/github-deploy.sh` on the Web host and publish
-   document version 5 as described in [GitHub CD](github-cd.md#one-time-cutover).
+   document version 5 as described in [GitHub CD](github-cd.md#release-configuration).
    Verify SSM Agent supports `ENV_VAR` document parameters. Application-only
    releases use the same document with an empty manifest and retain current
    runner AMIs and DinD digests. Runner source, dependencies, userspace, toolchain or image recipe
@@ -265,8 +265,7 @@ ASG-instance references. Runner release objects expire after 90 days once no ret
 AMI refers to their source revision. Failed or interrupted releases skip cleanup.
 The cleanup uses the runner image role. Its step reports failures to the job
 summary and runner releases retry cleanup, while preserving a healthy deployment.
-Add the permissions described above to `AWS_RUNNER_IMAGE_ROLE_ARN` before enabling
-this workflow change.
+Add the permissions described above to `AWS_RUNNER_IMAGE_ROLE_ARN` for cleanup.
 
 Treat a pool base AMI change as an operator provisioning change. The release
 canary and host settings are separate from workflows in application repositories.

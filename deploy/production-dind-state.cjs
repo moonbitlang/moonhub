@@ -14,15 +14,15 @@ async function main() {
     if (operation === 'pause-recovery') {
       const saved = JSON.parse(argument);
       if (saved?.format !== 2 || !/^[1-9][0-9]*$/.test(saved.before?.id || '')) throw new Error('Invalid recovery provider identity');
-      await db.prepare(`UPDATE pipeline_provider SET paused='1' WHERE id=$1`).run(BigInt(saved.before.id));
+      await db.prepare(`UPDATE pipeline_provider SET paused=TRUE WHERE id=$1`).run(BigInt(saved.before.id));
     } else {
     const query = db.prepare('SELECT * FROM pipeline_provider WHERE name=$1');
     query.setReadBigInts(true);
     const provider = await query.get(name);
-    if (!provider || provider.mode !== 'docker' || Number(provider.revoked) !== 0) throw new Error('Expected the existing active Docker provider');
+    if (!provider || provider.mode !== 'docker' || provider.revoked) throw new Error('Expected the existing active Docker provider');
     const config = JSON.parse(provider.config_json);
     const inactive = async () => {
-      if (Number(provider.paused) !== 1) throw new Error('Pause the Docker provider first');
+      if (!provider.paused) throw new Error('Pause the Docker provider first');
       const active = (await db.prepare("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'").get(provider.id)).count;
       if (active) throw new Error('Active Docker attempts prevent controller replacement');
     };
@@ -66,7 +66,7 @@ async function main() {
       if (seen.size && !await db.prepare("SELECT 1 FROM pipeline_provider_label WHERE provider_id=$1 AND label='linux'").get(provider.id)) fail('Managed environments require an existing Linux Docker provider');
       return current.filter(value => seen.has(value.id));
     };
-    const archive = id => db.prepare(`INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,name,environment_json,labels_json,'0',ordinal,id,release_json FROM pipeline_provider_environment WHERE id=$1 AND provider_id=$2 AND current_environment_id IS NULL`).run(id,provider.id);
+    const archive = id => db.prepare(`INSERT INTO pipeline_provider_environment(provider_id,name,environment_json,labels_json,is_default,ordinal,current_environment_id,release_json) SELECT provider_id,name,environment_json,labels_json,FALSE,ordinal,id,release_json FROM pipeline_provider_environment WHERE id=$1 AND provider_id=$2 AND current_environment_id IS NULL`).run(id,provider.id);
     const updateBindings = async (bindings, release) => {
       for (const binding of bindings) {
         const current = (await environments()).find(value => value.id === binding.id);
@@ -125,7 +125,7 @@ async function main() {
       if (legacyRecovery) {
         if (provider.observed_revision !== provider.config_revision || provider.controller_until_ms <= BigInt(Date.now())) fail('Recovered legacy controller has not observed the restored bindings');
       } else if (provider.observed_revision !== provider.config_revision || provider.applied_revision !== provider.config_revision || provider.control_status !== 'applied' || provider.controller_until_ms <= BigInt(Date.now()) || (previousController && provider.controller_id === previousController)) fail('Replacement controller has not applied the release revision');
-      const worker = await db.prepare("SELECT * FROM pipeline_worker WHERE provider_id=$1 AND worker_key=$2 AND state IN ('ready','busy') AND draining='0' AND applied_revision=$3 AND last_seen_ms>$4").get(provider.id,'docker-'+provider.controller_id,provider.config_revision,Date.now()-15000);
+      const worker = await db.prepare("SELECT * FROM pipeline_worker WHERE provider_id=$1 AND worker_key=$2 AND state IN ('ready','busy') AND draining=FALSE AND applied_revision=$3 AND last_seen_ms>$4").get(provider.id,'docker-'+provider.controller_id,provider.config_revision,Date.now()-15000);
       if (!legacyRecovery && (!worker || worker.environment_protocol !== 2 || !actual.environments.every(value => JSON.parse(worker.prepared_environments_json).includes(value.id)))) fail('Version 2 worker has not prepared every current release environment');
       console.log('Controller, ready worker and every named binding match the release.');
     } else if (operation === 'current-image') {
@@ -134,7 +134,7 @@ async function main() {
     } else if (operation === 'retire') {
       // The caller stopped systemd and checked that no task container remains.
       await inactive();
-      await db.prepare("UPDATE pipeline_worker SET state='drained',draining='1' WHERE provider_id=$1 AND state NOT IN ('drained','failed')").run(provider.id);
+      await db.prepare("UPDATE pipeline_worker SET state='drained',draining=TRUE WHERE provider_id=$1 AND state NOT IN ('drained','failed')").run(provider.id);
       await db.prepare('UPDATE pipeline_provider SET controller_until_ms=0 WHERE id=$1').run(provider.id);
       console.log(provider.controller_id || '');
     } else if (operation === 'image') {
@@ -157,13 +157,13 @@ async function main() {
       }
     } else if (operation === 'pause') {
       // Pausing stops new claims without interrupting an already running task.
-      await db.prepare(`UPDATE pipeline_provider SET paused='1' WHERE id=$1`).run(provider.id);
+      await db.prepare(`UPDATE pipeline_provider SET paused=TRUE WHERE id=$1`).run(provider.id);
     } else if (operation === 'verify') {
       if (config.runner_image !== argument || provider.observed_revision !== provider.config_revision || provider.controller_until_ms <= BigInt(Date.now())) throw new Error('Docker controller has not observed the deployed image');
       if (previousController && provider.controller_id === previousController) throw new Error('Previous Docker controller still owns the lease');
-      if (Number(provider.paused) === 0) {
+      if (!provider.paused) {
         if (provider.applied_revision !== provider.config_revision || provider.control_status !== 'applied') throw new Error('Docker controller has not applied the deployed image');
-        const worker = await db.prepare("SELECT 1 FROM pipeline_worker WHERE provider_id=$1 AND worker_key=$2 AND state IN ('ready','busy') AND draining='0' AND applied_revision=$3 AND last_seen_ms>$4").get(provider.id, 'docker-' + provider.controller_id, provider.config_revision, Date.now()-15000);
+        const worker = await db.prepare("SELECT 1 FROM pipeline_worker WHERE provider_id=$1 AND worker_key=$2 AND state IN ('ready','busy') AND draining=FALSE AND applied_revision=$3 AND last_seen_ms>$4").get(provider.id, 'docker-' + provider.controller_id, provider.config_revision, Date.now()-15000);
         if (!worker) throw new Error('Deployed Docker worker has not reported readiness');
       }
       console.log('Docker controller and saved task image match the deployed release.');

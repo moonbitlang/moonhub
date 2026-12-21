@@ -56,9 +56,7 @@ Branch push/manual runs write to their branch. MR runs write only to their
 synthetic refs/pull/<internal-MR-id>/merge scope. Restores search current scope,
 then the MR base branch, then repository default, removing duplicates. MR caches
 cannot poison trusted branches or be read by sibling MRs. Caller metadata never
-selects scope. Reruns copy the original snapshot even if defaults change. Older
-runs without a captured scope fail closed. Tag triggers and cross-repository
-caches are separate work.
+selects scope. Reruns copy the original snapshot even if defaults change. A missing scope prevents cache access.
 
 ## Limits and lifecycle
 

@@ -17,7 +17,7 @@ _build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-run
 Install the executable as `/usr/local/bin/moonhub-runner`. Build the Docker
 `runner` target for task execution; its entry point invokes `moonhub-runner execute`
 and includes the toolchain, step launcher and Node 20/24 Action runtime. Use matching
-server/controller/task versions and rebuild the dependency base for assignment v5.
+server/controller/task versions and rebuild the dependency base.
 See [GitHub Action execution](github-actions.md) for supported metadata and source limits.
 
 In **Pipeline providers**, create a provider with the intended labels and repository
@@ -168,7 +168,7 @@ jobs:
 
 Windows `run` defaults to `pwsh`; explicit `pwsh`, Git Bash `bash`, and `sh` are
 supported. JavaScript Node20/Node24 and composite actions use the shared Actions
-runtime (assignment versions 5–11); composites may select `pwsh`. PowerShell errors and native command exit
+runtime; composites may select `pwsh`. PowerShell errors and native command exit
 codes fail the step. Paths added through `GITHUB_PATH` use Windows separators.
 The existing Action/source/secret/checkout restrictions still apply. Actual
 Windows 11 Hyper-V operation requires acceptance on a compatible dedicated PC.
@@ -185,4 +185,4 @@ operator-specific IAM/network/registry access, which require deployment acceptan
 
 See [macOS VM runner](macos-runner.md) for the Apple Silicon Tart backend,
 guest-image preparation, true standby readiness and real HTTP acceptance.
-This first slice does not provision EC2 Mac or Dedicated Hosts.
+For EC2 Mac and Dedicated Hosts, see [macOS ASG runner](macos-asg-runner.md).

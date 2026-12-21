@@ -1,18 +1,6 @@
-# GitHub CI and repository cutover
+# GitHub CI
 
-GitHub (`moonbitlang/moonhub`) owns development, Issues, PRs, merges and CI for
-this repository. This migration does not remove MoonHub's pipeline, runner,
-provider or ASG product features, change business APIs or database schema, or
-move historical MoonHub MRs and Issues. The old full-source self-host acceptance
-mode has been removed; product functionality uses its existing package tests
-and dedicated acceptance scripts.
-
-As of November 4, 2026, the source migration is in
-[PR #1](https://github.com/moonbitlang/moonhub/pull/1). The old repository's mirror
-and automatic push CI shutdown, plus mirror write-key revocation, are deferred
-to the repository administrators for the subsequent cutover. Keep these items
-pending until their live state is verified. Production acceptance follows the
-protected merge.
+GitHub (`moonbitlang/moonhub`) hosts development, Issues, PRs and CI.
 
 ## Development PRs
 
@@ -33,9 +21,9 @@ Playwright covers repository navigation. A new run for the same PR cancels its
 earlier run.
 
 Linux, frontend and deployment tests use disposable PostgreSQL 16 instances.
-The focused PostgreSQL job runs migration, authentication and concurrency
+The focused PostgreSQL job runs initialization, authentication and concurrency
 regressions on PostgreSQL 18. Ordinary MoonBit fixtures clone a job-local
-database initialized once by the first fixture. Migration tests initialize
+database initialized once by the first fixture. Schema tests initialize
 empty databases. External PostgreSQL configurations and JavaScript fixtures
 use separate schemas. See the [write lock audit](postgres-write-locks.md).
 
@@ -75,7 +63,7 @@ The tested archive goes to the approved publishing job after `CI required`
 passes. See [CI image batches](../deploy/github-cd.md#ci-image-batches).
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
-the Windows worker and legacy task image and verify shells, Actions, process
+the Windows worker and task image and verify shells, Actions, process
 cleanup and reusable container workers. Both matrix instances must pass the
 single Windows result in the aggregate gate. A runner update also requires the
 checksum-verified Server 2025 bundle for AMI builds. Application workflows such as
@@ -116,8 +104,8 @@ Self-check or sharing its build outputs:
 The frontend workflow has only a `workflow_call` trigger, so it inherits the
 caller's commit, PR cancellation and deployment gate without creating duplicate
 push/PR runs. Browser tests and build/deployment regressions have independent
-runners; the original Self-check still runs its existing checks in order.
-Legacy standalone browser smoke scripts and the full Docker pipeline/recovery
+runners; Self-check runs its checks in order.
+Standalone browser smoke scripts and the full Docker pipeline/recovery
 end-to-end scripts remain opt-in; these jobs do not invoke them.
 
 ## Release from development
@@ -131,47 +119,18 @@ publishes to Mooncakes, and publishes a GitHub Release for that commit. See the
 [CLI release, approval and retry commands](../deploy/github-cd.md#publish-from-the-cli).
 
 The `Mooncakes version` job compares the nine publishable module manifests and
-`skills/moonhub.version` with the last successful release, or the verified
-production baseline on initial cutover. The root `moon.mod` is the fallback
-when the baseline predates the CLI module split. Changed module versions must
+`skills/moonhub.version` with the last successful release. Changed module versions must
 increase SemVer precedence over the baseline and registry history, including
 yanked versions. An existing version from a partial attempt is accepted after
 verifying its packaged contents. Skill publication also verifies the existing
 registry contents on retry. Modules publish in dependency order before the skill.
 
-## Runtime cutover checklist
+## Repository settings
 
-These are separate live operations. Source changes do not establish that any
-checkbox below is complete. Keep evidence URLs and timestamps with the migration
-PR. Do not disable other repositories' pipeline services.
-
-1. Open the GitHub migration PR and obtain successful results for every job,
-   including `Frontend checks`, `Build and deployment regressions` and
-   `CI required`. Verify a PR update cancels an older running PR CI.
-2. Using the existing MoonHub administrator session, disable only
-   `compiler/moonhub`'s outbound mirror to GitHub. Wait for in-flight transfers;
-   remove GitHub's `moonhub-outbound-mirror` write deploy key, after matching its
-   public fingerprint. Preserve `/etc/moonhub/github_ed25519`'s separate read-only
-   deploy key. Verify no new mirror delivery can write GitHub refs.
-3. Disable **Run push workflows** for only that MoonHub repository. Bring any
-   continuing MR work into GitHub PRs before closing the old MRs. Cancel its
-   remaining queued/obsolete checks and wait for running tasks to end. Verify no
-   new old-repository CI runs appear and another repository's CI still works.
-   The MoonHub CLI must be authenticated before any CLI operations; an existing
-   browser session does not authenticate it. Do not create broader credentials.
-4. The original cutover configured GitHub `master` protection: require PRs with zero approvals, require
-   the up-to-date `CI required` check from **GitHub Actions**, enforce for admins,
-   and disallow force pushes and deletion. Choose the GitHub Actions app as the
-   expected source of the check. Inspect existing repository and organization
-   rules before adding a conflicting rule. Confirm direct pushes and bypasses
-   are blocked.
-5. The original cutover verified that the protected merge reached SSM for
-   the checked SHA. The release procedure above now verifies that path on
-   `production`. Production image builds occur on EC2.
-
-For local clones, verify `git remote -v` and use GitHub for both fetch and push;
-remove obsolete MoonHub push URLs. Existing feature branches can be reused.
-Historical MRs and Issues remain available on MoonHub.
+Use GitHub for both fetch and push. Keep the outbound mirror and automatic
+push CI disabled for `compiler/moonhub`. Keep the production read-only key
+separate and preserve other repositories’ CI settings. See
+[deployment access](../deploy/github-cd.md#repository-access).
 
 ## Verification
 
@@ -198,7 +157,7 @@ separate deployment check documented in `windows-runner.md`.
 
 The Development required gate includes the structured-diff and Files changed
 workspace Playwright suites (including the 3,000-file fixture), and native
-migration, Viewed, Git index and pure diff regressions. The diff worker is built
+schema, Viewed, Git index and pure diff regressions. The diff worker is built
 before the native suites that exercise its protocol and context capabilities.
 
 Managed DinD image changes also run `managed-dind-images.yml` on PRs. Its path

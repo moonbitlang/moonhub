@@ -256,10 +256,6 @@ async fn run_native_command(
 async fn main {
   let args = @env.args()
   let argv = args[1:]
-  if argv is ["--migrate-only"] {
-    @env.exit(@database.migrate_only())
-    return
-  }
   let command = moonhub_command()
   let matches = match command.parse_outcome(argv~, env=@env.get_env_vars()) {
     Parsed(matches) => matches
