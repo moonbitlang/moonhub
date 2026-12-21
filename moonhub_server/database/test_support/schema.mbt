@@ -1,9 +1,4 @@
 ///|
-pub async fn assert_foreign_keys_valid(pool : @database.Database) -> Unit {
-  pool.with_client(client => assert_true(foreign_keys_valid(client)))
-}
-
-///|
 let unvalidated_foreign_keys : String = "SELECT conname::text FROM pg_constraint WHERE contype='f' AND connamespace=current_schema()::regnamespace AND NOT convalidated"
 
 ///|

@@ -80,12 +80,6 @@ pub async fn artifact_storage_key(@database.DbClient, Int64) -> String
 
 pub async fn artifact_total_size(@database.DbClient, Int64) -> ArtifactTotalSizeRow
 
-pub fn assert_check_violation(Error) -> Unit raise
-
-pub async fn assert_foreign_keys_valid(@database.Database) -> Unit
-
-pub fn assert_rejected_acceptance(Error) -> Unit raise
-
 pub async fn attachment_cleanup_failure(@database.DbClient) -> AttachmentCleanupFailureRow
 
 pub async fn attachment_count(@database.DbClient) -> Int32
@@ -464,7 +458,7 @@ pub async fn matrix_entry_count(@database.DbClient) -> Int64
 
 pub async fn matrix_json(@database.DbClient, @ids.Id[@ids.RunTag]) -> String
 
-pub async fn measure_transfer(@database.Database, archive~ : Bool, async (@ref.Ref[Int64]) -> Unit) -> Unit
+pub async fn measure_transfer(@database.Database, archive~ : Bool, async (@ref.Ref[Int64]) -> Unit) -> TransferMetrics?
 
 pub async fn merge_activity_count(@database.DbClient, Int64) -> Int64
 
@@ -924,6 +918,8 @@ pub async fn seed_worker_history(@database.DbClient, Int64, String, String) -> I
 
 pub async fn sent_mail_count(@database.DbClient) -> Int64
 
+pub fn server_error_details(Error) -> ServerErrorDetails raise
+
 pub async fn session_count(@database.DbClient) -> Int32
 
 pub async fn session_revision(@database.DbClient, String) -> String
@@ -1345,6 +1341,11 @@ pub struct SeedInvitationCredentialsRow {
   id : Int64
 }
 
+pub struct ServerErrorDetails {
+  sqlstate : String?
+  message : String
+}
+
 pub struct TokenPermissionsRow {
   permission : String
   permission_set : String
@@ -1353,6 +1354,13 @@ pub struct TokenPermissionsRow {
 pub struct TransferAuditRow {
   actor_id : Int64
   detail : String
+}
+
+pub struct TransferMetrics {
+  chunks : Int64
+  checks : Int64
+  locks : Int64
+  renewals : Int64
 }
 
 pub struct TransferredRepositoryRow {

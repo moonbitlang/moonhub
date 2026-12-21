@@ -46,7 +46,12 @@ async test "failed invitation acceptance rolls back and the same invitation can 
         registration_code=code,
       )
     catch {
-      err => @db_test.assert_rejected_acceptance(err)
+      err =>
+        assert_true(
+          @db_test.server_error_details(err).message.contains(
+            "reject_acceptance",
+          ),
+        )
     } noraise {
       _ => fail("expected acceptance to roll back")
     }

@@ -86,7 +86,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
     }
     ping(pool, actor, repo, id)
     assert_eq(deliveries(pool, actor, repo, id)[0].kind, "ping")
-    @db_test.assert_foreign_keys_valid(pool)
+    assert_true(pool.with_client(@db_test.foreign_keys_valid))
   })
 }
 

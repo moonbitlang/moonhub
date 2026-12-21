@@ -109,7 +109,7 @@ async test "issues preserve authors assignees and reject stale edits" {
       _ => fail("assigned an outsider")
     }
     assert_eq(create_issue(pool, scope, alice, "Second", "", None).0, 2L)
-    @db_test.assert_foreign_keys_valid(pool)
+    assert_true(pool.with_client(@db_test.foreign_keys_valid))
   })
 }
 
