@@ -39,10 +39,13 @@ fn filter_patterns(
   ctx : String,
 ) -> Array[String] raise InvalidWorkflow {
   guard fields.get(name) is Some(value) else { return [] }
-  guard value is Array(items) else {
-    raise InvalidWorkflow("\{ctx}.\{name} requires a list")
+  let patterns = match value {
+    String(pattern) =>
+      [required_string(Some(@yaml.String(pattern)), "\{ctx}.\{name}")]
+    Array(items) =>
+      items.map(item => required_string(Some(item), "\{ctx}.\{name}"))
+    _ => raise InvalidWorkflow("\{ctx}.\{name} requires a string or list")
   }
-  let patterns = items.map(item => required_string(Some(item), "\{ctx}.\{name}"))
   guard !patterns.is_empty() && patterns.length() <= 64 else {
     raise InvalidWorkflow("\{ctx}.\{name} requires 1 to 64 patterns")
   }
@@ -165,6 +168,7 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
     "on.repository_dispatch",
     [],
     [],
+    allow_scalar=false,
   )
   let workflow_options = match fields.get("workflow_run") {
     None | Some(Null) => Map([])
@@ -214,8 +218,7 @@ fn parse_trigger(value : @yaml.Yaml?) -> Triggers raise InvalidWorkflow {
         Some(value),
         "on.pull_request.types",
       )
-      guard value is Array(_) &&
-        !pull_request_types.is_empty() &&
+      guard !pull_request_types.is_empty() &&
         pull_request_types.all(event => {
           [
             "opened", "reopened", "synchronize", "ready_for_review", "edited", "closed",
@@ -354,12 +357,15 @@ fn activity_types(
   defaults : Array[String],
   allowed : Array[String],
   key~ : String = "types",
+  allow_scalar~ : Bool = true,
 ) -> Array[String] raise InvalidWorkflow {
   guard fields.get(key) is Some(value) else { return defaults }
+  guard allow_scalar || value is Array(_) else {
+    raise InvalidWorkflow(ctx + "." + key + " requires a list")
+  }
   let values = yaml_as_string_list(Some(value), ctx + "." + key)
   let seen : Set[String] = Set([])
-  guard value is Array(_) &&
-    !values.is_empty() &&
+  guard !values.is_empty() &&
     values.length() <= 64 &&
     values.all(v => {
       let valid = !v.is_empty() &&

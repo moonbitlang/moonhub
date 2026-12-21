@@ -104,7 +104,11 @@ bash scripts/linux-runner-tools-smoke.sh \
 ## Branch and path filters
 
 Push and pull-request events accept `branches`/`branches-ignore` and
-`paths`/`paths-ignore`. A branch filter and a path filter must both match.
+`paths`/`paths-ignore` as a single string or a list of strings, matching the
+workflow schema forms. Event `types` and `workflow_run.workflows` also accept a
+single string or a list where the schema permits both. `repository_dispatch.types`
+remains a list because the schema defines it as a sequence. A branch filter and
+a path filter must both match.
 PR branch patterns match the target branch. Pattern lists retain order: matching
 negative patterns exclude a previous match and later positive patterns can
 include it again. Include and ignore forms cannot coexist for one dimension;
