@@ -13,6 +13,9 @@ if (a[0] === 'pipeline-provider-ensure') {
 }
 const line = a.join(' ');
 fs.appendFileSync(process.env.TEST_LOG, line + '\n');
+if (line.includes(' up ') && line.includes('web ssh')) {
+  fs.appendFileSync(process.env.TEST_LOG, 'web-start-period ' + (process.env.MOONHUB_WEB_START_PERIOD || 'default') + '\n');
+}
 if (a[0] === 'compose' && a.includes('build')) {
   fs.appendFileSync(process.env.TEST_LOG, 'compose-base ' + process.env.MOONHUB_BASE_IMAGE + '\n');
 }
@@ -91,7 +94,7 @@ if (a[0] === 'compose' && line.endsWith('config --format json')) {
 else if (a.at(-1) === '-' && a.includes('node') && ['exec', 'run'].includes(a[0])) {
   if (!fs.readFileSync(0, 'utf8').includes('current_schema()')) process.exit(1);
   if (a[0] === 'run' && fail === 'empty-schema') process.exit(1);
-  out((a[0] === 'run' && fail === 'wrong-schema' ? '2' : '1').repeat(64));
+  out((process.env.TEST_SCHEMA_VERSION || '81') + ':' + (a[0] === 'run' && fail === 'wrong-schema' ? '2' : '1').repeat(64));
 }
 else if (line.startsWith('image inspect ')) {
   if (fail === 'image') process.exit(1);

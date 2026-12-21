@@ -29,7 +29,7 @@ try {
   db.exec('UPDATE moonhub_schema SET version=80');
   const baseline = probe(config);
   assert.equal(baseline.status, 0, baseline.stderr);
-  assert.match(baseline.stdout, /^[a-f0-9]{64}\n$/);
+  assert.match(baseline.stdout, /^80:[a-f0-9]{64}\n$/);
   assert.equal(probe(config).stdout, baseline.stdout);
   other.exec(site + 'INSERT INTO moonhub_schema VALUES (80)');
   const different = probe(otherConfig);
@@ -41,6 +41,7 @@ try {
     const changed = probe(config);
     assert.equal(changed.status, 0, changed.stderr);
     assert.notEqual(changed.stdout, baseline.stdout, sql);
+    if (sql.includes('version=81')) assert.match(changed.stdout, /^81:[a-f0-9]{64}\n$/);
     db.exec('UPDATE "user" SET id=10; UPDATE repository SET id=20; UPDATE moonhub_schema SET version=80');
   }
   db.exec('INSERT INTO moonhub_schema VALUES (77)');

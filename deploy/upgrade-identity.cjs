@@ -23,7 +23,8 @@ async function main() {
     await db.query('COMMIT');
     // Keep connection details and site identifiers out of the deployment log.
     const identity = [db.host, db.port, rows[0]];
-    console.log(createHash('sha256').update(JSON.stringify(identity)).digest('hex'));
+    const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+    console.log(`${rows[0].version}:${digest}`);
   } finally {
     await db.end();
   }
