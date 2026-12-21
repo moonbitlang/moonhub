@@ -152,27 +152,15 @@ async test "repository secrets require managers validate inputs and survive dele
     let updated = @runtime.list_secrets(pool, actor, protocol_repo)[0]
     assert_true(updated.version > metadata.version)
     pool.with_client(client => {
+      assert_eq((@db_test.stored_secret(client) : String), credentials_fixture)
       assert_eq(
-        (
-          client
-          .query_one("SELECT value FROM repository_secret")
-          .get_name("value") : String),
-        credentials_fixture,
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT definition_json FROM pipeline_run WHERE id = ?", params=[
-            run.id,
-          ])
-          .get_name("definition_json") : String).contains(credentials_fixture),
+        (@db_test.run_definition(client, run.id) : String).contains(
+          credentials_fixture,
+        ),
         false,
       )
-      for
-        row in client.query_all(
-          "SELECT detail FROM repository_audit WHERE kind LIKE 'secret_%'",
-        ) {
-        assert_true(!(row.get_name("detail") : String).contains("private"))
+      for row in @db_test.secret_audit(client) {
+        assert_true(!(row.detail : String).contains("private"))
       }
     })
     @runtime.delete_secret(
@@ -464,13 +452,9 @@ async test "step secret delivery binds execution and step masks issued values ac
       .join("")
     assert_eq(logs, "credential=***\ntoken=***\ntruncated=***")
     pool.with_client(client => {
-      assert_true(
-        client.query_all("SELECT * FROM pipeline_secret_delivery").is_empty(),
-      )
-      for row in client.query_all("SELECT content FROM pipeline_log_chunk") {
-        assert_true(
-          !(row.get_name("content") : String).contains("private-token"),
-        )
+      assert_true(@db_test.secret_delivery_count(client) == 0)
+      for row in @db_test.log_chunks(client) {
+        assert_true(!(row.content : String).contains("private-token"))
       }
     })
     try ignore(rerun_run(pool, root, actor, protocol_repo, run.number)) catch {
@@ -597,12 +581,7 @@ async test "repository members cannot manage secrets and revoked provider grants
   with_secret_fixture((pool, _, coordinator, _) => {
     let bob = @identity.active_user_by_name(pool, "bob")
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) SELECT team_id, ?, 'member' FROM repository WHERE id = 1",
-          params=[bob.id],
-        ),
-      )
+      ignore(@db_test.grant_run_membership(client, bob.id))
     })
     try ignore(@runtime.list_secrets(pool, bob, protocol_repo)) catch {
       @domain.Forbidden(_) => ()

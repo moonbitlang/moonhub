@@ -29,36 +29,15 @@ async test "deployment JSON byte limits roll back runs and reruns only use saved
         })
       }
       let saved : async (Run) -> String = run => {
-        client
-        .query_one(
-          "SELECT data_json FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-          params=[run.id],
-        )
-        .get_name("data_json")
+        @db_test.deployment_snapshot(client, run.id)
       }
       // Six one-letter keys add 43 bytes of JSON punctuation and key names.
       let tail = 262144 - 43 - 5 * 49152
-      client.batch_execute(
-        (
-          #|INSERT INTO repository_deployment_environment(id,repository_id,name,reviewers_json)
-          #|VALUES(1,1,'one','[]');
-          #|INSERT INTO deployment_environment_variable(environment_id,name,value)
-          #|SELECT 1,k,repeat('界',16384) FROM unnest(ARRAY['A','B','C','D','E']) AS k;
-        ),
-      )
-      ignore(
-        client.execute(
-          "INSERT INTO deployment_environment_variable(environment_id,name,value) VALUES(1,'F',?)",
-          params=["x".repeat(tail)],
-        ),
-      )
+      @db_test.seed_environment(client)
+      ignore(@db_test.seed_environment_variable(client, "x".repeat(tail)))
       let first = create("first", None)
       let original = saved(first)
-      ignore(
-        client.execute(
-          "UPDATE deployment_environment_variable SET value=value||'x' WHERE name='F'",
-        ),
-      )
+      ignore(@db_test.extend_environment_value(client))
       try create("oversized", None) catch {
         @domain.BadRequest(message~) =>
           assert_eq(message, "Environment variable snapshot exceeds 256 KiB.")
@@ -66,24 +45,11 @@ async test "deployment JSON byte limits roll back runs and reruns only use saved
       } noraise {
         _ => fail("accepted oversized environment")
       }
-      assert_eq(client.query_all("SELECT id FROM pipeline_run").length(), 1)
+      assert_eq(@db_test.run_count(client), 1)
       assert_eq(saved(create("copy", Some(first))), original)
-      ignore(
-        client.execute(
-          "DELETE FROM pipeline_run_deployment_snapshot WHERE run_id=?",
-          params=[first.id],
-        ),
-      )
+      ignore(@db_test.delete_deployment_snapshot(client, first.id))
       assert_eq(saved(create("legacy", Some(first))), "{}")
-      client.batch_execute(
-        (
-          #|UPDATE deployment_environment_variable SET value='' WHERE name='F';
-          #|INSERT INTO repository_deployment_environment(id,repository_id,name,reviewers_json)
-          #|VALUES(2,1,'two','[]'),(3,1,'three','[]'),(4,1,'four','[]');
-          #|INSERT INTO deployment_environment_variable(environment_id,name,value)
-          #|SELECT n,name,value FROM generate_series(2,4) AS n CROSS JOIN deployment_environment_variable WHERE environment_id=1;
-        ),
-      )
+      @db_test.reset_environment_data(client)
       let base = client.with_transaction(tx => {
         @queries.encode_deployment_snapshot(
           @queries.deployment_environments(tx, repo),
@@ -93,18 +59,15 @@ async test "deployment JSON byte limits roll back runs and reruns only use saved
       for id in 1..<5 {
         let size = remaining / 4 + (if id == 4 { remaining % 4 } else { 0 })
         ignore(
-          client.execute(
-            "UPDATE deployment_environment_variable SET value=? WHERE name='F' AND environment_id=?",
-            params=["x".repeat(size), id.to_int64()],
+          @db_test.set_environment_value(
+            client,
+            "x".repeat(size),
+            id.to_int64(),
           ),
         )
       }
       assert_eq(@utf8.encode(saved(create("full", None))).length(), 1048576)
-      ignore(
-        client.execute(
-          "UPDATE deployment_environment_variable SET value=value||'x' WHERE name='F' AND environment_id=1",
-        ),
-      )
+      ignore(@db_test.grow_environment_values(client))
       try create("overflow", None) catch {
         @domain.BadRequest(message~) =>
           assert_eq(message, "Deployment configuration snapshot exceeds 1 MiB.")
@@ -112,7 +75,7 @@ async test "deployment JSON byte limits roll back runs and reruns only use saved
       } noraise {
         _ => fail("accepted oversized configuration")
       }
-      assert_eq(client.query_all("SELECT id FROM pipeline_run").length(), 4)
+      assert_eq(@db_test.run_count(client), 4)
     })
   })
 }

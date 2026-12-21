@@ -75,31 +75,16 @@ async test "storage cutover preserves old artifacts and independent cache destin
     assert_false(@fs.readdir(two).is_empty())
     assert_false(@fs.exists(root + "/.pipeline-artifacts"))
     assert_eq(
-      pool.with_client(client => {
-        (
-          client
-          .query_one("SELECT COUNT(*) AS n FROM pipeline_blob_garbage")
-          .get_name("n") : Int64)
-      }),
+      pool.with_client(client => (@db_test.blob_garbage_total(client) : Int64)),
       0L,
     )
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_artifact SET state='deleted' WHERE id=?",
-          params=[id],
-        ),
-      )
+      ignore(@db_test.mark_artifact_deleted(client, id))
     })
     restarted.results.cleanup_artifacts(root)
     assert_true(@fs.readdir(one).is_empty())
     assert_eq(
-      pool.with_client(client => {
-        (
-          client
-          .query_one("SELECT COUNT(*) AS n FROM pipeline_blob_garbage")
-          .get_name("n") : Int64)
-      }),
+      pool.with_client(client => (@db_test.blob_garbage_total(client) : Int64)),
       0L,
     )
   })
@@ -117,31 +102,14 @@ async test "cascade deletion retains storage cleanup intent and retries failed d
     let (id, sig) = artifact_test_url(create, "signed_upload_url")
     c.results.stage_artifact_block(root, id, sig, "YQ==", b"partial")
     let key = pool.with_client(client => {
-      (
-        client
-        .query_one("SELECT storage_key FROM pipeline_artifact WHERE id=?", params=[
-          id,
-        ])
-        .get_name("storage_key") : String)
+      (@db_test.artifact_storage_key(client, id) : String)
     })
     pool.with_client(client => {
       ignore(
-        client.execute("DELETE FROM pipeline_run WHERE id=?", params=[
-          @protocol.parse_decimal(a.run_id).unwrap(),
-        ]),
+        @db_test.delete_run(client, @protocol.parse_decimal(a.run_id).unwrap()),
       )
-      assert_true(
-        client.query_opt(
-          "SELECT key FROM pipeline_blob_garbage WHERE key=? AND kind='namespace'",
-          params=[key],
-        )
-        is Some(_),
-      )
-      ignore(
-        client.execute("UPDATE pipeline_blob_garbage SET not_before_ms=?", params=[
-          clock.val,
-        ]),
-      )
+      assert_true(@db_test.namespace_pending_cleanup(client, key))
+      ignore(@db_test.set_cleanup_deadline(client, clock.val))
     })
     // A namespace temporarily inaccessible to cleanup must retain its intent.
     @fs.rename(root + "/.pipeline-artifacts", root + "/blobs-offline")
@@ -152,12 +120,7 @@ async test "cascade deletion retains storage cleanup intent and retries failed d
       _ => fail("cleanup followed a replaced storage root")
     }
     assert_true(
-      pool.with_client(client => {
-        client.query_opt("SELECT key FROM pipeline_blob_garbage WHERE key=?", params=[
-          key,
-        ])
-        is Some(_)
-      }),
+      pool.with_client(client => @db_test.blob_pending_cleanup(client, key)),
     )
     @fs.remove(root + "/.pipeline-artifacts")
     @fs.rename(root + "/blobs-offline", root + "/.pipeline-artifacts")
@@ -165,9 +128,7 @@ async test "cascade deletion retains storage cleanup intent and retries failed d
     c.results.cleanup_artifacts(root)
     assert_false(@fs.exists(artifact_directory(root, key)))
     assert_true(
-      pool.with_client(client => {
-        client.query_all("SELECT * FROM pipeline_blob_garbage").is_empty()
-      }),
+      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
     )
   })
 }
@@ -238,21 +199,13 @@ async test "S3 live artifacts and caches remain readable after switching default
     assert_false(@fs.exists(root + "/.pipeline-artifacts"))
     pool.with_client(client => {
       ignore(
-        client.execute("DELETE FROM pipeline_run WHERE id=?", params=[
-          @protocol.parse_decimal(a.run_id).unwrap(),
-        ]),
+        @db_test.delete_run(client, @protocol.parse_decimal(a.run_id).unwrap()),
       )
-      ignore(
-        client.execute("UPDATE pipeline_blob_garbage SET not_before_ms=?", params=[
-          clock.val,
-        ]),
-      )
+      ignore(@db_test.set_cleanup_deadline(client, clock.val))
     })
     original.results.cleanup_artifacts(root)
     assert_true(
-      pool.with_client(client => {
-        client.query_all("SELECT * FROM pipeline_blob_garbage").is_empty()
-      }),
+      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
     )
     assert_false(@fs.exists(root + "/.pipeline-artifacts"))
   })
@@ -270,18 +223,8 @@ async test "one unavailable backend does not block reclaiming another backend" {
     let bad = @storage.filesystem(root + "/bad-root").location()
     let good = @storage.filesystem(root + "/good-root").location()
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,'bad','namespace',?)",
-          params=[bad, clock.val - 1L],
-        ),
-      )
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,'good','namespace',?)",
-          params=[good, clock.val],
-        ),
-      )
+      ignore(@db_test.enqueue_bad_blob(client, bad, clock.val - 1L))
+      ignore(@db_test.enqueue_good_blob(client, good, clock.val))
     })
     try c.results.cleanup_artifacts(root) catch {
       _ => ()
@@ -290,21 +233,13 @@ async test "one unavailable backend does not block reclaiming another backend" {
     }
     assert_false(@fs.exists(root + "/good-root/good"))
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT count(*) AS n FROM pipeline_blob_garbage")
-          .get_name("n") : Int64),
-        1L,
-      )
+      assert_eq((@db_test.blob_garbage_total(client) : Int64), 1L)
     })
     @fs.remove(root + "/bad-root/bad")
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
     assert_true(
-      pool.with_client(client => {
-        client.query_all("SELECT * FROM pipeline_blob_garbage").is_empty()
-      }),
+      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
     )
   })
 }
@@ -323,20 +258,12 @@ async test "failed garbage batch yields to later healthy destinations and retrie
       @fs.mkdir(root + "/offline-data/" + key)
       pool.with_client(client => {
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,?,'namespace',?)",
-            params=[bad, key, clock.val - 1L],
-          ),
+          @db_test.enqueue_unreachable_blob(client, bad, key, clock.val - 1L),
         )
       })
     }
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,'healthy','namespace',?)",
-          params=[good, clock.val],
-        ),
-      )
+      ignore(@db_test.enqueue_healthy_blob(client, good, clock.val))
     })
     try c.results.cleanup_artifacts(root) catch {
       _ => ()
@@ -351,12 +278,7 @@ async test "failed garbage batch yields to later healthy destinations and retrie
     }
     assert_false(@fs.exists(root + "/healthy-root/healthy"))
     assert_eq(
-      pool.with_client(client => {
-        (
-          client
-          .query_one("SELECT count(*) AS n FROM pipeline_blob_garbage")
-          .get_name("n") : Int64)
-      }),
+      pool.with_client(client => (@db_test.blob_garbage_total(client) : Int64)),
       100L,
     )
     @fs.remove(root + "/offline-root")
@@ -364,9 +286,7 @@ async test "failed garbage batch yields to later healthy destinations and retrie
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
     assert_true(
-      pool.with_client(client => {
-        client.query_all("SELECT * FROM pipeline_blob_garbage").is_empty()
-      }),
+      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
     )
   })
 }
@@ -394,12 +314,7 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
         "signed_upload_url",
       )
       let key = pool.with_client(client => {
-        (
-          client
-          .query_one("SELECT storage_key FROM pipeline_artifact WHERE id=?", params=[
-            id,
-          ])
-          .get_name("storage_key") : String)
+        (@db_test.artifact_storage_key(client, id) : String)
       })
       let location = if i < 100 { bad } else { good }
       if i < 100 {
@@ -409,18 +324,8 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
         healthy_key = key
       }
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "INSERT INTO pipeline_artifact_location(artifact_id,location) VALUES(?,?)",
-            params=[id, location],
-          ),
-        )
-        ignore(
-          client.execute(
-            "UPDATE pipeline_artifact SET state='deleted' WHERE id=?",
-            params=[id],
-          ),
-        )
+        ignore(@db_test.add_artifact_location(client, id, location))
+        ignore(@db_test.mark_artifact_deleted(client, id))
       })
     }
     try c.results.cleanup_artifacts(root) catch {
@@ -436,10 +341,7 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
     assert_false(@fs.exists(root + "/healthy-root/" + healthy_key))
     assert_eq(
       pool.with_client(client => {
-        (
-          client
-          .query_one("SELECT count(*) AS n FROM pipeline_artifact")
-          .get_name("n") : Int64)
+        (@db_test.artifact_location_count(client) : Int64)
       }),
       100L,
     )
@@ -448,14 +350,10 @@ async test "failed artifact tombstone batch yields to later healthy storage" {
     clock.val += 60000L
     c.results.cleanup_artifacts(root)
     assert_true(
-      pool.with_client(client => {
-        client.query_all("SELECT * FROM pipeline_artifact").is_empty()
-      }),
+      pool.with_client(client => @db_test.artifact_count(client) == 0),
     )
     assert_true(
-      pool.with_client(client => {
-        client.query_all("SELECT * FROM pipeline_blob_garbage").is_empty()
-      }),
+      pool.with_client(client => @db_test.pipeline_garbage_count(client) == 0),
     )
   })
 }

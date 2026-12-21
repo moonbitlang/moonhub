@@ -520,12 +520,7 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
       [repo],
     )
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_provider SET mode='asg',config_json='{\"execution_mode\":\"linux-ci\"}' WHERE id=?",
-          params=[vm.id],
-        ),
-      )
+      ignore(@db_test.configure_scaling_provider(client, vm.id))
       client.with_transaction(tx => {
         assert_true(
           @runtime.rerun_environment_change(tx.reader(), original.id) is Changed,
@@ -537,17 +532,9 @@ async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs
     )
     for run in [original, current] {
       let candidates = pool.with_client(client => {
-        client
-        .query_all(
-          (
-            #|SELECT j.job_key FROM pipeline_job j
-            #|JOIN pipeline_provider_job_routing routing ON routing.job_id=j.id
-            #|WHERE j.run_id=? AND routing.provider_id=?
-            #|ORDER BY j.job_key
-          ),
-          params=[run.id, provider.id],
-        )
-        .map(row => (row.get_name("job_key") : String))
+        @db_test.scheduled_job_keys(client, run.id, provider.id).map(row => {
+          (row.job_key : String)
+        })
       })
       if run.id == original.id {
         assert_eq(candidates, [
@@ -669,12 +656,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
       is EnvironmentUnavailable,
     )
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "DELETE FROM pipeline_provider_repository WHERE provider_id=?",
-          params=[provider.id],
-        ),
-      )
+      ignore(@db_test.remove_provider_repository(client, provider.id))
     })
     let unauthorized = c.runtime.sync_worker("c".repeat(64), {
       ..ready,
@@ -684,12 +666,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
     })
     assert_true(unauthorized.historical_environment is None)
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_provider_repository(provider_id,repository_id) SELECT ?,id FROM repository WHERE name='demo'",
-          params=[provider.id],
-        ),
-      )
+      ignore(@db_test.grant_provider_repository(client, provider.id))
     })
     c.runtime.set_provider_paused(admin, provider.id, true)
     ignore(
@@ -717,13 +694,7 @@ async test "version 2 prepares saved history on demand and deleting its current 
     assert_true(deleted.historical_environment is None)
     pool.with_client(client => {
       assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT count(*) AS n FROM pipeline_provider_environment WHERE provider_id=?",
-            params=[provider.id],
-          )
-          .get_name("n") : Int64),
+        (@db_test.provider_environment_count(client, provider.id) : Int64),
         0L,
       )
     })
@@ -754,9 +725,11 @@ async test "changing the default preserves known release provenance across JSON 
         let reordered =
           $|{"architecture":"x64","image":"\{image}","labels":[],"name":"\{name}","selector":"\{selector}"}
         ignore(
-          client.execute(
-            "UPDATE pipeline_provider_environment SET environment_json=?,release_json='{\"source_sha\":\"known-release\"}' WHERE provider_id=? AND name=?",
-            params=[reordered, provider.id, name],
+          @db_test.change_provider_environment(
+            client,
+            reordered,
+            provider.id,
+            name,
           ),
         )
       }
@@ -776,23 +749,11 @@ async test "changing the default preserves known release provenance across JSON 
     )
     pool.with_client(client => {
       assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=? AND release_json IS NOT NULL AND current_environment_id IS NULL",
-            params=[provider.id],
-          )
-          .get_name("n") : Int64),
+        (@db_test.released_environment_count(client, provider.id) : Int64),
         2L,
       )
       assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT COUNT(*) AS n FROM pipeline_provider_environment WHERE provider_id=? AND current_environment_id IS NOT NULL",
-            params=[provider.id],
-          )
-          .get_name("n") : Int64),
+        (@db_test.current_environment_count(client, provider.id) : Int64),
         0L,
       )
     })
@@ -969,14 +930,7 @@ async test "historical cursors rotate by environment ID while claims retain queu
     } noraise {
       _ => fail("acknowledged two historical environments")
     }
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_worker SET last_seen_ms=0 WHERE provider_id=?",
-          params=[provider.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.age_worker(client, provider.id)))
     ignore(
       c.runtime.sync_provider("b".repeat(64), {
         ..environment_sync(5L),

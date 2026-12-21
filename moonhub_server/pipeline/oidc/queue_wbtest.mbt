@@ -77,12 +77,7 @@ async test "OIDC fences cancellation while signing is queued" {
       })
       @async.sleep(20)
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE pipeline_run SET cancel_requested=1 WHERE id=?",
-            params=[run.id],
-          ),
-        )
+        ignore(@db_test.request_cancellation(client, run.id))
       })
       for _ in 0..<4 {
         issuer.signing.release()

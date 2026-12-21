@@ -69,9 +69,8 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
       let id = @runtime.parse_attempt_id(a.attempt_id)
       pool.with_client(client => {
         ignore(
-          client.execute(
-            "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES(?,?,?,?)",
-            params=[id, "release", "TOKEN", "never-publish"],
+          @db_test.seed_secret_delivery(
+            client, id, "release", "TOKEN", "never-publish",
           ),
         )
       })
@@ -126,13 +125,7 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
         is Some(Skipped),
       )
       pool.with_client(client => {
-        assert_eq(
-          (
-            client
-            .query_one("SELECT COUNT(*) AS count FROM pipeline_job_output")
-            .get_name("count") : Int64),
-          1L,
-        )
+        assert_eq((@db_test.job_output_total(client) : Int64), 1L)
         assert_true(@db_test.foreign_keys_valid(client))
       })
     },
@@ -393,13 +386,7 @@ async test "outputs from expired cancelled or previous run attempts cannot leak 
         is None,
       )
       pool.with_client(client => {
-        assert_eq(
-          (
-            client
-            .query_one("SELECT COUNT(*) AS n FROM pipeline_job_output")
-            .get_name("n") : Int64),
-          1L,
-        )
+        assert_eq((@db_test.job_output_total(client) : Int64), 1L)
       })
     },
     workflow=output_workflow,
@@ -441,11 +428,7 @@ async test "undeclared oversized and NUL outputs are rejected without completing
           _ => fail("invalid outputs accepted")
         }
       }
-      pool.with_client(client => {
-        assert_true(
-          client.query_all("SELECT * FROM pipeline_job_output").is_empty(),
-        )
-      })
+      pool.with_client(client => assert_true(@db_test.output_count(client) == 0))
       ignore(
         c.runtime.complete(id, attempt_secret, completion(conclusion="failure")),
       )
@@ -499,13 +482,7 @@ async test "run output quota is enforced transactionally across matrix jobs" {
         }
       }
       pool.with_client(client => {
-        assert_eq(
-          (
-            client
-            .query_one("SELECT COUNT(*) AS n FROM pipeline_job_output")
-            .get_name("n") : Int64),
-          8L,
-        )
+        assert_eq((@db_test.job_output_total(client) : Int64), 8L)
       })
       assert_true(
         @runtime.get_run(

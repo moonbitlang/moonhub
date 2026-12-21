@@ -332,12 +332,7 @@ async test "provider ensure is idempotent and refuses credential replacement" {
       [protocol_repo],
     )
     assert_eq(ensured.id, provider.id)
-    assert_eq(
-      pool.with_client(client => {
-        client.query_all("SELECT id FROM pipeline_provider").length()
-      }),
-      1,
-    )
+    assert_eq(pool.with_client(client => @db_test.provider_count(client)), 1)
     try
       ignore(
         coordinator.runtime.ensure_provider(
@@ -459,20 +454,11 @@ async test "claim allocation is idempotent across coordinator restarts and does 
       _ => fail("provider token impersonated attempt")
     }
     pool.with_client(client => {
+      assert_eq(@db_test.attempt_count(client), 1)
+      let row = @db_test.attempt_token_hash(client)
+      assert_eq((row.token_hash : String), @identity.hash_token(attempt_secret))
       assert_eq(
-        client.query_all("SELECT id FROM pipeline_job_attempt").length(),
-        1,
-      )
-      let row = client.query_one("SELECT token_hash FROM pipeline_job_attempt")
-      assert_eq(
-        (row.get_name("token_hash") : String),
-        @identity.hash_token(attempt_secret),
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT token_hash FROM pipeline_provider")
-          .get_name("token_hash") : String),
+        (@db_test.provider_token_hash(client) : String),
         @identity.hash_token(provider_secret),
       )
     })
@@ -501,9 +487,7 @@ async test "only one provider claims a job and provider scope and labels are enf
       .claim(provider_secret, claim_request())
       .unwrap()
     let other_provider : Int64 = pool.with_client(client => {
-      client
-      .query_one("SELECT id FROM pipeline_provider WHERE name = 'other'")
-      .get_name("id")
+      @db_test.other_provider_id(client)
     })
     coordinator.runtime.set_provider_scope(
       admin,
@@ -517,11 +501,7 @@ async test "only one provider claims a job and provider scope and labels are enf
     )
     assert_eq(
       @protocol.parse_decimal(first.job_id).unwrap(),
-      pool.with_client(client => {
-        client
-        .query_one("SELECT job_id FROM pipeline_job_attempt")
-        .get_name("job_id")
-      }),
+      pool.with_client(client => @db_test.attempted_job_id(client)),
     )
     let alice = @identity.active_user_by_name(pool, "alice")
     try
@@ -818,12 +798,7 @@ async test "cancellation is durable wins completion races and cannot renew forev
     let result = coordinator.runtime.complete(id, attempt_secret, completion())
     assert_eq(result.conclusion, "cancelled")
     assert_eq(
-      (
-        pool.with_client(client => {
-          client
-          .query_one("SELECT reported_conclusion FROM pipeline_job_attempt")
-          .get_name("reported_conclusion")
-        }) : String),
+      (pool.with_client(client => @db_test.reported_conclusion(client)) : String),
       "success",
     )
     assert_true(
@@ -918,13 +893,7 @@ async test "revoked repository grant and revoked actor both stop active attempts
       )
       ignore(coordinator.runtime.start(id, attempt_secret, 1))
       if revoke_actor {
-        pool.with_client(client => {
-          ignore(
-            client.execute(
-              "UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1",
-            ),
-          )
-        })
+        pool.with_client(client => ignore(@db_test.demote_alice(client)))
       } else {
         coordinator.runtime.set_provider_scope(
           @identity.active_user_by_name(pool, "admin"),
@@ -1169,12 +1138,7 @@ async test "two consumers on separate PostgreSQL connections cannot allocate the
         (first is Some(_) && second is None) ||
         (first is None && second is Some(_)),
       )
-      assert_eq(
-        one_db.with_client(client => {
-          client.query_all("SELECT id FROM pipeline_job_attempt").length()
-        }),
-        1,
-      )
+      assert_eq(one_db.with_client(client => @db_test.attempt_count(client)), 1)
     })
   })
 }
@@ -1691,10 +1655,8 @@ async test "PostgreSQL serializes competing pipeline claims" {
         (first is Some(_) && second is None) ||
         (first is None && second is Some(_)),
       )
-      let attempts = pool.with_client(client => {
-        client.query_all("SELECT id FROM pipeline_job_attempt")
-      })
-      assert_eq(attempts.length(), 1)
+      let attempts = pool.with_client(client => @db_test.attempt_count(client))
+      assert_eq(attempts, 1)
     })
   })
 }

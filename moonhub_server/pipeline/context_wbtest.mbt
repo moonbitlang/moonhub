@@ -56,12 +56,7 @@ async test "manual run context and resolved env survive ref drift and snapshot r
     let (assignment, _) = claim_dag_attempt(coordinator, provider_secret)
     assert_eq(assignment.job.steps[0].settings.literals().get("SHA"), Some(sha))
     let rejected = pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_run SET context_json = '{}' WHERE id = ?",
-          params=[run.id],
-        ),
-      )
+      ignore(@db_test.clear_run_context(client, run.id))
       false
     }) catch {
       _ => true
@@ -171,18 +166,13 @@ async test "MR context uses merged candidate and reruns use saved context not li
       assert_eq(context.head_ref, "feature")
       assert_eq(context.base_ref, "master")
       let saved_cache = pool.with_client(client => {
-        client.query_one("SELECT * FROM pipeline_cache_scope WHERE run_id=?", params=[
-          run.id,
-        ])
+        @db_test.cache_scopes(client, run.id)
       })
       assert_eq(
-        (saved_cache.get_name("scope") : String),
+        (saved_cache.scope : String),
         "v10:refs/pull/" + mr.id.to_string() + "/merge",
       )
-      assert_eq(
-        (saved_cache.get_name("base_scope") : String),
-        "v10:refs/heads/master",
-      )
+      assert_eq((saved_cache.base_scope : String), "v10:refs/heads/master")
       let env = run.definition.jobs[0].steps[0].settings.literals()
       assert_eq(env.get("SHA"), Some(run.commit_sha))
       assert_eq(env.get("HEAD"), Some("feature"))
@@ -201,18 +191,8 @@ async test "MR context uses merged candidate and reruns use saved context not li
         ]),
       )
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE merge_request SET source_branch = 'renamed' WHERE id = ?",
-            params=[mr.id],
-          ),
-        )
-        ignore(
-          client.execute(
-            "UPDATE repository SET default_branch='renamed' WHERE id=?",
-            params=[mr.repository_id],
-          ),
-        )
+        ignore(@db_test.rename_source_branch(client, mr.id))
+        ignore(@db_test.rename_default_branch(client, mr.repository_id))
       })
       let again = rerun_run(pool, root, actor, protocol_repo, run.number)
       assert_eq(
@@ -225,16 +205,11 @@ async test "MR context uses merged candidate and reruns use saved context not li
       )
       assert_eq(again.source_branch, "feature")
       let again_cache = pool.with_client(client => {
-        client.query_one("SELECT * FROM pipeline_cache_scope WHERE run_id=?", params=[
-          again.id,
-        ])
+        @db_test.cache_scopes(client, again.id)
       })
-      for name in ["scope", "base_scope", "default_scope"] {
-        assert_eq(
-          (again_cache.get_name(name) : String),
-          (saved_cache.get_name(name) : String),
-        )
-      }
+      assert_eq(again_cache.scope, saved_cache.scope)
+      assert_eq(again_cache.base_scope, saved_cache.base_scope)
+      assert_eq(again_cache.default_scope, saved_cache.default_scope)
     },
     workflow=context_workflow,
   )
@@ -247,22 +222,15 @@ async test "old snapshots are invisible and cannot be rerun, claimed or reused" 
     let scope = @repository.repository_scope(pool, actor, protocol_repo)
     pool.with_client(client => {
       for version in 1L..<10L {
-        let id : Int64 = client
-          .query_one(
-            "INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json) VALUES(?,?,?,'.github/workflows/build.yml','Build','main',repeat('a',40),?,?,'old','{}') RETURNING id",
-            params=[
-              scope.id,
-              version,
-              actor.id,
-              "refs/moonhub/pipelines/legacy-" + version.to_string(),
-              version,
-            ],
-          )
-          .get_name("id")
-        let _ = client.execute(
-          "INSERT INTO pipeline_job(run_id,job_key,ordinal,status) VALUES(?,'test',0,'queued')",
-          params=[id],
+        let id : Int64 = @db_test.insert_legacy_run(
+          client,
+          scope.id,
+          version,
+          actor.id,
+          "refs/moonhub/pipelines/legacy-" + version.to_string(),
+          version,
         )
+        let _ = @db_test.seed_legacy_job(client, id)
       }
     })
     assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
@@ -314,13 +282,7 @@ async test "PR concurrency groups use the captured PR number across source pushe
       let original = @runtime.list_runs(pool, actor, protocol_repo)[0]
       let old_event = original.context.unwrap().event.unwrap()
       let key = pool.with_client(c => {
-        (
-          c
-          .query_one(
-            "SELECT group_key FROM pipeline_run_schedule WHERE run_id=?",
-            params=[original.id],
-          )
-          .get_name("group_key") : String)
+        (@db_test.schedule_group(c, original.id) : String)
       })
       assert_eq(key, "ci-" + mr.number.to_string())
       let coordinator = merge_check_provider(pool)
@@ -345,15 +307,7 @@ async test "PR concurrency groups use the captured PR number across source pushe
       let fresh = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_true(fresh.id != original.id)
       assert_eq(
-        pool.with_client(c => {
-          (
-            c
-            .query_one(
-              "SELECT group_key FROM pipeline_run_schedule WHERE run_id=?",
-              params=[fresh.id],
-            )
-            .get_name("group_key") : String)
-        }),
+        pool.with_client(c => (@db_test.schedule_group(c, fresh.id) : String)),
         key,
       )
       assert_true(

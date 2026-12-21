@@ -275,11 +275,7 @@ async test "full history includes ancestral tags and secondary source grants pin
         0,
       )
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "INSERT INTO repository(team_id,name,visibility) VALUES(2,'dependency','private')",
-          ),
-        )
+        ignore(@db_test.seed_dependency_repository(client))
       })
       try
         ignore(
@@ -387,14 +383,7 @@ async test "dependency grant revisions reject stale writes after deletion and re
   with_protocol_fixture((_, pool, _, _, _, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     let revision = () => {
-      pool.with_client(client => {
-        (
-          client
-          .query_one(
-            "SELECT version FROM pipeline_dependency_grant WHERE kind='github' AND target='private/action'",
-          )
-          .get_name("version") : Int64)
-      })
+      pool.with_client(client => (@db_test.dependency_version(client) : Int64))
     }
     @runtime.save_dependency_grant(
       pool,
@@ -467,12 +456,7 @@ async test "dependency grant revisions reject stale writes after deletion and re
     assert_true(revision() != current)
     pool.with_client(client => {
       assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT credential FROM pipeline_dependency_grant WHERE kind='github' AND target='private/action'",
-          )
-          .get_name("credential") : String),
+        (@db_test.dependency_credential(client) : String),
         "updated-download-credential",
       )
     })

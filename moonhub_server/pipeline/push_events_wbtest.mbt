@@ -68,9 +68,7 @@ async test "push intents recover after ref commit and run exact snapshots once d
     assert_eq(events[0].runs[0].number, runs[0].number)
     assert_eq(events[1].runs[0].commit_sha, first)
     // Recover a worker crash after committing a run but before finishing its event.
-    pool.with_client(client => {
-      ignore(client.execute("UPDATE repository_ref_event SET state = 'ready'"))
-    })
+    pool.with_client(client => ignore(@db_test.ready_ref_events(client)))
     assert_true(run_next_ref_event(pool, root))
     assert_true(run_next_ref_event(pool, root))
     assert_false(run_next_ref_event(pool, root))
@@ -164,12 +162,7 @@ async test "push trigger settings filters invalid workflows aborted updates and 
     )
     ignore(@gitops.merge_git(git_dir, ["update-ref", "refs/heads/main", sha]))
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "DELETE FROM team_member WHERE user_id = ? AND team_id = ?",
-          params=[actor.id, scope.team_id],
-        ),
-      )
+      ignore(@db_test.revoke_membership(client, actor.id, scope.team_id))
     })
     assert_true(run_next_ref_event(pool, root))
     let admin = @identity.active_user_by_name(pool, "admin")

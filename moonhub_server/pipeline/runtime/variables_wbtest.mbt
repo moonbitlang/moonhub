@@ -33,13 +33,7 @@ async test "repository variables expose nonsecret values to readers and restrict
     } noraise {
       _ => fail("repository reader changed variables")
     }
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     assert_eq(list_variables(pool, bob, repo)[0].value, "us-east-1")
     try
       save_variable(
@@ -74,13 +68,7 @@ async test "repository variables expose nonsecret values to readers and restrict
       variable.version.0,
     )
     assert_eq(list_variables(pool, alice, repo)[0].value, "admin-change")
-    pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE \"user\" SET status='disabled' WHERE id=?", params=[
-          bob.id,
-        ]),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.disable_user(client, bob.id)))
     try ignore(list_variables(pool, bob, public_repo)) catch {
       @domain.NotFound(_) => ()
       err => raise err
@@ -145,19 +133,15 @@ async test "repository variables normalize names preserve exact strings and reje
       _ => fail("stale revision matched a recreated variable")
     }
     pool.with_client(client => {
-      let audit = client.query_all(
-        "SELECT kind,detail FROM repository_audit WHERE kind LIKE 'variable_%'",
-      )
+      let audit = @db_test.variable_audit(client)
       assert_eq(audit.length(), 4)
       for row in audit {
-        assert_eq((row.get_name("detail") : String), "MESSAGE")
+        assert_eq((row.detail : String), "MESSAGE")
       }
-      let other = client.query_one(
-        "SELECT id FROM repository WHERE name='public'",
-      )
+      let other = @db_test.public_repository(client)
       client.with_transaction(tx => {
         assert_true(
-          @queries.snapshot_variables(tx, other.get_name("id")).is_empty(),
+          @queries.snapshot_variables(tx, @domain.RepositoryId::new(other.id)).is_empty(),
         )
         assert_eq(
           @queries.snapshot_variables(tx, @domain.RepositoryId::new(1L))["MESSAGE"],
@@ -244,11 +228,7 @@ async test "repository variable count and escaped JSON snapshot limits are atomi
       current.version.0,
     )
     assert_eq(list_variables(pool, alice, repo).length(), 500)
-    pool.with_client(client => {
-      ignore(
-        client.execute("DELETE FROM repository_variable WHERE repository_id=1"),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.delete_variables(client)))
     // JSON escapes this control character into six bytes, so payload size cannot use raw size.
     let first = "\u{0001}".repeat(40000)
     let _ = save_variable(pool, alice, repo, "FIRST", first, 0L)

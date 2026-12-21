@@ -342,13 +342,7 @@ async test "pull request types filter opening and fire on source update and reop
 
 ///|
 async fn poll_merge_checks(pool : @database.Database, root : String) -> Unit {
-  pool.with_client(client => {
-    ignore(
-      client.execute(
-        "UPDATE merge_request SET comparison_poll_after = 0, checks_poll_after = 0",
-      ),
-    )
-  })
+  pool.with_client(client => ignore(@db_test.poll_merge_checks_now(client)))
   while @collaboration.refresh_next_merge_request(
           pool,
           root,
@@ -405,21 +399,9 @@ async test "retargeting cancels old execution and rebuilds required checks with 
       "awaiting_approval",
     )
     pool.with_client(client => {
-      assert_true(
-        (
-          client
-          .query_one("SELECT cancel_requested FROM pipeline_run WHERE id = ?", params=[
-            old_run.id,
-          ])
-          .get_name("cancel_requested") : Bool),
-      )
+      assert_true((@db_test.cancellation_requested(client, old_run.id) : Bool))
       // Simulate a late provider result from the old comparison.
-      ignore(
-        client.execute(
-          "UPDATE pipeline_run SET status = 'completed', conclusion = 'success' WHERE id = ?",
-          params=[old_run.id],
-        ),
-      )
+      ignore(@db_test.succeed_run(client, old_run.id))
     })
     assert_eq(
       @collaboration.merge_checks(pool, current)[0].state,
@@ -598,12 +580,9 @@ async test "busy repository write lock promptly retries the current merge check"
       defer lock.close()
       assert_true(run_next_merge_check(pool, root))
       pool.with_client(client => {
-        let row = client.query_one(
-          "SELECT checks_poll_after, CAST(strftime('%s', 'now') AS BIGINT) AS now FROM merge_request WHERE id = ?",
-          params=[mr.id],
-        )
-        let deadline : Int64 = row.get_name("checks_poll_after")
-        let now : Int64 = row.get_name("now")
+        let row = @db_test.merge_poll_deadline(client, mr.id)
+        let deadline : Int64 = row.checks_poll_after
+        let now : Int64 = row.now
         assert_true(deadline > 0L && deadline <= now + 1L)
       })
       assert_true(
@@ -627,22 +606,13 @@ async test "busy repository write lock promptly retries the current merge check"
 async test "busy merge check retry preserves a newer approval's immediate polling" {
   with_merge_check_fixture((pool, _, scope, actor, mr) => {
     let attempt = pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE merge_request SET checks_poll_after=0 WHERE id=?",
-          params=[mr.id],
-        ),
-      )
+      ignore(@db_test.reset_check_poll(client, mr.id))
       @queries.claim_check(client, mr.id).unwrap()
     })
     @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
     defer_busy_merge_check(pool, attempt)
     pool.with_client(client => {
-      let deadline : Int64 = client
-        .query_one("SELECT checks_poll_after FROM merge_request WHERE id = ?", params=[
-          mr.id,
-        ])
-        .get_name("checks_poll_after")
+      let deadline : Int64 = @db_test.check_poll_time(client, mr.id)
       assert_eq(deadline, 0L)
     })
   })
@@ -820,9 +790,13 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
               (".github/workflows/approval.yml", "awaiting_approval"),
             ] {
             ignore(
-              client.execute(
-                "INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, state, automatic) VALUES (?, ?, ?, ?, ?, 1)",
-                params=[mr.id, mr.version, mr.check_generation, path, state],
+              @db_test.seed_pending_check(
+                client,
+                mr.id,
+                mr.version,
+                mr.check_generation,
+                path,
+                state,
               ),
             )
           }
@@ -839,12 +813,7 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
           // Simulate publication by an older process, before cancellation
           // requests and preparation errors were written with the state.
           pool.with_client(client => {
-            ignore(
-              client.execute(
-                "UPDATE merge_request SET comparison_state = 'branches_unavailable', comparison_processed = comparison_requested WHERE id = ?",
-                params=[mr.id],
-              ),
-            )
+            ignore(@db_test.mark_branches_unavailable(client, mr.id))
           })
           assert_true(
             coordinator.runtime.claim(second_provider, claim_request()) is None,
@@ -1090,14 +1059,7 @@ async test "MR full reruns can use older attempts without reusing their results"
       @collaboration.merge_blocker(pool, scope, mr, revision).is_empty(),
     )
     // A late repeat of an old terminal update cannot restore the old green.
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_run SET status = 'completed', conclusion = 'success' WHERE id = ?",
-          params=[previous.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.succeed_run(client, previous.id)))
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "failure")
     try
       rerun_run(
@@ -1334,13 +1296,7 @@ async test "MR source changes cancel active checks and need explicit approval fo
       )
       is None,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 2, 'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let bob = @identity.active_user_by_name(pool, "bob")
     try
       @collaboration.approve_merge_checks(
@@ -1555,13 +1511,7 @@ async test "MR worker and merge worker reject changed target and revoked permiss
       latest,
       latest.version,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.demote_alice(client)))
     poll_merge_checks(pool, root)
     assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "error")
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
@@ -1683,12 +1633,7 @@ async test "optional pull request runs stop when their approving manager loses a
       let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE team_member SET role = 'member' WHERE team_id = ? AND user_id = ?",
-            params=[scope.team_id, actor.id],
-          ),
-        )
+        ignore(@db_test.demote_team_member(client, scope.team_id, actor.id))
       })
       assert_true(coordinator.runtime.heartbeat(id, token, 1).cancel_requested)
       assert_false(@collaboration.merge_checks(pool, mr)[0].required)
@@ -2304,12 +2249,7 @@ async test "MR run reruns preserve saved target workflow despite different candi
       // Use target YAML with a candidate checkout.
       let legacy = pool.with_client(client => {
         client.with_transaction(tx => {
-          let check_id : Int64 = tx
-            .query_one(
-              "SELECT id FROM merge_check WHERE merge_request_id = ?",
-              params=[mr.id],
-            )
-            .get_name("id")
+          let check_id : Int64 = @db_test.merge_check_id(tx, mr.id)
           insert_run_snapshot(
             tx,
             Initial(
@@ -2359,15 +2299,7 @@ async test "MR run reruns preserve saved target workflow despite different candi
 ///|
 async test "schema 79 invalidates successful MR checks and requires current execution approval" {
   with_merge_check_fixture((pool, root, scope, actor, mr) => {
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|UPDATE merge_check SET state='completed',conclusion='success';
-          #|DROP VIEW pipeline_current_run CASCADE;
-          #|UPDATE moonhub_schema SET version=78;
-        ),
-      )
-    })
+    pool.with_client(client => @db_test.finish_checks_without_view(client))
     @database.initialize_db(pool)
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(current.check_generation, mr.check_generation + 1L)

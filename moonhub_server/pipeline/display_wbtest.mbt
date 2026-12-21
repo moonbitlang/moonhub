@@ -115,14 +115,7 @@ async test "completed step retries keep timing and historical NULLs remain unkno
     )
     assert_eq(display.jobs[0].steps[0].started_at_ms, Some(started))
     assert_eq(display.jobs[0].steps[0].finished_at_ms, Some(finished))
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE pipeline_step SET started_at_ms=NULL,finished_at_ms=NULL WHERE attempt_id=?",
-          params=[id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.clear_step_timing(client, id)))
     let historical = services.runtime.read_display(
       actor,
       protocol_repo,
@@ -159,13 +152,11 @@ async test "timeout and lost attempts close step timing without inventing pendin
       )
       pool.with_client(client => {
         ignore(
-          client.execute(
-            "UPDATE pipeline_job_attempt SET lease_until_ms=?,deadline_ms=? WHERE id=?",
-            params=[
-              clock.val + 2000L,
-              clock.val + (if timeout { 1000L } else { 3000L }),
-              id,
-            ],
+          @db_test.expire_attempt_lease(
+            client,
+            clock.val + 2000L,
+            clock.val + (if timeout { 1000L } else { 3000L }),
+            id,
           ),
         )
       })

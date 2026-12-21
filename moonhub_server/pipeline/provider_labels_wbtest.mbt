@@ -2,14 +2,7 @@
 async test "provider label replacement changes matching without replacing credentials or grants" {
   with_protocol_fixture((coordinator, pool, _, run, provider, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_job_label (job_id, label) SELECT id, 'moonhub-build' FROM pipeline_job WHERE run_id = ?",
-          params=[run.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_build_labels(client, run.id)))
     assert_true(
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
@@ -58,12 +51,7 @@ async test "provider label replacement changes matching without replacing creden
     )
     assert_eq(
       pool.with_client(client => {
-        client
-        .query_all(
-          "SELECT repository_id FROM pipeline_provider_repository WHERE provider_id = ?",
-          params=[provider.id],
-        )
-        .length()
+        @db_test.provider_repository_count(client, provider.id)
       }),
       1,
     )
@@ -95,14 +83,7 @@ async test "label removal cancels leased work and reconciliation releases the pr
   with_protocol_fixture((coordinator, pool, root, run, provider, clock) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     let actor = @identity.active_user_by_name(pool, "alice")
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO pipeline_job_label (job_id, label) SELECT id, 'moonhub-build' FROM pipeline_job WHERE run_id = ?",
-          params=[run.id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_build_labels(client, run.id)))
     let queued = create_run(
       pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
     )
@@ -221,11 +202,7 @@ async test "provider label edits require a current administrator and a nonrevoke
       _ => fail("non-admin changed labels")
     }
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE \"user\" SET is_site_admin = 0 WHERE id = ?", params=[
-          admin.id,
-        ]),
-      )
+      ignore(@db_test.revoke_site_admin(client, admin.id))
     })
     try
       coordinator.runtime.set_provider_labels(admin, provider.id, labels)
@@ -236,11 +213,7 @@ async test "provider label edits require a current administrator and a nonrevoke
       _ => fail("stale administrator changed labels")
     }
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE \"user\" SET is_site_admin = 1 WHERE id = ?", params=[
-          admin.id,
-        ]),
-      )
+      ignore(@db_test.restore_site_admin(client, admin.id))
     })
     coordinator.runtime.revoke_provider(admin, provider.id)
     for id in [provider.id, provider.id + 999L] {

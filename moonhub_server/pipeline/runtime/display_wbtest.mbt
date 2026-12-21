@@ -77,15 +77,7 @@ async test "snapshot creation records immediate completion and concurrency cance
           now=1234L,
         )
         assert_true(run.state is Completed(_))
-        assert_eq(
-          (
-            tx
-            .query_one("SELECT finished_at_ms FROM pipeline_run WHERE id=?", params=[
-              run.id,
-            ])
-            .get_name("finished_at_ms") : Int64?),
-          Some(1234L),
-        )
+        assert_eq((@db_test.run_finish_time(tx, run.id) : Int64?), Some(1234L))
       })
     })
     let source = "on: workflow_dispatch\nconcurrency:\n  group: shared\n  cancel-in-progress: true\njobs:\n  build:\n    runs-on: self-hosted\n    steps: [{run: echo build}]\n"
@@ -127,22 +119,12 @@ async test "snapshot creation records immediate completion and concurrency cance
           ),
         )
         assert_eq(
-          (
-            tx
-            .query_one("SELECT finished_at_ms FROM pipeline_run WHERE id=?", params=[
-              prior.id,
-            ])
-            .get_name("finished_at_ms") : Int64?),
+          (@db_test.run_finish_time(tx, prior.id) : Int64?),
           Some(3602000L),
         )
         cancel_run_in_transaction(tx, prior.id, now=Some(4000000L))
         assert_eq(
-          (
-            tx
-            .query_one("SELECT finished_at_ms FROM pipeline_run WHERE id=?", params=[
-              prior.id,
-            ])
-            .get_name("finished_at_ms") : Int64?),
+          (@db_test.run_finish_time(tx, prior.id) : Int64?),
           Some(3602000L),
         )
       })
@@ -195,10 +177,8 @@ async test "run timing upgrade retains legacy NULLs and finishes active runs aft
     })
     pool.with_client(client => {
       @db_test.revert_mirror_branch_schema(client)
-      client.batch_execute(
-        "ALTER TABLE pipeline_run DROP COLUMN finished_at_ms",
-      )
-      ignore(client.execute("UPDATE moonhub_schema SET version=70"))
+      @db_test.revert_run_finish_schema(client)
+      ignore(@db_test.set_schema_70(client))
     })
     @database.initialize_db(pool)
     @database.initialize_db(pool)
@@ -247,24 +227,7 @@ async test "commit workflows select the newest branch runs and exclude merge che
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let sha = "a".repeat(40)
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO merge_request(id,repository_id,number,author_id,title,source_branch,target_branch,current_version)
-          #|VALUES(1,1,1,1,'check','feature','main',1);
-          #|INSERT INTO merge_revision(merge_request_id,version,source_sha,target_sha,base_sha)
-          $|VALUES(1,1,'\{sha}','t','b');
-          #|INSERT INTO merge_check(id,merge_request_id,version,generation,workflow_path) VALUES(1,1,1,1,'build');
-          #|INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,merge_check_id)
-          $|VALUES(1,1,1,'build','Build','main','\{sha}','r1',10,'src','{}',NULL),
-          $|(1,2,1,'build','Build','main','\{sha}','r2',10,'src','{}',NULL),
-          $|(1,3,1,'build','Build','feature','\{sha}','r3',10,'src','{}',NULL),
-          $|(1,4,1,'lint','Lint','main','\{sha}','r4',10,'src','{}',NULL),
-          $|(1,5,1,'build','Build','main','\{sha}','r5',10,'src','{}',1),
-          $|(2,6,1,'lint','Lint','main','\{sha}','r6',10,'src','{}',NULL);
-        ),
-      )
-    })
+    pool.with_client(client => @db_test.seed_display_runs(client, sha))
     assert_eq(
       commit_workflow_runs(pool, actor, repo, sha~).map(run => run.number),
       [4L, 3L],

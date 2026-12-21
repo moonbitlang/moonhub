@@ -57,8 +57,8 @@ async fn queue_test_commit(
 ///|
 async fn poll_queue_fixture(pool : @database.Database, root : String) -> Unit {
   pool.with_client(client => {
-    ignore(client.execute("UPDATE merge_queue_entry SET poll_after = 0"))
-    ignore(client.execute("UPDATE merge_queue_group SET retry_after = 0"))
+    ignore(@db_test.poll_queue_now(client))
+    ignore(@db_test.retry_group_now(client))
   })
   ignore(@collaboration.run_next_merge_queue(pool, root))
   ignore(run_next_merge_group_workflow(pool, root))
@@ -421,18 +421,11 @@ async test "merge queue rebase can batch a failing predecessor with a passing co
       groups[0].candidate_sha,
     )
     pool.with_client(client => {
-      let rows = client.query_all(
-        "SELECT old_sha, new_sha FROM repository_ref_event WHERE source_key LIKE 'merge:%'",
-      )
+      let rows = @db_test.merge_ref_events(client)
       assert_eq(rows.length(), 1)
-      assert_eq((rows[0].get_name("old_sha") : String), base)
-      assert_eq((rows[0].get_name("new_sha") : String), groups[1].candidate_sha)
-      assert_eq(
-        client
-        .query_all("SELECT id FROM webhook_event WHERE kind = 'merge_group'")
-        .length(),
-        2,
-      )
+      assert_eq((rows[0].old_sha : String), base)
+      assert_eq((rows[0].new_sha : String), groups[1].candidate_sha)
+      assert_eq(@db_test.merge_group_event_count(client), 2)
     })
   })
 }
@@ -508,12 +501,7 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
     )
     assert_false(active[0].candidate_sha.is_empty())
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE merge_queue_group SET deadline = 0 WHERE entry_id = ?",
-          params=[active[0].id],
-        ),
-      )
+      ignore(@db_test.expire_queue_group(client, active[0].id))
     })
     finish_merge_check(merge_check_provider(pool))
     poll_queue_fixture(pool, root)
@@ -550,30 +538,24 @@ async test "merge queue recovers a published batch once after an interrupted dat
         for position, mr in [first, second] {
           let candidate = candidates[position]
           ignore(
-            tx.execute(
-              "UPDATE merge_job SET status = 'running', result_sha = ? WHERE merge_request_id = ?",
-              params=[candidate.candidate_sha, mr.id],
+            @db_test.start_merge_in_transaction(
+              tx,
+              candidate.candidate_sha,
+              mr.id,
             ),
           )
           ignore(
-            tx.execute(
-              "UPDATE merge_queue_entry SET batch_base_sha = ?, batch_group_id = (SELECT id FROM merge_queue_group WHERE entry_id = ?), batch_position = ?, batch_last = ? WHERE id = ?",
-              params=[
-                base,
-                candidate.id,
-                position.to_int64(),
-                position == 1,
-                candidate.id,
-              ],
+            @db_test.set_batch_base(
+              tx,
+              base,
+              candidate.id,
+              position.to_int64(),
+              position == 1,
+              candidate.id,
             ),
           )
         }
-        ignore(
-          tx.execute(
-            "INSERT INTO repository_webhook(repository_id, creator_id, url, secret, events) VALUES (?, ?, 'https://example.com/hook', 'fixture', 'push')",
-            params=[scope.id, actor.id],
-          ),
-        )
+        ignore(@db_test.seed_push_webhook(tx, scope.id, actor.id))
       })
     })
     let first_sha = candidates[0].candidate_sha
@@ -595,24 +577,15 @@ async test "merge queue recovers a published batch once after an interrupted dat
       tip,
     )
     pool.with_client(client => {
-      let events = client.query_all(
-        "SELECT payload FROM webhook_event WHERE kind = 'push' AND event_key LIKE 'merge-push:%'",
-      )
+      let events = @db_test.merge_push_payloads(client)
       assert_eq(events.length(), 1)
       assert_true(
-        @json.parse((events[0].get_name("payload") : String))
+        @json.parse((events[0].payload : String))
         is { "before": String(previous), "after": String(next), .. } &&
         previous == base &&
         next == tip,
       )
-      assert_eq(
-        client
-        .query_all(
-          "SELECT id FROM repository_ref_event WHERE source_key LIKE 'merge:%'",
-        )
-        .length(),
-        1,
-      )
+      assert_eq(@db_test.merge_ref_event_count(client), 1)
     })
   })
 }
