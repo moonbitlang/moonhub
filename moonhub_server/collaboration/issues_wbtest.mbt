@@ -150,11 +150,7 @@ async test "issues link only to merge requests in the same repository" {
     )
     assert_eq(mr.issue_number, issue.0)
     let relation : Int64 = pool.with_client(client => {
-      client
-      .query_one("SELECT issue_id FROM merge_request WHERE id = ?", params=[
-        mr.id,
-      ])
-      .get_name("issue_id")
+      @db_test.linked_issue_id(client, mr.id)
     })
     assert_eq(relation, require_issue(pool, scope, issue).id.0)
     enqueue_merge(pool, scope, alice, mr, mr.version)
@@ -212,16 +208,9 @@ async test "failed replacement of issue attachment rolls back edit and prior ref
     let rejected = "b".repeat(64)
     pool.with_client(client => {
       for id in [original, rejected] {
-        ignore(
-          client.execute(
-            "INSERT INTO attachment(id,repository_id,uploader_id,filename,media_type,byte_size,sha256,ready) VALUES(?,1,1,'image.png','image/png',42,'digest',1)",
-            params=[id],
-          ),
-        )
+        ignore(@db_test.seed_issue_attachment(client, id))
       }
-      client.batch_execute(
-        "ALTER TABLE attachment_reference ADD CONSTRAINT reject_link CHECK (attachment_id <> '\{rejected}')",
-      )
+      @db_test.reject_attachment_link(client, rejected)
     })
     let body = "![original](/alice/demo/attachments/\{original})"
     let number = create_issue(pool, scope, actor, "Original", body, None)
@@ -254,11 +243,8 @@ async test "failed replacement of issue attachment rolls back edit and prior ref
     assert_eq(after.edit_version, before.edit_version)
     assert_eq(list_issue_activity(pool, after, 1L).length(), activity.length())
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT attachment_id FROM attachment_reference WHERE issue_id=?",
-        params=[before.id],
-      )
-      assert_eq((row.get_name("attachment_id") : String), original)
+      let row = @db_test.issue_attachment_ids(client, before.id)
+      assert_eq((row.attachment_id : String), original)
     })
   })
 }

@@ -19,13 +19,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     set(alice, true)
     set(alice, true)
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT COUNT(*) AS n FROM merge_viewed_file")
-          .get_name("n") : Int64),
-        1L,
-      )
+      assert_eq((@db_test.viewed_file_count(client) : Int64), 1L)
     })
     try set(bob, true) catch {
       @domain.Forbidden(_) | @domain.NotFound(_) => ()
@@ -34,11 +28,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       _ => fail("private repository progress was writable by outsider")
     }
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE repository SET visibility='public' WHERE id=?", params=[
-          scope.id,
-        ]),
-      )
+      ignore(@db_test.publish_repository(client, scope.id))
     })
     assert_false(@repository.can_access_repository(pool, bob, repo, Write))
     set(bob, true)
@@ -98,16 +88,8 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     )
     assert_true(changed_progress[changed_readme.id].viewed == false)
     pool.with_client(client => {
-      ignore(
-        client.execute("DELETE FROM merge_request WHERE id=?", params=[mr.id]),
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT COUNT(*) AS n FROM merge_viewed_file")
-          .get_name("n") : Int64),
-        0L,
-      )
+      ignore(@db_test.delete_merge_request(client, mr.id))
+      assert_eq((@db_test.viewed_file_count(client) : Int64), 0L)
     })
   })
 }

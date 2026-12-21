@@ -6,12 +6,7 @@ async test "inbox groups before pagination and marks only the submitted visible 
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, alice, repo)
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (?, ?, 'member')",
-          params=[scope.team_id, admin.id],
-        ),
-      )
+      ignore(@db_test.grant_team_membership(client, scope.team_id, admin.id))
     })
     let first = create_issue(pool, scope, alice, "First", "", Some(admin.id))
     let second = create_issue(pool, scope, alice, "Second", "", Some(admin.id))

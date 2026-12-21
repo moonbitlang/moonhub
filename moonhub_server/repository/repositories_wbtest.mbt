@@ -126,10 +126,7 @@ async test "interrupted repository jobs recover publication and honor the worker
       job.id.to_string(),
     )
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository_job SET status = 'running' WHERE repository_id = ?",
-        params=[job.id],
-      )
+      let _ = @db_test.start_repository_job(client, job.id)
     })
     assert_true(run_next_repository_job(pool, root, None))
     assert_eq(require_repository_job(pool, team, repo.name).status, "succeeded")
@@ -178,10 +175,7 @@ async test "interrupted clones remove their previous staging directory before re
     @fs.mkdir(previous)
     @fs.write_file("\{previous}/partial", "interrupted clone")
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE repository_job SET status = 'running', stage_token = ? WHERE repository_id = ?",
-        params=[token, job.id],
-      )
+      let _ = @db_test.claim_repository_job(client, token, job.id)
     })
     assert_true(run_next_repository_job(pool, root, None))
     assert_true(!@fs.exists(previous))
@@ -206,12 +200,7 @@ async test "a failed staging recovery marks its job failed and lets the queue ad
     let previous = "\{work}/\{job.id}-\{token}.git"
     @fs.write_file(previous, "unexpected file in staging")
     pool.with_client(c => {
-      ignore(
-        c.execute(
-          "UPDATE repository_job SET status='running', stage_token=? WHERE repository_id=?",
-          params=[token, job.id],
-        ),
-      )
+      ignore(@db_test.claim_repository_job(c, token, job.id))
     })
     assert_true(run_next_repository_job(pool, root, None))
     let failed = require_repository_job(pool, team, interrupted.name)

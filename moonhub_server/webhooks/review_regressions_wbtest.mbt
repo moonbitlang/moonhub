@@ -129,70 +129,44 @@ async test "failed recovery page advances to healthy repository and wraps fairly
       for i in 101..<=121 {
         let id = i.to_int64()
         ignore(
-          client.execute(
-            "INSERT INTO repository(id,team_id,name) VALUES(?,1,?)",
-            params=[id, "unavailable" + id.to_string()],
+          @db_test.seed_unavailable_repository(
+            client,
+            id,
+            "unavailable" + id.to_string(),
           ),
         )
         ignore(
-          client.execute(
-            "INSERT INTO webhook_ref_intent(repository_id,actor_id,source_key,reference,old_sha,new_sha,state) VALUES(?,1,?,'refs/tags/recovery-regression',?,?,'prepared')",
-            params=[id, id.to_string().pad_start(32, '0'), "0".repeat(40), sha],
+          @db_test.seed_webhook_intent(
+            client,
+            id,
+            id.to_string().pad_start(32, '0'),
+            "0".repeat(40),
+            sha,
           ),
         )
       }
-      ignore(client.execute("UPDATE repository SET name='original' WHERE id=1"))
-      ignore(client.execute("UPDATE repository SET name='demo' WHERE id=121"))
+      ignore(@db_test.rename_demo(client))
+      ignore(@db_test.claim_demo_name(client))
     })
     let cursor = recover_refs(pool, root)
     assert_eq(cursor, 120L)
     let cursor = recover_refs(pool, root, after=cursor)
     assert_eq(cursor, 121L)
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT state FROM webhook_ref_intent WHERE repository_id=121",
-          )
-          .get_name("state") : String),
-        "ready",
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT COUNT(*) AS count FROM webhook_event")
-          .get_name("count") : Int64),
-        1L,
-      )
+      assert_eq((@db_test.webhook_intent_state(client) : String), "ready")
+      assert_eq((@db_test.webhook_event_count(client) : Int64), 1L)
     })
     let cursor = recover_refs(pool, root, after=cursor)
     assert_eq(cursor, 0L)
     // Previously failed repositories are revisited after the scan wraps.
     pool.with_client(client => {
-      ignore(
-        client.execute("UPDATE repository SET name='finished' WHERE id=121"),
-      )
-      ignore(client.execute("UPDATE repository SET name='demo' WHERE id=101"))
+      ignore(@db_test.release_demo_name(client))
+      ignore(@db_test.reassign_demo_name(client))
     })
     assert_eq(recover_refs(pool, root, after=cursor), 120L)
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one(
-            "SELECT state FROM webhook_ref_intent WHERE repository_id=101",
-          )
-          .get_name("state") : String),
-        "ready",
-      )
-      assert_eq(
-        (
-          client
-          .query_one("SELECT COUNT(*) AS count FROM webhook_event")
-          .get_name("count") : Int64),
-        2L,
-      )
+      assert_eq((@db_test.previous_intent_state(client) : String), "ready")
+      assert_eq((@db_test.webhook_event_count(client) : Int64), 2L)
     })
     assert_eq(recover_refs(pool, root, after=121L), 0L)
   })
@@ -238,12 +212,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
         }
         for step in 0..<5 {
           pool.with_client(client => {
-            ignore(
-              client.execute(
-                "UPDATE webhook_delivery SET next_attempt_at=datetime('now') WHERE id=?",
-                params=[delivery],
-              ),
-            )
+            ignore(@db_test.retry_delivery(client, delivery))
           })
           assert_true(deliver_next(pool, policy))
           let result = deliveries(pool, actor, repo, id)[0]
@@ -252,12 +221,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
           assert_eq(result.status, if step == 4 { "failed" } else { "pending" })
           if step < 4 {
             pool.with_client(client => {
-              let seconds : Int64 = client
-                .query_one(
-                  "SELECT CAST(strftime('%s',d.next_attempt_at) AS BIGINT)-CAST(strftime('%s',a.completed_at) AS BIGINT) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=?",
-                  params=[delivery],
-                )
-                .get_name("seconds")
+              let seconds : Int64 = @db_test.delivery_delay(client, delivery)
               let delay = [10L, 60L, 300L, 1800L][step]
               assert_true(seconds >= delay && seconds <= delay + 1L)
             })
@@ -273,13 +237,10 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
       code = 503
       assert_true(deliver_next(pool, policy))
       pool.with_client(client => {
-        let row = client.query_one(
-          "SELECT attempts,max_attempts,CAST(strftime('%s',d.next_attempt_at) AS BIGINT)-CAST(strftime('%s',a.completed_at) AS BIGINT) AS seconds FROM webhook_delivery d JOIN webhook_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts WHERE d.id=?",
-          params=[delivery],
-        )
-        assert_eq((row.get_name("attempts") : Int64), 12L)
-        assert_eq((row.get_name("max_attempts") : Int64), 16L)
-        let seconds : Int64 = row.get_name("seconds")
+        let row = @db_test.delivery_attempts(client, delivery)
+        assert_eq((row.attempts : Int64), 12L)
+        assert_eq((row.max_attempts : Int64), 16L)
+        let seconds : Int64 = row.seconds
         assert_true(seconds >= 10L && seconds <= 11L)
       })
       assert_true(

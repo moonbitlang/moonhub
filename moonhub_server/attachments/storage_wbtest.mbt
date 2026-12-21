@@ -21,21 +21,10 @@ async test "transferred issue and pull request attachments keep their bytes and 
       ("merge_activity", "body", MergeComment(1L)),
     ]
     pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(1,1,1,1,'Attached issue');
-          #|INSERT INTO merge_request(id,repository_id,number,author_id,title,source_branch,target_branch) VALUES(1,1,1,1,'Attached PR','feature','master');
-          #|INSERT INTO issue_activity(id,issue_id,actor_id,kind) VALUES(1,1,1,'comment');
-          #|INSERT INTO merge_activity(id,merge_request_id,actor_id,kind,version) VALUES(1,1,1,'comment',1);
-        ),
-      )
+      @db_test.seed_attachment_targets(client)
       client.with_transaction(tx => {
         for (table, column, target) in references {
-          ignore(
-            tx.execute("UPDATE \{table} SET \{column}=? WHERE id=1", params=[
-              before,
-            ]),
-          )
+          ignore(@db_test.set_target_markdown(tx, table, column, before))
           replace_references(tx, scope.id, alice.id, target, before)
         }
       })
@@ -54,17 +43,12 @@ async test "transferred issue and pull request attachments keep their bytes and 
     pool.with_client(client => {
       client.with_transaction(tx => {
         for (table, column, target) in references {
-          let content : String = tx
-            .query_one("SELECT \{column} AS markdown FROM \{table} WHERE id=1")
-            .get_name("markdown")
+          let content : String = @db_test.target_markdown(tx, column, table)
           assert_eq(content, after)
           replace_references(tx, moved.id, alice.id, target, content)
         }
       })
-      assert_eq(
-        client.query_all("SELECT * FROM attachment_reference").length(),
-        8,
-      )
+      assert_eq(@db_test.attachment_reference_count(client), 8)
     })
     assert_eq(read(pool, root, moved, alice, image.id).bytes, bytes)
     assert_eq(read(pool, root, moved, alice, file.id).bytes, b"report")
@@ -106,13 +90,7 @@ async test "attachment uploads reject a captured scope after transfer and source
       _ => fail("upload accepted a stale repository identity")
     }
     pool.with_client(client => {
-      assert_true(
-        client
-        .query_all("SELECT id FROM attachment WHERE repository_id=?", params=[
-          scope.id,
-        ])
-        .is_empty(),
-      )
+      assert_true(@db_test.repository_attachment_count(client, scope.id) == 0)
     })
   })
 }
@@ -138,12 +116,7 @@ async test "ordinary attachment links claim files and reject file image embeds" 
     assert_eq(download.bytes, b"%PDF-1.7\nfixture")
     pool.with_client(client => {
       client.with_transaction(tx => {
-        ignore(
-          tx.execute(
-            "INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(99,?,99,?,'Files')",
-            params=[scope.id, alice.id],
-          ),
-        )
+        ignore(@db_test.seed_attached_issue(tx, scope.id, alice.id))
         replace_references(tx, scope.id, alice.id, Issue(99L), markdown(file))
         try
           replace_references(
@@ -159,12 +132,7 @@ async test "ordinary attachment links claim files and reject file image embeds" 
         } noraise {
           _ => fail("non-image file accepted as an embedded image")
         }
-        assert_eq(
-          tx
-          .query_all("SELECT attachment_id FROM attachment_reference")
-          .length(),
-          1,
-        )
+        assert_eq(@db_test.referenced_attachment_count(tx), 1)
       })
     })
     assert_eq(read(pool, root, scope, admin, file.id).bytes, download.bytes)
@@ -219,12 +187,7 @@ async test "managed images enforce repository access and transactional claims" {
     let body = "![test](\{image.url})"
     pool.with_client(client => {
       client.with_transaction(tx => {
-        ignore(
-          tx.execute(
-            "INSERT INTO issue(id, repository_id, number, author_id, title) VALUES(99, ?, 99, ?, 'Image')",
-            params=[scope.id, alice.id],
-          ),
-        )
+        ignore(@db_test.seed_attachment_activity(tx, scope.id, alice.id))
         replace_references(tx, scope.id, alice.id, Issue(99L), body)
       })
     })
@@ -239,32 +202,18 @@ async test "managed images enforce repository access and transactional claims" {
         }
         replace_references(tx, scope.id, alice.id, Issue(99L), "removed")
       })
-      ignore(
-        client.execute(
-          "UPDATE attachment SET created_at = datetime('now', '-2 days')",
-        ),
-      )
+      ignore(@db_test.age_attachments(client))
     })
     cleanup_pending(pool, root)
     assert_true(@fs.exists(storage_path(root, image.id)))
     let pending = upload(pool, root, scope, alice, "abandoned.png", bytes)
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE attachment SET created_at = datetime('now', '-2 days') WHERE id = ?",
-          params=[pending.id],
-        ),
-      )
+      ignore(@db_test.age_attachment(client, pending.id))
     })
     cleanup_pending(pool, root)
     assert_false(@fs.exists(storage_path(root, pending.id)))
-    assert_true(
-      pool.with_client(client => {
-        client.query_opt("SELECT id FROM attachment WHERE id = ?", params=[
-          pending.id,
-        ])
-      })
-      is None,
+    assert_false(
+      pool.with_client(client => @db_test.attachment_exists(client, pending.id)),
     )
     assert_true(pool.with_client(client => @db_test.foreign_keys_valid(client)))
   })
@@ -283,9 +232,7 @@ async test "inline data is validated before writes and replaced with stable URLs
     assert_true(prepared.has_prefix("😀 ![sample](/alice/demo/attachments/"))
     assert_true(prepared.has_suffix(") end"))
     assert_false(prepared.contains("base64"))
-    let before = pool.with_client(client => {
-      client.query_all("SELECT id FROM attachment").length()
-    })
+    let before = pool.with_client(client => @db_test.attachment_count(client))
     for
       invalid in [
         body + " ![bad](data:image/png;base64,bad)",
@@ -301,9 +248,7 @@ async test "inline data is validated before writes and replaced with stable URLs
       }
     }
     assert_eq(
-      pool.with_client(client => {
-        client.query_all("SELECT id FROM attachment").length()
-      }),
+      pool.with_client(client => @db_test.attachment_count(client)),
       before,
     )
   })

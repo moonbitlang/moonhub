@@ -55,12 +55,8 @@ async test "a waiting writer rejects a replacement identity and leaves its refs 
       // The old request has captured its scope and is waiting for this lock.
       pool.with_client(client => {
         client.with_transaction(tx => {
-          ignore(
-            tx.execute("DELETE FROM repository WHERE id=?", params=[scope.id]),
-          )
-          ignore(
-            tx.execute("INSERT INTO repository(team_id,name) VALUES(1,'demo')"),
-          )
+          ignore(@db_test.delete_repository_in_transaction(tx, scope.id))
+          ignore(@db_test.recreate_demo(tx))
         })
       })
       @fs.rename(repo.git_dir(root), "\{root}/retired.git")
@@ -121,7 +117,7 @@ async test "mirror candidate selected before deletion cannot claim or recreate a
     assert_false(@fs.exists("\{root}/.mirrors/\{id}"))
     assert_true(claim_mirror(pool, id) is None)
     pool.with_client(client => {
-      assert_true(client.query_all("SELECT * FROM mirror_attempt").is_empty())
+      assert_true(@db_test.mirror_attempt_count(client) == 0)
     })
     cleanup_deleted_repositories(pool, root)
     let current = mirror_lock(root, id)
@@ -157,14 +153,7 @@ async test "mirror claim committed first blocks deletion and deletion committed 
       _ => fail("deleted a repository with a claimed mirror")
     }
     assert_true(can_access_repository(pool, actor, repo, Write))
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE repository_mirror SET status='failed' WHERE id=?",
-          params=[id],
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.fail_mirror(client, id)))
     delete_repository(pool, root, actor, repo, 1L, repo.path())
     assert_true(claim_mirror(pool, id) is None)
     assert_false(@fs.exists("\{root}/.mirrors/\{id}"))
@@ -238,12 +227,7 @@ async test "import publication rejects a replaced staging token without marking 
       let replacement = "f".repeat(32)
       assert_true(job.stage_token != replacement)
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE repository_job SET stage_token=? WHERE repository_id=?",
-            params=[replacement, job.id],
-          ),
-        )
+        ignore(@db_test.set_job_stage_token(client, replacement, job.id))
       })
       lock.close()
       assert_true(worker.wait())
@@ -276,9 +260,7 @@ async test "scope validation distinguishes absence from changed team or normaliz
       }
     }
     pool.with_client(client => {
-      ignore(
-        client.execute("DELETE FROM repository WHERE id=?", params=[scope.id]),
-      )
+      ignore(@db_test.delete_repository(client, scope.id))
     })
     try require_current_scope(pool, scope) catch {
       @domain.NotFound(_) => ()

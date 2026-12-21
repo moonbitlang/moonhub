@@ -13,12 +13,7 @@ async test "discussion lifecycle preserves old revisions replies reviews and sub
       pool, scope, dir, alice, "Discussions", "", "discussions", "master", false,
     )
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id, user_id, role) VALUES (?, ?, 'member')",
-          params=[scope.team_id, bob.id],
-        ),
-      )
+      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
     })
     submit_merge_review(pool, admin, mr, 1L, RequestChanges("Please fix this"))
     let discussion = list_merge_discussions(pool, scope, alice, mr, 1L)[0]

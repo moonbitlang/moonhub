@@ -37,27 +37,14 @@ async test "S3 release assets survive backend changes CI cleanup and repository 
     now.val += 864000000L
     remote.cleanup()
     assert_eq(remote.get(access, r.id).assets.length(), 1)
-    pool.with_client(c => {
-      ignore(
-        c.execute("DELETE FROM repository_release WHERE id=?", params=[r.id]),
-      )
-    })
+    pool.with_client(c => ignore(@db_test.delete_release(c, r.id)))
     assert_eq(
-      pool.with_client(c => {
-        (
-          c
-          .query_one("SELECT count(*) n FROM release_blob_garbage")
-          .get_name("n") : Int64)
-      }),
+      pool.with_client(c => (@db_test.release_garbage_total(c) : Int64)),
       1L,
     )
     remote.cleanup()
     now.val += 600001L
     remote.cleanup()
-    assert_true(
-      pool.with_client(c => {
-        c.query_all("SELECT * FROM release_blob_garbage").is_empty()
-      }),
-    )
+    assert_true(pool.with_client(c => @db_test.release_garbage_count(c) == 0))
   })
 }

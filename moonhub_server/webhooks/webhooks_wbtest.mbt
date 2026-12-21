@@ -23,11 +23,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
     } noraise {
       _ => fail("outsider listed hooks")
     }
-    pool.with_client(client => {
-      client.batch_execute(
-        "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member'); INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(1,1,1,2,'Before'); INSERT INTO issue_activity(issue_id,actor_id,kind,body) VALUES(1,2,'comment','Hello 世界');",
-      )
-    })
+    pool.with_client(client => @db_test.seed_webhook_membership(client))
     try ignore(list_hooks(pool, bob, repo)) catch {
       @domain.Forbidden(_) => ()
       err => raise err
@@ -36,9 +32,7 @@ async test "webhook authorization subscriptions snapshots and stale configuratio
     }
     let rows = deliveries(pool, actor, repo, id)
     assert_eq(rows.length(), 1)
-    pool.with_client(client => {
-      ignore(client.execute("UPDATE issue SET title='After' WHERE id=1"))
-    })
+    pool.with_client(client => ignore(@db_test.rename_issue(client)))
     try delivery_detail(pool, actor, repo, id, 0L) catch {
       @domain.NotFound(message~) => assert_eq(message, "delivery not found")
       err => raise err
@@ -188,13 +182,7 @@ async test "signed HTTP delivery retry redelivery and redirect rejection" {
       assert_eq(deliveries(pool, actor, repo, id)[0].status, "pending")
       assert_eq(deliveries(pool, actor, repo, id)[0].response_code, 503L)
       assert_false(deliver_next(pool, policy))
-      pool.with_client(client => {
-        ignore(
-          client.execute(
-            "UPDATE webhook_delivery SET next_attempt_at=datetime('now')",
-          ),
-        )
-      })
+      pool.with_client(client => ignore(@db_test.retry_failed_delivery(client)))
       response = 204
       assert_true(deliver_next(pool, policy))
       let delivery = deliveries(pool, actor, repo, id)[0]
@@ -233,38 +221,20 @@ async test "expired leases retry and revoked owners cancel without network" {
     ping(pool, actor, repo, id)
     let first = claim(pool).unwrap()
     assert_true(claim(pool) is None)
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "UPDATE webhook_delivery SET locked_at=datetime('now','-2 minutes')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.expire_delivery_claim(client)))
     let second = claim(pool).unwrap()
     assert_eq(first.id, second.id)
     assert_eq(second.attempt, 2L)
     assert_true(first.lease != second.lease)
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT error FROM webhook_attempt WHERE attempt=1",
-      )
-      assert_eq((row.get_name("error") : String), "Delivery lease expired")
-      ignore(
-        client.execute(
-          "UPDATE webhook_delivery SET locked_at=datetime('now','-2 minutes')",
-        ),
-      )
-      ignore(client.execute("UPDATE \"user\" SET status='disabled' WHERE id=1"))
+      let row = @db_test.first_attempt_error(client)
+      assert_eq((row.error : String), "Delivery lease expired")
+      ignore(@db_test.expire_delivery_claim(client))
+      ignore(@db_test.disable_alice(client))
     })
     assert_true(claim(pool) is None)
     pool.with_client(client => {
-      assert_eq(
-        (
-          client
-          .query_one("SELECT status FROM webhook_delivery")
-          .get_name("status") : String),
-        "cancelled",
-      )
+      assert_eq((@db_test.delivery_status(client) : String), "cancelled")
     })
   })
 }
@@ -286,13 +256,7 @@ async test "push events include contributors tags deletes and crash recovery ind
       true,
       Policy::new(),
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id,user_id,role) VALUES(1,2,'member')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.add_bob_to_alice(client)))
     let bob = @identity.active_user_by_name(pool, "bob")
     let sha = @gitops.branch_sha(repo.git_dir(root), "master")
     let zero = "0".repeat(40)
@@ -564,21 +528,11 @@ async test "rolled back business events never escape and changed hooks invalidat
       true,
       policy,
     )
-    pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO issue(id,repository_id,number,author_id,title) VALUES(1,1,1,1,'Rollback fixture')",
-        ),
-      )
-    })
+    pool.with_client(client => ignore(@db_test.seed_webhook_issue(client)))
     try
       pool.with_client(client => {
         client.with_transaction(async fn(tx) -> Unit {
-          ignore(
-            tx.execute(
-              "INSERT INTO issue_activity(issue_id,actor_id,kind,body) VALUES(1,1,'comment','Never commit')",
-            ),
-          )
+          ignore(@db_test.add_webhook_comment(tx))
           raise @domain.BadRequest(message="rollback")
         })
       })

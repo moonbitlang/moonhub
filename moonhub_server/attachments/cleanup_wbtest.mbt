@@ -16,11 +16,8 @@ async test "repository deletion journals attachments and retries partial cleanup
       repo.path(),
     )
     pool.with_client(client => {
-      assert_true(client.query_all("SELECT * FROM attachment").is_empty())
-      assert_eq(
-        client.query_all("SELECT * FROM attachment_file_garbage").length(),
-        1,
-      )
+      assert_true(@db_test.attachment_count(client) == 0)
+      assert_eq(@db_test.attachment_garbage_count(client), 1)
     })
     let uploader = @filelock.acquire(open_attachment_storage_lock(root))
     defer uploader.close()
@@ -33,24 +30,16 @@ async test "repository deletion journals attachments and retries partial cleanup
     @fs.mkdir(path + ".tmp")
     cleanup_pending(pool, root)
     pool.with_client(client => {
-      let row = client.query_one(
-        "SELECT attempts,last_error FROM attachment_file_garbage",
-      )
-      assert_eq((row.get_name("attempts") : Int64), 1L)
-      assert_false((row.get_name("last_error") : String).is_empty())
-      ignore(
-        client.execute(
-          "UPDATE attachment_file_garbage SET next_attempt_at=datetime('now')",
-        ),
-      )
+      let row = @db_test.attachment_cleanup_failure(client)
+      assert_eq((row.attempts : Int64), 1L)
+      assert_false((row.last_error : String).is_empty())
+      ignore(@db_test.retry_attachment_cleanup(client))
     })
     @fs.rmdir(path + ".tmp")
     cleanup_pending(pool, root)
     cleanup_pending(pool, root)
     pool.with_client(client => {
-      assert_true(
-        client.query_all("SELECT * FROM attachment_file_garbage").is_empty(),
-      )
+      assert_true(@db_test.attachment_garbage_count(client) == 0)
     })
   })
 }
@@ -70,12 +59,7 @@ async test "attachment cleanup survives restart and refuses traversal and storag
       lock.close()
       @fs.write_file(storage_path(root, id), "persisted")
       pool.with_client(client => {
-        ignore(
-          client.execute(
-            "INSERT INTO attachment_file_garbage(id) VALUES(?),('../outside')",
-            params=[id],
-          ),
-        )
+        ignore(@db_test.enqueue_attachment_cleanup(client, id))
       })
       pool.close()
       let reopened = @database.open_configured_database(
@@ -87,12 +71,10 @@ async test "attachment cleanup survives restart and refuses traversal and storag
       cleanup_pending(reopened, root)
       assert_false(@fs.exists(storage_path(root, id)))
       reopened.with_client(client => {
-        let rows = client.query_all(
-          "SELECT id,attempts FROM attachment_file_garbage",
-        )
+        let rows = @db_test.remaining_attachment_garbage(client)
         assert_eq(rows.length(), 1)
-        assert_eq((rows[0].get_name("id") : String), "../outside")
-        assert_eq((rows[0].get_name("attempts") : Int64), 1L)
+        assert_eq((rows[0].id : String), "../outside")
+        assert_eq((rows[0].attempts : Int64), 1L)
       })
       @fs.rename("\{root}/.attachments", "\{root}/safe")
       @fs.symlink(target="\{root}/safe", "\{root}/.attachments")

@@ -75,22 +75,14 @@ async test "retargeting identical commits versions reviews and merges only the n
     assert_eq(saved.version, 1L)
     assert_true(saved.anchor is Some({ head_sha, .. }) && head_sha == source)
     pool.with_client(client => {
-      let event = client.query_one(
-        "SELECT * FROM merge_activity WHERE merge_request_id = ? AND kind = 'retargeted'",
-        params=[mr.id],
-      )
-      assert_eq((event.get_name("actor_id") : Int64), actor.id.0)
-      assert_eq((event.get_name("version") : Int64), 2L)
+      let event = @db_test.merge_activity_rows(client, mr.id)
+      assert_eq((event.actor_id : Int64), actor.id.0)
+      assert_eq((event.version : Int64), 2L)
       assert_eq(
-        (event.get_name("body") : String),
+        (event.body : String),
         "Changed target branch from `master` to `release`.",
       )
-      assert_true(
-        client.query_opt(
-          "SELECT id FROM collaboration_event WHERE kind = 'retargeted' AND version = 2",
-        )
-        is Some(_),
-      )
+      assert_true(@db_test.review_event_count(client))
     })
     update_merge_request(
       pool,
@@ -235,12 +227,7 @@ async test "retarget failures preserve metadata and draft and conflict compariso
       assert_eq(current.edit_version.0, 1L)
     }
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "INSERT INTO team_member(team_id,user_id,role) VALUES (?,?,'member')",
-          params=[scope.team_id, bob.id],
-        ),
-      )
+      ignore(@db_test.grant_team_membership(client, scope.team_id, bob.id))
     })
     try
       update_merge_request(

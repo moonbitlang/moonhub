@@ -412,9 +412,7 @@ async test "merge execution rechecks permissions and deleted source branches" {
     )
     enqueue_merge(pool, scope, alice, mr, mr.version)
     pool.with_client(client => {
-      let _ = client.execute(
-        "DELETE FROM team_member WHERE team_id = 1 AND user_id = 1",
-      )
+      let _ = @db_test.remove_alice_membership(client)
     })
     assert_true(run_next_merge_job(pool, root))
     assert_eq(
@@ -423,9 +421,7 @@ async test "merge execution rechecks permissions and deleted source branches" {
     )
     assert_eq(@gitops.branch_sha(git_dir, "master"), base)
     pool.with_client(client => {
-      let _ = client.execute(
-        "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner')",
-      )
+      let _ = @db_test.restore_alice_membership(client)
     })
     enqueue_merge(
       pool,
@@ -477,10 +473,7 @@ async test "merge recovery uses its atomic receipt even after a later target pus
       .trim()
       .to_owned()
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE merge_job SET status = 'running', result_sha = ? WHERE merge_request_id = ?",
-        params=[result, mr.id],
-      )
+      let _ = @db_test.mark_merge_running(client, result, mr.id)
     })
     ignore(
       @gitops.merge_git(
@@ -502,12 +495,7 @@ async test "merge recovery uses its atomic receipt even after a later target pus
     assert_eq(@gitops.branch_sha(git_dir, "master"), advanced)
     assert_true(!run_next_merge_job(pool, root))
     let count : Int64 = pool.with_client(client => {
-      client
-      .query_one(
-        "SELECT COUNT(*) AS count FROM merge_activity WHERE merge_request_id = ? AND kind = 'merged'",
-        params=[mr.id],
-      )
-      .get_name("count")
+      @db_test.merge_activity_count(client, mr.id)
     })
     assert_eq(count, 1L)
   })
@@ -772,10 +760,7 @@ async test "mismatched merge receipts fail closed without blocking other queued 
     )
     enqueue_merge(pool, scope, alice, mr, 1L)
     pool.with_client(client => {
-      let _ = client.execute(
-        "UPDATE merge_job SET status = 'running', result_sha = ? WHERE merge_request_id = ?",
-        params=[base, mr.id],
-      )
+      let _ = @db_test.mark_merge_running(client, base, mr.id)
     })
     ignore(
       @gitops.merge_git(git_dir, [
@@ -844,12 +829,7 @@ async test "self approvals retain version, contributor and independent review ga
     }
     submit_merge_review(pool, alice, latest, 2L, Approve(""))
     pool.with_client(client => {
-      ignore(
-        client.execute(
-          "DELETE FROM team_member WHERE team_id = ? AND user_id = ?",
-          params=[scope.team_id, alice.id],
-        ),
-      )
+      ignore(@db_test.remove_team_member(client, scope.team_id, alice.id))
     })
     assert_eq(merge_review_counts(pool, scope, latest).0, 0L)
     assert_eq(
@@ -874,28 +854,10 @@ async test "commit PRs match current revisions and merges once within the reposi
       name: "demo",
     })
     let sha = "a".repeat(40)
-    pool.with_client(client => {
-      client.batch_execute(
-        (
-          #|INSERT INTO merge_request(id, repository_id, number, author_id, title, source_branch, target_branch, current_version, merged_sha) VALUES
-          #|(1,1,1,1,'source','one','main',1,NULL),
-          #|(2,1,2,1,'historical','two','main',2,NULL),
-          $|(3,1,3,1,'both','three','main',1,'\{sha}'),
-          $|(4,1,4,1,'merged','four','main',1,'\{sha}'),
-          $|(5,2,5,1,'another repository','five','main',1,'\{sha}');
-          #|INSERT INTO merge_revision(merge_request_id, version, source_sha, target_sha, base_sha) VALUES
-          $|(1,1,'\{sha}','t','b'), (2,1,'\{sha}','t','b'), (2,2,'other','t','b'),
-          $|(3,1,'\{sha}','t','b'), (4,1,'other','t','b'), (5,1,'\{sha}','t','b');
-        ),
-      )
-    })
+    pool.with_client(client => @db_test.seed_versioned_merge(client, sha))
     assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 1L])
     assert_eq(commit_pull_requests(pool, scope, "missing"), [])
-    pool.with_client(client => {
-      client.batch_execute(
-        "UPDATE merge_request SET current_version=1 WHERE id=2",
-      )
-    })
+    pool.with_client(client => @db_test.reset_merge_version(client))
     assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 2L, 1L])
   })
 }
