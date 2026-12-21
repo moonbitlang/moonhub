@@ -3,7 +3,7 @@ async test "team invitations require an active account and deduplicate username 
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
     pool.with_client(client => {
       ignore(@db_test.set_bob_address(client))
-      ignore(@db_test.disable_admin_account(client))
+      @db_test.set_user_status(client, @db_test.admin_id, "disabled")
     })
     let path = "/workshop/-/invitations"
     let (created, _) = @web_testkit.http_post_path_with_cookie(

@@ -84,11 +84,11 @@ async test "revoked or disabled SSH identities cannot authenticate or open anoth
       _ => fail("accepted a duplicate identity key")
     }
     pool.with_client(client => {
-      let _ = @db_test.disable_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     assert_true(authorized_ssh_key(pool, key) is None)
     pool.with_client(client => {
-      let _ = @db_test.activate_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "active")
       let _ = @db_test.revoke_ssh_key(client, id)
     })
     assert_true(authorized_ssh_key(pool, key) is None)

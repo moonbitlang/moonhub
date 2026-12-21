@@ -65,7 +65,8 @@ executable. The CLI does not depend on server or runner modules.
 | `moonhub_server/web/client` | Browser-only Rabbita state, page subscriptions and hydration entry point |
 | `web/assets` | Asset manifest, asset tags and static file serving |
 | `web/views/*` | Feature-specific routes, request handling, rendering and HTTP tests |
-| `test_support` | Disposable database/Git fixtures, mock import transport and SMTP server |
+| `database/test_support` | Disposable PostgreSQL databases, historical schemas, typed test data and database error simulation |
+| `test_support` | Git fixtures, mock import transport, SMTP server and cross-component setup |
 | `web/testkit` | Shared HTTP clients, cookies and application fixtures for Web tests |
 
 The page packages are grouped by feature, not by individual URL:
@@ -204,9 +205,10 @@ Page packages depend on business services and shared Web infrastructure, never
 on other page packages or the application composition package in production.
 Shared rendering belongs in `web/ui`, not in a sibling page package.
 
-Production packages never import `test_support` or `web/testkit`. Tests import
-these fixtures with `for "wbtest"`; `web/testkit` itself reuses the lower-level
-`test_support` fixtures. Business tests do not import Web packages or start an
+Production packages never import `database/test_support`, `test_support` or
+`web/testkit`. Use test imports for these packages. Both fixture packages can
+use `database/test_support` as `@db_test`. The Web testkit also reuses
+`test_support`. Business tests do not import Web packages or start an
 HTTP server. Tests that exercise routes, cookies, CSRF or HTML live beside their
 page feature, even when they span services. HTTP fixtures can compose the full
 application to exercise integrations without coupling production page packages.
@@ -526,9 +528,9 @@ another connection. Keep bulk reads, pagination, advisory locks, conditional
 writes and atomic claims intact. Query packages may use shared models and pure
 decoders. They cannot import services, sibling query packages or Web code.
 
-Only the database root imports MoonDB and its PostgreSQL driver. The package
-check enforces this rule for native and JS production dependencies. Test-only
-imports are allowed.
+Only the database root imports the PostgreSQL driver. The database root and
+`database/test_support` can import MoonDB. The package check covers native
+and JS dependencies, including test imports.
 
 Return an optional model for a missing row, a Boolean for existence, or a
 domain-specific enum when callers need to distinguish outcomes. For example,
@@ -539,9 +541,16 @@ stored permissions to the caller so token management can show a warning while
 authentication rejects the credential. The package check uses Moon IDE to
 reject references to AppError constructors in production query code.
 
-The package check resolves driver methods with Moon IDE and rejects production
-calls outside database. It excludes test files, test blocks and the test_support
-and web/testkit fixture packages. The driver methods remain public because
+The package check resolves driver methods with Moon IDE, including references in
+test blocks and shared fixtures. Direct calls belong in database packages and
+the database root's whitebox tests for the driver, constraints and migrations.
+Business and Web tests use domain-specific functions in `@db_test`. These own
+SQL, binding, decoding, schema setup and simulated driver errors. They accept
+the existing handle and return scalar values, models or test structs. Tests
+retain assertions, transaction scope, locking and concurrent operations.
+The fixture package imports no service, Web or other fixture package.
+
+The driver methods remain public because
 MoonBit query packages are separate compilation units. Generated interfaces
 and the resolved import graph guard against leaking driver types to services.
 The workflow package supplies pure workflow models and decoders to Runtime and

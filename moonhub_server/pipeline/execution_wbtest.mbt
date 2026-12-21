@@ -893,7 +893,9 @@ async test "revoked repository grant and revoked actor both stop active attempts
       )
       ignore(coordinator.runtime.start(id, attempt_secret, 1))
       if revoke_actor {
-        pool.with_client(client => ignore(@db_test.demote_alice(client)))
+        pool.with_client(client => {
+          @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
+        })
       } else {
         coordinator.runtime.set_provider_scope(
           @identity.active_user_by_name(pool, "admin"),

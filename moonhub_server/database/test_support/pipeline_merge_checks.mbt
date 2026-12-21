@@ -98,18 +98,6 @@ pub async fn mark_branches_unavailable(
 }
 
 ///|
-pub async fn demote_team_member(
-  client : @database.DbClient,
-  scope_team_id : Int64,
-  actor_id : @ids.UserId,
-) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role = 'member' WHERE team_id = ? AND user_id = ?",
-    params=[scope_team_id, actor_id],
-  )
-}
-
-///|
 pub async fn merge_check_id(
   client : @database.DbTransaction,
   mr_id : Int64,

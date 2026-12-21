@@ -54,31 +54,7 @@ pub async fn blob_pending_cleanup(
 }
 
 ///|
-pub async fn enqueue_bad_blob(
-  client : @database.DbClient,
-  location : String,
-  not_before_ms : Int64,
-) -> Int32 {
-  client.execute(
-    "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,'location','namespace',?)",
-    params=[location, not_before_ms],
-  )
-}
-
-///|
-pub async fn enqueue_good_blob(
-  client : @database.DbClient,
-  good : String,
-  clock_val : Int64,
-) -> Int32 {
-  client.execute(
-    "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,'good','namespace',?)",
-    params=[good, clock_val],
-  )
-}
-
-///|
-pub async fn enqueue_unreachable_blob(
+pub async fn enqueue_blob_cleanup(
   client : @database.DbClient,
   location : String,
   key : String,
@@ -87,18 +63,6 @@ pub async fn enqueue_unreachable_blob(
   client.execute(
     "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,?,'namespace',?)",
     params=[location, key, not_before_ms],
-  )
-}
-
-///|
-pub async fn enqueue_healthy_blob(
-  client : @database.DbClient,
-  good : String,
-  clock_val : Int64,
-) -> Int32 {
-  client.execute(
-    "INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms) VALUES(?,'healthy','namespace',?)",
-    params=[good, clock_val],
   )
 }
 

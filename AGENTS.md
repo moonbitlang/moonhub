@@ -31,8 +31,9 @@ You can browse and install extra skills here:
 - Web feature modules obtain app-scoped dependencies with `ctx.require` during
   initialization. Register dependencies in `web/dependencies.mbt`; keep custom
   bootstrap configuration reads at the application boundary.
-- Import `test_support` and `web/testkit` only for tests, never in production
-  packages. The Web testkit may reuse the lower-level test fixtures.
+- Import `database/test_support` as `@db_test`, `test_support` and `web/testkit`
+  only in tests. The latter two fixture packages can reuse `@db_test`, and
+  the Web testkit can also reuse `test_support`.
 - Run `node scripts/check-package-boundaries.cjs` after changing package imports.
 
 ## Coding convention
@@ -195,4 +196,9 @@ production read-only deploy key intact.
 - Keep authorization, validation and transaction scope in services. Pass the
   same transaction to every participating domain. See docs/architecture.md.
 - Run `node scripts/check-package-boundaries.cjs` after changing database access.
-  Production references to driver methods outside database fail this check.
+  The check covers tests and fixture packages as well as production code.
+- Put test SQL, parameter binding, decoding and simulated database errors in
+  `moonhub_server/database/test_support`. Group helpers by domain and reuse the
+  caller's client, transaction or snapshot. Return typed results. Keep assertions
+  and concurrency in the tests. Only database root whitebox tests may exercise
+  driver calls directly. Do not import MoonDB or PostgreSQL in business or Web tests.

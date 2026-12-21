@@ -204,7 +204,7 @@ async test "pipeline creation and reads enforce current repository permissions" 
       2L,
     )
     pool.with_client(client => {
-      let _ = @db_test.demote_site_admin(client)
+      @db_test.set_site_admin(client, @db_test.admin_id, false)
     })
     try
       ignore(
@@ -219,7 +219,7 @@ async test "pipeline creation and reads enforce current repository permissions" 
       _ => fail("stale admin identity bypassed permission checks")
     }
     pool.with_client(client => {
-      let _ = @db_test.disable_alice(client)
+      @db_test.set_user_status(client, @db_test.alice_id, "disabled")
     })
     try ignore(@runtime.get_run(pool, alice, repo, run.number)) catch {
       @domain.NotFound(_) => ()
@@ -482,16 +482,16 @@ async test "attempt history and same-run dependency constraints are enforced" {
     )
     let job = @runtime.list_jobs(pool, alice, repo, run.number)[0]
     pool.with_client(client => {
-      let _ = @db_test.lease_first_attempt(client, job.id)
+      @db_test.lease_attempt(client, job.id, 1L)
       let rejected = try {
-        let _ = @db_test.lease_second_attempt(client, job.id)
+        @db_test.lease_attempt(client, job.id, 2L)
         false
       } catch {
         _ => true
       }
       assert_true(rejected)
       let _ = @db_test.complete_attempt(client, job.id)
-      let _ = @db_test.lease_second_attempt(client, job.id)
+      @db_test.lease_attempt(client, job.id, 2L)
       assert_eq(@db_test.attempts_for_job(client, job.id), 2)
       for
         mutation in [

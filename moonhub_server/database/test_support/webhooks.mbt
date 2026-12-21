@@ -2,10 +2,10 @@
 pub async fn seed_unavailable_repository(
   client : @database.DbClient,
   id : Int64,
-  value_2 : String,
+  name : String,
 ) -> Int32 {
   client.execute("INSERT INTO repository(id,team_id,name) VALUES(?,1,?)", params=[
-    id, value_2,
+    id, name,
   ])
 }
 
@@ -13,13 +13,13 @@ pub async fn seed_unavailable_repository(
 pub async fn seed_webhook_intent(
   client : @database.DbClient,
   id : Int64,
-  value_2 : String,
-  value_3 : String,
+  source_key : String,
+  old_sha : String,
   sha : String,
 ) -> Int32 {
   client.execute(
     "INSERT INTO webhook_ref_intent(repository_id,actor_id,source_key,reference,old_sha,new_sha,state) VALUES(?,1,?,'refs/tags/recovery-regression',?,?,'prepared')",
-    params=[id, value_2, value_3, sha],
+    params=[id, source_key, old_sha, sha],
   )
 }
 

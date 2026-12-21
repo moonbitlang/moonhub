@@ -40,7 +40,7 @@ async test "only site administrators can reveal invitation emails without exposi
     }
     for role in ["owner", "admin", "member"] {
       pool.with_client(client => {
-        let _ = @db_test.set_workshop_role(client, role)
+        @db_test.set_team_role(client, 3L, @db_test.alice_id, role)
       })
       let (_, listed) = @web_testkit.http_get_path_with_cookie(
         port, "/workshop", alice,
@@ -187,7 +187,7 @@ async test "revealing invitation credentials requires an active admin session an
     assert_eq(invited.code, 303)
     assert_true(invited.headers.get("location") is Some("/-/change-password"))
     pool.with_client(client => {
-      let _ = @db_test.demote_site_admin(client)
+      @db_test.set_site_admin(client, @db_test.admin_id, false)
     })
     let (demoted, _) = @web_testkit.http_post_path_with_cookie(
       port,

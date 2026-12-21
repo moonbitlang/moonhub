@@ -6,9 +6,25 @@ const service = ref('identity/example.mbt');
 assert.equal(violations('DbClient::execute', [service]).length, 1);
 assert.equal(violations('DbTransaction::query_one', [service, service]).length, 2);
 assert.deepEqual(violations('DbRow::get_name', [
-  { ...service, is_test: true }, ref('database/identity/user.mbt'),
-  ref('test_support/fixtures.mbt'), ref('web/testkit/web.mbt'),
+  ref('database/identity/user.mbt'), ref('database/test_support/mail.mbt'),
+  { ...ref('database/schema_wbtest.mbt'), is_test: true },
+  { ...ref('database/test_support/setup.mbt'), is_test: true },
 ]), []);
+for (const file of ['identity/example.mbt', 'mail/mail_test.mbt', 'web/context/errors_wbtest.mbt',
+  'test_support/fixtures.mbt', 'web/testkit/web.mbt', 'database/mail/mail_test.mbt']) {
+  for (const symbol of ['DbClient::query_one', 'DbTransaction::execute', 'DbReadSnapshot::query_all',
+    'DbClient::batch_execute', 'DbRow::get_name', 'DbParam', 'DbFromValue', 'DbRow']) {
+    assert.equal(violations(symbol, [{ ...ref(file), is_test: true }]).length, 1);
+  }
+}
+for (const file of ['test_support/fixtures.mbt', 'web/testkit/web.mbt']) {
+  assert.equal(violations('DbClient::execute', [ref(file)]).length, 1);
+}
+for (const type of ['@database.DbParam', '@database.DbFromValue', '@moondb.DbError', '@pgclient.Row']) {
+  assert.equal(checkInterface('pub fn fixture() -> ' + type), false);
+}
+assert.equal(checkInterface('import { "moonbit-community/postgres/client" }'), false);
+assert.equal(checkInterface('pub async fn state(@database.DbClient) -> String'), true);
 assert.equal(violations('DbParam', [ref('test_support/nested/file.mbt')]).length, 1);
 assert.deepEqual(violations('DiffExecutor::execute', [ref('gitops/structured_diff.mbt')]), []);
 assert.equal(checkInterface('pub fn list() -> Array[@database.DbRow]'), false);
@@ -37,13 +53,30 @@ for (const rel of ['database', 'identity/model', 'pipeline/workflow']) {
 for (const module of ['moonbitstack/moondb', 'moonbit-community/postgres']) {
   const driver = { module, rel: '' };
   checkDependencies(graph(server('database'), driver), 'native');
-  checkDependencies(graph(server('identity'), driver, ['whitebox-test']), 'native');
+  for (const kind of ['whitebox-test', 'blackbox-test']) {
+    for (const from of ['identity', 'web/context', 'test_support', 'web/testkit']) {
+      assert.throws(() => checkDependencies(graph(server(from), driver, [kind]), 'native'), /must not import/);
+    }
+  }
   for (const backend of ['native', 'js']) {
     for (const from of [server('web/client'), mail, { module: 'hackwaly/moonhub', rel: 'database' }]) {
       assert.throws(() => checkDependencies(graph(from, driver, ['whitebox-test', 'source']), backend), /must not import/);
     }
   }
 }
+
+const fixtures = server('database/test_support');
+for (const from of ['identity', 'database', 'database/mail', 'web/context']) {
+  assert.throws(() => checkDependencies(graph(server(from), fixtures), 'native'), /must not import/);
+  checkDependencies(graph(server(from), fixtures, ['whitebox-test']), 'native');
+  assert.throws(() => checkDependencies(graph(server(from), fixtures, ['source', 'whitebox-test']), 'native'), /must not import/);
+}
+for (const from of ['test_support', 'web/testkit']) {
+  checkDependencies(graph(server(from), fixtures), 'native');
+  assert.throws(() => checkDependencies(graph(fixtures, server(from)), 'native'), /must not import/);
+}
+checkDependencies(graph(fixtures, { module: 'moonbitstack/moondb', rel: '' }), 'native');
+assert.throws(() => checkDependencies(graph(fixtures, server('identity')), 'native'), /must not import/);
 
 // Exercise the actual entry point so disconnected policy checks cannot pass.
 if (require.main === module) {

@@ -201,9 +201,7 @@ async test "provider label edits require a current administrator and a nonrevoke
     } noraise {
       _ => fail("non-admin changed labels")
     }
-    pool.with_client(client => {
-      ignore(@db_test.revoke_site_admin(client, admin.id))
-    })
+    pool.with_client(client => @db_test.set_site_admin(client, admin.id, false))
     try
       coordinator.runtime.set_provider_labels(admin, provider.id, labels)
     catch {
@@ -212,9 +210,7 @@ async test "provider label edits require a current administrator and a nonrevoke
     } noraise {
       _ => fail("stale administrator changed labels")
     }
-    pool.with_client(client => {
-      ignore(@db_test.restore_site_admin(client, admin.id))
-    })
+    pool.with_client(client => @db_test.set_site_admin(client, admin.id, true))
     coordinator.runtime.revoke_provider(admin, provider.id)
     for id in [provider.id, provider.id + 999L] {
       try coordinator.runtime.set_provider_labels(admin, id, labels) catch {

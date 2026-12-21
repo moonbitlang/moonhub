@@ -15,11 +15,6 @@ pub async fn succeed_jobs(
 }
 
 ///|
-pub async fn demote_site_admin(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE \"user\" SET is_site_admin = 0 WHERE id = 3")
-}
-
-///|
 pub async fn run_count(client : @database.DbClient) -> Int32 {
   client.query_all("SELECT id FROM pipeline_run").length()
 }
@@ -93,28 +88,6 @@ pub async fn seed_pipeline_accounts(client : @database.DbClient) -> Unit {
     "INSERT INTO team (id, name_key, display_name, kind) VALUES (1, 'alice', 'Alice', 'personal');\n" +
     "INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner');\n" +
     "INSERT INTO repository (id, team_id, name, visibility) VALUES (1, 1, 'demo', 'private');",
-  )
-}
-
-///|
-pub async fn lease_first_attempt(
-  client : @database.DbClient,
-  job_id : @ids.JobId,
-) -> Int32 {
-  client.execute(
-    "INSERT INTO pipeline_job_attempt (job_id, number, status) VALUES (?, 1, 'leased')",
-    params=[job_id],
-  )
-}
-
-///|
-pub async fn lease_second_attempt(
-  client : @database.DbClient,
-  job_id : @ids.JobId,
-) -> Int32 {
-  client.execute(
-    "INSERT INTO pipeline_job_attempt (job_id, number, status) VALUES (?, 2, 'leased')",
-    params=[job_id],
   )
 }
 
@@ -279,7 +252,7 @@ pub async fn expire_attempt_lease(
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
   client.execute(
-    "UPDATE pipeline_job_attempt SET lease_until_ms=?,deadline_ms=? WHERE attempt_id=?",
+    "UPDATE pipeline_job_attempt SET lease_until_ms=?,deadline_ms=? WHERE id=?",
     params=[lease_until_ms, deadline_ms, attempt_id],
   )
 }
@@ -322,21 +295,15 @@ pub async fn job_attempt_count(
 }
 
 ///|
-pub async fn revoke_site_admin(
+pub async fn lease_attempt(
   client : @database.DbClient,
-  reviewer_id : @ids.UserId,
-) -> Int32 {
-  client.execute("UPDATE \"user\" SET is_site_admin=0 WHERE id=?", params=[
-    reviewer_id,
-  ])
-}
-
-///|
-pub async fn restore_site_admin(
-  client : @database.DbClient,
-  reviewer_id : @ids.UserId,
-) -> Int32 {
-  client.execute("UPDATE \"user\" SET is_site_admin=1 WHERE id=?", params=[
-    reviewer_id,
-  ])
+  job_id : @ids.JobId,
+  number : Int64,
+) -> Unit {
+  ignore(
+    client.execute(
+      "INSERT INTO pipeline_job_attempt (job_id, number, status) VALUES (?, ?, 'leased')",
+      params=[job_id, number],
+    ),
+  )
 }

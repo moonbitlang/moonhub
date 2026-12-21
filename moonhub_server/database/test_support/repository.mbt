@@ -2,13 +2,13 @@
 pub async fn enqueue_busy_repository(
   client : @database.DbClient,
   id : Int64,
-  value_2 : String,
-  id_3 : Int64,
-  value_4 : String,
+  name : String,
+  resource_id : Int64,
+  path : String,
 ) -> Int32 {
   client.execute(
     "INSERT INTO repository_file_garbage(repository_id,owner,name,kind,resource_id,path,next_attempt_at) VALUES(?,'alice',?,'git',?,?,datetime('now','-1 minute'))",
-    params=[id, value_2, id_3, value_4],
+    params=[id, name, resource_id, path],
   )
 }
 
@@ -190,12 +190,12 @@ pub async fn configure_mirror_host(
   client : @database.DbClient,
   host_keys : String,
   active : Bool,
-  value_3 : String,
+  status : String,
   id : Int64,
 ) -> Int32 {
   client.execute(
     "UPDATE repository_mirror SET host_keys=?,active=?,status=? WHERE id=?",
-    params=[host_keys, active, value_3, id],
+    params=[host_keys, active, status, id],
   )
 }
 
@@ -276,17 +276,6 @@ pub async fn enable_push_pipeline(client : @database.DbClient) -> Int32 {
 }
 
 ///|
-pub async fn set_alice_role(
-  client : @database.DbClient,
-  role : String,
-) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role = ? WHERE team_id = 1 AND user_id = 1",
-    params=[role],
-  )
-}
-
-///|
 pub struct RefEventsForSourceRow {
   actor_id : Int64
   new_sha : String
@@ -354,11 +343,6 @@ pub async fn restore_public_visibility(client : @database.DbClient) -> Int32 {
 }
 
 ///|
-pub async fn disable_bob(client : @database.DbClient) -> Int32 {
-  client.execute("UPDATE \"user\" SET status = 'disabled' WHERE id = 2")
-}
-
-///|
 pub async fn start_repository_job(
   client : @database.DbClient,
   job_id : Int64,
@@ -390,23 +374,9 @@ pub async fn set_bob_role(client : @database.DbClient, role : String) -> Int32 {
 }
 
 ///|
-pub async fn demote_alice(client : @database.DbClient) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=1",
-  )
-}
-
-///|
 pub async fn replace_demo(client : @database.DbClient) -> Unit {
   client.batch_execute(
     "DELETE FROM repository WHERE id=1; INSERT INTO repository(team_id,name,visibility) VALUES(1,'demo','private');",
-  )
-}
-
-///|
-pub async fn promote_alice(client : @database.DbClient) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role='owner' WHERE team_id=1 AND user_id=1",
   )
 }
 
@@ -543,13 +513,6 @@ pub async fn replace_transfer_target(client : @database.DbClient) -> Unit {
 ///|
 pub async fn clear_repository_garbage(client : @database.DbClient) -> Unit {
   client.batch_execute("DELETE FROM repository_file_garbage")
-}
-
-///|
-pub async fn demote_workshop_owner(client : @database.DbClient) -> Unit {
-  client.batch_execute(
-    "UPDATE team_member SET role='member' WHERE team_id=3 AND user_id=1",
-  )
 }
 
 ///|
@@ -782,20 +745,6 @@ pub async fn seed_commit_run(
 ///|
 pub async fn publish_demo(client : @database.DbClient) -> Int32 {
   client.execute("UPDATE repository SET visibility='public' WHERE name='demo'")
-}
-
-///|
-pub async fn promote_bob(client : @database.DbClient) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role='admin' WHERE team_id=1 AND user_id=2",
-  )
-}
-
-///|
-pub async fn demote_bob(client : @database.DbClient) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=2",
-  )
 }
 
 ///|

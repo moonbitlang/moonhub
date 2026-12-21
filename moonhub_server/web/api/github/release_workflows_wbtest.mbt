@@ -257,7 +257,9 @@ async test "prereleases and untrusted release publishers do not create runs" {
       ).0,
       201,
     )
-    pool.with_client(c => ignore(@db_test.demote_alice(c)))
+    pool.with_client(c => {
+      @db_test.set_team_role(c, 1L, @db_test.alice_id, "member")
+    })
     assert_true(@pipeline.run_next_ref_event(pool, root))
     let revoked = @runtime.list_trigger_events(pool, actor, repo)[0]
     assert_eq(revoked.reference, "refs/tags/v1.0.3")

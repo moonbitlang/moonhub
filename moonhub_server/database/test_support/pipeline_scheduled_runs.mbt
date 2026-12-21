@@ -47,30 +47,8 @@ pub async fn retry_count(client : @database.DbClient) -> Int32 {
 }
 
 ///|
-pub async fn demote_scheduler(
-  client : @database.DbClient,
-  actor_id : @ids.UserId,
-) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role='member' WHERE team_id=1 AND user_id=?",
-    params=[actor_id],
-  )
-}
-
-///|
 pub async fn schedule_tick_count(client : @database.DbClient) -> Int32 {
   client.query_all("SELECT * FROM pipeline_schedule_tick").length()
-}
-
-///|
-pub async fn restore_scheduler(
-  client : @database.DbClient,
-  actor_id : @ids.UserId,
-) -> Int32 {
-  client.execute(
-    "UPDATE team_member SET role='owner' WHERE team_id=1 AND user_id=?",
-    params=[actor_id],
-  )
 }
 
 ///|

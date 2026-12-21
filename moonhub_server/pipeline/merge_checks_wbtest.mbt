@@ -1511,7 +1511,9 @@ async test "MR worker and merge worker reject changed target and revoked permiss
       latest,
       latest.version,
     )
-    pool.with_client(client => ignore(@db_test.demote_alice(client)))
+    pool.with_client(client => {
+      @db_test.set_team_role(client, 1L, @db_test.alice_id, "member")
+    })
     poll_merge_checks(pool, root)
     assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "error")
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
@@ -1633,7 +1635,7 @@ async test "optional pull request runs stop when their approving manager loses a
       let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
       pool.with_client(client => {
-        ignore(@db_test.demote_team_member(client, scope.team_id, actor.id))
+        @db_test.set_team_role(client, scope.team_id, actor.id, "member")
       })
       assert_true(coordinator.runtime.heartbeat(id, token, 1).cancel_requested)
       assert_false(@collaboration.merge_checks(pool, mr)[0].required)

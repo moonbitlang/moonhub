@@ -5,7 +5,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 
-const symbols = ['DbRow', 'DbParam', 'DbRow::get_name', 'DbClient::batch_execute'];
+const symbols = ['DbRow', 'DbParam', 'DbFromValue', 'DbRow::get_name', 'DbClient::batch_execute'];
 for (const handle of ['DbClient', 'DbTransaction', 'DbReadSnapshot']) {
   for (const method of ['query_all', 'query_one', 'query_opt', 'execute']) {
     if (handle !== 'DbReadSnapshot' || method !== 'execute') symbols.push(handle + '::' + method);
@@ -42,15 +42,18 @@ function violations(symbol, refs) {
   const failures = [];
   for (const ref of refs) {
     const file = path.relative(root, ref.path).split(path.sep).join('/');
-    if (ref.is_test) continue;
     if (appError) {
+      if (ref.is_test) continue;
       if (/^moonhub_server\/database\/[^/]+\//.test(file)) {
         failures.push(file + ':' + ref.range + ' uses ' + symbol + ' in a database query package');
       }
       continue;
     }
-    if (/^moonhub_server\/(database\/|(?:test_support|web\/testkit)\/[^/]+$)/.test(file)) continue;
-    failures.push(file + ':' + ref.range + ' uses ' + symbol + ' outside database');
+    const database = file.startsWith('moonhub_server/database/');
+    const driverTest = /^moonhub_server\/database\/[^/]+_wbtest\.mbt$/.test(file);
+    const fixture = file.startsWith('moonhub_server/database/test_support/');
+    if (database && (!ref.is_test || driverTest || fixture)) continue;
+    failures.push(file + ':' + ref.range + ' uses ' + symbol + ' outside the database driver boundary');
   }
   return failures;
 }
@@ -68,13 +71,21 @@ function inventory() {
 }
 
 function checkInterface(source) {
-  return !/\b(DbRow|DbParam|DbFromValue|\w+_sql)\b/.test(source);
+  return !/\b(DbRow|DbParam|DbFromValue|DbError|moondb|postgres|pgclient|pgpool|\w+_sql)\b/.test(source);
 }
 
-function forbiddenDependency(from, target) {
-  if (from.module === modules.server.name && from.rel === 'database') return false;
+function forbiddenDependency(from, target, production) {
+  const server = from.module === modules.server.name;
+  if (target.module === modules.server.name && target.rel === 'database/test_support') {
+    return production && !(server && ['test_support', 'web/testkit'].includes(from.rel));
+  }
+  if (server && from.rel === 'database') return false;
+  if (server && from.rel === 'database/test_support') {
+    if (target.module === modules.server.name) return target.rel !== 'database';
+    return target.module === 'moonbit-community/postgres';
+  }
   if (['moonbitstack/moondb', 'moonbit-community/postgres'].includes(target.module)) return true;
-  return from.module === modules.server.name && from.rel.startsWith('database/') &&
+  return production && server && from.rel.startsWith('database/') &&
     target.module === modules.server.name &&
     !['database', 'pipeline/workflow', 'identity/model', 'repository/model', 'gitops/model'].includes(target.rel);
 }
@@ -84,11 +95,11 @@ const workspace = new Set(Object.values(modules).map(module => module.name));
 function checkDependencies(graph, backend) {
   const failures = [];
   for (const edge of graph.edges) {
-    if (!edge.kinds.includes('source')) continue;
+    const production = edge.kinds.includes('source');
     const from = graph.nodes[edge.from];
     const target = graph.nodes[edge.to];
-    if (workspace.has(from.module) && forbiddenDependency(from, target)) {
-      failures.push(`${backend}: ${from.module}/${from.rel} must not import ${target.module}/${target.rel} in production`);
+    if (workspace.has(from.module) && forbiddenDependency(from, target, production)) {
+      failures.push(`${backend}: ${from.module}/${from.rel} must not import ${target.module}/${target.rel} in ${production ? 'production' : 'tests'}`);
     }
   }
   assert.deepEqual(failures, [], failures.join('\n'));
