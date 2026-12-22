@@ -1,4 +1,10 @@
 ///|
+// language = SQL
+let select_moonhub_schema_sql : String =
+  #|SELECT version
+  #|FROM moonhub_schema
+
+///|
 pub let database_schema_version : Int64 = 83L
 
 ///|
@@ -13,8 +19,7 @@ async fn database_asset_path(path : String) -> String {
 ///|
 pub async fn require_current_schema(pool : Database) -> Unit {
   let version = {
-    let sql = "SELECT version FROM moonhub_schema"
-    guard pool.query_opt(sql) is Some(row) else {
+    guard pool.query_opt(select_moonhub_schema_sql) is Some(row) else {
       raise @domain.BadRequest(message="cannot read database schema version")
     }
     row.get_name("version")
@@ -29,14 +34,19 @@ pub async fn require_current_schema(pool : Database) -> Unit {
 /// Refuse startup before serving or starting workers when old identities
 /// collide with system mounts. Preserve data for the documented offline recovery.
 async fn require_namespace_policy(client : DbReadSnapshot) -> Unit {
-  let rows = client.query_all(
-    (
-      #|SELECT name_key FROM team
-      #|UNION SELECT name_key FROM "user"
-      #|UNION SELECT name_key FROM invitation
-      #|WHERE status = 'sent' AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|SELECT name_key
+    #|FROM team
+    #|UNION
+    #|SELECT name_key
+    #|FROM "user"
+    #|UNION
+    #|SELECT name_key
+    #|FROM invitation
+    #|WHERE status = 'sent'
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+  let rows = client.query_all(sql)
   let conflicts : Array[String] = []
   for row in rows {
     let name : String = row.get_name("name_key")

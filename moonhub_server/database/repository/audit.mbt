@@ -6,12 +6,11 @@ pub async fn record_audit(
   kind : String,
   detail : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "INSERT INTO repository_audit(repository_id,actor_id,kind,detail) VALUES($1,$2,$3,$4)",
-      params=[repository_id.0, actor_id.0, kind, detail],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_audit (repository_id, actor_id, kind, detail)
+    #|VALUES ($1, $2, $3, $4)
+  ignore(tx.execute(sql, params=[repository_id.0, actor_id.0, kind, detail]))
 }
 
 ///|
@@ -30,11 +29,22 @@ pub async fn deleted_body(
   comment : Int64,
   merge_id : Int64,
 ) -> String {
+  // language = SQL
+  let sql =
+    #|SELECT (detail::jsonb ->> 'body') AS body
+    #|FROM repository_audit
+    #|WHERE repository_id = $1
+    #|  AND kind = 'mr_comment_deleted'
+    #|  AND (detail::jsonb ->> 'comment') = $2
+    #|  AND (detail::jsonb ->> 'mr') = $3
+    #|ORDER BY id DESC
+    #|LIMIT 1
   tx
-  .query_one(
-    "SELECT (detail::jsonb->>'body') AS body FROM repository_audit WHERE repository_id = $1 AND kind = 'mr_comment_deleted' AND (detail::jsonb->>'comment') = $2 AND (detail::jsonb->>'mr') = $3 ORDER BY id DESC LIMIT 1",
-    params=[repository_id.0, comment.to_string(), merge_id.to_string()],
-  )
+  .query_one(sql, params=[
+    repository_id.0,
+    comment.to_string(),
+    merge_id.to_string(),
+  ])
   .get_name("body")
 }
 

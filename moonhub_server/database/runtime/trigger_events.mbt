@@ -14,16 +14,35 @@ pub async fn list_trigger_events(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[TriggerEvent] {
-  let rows = client.query_all(
-    "SELECT * FROM repository_ref_event WHERE repository_id = $1 ORDER BY id DESC LIMIT 10",
-    params=[repository_id.0],
-  )
+  // language = SQL
+  let select_repository_ref_event_sql =
+    #|SELECT *
+    #|FROM repository_ref_event
+    #|WHERE repository_id = $1
+    #|ORDER BY id DESC
+    #|LIMIT 10
+  // language = SQL
+  let select_triggered_runs_sql =
+    #|SELECT p.*
+    #|FROM pipeline_current_run p
+    #|WHERE p.repository_id = $1
+    #|  AND p.trigger_event_id IN (
+    #|    SELECT id
+    #|    FROM repository_ref_event
+    #|    WHERE repository_id = $2
+    #|    ORDER BY id DESC
+    #|    LIMIT 10
+    #|  )
+    #|ORDER BY p.number
+  let rows = client.query_all(select_repository_ref_event_sql, params=[
+    repository_id.0,
+  ])
   let runs : Map[Int64, Array[Run]] = Map([])
   for
-    row in client.query_all(
-      "SELECT p.* FROM pipeline_current_run p WHERE p.repository_id = $1 AND p.trigger_event_id IN (SELECT id FROM repository_ref_event WHERE repository_id = $2 ORDER BY id DESC LIMIT 10) ORDER BY p.number",
-      params=[repository_id.0, repository_id.0],
-    ) {
+    row in client.query_all(select_triggered_runs_sql, params=[
+      repository_id.0,
+      repository_id.0,
+    ]) {
     let id : Int64 = row.get_name("trigger_event_id")
     let group = runs.get_or_default(id, [])
     group.push(Run::from_row(row))

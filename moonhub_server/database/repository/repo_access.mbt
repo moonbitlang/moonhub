@@ -10,16 +10,17 @@ pub async fn public_scope(
   owner : String,
   name : String,
 ) -> PublicScope? {
+  // language = SQL
+  let sql =
+    #|SELECT repository.id, repository.team_id
+    #|FROM repository
+    #|JOIN team ON team.id = repository.team_id
+    #|WHERE team.name_key = $1
+    #|  AND repository.name = $2
+    #|  AND repository.ready = TRUE
+    #|  AND repository.visibility = 'public'
   client
-  .query_opt(
-    (
-      #|SELECT repository.id, repository.team_id FROM repository
-      #|JOIN team ON team.id = repository.team_id
-      #|WHERE team.name_key = $1 AND repository.name = $2
-      #|  AND repository.ready = TRUE AND repository.visibility = 'public'
-    ),
-    params=[owner, name],
-  )
+  .query_opt(sql, params=[owner, name])
   .map(row => PublicScope::{
     id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),
@@ -33,18 +34,19 @@ pub async fn visible_names(
   owner : String,
   offset : Int64,
 ) -> Array[Name] {
+  // language = SQL
+  let sql =
+    #|SELECT t.name_key AS owner, r.name
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|JOIN collaboration_access access ON access.repository_id = r.id
+    #|WHERE access.user_id = $1
+    #|  AND ($2 = '' OR t.name_key = $3)
+    #|ORDER BY t.name_key, r.name
+    #|LIMIT 51
+    #|OFFSET $4
   client
-  .query_all(
-    (
-      #|SELECT t.name_key AS owner, r.name
-      #|FROM repository r JOIN team t ON t.id = r.team_id
-      #|JOIN collaboration_access access ON access.repository_id = r.id
-      #|WHERE access.user_id = $1 AND ($2 = '' OR t.name_key = $3)
-      #|ORDER BY t.name_key, r.name
-      #|LIMIT 51 OFFSET $4
-    ),
-    params=[actor_id.0, owner, owner, offset],
-  )
+  .query_all(sql, params=[actor_id.0, owner, owner, offset])
   .map(row => Name::{
     owner: row.get_name("owner"),
     name: row.get_name("name"),

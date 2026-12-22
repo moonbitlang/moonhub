@@ -13,16 +13,22 @@ pub async fn list_managed_keys(
   client : @database.Database,
   user : String,
 ) -> Array[ManagedKey] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  ssh_key.id,
+    #|  "user".name_key,
+    #|  ssh_key.title,
+    #|  ssh_key.fingerprint,
+    #|  ssh_key.last_used_at,
+    #|  ssh_key.revoked_at
+    #|FROM ssh_key
+    #|JOIN "user" ON "user".id = ssh_key.user_id
+    #|WHERE $1 = ''
+    #|  OR "user".name_key = $2
+    #|ORDER BY ssh_key.id
   client
-  .query_all(
-    (
-      #|SELECT ssh_key.id, "user".name_key, ssh_key.title, ssh_key.fingerprint,
-      #|  ssh_key.last_used_at, ssh_key.revoked_at
-      #|FROM ssh_key JOIN "user" ON "user".id = ssh_key.user_id
-      #|WHERE $1 = '' OR "user".name_key = $2 ORDER BY ssh_key.id
-    ),
-    params=[user, user],
-  )
+  .query_all(sql, params=[user, user])
   .map(row => {
     id: row.get_name("id"),
     name_key: row.get_name("name_key"),
@@ -35,8 +41,11 @@ pub async fn list_managed_keys(
 
 ///|
 pub async fn admin_revoke_key(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    "UPDATE ssh_key SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND revoked_at IS NULL",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE ssh_key
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+    #|  AND revoked_at IS NULL
+  client.execute(sql, params=[id])
 }

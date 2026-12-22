@@ -7,17 +7,23 @@ pub async fn delegation_target(
   admin : Bool,
   permission : String,
 ) -> @domain.RepositoryId? {
+  // language = SQL
+  let sql =
+    #|SELECT r.id
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|LEFT JOIN team_member m ON m.team_id = t.id
+    #|  AND m.user_id = $1
+    #|WHERE t.name_key = $2
+    #|  AND r.name = $3
+    #|  AND r.ready = TRUE
+    #|  AND (
+    #|    $4
+    #|    OR m.role IN ('owner', 'admin', 'member')
+    #|    OR ($5 = 'read' AND r.visibility = 'public')
+    #|  )
   tx
-  .query_opt(
-    (
-      #|SELECT r.id FROM repository r
-      #|JOIN team t ON t.id = r.team_id
-      #|LEFT JOIN team_member m ON m.team_id = t.id AND m.user_id = $1
-      #|WHERE t.name_key = $2 AND r.name = $3 AND r.ready = TRUE
-      #|  AND ($4 OR m.role IN ('owner', 'admin', 'member') OR ($5 = 'read' AND r.visibility = 'public'))
-    ),
-    params=[user_id.0, owner, name, admin, permission],
-  )
+  .query_opt(sql, params=[user_id.0, owner, name, admin, permission])
   .map(row => @ids.Id::new(row.get_name("id")))
 }
 
@@ -26,10 +32,14 @@ pub async fn requested_expiry(
   tx : @database.DbTransaction,
   minutes : Int64,
 ) -> String {
-  let row = tx.query_one(
-    "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' + $1::bigint * interval '1 minute', 'YYYY-MM-DD HH24:MI:SS') AS expiry",
-    params=[minutes],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  to_char(
+    #|    clock_timestamp() AT TIME ZONE 'UTC' + $1::bigint * interval '1 minute',
+    #|    'YYYY-MM-DD HH24:MI:SS'
+    #|  ) AS expiry
+  let row = tx.query_one(sql, params=[minutes])
   row.get_name("expiry")
 }
 
@@ -42,10 +52,18 @@ pub async fn insert_repository_token(
   permission : String,
   expires_at : String,
 ) -> Int64 {
-  let row = tx.query_one(
-    "INSERT INTO access_token(user_id, name, token_hash, permission, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-    params=[user_id.0, name, token_hash, permission, expires_at],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO access_token (user_id, name, token_hash, permission, expires_at)
+    #|VALUES ($1, $2, $3, $4, $5)
+    #|RETURNING id
+  let row = tx.query_one(sql, params=[
+    user_id.0,
+    name,
+    token_hash,
+    permission,
+    expires_at,
+  ])
   row.get_name("id")
 }
 
@@ -56,10 +74,11 @@ pub async fn record_delegation(
   parent_id : Int64,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO delegated_access_token(token_id, parent_token_id, repository_id) VALUES ($1, $2, $3)",
-    params=[id, parent_id, repository_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO delegated_access_token (token_id, parent_token_id, repository_id)
+    #|VALUES ($1, $2, $3)
+  tx.execute(sql, params=[id, parent_id, repository_id.0])
 }
 
 ///|
@@ -69,12 +88,14 @@ pub async fn matches_repository(
   owner : String,
   name : String,
 ) -> Bool {
-  reader.query_opt(
-    (
-      #|SELECT r.id FROM repository r JOIN team t ON t.id = r.team_id
-      #|WHERE r.id = $1 AND t.name_key = $2 AND r.name = $3 AND r.ready = TRUE
-    ),
-    params=[repository_id.0, owner, name],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT r.id
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.id = $1
+    #|  AND t.name_key = $2
+    #|  AND r.name = $3
+    #|  AND r.ready = TRUE
+  reader.query_opt(sql, params=[repository_id.0, owner, name]) is Some(_)
 }

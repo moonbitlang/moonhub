@@ -11,15 +11,17 @@ pub async fn deploy_key_binding(
   client : @database.Database,
   key_id : Int64,
 ) -> DeployBinding? {
-  let row = client.query_opt(
-    (
-      #|SELECT r.id, r.team_id, t.name_key AS owner, r.name, k.write_access
-      #|FROM repository_deploy_key k JOIN repository r ON r.id = k.repository_id
-      #|JOIN team t ON t.id = r.team_id
-      #|WHERE k.id = $1 AND k.revoked_at IS NULL AND r.ready = TRUE
-    ),
-    params=[key_id],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT r.id, r.team_id, t.name_key AS owner, r.name,
+    #|  k.write_access
+    #|FROM repository_deploy_key k
+    #|JOIN repository r ON r.id = k.repository_id
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE k.id = $1
+    #|  AND k.revoked_at IS NULL
+    #|  AND r.ready = TRUE
+  let row = client.query_opt(sql, params=[key_id])
   guard row is Some(row) else { return None }
   Some({
     id: @ids.Id::new(row.get_name("id")),

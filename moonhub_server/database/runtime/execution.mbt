@@ -1,92 +1,270 @@
 ///|
 // Refreshes can be pending while the last published comparison stays valid.
+// language = SQL
 let merge_check_execution_allowed : String =
-  #|(r.merge_check_id IS NULL OR EXISTS (
-  #|  SELECT 1 FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id
-  #|  WHERE c.id = r.merge_check_id AND m.status = 'open' AND m.draft = FALSE AND m.comparison_state = 'current'
-  #|    AND c.version = m.current_version AND c.generation = m.check_generation AND c.run_number = r.number
-  #|    AND (c.automatic = TRUE OR EXISTS (
-  #|      SELECT 1 FROM branch_required_check b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.workflow_path = c.workflow_path
-  #|    ))
-  #|)) AND (r.merge_group_id IS NULL OR EXISTS (
-  #|  SELECT 1 FROM merge_queue_group g WHERE g.id = r.merge_group_id
-  #|    AND g.state IN ('pending', 'checking', 'merged') AND g.head_sha = r.commit_sha
-  #|))
+  #|(
+  #|  r.merge_check_id IS NULL
+  #|  OR EXISTS (
+  #|    SELECT 1
+  #|    FROM merge_check c
+  #|    JOIN merge_request m ON m.id = c.merge_request_id
+  #|    WHERE c.id = r.merge_check_id
+  #|      AND m.status = 'open'
+  #|      AND m.draft = FALSE
+  #|      AND m.comparison_state = 'current'
+  #|      AND c.version = m.current_version
+  #|      AND c.generation = m.check_generation
+  #|      AND c.run_number = r.number
+  #|      AND (
+  #|        c.automatic = TRUE
+  #|        OR EXISTS (
+  #|          SELECT 1
+  #|          FROM branch_required_check b
+  #|          WHERE b.repository_id = m.repository_id
+  #|            AND b.branch = m.target_branch
+  #|            AND b.workflow_path = c.workflow_path
+  #|        )
+  #|      )
+  #|  )
+  #|)
+  #|  AND (
+  #|    r.merge_group_id IS NULL
+  #|    OR EXISTS (
+  #|      SELECT 1
+  #|      FROM merge_queue_group g
+  #|      WHERE g.id = r.merge_group_id
+  #|        AND g.state IN ('pending', 'checking', 'merged')
+  #|        AND g.head_sha = r.commit_sha
+  #|    )
+  #|  )
 
 ///|
+// language = SQL
 let provider_job_candidates : String =
-  $|SELECT j.id, j.run_id FROM pipeline_job j JOIN pipeline_current_run r ON r.id = j.run_id
-  $|JOIN pipeline_provider provider ON provider.id = $1
-  $|JOIN repository repo ON repo.id = r.repository_id JOIN "user" u ON u.id = r.requested_by_user_id
-  $|LEFT JOIN team_member tm ON tm.user_id = u.id AND tm.team_id = repo.team_id
-  $|WHERE j.status = 'queued' AND r.status IN ('queued', 'running') AND r.cancel_requested = FALSE AND repo.ready = TRUE
-  $|AND (NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id) OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
-  $|AND (j.requires_containers=FALSE OR (provider.mode='asg' AND (provider.config_json::jsonb->>'execution_mode')='linux-ci'))
-  $|AND r.definition_version = $2
-  $|AND NOT EXISTS (SELECT 1 FROM pipeline_concurrency_slot s WHERE s.run_id=r.id AND (s.job_id IS NULL OR s.job_id=j.id) AND s.admitted=FALSE)
-  $|AND (j.matrix_group='' OR (SELECT COUNT(*) FROM pipeline_job siblings WHERE siblings.run_id=j.run_id AND siblings.matrix_group=j.matrix_group AND siblings.status IN ('leased','running')) < j.max_parallel)
-  $|AND \{merge_check_execution_allowed}
-  $|AND u.status = 'active' AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
-  $|AND (provider.repository_scope = 'all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id = provider.id AND g.repository_id = r.repository_id))
-  $|AND ((EXISTS (SELECT 1 FROM pipeline_job_runner_group g WHERE g.job_id=j.id)
-  $|  AND NOT EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label IN ('linux','windows','macos')))
-  $|OR EXISTS (SELECT 1 FROM pipeline_provider_label os WHERE os.provider_id=provider.id AND os.label=
-  $|  CASE WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='windows') THEN 'windows'
-  $|  WHEN EXISTS (SELECT 1 FROM pipeline_job_label os WHERE os.job_id=j.id AND os.label='macos') THEN 'macos' ELSE 'linux' END))
+  #|SELECT j.id, j.run_id
+  #|FROM pipeline_job j
+  #|JOIN pipeline_current_run r ON r.id = j.run_id
+  #|JOIN pipeline_provider provider ON provider.id = $1
+  #|JOIN repository repo ON repo.id = r.repository_id
+  #|JOIN "user" u ON u.id = r.requested_by_user_id
+  #|LEFT JOIN team_member tm ON tm.user_id = u.id
+  #|  AND tm.team_id = repo.team_id
+  #|WHERE j.status = 'queued'
+  #|  AND r.status IN ('queued', 'running')
+  #|  AND r.cancel_requested = FALSE
+  #|  AND repo.ready = TRUE
+  #|  AND (
+  #|    NOT EXISTS (
+  #|      SELECT 1
+  #|      FROM pipeline_job_deployment d
+  #|      WHERE d.job_id = j.id
+  #|    )
+  #|    OR EXISTS (
+  #|      SELECT 1
+  #|      FROM pipeline_deployment_admission d
+  #|      WHERE d.job_id = j.id
+  #|    )
+  #|  )
+  #|  AND (
+  #|    j.requires_containers = FALSE
+  #|    OR (
+  #|      provider.mode = 'asg'
+  #|      AND (provider.config_json::jsonb ->> 'execution_mode') = 'linux-ci'
+  #|    )
+  #|  )
+  #|  AND r.definition_version = $2
+  #|  AND NOT EXISTS (
+  #|    SELECT 1
+  #|    FROM pipeline_concurrency_slot s
+  #|    WHERE s.run_id = r.id
+  #|      AND (s.job_id IS NULL OR s.job_id = j.id)
+  #|      AND s.admitted = FALSE
+  #|  )
+  #|  AND (
+  #|    j.matrix_group = ''
+  #|    OR (
+  #|      SELECT COUNT(*)
+  #|      FROM pipeline_job siblings
+  #|      WHERE siblings.run_id = j.run_id
+  #|        AND siblings.matrix_group = j.matrix_group
+  #|        AND siblings.status IN ('leased', 'running')
+  #|    ) < j.max_parallel
+  #|  )
+  $|  AND \{merge_check_execution_allowed}
+  #|  AND u.status = 'active'
+  #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+  #|  AND (
+  #|    provider.repository_scope = 'all'
+  #|    OR EXISTS (
+  #|      SELECT 1
+  #|      FROM pipeline_provider_repository g
+  #|      WHERE g.provider_id = provider.id
+  #|        AND g.repository_id = r.repository_id
+  #|    )
+  #|  )
+  #|  AND (
+  #|    (
+  #|      EXISTS (
+  #|        SELECT 1
+  #|        FROM pipeline_job_runner_group g
+  #|        WHERE g.job_id = j.id
+  #|      )
+  #|      AND NOT EXISTS (
+  #|        SELECT 1
+  #|        FROM pipeline_job_label os
+  #|        WHERE os.job_id = j.id
+  #|          AND os.label IN ('linux', 'windows', 'macos')
+  #|      )
+  #|    )
+  #|    OR EXISTS (
+  #|      SELECT 1
+  #|      FROM pipeline_provider_label os
+  #|      WHERE os.provider_id = provider.id
+  #|        AND os.label = CASE
+  #|          WHEN EXISTS (
+  #|            SELECT 1
+  #|            FROM pipeline_job_label os
+  #|            WHERE os.job_id = j.id
+  #|              AND os.label = 'windows'
+  #|          ) THEN 'windows'
+  #|          WHEN EXISTS (
+  #|            SELECT 1
+  #|            FROM pipeline_job_label os
+  #|            WHERE os.job_id = j.id
+  #|              AND os.label = 'macos'
+  #|          ) THEN 'macos'
+  #|          ELSE 'linux'
+  #|        END
+  #|    )
+  #|  )
 
 ///|
 // Apply routing to each queued candidate. OFFSET 0 prevents PostgreSQL from
 // pulling up EXISTS and expanding the routing view across historical jobs.
+// language = SQL
 let provider_job_route_select : String =
-  #|SELECT 1 FROM pipeline_provider_job_routing candidate
-  #|WHERE candidate.job_id=j.id AND candidate.provider_id=provider.id
+  #|SELECT 1
+  #|FROM pipeline_provider_job_routing candidate
+  #|WHERE candidate.job_id = j.id
+  #|  AND candidate.provider_id = provider.id
 
 ///|
+// language = SQL
 let attempt_select : String =
-  #|SELECT a.*, j.run_id, j.job_key, r.repository_id, r.requested_by_user_id,
-  #|  r.cancel_requested, r.definition_json, r.definition_version, r.commit_sha,
-  #|  repo.name AS repo_name, t.name_key AS owner_name, pinned.environment_json, expanded.definition_json AS job_definition_json
-  #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id
+  #|SELECT
+  #|  a.*,
+  #|  j.run_id,
+  #|  j.job_key,
+  #|  r.repository_id,
+  #|  r.requested_by_user_id,
+  #|  r.cancel_requested,
+  #|  r.definition_json,
+  #|  r.definition_version,
+  #|  r.commit_sha,
+  #|  repo.name AS repo_name,
+  #|  t.name_key AS owner_name,
+  #|  pinned.environment_json,
+  #|  expanded.definition_json AS job_definition_json
+  #|FROM pipeline_job_attempt a
+  #|JOIN pipeline_job j ON j.id = a.job_id
   #|JOIN pipeline_current_run r ON r.id = j.run_id
-  #|JOIN repository repo ON repo.id = r.repository_id JOIN team t ON t.id = repo.team_id
-  #|LEFT JOIN pipeline_job_environment pinned ON pinned.job_id=j.id
-  #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
+  #|JOIN repository repo ON repo.id = r.repository_id
+  #|JOIN team t ON t.id = repo.team_id
+  #|LEFT JOIN pipeline_job_environment pinned ON pinned.job_id = j.id
+  #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id = j.id
 
 ///|
 // Correlate authorization with one attempt. Keep the deployment and group
 // views inside EXISTS so that membership never multiplies result rows.
+// language = SQL
 let attempt_allowed : String =
-  $|(NOT EXISTS (SELECT 1 FROM pipeline_job_deployment d WHERE d.job_id=j.id)
-  $| OR EXISTS (SELECT 1 FROM pipeline_deployment_admission d WHERE d.job_id=j.id))
-  $|AND EXISTS (
-  $| SELECT 1 FROM pipeline_provider p JOIN "user" u ON u.id=r.requested_by_user_id
-  $| LEFT JOIN team_member tm ON tm.user_id=u.id AND tm.team_id=repo.team_id
-  $| WHERE p.id=a.provider_id AND p.revoked=FALSE AND repo.ready=TRUE AND u.status='active'
-  $| AND (u.is_site_admin=TRUE OR tm.role IN ('owner','admin'))
-  $| AND (p.repository_scope='all' OR EXISTS (SELECT 1 FROM pipeline_provider_repository g WHERE g.provider_id=p.id AND g.repository_id=repo.id))
-  $| AND (j.requires_containers=FALSE OR (p.mode='asg' AND (p.config_json::jsonb->>'execution_mode')='linux-ci'))
-  $|)
-  $|AND EXISTS (SELECT 1 FROM pipeline_provider_job_group g WHERE g.job_id=j.id AND g.provider_id=a.provider_id)
-  $|AND \{merge_check_execution_allowed}
+  #|(
+  #|  NOT EXISTS (
+  #|    SELECT 1
+  #|    FROM pipeline_job_deployment d
+  #|    WHERE d.job_id = j.id
+  #|  )
+  #|  OR EXISTS (
+  #|    SELECT 1
+  #|    FROM pipeline_deployment_admission d
+  #|    WHERE d.job_id = j.id
+  #|  )
+  #|)
+  #|  AND EXISTS (
+  #|    SELECT 1
+  #|    FROM pipeline_provider p
+  #|    JOIN "user" u ON u.id = r.requested_by_user_id
+  #|    LEFT JOIN team_member tm ON tm.user_id = u.id
+  #|      AND tm.team_id = repo.team_id
+  #|    WHERE p.id = a.provider_id
+  #|      AND p.revoked = FALSE
+  #|      AND repo.ready = TRUE
+  #|      AND u.status = 'active'
+  #|      AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+  #|      AND (
+  #|        p.repository_scope = 'all'
+  #|        OR EXISTS (
+  #|          SELECT 1
+  #|          FROM pipeline_provider_repository g
+  #|          WHERE g.provider_id = p.id
+  #|            AND g.repository_id = repo.id
+  #|        )
+  #|      )
+  #|      AND (
+  #|        j.requires_containers = FALSE
+  #|        OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
+  #|      )
+  #|  )
+  #|  AND EXISTS (
+  #|    SELECT 1
+  #|    FROM pipeline_provider_job_group g
+  #|    WHERE g.job_id = j.id
+  #|      AND g.provider_id = a.provider_id
+  #|  )
+  $|  AND \{merge_check_execution_allowed}
 
 ///|
+// language = SQL
 let attempt_from : String =
-  #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id
-  #|JOIN pipeline_current_run r ON r.id=j.run_id JOIN repository repo ON repo.id=r.repository_id
+  #|FROM pipeline_job_attempt a
+  #|JOIN pipeline_job j ON j.id = a.job_id
+  #|JOIN pipeline_current_run r ON r.id = j.run_id
+  #|JOIN repository repo ON repo.id = r.repository_id
 
 ///|
 /// Embed as a derived table with $1 bound to the current time in milliseconds.
 /// Check authorized separately so a source reader can persist a revocation.
+// language = SQL
 let running_attempt_sql : String =
-  $|SELECT a.id, a.job_id, a.token_hash, a.execution_id, r.id AS run_id,
-  $| r.repository_id, r.commit_sha, repo.team_id, repo.name AS repo_name,
-  $| (r.cancel_requested=FALSE AND \{attempt_allowed}) AS authorized
+  #|SELECT
+  #|  a.id,
+  #|  a.job_id,
+  #|  a.token_hash,
+  #|  a.execution_id,
+  #|  r.id AS run_id,
+  #|  r.repository_id,
+  #|  r.commit_sha,
+  #|  repo.team_id,
+  #|  repo.name AS repo_name,
+  $|  (r.cancel_requested = FALSE AND \{attempt_allowed}) AS authorized
   $|\{attempt_from}
-  $|WHERE a.status='running' AND j.status='running' AND r.status='running'
-  $| AND a.cancel_at_ms IS NULL AND a.lease_until_ms>$1 AND a.deadline_ms>$1
+  #|WHERE a.status = 'running'
+  #|  AND j.status = 'running'
+  #|  AND r.status = 'running'
+  #|  AND a.cancel_at_ms IS NULL
+  #|  AND a.lease_until_ms > $1
+  #|  AND a.deadline_ms > $1
 
 ///|
-let expired_attempt_condition : String = "a.status <> 'completed' AND (a.lease_until_ms IS NULL OR a.lease_until_ms <= $1 OR a.deadline_ms <= $2 OR a.cancel_at_ms + $3 <= $4)"
+// language = SQL
+let expired_attempt_condition : String =
+  #|a.status <> 'completed'
+  #|  AND (
+  #|    a.lease_until_ms IS NULL
+  #|    OR a.lease_until_ms <= $1
+  #|    OR a.deadline_ms <= $2
+  #|    OR a.cancel_at_ms + $3 <= $4
+  #|  )
 
 ///|
 pub struct Attempt {
@@ -118,10 +296,12 @@ pub async fn authenticated_attempt(
   id : @ids.AttemptId,
   hash : String,
 ) -> Attempt? {
-  let row = tx.query_opt(
-    "\{attempt_select} WHERE a.id = $1 AND a.token_hash = $2",
-    params=[id.0, hash],
-  )
+  // language = SQL
+  let sql =
+    $|\{attempt_select}
+    #|WHERE a.id = $1
+    #|  AND a.token_hash = $2
+  let row = tx.query_opt(sql, params=[id.0, hash])
   guard row is Some(row) else { return None }
   Some({
     id: @ids.Id::new(row.get_name("id")),
@@ -155,11 +335,15 @@ pub async fn authenticate_attempt(
   id : @ids.AttemptId,
   hash : String,
 ) -> Bool {
-  client.query_opt(
-    "SELECT a.id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.id = $1 AND a.token_hash = $2",
-    params=[id.0, hash],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT a.id
+    #|FROM pipeline_job_attempt a
+    #|JOIN pipeline_job j ON j.id = a.job_id
+    #|JOIN pipeline_current_run r ON r.id = j.run_id
+    #|WHERE a.id = $1
+    #|  AND a.token_hash = $2
+  client.query_opt(sql, params=[id.0, hash]) is Some(_)
 }
 
 ///|
@@ -167,11 +351,13 @@ pub async fn attempt_allowed_now(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT a.id \{attempt_from} WHERE a.id=$1 AND \{attempt_allowed}",
-    params=[id.0],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT a.id
+    $|\{attempt_from}
+    #|WHERE a.id = $1
+    $|  AND \{attempt_allowed}
+  tx.query_opt(sql, params=[id.0]) is Some(_)
 }
 
 ///|
@@ -180,10 +366,12 @@ pub async fn request_attempt_cancel(
   id : @ids.AttemptId,
   now : Int64,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, $1) WHERE id = $2",
-    params=[now, id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
+    #|WHERE id = $2
+  let _ = tx.execute(sql, params=[now, id.0])
 }
 
 ///|
@@ -192,10 +380,12 @@ pub async fn renew_attempt(
   id : @ids.AttemptId,
   until : Int64,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET lease_until_ms = $1 WHERE id = $2",
-    params=[until, id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET lease_until_ms = $1
+    #|WHERE id = $2
+  let _ = tx.execute(sql, params=[until, id.0])
 }
 
 ///|
@@ -203,11 +393,14 @@ pub async fn unfinished_jobs(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT id FROM pipeline_job WHERE run_id = $1 AND status <> 'completed' LIMIT 1",
-    params=[run_id.0],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_job
+    #|WHERE run_id = $1
+    #|  AND status <> 'completed'
+    #|LIMIT 1
+  tx.query_opt(sql, params=[run_id.0]) is Some(_)
 }
 
 ///|
@@ -215,15 +408,20 @@ pub async fn run_outcomes(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> (Bool, Array[String]) {
-  let row = tx.query_one(
-    "SELECT cancel_requested FROM pipeline_current_run WHERE id = $1",
-    params=[run_id.0],
-  )
+  // language = SQL
+  let select_cancellation_sql =
+    #|SELECT cancel_requested
+    #|FROM pipeline_current_run
+    #|WHERE id = $1
+  // language = SQL
+  let select_pipeline_job_sql =
+    #|SELECT conclusion
+    #|FROM pipeline_job
+    #|WHERE run_id = $1
+  let row = tx.query_one(select_cancellation_sql, params=[run_id.0])
   let cancelled : Bool = row.get_name("cancel_requested")
   let conclusions : Array[String] = tx
-    .query_all("SELECT conclusion FROM pipeline_job WHERE run_id = $1", params=[
-      run_id.0,
-    ])
+    .query_all(select_pipeline_job_sql, params=[run_id.0])
     .map(row => row.get_name("conclusion"))
   (cancelled, conclusions)
 }
@@ -235,10 +433,17 @@ pub async fn finish_run(
   conclusion : String,
   now : Int64,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_current_run SET status = 'completed', conclusion = $1, finished_at_ms = $2, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3 AND status <> 'completed'",
-    params=[conclusion, now, run_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_current_run
+    #|SET
+    #|  status = 'completed',
+    #|  conclusion = $1,
+    #|  finished_at_ms = $2,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $3
+    #|  AND status <> 'completed'
+  let _ = tx.execute(sql, params=[conclusion, now, run_id.0])
 }
 
 ///|
@@ -248,10 +453,17 @@ pub async fn finish_attempt(
   conclusion : String,
   now : Int64,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET status = 'completed', conclusion = $1, finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), finished_at_ms = $2 WHERE id = $3 AND status <> 'completed'",
-    params=[conclusion, now, id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET
+    #|  status = 'completed',
+    #|  conclusion = $1,
+    #|  finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+    #|  finished_at_ms = $2
+    #|WHERE id = $3
+    #|  AND status <> 'completed'
+  let _ = tx.execute(sql, params=[conclusion, now, id.0])
 }
 
 ///|
@@ -259,11 +471,12 @@ pub async fn allows_failure(
   tx : @database.DbTransaction,
   job_id : @ids.JobId,
 ) -> Bool {
-  tx
-  .query_one("SELECT allow_failure FROM pipeline_job WHERE id=$1", params=[
-    job_id.0,
-  ])
-  .get_name("allow_failure")
+  // language = SQL
+  let sql =
+    #|SELECT allow_failure
+    #|FROM pipeline_job
+    #|WHERE id = $1
+  tx.query_one(sql, params=[job_id.0]).get_name("allow_failure")
 }
 
 ///|
@@ -273,12 +486,15 @@ pub async fn complete_job(
   effective : String,
   conclusion : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_job SET status='completed',conclusion=$1,actual_conclusion=$2 WHERE id=$3 AND status<>'completed'",
-      params=[effective, conclusion, job_id.0],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job
+    #|SET status = 'completed',
+    #|  conclusion = $1,
+    #|  actual_conclusion = $2
+    #|WHERE id = $3
+    #|  AND status <> 'completed'
+  ignore(tx.execute(sql, params=[effective, conclusion, job_id.0]))
 }
 
 ///|
@@ -287,11 +503,13 @@ pub async fn has_expired_attempt(
   now : Int64,
   grace : Int64,
 ) -> Bool {
-  client.query_opt(
-    "SELECT a.id FROM pipeline_job_attempt a WHERE \{expired_attempt_condition} LIMIT 1",
-    params=[now, now, grace, now],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT a.id
+    #|FROM pipeline_job_attempt a
+    $|WHERE \{expired_attempt_condition}
+    #|LIMIT 1
+  client.query_opt(sql, params=[now, now, grace, now]) is Some(_)
 }
 
 ///|
@@ -311,11 +529,16 @@ pub async fn expired_attempts(
   now : Int64,
   grace : Int64,
 ) -> Array[ExpiredAttempt] {
+  // language = SQL
+  let sql =
+    #|SELECT a.*, j.run_id
+    #|FROM pipeline_job_attempt a
+    #|JOIN pipeline_job j ON j.id = a.job_id
+    $|WHERE \{expired_attempt_condition}
+    #|ORDER BY a.lease_until_ms, a.id
+    #|LIMIT 100
   tx
-  .query_all(
-    "SELECT a.*, j.run_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE \{expired_attempt_condition} ORDER BY a.lease_until_ms, a.id LIMIT 100",
-    params=[now, now, grace, now],
-  )
+  .query_all(sql, params=[now, now, grace, now])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     job_id: @ids.Id::new(row.get_name("job_id")),
@@ -328,9 +551,16 @@ pub async fn expired_attempts(
 }
 
 ///|
+// language = SQL
+let select_pipeline_worker_sql : String =
+  #|SELECT id
+  #|FROM pipeline_worker
+  #|WHERE token_hash = $1
+
+///|
 pub async fn worker_id(tx : @database.DbTransaction, hash : String) -> Int64? {
   tx
-  .query_opt("SELECT id FROM pipeline_worker WHERE token_hash=$1", params=[hash])
+  .query_opt(select_pipeline_worker_sql, params=[hash])
   .map(row => row.get_name("id"))
 }
 
@@ -340,11 +570,13 @@ pub async fn provider_label(
   provider_id : Int64,
   runner_os : String,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT label FROM pipeline_provider_label WHERE provider_id=$1 AND label=$2",
-    params=[provider_id, runner_os],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT label
+    #|FROM pipeline_provider_label
+    #|WHERE provider_id = $1
+    #|  AND label = $2
+  tx.query_opt(sql, params=[provider_id, runner_os]) is Some(_)
 }
 
 ///|
@@ -353,11 +585,12 @@ pub async fn provider_seen(
   provider_id : Int64,
   now : Int64,
 ) -> Unit {
-  ignore(
-    tx.execute("UPDATE pipeline_provider SET last_seen_ms = $1 WHERE id = $2", params=[
-      now, provider_id,
-    ]),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_provider
+    #|SET last_seen_ms = $1
+    #|WHERE id = $2
+  ignore(tx.execute(sql, params=[now, provider_id]))
 }
 
 ///|
@@ -373,11 +606,17 @@ pub async fn previous_claim(
   request_id : String,
   worker_id : Int64?,
 ) -> PreviousClaim? {
+  // language = SQL
+  let sql =
+    #|SELECT a.id, CASE WHEN r.id IS NOT NULL THEN a.token_hash END AS token_hash
+    #|FROM pipeline_job_attempt a
+    #|JOIN pipeline_job j ON j.id = a.job_id
+    #|LEFT JOIN pipeline_current_run r ON r.id = j.run_id
+    #|WHERE a.provider_id = $1
+    #|  AND a.request_id = $2
+    #|  AND COALESCE(a.worker_id, 0) = $3
   tx
-  .query_opt(
-    "SELECT a.id, CASE WHEN r.id IS NOT NULL THEN a.token_hash END AS token_hash FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id LEFT JOIN pipeline_current_run r ON r.id=j.run_id WHERE a.provider_id = $1 AND a.request_id = $2 AND COALESCE(a.worker_id,0) = $3",
-    params=[provider_id, request_id, worker_id.unwrap_or(0L)],
-  )
+  .query_opt(sql, params=[provider_id, request_id, worker_id.unwrap_or(0L)])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     token_hash: row.get_name("token_hash"),
@@ -389,11 +628,13 @@ pub async fn historical_environment(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT 1 FROM pipeline_provider_environment WHERE id=$1 AND current_environment_id IS NOT NULL",
-    params=[id],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT 1
+    #|FROM pipeline_provider_environment
+    #|WHERE id = $1
+    #|  AND current_environment_id IS NOT NULL
+  tx.query_opt(sql, params=[id]) is Some(_)
 }
 
 ///|
@@ -401,19 +642,20 @@ pub async fn unused_credentials(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT id FROM pipeline_provider WHERE token_hash = $1 OR registration_hash = $2",
-    params=[hash, hash],
-  )
-  is None &&
-  tx.query_opt("SELECT id FROM pipeline_job_attempt WHERE token_hash = $1", params=[
-    hash,
-  ])
-  is None &&
-  tx.query_opt("SELECT id FROM pipeline_worker WHERE token_hash=$1", params=[
-    hash,
-  ])
-  is None
+  // language = SQL
+  let find_provider_by_hash_sql =
+    #|SELECT id
+    #|FROM pipeline_provider
+    #|WHERE token_hash = $1
+    #|  OR registration_hash = $2
+  // language = SQL
+  let select_pipeline_job_attempt_sql =
+    #|SELECT id
+    #|FROM pipeline_job_attempt
+    #|WHERE token_hash = $1
+  tx.query_opt(find_provider_by_hash_sql, params=[hash, hash]) is None &&
+  tx.query_opt(select_pipeline_job_attempt_sql, params=[hash]) is None &&
+  tx.query_opt(select_pipeline_worker_sql, params=[hash]) is None
 }
 
 ///|
@@ -422,11 +664,15 @@ pub async fn busy_worker(
   provider_id : Int64,
   worker_id : Int64?,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT id FROM pipeline_job_attempt WHERE provider_id = $1 AND COALESCE(worker_id,0) = $2 AND status <> 'completed' LIMIT 1",
-    params=[provider_id, worker_id.unwrap_or(0L)],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_job_attempt
+    #|WHERE provider_id = $1
+    #|  AND COALESCE(worker_id, 0) = $2
+    #|  AND status <> 'completed'
+    #|LIMIT 1
+  tx.query_opt(sql, params=[provider_id, worker_id.unwrap_or(0L)]) is Some(_)
 }
 
 ///|
@@ -434,12 +680,13 @@ pub async fn active_attempt_count(
   tx : @database.DbTransaction,
   provider_id : Int64,
 ) -> Int64 {
-  tx
-  .query_one(
-    "SELECT count(*) AS active FROM pipeline_job_attempt WHERE provider_id = $1 AND status <> 'completed'",
-    params=[provider_id],
-  )
-  .get_name("active")
+  // language = SQL
+  let sql =
+    #|SELECT count(*) AS active
+    #|FROM pipeline_job_attempt
+    #|WHERE provider_id = $1
+    #|  AND status <> 'completed'
+  tx.query_one(sql, params=[provider_id]).get_name("active")
 }
 
 ///|
@@ -456,30 +703,43 @@ pub async fn next_candidate(
   prepared : Array[String],
   cursor : Int64,
 ) -> Candidate? {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  queued.id,
+    #|  queued.run_id,
+    #|  j.job_key,
+    #|  r.definition_version,
+    #|  r.definition_json,
+    #|  expanded.definition_json AS job_definition_json
+    #|FROM (
+    $|  \{provider_job_candidates}
+    #|    AND EXISTS (
+    $|      \{provider_job_route_select}
+    #|        AND (
+    #|          candidate.environment_id IS NULL
+    #|          OR candidate.environment_id IN (
+    #|            SELECT CAST(value AS BIGINT)
+    #|            FROM jsonb_array_elements_text($3::text::jsonb)
+    #|          )
+    #|        )
+    #|      LIMIT 1
+    #|      OFFSET 0
+    #|    )
+    #|    AND j.id > $4
+    #|  ORDER BY j.id
+    #|  LIMIT 1
+    #|) queued
+    #|JOIN pipeline_job j ON j.id = queued.id
+    #|JOIN pipeline_current_run r ON r.id = queued.run_id
+    #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id = j.id
   tx
-  .query_opt(
-    (
-      $|SELECT queued.id,queued.run_id,j.job_key,r.definition_version,r.definition_json,expanded.definition_json AS job_definition_json
-      $|FROM (
-      $|  \{provider_job_candidates}
-      $|  AND EXISTS (
-      $|    \{provider_job_route_select}
-      $|    AND (candidate.environment_id IS NULL OR candidate.environment_id IN (SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text($3::text::jsonb)))
-      $|    LIMIT 1 OFFSET 0
-      $|  )
-      $|  AND j.id > $4 ORDER BY j.id LIMIT 1
-      $|) queued
-      $|JOIN pipeline_job j ON j.id=queued.id
-      $|JOIN pipeline_current_run r ON r.id=queued.run_id
-      $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
-    ),
-    params=[
-      provider_id,
-      @workflow.format_version.to_int64(),
-      ToJson::to_json(prepared).stringify(),
-      cursor,
-    ],
-  )
+  .query_opt(sql, params=[
+    provider_id,
+    @workflow.format_version.to_int64(),
+    ToJson::to_json(prepared).stringify(),
+    cursor,
+  ])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     run_id: @ids.Id::new(row.get_name("run_id")),
@@ -494,16 +754,37 @@ pub async fn pin_environment(
   job_id : @ids.JobId,
   prepared : Array[String],
 ) -> Unit {
-  let selected = tx.query_one(
-    "SELECT environment_json FROM pipeline_provider_job_routing WHERE provider_id=$1 AND job_id=$2 AND (environment_id IS NULL OR environment_id IN (SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text($3::text::jsonb))) ORDER BY is_default DESC,environment_id LIMIT 1",
-    params=[provider_id, job_id.0, ToJson::to_json(prepared).stringify()],
-  )
+  // language = SQL
+  let select_pipeline_provider_job_routing_sql =
+    #|SELECT environment_json
+    #|FROM pipeline_provider_job_routing
+    #|WHERE provider_id = $1
+    #|  AND job_id = $2
+    #|  AND (
+    #|    environment_id IS NULL
+    #|    OR environment_id IN (
+    #|      SELECT CAST(value AS BIGINT)
+    #|      FROM jsonb_array_elements_text($3::text::jsonb)
+    #|    )
+    #|  )
+    #|ORDER BY is_default DESC, environment_id
+    #|LIMIT 1
+  // language = SQL
+  let insert_pipeline_job_environment_sql =
+    #|INSERT INTO pipeline_job_environment (job_id, environment_json)
+    #|VALUES ($1, $2)
+    #|ON CONFLICT DO NOTHING
+  let selected = tx.query_one(select_pipeline_provider_job_routing_sql, params=[
+    provider_id,
+    job_id.0,
+    ToJson::to_json(prepared).stringify(),
+  ])
   if (selected.get_name("environment_json") : String?) is Some(environment) {
     ignore(
-      tx.execute(
-        "INSERT INTO pipeline_job_environment(job_id,environment_json) VALUES($1,$2) ON CONFLICT DO NOTHING",
-        params=[job_id.0, environment],
-      ),
+      tx.execute(insert_pipeline_job_environment_sql, params=[
+        job_id.0,
+        environment,
+      ]),
     )
   }
 }
@@ -513,11 +794,13 @@ pub async fn claim_job(
   tx : @database.DbTransaction,
   job_id : @ids.JobId,
 ) -> Bool {
-  tx.execute(
-    "UPDATE pipeline_job SET status = 'leased' WHERE id = $1 AND status = 'queued'",
-    params=[job_id.0],
-  ) ==
-  1
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job
+    #|SET status = 'leased'
+    #|WHERE id = $1
+    #|  AND status = 'queued'
+  tx.execute(sql, params=[job_id.0]) == 1
 }
 
 ///|
@@ -529,12 +812,24 @@ pub async fn insert_lease(
   hash : String,
   until : Int64,
 ) -> @ids.AttemptId {
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms)
+    #|SELECT $1, COALESCE(MAX(number), 0) + 1, 'leased', $2, $3,
+    #|  $4, $5
+    #|FROM pipeline_job_attempt
+    #|WHERE job_id = $6
+    #|RETURNING id
   @ids.Id::new(
     tx
-    .query_one(
-      "INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms) SELECT $1, COALESCE(MAX(number), 0) + 1, 'leased', $2, $3, $4, $5 FROM pipeline_job_attempt WHERE job_id = $6 RETURNING id",
-      params=[job_id.0, provider_id, request_id, hash, until, job_id.0],
-    )
+    .query_one(sql, params=[
+      job_id.0,
+      provider_id,
+      request_id,
+      hash,
+      until,
+      job_id.0,
+    ])
     .get_name("id"),
   )
 }
@@ -546,18 +841,19 @@ pub async fn assign_worker(
   worker_id : Int64,
   single_use : Bool,
 ) -> Unit {
-  ignore(
-    tx.execute("UPDATE pipeline_job_attempt SET worker_id=$1 WHERE id=$2", params=[
-      worker_id,
-      id.0,
-    ]),
-  )
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_worker SET state='busy',draining=CASE WHEN $1 THEN TRUE ELSE draining END WHERE id=$2",
-      params=[single_use, worker_id],
-    ),
-  )
+  // language = SQL
+  let update_pipeline_job_attempt_sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET worker_id = $1
+    #|WHERE id = $2
+  // language = SQL
+  let update_pipeline_worker_sql =
+    #|UPDATE pipeline_worker
+    #|SET state = 'busy',
+    #|  draining = CASE WHEN $1 THEN TRUE ELSE draining END
+    #|WHERE id = $2
+  ignore(tx.execute(update_pipeline_job_attempt_sql, params=[worker_id, id.0]))
+  ignore(tx.execute(update_pipeline_worker_sql, params=[single_use, worker_id]))
 }
 
 ///|
@@ -565,10 +861,14 @@ pub async fn mark_run_running(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_current_run SET status = 'running', updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
-    params=[run_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_current_run
+    #|SET
+    #|  status = 'running',
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+  let _ = tx.execute(sql, params=[run_id.0])
 }
 
 ///|
@@ -588,10 +888,26 @@ pub async fn claim_context(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> ClaimContext {
-  let row = tx.query_one(
-    "SELECT COALESCE(r.public_run_id,r.id) AS public_id,r.run_attempt,r.workflow_run_number,r.source_branch,r.workflow_name,r.context_json,(SELECT name_key FROM \"user\" WHERE id=r.requested_by_user_id) AS actor_name,m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id = $1",
-    params=[run_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  COALESCE(r.public_run_id, r.id) AS public_id,
+    #|  r.run_attempt,
+    #|  r.workflow_run_number,
+    #|  r.source_branch,
+    #|  r.workflow_name,
+    #|  r.context_json,
+    #|  (
+    #|    SELECT name_key
+    #|    FROM "user"
+    #|    WHERE id = r.requested_by_user_id
+    #|  ) AS actor_name,
+    #|  m.number AS mr_number
+    #|FROM pipeline_current_run r
+    #|LEFT JOIN merge_check c ON c.id = r.merge_check_id
+    #|LEFT JOIN merge_request m ON m.id = c.merge_request_id
+    #|WHERE r.id = $1
+  let row = tx.query_one(sql, params=[run_id.0])
   {
     public_id: row.get_name("public_id"),
     run_attempt: row.get_name("run_attempt"),
@@ -612,10 +928,12 @@ pub async fn bind_execution(
   id : @ids.AttemptId,
   execution_id : String,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET execution_id = $1 WHERE id = $2",
-    params=[execution_id, id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET execution_id = $1
+    #|WHERE id = $2
+  let _ = tx.execute(sql, params=[execution_id, id.0])
 }
 
 ///|
@@ -625,10 +943,11 @@ pub async fn insert_step(
   step_id : String,
   ordinal : Int64,
 ) -> Unit {
-  let _ = tx.execute(
-    "INSERT INTO pipeline_step (attempt_id, step_id, ordinal) VALUES ($1, $2, $3)",
-    params=[id.0, step_id, ordinal],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_step (attempt_id, step_id, ordinal)
+    #|VALUES ($1, $2, $3)
+  let _ = tx.execute(sql, params=[id.0, step_id, ordinal])
 }
 
 ///|
@@ -639,14 +958,24 @@ pub async fn start_job(
   now : Int64,
   deadline : Int64,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET status = 'running', started_at_ms = $1, deadline_ms = $2 WHERE id = $3",
-    params=[now, deadline, id.0],
-  )
-  let _ = tx.execute(
-    "UPDATE pipeline_job SET status = 'running' WHERE id = $1",
-    params=[job_id.0],
-  )
+  // language = SQL
+  let update_pipeline_job_attempt_sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET status = 'running',
+    #|  started_at_ms = $1,
+    #|  deadline_ms = $2
+    #|WHERE id = $3
+  // language = SQL
+  let update_pipeline_job_sql =
+    #|UPDATE pipeline_job
+    #|SET status = 'running'
+    #|WHERE id = $1
+  let _ = tx.execute(update_pipeline_job_attempt_sql, params=[
+    now,
+    deadline,
+    id.0,
+  ])
+  let _ = tx.execute(update_pipeline_job_sql, params=[job_id.0])
 }
 
 ///|
@@ -654,11 +983,14 @@ pub async fn steps_succeeded(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT step_id FROM pipeline_step WHERE attempt_id = $1 AND state NOT IN ('success', 'skipped') LIMIT 1",
-    params=[id.0],
-  )
-  is None
+  // language = SQL
+  let sql =
+    #|SELECT step_id
+    #|FROM pipeline_step
+    #|WHERE attempt_id = $1
+    #|  AND state NOT IN ('success', 'skipped')
+    #|LIMIT 1
+  tx.query_opt(sql, params=[id.0]) is None
 }
 
 ///|
@@ -668,16 +1000,22 @@ pub async fn record_result(
   hash : String,
   conclusion : String,
 ) -> Unit {
-  let _ = tx.execute(
-    "UPDATE pipeline_job_attempt SET result_hash = $1, reported_conclusion = $2 WHERE id = $3",
-    params=[hash, conclusion, id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET result_hash = $1,
+    #|  reported_conclusion = $2
+    #|WHERE id = $3
+  let _ = tx.execute(sql, params=[hash, conclusion, id.0])
 }
 
 ///|
 pub async fn has_active_runs(client : @database.Database) -> Bool {
-  client.query_opt(
-    "SELECT id FROM pipeline_current_run WHERE status IN ('queued','running') LIMIT 1",
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_current_run
+    #|WHERE status IN ('queued', 'running')
+    #|LIMIT 1
+  client.query_opt(sql) is Some(_)
 }

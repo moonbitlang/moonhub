@@ -1,11 +1,18 @@
 ///|
 async test "fresh installs omit unused columns" {
+  // language = SQL
+  let columns =
+    #|SELECT 1
+    #|FROM information_schema.columns
+    #|WHERE table_schema = current_schema()
+    #|  AND (table_name, column_name) IN (
+    #|    ('session', 'last_seen_at'),
+    #|    ('merge_request', 'reviews_poll_after'),
+    #|    ('email_outbox', 'payload'),
+    #|    ('repository', 'display_name'),
+    #|    ('repository', 'git_path')
+    #|  )
   @db_test.with_ssh_test_db(fresh=true, pool => {
-    let columns =
-      #|SELECT 1 FROM information_schema.columns
-      #|WHERE table_schema = current_schema() AND (table_name, column_name) IN (
-      #|  ('session', 'last_seen_at'), ('merge_request', 'reviews_poll_after'),
-      #|  ('email_outbox', 'payload'), ('repository', 'display_name'), ('repository', 'git_path'))
     assert_true(pool.query_all(columns).is_empty())
   })
 }

@@ -4,11 +4,18 @@ pub async fn reviewers(
   repository_id : @domain.RepositoryId,
   author_id : @domain.UserId,
 ) -> Array[Person] {
+  // language = SQL
+  let sql =
+    #|SELECT u.id, u.display_name, u.name_key
+    #|FROM "user" u
+    #|JOIN collaboration_access a ON a.user_id = u.id
+    #|  AND a.repository_id = $1
+    #|  AND a.contributor
+    #|WHERE u.id <> $2
+    #|ORDER BY u.display_name, u.id
+    #|LIMIT 1000
   client
-  .query_all(
-    "SELECT u.id, u.display_name, u.name_key FROM \"user\" u JOIN collaboration_access a ON a.user_id = u.id AND a.repository_id = $1 AND a.contributor WHERE u.id <> $2 ORDER BY u.display_name, u.id LIMIT 1000",
-    params=[repository_id.0, author_id.0],
-  )
+  .query_all(sql, params=[repository_id.0, author_id.0])
   .map(decode_person)
 }
 
@@ -28,12 +35,17 @@ pub async fn requests(
   repository_id : @domain.RepositoryId,
   merge_id : Int64,
 ) -> Array[@v1.Reviewer] {
-  client
-  .query_all(
-    "SELECT q.*, u.display_name FROM merge_review_request q JOIN \"user\" u ON u.id = q.user_id JOIN collaboration_access a ON a.user_id = u.id AND a.repository_id = $1 AND a.contributor WHERE q.merge_request_id = $2 ORDER BY u.display_name, u.id",
-    params=[repository_id.0, merge_id],
-  )
-  .map(decode_review)
+  // language = SQL
+  let sql =
+    #|SELECT q.*, u.display_name
+    #|FROM merge_review_request q
+    #|JOIN "user" u ON u.id = q.user_id
+    #|JOIN collaboration_access a ON a.user_id = u.id
+    #|  AND a.repository_id = $1
+    #|  AND a.contributor
+    #|WHERE q.merge_request_id = $2
+    #|ORDER BY u.display_name, u.id
+  client.query_all(sql, params=[repository_id.0, merge_id]).map(decode_review)
 }
 
 ///|
@@ -43,12 +55,16 @@ pub async fn check_review_version(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT m.id FROM merge_request m WHERE m.id = $1 AND m.repository_id = $2 AND m.current_version = $3 AND m.status = 'open' AND m.draft = FALSE",
-    params=[merge_id, repository_id.0, version],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT m.id
+    #|FROM merge_request m
+    #|WHERE m.id = $1
+    #|  AND m.repository_id = $2
+    #|  AND m.current_version = $3
+    #|  AND m.status = 'open'
+    #|  AND m.draft = FALSE
+  tx.query_opt(sql, params=[merge_id, repository_id.0, version]).map(_ => ())
 }
 
 ///|
@@ -57,12 +73,14 @@ pub async fn can_review(
   reviewer : @domain.UserId,
   repository_id : @domain.RepositoryId,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT user_id FROM collaboration_access WHERE user_id = $1 AND repository_id = $2 AND contributor",
-    params=[reviewer.0, repository_id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT user_id
+    #|FROM collaboration_access
+    #|WHERE user_id = $1
+    #|  AND repository_id = $2
+    #|  AND contributor
+  tx.query_opt(sql, params=[reviewer.0, repository_id.0]).map(_ => ())
 }
 
 ///|
@@ -71,12 +89,13 @@ pub async fn review_count(
   merge_id : Int64,
   reviewer : @domain.UserId,
 ) -> Int64 {
-  tx
-  .query_one(
-    "SELECT COUNT(*) AS count FROM merge_review_request WHERE merge_request_id = $1 AND user_id <> $2",
-    params=[merge_id, reviewer.0],
-  )
-  .get_name("count")
+  // language = SQL
+  let sql =
+    #|SELECT COUNT(*) AS count
+    #|FROM merge_review_request
+    #|WHERE merge_request_id = $1
+    #|  AND user_id <> $2
+  tx.query_one(sql, params=[merge_id, reviewer.0]).get_name("count")
 }
 
 ///|
@@ -87,8 +106,17 @@ pub async fn request_review(
   actor_id : @domain.UserId,
   version : Int64,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO merge_review_request(merge_request_id, user_id, requested_by, version) VALUES ($1, $2, $3, $4) ON CONFLICT(merge_request_id, user_id) DO UPDATE SET requested_by = excluded.requested_by, version = excluded.version, generation = merge_review_request.generation + 1, pending = TRUE WHERE merge_review_request.pending = FALSE OR merge_review_request.version <> excluded.version",
-    params=[merge_id, reviewer.0, actor_id.0, version],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, version)
+    #|VALUES ($1, $2, $3, $4)
+    #|ON CONFLICT (merge_request_id, user_id) DO UPDATE
+    #|SET
+    #|  requested_by = excluded.requested_by,
+    #|  version = excluded.version,
+    #|  generation = merge_review_request.generation + 1,
+    #|  pending = TRUE
+    #|WHERE merge_review_request.pending = FALSE
+    #|  OR merge_review_request.version <> excluded.version
+  tx.execute(sql, params=[merge_id, reviewer.0, actor_id.0, version])
 }

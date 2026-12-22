@@ -19,12 +19,13 @@ pub async fn log_tails(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Array[LogTail] {
-  tx
-  .query_all(
-    "SELECT step_id, stream, content FROM pipeline_log_tail WHERE attempt_id = $1 ORDER BY step_id, stream",
-    params=[attempt_id.0],
-  )
-  .map(decode_log_tail)
+  // language = SQL
+  let sql =
+    #|SELECT step_id, stream, content
+    #|FROM pipeline_log_tail
+    #|WHERE attempt_id = $1
+    #|ORDER BY step_id, stream
+  tx.query_all(sql, params=[attempt_id.0]).map(decode_log_tail)
 }
 
 ///|
@@ -35,10 +36,11 @@ pub async fn flush_tail(
   stream : String,
   mask : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_log_chunk (attempt_id, step_id, stream, content, payload_hash) VALUES ($1, $2, $3, $4, '')",
-    params=[attempt_id.0, step, stream, mask],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_log_chunk (attempt_id, step_id, stream, content, payload_hash)
+    #|VALUES ($1, $2, $3, $4, '')
+  tx.execute(sql, params=[attempt_id.0, step, stream, mask])
 }
 
 ///|
@@ -46,9 +48,11 @@ pub async fn clear_tails(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  tx.execute("DELETE FROM pipeline_log_tail WHERE attempt_id = $1", params=[
-    attempt_id.0,
-  ])
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_log_tail
+    #|WHERE attempt_id = $1
+  tx.execute(sql, params=[attempt_id.0])
 }
 
 ///|
@@ -56,9 +60,11 @@ pub async fn clear_oidc(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  tx.execute("DELETE FROM pipeline_oidc_runtime WHERE attempt_id=$1", params=[
-    attempt_id.0,
-  ])
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_oidc_runtime
+    #|WHERE attempt_id = $1
+  tx.execute(sql, params=[attempt_id.0])
 }
 
 ///|
@@ -66,9 +72,11 @@ pub async fn clear_deliveries(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  tx.execute("DELETE FROM pipeline_secret_delivery WHERE attempt_id = $1", params=[
-    attempt_id.0,
-  ])
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_secret_delivery
+    #|WHERE attempt_id = $1
+  tx.execute(sql, params=[attempt_id.0])
 }
 
 ///|
@@ -87,12 +95,13 @@ pub async fn existing_chunk(
   id : @ids.AttemptId,
   wire_sequence : Int64,
 ) -> ChunkHash? {
-  tx
-  .query_opt(
-    "SELECT payload_hash FROM pipeline_log_chunk WHERE attempt_id = $1 AND sequence = $2",
-    params=[id.0, wire_sequence],
-  )
-  .map(decode_chunk_hash)
+  // language = SQL
+  let sql =
+    #|SELECT payload_hash
+    #|FROM pipeline_log_chunk
+    #|WHERE attempt_id = $1
+    #|  AND sequence = $2
+  tx.query_opt(sql, params=[id.0, wire_sequence]).map(decode_chunk_hash)
 }
 
 ///|
@@ -112,12 +121,14 @@ pub async fn log_tail(
   step_id : String,
   stream : String,
 ) -> TailContent? {
-  tx
-  .query_opt(
-    "SELECT content FROM pipeline_log_tail WHERE attempt_id = $1 AND step_id = $2 AND stream = $3",
-    params=[id.0, step_id, stream],
-  )
-  .map(decode_tail_content)
+  // language = SQL
+  let sql =
+    #|SELECT content
+    #|FROM pipeline_log_tail
+    #|WHERE attempt_id = $1
+    #|  AND step_id = $2
+    #|  AND stream = $3
+  tx.query_opt(sql, params=[id.0, step_id, stream]).map(decode_tail_content)
 }
 
 ///|
@@ -125,12 +136,12 @@ pub async fn log_secrets(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Array[SecretValue] {
-  tx
-  .query_all(
-    "SELECT DISTINCT value FROM pipeline_secret_delivery WHERE attempt_id = $1",
-    params=[id.0],
-  )
-  .map(decode_secret_value)
+  // language = SQL
+  let sql =
+    #|SELECT DISTINCT value
+    #|FROM pipeline_secret_delivery
+    #|WHERE attempt_id = $1
+  tx.query_all(sql, params=[id.0]).map(decode_secret_value)
 }
 
 ///|
@@ -143,10 +154,11 @@ pub async fn append_log(
   content : String,
   hash : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_log_chunk (attempt_id, sequence, step_id, stream, content, payload_hash) VALUES ($1, $2, $3, $4, $5, $6)",
-    params=[id.0, wire_sequence, step_id, stream, content, hash],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_log_chunk (attempt_id, sequence, step_id, stream, content, payload_hash)
+    #|VALUES ($1, $2, $3, $4, $5, $6)
+  tx.execute(sql, params=[id.0, wire_sequence, step_id, stream, content, hash])
 }
 
 ///|
@@ -157,10 +169,13 @@ pub async fn save_tail(
   stream : String,
   tail : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_log_tail (attempt_id, step_id, stream, content) VALUES ($1, $2, $3, $4) ON CONFLICT (attempt_id, step_id, stream) DO UPDATE SET content = excluded.content",
-    params=[id.0, step_id, stream, tail],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_log_tail (attempt_id, step_id, stream, content)
+    #|VALUES ($1, $2, $3, $4)
+    #|ON CONFLICT (attempt_id, step_id, stream) DO UPDATE
+    #|SET content = excluded.content
+  tx.execute(sql, params=[id.0, step_id, stream, tail])
 }
 
 ///|
@@ -170,10 +185,13 @@ pub async fn advance_log(
   size : Int64,
   id : @ids.AttemptId,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE pipeline_job_attempt SET log_sequence = $1, log_bytes = log_bytes + $2 WHERE id = $3",
-    params=[wire_sequence, size, id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET log_sequence = $1,
+    #|  log_bytes = log_bytes + $2
+    #|WHERE id = $3
+  tx.execute(sql, params=[wire_sequence, size, id.0])
 }
 
 ///|
@@ -192,12 +210,14 @@ pub async fn log_attempt(
   attempt_id : @ids.AttemptId,
   id : @ids.RunId,
 ) -> LogAttempt? {
-  tx
-  .query_opt(
-    "SELECT a.status FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id = a.job_id WHERE a.id = $1 AND j.run_id = $2",
-    params=[attempt_id.0, id.0],
-  )
-  .map(decode_log_attempt)
+  // language = SQL
+  let sql =
+    #|SELECT a.status
+    #|FROM pipeline_job_attempt a
+    #|JOIN pipeline_job j ON j.id = a.job_id
+    #|WHERE a.id = $1
+    #|  AND j.run_id = $2
+  tx.query_opt(sql, params=[attempt_id.0, id.0]).map(decode_log_attempt)
 }
 
 ///|
@@ -224,10 +244,13 @@ pub async fn log_chunks(
   attempt_id : @ids.AttemptId,
   after : Int64,
 ) -> Array[LogChunk] {
-  tx
-  .query_all(
-    "SELECT id, step_id, stream, content FROM pipeline_log_chunk WHERE attempt_id = $1 AND id > $2 ORDER BY id LIMIT 101",
-    params=[attempt_id.0, after],
-  )
-  .map(decode_log_chunk)
+  // language = SQL
+  let sql =
+    #|SELECT id, step_id, stream, content
+    #|FROM pipeline_log_chunk
+    #|WHERE attempt_id = $1
+    #|  AND id > $2
+    #|ORDER BY id
+    #|LIMIT 101
+  tx.query_all(sql, params=[attempt_id.0, after]).map(decode_log_chunk)
 }

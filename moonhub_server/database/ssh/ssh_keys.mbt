@@ -25,16 +25,14 @@ pub async fn list_user_keys(
   client : @database.Database,
   user : @domain.UserId,
 ) -> Array[UserSshKey] {
-  client
-  .query_all(
-    (
-      #|SELECT id, title, fingerprint, created_at, last_used_at, revoked_at
-      #|FROM ssh_key WHERE user_id = $1
-      #|ORDER BY (revoked_at IS NOT NULL), id DESC
-    ),
-    params=[user.0],
-  )
-  .map(user_key)
+  // language = SQL
+  let sql =
+    #|SELECT id, title, fingerprint, created_at, last_used_at,
+    #|  revoked_at
+    #|FROM ssh_key
+    #|WHERE user_id = $1
+    #|ORDER BY (revoked_at IS NOT NULL), id DESC
+  client.query_all(sql, params=[user.0]).map(user_key)
 }
 
 ///|
@@ -43,13 +41,15 @@ pub async fn active_user_key(
   user : @domain.UserId,
   id : Int64,
 ) -> UserSshKey? {
-  let row = client.query_opt(
-    (
-      #|SELECT id, title, fingerprint, created_at, last_used_at, revoked_at
-      #|FROM ssh_key WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
-    ),
-    params=[id, user.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT id, title, fingerprint, created_at, last_used_at,
+    #|  revoked_at
+    #|FROM ssh_key
+    #|WHERE id = $1
+    #|  AND user_id = $2
+    #|  AND revoked_at IS NULL
+  let row = client.query_opt(sql, params=[id, user.0])
   guard row is Some(row) else { return None }
   Some(user_key(row))
 }
@@ -60,11 +60,12 @@ pub async fn revoke_user_key(
   user : @domain.UserId,
   id : Int64,
 ) -> Int32 {
-  client.execute(
-    (
-      #|UPDATE ssh_key SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
-    ),
-    params=[id, user.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE ssh_key
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+    #|  AND user_id = $2
+    #|  AND revoked_at IS NULL
+  client.execute(sql, params=[id, user.0])
 }

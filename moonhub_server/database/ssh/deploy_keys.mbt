@@ -15,15 +15,15 @@ pub async fn list_deploy_keys(
   client : @database.Database,
   repo : @domain.RepositoryId,
 ) -> Array[DeployKey] {
+  // language = SQL
+  let sql =
+    #|SELECT k.*, u.name_key AS creator
+    #|FROM repository_deploy_key k
+    #|JOIN "user" u ON u.id = k.creator_id
+    #|WHERE k.repository_id = $1
+    #|ORDER BY (k.revoked_at IS NOT NULL), k.id DESC
   client
-  .query_all(
-    (
-      #|SELECT k.*, u.name_key AS creator FROM repository_deploy_key k
-      #|JOIN "user" u ON u.id = k.creator_id WHERE k.repository_id = $1
-      #|ORDER BY (k.revoked_at IS NOT NULL), k.id DESC
-    ),
-    params=[repo.0],
-  )
+  .query_all(sql, params=[repo.0])
   .map(row => {
     id: row.get_name("id"),
     title: row.get_name("title"),
@@ -46,11 +46,20 @@ pub async fn insert_deploy_key(
   write_access : Bool,
   actor : @domain.UserId,
 ) -> Int64 {
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id)
+    #|VALUES ($1, $2, $3, $4, $5, $6)
+    #|RETURNING id
   tx
-  .query_one(
-    "INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-    params=[repo.0, title, public_key, fingerprint, write_access, actor.0],
-  )
+  .query_one(sql, params=[
+    repo.0,
+    title,
+    public_key,
+    fingerprint,
+    write_access,
+    actor.0,
+  ])
   .get_name("id")
 }
 
@@ -60,10 +69,14 @@ pub async fn deploy_key_access(
   key_id : Int64,
   repo : @domain.RepositoryId,
 ) -> Bool? {
-  let row = tx.query_opt(
-    "SELECT write_access FROM repository_deploy_key WHERE id = $1 AND repository_id = $2 AND revoked_at IS NULL",
-    params=[key_id, repo.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT write_access
+    #|FROM repository_deploy_key
+    #|WHERE id = $1
+    #|  AND repository_id = $2
+    #|  AND revoked_at IS NULL
+  let row = tx.query_opt(sql, params=[key_id, repo.0])
   guard row is Some(row) else { return None }
   Some(row.get_name("write_access"))
 }
@@ -74,12 +87,12 @@ pub async fn update_access(
   key_id : Int64,
   write_access : Bool,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE repository_deploy_key SET write_access = $1 WHERE id = $2",
-      params=[write_access, key_id],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_deploy_key
+    #|SET write_access = $1
+    #|WHERE id = $2
+  ignore(tx.execute(sql, params=[write_access, key_id]))
 }
 
 ///|
@@ -88,10 +101,14 @@ pub async fn revoke_deploy_key(
   key_id : Int64,
   repo : @domain.RepositoryId,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE repository_deploy_key SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND repository_id = $2 AND revoked_at IS NULL",
-    params=[key_id, repo.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_deploy_key
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+    #|  AND repository_id = $2
+    #|  AND revoked_at IS NULL
+  tx.execute(sql, params=[key_id, repo.0])
 }
 
 ///|
@@ -100,12 +117,18 @@ pub async fn key_exists(
   fingerprint : String,
   public_key : String,
 ) -> Bool {
-  tx.query_opt(
-    (
-      #|SELECT 1 FROM ssh_key WHERE fingerprint = $1 OR public_key = $2
-      #|UNION ALL SELECT 1 FROM repository_deploy_key WHERE fingerprint = $3 OR public_key = $4 LIMIT 1
-    ),
-    params=[fingerprint, public_key, fingerprint, public_key],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT 1
+    #|FROM ssh_key
+    #|WHERE fingerprint = $1
+    #|  OR public_key = $2
+    #|UNION ALL
+    #|SELECT 1
+    #|FROM repository_deploy_key
+    #|WHERE fingerprint = $3
+    #|  OR public_key = $4
+    #|LIMIT 1
+  tx.query_opt(sql, params=[fingerprint, public_key, fingerprint, public_key])
   is Some(_)
 }

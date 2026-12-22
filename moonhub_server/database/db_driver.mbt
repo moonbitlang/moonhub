@@ -23,13 +23,14 @@ pub async fn[A] Database::with_transaction(
   self : Database,
   f : async (DbTransaction) -> A,
 ) -> A {
+  // language = SQL
+  let sql =
+    #|SELECT pg_advisory_xact_lock(6430126808)
   match
     self.pool.with_transaction(transaction => {
       try {
         // Keep the ordering of read-modify-write transactions across processes.
-        ignore(
-          transaction.query_one("SELECT pg_advisory_xact_lock(6430126808)"),
-        )
+        ignore(transaction.query_one(sql))
         Ok(f(DbTransaction(transaction)))
       } catch {
         err => Err(err)

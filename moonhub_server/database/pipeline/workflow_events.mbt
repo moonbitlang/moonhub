@@ -15,12 +15,13 @@ pub async fn existing_event(
   id : @ids.RepositoryId,
   key : String,
 ) -> ExistingEvent? {
-  c
-  .query_opt(
-    "SELECT id,payload_json FROM pipeline_workflow_event WHERE repository_id=$1 AND source_key=$2",
-    params=[id.0, key],
-  )
-  .map(decode_existing_event)
+  // language = SQL
+  let sql =
+    #|SELECT id, payload_json
+    #|FROM pipeline_workflow_event
+    #|WHERE repository_id = $1
+    #|  AND source_key = $2
+  c.query_opt(sql, params=[id.0, key]).map(decode_existing_event)
 }
 
 ///|
@@ -33,18 +34,28 @@ pub async fn insert_event(
   sha : String,
   payload : @database.DispatchEvent,
 ) -> Int64 {
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_workflow_event (
+    #|  repository_id,
+    #|  actor_id,
+    #|  source_key,
+    #|  event_name,
+    #|  branch,
+    #|  commit_sha,
+    #|  payload_json
+    #|)
+    #|VALUES ($1, $2, $3, 'repository_dispatch', $4, $5, $6)
+    #|RETURNING id
   c
-  .query_one(
-    "INSERT INTO pipeline_workflow_event(repository_id,actor_id,source_key,event_name,branch,commit_sha,payload_json) VALUES($1,$2,$3,'repository_dispatch',$4,$5,$6) RETURNING id",
-    params=[
-      id.0,
-      source_id.0,
-      key,
-      branch,
-      sha,
-      ToJson::to_json(payload).stringify(),
-    ],
-  )
+  .query_one(sql, params=[
+    id.0,
+    source_id.0,
+    key,
+    branch,
+    sha,
+    ToJson::to_json(payload).stringify(),
+  ])
   .get_name("id")
 }
 
@@ -68,19 +79,31 @@ fn decode_event_candidate(row : @pgclient.Row) -> EventCandidate raise {
 
 ///|
 pub async fn next_event(c : @database.Database) -> EventCandidate? {
-  c
-  .query_opt(
-    "SELECT e.*,t.name_key AS owner,r.name AS repo,u.name_key AS actor FROM pipeline_workflow_event e JOIN repository r ON r.id=e.repository_id JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.id=e.actor_id WHERE e.state='pending' AND e.retry_after<=floor(extract(epoch FROM clock_timestamp()))::bigint ORDER BY e.id LIMIT 1",
-  )
-  .map(decode_event_candidate)
+  // language = SQL
+  let sql =
+    #|SELECT e.*, t.name_key AS owner, r.name AS repo, u.name_key AS actor
+    #|FROM pipeline_workflow_event e
+    #|JOIN repository r ON r.id = e.repository_id
+    #|JOIN team t ON t.id = r.team_id
+    #|JOIN "user" u ON u.id = e.actor_id
+    #|WHERE e.state = 'pending'
+    #|  AND e.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
+    #|ORDER BY e.id
+    #|LIMIT 1
+  c.query_opt(sql).map(decode_event_candidate)
 }
 
 ///|
 pub async fn defer_event(c : @database.Database, id : Int64) -> Int32 {
-  c.execute(
-    "UPDATE pipeline_workflow_event SET retry_after=floor(extract(epoch FROM clock_timestamp()))::bigint+30,last_error='Event processing interrupted; retrying.' WHERE id=$1 AND state='pending'",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_workflow_event
+    #|SET
+    #|  retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 30,
+    #|  last_error = 'Event processing interrupted; retrying.'
+    #|WHERE id = $1
+    #|  AND state = 'pending'
+  c.execute(sql, params=[id])
 }
 
 ///|
@@ -105,9 +128,12 @@ fn decode_workflow_event(row : @pgclient.Row) -> WorkflowEvent raise {
 
 ///|
 pub async fn load_event(c : @database.Database, id : Int64) -> WorkflowEvent {
-  decode_workflow_event(
-    c.query_one("SELECT * FROM pipeline_workflow_event WHERE id=$1", params=[id]),
-  )
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_workflow_event
+    #|WHERE id = $1
+  decode_workflow_event(c.query_one(sql, params=[id]))
 }
 
 ///|
@@ -116,10 +142,13 @@ pub async fn pin_event(
   sha : String,
   id : Int64,
 ) -> Int32 {
-  c.execute(
-    "UPDATE pipeline_workflow_event SET commit_sha=$1 WHERE id=$2 AND commit_sha IS NULL",
-    params=[sha, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_workflow_event
+    #|SET commit_sha = $1
+    #|WHERE id = $2
+    #|  AND commit_sha IS NULL
+  c.execute(sql, params=[sha, id])
 }
 
 ///|
@@ -128,12 +157,13 @@ pub async fn event_run(
   id : Int64,
   path : String,
 ) -> Unit? {
-  c
-  .query_opt(
-    "SELECT id FROM pipeline_run WHERE workflow_event_id=$1 AND workflow_path=$2",
-    params=[id, path],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_run
+    #|WHERE workflow_event_id = $1
+    #|  AND workflow_path = $2
+  c.query_opt(sql, params=[id, path]).map(_ => ())
 }
 
 ///|
@@ -142,10 +172,13 @@ pub async fn finish_event(
   diagnostic : String,
   id : Int64,
 ) -> Int32 {
-  c.execute(
-    "UPDATE pipeline_workflow_event SET state='processed',last_error=$1 WHERE id=$2",
-    params=[diagnostic, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_workflow_event
+    #|SET state = 'processed',
+    #|  last_error = $1
+    #|WHERE id = $2
+  c.execute(sql, params=[diagnostic, id])
 }
 
 ///|

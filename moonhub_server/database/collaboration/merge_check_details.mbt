@@ -39,12 +39,26 @@ pub async fn details(
   version : Int64,
   use_rules : Bool,
 ) -> Array[Details] {
+  // language = SQL
   let sql =
-    #|SELECT c.*, r.id AS run_id, r.number AS linked_run_number, r.workflow_name, r.commit_sha
-    #|FROM merge_check c JOIN merge_request m ON m.id = c.merge_request_id
-    #|LEFT JOIN pipeline_current_run r ON r.merge_check_id = c.id AND r.number = c.run_number AND r.repository_id = m.repository_id
-    #|WHERE m.id = $1 AND c.version = $2 AND c.generation = CASE WHEN $3 AND c.version = m.current_version
-    #|THEN m.check_generation ELSE (SELECT MAX(n.generation) FROM merge_check n WHERE n.merge_request_id = c.merge_request_id AND n.version = c.version) END
+    #|SELECT c.*, r.id AS run_id, r.number AS linked_run_number, r.workflow_name,
+    #|  r.commit_sha
+    #|FROM merge_check c
+    #|JOIN merge_request m ON m.id = c.merge_request_id
+    #|LEFT JOIN pipeline_current_run r ON r.merge_check_id = c.id
+    #|  AND r.number = c.run_number
+    #|  AND r.repository_id = m.repository_id
+    #|WHERE m.id = $1
+    #|  AND c.version = $2
+    #|  AND c.generation = CASE
+    #|    WHEN $3 AND c.version = m.current_version THEN m.check_generation
+    #|    ELSE (
+    #|      SELECT MAX(n.generation)
+    #|      FROM merge_check n
+    #|      WHERE n.merge_request_id = c.merge_request_id
+    #|        AND n.version = c.version
+    #|    )
+    #|  END
     #|ORDER BY c.workflow_path
   client
   .query_all(sql, params=[merge_id, version, use_rules])

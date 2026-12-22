@@ -141,12 +141,14 @@ pub async fn provider_exists(
   name : String,
   hash : String,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT id FROM pipeline_provider WHERE (name = $1 AND revoked = FALSE) OR token_hash = $2 LIMIT 1",
-    params=[name, hash],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_provider
+    #|WHERE (name = $1 AND revoked = FALSE)
+    #|  OR token_hash = $2
+    #|LIMIT 1
+  tx.query_opt(sql, params=[name, hash]).map(_ => ())
 }
 
 ///|
@@ -154,12 +156,20 @@ pub async fn provider_token_conflict(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT id FROM pipeline_job_attempt WHERE token_hash = $1 UNION SELECT id FROM pipeline_worker WHERE token_hash = $2 UNION SELECT id FROM pipeline_provider WHERE registration_hash = $3",
-    params=[hash, hash, hash],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_job_attempt
+    #|WHERE token_hash = $1
+    #|UNION
+    #|SELECT id
+    #|FROM pipeline_worker
+    #|WHERE token_hash = $2
+    #|UNION
+    #|SELECT id
+    #|FROM pipeline_provider
+    #|WHERE registration_hash = $3
+  tx.query_opt(sql, params=[hash, hash, hash]).map(_ => ())
 }
 
 ///|
@@ -169,12 +179,12 @@ pub async fn insert_provider(
   hash : String,
   scope : String,
 ) -> Int64 {
-  tx
-  .query_one(
-    "INSERT INTO pipeline_provider (name, token_hash, repository_scope) VALUES ($1, $2, $3) RETURNING id",
-    params=[name, hash, scope],
-  )
-  .get_name("id")
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_provider (name, token_hash, repository_scope)
+    #|VALUES ($1, $2, $3)
+    #|RETURNING id
+  tx.query_one(sql, params=[name, hash, scope]).get_name("id")
 }
 
 ///|
@@ -183,10 +193,12 @@ pub async fn add_label(
   id : Int64,
   label : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_provider_label (provider_id, label) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    params=[id, label],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_provider_label (provider_id, label)
+    #|VALUES ($1, $2)
+    #|ON CONFLICT DO NOTHING
+  tx.execute(sql, params=[id, label])
 }
 
 ///|
@@ -195,10 +207,12 @@ pub async fn add_repository(
   id : Int64,
   repository_id : @ids.RepositoryId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_provider_repository (provider_id, repository_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    params=[id, repository_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_provider_repository (provider_id, repository_id)
+    #|VALUES ($1, $2)
+    #|ON CONFLICT DO NOTHING
+  tx.execute(sql, params=[id, repository_id.0])
 }
 
 ///|
@@ -206,9 +220,12 @@ pub async fn provider_by_id(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> ProviderRecord {
-  decode_provider(
-    tx.query_one("SELECT * FROM pipeline_provider WHERE id = $1", params=[id]),
-  )
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_provider
+    #|WHERE id = $1
+  decode_provider(tx.query_one(sql, params=[id]))
 }
 
 ///|
@@ -216,19 +233,16 @@ pub async fn configured_provider(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> ProviderRecord? {
-  tx
-  .query_opt(
-    "SELECT * FROM pipeline_provider WHERE id = $1 AND revoked = FALSE",
-    params=[id],
-  )
-  .map(decode_provider)
+  tx.query_opt(select_pipeline_provider_sql, params=[id]).map(decode_provider)
 }
 
 ///|
 pub async fn clear_labels(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  tx.execute("DELETE FROM pipeline_provider_label WHERE provider_id = $1", params=[
-    id,
-  ])
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_provider_label
+    #|WHERE provider_id = $1
+  tx.execute(sql, params=[id])
 }
 
 ///|
@@ -237,22 +251,54 @@ pub async fn expire_provider_attempts(
   now : Int64,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
-      #|WHERE provider_id = $2 AND status <> 'completed'
-      #|AND EXISTS (SELECT 1 FROM pipeline_job_label required
-      #|  LEFT JOIN pipeline_job_environment pinned ON pinned.job_id=required.job_id
-      #|  WHERE required.job_id=pipeline_job_attempt.job_id
-      #|  AND NOT EXISTS (SELECT 1 FROM pipeline_provider_label current
-      #|    WHERE current.provider_id=pipeline_job_attempt.provider_id AND current.label=required.label
-      #|    AND (pinned.job_id IS NULL OR (current.label NOT LIKE 'ubuntu-%' AND current.label NOT LIKE 'debian-%' AND current.label NOT IN ('x64','arm64'))))
-      #|  AND (pinned.job_id IS NULL OR (required.label NOT IN (
-      #|    (pinned.environment_json::jsonb->>'name'),(pinned.environment_json::jsonb->>'selector'),(pinned.environment_json::jsonb->>'architecture'))
-      #|    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE jsonb_typeof(pinned.environment_json::jsonb->'labels') WHEN 'array' THEN pinned.environment_json::jsonb->'labels' WHEN 'object' THEN jsonb_path_query_array(pinned.environment_json::jsonb->'labels', '$.*') ELSE '[]'::jsonb END) own WHERE own.value=required.label))))
-    ),
-    params=[now, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
+    #|WHERE provider_id = $2
+    #|  AND status <> 'completed'
+    #|  AND EXISTS (
+    #|    SELECT 1
+    #|    FROM pipeline_job_label required
+    #|    LEFT JOIN pipeline_job_environment pinned ON pinned.job_id = required.job_id
+    #|    WHERE required.job_id = pipeline_job_attempt.job_id
+    #|      AND NOT EXISTS (
+    #|        SELECT 1
+    #|        FROM pipeline_provider_label current
+    #|        WHERE current.provider_id = pipeline_job_attempt.provider_id
+    #|          AND current.label = required.label
+    #|          AND (
+    #|            pinned.job_id IS NULL
+    #|            OR (
+    #|              current.label NOT LIKE 'ubuntu-%'
+    #|              AND current.label NOT LIKE 'debian-%'
+    #|              AND current.label NOT IN ('x64', 'arm64')
+    #|            )
+    #|          )
+    #|      )
+    #|      AND (
+    #|        pinned.job_id IS NULL
+    #|        OR (
+    #|          required.label NOT IN (
+    #|            (pinned.environment_json::jsonb ->> 'name'),
+    #|            (pinned.environment_json::jsonb ->> 'selector'),
+    #|            (pinned.environment_json::jsonb ->> 'architecture')
+    #|          )
+    #|          AND NOT EXISTS (
+    #|            SELECT 1
+    #|            FROM jsonb_array_elements_text(
+    #|              CASE jsonb_typeof(pinned.environment_json::jsonb -> 'labels')
+    #|                WHEN 'array' THEN pinned.environment_json::jsonb -> 'labels'
+    #|                WHEN 'object' THEN jsonb_path_query_array(pinned.environment_json::jsonb -> 'labels', '$.*')
+    #|                ELSE '[]'::jsonb
+    #|              END
+    #|            ) own
+    #|            WHERE own.value = required.label
+    #|          )
+    #|        )
+    #|      )
+    #|  )
+  tx.execute(sql, params=[now, id])
 }
 
 ///|
@@ -260,12 +306,13 @@ pub async fn provider_named(
   tx : @database.DbTransaction,
   name : String,
 ) -> ProviderRecord? {
-  tx
-  .query_opt(
-    "SELECT * FROM pipeline_provider WHERE name = $1 AND revoked = FALSE",
-    params=[name],
-  )
-  .map(decode_provider)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_provider
+    #|WHERE name = $1
+    #|  AND revoked = FALSE
+  tx.query_opt(sql, params=[name]).map(decode_provider)
 }
 
 ///|
@@ -273,12 +320,21 @@ pub async fn new_provider_conflict(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT id FROM pipeline_provider WHERE token_hash = $1 OR registration_hash=$2 UNION SELECT id FROM pipeline_job_attempt WHERE token_hash = $3 UNION SELECT id FROM pipeline_worker WHERE token_hash=$4",
-    params=[hash, hash, hash, hash],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_provider
+    #|WHERE token_hash = $1
+    #|  OR registration_hash = $2
+    #|UNION
+    #|SELECT id
+    #|FROM pipeline_job_attempt
+    #|WHERE token_hash = $3
+    #|UNION
+    #|SELECT id
+    #|FROM pipeline_worker
+    #|WHERE token_hash = $4
+  tx.query_opt(sql, params=[hash, hash, hash, hash]).map(_ => ())
 }
 
 ///|
@@ -287,12 +343,12 @@ pub async fn ensure_provider(
   name : String,
   hash : String,
 ) -> ProviderRecord {
-  decode_provider(
-    tx.query_one(
-      "INSERT INTO pipeline_provider (name, token_hash) VALUES ($1, $2) RETURNING *",
-      params=[name, hash],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_provider (name, token_hash)
+    #|VALUES ($1, $2)
+    #|RETURNING *
+  decode_provider(tx.query_one(sql, params=[name, hash]))
 }
 
 ///|
@@ -301,10 +357,12 @@ pub async fn ensure_scope(
   scope : String,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE pipeline_provider SET repository_scope = $1 WHERE id = $2",
-    params=[scope, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_provider
+    #|SET repository_scope = $1
+    #|WHERE id = $2
+  tx.execute(sql, params=[scope, id])
 }
 
 ///|
@@ -312,19 +370,23 @@ pub async fn clear_provider_repositories(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM pipeline_provider_repository WHERE provider_id = $1",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_provider_repository
+    #|WHERE provider_id = $1
+  tx.execute(sql, params=[id])
 }
 
 ///|
 pub async fn all_providers(
   client : @database.Database,
 ) -> Array[ProviderRecord] {
-  client
-  .query_all("SELECT * FROM pipeline_provider ORDER BY id")
-  .map(decode_provider)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_provider
+    #|ORDER BY id
+  client.query_all(sql).map(decode_provider)
 }
 
 ///|
@@ -332,12 +394,13 @@ pub async fn provider_by_token(
   tx : @database.DbReadSnapshot,
   hash : String,
 ) -> ProviderRecord? {
-  tx
-  .query_opt(
-    "SELECT * FROM pipeline_provider WHERE token_hash = $1 AND revoked = FALSE",
-    params=[hash],
-  )
-  .map(decode_provider)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_provider
+    #|WHERE token_hash = $1
+    #|  AND revoked = FALSE
+  tx.query_opt(sql, params=[hash]).map(decode_provider)
 }
 
 ///|
@@ -346,17 +409,23 @@ pub async fn pause_provider(
   paused : Bool,
   id : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE pipeline_provider SET paused = $1 WHERE id = $2 AND revoked = FALSE",
-    params=[paused, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_provider
+    #|SET paused = $1
+    #|WHERE id = $2
+    #|  AND revoked = FALSE
+  client.execute(sql, params=[paused, id])
 }
 
 ///|
 pub async fn revoke_provider(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  tx.execute("UPDATE pipeline_provider SET revoked = TRUE WHERE id = $1", params=[
-    id,
-  ])
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_provider
+    #|SET revoked = TRUE
+    #|WHERE id = $1
+  tx.execute(sql, params=[id])
 }
 
 ///|
@@ -365,10 +434,13 @@ pub async fn cancel_revoked_attempts(
   now : Int64,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE pipeline_job_attempt SET cancel_at_ms = COALESCE(cancel_at_ms, $1) WHERE provider_id = $2 AND status <> 'completed'",
-    params=[now, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
+    #|WHERE provider_id = $2
+    #|  AND status <> 'completed'
+  tx.execute(sql, params=[now, id])
 }
 
 ///|
@@ -377,12 +449,19 @@ pub async fn active_provider(
   id : Int64,
 ) -> ProviderRecord? {
   client
-  .query_opt(
-    "SELECT * FROM pipeline_provider WHERE id = $1 AND revoked = FALSE",
-    params=[id],
-  )
+  .query_opt(select_pipeline_provider_sql, params=[id])
   .map(decode_provider)
 }
+
+///|
+// language = SQL
+let select_pipeline_provider_repository_sql : String =
+  #|SELECT t.name_key AS owner, r.name
+  #|FROM pipeline_provider_repository g
+  #|JOIN repository r ON r.id = g.repository_id
+  #|JOIN team t ON t.id = r.team_id
+  #|WHERE g.provider_id = $1
+  #|ORDER BY t.name_key, r.name
 
 ///|
 pub async fn provider_repositories_tx(
@@ -390,10 +469,7 @@ pub async fn provider_repositories_tx(
   id : Int64,
 ) -> Array[String] {
   tx
-  .query_all(
-    "SELECT t.name_key AS owner, r.name FROM pipeline_provider_repository g JOIN repository r ON r.id = g.repository_id JOIN team t ON t.id = r.team_id WHERE g.provider_id = $1 ORDER BY t.name_key, r.name",
-    params=[id],
-  )
+  .query_all(select_pipeline_provider_repository_sql, params=[id])
   .map(repo => {
     let owner : String = repo.get_name("owner")
     let name : String = repo.get_name("name")
@@ -402,15 +478,20 @@ pub async fn provider_repositories_tx(
 }
 
 ///|
+// language = SQL
+let select_pipeline_provider_label_sql : String =
+  #|SELECT label
+  #|FROM pipeline_provider_label
+  #|WHERE provider_id = $1
+  #|ORDER BY label
+
+///|
 pub async fn provider_labels_tx(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Array[String] {
   tx
-  .query_all(
-    "SELECT label FROM pipeline_provider_label WHERE provider_id = $1 ORDER BY label",
-    params=[id],
-  )
+  .query_all(select_pipeline_provider_label_sql, params=[id])
   .map(label => label.get_name("label"))
 }
 
@@ -420,10 +501,7 @@ pub async fn provider_repositories_client(
   id : Int64,
 ) -> Array[String] {
   client
-  .query_all(
-    "SELECT t.name_key AS owner, r.name FROM pipeline_provider_repository g JOIN repository r ON r.id = g.repository_id JOIN team t ON t.id = r.team_id WHERE g.provider_id = $1 ORDER BY t.name_key, r.name",
-    params=[id],
-  )
+  .query_all(select_pipeline_provider_repository_sql, params=[id])
   .map(repo => {
     let owner : String = repo.get_name("owner")
     let name : String = repo.get_name("name")
@@ -437,9 +515,6 @@ pub async fn provider_labels_client(
   id : Int64,
 ) -> Array[String] {
   client
-  .query_all(
-    "SELECT label FROM pipeline_provider_label WHERE provider_id = $1 ORDER BY label",
-    params=[id],
-  )
+  .query_all(select_pipeline_provider_label_sql, params=[id])
   .map(label => label.get_name("label"))
 }

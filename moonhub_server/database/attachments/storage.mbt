@@ -9,28 +9,41 @@ pub async fn reserve_upload(
   byte_size : Int64,
   digest : String,
 ) -> Unit {
+  // language = SQL
+  let sql =
+    #|INSERT INTO attachment (id, repository_id, uploader_id, filename, media_type, byte_size, sha256)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7)
   ignore(
-    tx.execute(
-      "INSERT INTO attachment(id, repository_id, uploader_id, filename, media_type, byte_size, sha256) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-      params=[id, repo.0, user.0, filename, media_type, byte_size, digest],
-    ),
-  )
-}
-
-///|
-pub async fn discard_upload(client : @database.Database, id : String) -> Unit {
-  ignore(
-    client.execute("DELETE FROM attachment WHERE id = $1 AND ready = 0", params=[
+    tx.execute(sql, params=[
       id,
+      repo.0,
+      user.0,
+      filename,
+      media_type,
+      byte_size,
+      digest,
     ]),
   )
 }
 
 ///|
+pub async fn discard_upload(client : @database.Database, id : String) -> Unit {
+  // language = SQL
+  let sql =
+    #|DELETE FROM attachment
+    #|WHERE id = $1
+    #|  AND ready = 0
+  ignore(client.execute(sql, params=[id]))
+}
+
+///|
 pub async fn mark_ready(tx : @database.DbTransaction, id : String) -> Unit {
-  ignore(
-    tx.execute("UPDATE attachment SET ready = 1 WHERE id = $1", params=[id]),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE attachment
+    #|SET ready = 1
+    #|WHERE id = $1
+  ignore(tx.execute(sql, params=[id]))
 }
 
 ///|
@@ -40,11 +53,22 @@ pub async fn download_metadata(
   repo : @domain.RepositoryId,
   user : @domain.UserId,
 ) -> (String, String)? {
-  guard client.query_opt(
-      "SELECT filename, media_type FROM attachment a WHERE id = $1 AND repository_id = $2 AND ready = 1 AND (uploader_id = $3 OR EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id = a.id))",
-      params=[id, repo.0, user.0],
-    )
-    is Some(row) else {
+  // language = SQL
+  let sql =
+    #|SELECT filename, media_type
+    #|FROM attachment a
+    #|WHERE id = $1
+    #|  AND repository_id = $2
+    #|  AND ready = 1
+    #|  AND (
+    #|    uploader_id = $3
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM attachment_reference r
+    #|      WHERE r.attachment_id = a.id
+    #|    )
+    #|  )
+  guard client.query_opt(sql, params=[id, repo.0, user.0]) is Some(row) else {
     return None
   }
   Some((row.get_name("filename"), row.get_name("media_type")))
@@ -52,9 +76,26 @@ pub async fn download_metadata(
 
 ///|
 pub async fn expire_unclaimed(tx : @database.DbTransaction) -> Unit {
-  ignore(
-    tx.execute(
-      "DELETE FROM attachment WHERE id IN (SELECT a.id FROM attachment a WHERE a.claimed=FALSE AND (a.ready=2 OR a.created_at<to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 day', 'YYYY-MM-DD HH24:MI:SS')) AND NOT EXISTS (SELECT 1 FROM attachment_reference r WHERE r.attachment_id=a.id) LIMIT 100)",
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM attachment
+    #|WHERE id IN (
+    #|  SELECT a.id
+    #|  FROM attachment a
+    #|  WHERE a.claimed = FALSE
+    #|    AND (
+    #|      a.ready = 2
+    #|      OR a.created_at < to_char(
+    #|        clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 day',
+    #|        'YYYY-MM-DD HH24:MI:SS'
+    #|      )
+    #|    )
+    #|    AND NOT EXISTS (
+    #|      SELECT 1
+    #|      FROM attachment_reference r
+    #|      WHERE r.attachment_id = a.id
+    #|    )
+    #|  LIMIT 100
+    #|)
+  ignore(tx.execute(sql))
 }

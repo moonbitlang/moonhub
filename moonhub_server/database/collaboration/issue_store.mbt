@@ -1,14 +1,18 @@
 ///|
+// language = SQL
+let issue_by_number_sql : String =
+  $|\{issue_select}
+  #|WHERE i.repository_id = $1
+  #|  AND i.number = $2
+
+///|
 pub async fn find_issue(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
   number : @ids.IssueNumber,
 ) -> Issue? {
   client
-  .query_opt("\{issue_select} WHERE i.repository_id = $1 AND i.number = $2", params=[
-    repository_id.0,
-    number.0,
-  ])
+  .query_opt(issue_by_number_sql, params=[repository_id.0, number.0])
   .map(Issue::from_row)
 }
 
@@ -33,12 +37,15 @@ pub async fn assignees(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[Person] {
-  client
-  .query_all(
-    "SELECT u.id, u.display_name, u.name_key FROM \"user\" AS u JOIN team_member AS tm ON tm.user_id = u.id WHERE tm.team_id = $1 AND u.status = 'active' ORDER BY u.name_key",
-    params=[team_id],
-  )
-  .map(decode_person)
+  // language = SQL
+  let sql =
+    #|SELECT u.id, u.display_name, u.name_key
+    #|FROM "user" AS u
+    #|JOIN team_member AS tm ON tm.user_id = u.id
+    #|WHERE tm.team_id = $1
+    #|  AND u.status = 'active'
+    #|ORDER BY u.name_key
+  client.query_all(sql, params=[team_id]).map(decode_person)
 }
 
 ///|
@@ -51,11 +58,26 @@ pub async fn issues(
   query : String,
   offset : Int64,
 ) -> Array[Issue] {
+  // language = SQL
+  let sql =
+    $|\{issue_select}
+    #|WHERE i.repository_id = $1
+    #|  AND i.status = $2
+    #|  AND (NOT $3 OR i.assignee_id = $4)
+    #|  AND ($5 = '' OR strpos(lower(i.title), lower($6)) > 0)
+    #|ORDER BY i.number DESC
+    #|LIMIT 51
+    #|OFFSET $7
   client
-  .query_all(
-    "\{issue_select} WHERE i.repository_id = $1 AND i.status = $2 AND (NOT $3 OR i.assignee_id = $4) AND ($5 = '' OR strpos(lower(i.title), lower($6)) > 0) ORDER BY i.number DESC LIMIT 51 OFFSET $7",
-    params=[repository_id.0, status, mine, actor_id.0, query, query, offset],
-  )
+  .query_all(sql, params=[
+    repository_id.0,
+    status,
+    mine,
+    actor_id.0,
+    query,
+    query,
+    offset,
+  ])
   .map(Issue::from_row)
 }
 
@@ -84,11 +106,18 @@ pub async fn issue_activity(
   include_opened : Bool,
   offset : Int64,
 ) -> Array[IssueActivity] {
+  // language = SQL
+  let sql =
+    #|SELECT a.*, u.display_name AS actor
+    #|FROM issue_activity AS a
+    #|JOIN "user" AS u ON u.id = a.actor_id
+    #|WHERE a.issue_id = $1
+    #|  AND ($2 OR a.kind <> 'opened')
+    #|ORDER BY a.id DESC
+    #|LIMIT 51
+    #|OFFSET $3
   client
-  .query_all(
-    "SELECT a.*, u.display_name AS actor FROM issue_activity AS a JOIN \"user\" AS u ON u.id = a.actor_id WHERE a.issue_id = $1 AND ($2 OR a.kind <> 'opened') ORDER BY a.id DESC LIMIT 51 OFFSET $3",
-    params=[issue_id.0, include_opened, offset],
-  )
+  .query_all(sql, params=[issue_id.0, include_opened, offset])
   .map(decode_issueactivity)
 }
 
@@ -109,10 +138,14 @@ pub struct Issue {
 }
 
 ///|
+// language = SQL
 let issue_select : String =
-  #|SELECT i.*, author.display_name AS author,
+  #|SELECT
+  #|  i.*,
+  #|  author.display_name AS author,
   #|  COALESCE(assignee.display_name, '') AS assignee
-  #|FROM issue AS i JOIN "user" AS author ON author.id = i.author_id
+  #|FROM issue AS i
+  #|JOIN "user" AS author ON author.id = i.author_id
   #|LEFT JOIN "user" AS assignee ON assignee.id = i.assignee_id
 
 ///|

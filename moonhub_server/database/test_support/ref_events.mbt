@@ -11,11 +11,16 @@ pub async fn ref_events(
   pool : @database.Database,
   repository_id : @ids.RepositoryId,
 ) -> Array[RefEvent] {
+  // language = SQL
+  let sql =
+    #|SELECT reference, new_sha, state,
+    #|  last_error
+    #|FROM repository_ref_event
+    #|WHERE repository_id = $1
+    #|ORDER BY id DESC
+    #|LIMIT 10
   pool
-  .query_all(
-    "SELECT reference, new_sha, state, last_error FROM repository_ref_event WHERE repository_id = $1 ORDER BY id DESC LIMIT 10",
-    params=[repository_id.0],
-  )
+  .query_all(sql, params=[repository_id.0])
   .map(row => {
     reference: row.get_name("reference"),
     commit_sha: row.get_name("new_sha"),

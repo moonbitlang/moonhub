@@ -14,18 +14,18 @@ pub async fn details(
   owner : String,
   name : String,
 ) -> Details? {
+  // language = SQL
+  let sql =
+    #|SELECT r.id, r.team_id, r.visibility, r.ready, j.status,
+    #|  x.repository_id AS transfer_id
+    #|FROM repository AS r
+    #|JOIN team AS t ON t.id = r.team_id
+    #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
+    #|LEFT JOIN repository_transfer AS x ON x.repository_id = r.id
+    #|WHERE t.name_key = $1
+    #|  AND r.name = $2
   client
-  .query_opt(
-    (
-      #|SELECT r.id, r.team_id, r.visibility, r.ready, j.status, x.repository_id AS transfer_id
-      #|FROM repository AS r
-      #|JOIN team AS t ON t.id = r.team_id
-      #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
-      #|LEFT JOIN repository_transfer AS x ON x.repository_id = r.id
-      #|WHERE t.name_key = $1 AND r.name = $2
-    ),
-    params=[owner, name],
-  )
+  .query_opt(sql, params=[owner, name])
   .map(row => Details::{
     id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),

@@ -43,12 +43,21 @@ pub async fn group_inbox(
   filter : String,
   offset : Int64,
 ) -> Array[Inbox] {
-  client
-  .query_all(
-    "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position FROM collaboration_notification_visible WHERE user_id = $1 AND ($2 = 'all' OR read_at IS NULL)) SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read FROM ranked WHERE position = 1 ORDER BY id DESC LIMIT 51 OFFSET $3",
-    params=[actor_id.0, filter, offset],
-  )
-  .map(decode_inbox)
+  // language = SQL
+  let sql =
+    #|WITH ranked AS (
+    #|  SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position
+    #|  FROM collaboration_notification_visible
+    #|  WHERE user_id = $1
+    #|    AND ($2 = 'all' OR read_at IS NULL)
+    #|)
+    #|SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read
+    #|FROM ranked
+    #|WHERE position = 1
+    #|ORDER BY id DESC
+    #|LIMIT 51
+    #|OFFSET $3
+  client.query_all(sql, params=[actor_id.0, filter, offset]).map(decode_inbox)
 }
 
 ///|
@@ -73,12 +82,23 @@ pub async fn thread_status(
   actor_id : @domain.UserId,
   values : Array[Int64],
 ) -> Array[ThreadStatus] {
-  client
-  .query_all(
-    "SELECT t.id, COALESCE(i.status, m.status) AS status, (SELECT COUNT(*) FROM collaboration_notification_visible v WHERE v.thread_id = t.id AND v.user_id = $1 AND v.read_at IS NULL) AS unread FROM collaboration_thread t LEFT JOIN issue i ON i.id = t.issue_id LEFT JOIN merge_request m ON m.id = t.merge_request_id WHERE t.id = ANY($2::bigint[])",
-    params=[actor_id.0, values],
-  )
-  .map(decode_threadstatus)
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  t.id,
+    #|  COALESCE(i.status, m.status) AS status,
+    #|  (
+    #|    SELECT COUNT(*)
+    #|    FROM collaboration_notification_visible v
+    #|    WHERE v.thread_id = t.id
+    #|      AND v.user_id = $1
+    #|      AND v.read_at IS NULL
+    #|  ) AS unread
+    #|FROM collaboration_thread t
+    #|LEFT JOIN issue i ON i.id = t.issue_id
+    #|LEFT JOIN merge_request m ON m.id = t.merge_request_id
+    #|WHERE t.id = ANY($2::bigint[])
+  client.query_all(sql, params=[actor_id.0, values]).map(decode_threadstatus)
 }
 
 ///|
@@ -87,12 +107,19 @@ pub async fn thread_history(
   actor_id : @domain.UserId,
   values : Array[Int64],
 ) -> Array[Inbox] {
-  client
-  .query_all(
-    "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position FROM collaboration_notification_visible WHERE user_id = $1 AND thread_id = ANY($2::bigint[])) SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read FROM ranked WHERE position <= 10 ORDER BY id DESC",
-    params=[actor_id.0, values],
-  )
-  .map(decode_inbox)
+  // language = SQL
+  let sql =
+    #|WITH ranked AS (
+    #|  SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position
+    #|  FROM collaboration_notification_visible
+    #|  WHERE user_id = $1
+    #|    AND thread_id = ANY($2::bigint[])
+    #|)
+    #|SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read
+    #|FROM ranked
+    #|WHERE position <= 10
+    #|ORDER BY id DESC
+  client.query_all(sql, params=[actor_id.0, values]).map(decode_inbox)
 }
 
 ///|
@@ -101,12 +128,14 @@ pub async fn find_notification(
   thread : Int64,
   actor_id : @domain.UserId,
 ) -> Unit? {
-  client
-  .query_opt(
-    "SELECT id FROM collaboration_notification_visible WHERE thread_id = $1 AND user_id = $2 LIMIT 1",
-    params=[thread, actor_id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM collaboration_notification_visible
+    #|WHERE thread_id = $1
+    #|  AND user_id = $2
+    #|LIMIT 1
+  client.query_opt(sql, params=[thread, actor_id.0]).map(_ => ())
 }
 
 ///|
@@ -116,8 +145,21 @@ pub async fn read_thread(
   through : Int64,
   thread : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE collaboration_notification SET read_at = COALESCE(read_at, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')) WHERE user_id = $1 AND id <= $2 AND id IN (SELECT id FROM collaboration_notification_visible WHERE thread_id = $3 AND user_id = $4)",
-    params=[actor_id.0, through, thread, actor_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE collaboration_notification
+    #|SET
+    #|  read_at = COALESCE(
+    #|    read_at,
+    #|    to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  )
+    #|WHERE user_id = $1
+    #|  AND id <= $2
+    #|  AND id IN (
+    #|    SELECT id
+    #|    FROM collaboration_notification_visible
+    #|    WHERE thread_id = $3
+    #|      AND user_id = $4
+    #|  )
+  client.execute(sql, params=[actor_id.0, through, thread, actor_id.0])
 }

@@ -1,14 +1,26 @@
 ///|
 async test "database query_one requires exactly one row" {
+  // language = SQL
+  let select_answer_sql =
+    #|SELECT 42::bigint AS answer
+  // language = SQL
+  let select_no_rows_sql =
+    #|SELECT 1
+    #|WHERE false
+  // language = SQL
+  let query_sql =
+    #|SELECT 1
+    #|UNION ALL
+    #|SELECT 2
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
       postgres_config=@db_test.test_database_config(group),
     )
     defer db.close()
-    let row = db.query_one("SELECT 42::bigint AS answer")
+    let row = db.query_one(select_answer_sql)
     assert_eq((row.get_name("answer") : Int64), 42L)
-    for sql in ["SELECT 1 WHERE false", "SELECT 1 UNION ALL SELECT 2"] {
+    for sql in [select_no_rows_sql, query_sql] {
       let rejected = try {
         ignore(db.query_one(sql))
         false
@@ -22,18 +34,41 @@ async test "database query_one requires exactly one row" {
 }
 
 ///|
+// language = SQL
+let insert_item_sql : String =
+  #|INSERT INTO item
+  #|VALUES (1)
+
+///|
+// language = SQL
+let select_item_sql : String =
+  #|SELECT id
+  #|FROM item
+
+///|
 async test "write transactions roll back failures and allow the next transaction" {
+  // language = SQL
+  let create_item_sql =
+    #|CREATE TABLE item (id BIGINT PRIMARY KEY)
+  // language = SQL
+  let insert_second_item_sql =
+    #|INSERT INTO item
+    #|VALUES (2)
+  // language = SQL
+  let list_items_sql =
+    #|SELECT *
+    #|FROM item
   @async.with_task_group(group => {
     let db = open_configured_database(
       group,
       postgres_config=@db_test.test_database_config(group),
     )
     defer db.close()
-    db.batch_execute("CREATE TABLE item (id BIGINT PRIMARY KEY)")
+    db.batch_execute(create_item_sql)
     let rejected = try {
       db.with_transaction(tx => {
-        ignore(tx.execute("INSERT INTO item VALUES (1)"))
-        ignore(tx.execute("INSERT INTO item VALUES (1)"))
+        ignore(tx.execute(insert_item_sql))
+        ignore(tx.execute(insert_item_sql))
       })
       false
     } catch {
@@ -41,17 +76,24 @@ async test "write transactions roll back failures and allow the next transaction
       err => raise err
     }
     assert_true(rejected)
-    assert_true(db.query_all("SELECT * FROM item").is_empty())
+    assert_true(db.query_all(list_items_sql).is_empty())
     db.with_transaction(tx => {
-      ignore(tx.execute("INSERT INTO item VALUES (2)"))
-      assert_eq(tx.query_all("SELECT * FROM item").length(), 1)
+      ignore(tx.execute(insert_second_item_sql))
+      assert_eq(tx.query_all(list_items_sql).length(), 1)
     })
-    assert_eq((db.query_one("SELECT id FROM item").get_name("id") : Int64), 2L)
+    assert_eq((db.query_one(select_item_sql).get_name("id") : Int64), 2L)
   })
 }
 
 ///|
 async test "write coordination is shared on reopen and isolated across cloned databases" {
+  // language = SQL
+  let query_sql =
+    #|SELECT pg_try_advisory_xact_lock(6430126808) AS acquired
+  // language = SQL
+  let select_team_sql =
+    #|SELECT id
+    #|FROM team
   if @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") == Some("1") {
     @async.with_task_group(group => {
       let config = @db_test.test_database_config(group, initialized=true)
@@ -64,14 +106,12 @@ async test "write coordination is shared on reopen and isolated across cloned da
 
       first.with_transaction(_ => {
         {
-          let row = reopened.query_one(
-            "SELECT pg_try_advisory_xact_lock(6430126808) AS acquired",
-          )
+          let row = reopened.query_one(query_sql)
           assert_false(row.get_name("acquired"))
         }
         @async.with_timeout(5000, () => {
           second.with_transaction(tx => {
-            assert_true(tx.query_all("SELECT id FROM team").is_empty())
+            assert_true(tx.query_all(select_team_sql).is_empty())
           })
         })
       })
@@ -81,6 +121,9 @@ async test "write coordination is shared on reopen and isolated across cloned da
 
 ///|
 async test "cancelled writes roll back and release the only connection" {
+  // language = SQL
+  let create_item_sql =
+    #|CREATE TABLE item (id bigint PRIMARY KEY)
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
       let db = open_configured_database(
@@ -89,13 +132,13 @@ async test "cancelled writes roll back and release the only connection" {
         postgres_config=@db_test.test_database_config(group),
       )
       defer db.close()
-      db.batch_execute("CREATE TABLE item(id bigint PRIMARY KEY)")
+      db.batch_execute(create_item_sql)
       let inserted : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
       let blocked : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
       let writer = group.spawn(allow_failure=true, () => {
         db.with_transaction(tx => {
-          ignore(tx.execute("INSERT INTO item VALUES (1)"))
-          assert_true(tx.reader().query_opt("SELECT id FROM item") is Some(_))
+          ignore(tx.execute(insert_item_sql))
+          assert_true(tx.reader().query_opt(select_item_sql) is Some(_))
           inserted.put(())
           blocked.get()
         })
@@ -109,7 +152,7 @@ async test "cancelled writes roll back and release the only connection" {
         _ => fail("write was not cancelled")
       }
       db.with_transaction(tx => {
-        assert_true(tx.query_opt("SELECT id FROM item") is None)
+        assert_true(tx.query_opt(select_item_sql) is None)
       })
     })
   })

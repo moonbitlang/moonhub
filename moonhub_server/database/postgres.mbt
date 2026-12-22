@@ -91,11 +91,26 @@ pub async fn[G] open_configured_database(
 
 ///|
 pub async fn initialize_db(pool : Database) -> Unit {
+  // language = SQL
+  let create_schema_version_sql =
+    #|CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)
+  // language = SQL
+  let migrate_to_82_sql =
+    #|UPDATE moonhub_schema
+    #|SET version = 82
+    #|WHERE version = 81
+  // language = SQL
+  let migrate_to_83_sql =
+    #|UPDATE moonhub_schema
+    #|SET version = 83
+    #|WHERE version = 82
+  // language = SQL
+  let insert_moonhub_schema_sql =
+    #|INSERT INTO moonhub_schema
+    #|VALUES ($1)
   pool.with_transaction(tx => {
-    tx.batch_execute(
-      "CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)",
-    )
-    match tx.query_opt("SELECT version FROM moonhub_schema") {
+    tx.batch_execute(create_schema_version_sql)
+    match tx.query_opt(select_moonhub_schema_sql) {
       Some(row) => {
         let version : Int64 = row.get_name("version")
         if version == 81L {
@@ -106,26 +121,20 @@ pub async fn initialize_db(pool : Database) -> Unit {
             file in ["db/postgres/time.sql", "db/postgres/migrate-81-to-82.sql"] {
             tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
           }
-          ignore(
-            tx.execute("UPDATE moonhub_schema SET version=82 WHERE version=81"),
-          )
+          ignore(tx.execute(migrate_to_82_sql))
           tx.batch_execute(
             @fs.read_file(
               database_asset_path("db/postgres/migrate-82-to-83.sql"),
             ).text(),
           )
-          ignore(
-            tx.execute("UPDATE moonhub_schema SET version=83 WHERE version=82"),
-          )
+          ignore(tx.execute(migrate_to_83_sql))
         } else if version == 82L {
           tx.batch_execute(
             @fs.read_file(
               database_asset_path("db/postgres/migrate-82-to-83.sql"),
             ).text(),
           )
-          ignore(
-            tx.execute("UPDATE moonhub_schema SET version=83 WHERE version=82"),
-          )
+          ignore(tx.execute(migrate_to_83_sql))
         } else if version != database_schema_version {
           raise @domain.BadRequest(message="unsupported database version")
         }
@@ -138,9 +147,7 @@ pub async fn initialize_db(pool : Database) -> Unit {
           tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
         }
         ignore(
-          tx.execute("INSERT INTO moonhub_schema VALUES ($1)", params=[
-            database_schema_version,
-          ]),
+          tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
       }
     }

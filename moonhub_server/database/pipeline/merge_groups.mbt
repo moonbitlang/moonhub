@@ -4,23 +4,30 @@ pub async fn group_run(
   id : Int64,
   path : String,
 ) -> Unit? {
-  client
-  .query_opt(
-    "SELECT id FROM pipeline_run WHERE merge_group_id = $1 AND workflow_path = $2",
-    params=[id, path],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_run
+    #|WHERE merge_group_id = $1
+    #|  AND workflow_path = $2
+  client.query_opt(sql, params=[id, path]).map(_ => ())
 }
 
 ///|
 pub async fn obsolete_group_runs(
   client : @database.Database,
 ) -> Array[CheckRunId] {
-  client
-  .query_all(
-    "SELECT p.id FROM pipeline_current_run p JOIN merge_queue_group g ON g.id = p.merge_group_id WHERE g.state IN ('obsolete', 'failed') AND p.status <> 'completed' AND p.cancel_requested = FALSE ORDER BY p.id LIMIT 16",
-  )
-  .map(decode_check_run_id)
+  // language = SQL
+  let sql =
+    #|SELECT p.id
+    #|FROM pipeline_current_run p
+    #|JOIN merge_queue_group g ON g.id = p.merge_group_id
+    #|WHERE g.state IN ('obsolete', 'failed')
+    #|  AND p.status <> 'completed'
+    #|  AND p.cancel_requested = FALSE
+    #|ORDER BY p.id
+    #|LIMIT 16
+  client.query_all(sql).map(decode_check_run_id)
 }
 
 ///|
@@ -53,28 +60,39 @@ fn decode_group_candidate(row : @pgclient.Row) -> GroupCandidate raise {
 
 ///|
 pub async fn next_group(client : @database.Database) -> GroupCandidate? {
-  client
-  .query_opt(
-    (
-      #|SELECT g.*, m.target_branch, u.name_key AS actor, t.name_key AS owner, r.name AS repository_name
-      #|FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id
-      #|JOIN merge_job j ON j.merge_request_id = q.merge_request_id
-      #|JOIN merge_request m ON m.id = q.merge_request_id JOIN repository r ON r.id = m.repository_id
-      #|JOIN team t ON t.id = r.team_id JOIN "user" u ON u.id = j.actor_id
-      #|WHERE g.state = 'pending' AND q.active = TRUE AND r.ready = TRUE
-      #|  AND g.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
-      #|ORDER BY g.retry_after, g.id LIMIT 1
-    ),
-  )
-  .map(decode_group_candidate)
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  g.*,
+    #|  m.target_branch,
+    #|  u.name_key AS actor,
+    #|  t.name_key AS owner,
+    #|  r.name AS repository_name
+    #|FROM merge_queue_group g
+    #|JOIN merge_queue_entry q ON q.id = g.entry_id
+    #|JOIN merge_job j ON j.merge_request_id = q.merge_request_id
+    #|JOIN merge_request m ON m.id = q.merge_request_id
+    #|JOIN repository r ON r.id = m.repository_id
+    #|JOIN team t ON t.id = r.team_id
+    #|JOIN "user" u ON u.id = j.actor_id
+    #|WHERE g.state = 'pending'
+    #|  AND q.active = TRUE
+    #|  AND r.ready = TRUE
+    #|  AND g.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
+    #|ORDER BY g.retry_after, g.id
+    #|LIMIT 1
+  client.query_opt(sql).map(decode_group_candidate)
 }
 
 ///|
 pub async fn defer_group(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    "UPDATE merge_queue_group SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5 WHERE id = $1 AND state = 'pending'",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE merge_queue_group
+    #|SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5
+    #|WHERE id = $1
+    #|  AND state = 'pending'
+  client.execute(sql, params=[id])
 }
 
 ///|
@@ -83,13 +101,27 @@ pub async fn group_current(
   id : Int64,
   source_id : @ids.RepositoryId,
 ) -> Unit? {
-  client
-  .query_opt(
-    "SELECT g.id FROM merge_queue_group g JOIN merge_queue_entry q ON q.id = g.entry_id JOIN merge_request m ON m.id = q.merge_request_id WHERE g.id = $1 AND g.state = 'pending' AND q.active = TRUE AND m.repository_id = $2",
-    params=[id, source_id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT g.id
+    #|FROM merge_queue_group g
+    #|JOIN merge_queue_entry q ON q.id = g.entry_id
+    #|JOIN merge_request m ON m.id = q.merge_request_id
+    #|WHERE g.id = $1
+    #|  AND g.state = 'pending'
+    #|  AND q.active = TRUE
+    #|  AND m.repository_id = $2
+  client.query_opt(sql, params=[id, source_id.0]).map(_ => ())
 }
+
+///|
+// language = SQL
+let update_merge_queue_group_sql : String =
+  #|UPDATE merge_queue_group
+  #|SET state = 'checking',
+  #|  last_error = $1
+  #|WHERE id = $2
+  #|  AND state = 'pending'
 
 ///|
 pub async fn mark_group_started(
@@ -97,10 +129,7 @@ pub async fn mark_group_started(
   diagnostic : String,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE merge_queue_group SET state = 'checking', last_error = $1 WHERE id = $2 AND state = 'pending'",
-    params=[diagnostic, id],
-  )
+  tx.execute(update_merge_queue_group_sql, params=[diagnostic, id])
 }
 
 ///|
@@ -108,10 +137,13 @@ pub async fn wake_queue_entry(
   tx : @database.DbTransaction,
   entry_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE merge_queue_entry SET poll_after = 0 WHERE id = $1 AND active = TRUE",
-    params=[entry_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE merge_queue_entry
+    #|SET poll_after = 0
+    #|WHERE id = $1
+    #|  AND active = TRUE
+  tx.execute(sql, params=[entry_id])
 }
 
 ///|
@@ -120,8 +152,5 @@ pub async fn fail_group(
   message : String,
   id : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE merge_queue_group SET state = 'checking', last_error = $1 WHERE id = $2 AND state = 'pending'",
-    params=[message, id],
-  )
+  client.execute(update_merge_queue_group_sql, params=[message, id])
 }

@@ -1,9 +1,11 @@
 ///|
 pub async fn has_source_ref(client : @database.Database, pin : String) -> Bool {
-  client.query_opt("SELECT id FROM pipeline_run WHERE source_ref=$1", params=[
-    pin,
-  ])
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_run
+    #|WHERE source_ref = $1
+  client.query_opt(sql, params=[pin]) is Some(_)
 }
 
 ///|
@@ -31,40 +33,55 @@ pub async fn archive_access(
   now : Int64,
   pinned : ArchiveSource?,
 ) -> ArchiveAccess? {
+  // language = SQL
+  let check_archive_chunk_sql =
+    #|SELECT live.authorized AS archive_chunk_allowed
+    #|FROM (
+    $|  \{running_attempt_sql}
+    #|) live
+    #|WHERE live.id = $2
+    #|  AND live.token_hash = $3
+    #|  AND live.repository_id = $4
+    #|  AND live.run_id = $5
+    #|  AND live.job_id = $6
+    #|  AND live.commit_sha = $7
+  // language = SQL
+  let load_archive_source_sql =
+    #|SELECT
+    #|  live.authorized AS archive_chunk_allowed,
+    #|  live.repo_name,
+    #|  live.repository_id,
+    #|  live.run_id,
+    #|  live.job_id,
+    #|  live.commit_sha,
+    #|  t.name_key AS owner_name,
+    #|  original.source_ref,
+    #|  r.definition_version,
+    #|  r.definition_json,
+    #|  j.job_key,
+    #|  expanded.definition_json AS job_definition_json
+    #|FROM (
+    $|  \{running_attempt_sql}
+    #|) live
+    #|JOIN team t ON t.id = live.team_id
+    #|JOIN pipeline_current_run r ON r.id = live.run_id
+    #|JOIN pipeline_current_run original ON original.id = COALESCE(r.public_run_id, r.id)
+    #|JOIN pipeline_job j ON j.id = live.job_id
+    #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id = j.id
+    #|WHERE live.id = $2
+    #|  AND live.token_hash = $3
   let row = if pinned is Some(source) {
-    client.query_opt(
-      (
-        $|SELECT live.authorized AS archive_chunk_allowed
-        $|FROM (\{running_attempt_sql}) live
-        $|WHERE live.id=$2 AND live.token_hash=$3 AND live.repository_id=$4
-        $| AND live.run_id=$5 AND live.job_id=$6 AND live.commit_sha=$7
-      ),
-      params=[
-        now,
-        id.0,
-        hash,
-        source.repository_id.0,
-        source.run_id.0,
-        source.job_id.0,
-        source.sha,
-      ],
-    )
+    client.query_opt(check_archive_chunk_sql, params=[
+      now,
+      id.0,
+      hash,
+      source.repository_id.0,
+      source.run_id.0,
+      source.job_id.0,
+      source.sha,
+    ])
   } else {
-    client.query_opt(
-      (
-        $|SELECT live.authorized AS archive_chunk_allowed, live.repo_name, live.repository_id,
-        $| live.run_id, live.job_id, live.commit_sha, t.name_key AS owner_name,
-        $| original.source_ref, r.definition_version, r.definition_json, j.job_key,
-        $| expanded.definition_json AS job_definition_json
-        $|FROM (\{running_attempt_sql}) live
-        $|JOIN team t ON t.id=live.team_id JOIN pipeline_current_run r ON r.id=live.run_id
-        $|JOIN pipeline_current_run original ON original.id=COALESCE(r.public_run_id,r.id)
-        $|JOIN pipeline_job j ON j.id=live.job_id
-        $|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id=j.id
-        $|WHERE live.id=$2 AND live.token_hash=$3
-      ),
-      params=[now, id.0, hash],
-    )
+    client.query_opt(load_archive_source_sql, params=[now, id.0, hash])
   }
   guard row is Some(row) else { return None }
   guard (row.get_name("archive_chunk_allowed") : Bool) else {

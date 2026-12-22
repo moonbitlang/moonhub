@@ -14,11 +14,15 @@ pub async fn list_secrets(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RepositorySecret] {
+  // language = SQL
+  let sql =
+    #|SELECT name, branch, workflow_path, version,
+    #|  created_at, updated_at
+    #|FROM repository_secret
+    #|WHERE repository_id = $1
+    #|ORDER BY name
   client
-  .query_all(
-    "SELECT name, branch, workflow_path, version, created_at, updated_at FROM repository_secret WHERE repository_id = $1 ORDER BY name",
-    params=[repository_id.0],
-  )
+  .query_all(sql, params=[repository_id.0])
   .map(row => secret_metadata(row))
 }
 
@@ -34,11 +38,14 @@ pub async fn find_secret(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> StoredSecret? {
+  // language = SQL
+  let sql =
+    #|SELECT version, value
+    #|FROM repository_secret
+    #|WHERE repository_id = $1
+    #|  AND name = $2
   tx
-  .query_opt(
-    "SELECT version, value FROM repository_secret WHERE repository_id = $1 AND name = $2",
-    params=[repository_id.0, name],
-  )
+  .query_opt(sql, params=[repository_id.0, name])
   .map(row => {
     version: row.get_name("version"),
     value: row.get_name("value"),
@@ -50,10 +57,12 @@ pub async fn secret_count(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
-  let row = tx.query_one(
-    "SELECT COUNT(*) AS total FROM repository_secret WHERE repository_id = $1",
-    params=[repository_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT COUNT(*) AS total
+    #|FROM repository_secret
+    #|WHERE repository_id = $1
+  let row = tx.query_one(sql, params=[repository_id.0])
   row.get_name("total")
 }
 
@@ -66,10 +75,25 @@ pub async fn save_secret(
   branch : String,
   workflow_path : String,
 ) -> RepositorySecret {
-  let row = tx.query_one(
-    "INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path) VALUES ($1, $2, $3, $4, $5) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, branch = excluded.branch, workflow_path = excluded.workflow_path, version = excluded.version, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') RETURNING name, branch, workflow_path, version, created_at, updated_at",
-    params=[repository_id.0, name, value, branch, workflow_path],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path)
+    #|VALUES ($1, $2, $3, $4, $5)
+    #|ON CONFLICT (repository_id, name) DO UPDATE
+    #|SET
+    #|  value = excluded.value,
+    #|  branch = excluded.branch,
+    #|  workflow_path = excluded.workflow_path,
+    #|  version = excluded.version,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|RETURNING name, branch, workflow_path, version, created_at, updated_at
+  let row = tx.query_one(sql, params=[
+    repository_id.0,
+    name,
+    value,
+    branch,
+    workflow_path,
+  ])
   secret_metadata(row)
 }
 
@@ -80,10 +104,13 @@ pub async fn delete_secret(
   name : String,
   version : Int64,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM repository_secret WHERE repository_id = $1 AND name = $2 AND version = $3",
-    params=[repository_id.0, name, version],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM repository_secret
+    #|WHERE repository_id = $1
+    #|  AND name = $2
+    #|  AND version = $3
+  tx.execute(sql, params=[repository_id.0, name, version])
 }
 
 ///|
@@ -94,10 +121,15 @@ pub async fn secret_policy_matches(
   branch : String,
   workflow_path : String,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT name FROM repository_secret WHERE repository_id = $1 AND name = $2 AND branch = $3 AND workflow_path = $4",
-    params=[repository_id.0, name, branch, workflow_path],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT name
+    #|FROM repository_secret
+    #|WHERE repository_id = $1
+    #|  AND name = $2
+    #|  AND branch = $3
+    #|  AND workflow_path = $4
+  tx.query_opt(sql, params=[repository_id.0, name, branch, workflow_path])
   is Some(_)
 }
 
@@ -107,21 +139,29 @@ pub async fn secret_step_running(
   attempt_id : AttemptId,
   step_id : String,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT step_id FROM pipeline_step WHERE attempt_id = $1 AND step_id = $2 AND state = 'running'",
-    params=[attempt_id.0, step_id],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT step_id
+    #|FROM pipeline_step
+    #|WHERE attempt_id = $1
+    #|  AND step_id = $2
+    #|  AND state = 'running'
+  tx.query_opt(sql, params=[attempt_id.0, step_id]) is Some(_)
 }
+
+///|
+// language = SQL
+let current_run_by_id_sql : String =
+  #|SELECT *
+  #|FROM pipeline_current_run
+  #|WHERE id = $1
 
 ///|
 pub async fn secret_run(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> SecretRun {
-  let row = tx.query_one("SELECT * FROM pipeline_current_run WHERE id = $1", params=[
-    run_id.0,
-  ])
+  let row = tx.query_one(current_run_by_id_sql, params=[run_id.0])
   {
     context: (row.get_name("context_json") : String?).map(
       @workflow.parse_run_context,
@@ -152,11 +192,16 @@ pub async fn environment_secret(
   job_id : JobId,
   name : String,
 ) -> EnvironmentSecret? {
+  // language = SQL
+  let sql =
+    #|SELECT s.value, d.environment_id
+    #|FROM pipeline_job_deployment d
+    #|JOIN pipeline_deployment_admission allowed ON allowed.job_id = d.job_id
+    #|JOIN deployment_environment_secret s ON s.environment_id = d.environment_id
+    #|WHERE d.job_id = $1
+    #|  AND s.name = $2
   tx
-  .query_opt(
-    "SELECT s.value,d.environment_id FROM pipeline_job_deployment d JOIN pipeline_deployment_admission allowed ON allowed.job_id=d.job_id JOIN deployment_environment_secret s ON s.environment_id=d.environment_id WHERE d.job_id=$1 AND s.name=$2",
-    params=[job_id.0, name],
-  )
+  .query_opt(sql, params=[job_id.0, name])
   .map(row => {
     value: row.get_name("value"),
     environment_id: row.get_name("environment_id"),
@@ -176,11 +221,15 @@ pub async fn delivered_secret(
   step_id : String,
   variable : String,
 ) -> DeliveredSecret? {
+  // language = SQL
+  let sql =
+    #|SELECT value, source_environment_id
+    #|FROM pipeline_secret_delivery
+    #|WHERE attempt_id = $1
+    #|  AND step_id = $2
+    #|  AND env_name = $3
   tx
-  .query_opt(
-    "SELECT value,source_environment_id FROM pipeline_secret_delivery WHERE attempt_id = $1 AND step_id = $2 AND env_name = $3",
-    params=[attempt_id.0, step_id, variable],
-  )
+  .query_opt(sql, params=[attempt_id.0, step_id, variable])
   .map(row => {
     value: row.get_name("value"),
     source_environment_id: row.get_name("source_environment_id"),
@@ -193,10 +242,13 @@ pub async fn repository_secret(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> String {
-  let row = tx.query_one(
-    "SELECT value FROM repository_secret WHERE repository_id=$1 AND name=$2",
-    params=[repository_id.0, name],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT value
+    #|FROM repository_secret
+    #|WHERE repository_id = $1
+    #|  AND name = $2
+  let row = tx.query_one(sql, params=[repository_id.0, name])
   row.get_name("value")
 }
 
@@ -205,10 +257,12 @@ pub async fn secret_delivery_bytes(
   tx : @database.DbTransaction,
   attempt_id : AttemptId,
 ) -> Int64 {
-  let row = tx.query_one(
-    "SELECT COALESCE(SUM(octet_length(value)), 0) AS total FROM pipeline_secret_delivery WHERE attempt_id = $1",
-    params=[attempt_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT COALESCE(SUM(octet_length(value)), 0) AS total
+    #|FROM pipeline_secret_delivery
+    #|WHERE attempt_id = $1
+  let row = tx.query_one(sql, params=[attempt_id.0])
   row.get_name("total")
 }
 
@@ -221,10 +275,17 @@ pub async fn record_delivery(
   value : String,
   source_environment_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value, source_environment_id) VALUES ($1, $2, $3, $4, $5)",
-    params=[attempt_id.0, step_id, variable, value, source_environment_id],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value, source_environment_id)
+    #|VALUES ($1, $2, $3, $4, $5)
+  tx.execute(sql, params=[
+    attempt_id.0,
+    step_id,
+    variable,
+    value,
+    source_environment_id,
+  ])
 }
 
 ///|

@@ -43,12 +43,13 @@ pub async fn lock_rule(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Rule? {
-  tx
-  .query_opt(
-    "SELECT * FROM branch_rule WHERE repository_id = $1 AND branch = $2",
-    params=[repository_id.0, branch],
-  )
-  .map(decode_rule)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM branch_rule
+    #|WHERE repository_id = $1
+    #|  AND branch = $2
+  tx.query_opt(sql, params=[repository_id.0, branch]).map(decode_rule)
 }
 
 ///|
@@ -60,24 +61,50 @@ pub async fn put_rule(
   allow_self_approval : Bool,
   merge_queue : @v1.MergeQueuePolicy?,
 ) -> Int32 {
+  // language = SQL
+  let sql =
+    #|INSERT INTO branch_rule (
+    #|  repository_id,
+    #|  branch,
+    #|  required_approvals,
+    #|  allow_self_approval,
+    #|  merge_queue,
+    #|  queue_build_concurrency,
+    #|  queue_timeout_minutes,
+    #|  queue_merge_method,
+    #|  queue_minimum_batch,
+    #|  queue_maximum_batch,
+    #|  queue_batch_wait_minutes,
+    #|  queue_only_passing
+    #|)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    #|ON CONFLICT (repository_id, branch) DO UPDATE
+    #|SET
+    #|  required_approvals = excluded.required_approvals,
+    #|  allow_self_approval = excluded.allow_self_approval,
+    #|  merge_queue = excluded.merge_queue,
+    #|  queue_build_concurrency = excluded.queue_build_concurrency,
+    #|  queue_timeout_minutes = excluded.queue_timeout_minutes,
+    #|  queue_merge_method = excluded.queue_merge_method,
+    #|  queue_minimum_batch = excluded.queue_minimum_batch,
+    #|  queue_maximum_batch = excluded.queue_maximum_batch,
+    #|  queue_batch_wait_minutes = excluded.queue_batch_wait_minutes,
+    #|  queue_only_passing = excluded.queue_only_passing
   let queue = merge_queue.unwrap_or(@v1.MergeQueuePolicy::default())
-  tx.execute(
-    "INSERT INTO branch_rule (repository_id, branch, required_approvals, allow_self_approval, merge_queue, queue_build_concurrency, queue_timeout_minutes, queue_merge_method, queue_minimum_batch, queue_maximum_batch, queue_batch_wait_minutes, queue_only_passing) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (repository_id, branch) DO UPDATE SET required_approvals = excluded.required_approvals, allow_self_approval = excluded.allow_self_approval, merge_queue = excluded.merge_queue, queue_build_concurrency = excluded.queue_build_concurrency, queue_timeout_minutes = excluded.queue_timeout_minutes, queue_merge_method = excluded.queue_merge_method, queue_minimum_batch = excluded.queue_minimum_batch, queue_maximum_batch = excluded.queue_maximum_batch, queue_batch_wait_minutes = excluded.queue_batch_wait_minutes, queue_only_passing = excluded.queue_only_passing",
-    params=[
-      repository_id.0,
-      branch,
-      approvals,
-      allow_self_approval,
-      merge_queue is Some(_),
-      queue.build_concurrency.0,
-      queue.timeout_minutes.0,
-      queue.merge_method,
-      queue.minimum_batch.0,
-      queue.maximum_batch.0,
-      queue.batch_wait_minutes.0,
-      queue.only_passing,
-    ],
-  )
+  tx.execute(sql, params=[
+    repository_id.0,
+    branch,
+    approvals,
+    allow_self_approval,
+    merge_queue is Some(_),
+    queue.build_concurrency.0,
+    queue.timeout_minutes.0,
+    queue.merge_method,
+    queue.minimum_batch.0,
+    queue.maximum_batch.0,
+    queue.batch_wait_minutes.0,
+    queue.only_passing,
+  ])
 }
 
 ///|
@@ -86,10 +113,12 @@ pub async fn delete_rule(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM branch_rule WHERE repository_id = $1 AND branch = $2",
-    params=[repository_id.0, branch],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM branch_rule
+    #|WHERE repository_id = $1
+    #|  AND branch = $2
+  tx.execute(sql, params=[repository_id.0, branch])
 }
 
 ///|
@@ -98,10 +127,12 @@ pub async fn clear_checks(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM branch_required_check WHERE repository_id = $1 AND branch = $2",
-    params=[repository_id.0, branch],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM branch_required_check
+    #|WHERE repository_id = $1
+    #|  AND branch = $2
+  tx.execute(sql, params=[repository_id.0, branch])
 }
 
 ///|
@@ -111,12 +142,16 @@ pub async fn put_check(
   branch : String,
   check : @v1.RequiredCheck,
 ) -> Unit {
+  // language = SQL
+  let sql =
+    #|INSERT INTO branch_required_check (repository_id, branch, workflow_path, whole_workflow)
+    #|VALUES ($1, $2, $3, $4)
+    #|ON CONFLICT (repository_id, branch, workflow_path) DO UPDATE
+    #|SET
+    #|  whole_workflow = GREATEST(branch_required_check.whole_workflow, excluded.whole_workflow)
   let (path, kind, name) = check.parts()
   let whole = kind.is_empty()
-  let _ = tx.execute(
-    "INSERT INTO branch_required_check(repository_id,branch,workflow_path,whole_workflow) VALUES($1,$2,$3,$4) ON CONFLICT(repository_id,branch,workflow_path) DO UPDATE SET whole_workflow=GREATEST(branch_required_check.whole_workflow,excluded.whole_workflow)",
-    params=[repository_id.0, branch, path, whole],
-  )
+  let _ = tx.execute(sql, params=[repository_id.0, branch, path, whole])
   if !whole {
     let _ = put_result(tx, repository_id, branch, path, kind, name)
   }
@@ -131,10 +166,11 @@ async fn put_result(
   kind : String,
   name : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO branch_required_result(repository_id,branch,workflow_path,kind,name) VALUES($1,$2,$3,$4,$5)",
-    params=[repository_id.0, branch, path, kind, name],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO branch_required_result (repository_id, branch, workflow_path, kind, name)
+    #|VALUES ($1, $2, $3, $4, $5)
+  tx.execute(sql, params=[repository_id.0, branch, path, kind, name])
 }
 
 ///|
@@ -144,10 +180,15 @@ pub async fn refresh_checks(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE merge_request SET checks_poll_after = 0, check_generation = check_generation + $1 WHERE repository_id = $2 AND target_branch = $3 AND status = 'open'",
-    params=[invalidate, repository_id.0, branch],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE merge_request
+    #|SET checks_poll_after = 0,
+    #|  check_generation = check_generation + $1
+    #|WHERE repository_id = $2
+    #|  AND target_branch = $3
+    #|  AND status = 'open'
+  tx.execute(sql, params=[invalidate, repository_id.0, branch])
 }
 
 ///|
@@ -156,12 +197,13 @@ pub async fn protected_branch(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Unit? {
-  client
-  .query_opt(
-    "SELECT branch FROM branch_rule WHERE repository_id = $1 AND branch = $2",
-    params=[repository_id.0, branch],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT branch
+    #|FROM branch_rule
+    #|WHERE repository_id = $1
+    #|  AND branch = $2
+  client.query_opt(sql, params=[repository_id.0, branch]).map(_ => ())
 }
 
 ///|
@@ -169,10 +211,11 @@ pub async fn list_rules(
   tx : @database.DbReadSnapshot,
   repository_id : @domain.RepositoryId,
 ) -> Array[Rule] {
-  tx
-  .query_all(
-    "SELECT * FROM branch_rule WHERE repository_id = $1 ORDER BY branch",
-    params=[repository_id.0],
-  )
-  .map(decode_rule)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM branch_rule
+    #|WHERE repository_id = $1
+    #|ORDER BY branch
+  tx.query_all(sql, params=[repository_id.0]).map(decode_rule)
 }

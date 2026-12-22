@@ -1,5 +1,6 @@
 ///|
 pub async fn has_site_admin(client : @database.Database) -> Bool {
+  // language = SQL
   let admin_sql =
     #|SELECT id
     #|FROM "user"
@@ -15,6 +16,7 @@ pub async fn insert_root_invitation(
   name_key : String,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
     #|INSERT INTO invitation (
     #|  kind,
@@ -25,15 +27,19 @@ pub async fn insert_root_invitation(
     #|  is_site_admin,
     #|  expires_at
     #|)
-    #|VALUES (
-    #|  'root',
-    #|  lower($1 || '@localhost'),
-    #|  $2,
-    #|  $3,
-    #|  $4,
-    #|  TRUE,
-    #|  to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+365 days', 'YYYY-MM-DD HH24:MI:SS')
-    #|)
+    #|VALUES
+    #|  (
+    #|    'root',
+    #|    lower($1 || '@localhost'),
+    #|    $2,
+    #|    $3,
+    #|    $4,
+    #|    TRUE,
+    #|    to_char(
+    #|      clock_timestamp() AT TIME ZONE 'UTC' + interval '+365 days',
+    #|      'YYYY-MM-DD HH24:MI:SS'
+    #|    )
+    #|  )
     #|ON CONFLICT DO NOTHING
   client.execute(sql, params=[name_key, name_key, name_key, password_hash])
 }
@@ -41,16 +47,25 @@ pub async fn insert_root_invitation(
 ///|
 fn login_query(by_email : Bool) -> String {
   let column = if by_email { "email" } else { "name_key" }
-  (
-    $|SELECT * FROM (
-    $|  SELECT id, password_hash, status, FALSE AS invitation FROM "user"
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM (
+    #|  SELECT id, password_hash, status, FALSE AS invitation
+    #|  FROM "user"
     $|  WHERE \{column} = $1
-    $|  UNION ALL
-    $|  SELECT id, password_hash, status, TRUE AS invitation FROM invitation
-    $|  WHERE \{column} = $2 AND invited_user_id IS NULL AND status = 'sent'
-    $|    AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AND password_hash <> ''
-    $|) AS credential ORDER BY invitation, id DESC LIMIT 1
-  )
+    #|  UNION ALL
+    #|  SELECT id, password_hash, status, TRUE AS invitation
+    #|  FROM invitation
+    $|  WHERE \{column} = $2
+    #|    AND invited_user_id IS NULL
+    #|    AND status = 'sent'
+    #|    AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|    AND password_hash <> ''
+    #|) AS credential
+    #|ORDER BY invitation, id DESC
+    #|LIMIT 1
+  sql
 }
 
 ///|
@@ -98,13 +113,18 @@ pub async fn session_user(
   client : @database.Database,
   token_hash : String,
 ) -> @domain.CurrentUser? {
+  // language = SQL
   let sql =
     #|SELECT
     #|  "user".id,
     #|  "user".name_key,
     #|  "user".display_name,
     #|  "user".is_site_admin,
-    #|  (SELECT time_zone FROM user_preferences WHERE user_id = "user".id) AS time_zone
+    #|  (
+    #|    SELECT time_zone
+    #|    FROM user_preferences
+    #|    WHERE user_id = "user".id
+    #|  ) AS time_zone
     #|FROM session
     #|JOIN "user" ON "user".id = session.user_id
     #|WHERE session.token_hash = $1
@@ -127,6 +147,7 @@ pub async fn invitation_session(
   client : @database.Database,
   token_hash : String,
 ) -> InvitationSession? {
+  // language = SQL
   let sql =
     #|SELECT
     #|  invitation_session.id,
@@ -157,15 +178,13 @@ pub async fn revoke_session(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
-  client.execute(
-    (
-      #|UPDATE session
-      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE token_hash = $1
-      #|  AND revoked_at IS NULL
-    ),
-    params=[token_hash],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE session
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE token_hash = $1
+    #|  AND revoked_at IS NULL
+  client.execute(sql, params=[token_hash])
 }
 
 ///|
@@ -173,15 +192,13 @@ pub async fn revoke_invitation_session(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
-  client.execute(
-    (
-      #|UPDATE invitation_session
-      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE token_hash = $1
-      #|  AND revoked_at IS NULL
-    ),
-    params=[token_hash],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE invitation_session
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE token_hash = $1
+    #|  AND revoked_at IS NULL
+  client.execute(sql, params=[token_hash])
 }
 
 ///|
@@ -189,11 +206,13 @@ pub async fn personal_namespace_exists(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT id FROM team WHERE name_key = $1 AND kind = 'personal'",
-    params=[name_key],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM team
+    #|WHERE name_key = $1
+    #|  AND kind = 'personal'
+  tx.query_opt(sql, params=[name_key]) is Some(_)
 }
 
 ///|
@@ -202,16 +221,13 @@ pub async fn insert_personal_namespace(
   name_key : String,
   display_name : String,
 ) -> Bool {
-  tx.query_opt(
-    (
-      #|INSERT INTO team (name_key, display_name, kind)
-      #|VALUES ($1, $2, 'personal')
-      #|ON CONFLICT (name_key) DO NOTHING
-      #|RETURNING id
-    ),
-    params=[name_key, display_name],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|INSERT INTO team (name_key, display_name, kind)
+    #|VALUES ($1, $2, 'personal')
+    #|ON CONFLICT (name_key) DO NOTHING
+    #|RETURNING id
+  tx.query_opt(sql, params=[name_key, display_name]) is Some(_)
 }
 
 ///|
@@ -220,19 +236,22 @@ pub async fn ensure_namespace_owner(
   name_key : String,
   user_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|INSERT INTO team_member (team_id, user_id, role)
-      #|VALUES (
-      #|  (SELECT id FROM team WHERE name_key = $1 AND kind = 'personal'),
-      #|  $2,
-      #|  'owner'
-      #|)
-      #|ON CONFLICT (team_id, user_id) DO UPDATE
-      #|SET role = excluded.role
-    ),
-    params=[name_key, user_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO team_member (team_id, user_id, role)
+    #|VALUES (
+    #|  (
+    #|    SELECT id
+    #|    FROM team
+    #|    WHERE name_key = $1
+    #|      AND kind = 'personal'
+    #|  ),
+    #|  $2,
+    #|  'owner'
+    #|)
+    #|ON CONFLICT (team_id, user_id) DO UPDATE
+    #|SET role = excluded.role
+  tx.execute(sql, params=[name_key, user_id.0])
 }
 
 ///|
@@ -251,6 +270,7 @@ pub async fn find_invitation(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Invitation? {
+  // language = SQL
   let invitation_sql =
     #|SELECT
     #|  id,
@@ -288,15 +308,9 @@ pub async fn insert_invited_user(
   password_hash : String,
   is_site_admin : Bool,
 ) -> @domain.CurrentUser? {
+  // language = SQL
   let create_user_sql =
-    #|INSERT INTO "user" (
-    #|  name_key,
-    #|  display_name,
-    #|  email,
-    #|  password_hash,
-    #|  is_site_admin,
-    #|  status
-    #|)
+    #|INSERT INTO "user" (name_key, display_name, email, password_hash, is_site_admin, status)
     #|VALUES ($1, $2, $3, $4, $5, 'active')
     #|ON CONFLICT DO NOTHING
     #|RETURNING id, name_key, display_name, is_site_admin
@@ -325,16 +339,14 @@ pub async fn upsert_member(
   user_id : @domain.UserId,
   role : String,
 ) -> Int32 {
+  // language = SQL
+  let sql =
+    #|INSERT INTO team_member (team_id, user_id, role)
+    #|VALUES ($1, $2, $3)
+    #|ON CONFLICT (team_id, user_id) DO UPDATE
+    #|SET role = excluded.role
   let member_params : Array[&@pgclient.ToSql] = [team_id, user_id.0, role]
-  tx.execute(
-    (
-      #|INSERT INTO team_member (team_id, user_id, role)
-      #|VALUES ($1, $2, $3)
-      #|ON CONFLICT (team_id, user_id) DO UPDATE
-      #|SET role = excluded.role
-    ),
-    params=member_params,
-  )
+  tx.execute(sql, params=member_params)
 }
 
 ///|
@@ -343,16 +355,15 @@ pub async fn accept_invitation(
   user_id : @domain.UserId,
   invitation_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE invitation
-      #|SET status = 'accepted',
-      #|    accepted_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
-      #|    accepted_user_id = $1
-      #|WHERE id = $2
-    ),
-    params=[user_id.0, invitation_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE invitation
+    #|SET
+    #|  status = 'accepted',
+    #|  accepted_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+    #|  accepted_user_id = $1
+    #|WHERE id = $2
+  tx.execute(sql, params=[user_id.0, invitation_id])
 }
 
 ///|
@@ -360,14 +371,12 @@ pub async fn end_invitation_sessions(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE invitation_session
-      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE invitation_id = $1
-    ),
-    params=[invitation_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE invitation_session
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE invitation_id = $1
+  tx.execute(sql, params=[invitation_id])
 }
 
 ///|
@@ -375,18 +384,20 @@ pub async fn namespace_reserved(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
-  tx.query_opt(
-    (
-      #|SELECT 1 FROM "user" WHERE name_key = $1
-      #|UNION ALL
-      #|SELECT 1 FROM invitation
-      #|WHERE name_key = $2 AND invited_user_id IS NULL
-      #|  AND status = 'sent' AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|LIMIT 1
-    ),
-    params=[name_key, name_key],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT 1
+    #|FROM "user"
+    #|WHERE name_key = $1
+    #|UNION ALL
+    #|SELECT 1
+    #|FROM invitation
+    #|WHERE name_key = $2
+    #|  AND invited_user_id IS NULL
+    #|  AND status = 'sent'
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|LIMIT 1
+  tx.query_opt(sql, params=[name_key, name_key]) is Some(_)
 }
 
 ///|
@@ -395,11 +406,14 @@ pub async fn insert_team(
   name_key : String,
   display_name : String,
 ) -> Int64? {
+  // language = SQL
+  let sql =
+    #|INSERT INTO team (name_key, display_name, kind)
+    #|VALUES ($1, $2, 'org')
+    #|ON CONFLICT (name_key) DO NOTHING
+    #|RETURNING id
   tx
-  .query_opt(
-    "INSERT INTO team (name_key, display_name, kind) VALUES ($1, $2, 'org') ON CONFLICT (name_key) DO NOTHING RETURNING id",
-    params=[name_key, display_name],
-  )
+  .query_opt(sql, params=[name_key, display_name])
   .map(row => row.get_name("id"))
 }
 
@@ -409,6 +423,7 @@ pub async fn insert_team_owner(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES ($1, $2, 'owner')
@@ -432,25 +447,20 @@ pub async fn all_teams(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[TeamSummary] {
-  client
-  .query_all(
-    (
-      #|SELECT
-      #|  team.id,
-      #|  team.name_key,
-      #|  team.display_name,
-      #|  team.kind AS kind,
-      #|  team_member.role AS role
-      #|FROM team
-      #|LEFT JOIN team_member
-      #|  ON team_member.team_id = team.id
-      #| AND team_member.user_id = $1
-      #|WHERE team.kind = 'org'
-      #|ORDER BY team.name_key
-    ),
-    params=[user_id.0],
-  )
-  .map(row => decode_team(row))
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  team.id,
+    #|  team.name_key,
+    #|  team.display_name,
+    #|  team.kind AS kind,
+    #|  team_member.role AS role
+    #|FROM team
+    #|LEFT JOIN team_member ON team_member.team_id = team.id
+    #|  AND team_member.user_id = $1
+    #|WHERE team.kind = 'org'
+    #|ORDER BY team.name_key
+  client.query_all(sql, params=[user_id.0]).map(row => decode_team(row))
 }
 
 ///|
@@ -458,24 +468,20 @@ pub async fn member_teams(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[TeamSummary] {
-  client
-  .query_all(
-    (
-      #|SELECT
-      #|  team.id,
-      #|  team.name_key,
-      #|  team.display_name,
-      #|  team.kind AS kind,
-      #|  team_member.role AS role
-      #|FROM team
-      #|JOIN team_member ON team_member.team_id = team.id
-      #|WHERE team_member.user_id = $1
-      #|  AND team.kind = 'org'
-      #|ORDER BY team.name_key
-    ),
-    params=[user_id.0],
-  )
-  .map(row => decode_team(row))
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  team.id,
+    #|  team.name_key,
+    #|  team.display_name,
+    #|  team.kind AS kind,
+    #|  team_member.role AS role
+    #|FROM team
+    #|JOIN team_member ON team_member.team_id = team.id
+    #|WHERE team_member.user_id = $1
+    #|  AND team.kind = 'org'
+    #|ORDER BY team.name_key
+  client.query_all(sql, params=[user_id.0]).map(row => decode_team(row))
 }
 
 ///|
@@ -483,15 +489,13 @@ pub async fn find_team(
   client : @database.Database,
   name_key : String,
 ) -> TeamSummary? {
+  // language = SQL
+  let sql =
+    #|SELECT id, name_key, display_name, kind AS kind
+    #|FROM team
+    #|WHERE name_key = $1
   client
-  .query_opt(
-    (
-      #|SELECT id, name_key, display_name, kind AS kind
-      #|FROM team
-      #|WHERE name_key = $1
-    ),
-    params=[name_key],
-  )
+  .query_opt(sql, params=[name_key])
   .map(row => {
     id: row.get_name("id"),
     name_key: row.get_name("name_key"),
@@ -502,7 +506,12 @@ pub async fn find_team(
 }
 
 ///|
-const TEAM_ROLE_QUERY : String = "SELECT role FROM team_member WHERE team_id = $1 AND user_id = $2"
+// language = SQL
+let team_role_sql : String =
+  #|SELECT role
+  #|FROM team_member
+  #|WHERE team_id = $1
+  #|  AND user_id = $2
 
 ///|
 pub async fn team_role(
@@ -511,7 +520,7 @@ pub async fn team_role(
   user_id : @domain.UserId,
 ) -> String? {
   client
-  .query_opt(TEAM_ROLE_QUERY, params=[team_id, user_id.0])
+  .query_opt(team_role_sql, params=[team_id, user_id.0])
   .map(row => row.get_name("role"))
 }
 
@@ -522,7 +531,7 @@ pub async fn team_role_tx(
   user_id : @domain.UserId,
 ) -> String? {
   tx
-  .query_opt(TEAM_ROLE_QUERY, params=[team_id, user_id.0])
+  .query_opt(team_role_sql, params=[team_id, user_id.0])
   .map(row => row.get_name("role"))
 }
 
@@ -531,27 +540,19 @@ pub async fn team_members(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[TeamMemberSummary] {
+  // language = SQL
+  let sql =
+    #|SELECT "user".name_key, "user".display_name, "user".email, team_member.role AS role
+    #|FROM team_member
+    #|JOIN "user" ON "user".id = team_member.user_id
+    #|WHERE team_member.team_id = $1
+    #|ORDER BY CASE team_member.role
+    #|  WHEN 'owner' THEN 0
+    #|  WHEN 'admin' THEN 1
+    #|  ELSE 2
+    #|END, "user".name_key
   client
-  .query_all(
-    (
-      #|SELECT
-      #|  "user".name_key,
-      #|  "user".display_name,
-      #|  "user".email,
-      #|  team_member.role AS role
-      #|FROM team_member
-      #|JOIN "user" ON "user".id = team_member.user_id
-      #|WHERE team_member.team_id = $1
-      #|ORDER BY
-      #|  CASE team_member.role
-      #|    WHEN 'owner' THEN 0
-      #|    WHEN 'admin' THEN 1
-      #|    ELSE 2
-      #|  END,
-      #|  "user".name_key
-    ),
-    params=[team_id],
-  )
+  .query_all(sql, params=[team_id])
   .map(row => {
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
@@ -565,33 +566,44 @@ pub async fn invitations(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[InvitationSummary] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  invitation.id,
+    #|  NULLIF(invitation.email, '-') AS email,
+    #|  invitation.name_key,
+    #|  invitation.display_name,
+    #|  invitation.invited_user_id IS NOT NULL AS for_existing_account,
+    #|  invitation.team_role AS role, CASE
+    #|    WHEN invitation.status = 'sent' AND invitation.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') THEN 'expired'
+    #|    ELSE invitation.status
+    #|  END AS status,
+    #|  (
+    #|    SELECT status
+    #|    FROM email_outbox
+    #|    WHERE email_outbox.invitation_id = invitation.id
+    #|    ORDER BY id DESC
+    #|    LIMIT 1
+    #|  ) AS email_status,
+    #|  (
+    #|    SELECT sent_at
+    #|    FROM email_outbox
+    #|    WHERE email_outbox.invitation_id = invitation.id
+    #|    ORDER BY id DESC
+    #|    LIMIT 1
+    #|  ) AS email_sent_at,
+    #|  (
+    #|    SELECT last_error
+    #|    FROM email_outbox
+    #|    WHERE email_outbox.invitation_id = invitation.id
+    #|    ORDER BY id DESC
+    #|    LIMIT 1
+    #|  ) AS email_last_error
+    #|FROM invitation
+    #|WHERE invitation.team_id = $1
+    #|ORDER BY invitation.id DESC
   client
-  .query_all(
-    (
-      #|SELECT
-      #|  invitation.id,
-      #|  NULLIF(invitation.email, '-') AS email,
-      #|  invitation.name_key,
-      #|  invitation.display_name,
-      #|  invitation.invited_user_id IS NOT NULL AS for_existing_account,
-      #|  invitation.team_role AS role,
-      #|  CASE WHEN invitation.status = 'sent' AND invitation.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|    THEN 'expired' ELSE invitation.status END AS status,
-      #|  (SELECT status FROM email_outbox
-      #|   WHERE email_outbox.invitation_id = invitation.id
-      #|   ORDER BY id DESC LIMIT 1) AS email_status,
-      #|  (SELECT sent_at FROM email_outbox
-      #|   WHERE email_outbox.invitation_id = invitation.id
-      #|   ORDER BY id DESC LIMIT 1) AS email_sent_at,
-      #|  (SELECT last_error FROM email_outbox
-      #|   WHERE email_outbox.invitation_id = invitation.id
-      #|   ORDER BY id DESC LIMIT 1) AS email_last_error
-      #|FROM invitation
-      #|WHERE invitation.team_id = $1
-      #|ORDER BY invitation.id DESC
-    ),
-    params=[team_id],
-  )
+  .query_all(sql, params=[team_id])
   .map(row => {
     id: row.get_name("id"),
     email: row.get_name("email"),
@@ -620,13 +632,14 @@ pub async fn find_recipient(
   by_email : Bool,
 ) -> Recipient? {
   let column = if by_email { "email" } else { "name_key" }
+  // language = SQL
+  let sql =
+    #|SELECT id, name_key, email
+    #|FROM "user"
+    $|WHERE \{column} = $1
+    #|  AND status = 'active'
   tx
-  .query_opt(
-    (
-      $|SELECT id, name_key, email FROM "user" WHERE \{column} = $1 AND status = 'active'
-    ),
-    params=[recipient],
-  )
+  .query_opt(sql, params=[recipient])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
@@ -640,11 +653,13 @@ pub async fn is_member(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT 1 FROM team_member WHERE team_id = $1 AND user_id = $2",
-    params=[team_id, user_id.0],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT 1
+    #|FROM team_member
+    #|WHERE team_id = $1
+    #|  AND user_id = $2
+  tx.query_opt(sql, params=[team_id, user_id.0]) is Some(_)
 }
 
 ///|
@@ -653,14 +668,15 @@ pub async fn expire_invitations(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE invitation SET status = 'expired'
-      #|WHERE status = 'sent' AND expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|  AND team_id = $1 AND invited_user_id = $2
-    ),
-    params=[team_id, user_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE invitation
+    #|SET status = 'expired'
+    #|WHERE status = 'sent'
+    #|  AND expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND team_id = $1
+    #|  AND invited_user_id = $2
+  tx.execute(sql, params=[team_id, user_id.0])
 }
 
 ///|
@@ -673,6 +689,35 @@ pub async fn invite_member(
   actor_id : @domain.UserId,
   user_id : @domain.UserId,
 ) -> Int64? {
+  // language = SQL
+  let sql =
+    #|INSERT INTO invitation (
+    #|  kind,
+    #|  email,
+    #|  name_key,
+    #|  display_name,
+    #|  password_hash,
+    #|  is_site_admin,
+    #|  team_id,
+    #|  team_role,
+    #|  invited_by_user_id,
+    #|  invited_user_id
+    #|)
+    #|VALUES
+    #|  (
+    #|    'team_member',
+    #|    $1,
+    #|    $2,
+    #|    'Existing account',
+    #|    'account-invitation',
+    #|    FALSE,
+    #|    $3,
+    #|    $4,
+    #|    $5,
+    #|    $6
+    #|  )
+    #|ON CONFLICT DO NOTHING
+    #|RETURNING id
   let params : Array[&@pgclient.ToSql] = [
     submitted_email,
     name_key,
@@ -681,39 +726,7 @@ pub async fn invite_member(
     actor_id.0,
     user_id.0,
   ]
-  tx
-  .query_opt(
-    (
-      #|INSERT INTO invitation (
-      #|  kind,
-      #|  email,
-      #|  name_key,
-      #|  display_name,
-      #|  password_hash,
-      #|  is_site_admin,
-      #|  team_id,
-      #|  team_role,
-      #|  invited_by_user_id,
-      #|  invited_user_id
-      #|)
-      #|VALUES (
-      #|  'team_member',
-      #|  $1,
-      #|  $2,
-      #|  'Existing account',
-      #|  'account-invitation',
-      #|  FALSE,
-      #|  $3,
-      #|  $4,
-      #|  $5,
-      #|  $6
-      #|)
-      #|ON CONFLICT DO NOTHING
-      #|RETURNING id
-    ),
-    params~,
-  )
-  .map(row => row.get_name("id"))
+  tx.query_opt(sql, params~).map(row => row.get_name("id"))
 }
 
 ///|
@@ -722,17 +735,15 @@ pub async fn invitation_team(
   invitation_id : Int64,
   team_id : Int64,
 ) -> Int64? {
+  // language = SQL
+  let sql =
+    #|SELECT team_id
+    #|FROM invitation
+    #|WHERE id = $1
+    #|  AND team_id = $2
+    #|  AND kind = 'team_member'
   client
-  .query_opt(
-    (
-      #|SELECT team_id
-      #|FROM invitation
-      #|WHERE id = $1
-      #|  AND team_id = $2
-      #|  AND kind = 'team_member'
-    ),
-    params=[invitation_id, team_id],
-  )
+  .query_opt(sql, params=[invitation_id, team_id])
   .map(row => row.get_name("team_id"))
 }
 
@@ -741,16 +752,15 @@ pub async fn revoke_invitation(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE invitation
-      #|SET status = 'revoked',
-      #|    revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE id = $1
-      #|  AND status = 'sent'
-    ),
-    params=[invitation_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE invitation
+    #|SET
+    #|  status = 'revoked',
+    #|  revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+    #|  AND status = 'sent'
+  tx.execute(sql, params=[invitation_id])
 }
 
 ///|
@@ -758,15 +768,13 @@ pub async fn revoke_invitation_sessions(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE invitation_session
-      #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE invitation_id = $1
-      #|  AND revoked_at IS NULL
-    ),
-    params=[invitation_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE invitation_session
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE invitation_id = $1
+    #|  AND revoked_at IS NULL
+  tx.execute(sql, params=[invitation_id])
 }
 
 ///|
@@ -775,13 +783,19 @@ pub async fn insert_session(
   user_id : @domain.UserId,
   token_hash : String,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|INSERT INTO session (user_id, token_hash, expires_at)
-      #|VALUES ($1, $2, to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+30 days', 'YYYY-MM-DD HH24:MI:SS'))
-    ),
-    params=[user_id.0, token_hash],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO session (user_id, token_hash, expires_at)
+    #|VALUES
+    #|  (
+    #|    $1,
+    #|    $2,
+    #|    to_char(
+    #|      clock_timestamp() AT TIME ZONE 'UTC' + interval '+30 days',
+    #|      'YYYY-MM-DD HH24:MI:SS'
+    #|    )
+    #|  )
+  tx.execute(sql, params=[user_id.0, token_hash])
 }
 
 ///|
@@ -790,13 +804,19 @@ pub async fn insert_invitation_session(
   invitation_id : Int64,
   token_hash : String,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|INSERT INTO invitation_session (invitation_id, token_hash, expires_at)
-      #|VALUES ($1, $2, to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+2 hours', 'YYYY-MM-DD HH24:MI:SS'))
-    ),
-    params=[invitation_id, token_hash],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO invitation_session (invitation_id, token_hash, expires_at)
+    #|VALUES
+    #|  (
+    #|    $1,
+    #|    $2,
+    #|    to_char(
+    #|      clock_timestamp() AT TIME ZONE 'UTC' + interval '+2 hours',
+    #|      'YYYY-MM-DD HH24:MI:SS'
+    #|    )
+    #|  )
+  tx.execute(sql, params=[invitation_id, token_hash])
 }
 
 ///|
@@ -804,14 +824,14 @@ pub async fn active_user_by_name(
   client : @database.Database,
   name_key : String,
 ) -> @domain.CurrentUser? {
+  // language = SQL
+  let sql =
+    #|SELECT id, name_key, display_name, is_site_admin
+    #|FROM "user"
+    #|WHERE name_key = $1
+    #|  AND status = 'active'
   client
-  .query_opt(
-    (
-      #|SELECT id, name_key, display_name, is_site_admin
-      #|FROM "user" WHERE name_key = $1 AND status = 'active'
-    ),
-    params=[name_key],
-  )
+  .query_opt(sql, params=[name_key])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
