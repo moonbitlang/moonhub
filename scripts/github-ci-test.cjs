@@ -435,13 +435,15 @@ test('runner AMI builds follow shared and platform-specific inputs', () => {
     'deploy/production-dind-release.py', 'deploy/build-production-images.sh',
     'deploy/package-linux-runner-release.sh', 'deploy/package-lock.json', '.dockerignore',
   ]) assert.deepEqual(runDiff(file), { linux: true, windows: false }, file);
+  for (const file of ['deploy/production_runner_release.py', 'deploy/production-runner-state.cjs']) {
+    assert.deepEqual(runDiff(file), { linux: true, windows: true }, file);
+  }
   for (const file of ['deploy/windows/install-vm-image.ps1', 'scripts/build-windows-runner.ps1']) {
     assert.deepEqual(runDiff(file), { linux: false, windows: true }, file);
   }
   for (const file of [
     'moonhub_server/web/views/issues/issues.mbt', 'moonhub_server/database/schema.mbt', 'moonhub_domain/types.mbt',
     'moonhub_api/v1/types.mbt', 'moonhub_diff_protocol/types.mbt',
-    'deploy/runner_release_cleanup.py', 'deploy/production_runner_release.py',
     'deploy/runner-releases.md', '.github/workflows/release.yml', 'README.md',
   ]) assert.deepEqual(runDiff(file), { linux: false, windows: false }, file);
   assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), true, (_, args) => {
@@ -456,6 +458,9 @@ test('runner AMI builds follow shared and platform-specific inputs', () => {
     'deploy/production-runner-state.cjs', 'deploy/runner_release_cleanup.py',
   ]) {
     assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), true, () => file), false, file);
+  }
+  for (const file of ['deploy/production_runner_release.py', 'deploy/production-runner-state.cjs']) {
+    assert.deepEqual(runDiff(file), { linux: true, windows: true }, file);
   }
   assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), false, () => assert.fail('did not inspect paths without runner changes')), true);
   assert.deepEqual(runDiff('deploy/ubuntu/ci-host.sh', 'deploy/windows/ci-host.ps1'), { linux: true, windows: true });

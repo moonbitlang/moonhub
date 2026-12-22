@@ -8,6 +8,8 @@ const sharedRunnerPaths = [
   /^LICENSE$/,
   /^deploy\/base\.Dockerfile$/,
   /^deploy\/runner_release\.py$/,
+  /^deploy\/production_runner_release\.py$/,
+  /^deploy\/production-runner-state\.cjs$/,
   /^moon\.work$/,
   /^moonhub_(?:runner|runner_runtime|runner_protocol|shared_types|io)\//,
   /^scripts\/(?:resolve-dependencies|workspace-modules)\.cjs$/,
