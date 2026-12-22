@@ -451,6 +451,7 @@ test('runner AMI builds follow shared and platform-specific inputs', () => {
   assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), true, () => ''), false);
   assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), true, () => 'moonhub_runner_runtime/runtime.mbt'), true);
   for (const file of [
+    'deploy/runner_release.py',
     'deploy/runner-release-linux.sh', 'deploy/production_runner_release.py',
     'deploy/production-runner-state.cjs', 'deploy/runner_release_cleanup.py',
   ]) {
