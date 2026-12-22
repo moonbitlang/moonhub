@@ -89,13 +89,11 @@ test "ASG resolves the launch template default only for initialization or new ca
     parse_default_template_version(Json::array([Json::number(12.0)])),
     "12",
   )
-  assert_eq(should_read_published_template(false, 1, 0, 1, 0), false)
-  assert_eq(should_read_published_template(true, 1, 1, 0, 0), false)
-  assert_eq(should_read_published_template(true, 1, 0, 0, 0), true)
-  assert_eq(should_read_published_template(true, 1, 0, 0, 1), false)
-  assert_eq(should_read_published_template(true, 1, 1, 1, 0), true)
-  assert_eq(should_read_published_template(true, 1, 1, 1, 1), false)
-  assert_eq(should_read_published_template(true, 2, 1, 0, 1), true)
+  assert_eq(should_read_published_template(false, 1, 0, 0), false)
+  assert_eq(should_read_published_template(true, 1, 1, 0), false)
+  assert_eq(should_read_published_template(true, 1, 0, 0), true)
+  assert_eq(should_read_published_template(true, 1, 0, 1), false)
+  assert_eq(should_read_published_template(true, 2, 1, 1), true)
 }
 
 ///|

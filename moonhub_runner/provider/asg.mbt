@@ -260,12 +260,9 @@ fn should_read_published_template(
   published_ami : Bool,
   desired : Int32,
   actual : Int32,
-  queued_jobs : Int32,
   highest_checked_demand : Int32,
 ) -> Bool {
-  published_ami &&
-  desired > highest_checked_demand &&
-  (desired > actual || queued_jobs > 0)
+  published_ami && desired > actual && desired > highest_checked_demand
 }
 
 ///|
@@ -1107,18 +1104,17 @@ async fn run_asg(
         let has_new_demand = desired > actual
         let published_ami = options.base.mode == LinuxCI ||
           options.base.mode == WindowsVM
-        if !has_new_demand && snapshot.queued_jobs == 0 {
+        if !has_new_demand {
           demand_template_target.val = 0
         }
-        let refresh_template_for_demand = should_read_published_template(
-          published_ami,
-          desired,
-          actual,
-          snapshot.queued_jobs,
-          demand_template_target.val,
-        )
-        if refresh_template_for_demand {
+        if should_read_published_template(
+            published_ami,
+            desired,
+            actual,
+            demand_template_target.val,
+          ) {
           published_template.val = default_template_version(options)
+          demand_template_target.val = desired
         }
         let effective_config = provider_config
         if !published_ami {
@@ -1158,9 +1154,6 @@ async fn run_asg(
           applied_template.val = effective_config
             .get("template_version")
             .unwrap_or("")
-        }
-        if refresh_template_for_demand {
-          demand_template_target.val = desired
         }
         let effective_snapshot = { ..snapshot, config: effective_config, }
         let desired = desired_workers(effective_snapshot)

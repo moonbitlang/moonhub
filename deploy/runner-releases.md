@@ -17,9 +17,9 @@ That AWS publication completes independently of Web, PostgreSQL and SSM.
 Existing ASG instances continue using their recorded numeric version. When
 capacity demand exceeds current instances, the controller reads the published
 default once for that demand increase, pins the ASG to that numeric version and
-launches new instances from it. The controller
-drains obsolete instances only after their active jobs finish. When application
-code changes in the same candidate, its normal deployment proceeds separately.
+launches new instances from it. The controller drains obsolete instances only
+after their active jobs finish. When application code changes in the same
+candidate, its normal deployment proceeds separately.
 
 The candidate job selects pools by platform based on tracked build inputs.
 Changes to the runner binary, shared dependencies, protocol, or shared
