@@ -21,6 +21,8 @@ DIGEST = r'[0-9a-f]{64}'
 POOL = r'[a-z][a-z0-9-]{0,31}'
 BUCKET = r'[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
 IMAGE = r'ami-[0-9a-f]{17}'
+TEMPLATE = r'lt-[0-9a-f]{17}'
+VERSION = r'[1-9][0-9]*'
 ROOT = Path(__file__).resolve().parent
 MANAGED_TAG = 'MoonHubRunnerManaged'
 
@@ -95,6 +97,7 @@ def build_policy(raw, account, region):
         if type(pool['disk_gib']) is not int or not 1 <= pool['disk_gib'] <= 16384:
             raise ValueError(f'Invalid root volume size for {name}')
         if pool['platform'] == 'Linux':
+            match(TEMPLATE, pool['template'], 'launch template ID')
             if pool['selector'] not in ('ubuntu-22.04', 'ubuntu-24.04'):
                 raise ValueError(f'Unsupported Linux runtime for {name}')
             task_image = match(
@@ -106,7 +109,9 @@ def build_policy(raw, account, region):
                 raise ValueError(f'Linux task image for {name} must use this account\'s regional ECR repository')
             match(r'sha256:' + DIGEST, pool['base_task_id'], 'preloaded Linux image ID')
             match(r'/dev/(sd|xvd)[a-z][0-9]?', pool['root_device'], 'Linux AMI root device')
-        elif pool['platform'] != 'Windows':
+        elif pool['platform'] == 'Windows':
+            match(TEMPLATE, pool['template'], 'launch template ID')
+        else:
             raise ValueError(f'Unsupported Image Builder platform for {name}')
     if {pool['platform'] for pool in pools.values()} != {'Linux', 'Windows'}:
         raise ValueError('The runner release needs both Linux and Windows pools')
@@ -127,7 +132,7 @@ def manifest_pool_set_matches(manifest, configured):
 
 def component(pool, revision, bundle_uri, bundle_sha, region):
     linux = pool['platform'] == 'Linux'
-    image = f'moonhub-linux-ci:release-{revision}'
+    image = 'moonhub-linux-ci:current'
     if linux:
         archive = '/var/tmp/moonhub-release-runtime.tar'
         verify = f"printf '%s  %s\\n' {bundle_sha} {archive} | sha256sum --check --strict"
@@ -220,6 +225,147 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
     ])
 
 
+def launch_template(pool):
+    rows = aws('ec2', 'describe-launch-templates', '--launch-template-ids', pool['template'])['LaunchTemplates']
+    if len(rows) != 1 or rows[0].get('LaunchTemplateId') != pool['template']:
+        raise RuntimeError(f'Expected one configured launch template for {pool}')
+    version = match(VERSION, str(rows[0].get('DefaultVersionNumber')), 'launch template default version')
+    return version
+
+
+def launch_template_data(pool, version):
+    rows = aws('ec2', 'describe-launch-template-versions', '--launch-template-id', pool['template'],
+               '--versions', version)['LaunchTemplateVersions']
+    if len(rows) != 1 or str(rows[0].get('VersionNumber')) != version:
+        raise RuntimeError(f'Expected one launch template version {version} for {pool}')
+    return rows[0]['LaunchTemplateData']
+
+
+def verify_release_ami(name, pool, image, revision):
+    ami = match(IMAGE, image.get('ami'), 'release AMI')
+    rows = aws('ec2', 'describe-images', '--owners', 'self', '--image-ids', ami)['Images']
+    if len(rows) != 1:
+        raise RuntimeError(f'{ami} is not an available AMI in this account')
+    record = rows[0]
+    tags = {tag['Key']: tag['Value'] for tag in record.get('Tags', [])}
+    if (record.get('State') != 'available' or record.get('Public') or
+            (record.get('Platform') == 'windows') != (pool['platform'] == 'Windows') or
+            record.get('Architecture') != 'x86_64' or
+            tags.get('MoonHubRunnerPool') != name or tags.get('MoonHubRelease') != revision or
+            (image.get('bundle_sha256') is not None and
+             tags.get('MoonHubRuntimeSHA256') != image.get('bundle_sha256'))):
+        raise RuntimeError(f'Release AMI {ami} has invalid provenance or platform for {name}')
+    root = next((mapping.get('Ebs', {}) for mapping in record.get('BlockDeviceMappings', [])
+                 if mapping.get('DeviceName') == record.get('RootDeviceName')), {})
+    if root.get('Encrypted') is not True:
+        raise RuntimeError(f'Release AMI {ami} does not have an encrypted root volume')
+    return ami
+
+
+def stage_template(name, pool, source_version, ami, revision):
+    source = launch_template_data(pool, source_version)
+    existing = aws('ec2', 'describe-launch-template-versions', '--launch-template-id', pool['template'],
+                   '--filters', f'Name=image-id,Values={ami}')['LaunchTemplateVersions']
+    for candidate in existing:
+        if candidate.get('LaunchTemplateData', {}).get('ImageId') == ami:
+            expected = dict(source, ImageId=ami)
+            if candidate.get('LaunchTemplateData') != expected:
+                raise RuntimeError(f'Existing runner template version changed other inputs for {name}')
+            return match(VERSION, str(candidate['VersionNumber']), 'staged launch template version')
+    if source.get('ImageId') == ami:
+        return source_version
+    mappings = source.get('BlockDeviceMappings', [])
+    if mappings:
+        image = aws('ec2', 'describe-images', '--owners', 'self', '--image-ids', ami)['Images'][0]
+        root_device = image['RootDeviceName']
+        root = next((mapping.get('Ebs', {}) for mapping in mappings
+                     if mapping.get('DeviceName') == root_device), {})
+        ami_root = next((mapping.get('Ebs', {}) for mapping in image.get('BlockDeviceMappings', [])
+                         if mapping.get('DeviceName') == root_device), {})
+        if (root.get('SnapshotId') or root.get('Encrypted') is not True or
+                root.get('DeleteOnTermination') is not True or
+                root.get('VolumeSize', 0) < ami_root.get('VolumeSize', 0)):
+            raise RuntimeError(f'Launch template cannot boot the new AMI root for {name}')
+    request = dict(LaunchTemplateId=pool['template'], SourceVersion=source_version,
+                   VersionDescription=f'MoonHub {revision} from {source_version}',
+                   LaunchTemplateData={'ImageId': ami})
+    request['ClientToken'] = digest(canonical([pool['template'], source_version, ami, revision]))
+    result = aws('ec2', 'create-launch-template-version', request=request)
+    created = result['LaunchTemplateVersion']
+    if result.get('Warning') or created.get('LaunchTemplateData') != dict(source, ImageId=ami):
+        raise RuntimeError(f'Created runner template version changed other inputs for {name}')
+    return match(VERSION, str(created['VersionNumber']), 'staged launch template version')
+
+
+def publish_ami_versions(manifest, manifest_sha, pools, build_pools, revision):
+    staged = {}
+    for name, image in manifest['pools'].items():
+        pool = build_pools[name]
+        ami = verify_release_ami(name, pool, image, revision)
+        source_version = launch_template(pool)
+        target_version = stage_template(name, pool, source_version, ami, revision)
+        published = launch_template_data(pool, target_version)
+        if published.get('ImageId') != ami:
+            raise RuntimeError(f'Staged launch template version failed AMI verification for {name}')
+        staged[name] = dict(template=pool['template'], source=source_version,
+                            version=target_version, image=ami)
+
+    current = {name: launch_template(pool) for name, pool in build_pools.items() if name in staged}
+    for name, target in staged.items():
+        if current[name] not in (target['source'], target['version']):
+            raise RuntimeError(f'Launch template default changed while staging {name}')
+
+    before_publish = {name: launch_template(pool) for name, pool in build_pools.items() if name in staged}
+    for name, target in staged.items():
+        if before_publish[name] not in (target['source'], target['version']):
+            raise RuntimeError(f'Launch template default changed before publication {name}')
+
+    for name, target in staged.items():
+        current_version = before_publish[name]
+        if current_version == target['version']:
+            continue
+        if current_version != target['source']:
+            raise RuntimeError(f'Launch template default changed before publishing {name}')
+        final_check = launch_template(build_pools[name])
+        if final_check not in (target['source'], target['version']):
+            raise RuntimeError(f'Launch template default changed during publication {name}')
+        if final_check == target['version']:
+            continue
+        aws('ec2', 'modify-launch-template', request={
+            'LaunchTemplateId': target['template'],
+            'DefaultVersion': target['version'],
+        })
+        if launch_template(build_pools[name]) != target['version']:
+            raise RuntimeError(f'Launch template default did not update for {name}')
+    return staged
+
+
+def publish(args, parser):
+    if not re.fullmatch(DIGEST, args.manifest or ''):
+        parser.error('publishing runner AMIs needs a verified --manifest checksum')
+    revision = match(SHA, os.environ['GITHUB_SHA'], 'release SHA')
+    region = match(r'[a-z]{2}-[a-z]+-[1-9]', os.environ['AWS_REGION'], 'AWS region')
+    account = match(r'[0-9]{12}', aws('sts', 'get-caller-identity')['Account'], 'AWS account')
+    bucket, pools = build_policy(json.loads(os.environ['RUNNER_RELEASE_POLICY']), account, region)
+    build_pools = {name: pool for name, pool in pools.items() if pool['platform'].lower() in args.platforms.split(',')}
+    with tempfile.TemporaryDirectory() as stage:
+        path = Path(stage) / 'manifest.json'
+        get_object(bucket, manifest_path(revision, args.manifest), path)
+        if checksum(path) != args.manifest:
+            raise RuntimeError('Runner AMI manifest checksum differs from the reviewed release')
+        manifest = json.loads(path.read_bytes())
+    if (manifest.get('revision') != revision or manifest.get('policy_sha256') != digest(canonical(json.loads(os.environ['RUNNER_RELEASE_POLICY']))) or
+            not manifest_pool_set_matches(manifest, pools) or set(manifest['pools']) != set(build_pools)):
+        raise RuntimeError('Runner AMI manifest does not match the selected release pools')
+    staged = publish_ami_versions(manifest, args.manifest, pools, build_pools, revision)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as output:
+            print('### Published runner launch template defaults', file=output)
+            for name, row in staged.items():
+                print(f'- `{name}` now defaults to numeric launch template version `{row["version"]}` with AMI `{row["image"]}`.', file=output)
+
+
 def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha, attempt, *, wait=time.sleep):
     data = component(pool, revision, bundle_uri, bundle_sha, region)
     instance_config = {}
@@ -284,13 +430,17 @@ def prepare_image(name, pool, revision, account, region, bundle_uri, bundle_sha,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['find', 'build'])
+    parser.add_argument('mode', choices=['find', 'build', 'publish'])
     parser.add_argument('--windows', type=Path)
     parser.add_argument('--linux', type=Path)
     parser.add_argument('--checksum')
+    parser.add_argument('--manifest')
     parser.add_argument('--platforms', choices=['linux', 'windows', 'linux,windows'], default='linux,windows')
     args = parser.parse_args()
     platforms = args.platforms.split(',')
+    if args.mode == 'publish':
+        publish(args, parser)
+        return
     if args.mode == 'build':
         if 'windows' in platforms and (args.windows is None or args.checksum is None):
             parser.error('building Windows needs --windows and --checksum')
@@ -337,8 +487,6 @@ def main():
                 put_object(bucket, bundle_key, bundle, sha)
                 bundles[selector] = (f's3://{bucket}/{bundle_key}', sha)
             attempt = f'{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
-            # Every pool gets the same 90-minute build window within the
-            # two-hour OIDC session, including when all 12 pools need new AMIs.
             with ThreadPoolExecutor(max_workers=len(build_pools)) as executor:
                 pending = {executor.submit(prepare_image, name, pool, revision, account, region,
                                            *bundles[pool.get('selector', 'windows')], attempt): name

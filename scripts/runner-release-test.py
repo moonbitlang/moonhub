@@ -18,16 +18,103 @@ MANIFEST = 'b' * 64
 ACCOUNT = '123456789012'
 REGION = 'us-west-2'
 LINUX = {'platform': 'Linux', 'base_ami': 'ami-' + '0' * 17,
+         'template': 'lt-' + '0' * 17,
          'infrastructure': f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:infrastructure-configuration/linux',
          'base_task_image': f'{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/moonhub-release/runner-base:base',
          'base_task_id': 'sha256:' + '0' * 64,
          'disk_gib': 40, 'root_device': '/dev/sda1', 'selector': 'ubuntu-22.04'}
 WINDOWS = {'platform': 'Windows', 'base_ami': 'ami-' + '1' * 17,
+           'template': 'lt-' + '1' * 17,
            'disk_gib': 120,
            'infrastructure': f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:infrastructure-configuration/windows'}
 
 
 class ImageBuilderTest(unittest.TestCase):
+    def test_build_policy_requires_a_template_for_every_platform(self):
+        for source in (LINUX, WINDOWS):
+            with self.subTest(platform=source['platform']):
+                invalid = dict(source)
+                del invalid['template']
+                pools = {'linux': LINUX, 'windows': WINDOWS}
+                pools['linux' if source['platform'] == 'Linux' else 'windows'] = invalid
+                with self.assertRaisesRegex(KeyError, 'template'):
+                    release.build_policy(dict(bucket='runner', pools=pools), ACCOUNT, REGION)
+
+    def test_ami_publication_stages_every_template_before_setting_defaults(self):
+        names = ['linux', 'windows']
+        pools = {'linux': LINUX, 'windows': WINDOWS}
+        build_pools = pools
+        manifest = {'pools': {
+            name: {'ami': 'ami-' + str(index) * 17, 'platform': pools[name]['platform'],
+                   'bundle_sha256': str(index) * 64}
+            for index, name in enumerate(names, 2)
+        }}
+        defaults = {name: '4' for name in names}
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((action, args, kwargs))
+            if action == 'describe-images':
+                image = args[args.index('--image-ids') + 1]
+                if image not in {value['ami'] for value in manifest['pools'].values()}:
+                    name = next(key for key, pool in pools.items()
+                                if pool['base_ami'] == image)
+                    mappings = [{'DeviceName': '/dev/sda1', 'Ebs': {'VolumeSize': 40}}]
+                    return {'Images': [{'ImageId': image, 'RootDeviceName': '/dev/sda1',
+                                        'BlockDeviceMappings': mappings}]}
+                name = next(key for key, value in manifest['pools'].items() if value['ami'] == image)
+                index = names.index(name) + 2
+                windows = pools[name]['platform'] == 'Windows'
+                return {'Images': [{'ImageId': image, 'State': 'available', 'Public': False,
+                                    'Architecture': 'x86_64', 'RootDeviceName': '/dev/sda1',
+                                    'Platform': 'windows' if windows else None,
+                                    'BlockDeviceMappings': [{'DeviceName': '/dev/sda1',
+                                                             'Ebs': {'Encrypted': True, 'VolumeSize': 40}}],
+                                    'Tags': [{'Key': 'MoonHubRunnerPool', 'Value': name},
+                                             {'Key': 'MoonHubRelease', 'Value': REVISION},
+                                             {'Key': 'MoonHubRuntimeSHA256', 'Value': str(index) * 64}]}]}
+            if action == 'describe-launch-templates':
+                template = args[args.index('--launch-template-ids') + 1]
+                name = next(key for key, pool in pools.items() if pool['template'] == template)
+                return {'LaunchTemplates': [{'LaunchTemplateId': template,
+                                             'DefaultVersionNumber': int(defaults[name])}]}
+            if action == 'describe-launch-template-versions':
+                template = args[args.index('--launch-template-id') + 1]
+                if '--filters' in args:
+                    return {'LaunchTemplateVersions': []}
+                version = args[args.index('--versions') + 1]
+                name = next(key for key, pool in pools.items() if pool['template'] == template)
+                image = manifest['pools'][name]['ami'] if version == '5' else 'ami-' + ('0' if name == 'linux' else '1') * 17
+                return {'LaunchTemplateVersions': [{'VersionNumber': int(version),
+                                                    'LaunchTemplateData': {'ImageId': image,
+                                                                           'InstanceType': 'm6a.large',
+                                                                           'MetadataOptions': {'HttpTokens': 'required'}}}]}
+            if action == 'create-launch-template-version':
+                request = kwargs['request']
+                template = request['LaunchTemplateId']
+                name = next(key for key, pool in pools.items() if pool['template'] == template)
+                image = manifest['pools'][name]['ami']
+                return {'LaunchTemplateVersion': {'VersionNumber': 5,
+                                                  'LaunchTemplateData': {'ImageId': image,
+                                                                         'InstanceType': 'm6a.large',
+                                                                         'MetadataOptions': {'HttpTokens': 'required'}}}}
+            if action == 'modify-launch-template':
+                request = kwargs['request']
+                name = next(key for key, pool in pools.items() if pool['template'] == request['LaunchTemplateId'])
+                defaults[name] = request['DefaultVersion']
+                return {}
+            self.fail(f'Unexpected AWS call {action} {args}')
+
+        with patch.object(release, 'aws', aws):
+            staged = release.publish_ami_versions(manifest, MANIFEST, pools, build_pools, REVISION)
+        self.assertEqual({name: row['version'] for name, row in staged.items()}, {'linux': '5', 'windows': '5'})
+        operations = [call[0] for call in calls]
+        last_stage = max(index for index, operation in enumerate(operations)
+                         if operation == 'create-launch-template-version')
+        first_default = operations.index('modify-launch-template')
+        self.assertLess(last_stage, first_default)
+        self.assertEqual(defaults, {'linux': '5', 'windows': '5'})
+
     def test_linux_base_task_image_accepts_immutable_manifest_reference(self):
         references = [
             '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base:immutable-v2',
@@ -93,11 +180,11 @@ class ImageBuilderTest(unittest.TestCase):
                                   if '--probe-environment' in command)
                 self.assertIn('55s docker run --rm --network none --privileged', task_probe)
                 self.assertIn('--volume /var/lib/docker', task_probe)
-                self.assertIn(f'moonhub-linux-ci:release-{REVISION} --linux-ci --probe-environment', task_probe)
+                self.assertIn('moonhub-linux-ci:current --linux-ci --probe-environment', task_probe)
                 self.assertNotIn('--entrypoint', task_probe)
                 xxd_probe = next(command for command in test['steps'][0]['inputs']['commands']
                                  if 'xxd -r -p' in command)
-                self.assertIn(f'--user 10001:10001 --entrypoint bash moonhub-linux-ci:release-{REVISION}', xxd_probe)
+                self.assertIn('--user 10001:10001 --entrypoint bash moonhub-linux-ci:current', xxd_probe)
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('$awsCliReady = ($LASTEXITCODE -eq 0', json.dumps(build))
@@ -888,7 +975,8 @@ class RolloutTest(unittest.TestCase):
         def aws(service, action, *args, **kwargs):
             if action == 'describe-launch-template-versions':
                 return {'LaunchTemplateVersions': []}
-            self.assertEqual(kwargs['request']['LaunchTemplateData'], dict(ImageId=ami, BlockDeviceMappings=original['BlockDeviceMappings']))
+            self.assertEqual(kwargs['request']['LaunchTemplateData'],
+                             {'ImageId': ami, 'BlockDeviceMappings': original['BlockDeviceMappings']})
             return {'LaunchTemplateVersion': dict(VersionNumber=7, LaunchTemplateData=dict(original, ImageId=ami))}
 
         with patch.object(production, 'template', return_value=original), patch.object(production, 'aws', aws):

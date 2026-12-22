@@ -377,29 +377,27 @@ test('additional checks run alongside the standard jobs on the calling commit', 
   assert.doesNotMatch(workflow, /secrets: inherit|id-token: write/);
 });
 
-test('one approved job publishes tested images, verifies deployment and publishes packages before the release', () => {
+test('runner publication uses AMI and numeric launch template releases independently of application deployment', () => {
   assert.match(releaseWorkflow, /on:\n  workflow_dispatch:\n/);
   assert.match(releaseWorkflow, /GITHUB_REPOSITORY.*moonbitlang\/moonhub.*GITHUB_REF.*refs\/heads\/development/);
   assert.match(releaseWorkflow, /needs: candidate\n    uses: \.\/\.github\/workflows\/ci.yml/);
   assert.match(releaseWorkflow, /needs: \[candidate, checks\][\s\S]*environment: production\n    permissions:\n      actions: read\n      contents: write\n      id-token: write/);
-  assert.match(releaseWorkflow, /github-release\.cjs check[\s\S]*needs\.checks\.outputs\.image-artifact[\s\S]*sha256sum --check --strict[\s\S]*docker load[\s\S]*publish-release-images\.sh[\s\S]*runner_release\.py build[\s\S]*github-deploy\.cjs drain[\s\S]*name: Deploy and verify the release SHA[\s\S]*GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*node scripts\/github-deploy\.cjs runners[\s\S]*test "\$DEPLOYED" = true[\s\S]*mooncakes-release\.sh publish[\s\S]*github-release\.cjs finish/);
+  assert.match(releaseWorkflow, /runner_release\.py find[\s\S]*runner_release\.py build[\s\S]*runner_release\.py publish[\s\S]*role-to-assume: \$\{\{ vars\.AWS_RUNNER_IMAGE_ROLE_ARN \}\}/);
   assert.match(releaseWorkflow, /REFRESH_RUNNER_IMAGES: \$\{\{ inputs\.refresh_runner_images \}\}[\s\S]*UPDATE_RUNNERS: \$\{\{ needs\.candidate\.outputs\.update-runners \}\}/);
-  assert.match(releaseWorkflow, /timeout-minutes: 360[\s\S]*name: Drain active production workflows[\s\S]*run: node scripts\/github-deploy\.cjs drain[\s\S]*role-to-assume: \$\{\{ vars\.AWS_DEPLOY_ROLE_ARN \}\}[\s\S]*name: Deploy and verify the release SHA/);
-  assert.equal(deployDocument.parameters.DrainOnly.default, 'false');
-  assert.equal(deployDocument.parameters.RunnerOnly.default, 'false');
-  assert.equal(releaseWorkflow.includes("needs.candidate.outputs.runner-only != 'true'"), true);
+  assert.match(releaseWorkflow, /name: Deploy and verify the release SHA[\s\S]*name: Require verified production health[\s\S]*name: Publish AMIs through launch template defaults/);
+  assert.match(releaseWorkflow, /name: Publish AMIs through launch template defaults[\s\S]*runner_release\.py publish/);
+  assert.doesNotMatch(releaseWorkflow, /RUNNER_MANIFEST_SHA: \$\{\{ needs\.candidate\.outputs\.update-runners/);
+  assert.match(releaseWorkflow, /runner-only release[\s\S]*github-release\.cjs begin[\s\S]*runner_release\.py publish/);
   assert.equal(deployDocument.mainSteps[0].inputs.timeoutSeconds, '7200');
-  assert.match(deployDocument.mainSteps[0].inputs.runCommand.join('\n'), /SSM_DrainOnly[\s\S]*--drain-only[\s\S]*SSM_RunnerOnly[\s\S]*--runner-only/);
-  assert.match(releaseWorkflow, /mooncakes-release\.sh publish[\s\S]*steps\.release\.outputs\.refresh-only != 'true'/);
-  assert.match(releaseWorkflow, /steps\.release\.outputs\.refresh-only != 'true'[\s\S]*run: node scripts\/github-release\.cjs finish/);
+  assert.match(releaseWorkflow, /mooncakes-release\.sh publish[\s\S]*steps\.release\.outputs\.refresh-only != 'true'[\s\S]*needs\.candidate\.outputs\.runner-only != 'true'/);
+  assert.match(releaseWorkflow, /name: Reserve application release[\s\S]*name: Publish AMIs through launch template defaults[\s\S]*name: Publish runner-only GitHub Release[\s\S]*run: node scripts\/github-release\.cjs finish/);
   assert.match(releaseWorkflow, /update-runners: \$\{\{ steps\.baseline\.outputs\.update-runners \}\}/);
   assert.match(releaseWorkflow, /needs: candidate[\s\S]*update-runners: \$\{\{ needs\.candidate\.outputs\.update-runners == 'true' \}\}/);
   assert.match(releaseWorkflow, /update-windows-ami: \$\{\{ contains\(needs\.candidate\.outputs\.runner-platforms, 'windows'\) \}\}/);
   assert.match(releaseWorkflow, /update-linux-amis: \$\{\{ contains\(needs\.candidate\.outputs\.runner-platforms, 'linux'\) \}\}/);
   assert.match(releaseWorkflow, /AWS_RUNNER_IMAGE_ROLE_ARN[\s\S]*needs\.candidate\.outputs\.update-runners == 'true'/);
-  assert.match(releaseWorkflow, /environment: production[\s\S]*release-images\.tar\.gz[\s\S]*artifact-ids: \$\{\{ needs\.checks\.outputs\.windows-artifact \}\}[\s\S]*windows-vm-runner\.zip[\s\S]*runner_release\.py build[\s\S]*RUNNER_MANIFEST_SHA:[\s\S]*github-deploy\.cjs/);
-  assert.match(releaseWorkflow, /name: Require verified production health[\s\S]*RUNNER_REFRESH[\s\S]*RUNNER_ONLY[\s\S]*role-session-name: moonhub-runner-cleanup-[\s\S]*name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.runner-refresh == 'true'[\s\S]*runner_release_cleanup\.py/);
-  assert.match(releaseWorkflow, /name: Clean retained runner release resources[\s\S]*steps\.deploy\.outputs\.runner-refresh == 'true'[\s\S]*continue-on-error: true[\s\S]*runner_release_cleanup\.py[\s\S]*name: Report runner cleanup failure/);
+  assert.match(releaseWorkflow, /artifact-ids: \$\{\{ needs\.checks\.outputs\.windows-artifact \}\}[\s\S]*windows-vm-runner\.zip[\s\S]*runner_release\.py publish[\s\S]*name: Publish runner-only GitHub Release/);
+  assert.match(releaseWorkflow, /name: Clean retained runner release resources[\s\S]*continue-on-error: true[\s\S]*runner_release_cleanup\.py[\s\S]*name: Report runner cleanup failure/);
   assert.match(ci, /name: tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}[\s\S]*?windows-vm-runner\.zip[\s\S]*windows-vm-runner\.sha256/);
   assert.match(ci, /windows-runner-bundle:[\s\S]*if: inputs\.update-windows-ami[\s\S]*tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}/);
   assert.match(ci, /inputs\.update-windows-ami && \(github\.event_name != 'pull_request'/);

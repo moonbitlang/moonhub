@@ -8,21 +8,22 @@ merges and CI. See [CI configuration](../docs/github-ci.md).
 A manual `Release` run on `development` pins its trigger SHA. Its candidate job
 compares runner build inputs against the last successful release. A dispatch
 can also explicitly request a refresh after changing the external runner AMI
-policy. For runner-image-only changes, the approved job reuses the tested runner artifacts and invokes a
-runner-only SSM operation. It updates the provider launch-template and task-image
-settings in PostgreSQL while the ASG controller drains old workers after their
-active jobs finish. This path does not pause providers or replace Web and SSH.
-The Web host keeps its checkout at the last deployed SHA and runs the candidate's
-runner release script from a temporary source archive after verifying the
-current Web and SSH deployment. Changes to the ASG controller, Web, protocol or
-other application behavior use the full deployment path. The workflow runs full
-release CI and prepares a verified image archive before requesting approval from
-`production`. The approved job publishes those images to ECR and deploys the
-pinned SHA via SSM. It builds and tests AMIs for
+policy. The approved job builds and cold-tests selected AMIs, creates immutable
+numeric launch template versions and sets their defaults through the runner
+image role. Runner AMI publication does not depend on the Web deployment,
+PostgreSQL, or SSM. Existing workers keep their numeric template versions.
+Controllers read the default version when they need additional capacity and use it
+for newly launched workers. Application changes in the same candidate continue
+through the regular Web and SSH deployment. Full release CI precedes the
+`production` approval. Runner-only releases skip application image publication,
+Web, SSM and PostgreSQL. Mixed runner/application releases deploy and health-check
+the pinned application SHA before setting Launch Template defaults. Application
+images are published only when that deployment is needed. The release builds and
+tests AMIs for
 the Linux or Windows pools whose inputs changed, or for all pools on a manual
-refresh. Runner rollouts verify checkout on each unpaused ASG pool. The workflow
-publishes changed Mooncakes modules and the MoonHub skill, followed
-by an immutable GitHub Release tagged `moonhub-release-<full SHA>`.
+refresh. The workflow publishes changed Mooncakes modules and the MoonHub skill,
+followed by an immutable GitHub Release tagged `moonhub-release-<full SHA>` for
+application releases.
 
 Start the run and capture its ID and URL from `gh`:
 
@@ -93,15 +94,15 @@ gh release view "moonhub-release-$candidate" --repo "$repo" \
 ```
 
 The deployment marker confirms the public login endpoint and the Web and SSH
-containers' health and exact image revision. When the candidate job
-selects or the dispatch requests a runner refresh, also verify
-`MOONHUB_RUNNERS_OK:<SHA>:<MANIFEST>` in
-the logs. That marker confirms the manifest checksum, applied ASG versions and
-checkout canaries on the intended ASG AMIs. Check that `isDraft` is
-false and `isImmutable` is true. A published Release records
-that deployment and the Mooncakes stage completed. The module publication order
-is shared types, domain, API, diff protocol, I/O, runner protocol, runner runtime, runner/provider, then CLI. The skill
-has its own version and registry validation. See the
+containers' health and exact image revision. When AMIs are selected, verify
+the runner publication summary for their AMI IDs and numeric Launch Template
+versions. Existing instances can continue on earlier versions while their
+jobs finish. A pure runner release does not contact Web or SSM. Check
+that the completed GitHub Release has `isDraft=false` and `isImmutable=true`.
+Application releases also require the Mooncakes stage to complete. The module
+publication order is shared types, domain, API, diff protocol, I/O, runner
+protocol, runner runtime, runner/provider, then CLI. The skill has its own
+version and registry validation. See the
 [CI and version checks](../docs/github-ci.md#full-release-ci).
 
 ## Release configuration
@@ -174,7 +175,7 @@ runner images in `moonhub-release/controller` and `moonhub-release/runner`.
 Ubuntu runner variants append `-ubuntu-22.04` or `-ubuntu-24.04`. Keep the
 scoped ECR permissions, immutable tags and digests needed for rollback.
 
-`PRODUCTION_IMAGE_SOURCE=ci` (the default) passes the published batch to SSM.
+`PRODUCTION_IMAGE_SOURCE=ci` (the default) passes the published application batch to SSM.
 The host uses `MOONHUB_RELEASE_ECR_PREFIX` from `production.env`, resolves each
 image by digest, verifies Linux AMD64, the full revision and recorded build
 arguments, and records the set in the controller state's `release-images`
@@ -225,12 +226,14 @@ for newly active attempts with a short deadline and pauses every provider,
 including any Docker/DinD provider, waits for cleanup, and restores each original
 pause state on success or failure. Ready workers in unchanged secondary providers
 can remain paused through the Web update; they do not have to be destroyed.
-Runner-only refreshes skip this drain operation and keep provider claims enabled
-while the ASG controller replaces workers from the updated database configuration.
-On a timeout or refusal, let tasks finish and rerun the original release.
+Runner-only releases do not invoke this drain operation or SSM. The ASG
+controller reads the Launch Template default when it needs capacity and drains
+old-version instances after their active jobs finish. On an application drain
+timeout or refusal, let tasks finish and rerun the original release.
 
-GitHub Release deploys Web and SSH and can roll out release-managed ASG AMIs.
-The standalone DinD controller and its task images have a separate upgrade and
+Application GitHub Releases deploy Web and SSH. The runner image role publishes
+ASG AMIs and Launch Template defaults in its independent release step. The
+standalone DinD controller and its task images have a separate upgrade and
 recovery procedure in [production.md](production.md).
 
 ## CI checkout transport

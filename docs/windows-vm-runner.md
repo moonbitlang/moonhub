@@ -39,7 +39,7 @@ The external controller runs under a trusted cloud identity. In addition to
 the [ASG controller permissions](../deploy/production.md#iam-responsibilities-and-launch-template-authorization),
 it needs `ec2:DescribeIamInstanceProfileAssociations`,
 `ec2:DisassociateIamInstanceProfile`, `ec2:ModifyInstanceMetadataOptions`,
-`ec2:DescribeInstances`, `ec2:DescribeVolumes` and
+`ec2:DescribeInstances`, `ec2:DescribeLaunchTemplates`, `ec2:DescribeVolumes` and
 `ssm:DescribeParameters`. Scope mutations to the dedicated VM pool, and
 `ssm:SendCommand` to its instances and `AWS-RunPowerShellScript`. Scope
 `ssm:PutParameter`, `ssm:AddTagsToResource` and `ssm:DeleteParameter` to

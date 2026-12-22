@@ -18,11 +18,19 @@ fn managed_test_options() -> ManagedOptions {
 
 ///|
 test "backend schema exposes only locally allowed instance types and purchase policy" {
-  let options = managed_test_options()
+  let base = { ..test_options(), mode: LinuxCI, }
+  let options = { ..managed_test_options(), base, }
   let defaults = config_defaults(options)
   assert_eq(@protocol.validate_config(config_schema(options), defaults), None)
   assert_eq(defaults.get("instance_type"), Some("m6a.large"))
   assert_eq(defaults.get("standby_workers"), Some("0"))
+  assert_eq(defaults.get("template_version"), None)
+  assert_eq(defaults.get("runner_image"), None)
+  assert_true(
+    config_schema(options).all(field => {
+      field.name != "template_version" && field.name != "runner_image"
+    }),
+  )
   let invalid_standby = config_defaults(options)
   invalid_standby["standby_workers"] = "21"
   assert_true(
@@ -73,6 +81,38 @@ test "ASG AWS diagnostics retain only the API error code" {
     ),
     None,
   )
+}
+
+///|
+test "ASG resolves the launch template default only for initialization or new capacity" {
+  assert_eq(
+    parse_default_template_version(Json::array([Json::number(12.0)])),
+    "12",
+  )
+  assert_eq(should_read_published_template(false, 1, 0, 1, 0), false)
+  assert_eq(should_read_published_template(true, 1, 1, 0, 0), false)
+  assert_eq(should_read_published_template(true, 1, 0, 0, 0), true)
+  assert_eq(should_read_published_template(true, 1, 0, 0, 1), false)
+  assert_eq(should_read_published_template(true, 1, 1, 1, 0), true)
+  assert_eq(should_read_published_template(true, 1, 1, 1, 1), false)
+  assert_eq(should_read_published_template(true, 2, 1, 0, 1), true)
+}
+
+///|
+test "ASG rejects invalid launch template default versions" {
+  for
+    result in [
+      Json::array([]),
+      Json::array([Json::number(0.0)]),
+      Json::array([Json::number(1.5)]),
+      Json::array([Json::number(1.0), Json::number(2.0)]),
+    ] {
+    ignore(parse_default_template_version(result)) catch {
+      InvalidConfiguration(_) => continue
+      _ => continue
+    }
+    assert_true(false)
+  }
 }
 
 ///|

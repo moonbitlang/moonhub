@@ -15,8 +15,8 @@ async function scenario(mode, failCleanup = false, stale = false, terminal = fal
     fs.writeFileSync(path.join(root, directory, '.existing'), 'preserved', {mode:0o600});
   }
   const stateFile = path.join(root, 'state.json');
-  fs.writeFileSync(stateFile, JSON.stringify({calls: [], volumes: [], groups: {on: {desired:0, instances:[]}, spot: {desired:0, instances:[]}}, parameter:false}));
-  if (stale) { const initial = JSON.parse(fs.readFileSync(stateFile)); initial.groups.on = {desired:1,instances:[{id:'i-test',lifecycle:'InService',scale_in_protected:true,instance_type:'m6a.large',template_version:'0'}]}; fs.writeFileSync(stateFile, JSON.stringify(initial)); }
+  fs.writeFileSync(stateFile, JSON.stringify({calls: [], volumes: [], groups: {on: {desired:0, instances:[]}, spot: {desired:0, instances:[]}}, defaultTemplateVersion:'2', parameter:false}));
+  if (stale) { const initial = JSON.parse(fs.readFileSync(stateFile)); initial.groups.on = {desired:1,template_version:'1',instances:[{id:'i-test',lifecycle:'InService',scale_in_protected:true,instance_type:'m6a.large',template_version:'1'}]}; fs.writeFileSync(stateFile, JSON.stringify(initial)); }
   const state = () => JSON.parse(fs.readFileSync(stateFile));
   const tokenFile = path.join(root, 'registration');
   fs.writeFileSync(tokenFile, registration, {mode:0o600});
@@ -30,7 +30,8 @@ const save = () => { fs.writeFileSync(file + '.tmp', JSON.stringify(state)); fs.
 let result = null;
 if (args[0] === 'sts' && args[1] === 'get-caller-identity') result = {Account:'123456789012'};
 else if (args[0] === 'ec2') {
-  if (args[1] === 'describe-instance-types') result = [{cpus:2,memory_mib:8192,architectures:['x86_64']}];
+  if (args[1] === 'describe-launch-templates') result = [Number(state.defaultTemplateVersion)];
+  else if (args[1] === 'describe-instance-types') result = [{cpus:2,memory_mib:8192,architectures:['x86_64']}];
   else if (args[1] === 'describe-launch-template-versions') result = [{image:'ami-test',tokens:'required',hop:1,disks:[{Encrypted:true,DeleteOnTermination:true}]}];
   else if (args[1] === 'describe-images') result = [{ architecture: 'x86_64', platform: null }];
   else if (args[1] === 'describe-instances') {
@@ -50,11 +51,14 @@ else if (args[0] === 'ec2') {
   } else if (args[1] === 'set-desired-capacity') {
     const g = state.groups[name];
     g.desired = Number(args[args.indexOf('--desired-capacity') + 1]);
-    if (name === 'on' && g.desired > g.instances.length) g.instances.push({id:'i-test',lifecycle:'InService',scale_in_protected:true,instance_type:'m6a.large',template_version:'1'});
+    if (name === 'on' && g.desired > g.instances.length) g.instances.push({id:'i-test',lifecycle:'InService',scale_in_protected:true,instance_type:'m6a.large',template_version:g.template_version || '1'});
   } else if (args[1] === 'update-auto-scaling-group') {
     const request = JSON.parse(fs.readFileSync(args[args.indexOf('--cli-input-json') + 1].slice(7)));
     assert.equal(request.NewInstancesProtectedFromScaleIn, true);
     assert.equal(request.MixedInstancesPolicy.LaunchTemplate.Overrides[0].InstanceType, 'm6a.large');
+    const g = state.groups[request.AutoScalingGroupName];
+    g.template_version = request.MixedInstancesPolicy.LaunchTemplate.LaunchTemplateSpecification.Version;
+    assert.equal(g.template_version, String(state.defaultTemplateVersion));
   } else if (args[1] === 'terminate-instance-in-auto-scaling-group') {
     assert.ok(args.includes('--should-decrement-desired-capacity'));
     for (const g of Object.values(state.groups)) {
@@ -261,7 +265,13 @@ if (result !== null) console.log(typeof result === 'string' ? result : JSON.stri
       if (exited || Date.now() > deadline) throw Error(`${mode}${claimRace ? ' claim race' : ''} timed out/stopped: ${output}; revisions=${observed}/${applied}/${revision}; claims=${claims}; raceConflicts=${raceConflicts}; runs=${st.runs || 0}; workers=${JSON.stringify(workers.map(({secret,...w}) => w))}; calls=${JSON.stringify(st.calls.map(c => c.slice(0,3)))}`);
       await delay(100);
     }
-    if (mode === 'asg' && !stale) assert.ok(state().ssmChecks >= 3, 'offline SSM startup delay was not exercised');
+    if (mode === 'asg' && !stale) {
+      assert.ok(state().ssmChecks >= 3, 'offline SSM startup delay was not exercised');
+      const calls = state().calls;
+      assert.equal(calls.filter(call => call[0] === 'ec2' && call[1] === 'describe-launch-templates').length, 1,
+        'published launch-template default was polled without a new capacity target');
+      assert.equal(state().groups.on.template_version, '2', 'new capacity did not use the published default version');
+    }
     assert.equal(state().manifestRemovedBeforeContainer, undefined, 'assignment mount was removed before container cleanup');
     if (mode === 'docker' && !failCleanup && !terminal && !claimRace && environmentMode!=='mismatch') assert.ok(readyFailures > 0, 'no temporary Web outage was exercised');
     assert.equal(fs.statSync(path.join(root,'controller','provider-token')).mode & 0o777,0o600);
@@ -285,7 +295,7 @@ async function main() {
     return;
   }
   if (process.argv.includes('--asg-boot')) {
-    if (process.platform !== 'linux') {
+    if (process.platform !== 'linux' && !process.argv.includes('--force-asg-fixture')) {
       console.log('Managed ASG bootstrap skipped: the fixture provisions Linux workers.');
       return;
     }
