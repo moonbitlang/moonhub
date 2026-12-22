@@ -10,18 +10,18 @@ async fn transfer_counters(
     #|SELECT
     #|  COALESCE(SUM(calls)::bigint, 0) AS calls,
     #|  COALESCE(
-    #|    SUM(calls) FILTER (WHERE ltrim(query) LIKE 'SELECT pg_advisory_xact_lock(%')::bigint,
+    #|    SUM(calls) FILTER (WHERE query ~* '^\s*SELECT\s+pg_advisory_xact_lock\s*\(')::bigint,
     #|    0
     #|  ) AS locks,
     #|  COALESCE(
     #|    SUM(calls) FILTER (
-    #|      WHERE ltrim(query) LIKE 'SELECT live.authorized AS archive_chunk_allowed%'
-    #|      OR ltrim(query) LIKE 'SELECT art.*, live.id AS live_attempt_id%'
+    #|      WHERE query ~* '^\s*SELECT\s+live\.authorized\s+AS\s+archive_chunk_allowed\M'
+    #|      OR query ~* '^\s*SELECT\s+art\.\*\s*,\s*live\.id\s+AS\s+live_attempt_id\M'
     #|    )::bigint,
     #|    0
     #|  ) AS checks,
     #|  COALESCE(
-    #|    SUM(calls) FILTER (WHERE ltrim(query) LIKE 'UPDATE pipeline_provider SET last_seen_ms%')::bigint,
+    #|    SUM(calls) FILTER (WHERE query ~* '^\s*UPDATE\s+pipeline_provider\s+SET\s+last_seen_ms\s*=')::bigint,
     #|    0
     #|  ) AS renewals
     #|FROM pg_stat_statements
