@@ -9,6 +9,7 @@ const {spawn} = require('node:child_process');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const binary = path.resolve('_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe');
 async function scenario(failed, vanished = false, profile = 'linux-ci', macosTimeout = false) {
+  const linuxCi = profile === 'linux-ci';
   const windows = profile === 'windows-vm';
   const macos = profile === 'macos-vm';
   const instanceType = macos ? 'mac2.metal' : 'm6a.large';
@@ -26,6 +27,7 @@ async function scenario(failed, vanished = false, profile = 'linux-ci', macosTim
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const file=${JSON.stringify(stateFile)},args=process.argv.slice(2),s=JSON.parse(fs.readFileSync(file));s.calls.push(args.slice(0,2));
 const windows=${windows};
+const linuxCi=${linuxCi};
 const macos=${macos},instanceType=${JSON.stringify(instanceType)},runnerImage=${JSON.stringify(runnerImage)};
 const macosTimeout=${macosTimeout};
 const save = () => {
@@ -59,7 +61,7 @@ else if(args[0]==='ec2'){
  else if(args[1]==='describe-volumes'){assert.ok(s.terminated);result=s.diskChecked?[]:['vol-ci'];s.diskChecked=true;}
  else throw Error('unexpected EC2 '+args[1]);
 }else if(args[0]==='autoscaling'){
- if(args[1]==='describe-auto-scaling-groups')result=[{name:'ci',min:0,max:1,desired:s.terminated?0:1,instances:s.terminated?[]:[{id:'i-ci',lifecycle:'InService',scale_in_protected:true,instance_type:instanceType,template_version:'1'}]}];
+ if(args[1]==='describe-auto-scaling-groups')result=[{name:'ci',min:0,max:1,template_version:'1',desired:s.terminated?0:1,instances:s.terminated?[]:[{id:'i-ci',lifecycle:'InService',scale_in_protected:true,instance_type:instanceType,template_version:'1'}]}];
  else if(args[1]==='terminate-instance-in-auto-scaling-group'){
    assert.ok(s.disabled);
    if(macosTimeout){
@@ -75,7 +77,7 @@ else if(args[0]==='ec2'){
  else if(args[1]!=='update-auto-scaling-group')throw Error('unexpected ASG '+args[1]);
 }else if(args[0]==='ssm'){
  if(args[1]==='describe-instance-information')result=['i-ci'];
- else if(args[1]==='put-parameter'){const b=JSON.parse(fs.readFileSync(args[args.indexOf('--cli-input-json')+1].slice(7)));const p=JSON.parse(b.Value);assert.equal(p.linux_ci,!windows&&!macos);if(windows){assert.equal(p.windows_vm,true);assert.equal(p.runner_os,'windows');}else if(macos){assert.equal(p.macos_vm,true);assert.equal(p.runner_os,'macos');assert.equal(p.runner_image,runnerImage);}else assert.equal(p.runner_image,'ci:configured');s.workerToken=p.token;}
+ else if(args[1]==='put-parameter'){const b=JSON.parse(fs.readFileSync(args[args.indexOf('--cli-input-json')+1].slice(7)));const p=JSON.parse(b.Value);assert.equal(p.linux_ci,linuxCi);if(windows){assert.equal(p.windows_vm,true);assert.equal(p.runner_os,'windows');}else if(macos){assert.equal(p.macos_vm,true);assert.equal(p.runner_os,'macos');assert.equal(p.runner_image,runnerImage);}else assert.equal(p.runner_image,'moonhub-linux-ci:current');s.workerToken=p.token;}
  else if(args[1]==='add-tags-to-resource'){assert.ok(args.includes('Key=MoonHubInstanceArn,Value=arn:aws:ec2:us-west-2:123456789012:instance/i-ci'));}
  else if(args[1]==='send-command'){const b=JSON.parse(fs.readFileSync(args[args.indexOf('--cli-input-json')+1].slice(7)));assert.equal(b.DocumentName,windows?'AWS-RunPowerShellScript':'AWS-RunShellScript');assert.ok(b.Parameters.commands[0].includes(windows?'ci-host.ps1':macos?'moonhub-macos-asg-host':'moonhub-ci-host'));assert.ok(!b.Parameters.commands[0].includes(s.workerToken));s.booted=true;result={Command:{CommandId:'command-ci'}};}
  else if(args[1]==='get-command-invocation')result={Status:'Success'};
@@ -98,7 +100,7 @@ save();if(result!==null)console.log(JSON.stringify(result));
         queued_jobs: armed ? 0 : 1, workers: worker ? [worker] : []});
       if (route === '/providers/register') {
         assert.equal(req.headers.authorization, 'Bearer ' + 'a'.repeat(64)); providerToken = body.provider_token;
-        schema = body.schema; config = windows || macos ? body.defaults : {...body.defaults, runner_image: 'ci:configured'};
+        schema = body.schema; config = {...body.defaults};
         assert.equal(config.execution_mode, profile); result = snapshot();
       } else {
         assert.equal(req.headers.authorization, 'Bearer ' + providerToken);
