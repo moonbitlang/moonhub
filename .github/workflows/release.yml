@@ -32,6 +32,7 @@ jobs:
       baseline: ${{ steps.baseline.outputs.sha }}
       update-runners: ${{ steps.baseline.outputs.update-runners }}
       runner-platforms: ${{ steps.baseline.outputs.runner-platforms }}
+      runner-only: ${{ steps.baseline.outputs.runner-only }}
     steps:
       - name: Require a development dispatch
         run: |
@@ -99,8 +100,27 @@ jobs:
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
         run: node scripts/github-release.cjs check
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only == 'true' && contains(needs.candidate.outputs.runner-platforms, 'linux')
+        with:
+          artifact-ids: ${{ needs.checks.outputs.linux-bundle-artifact }}
+          path: ${{ runner.temp }}/tested-release
+      - name: Verify tested Linux runner bundle archive
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only == 'true' && contains(needs.candidate.outputs.runner-platforms, 'linux')
+        env:
+          LINUX_BUNDLE_CHECKSUM: ${{ needs.checks.outputs.linux-bundle-checksum }}
+        run: |
+          [[ "$LINUX_BUNDLE_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          checksum=$(sha256sum "$RUNNER_TEMP/tested-release/linux-runner-bundles.tar.gz")
+          [[ "${checksum%% *}" == "$LINUX_BUNDLE_CHECKSUM" ]]
+          tar -tzf "$RUNNER_TEMP/tested-release/linux-runner-bundles.tar.gz" >/dev/null
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only == 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows')
+        with:
+          artifact-ids: ${{ needs.checks.outputs.windows-artifact }}
+          path: ${{ runner.temp }}/tested-runners/windows
       - name: Require the tested image archive
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         env:
           IMAGE_ARTIFACT: ${{ needs.checks.outputs.image-artifact }}
           IMAGE_CHECKSUM: ${{ needs.checks.outputs.image-checksum }}
@@ -109,12 +129,12 @@ jobs:
           [[ "$IMAGE_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
           [[ "$PRODUCTION_IMAGE_SOURCE" = ci || "$PRODUCTION_IMAGE_SOURCE" = ec2 ]]
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         with:
           artifact-ids: ${{ needs.checks.outputs.image-artifact }}
           path: ${{ runner.temp }}/tested-release
       - name: Load the tested images
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         env:
           IMAGE_CHECKSUM: ${{ needs.checks.outputs.image-checksum }}
         run: |
@@ -122,12 +142,12 @@ jobs:
           printf '%s  %s\n' "$IMAGE_CHECKSUM" "$archive" | sha256sum --check --strict
           docker load --input "$archive"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         with:
           role-to-assume: ${{ vars.AWS_RELEASE_IMAGE_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Publish tested images to ECR
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         env:
           RELEASE_ECR_PREFIX: ${{ vars.RELEASE_ECR_PREFIX }}
           PUBLISH_RUNNER_IMAGES: ${{ needs.candidate.outputs.update-runners }}
@@ -147,13 +167,16 @@ jobs:
           RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
           RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
         run: python3 deploy/runner_release.py find --platforms "$RUNNER_PLATFORMS"
+      - name: Extract tested Linux runner bundles
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only == 'true' && contains(needs.candidate.outputs.runner-platforms, 'linux')
+        run: mkdir -p "$RUNNER_TEMP/tested-runners/linux" && tar -xzf "$RUNNER_TEMP/tested-release/linux-runner-bundles.tar.gz" -C "$RUNNER_TEMP/tested-runners/linux"
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        if: steps.release.outputs.completed != 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows') && steps.saved-runners.outputs.manifest == ''
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows') && steps.saved-runners.outputs.manifest == ''
         with:
           artifact-ids: ${{ needs.checks.outputs.windows-artifact }}
           path: ${{ runner.temp }}/tested-runners/windows
       - name: Verify tested runner artifacts
-        if: steps.release.outputs.completed != 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows') && steps.saved-runners.outputs.manifest == ''
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true' && contains(needs.candidate.outputs.runner-platforms, 'windows') && steps.saved-runners.outputs.manifest == ''
         env:
           WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
         run: |
@@ -170,7 +193,9 @@ jobs:
         run: |
           arguments=(--platforms "$RUNNER_PLATFORMS")
           if [[ "$RUNNER_PLATFORMS" == *linux* ]]; then
-            bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/tested-runners/linux"
+            if [[ "${{ needs.candidate.outputs.runner-only }}" != true ]]; then
+              bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/tested-runners/linux"
+            fi
             arguments+=(--linux "$RUNNER_TEMP/tested-runners/linux")
           fi
           if [[ "$RUNNER_PLATFORMS" == *windows* ]]; then
@@ -187,7 +212,7 @@ jobs:
           role-session-name: moonhub-release-${{ github.run_id }}
           role-duration-seconds: 7200
       - name: Drain active production workflows
-        if: steps.release.outputs.completed != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         env:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
@@ -212,8 +237,9 @@ jobs:
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
+          RUNNER_ONLY: ${{ needs.candidate.outputs.runner-only }}
           RUNNER_MANIFEST_SHA: ${{ needs.candidate.outputs.update-runners == 'true' && (steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest) || '' }}
-          RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+          RELEASE_IMAGE_SET: ${{ needs.candidate.outputs.runner-only != 'true' && env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
         run: |
           if [[ "$UPDATE_RUNNERS" == true && ! "$RUNNER_MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]; then
             printf 'No verified runner AMI manifest was produced.\n' >&2
@@ -223,14 +249,21 @@ jobs:
             printf 'Runner manifest was produced without runner source changes.\n' >&2
             exit 1
           fi
-          node scripts/github-deploy.cjs
+          if [[ "$RUNNER_ONLY" == true ]]; then
+            node scripts/github-deploy.cjs runners
+          else
+            node scripts/github-deploy.cjs
+          fi
       - name: Require verified production health
         if: steps.release.outputs.completed != 'true'
         env:
           DEPLOYED: ${{ steps.deploy.outputs.deployed }}
-        run: test "$DEPLOYED" = true
+          RUNNER_REFRESH: ${{ steps.deploy.outputs.runner-refresh }}
+          RUNNER_ONLY: ${{ needs.candidate.outputs.runner-only }}
+        run: |
+          if [[ "$RUNNER_ONLY" == true ]]; then test "$RUNNER_REFRESH" = true; else test "$DEPLOYED" = true; fi
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        if: steps.release.outputs.completed != 'true' && steps.deploy.outputs.deployed == 'true'
+        if: steps.release.outputs.completed != 'true' && (steps.deploy.outputs.deployed == 'true' || steps.deploy.outputs.runner-refresh == 'true')
         id: runner-cleanup-credentials
         continue-on-error: true
         with:
@@ -240,7 +273,7 @@ jobs:
           role-session-name: moonhub-runner-cleanup-${{ github.run_id }}
           role-duration-seconds: 7200
       - name: Clean retained runner release resources
-        if: steps.release.outputs.completed != 'true' && steps.deploy.outputs.deployed == 'true'
+        if: steps.release.outputs.completed != 'true' && (steps.deploy.outputs.deployed == 'true' || steps.deploy.outputs.runner-refresh == 'true')
         id: runner-cleanup
         continue-on-error: true
         env:
@@ -257,16 +290,16 @@ jobs:
             python3 deploy/runner_release_cleanup.py
           fi
       - name: Report runner cleanup failure
-        if: steps.runner-cleanup-credentials.outcome == 'failure' || steps.runner-cleanup.outcome == 'failure'
+        if: (steps.deploy.outputs.deployed == 'true' || steps.deploy.outputs.runner-refresh == 'true') && (steps.runner-cleanup-credentials.outcome == 'failure' || steps.runner-cleanup.outcome == 'failure')
         run: |
           printf 'Runner resource cleanup failed. Production deployment remains healthy. Check the runner image role permissions and retry cleanup during the next runner release.\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Publish Mooncakes modules and skill
-        if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true'
+        if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true' && needs.candidate.outputs.runner-only != 'true'
         env:
           MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
         run: bash deploy/mooncakes-release.sh publish "$EXPECTED_BASELINE"
       - name: Publish GitHub Release
-        if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true'
+        if: steps.release.outputs.completed != 'true' && steps.release.outputs.refresh-only != 'true' && needs.candidate.outputs.runner-only != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.cjs finish

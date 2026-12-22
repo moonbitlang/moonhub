@@ -8,9 +8,17 @@ merges and CI. See [CI configuration](../docs/github-ci.md).
 A manual `Release` run on `development` pins its trigger SHA. Its candidate job
 compares runner build inputs against the last successful release. A dispatch
 can also explicitly request a refresh after changing the external runner AMI
-policy. The workflow runs full release CI and prepares a verified image archive
-before requesting approval from `production`. The approved job publishes those
-images to ECR and deploys the pinned SHA via SSM. It builds and tests AMIs for
+policy. For runner-image-only changes, the approved job reuses the tested runner artifacts and invokes a
+runner-only SSM operation. It updates the provider launch-template and task-image
+settings in PostgreSQL while the ASG controller drains old workers after their
+active jobs finish. This path does not pause providers or replace Web and SSH.
+The Web host keeps its checkout at the last deployed SHA and runs the candidate's
+runner release script from a temporary source archive after verifying the
+current Web and SSH deployment. Changes to the ASG controller, Web, protocol or
+other application behavior use the full deployment path. The workflow runs full
+release CI and prepares a verified image archive before requesting approval from
+`production`. The approved job publishes those images to ECR and deploys the
+pinned SHA via SSM. It builds and tests AMIs for
 the Linux or Windows pools whose inputs changed, or for all pools on a manual
 refresh. Runner rollouts verify checkout on each unpaused ASG pool. The workflow
 publishes changed Mooncakes modules and the MoonHub skill, followed
@@ -142,7 +150,7 @@ the baseline for version checks. Verify the setting with
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
    file. Complete the [runner release setup](runner-releases.md#one-time-setup).
-   Publish [the tracked SSM document](github-deploy-document.json) as version `5`
+   Publish [the tracked SSM document](github-deploy-document.json) as version `6`
    of `MoonHub-Deploy`. It accepts an empty runner manifest for application-only
    releases, a verified manifest checksum for runner updates, and a separate
    drain-only operation before deployment:
@@ -152,7 +160,7 @@ the baseline for version checks. Verify the setting with
      --document-version '$LATEST' --document-format JSON \
      --content file://deploy/github-deploy-document.json \
      --query 'DocumentDescription.DocumentVersion' --output text
-   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 5
+   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 6
    ```
 
    Verify the document against the version pinned by `scripts/github-deploy.cjs`.
@@ -191,7 +199,7 @@ write key revoked. Leave other repositories and their providers unchanged.
 - GitHub environment `production`, allowing the approved `development` release run.
 - Environment variables `AWS_REGION`, `AWS_DEPLOY_INSTANCE_ID` and
   `AWS_DEPLOY_ROLE_ARN`; no stored AWS access keys.
-- SSM command document `MoonHub-Deploy`, version `5` for approved releases.
+- SSM command document `MoonHub-Deploy`, version `6` for approved releases.
   The role can send only this document to this Web instance and read command
   invocation status. It cannot send arbitrary shell documents or modify IAM.
 - Root-owned `/usr/local/sbin/moonhub-github-deploy`, installed from
@@ -202,19 +210,23 @@ write key revoked. Leave other repositories and their providers unchanged.
   `/etc/moonhub/github_known_hosts`.
 
 The host wrapper locks deployment, checks the checkout and its origin, fetches
-the requested full SHA, and switches to it with detached HEAD. It compares the
-candidate to the local checkout to prevent backward or divergent updates. It
-preserves the Compose volumes, secrets and existing upgrade path. After health
-checks it records the verified SHA and image batch in the checkout's Git
-directory so a retry can verify an already healthy deployment in place.
+the requested full SHA, and switches to it with detached HEAD for application
+deployments. It compares the candidate to the local checkout to prevent backward
+or divergent updates. It preserves the Compose volumes, secrets and existing
+upgrade path. After health checks it records the verified SHA and image batch
+in the checkout's Git directory so a retry can verify an already healthy
+deployment in place. Runner-only refreshes preserve the installed Web checkout
+and use the approved candidate source for runner scripts and image release data.
 
-The Release workflow first runs a separate SSM drain command, which waits up to
+Application releases run a separate SSM drain command, which waits up to
 95 minutes for active pipeline attempts across repositories. It verifies
 `MOONHUB_DRAIN_OK:<SHA>` before starting deployment. The deployment also checks
 for newly active attempts with a short deadline and pauses every provider,
 including any Docker/DinD provider, waits for cleanup, and restores each original
 pause state on success or failure. Ready workers in unchanged secondary providers
 can remain paused through the Web update; they do not have to be destroyed.
+Runner-only refreshes skip this drain operation and keep provider claims enabled
+while the ASG controller replaces workers from the updated database configuration.
 On a timeout or refusal, let tasks finish and rerun the original release.
 
 GitHub Release deploys Web and SSH and can roll out release-managed ASG AMIs.

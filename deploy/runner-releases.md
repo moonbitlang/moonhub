@@ -244,7 +244,7 @@ changed, dispatch Release with `refresh_runner_images=true` to rebuild all pools
    ```
 
 7. Install the reviewed `deploy/github-deploy.sh` on the Web host and publish
-   document version 5 as described in [GitHub CD](github-cd.md#release-configuration).
+   document version 6 as described in [GitHub CD](github-cd.md#release-configuration).
    Verify SSM Agent supports `ENV_VAR` document parameters. Application-only
    releases use the same document with an empty manifest and retain current
    runner AMIs and DinD digests. Runner source, dependencies, userspace, toolchain or image recipe
