@@ -1,5 +1,11 @@
 # Production runner releases
 
+The current production MoonHub service is `https://moonhub-dev.mooncakes.io`.
+The runner acceptance repository is stored under the dedicated `runner-release`
+team, while its canary jobs are dispatched to and verified by this production
+MoonHub service. It provides a private, isolated checkout target for each active
+release-managed runner pool.
+
 The `Release` workflow compares runner inputs with the last successful release
 before requesting its existing `production` approval. Full release CI always
 tests runner code. After approval, the workflow publishes OCI images and builds
@@ -16,20 +22,23 @@ The existing deployment pause holds release-managed ASGs across that switch.
 The deploy creates numeric launch template versions for new AMIs, changes the
 selected provider bindings and waits for controller acknowledgements and ASG
 configuration. It records the currently applied AMIs and template versions
-for the other pools in the deployment journal. Each unpaused pool then runs
-a checkout on MoonHub. The deploy checks the actual attempt conclusion,
-provider ID, and EC2 AMI. Paused pools apply the new template while paused. Publication to
-Mooncakes and GitHub requires `MOONHUB_DEPLOY_OK`. A runner update also requires
-`MOONHUB_RUNNERS_OK` after all canaries pass.
+for the other pools in the deployment journal. Paused pools apply the new
+template while paused. Every unpaused updated pool then runs its matching job
+from the dedicated runner acceptance repository on MoonHub. Deployment checks
+the pinned workflow commit, attempt conclusion, provider ID, successful
+`checkout` and `verify-head` steps, and actual EC2 AMI. A failed canary restores
+the previous provider bindings. Publication to Mooncakes and GitHub requires
+`MOONHUB_DEPLOY_OK`. Runner updates also require `MOONHUB_RUNNERS_OK` after all
+canaries pass.
 
-The candidate job selects pools by platform based on tracked build inputs.
+The candidate job selects AMIs by platform based on tracked build inputs.
 Changes to the runner binary, shared dependencies, protocol, or shared
 toolchain select both platforms. Ubuntu image and Linux AMI inputs select
 Linux, and Windows bundle and install inputs select Windows. Application and
 cleanup-only changes keep existing runner bindings. A selected rollout verifies
 the managed ASG pools. DinD images are updated through the standalone host
-procedure. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs changed,
-dispatch Release with `refresh_runner_images=true` to rebuild all pools.
+procedure. If only the external `RUNNER_RELEASE_POLICY` or its base AMIs
+changed, dispatch Release with `refresh_runner_images=true` to rebuild all pools.
 
 ## One-time setup
 
@@ -146,19 +155,24 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
    gh variable set RUNNER_RELEASE_POLICY --repo moonbitlang/moonhub --env production < runner-image-policy.json
    ```
 
-6. Create a dedicated private MoonHub repository with a protected canary branch.
-   Give a dedicated automation account manager access only to the canary
-   repository's team. Create an account access token with `execute` permission
-   for it. The native dispatch and cancellation routes authenticate account
-   tokens. Keep it in an owner-private file on the Web host and rotate it before
-   expiry. Set up one [runner group](../docs/cli.md#repository-and-output)
-   per provider and grant it to the canary repository. Each group must contain
-   exactly its intended provider. Preflight checks the group membership and
-   both the group and provider's repository access. Each job selects its own
-   environment using the workflow's `runs-on` labels. Keep
-   the `checkout` and `verify-head` step IDs. The deploy requires both steps
-   to succeed on the verified attempt. Store the approved canary SHA in the
-   host policy. For example:
+6. Create a dedicated `runner-release` team and its private
+   `runner-checkout` repository for runner acceptance. Keep it separate from
+   application teams. Grant this same repository to every active release
+   acceptance group. Each group must contain only its intended provider. The
+   existing `release-openseek` and `release-windows` groups cover the OpenSeek
+   and Windows pools. Both groups must grant `runner-release/runner-checkout`.
+
+   The release host uses an account token with `execute` permission to dispatch
+   and cancel checks. Keep the token in the root-private file named by
+   `token_file` with mode `0600`. The host policy pins the workflow commit.
+   Keep `contents: read`, disable persisted checkout credentials, and retain
+   the `checkout` and `verify-head` step IDs.
+
+   Include one workflow job for each active provider that the release host
+   manages. Use the host policy job IDs exactly. The current active pools use
+   `ubuntu24` for OpenSeek and `windows` for Windows. The revoked `ubuntu24`
+   and `ubuntu22` provider records remain in the host policy for AMI manifest
+   and cleanup accounting. Release excludes them from canary dispatch.
 
    ```yaml
    name: Runner release checkout
@@ -167,7 +181,9 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
      contents: read
    jobs:
      ubuntu24:
-       runs-on: ubuntu-24.04
+       runs-on:
+         group: release-openseek
+         labels: [self-hosted, linux, x64, ubuntu-24.04]
        timeout-minutes: 3
        steps:
          - id: checkout
@@ -176,7 +192,9 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
          - id: verify-head
            run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
      windows:
-       runs-on: [self-hosted, windows, windows-vm]
+       runs-on:
+         group: release-windows
+         labels: [self-hosted, windows, x64, windows-2025, windows-vm]
        timeout-minutes: 3
        steps:
          - id: checkout
@@ -187,30 +205,39 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
            run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
    ```
 
-   Confirm each job routes to its intended production provider before enabling
-   the release. Write the host settings to a root-owned JSON file (mode `0600`)
-   and point `MOONHUB_RUNNER_RELEASE_FILE` in `production.env` to it.
-   The live policy and canary token files must belong to the deploy user with
-   mode `0600`. The runner release state directory uses mode `0700`.
+   Keep the repository grants and group memberships aligned with the host
+   policy below. Confirm each job dispatches and reaches its intended provider
+   before enabling the production rollout.
+
+   The host policy retains revoked provider records for AMI accounting. Canary
+   jobs cover the active `openseek24` and `windows` providers.
 
    ```json
    {
-     "bucket": "moonhub-runner-release-example",
+     "bucket": "moonhub-runner-releases-242126390740-us-west-2",
      "canary": {
-       "repository": "operations/runner-checkout",
-       "branch": "release-canary",
-       "commit": "0000000000000000000000000000000000000001",
+       "repository": "runner-release/runner-checkout",
+       "branch": "main",
+       "commit": "f55b06460aa9b91bf07588764867f5c0a3bf8c02",
        "workflow": ".github/workflows/checkout.yml",
        "token_file": "/etc/moonhub/runner-canary-token"
      },
      "pools": {
+       "openseek24": {
+         "id": "6", "name": "openseek-linux-4cpu-asg", "template": "lt-0b232dd7a69af62fd",
+         "groups": ["moonhub-openseek-linux-vm-Group-kGSrDw9DGCyB"], "group": "release-openseek", "job": "ubuntu24"
+       },
        "ubuntu24": {
-         "id": "5", "name": "linux-vm-asg", "template": "lt-00000000000000001",
-         "groups": ["release-ubuntu24-on-demand"], "group": "release-ubuntu24", "job": "ubuntu24"
+         "id": "5", "name": "linux-vm-asg", "template": "lt-0efa78086af1b889a",
+         "groups": ["moonhub-linux-vm-Group-E48CYYBEIIyT"], "group": "release-linux24", "job": "ubuntu24"
+       },
+       "ubuntu22": {
+         "id": "7", "name": "linux-ubuntu22-vm-asg", "template": "lt-01645c6934eb19565",
+         "groups": ["moonhub-ubuntu22-linux-vm-Group-0QlwSBVYgzqm"], "group": "release-linux22", "job": "linux22"
        },
        "windows": {
-         "id": "4", "name": "windows-vm-asg", "template": "lt-00000000000000002",
-         "groups": ["release-windows-on-demand"], "group": "release-windows", "job": "windows"
+         "id": "4", "name": "windows-vm-asg", "template": "lt-040b2420c68342fce",
+         "groups": ["moonhub-windows-vm-Group-cODuoGrTFrUy"], "group": "release-windows", "job": "windows"
        }
      }
    }
@@ -223,9 +250,10 @@ dispatch Release with `refresh_runner_images=true` to rebuild all pools.
    runner AMIs and DinD digests. Runner source, dependencies, userspace, toolchain or image recipe
    changes automatically select the runner rollout path. Set
    `refresh_runner_images=true` when only the external runner image policy or
-   base AMIs changed. The candidate summary shows the selected path before
-   approval. For a selected rollout, verify the SSM markers and linked canary
-   runs after approval.
+   base AMIs changed. The candidate summary shows the selected pools before
+   approval.
+   Successful selected rollouts run a commit-pinned checkout through their
+   dedicated team repository before returning the SSM markers.
 
 ## Retry and recovery
 
@@ -244,9 +272,9 @@ revision is reused while a failed runner rollout retries. The root-private
 `MOONHUB_RUNNER_RELEASE_STATE` directory holds the runner journal and verified
 receipts. The journal records the old and new configuration revisions, template
 versions, AMIs and canary runs. A changed AMI manifest requires a fresh
-verification. A failed checkout rollout cancels its outstanding
-canaries, pauses the affected ASGs, drains attempts and reapplies their previous
-bindings. A failed Web health check after handoff also restores the ASG bindings
+verification. A failed checkout rollout cancels outstanding canaries, pauses
+the affected ASGs, drains attempts and reapplies their previous bindings. A
+failed Web health check after handoff also restores the ASG bindings
 and claim state. DinD retains its independently verified deployment. A recovery conflict
 leaves the journal for inspection and blocks the next production checkout.
 If Web has already changed across an incompatible protocol boundary, restore the
@@ -267,5 +295,6 @@ The cleanup uses the runner image role. Its step reports failures to the job
 summary and runner releases retry cleanup, while preserving a healthy deployment.
 Add the permissions described above to `AWS_RUNNER_IMAGE_ROLE_ARN` for cleanup.
 
-Treat a pool base AMI change as an operator provisioning change. The release
-canary and host settings are separate from workflows in application repositories.
+Treat a pool base AMI change as an operator provisioning change. Keep the
+runner acceptance repository and its group grants under the dedicated
+`runner-release` team.
