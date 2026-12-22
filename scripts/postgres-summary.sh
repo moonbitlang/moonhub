@@ -10,7 +10,7 @@ SELECT '';
 SELECT '| Metric | Count |';
 SELECT '| --- | ---: |';
 SELECT '| SQL calls | ' || sum(calls) || ' |' FROM pg_stat_statements;
-SELECT '| Write lock acquisitions | ' || coalesce(sum(calls),0) || ' |' FROM pg_stat_statements WHERE ltrim(query) LIKE 'SELECT pg_advisory_xact_lock(%';
+SELECT '| Write lock acquisitions | ' || coalesce(sum(calls),0) || ' |' FROM pg_stat_statements WHERE query ~* '^\s*SELECT\s+pg_advisory_xact_lock\s*\(';
 SELECT '| Statistics eviction batches | ' || dealloc || ' |' FROM pg_stat_statements_info;
 SELECT '| One-second samples | ' || count(*) || ' |' FROM wait_samples;
 SELECT '| Waiting sessions summed across samples | ' || coalesce(sum(waiting),0) || ' |' FROM wait_samples;
