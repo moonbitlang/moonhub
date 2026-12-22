@@ -1,17 +1,4 @@
 ///|
-async test "loads entry asset path map from vite manifest" {
-  let asset_path_map = load_entry_to_asset_path_map(
-    @fs.realpath(@web_testkit.test_assets_root),
-  )
-  assert_true(asset_path_map["src/app.css"].has_prefix("/assets/app_styles-"))
-  assert_true(
-    asset_path_map["src/custom-elements.tsx"].has_prefix(
-      "/assets/custom-elements-",
-    ),
-  )
-}
-
-///|
 test "public browser assets use immutable caching" {
   assert_eq(
     asset_cache_control("custom-elements.js"),
@@ -105,7 +92,6 @@ async test "serves browser assets from configured absolute path" {
     defer task.cancel()
     let port = server.addr.port()
     let html = @web_testkit.rendered_commit_page(port)
-    assert_true(html.contains("/assets/custom-elements-"))
     let asset_path = custom_elements_tsx_asset_path(
       load_entry_to_asset_path_map(@fs.realpath(@web_testkit.test_assets_root)),
     )

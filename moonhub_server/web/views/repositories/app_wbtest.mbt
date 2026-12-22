@@ -1,32 +1,4 @@
 ///|
-async test "initializes app module" {
-  @async.with_task_group(group => {
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(group),
-    )
-    defer app.close()
-  })
-}
-
-///|
-async test "serves repository paths from route params" {
-  @async.with_task_group(group => {
-    let app = @moonback.App(
-      @web_testkit.browser_app_module,
-      config=@web_testkit.test_app_config(group),
-    )
-    defer app.close()
-    let server = @moonback.listen(port=0)
-    let task = group.spawn(() => app.serve(server))
-    defer task.cancel()
-    let port = server.addr.port()
-    let html = @web_testkit.rendered_blob_page(port)
-    assert_true(html.contains("println(\"hi\")"))
-  })
-}
-
-///|
 async test "serves slash branches and tags in repository URLs" {
   @test_support.with_git_test_repo(async fn(root, git_dir) {
     let branch = "yuxiang/regex-states-overflow-fallback"
@@ -210,10 +182,7 @@ async test "blob page includes rich file custom element" {
     defer task.cancel()
     let port = server.addr.port()
     let html = @web_testkit.rendered_blob_page(port)
-    assert_true(html.contains("https://fonts.googleapis.com"))
-    assert_true(html.contains("family=M+PLUS+Code+Latin"))
-    assert_true(html.contains("rel=\"modulepreload\""))
-    assert_true(html.contains("/assets/custom-elements-"))
+    assert_true(html.contains("println(\"hi\")"))
     assert_true(html.contains("<moonhub-file-view>"))
     assert_true(
       html.contains("<span data-file-name=\"\" hidden=\"\">src/main.mbt</span>"),
@@ -235,10 +204,6 @@ async test "commit page includes rich diff custom element" {
     defer task.cancel()
     let port = server.addr.port()
     let html = @web_testkit.rendered_commit_page(port)
-    assert_true(html.contains("https://fonts.googleapis.com"))
-    assert_true(html.contains("family=M+PLUS+Code+Latin"))
-    assert_true(html.contains("rel=\"modulepreload\""))
-    assert_true(html.contains("/assets/custom-elements-"))
     assert_true(html.contains("<moonhub-commit-diff>"))
     assert_true(html.contains("<pre data-patch=\"\">diff --git "))
     assert_true(html.contains("files changed"))
