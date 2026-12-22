@@ -141,8 +141,8 @@ pub async fn provider_exists(
   name : String,
   hash : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_provider
     #|WHERE (name = $1 AND revoked = FALSE)
@@ -156,8 +156,8 @@ pub async fn provider_token_conflict(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job_attempt
     #|WHERE token_hash = $1
@@ -179,8 +179,8 @@ pub async fn insert_provider(
   hash : String,
   scope : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_provider (name, token_hash, repository_scope)
     #|VALUES ($1, $2, $3)
     #|RETURNING id
@@ -193,8 +193,8 @@ pub async fn add_label(
   id : Int64,
   label : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_provider_label (provider_id, label)
     #|VALUES ($1, $2)
     #|ON CONFLICT DO NOTHING
@@ -207,8 +207,8 @@ pub async fn add_repository(
   id : Int64,
   repository_id : @ids.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_provider_repository (provider_id, repository_id)
     #|VALUES ($1, $2)
     #|ON CONFLICT DO NOTHING
@@ -220,8 +220,8 @@ pub async fn provider_by_id(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> ProviderRecord {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
     #|WHERE id = $1
@@ -238,8 +238,8 @@ pub async fn configured_provider(
 
 ///|
 pub async fn clear_labels(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_provider_label
     #|WHERE provider_id = $1
   tx.execute(sql, params=[id])
@@ -251,8 +251,8 @@ pub async fn expire_provider_attempts(
   now : Int64,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE provider_id = $2
@@ -306,8 +306,8 @@ pub async fn provider_named(
   tx : @database.DbTransaction,
   name : String,
 ) -> ProviderRecord? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
     #|WHERE name = $1
@@ -320,8 +320,8 @@ pub async fn new_provider_conflict(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_provider
     #|WHERE token_hash = $1
@@ -343,8 +343,8 @@ pub async fn ensure_provider(
   name : String,
   hash : String,
 ) -> ProviderRecord {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_provider (name, token_hash)
     #|VALUES ($1, $2)
     #|RETURNING *
@@ -357,8 +357,8 @@ pub async fn ensure_scope(
   scope : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET repository_scope = $1
     #|WHERE id = $2
@@ -370,8 +370,8 @@ pub async fn clear_provider_repositories(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_provider_repository
     #|WHERE provider_id = $1
   tx.execute(sql, params=[id])
@@ -381,8 +381,8 @@ pub async fn clear_provider_repositories(
 pub async fn all_providers(
   client : @database.Database,
 ) -> Array[ProviderRecord] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
     #|ORDER BY id
@@ -394,8 +394,8 @@ pub async fn provider_by_token(
   tx : @database.DbReadSnapshot,
   hash : String,
 ) -> ProviderRecord? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
     #|WHERE token_hash = $1
@@ -409,8 +409,8 @@ pub async fn pause_provider(
   paused : Bool,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET paused = $1
     #|WHERE id = $2
@@ -420,8 +420,8 @@ pub async fn pause_provider(
 
 ///|
 pub async fn revoke_provider(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET revoked = TRUE
     #|WHERE id = $1
@@ -434,8 +434,8 @@ pub async fn cancel_revoked_attempts(
   now : Int64,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE provider_id = $2
@@ -454,8 +454,8 @@ pub async fn active_provider(
 }
 
 ///|
-// language = SQL
 let select_pipeline_provider_repository_sql : String =
+  // language = SQL
   #|SELECT t.name_key AS owner, r.name
   #|FROM pipeline_provider_repository g
   #|JOIN repository r ON r.id = g.repository_id
@@ -478,8 +478,8 @@ pub async fn provider_repositories_tx(
 }
 
 ///|
-// language = SQL
 let select_pipeline_provider_label_sql : String =
+  // language = SQL
   #|SELECT label
   #|FROM pipeline_provider_label
   #|WHERE provider_id = $1

@@ -1,6 +1,6 @@
 ///|
-// language = SQL
 let managed_transfer_namespaces : String =
+  // language = SQL
   #|SELECT t.id, t.name_key
   #|FROM team t
   #|JOIN "user" u ON u.id = $1
@@ -21,8 +21,8 @@ pub async fn transfer_targets(
   actor_id : @domain.UserId,
   source_team_id : Int64,
 ) -> Array[Team] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{managed_transfer_namespaces}
     #|  AND t.id <> $2
     #|ORDER BY t.name_key
@@ -45,8 +45,8 @@ pub async fn transfer_name(
   actor_id : @domain.UserId,
   team_id : Int64,
 ) -> TeamName? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{managed_transfer_namespaces}
     #|  AND t.id = $2
   client
@@ -59,8 +59,8 @@ pub async fn active_merge(
   client : @database.DbReadSnapshot,
   id : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT j.merge_request_id
     #|FROM merge_job j
     #|JOIN merge_request m ON m.id = j.merge_request_id
@@ -88,8 +88,8 @@ pub async fn begin_transfer(
   target_team_id : Int64,
   name : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_transfer (repository_id, target_team_id, name)
     #|VALUES ($1, $2, $3)
   tx.execute(sql, params=[id, target_team_id, name])
@@ -97,8 +97,8 @@ pub async fn begin_transfer(
 
 ///|
 pub async fn hide_repository(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository
     #|SET ready = FALSE
     #|WHERE id = $1
@@ -113,8 +113,8 @@ pub async fn finish_transfer(
   source_team_id : Int64,
   name : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository
     #|SET
     #|  team_id = $1,
@@ -134,8 +134,8 @@ pub async fn retarget_email(
   target_path : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  body = replace(
@@ -158,8 +158,8 @@ pub async fn retarget_email(
 }
 
 ///|
-// language = SQL
 let delete_repository_transfer_sql : String =
+  // language = SQL
   #|DELETE FROM repository_transfer
   #|WHERE repository_id = $1
 
@@ -178,8 +178,8 @@ pub async fn pending_transfer(
   source_owner : String,
   target_owner : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository_transfer x
     #|JOIN repository r ON r.id = x.repository_id
@@ -210,8 +210,8 @@ pub async fn restore_repository(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository
     #|SET ready = TRUE
     #|WHERE id = $1
@@ -241,8 +241,8 @@ pub async fn transfers(
   client : @database.Database,
   after : Int64,
 ) -> Array[Transfer] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  r.id,
     #|  r.team_id,

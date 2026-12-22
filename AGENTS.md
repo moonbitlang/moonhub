@@ -191,6 +191,9 @@ production read-only deploy key intact.
 
 ## Database access
 
+- Put single-function SQL in a local `let` at the start of the function and
+  shared SQL in a package-level `let`. Place `// language = SQL` immediately
+  above each indented multiline literal.
 - Put production SQL, binding and decoding in `moonhub_server/database/<domain>`.
   Accept the caller's client, transaction or read snapshot. Return domain models,
   never rows, parameters, SQL strings or generic query callbacks.

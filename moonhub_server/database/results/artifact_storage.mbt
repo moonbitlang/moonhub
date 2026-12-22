@@ -5,15 +5,15 @@ pub async fn block_usage(
   scope : Int64,
   id : Int64,
 ) -> (Int64, Int64, Int64) {
-  // language = SQL
   let cache_filter =
+    // language = SQL
     #|a.kind = 'cache' AND a.repository_id = $2
-  // language = SQL
   let artifact_filter =
+    // language = SQL
     #|a.kind = 'artifact' AND a.run_id = $2
   let filter = if cache { cache_filter } else { artifact_filter }
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  COALESCE(SUM(b.size)::bigint, 0) AS total,
     #|  COALESCE(SUM(b.size) FILTER (WHERE b.artifact_id = $1)::bigint, 0) AS own,
@@ -34,8 +34,8 @@ pub async fn stage_block(
   size : Int64,
   digest : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_artifact_block (artifact_id, block_id, file_key, size, digest)
     #|VALUES ($1, $2, $3, $4, $5)
     #|ON CONFLICT (artifact_id, block_id) DO UPDATE
@@ -57,8 +57,8 @@ pub async fn staged_blocks(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Map[String, Block] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT block_id, file_key, size, digest
     #|FROM pipeline_artifact_block
     #|WHERE artifact_id = $1
@@ -80,8 +80,8 @@ pub async fn begin_assembly(
   order : String,
   id : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'assembling',
     #|  generation = $1,
@@ -97,8 +97,8 @@ pub async fn reset_assembly(
   id : Int64,
   generation : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'pending'
     #|WHERE id = $1
@@ -115,8 +115,8 @@ pub async fn finish_assembly(
   id : Int64,
   generation : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'uploaded',
     #|  size = $1,
@@ -139,8 +139,8 @@ pub async fn expire_artifacts(
   client : @database.Database,
   now : Int64,
 ) -> Array[ExpiredArtifact] {
-  // language = SQL
   let update_pipeline_artifact_sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'deleted'
     #|WHERE expires_ms <= $1
@@ -154,8 +154,8 @@ pub async fn expire_artifacts(
     #|        AND a.status = 'completed'
     #|    )
     #|  )
-  // language = SQL
   let update_pipeline_cache_sql =
+    // language = SQL
     #|UPDATE pipeline_cache
     #|SET state = 'deleted'
     #|WHERE artifact_id IN (
@@ -163,8 +163,8 @@ pub async fn expire_artifacts(
     #|  FROM pipeline_artifact
     #|  WHERE state = 'deleted'
     #|)
-  // language = SQL
   let select_pipeline_artifact_sql =
+    // language = SQL
     #|SELECT a.id, a.storage_key, COALESCE(l.location, 'legacy-fs') AS location
     #|FROM pipeline_artifact a
     #|LEFT JOIN pipeline_artifact_location l ON l.artifact_id = a.id
@@ -195,13 +195,13 @@ pub async fn finish_namespace_cleanup(
   location : String,
   key : String,
 ) -> Unit {
-  // language = SQL
   let delete_pipeline_artifact_sql =
+    // language = SQL
     #|DELETE FROM pipeline_artifact
     #|WHERE id = $1
     #|  AND state = 'deleted'
-  // language = SQL
   let delete_pipeline_blob_garbage_sql =
+    // language = SQL
     #|DELETE FROM pipeline_blob_garbage
     #|WHERE location = $1
     #|  AND key = $2
@@ -212,8 +212,8 @@ pub async fn finish_namespace_cleanup(
 
 ///|
 pub async fn expire_runtime(client : @database.Database, now : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_artifact_runtime
     #|WHERE expires_ms <= $1
   ignore(client.execute(sql, params=[now]))
@@ -224,8 +224,8 @@ pub async fn namespace_in_use(
   client : @database.Database,
   key : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_artifact
     #|WHERE storage_key = $1
@@ -254,8 +254,8 @@ pub async fn user_artifact(
   repo : @domain.RepositoryId,
   now : Int64,
 ) -> StoredArtifact? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*, COALESCE(l.location, 'legacy-fs') AS storage_location
     #|FROM pipeline_artifact a
     #|JOIN pipeline_current_run r ON r.id = a.run_id

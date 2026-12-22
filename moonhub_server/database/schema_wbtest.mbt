@@ -1,7 +1,7 @@
 ///|
 async test "saved runner images follow resolved expanded job identities" {
-  // language = SQL
   let insert_pipeline_run_sql =
+    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  id,
     #|  repository_id,
@@ -66,8 +66,8 @@ async test "saved runner images follow resolved expanded job identities" {
     #|  (2, '{"matrix":{"target":"same"},"runs_on":["linux"],"runner_group":""}'),
     #|  (3, '{"matrix":{"target":"new"},"runs_on":["linux"],"runner_group":""}'),
     #|  (4, '{"matrix":{"target":"same"},"runs_on":["windows"],"runner_group":""}');
-  // language = SQL
   let select_pipeline_job_environment_sql =
+    // language = SQL
     #|SELECT j.job_key
     #|FROM pipeline_job_environment e
     #|JOIN pipeline_job j ON j.id = e.job_id
@@ -82,16 +82,16 @@ async test "saved runner images follow resolved expanded job identities" {
 }
 
 ///|
-// language = SQL
 let select_user_sql : String =
+  // language = SQL
   #|SELECT created_at
   #|FROM "user"
   #|WHERE id = 1
 
 ///|
 async test "current schema initialization preserves data and schema" {
-  // language = SQL
   let insert_session_sql =
+    // language = SQL
     #|INSERT INTO session (user_id, token_hash, expires_at)
     #|VALUES (1, 'existing-session', '2099-01-01');
     #|
@@ -101,22 +101,22 @@ async test "current schema initialization preserves data and schema" {
     #|UPDATE "user"
     #|SET created_at = '2024-01-02 03:04:05'
     #|WHERE id = 1;
-  // language = SQL
   let select_pg_class_sql =
+    // language = SQL
     #|SELECT relname::text AS name, oid::text AS object_id
     #|FROM pg_class
     #|WHERE relnamespace = current_schema()::regnamespace
     #|ORDER BY relname
-  // language = SQL
   let select_session_sql =
+    // language = SQL
     #|SELECT token_hash
     #|FROM session
-  // language = SQL
   let select_email_outbox_sql =
+    // language = SQL
     #|SELECT body
     #|FROM email_outbox
-  // language = SQL
   let select_repository_sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository
   @db_test.with_ssh_test_db(fresh=true, pool => {

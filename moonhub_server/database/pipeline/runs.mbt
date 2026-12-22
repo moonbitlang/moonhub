@@ -13,8 +13,8 @@ pub async fn schedule_actor(
   c : @database.Database,
   id : @ids.RepositoryId,
 ) -> ScheduleActor? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT actor_id
     #|FROM pipeline_schedule_config
     #|WHERE repository_id = $1
@@ -39,8 +39,8 @@ pub async fn scheduled_run(
   workflow_path : String,
   scheduled_minute : Int64,
 ) -> ScheduledRun? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.*
     #|FROM pipeline_schedule_tick t
     #|JOIN pipeline_run r ON r.id = t.run_id
@@ -62,8 +62,8 @@ pub async fn current_schedule(
   schedule_revision : Int64,
   scheduled_minute : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT s.repository_id
     #|FROM pipeline_schedule_config s
     #|JOIN repository r ON r.id = s.repository_id
@@ -107,8 +107,8 @@ pub async fn available_runner_group(
   group : String,
   id : @ids.RepositoryId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT g.id
     #|FROM pipeline_runner_group g
     #|JOIN pipeline_runner_group_repository r ON r.group_id = g.id
@@ -125,8 +125,8 @@ pub async fn record_schedule(
   scheduled_minute : Int64,
   source_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_schedule_tick (repository_id, workflow_path, minute, run_id)
     #|VALUES ($1, $2, $3, $4)
   tx.execute(sql, params=[id.0, workflow_path, scheduled_minute, source_id.0])
@@ -138,8 +138,8 @@ pub async fn copy_environments(
   id : @ids.RunId,
   source_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_job_environment (job_id, environment_json)
     #|SELECT current.id, pinned.environment_json
     #|FROM pipeline_job current

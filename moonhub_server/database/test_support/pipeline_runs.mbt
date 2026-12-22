@@ -1,7 +1,7 @@
 ///|
 pub async fn job_need_count(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_job_need
   client.query_all(sql).length()
@@ -12,8 +12,8 @@ pub async fn succeed_jobs(
   client : @database.Database,
   original_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'success'
@@ -23,8 +23,8 @@ pub async fn succeed_jobs(
 
 ///|
 pub async fn run_count(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_run
   client.query_all(sql).length()
@@ -41,8 +41,8 @@ pub async fn workflow_snapshot(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> WorkflowSnapshotRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT workflow_source, definition_json
     #|FROM pipeline_run
     #|WHERE id = $1
@@ -58,8 +58,8 @@ pub async fn reject_snapshot(
   client : @database.Database,
   table : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     $|ALTER TABLE \{table} ADD CONSTRAINT reject_snapshot CHECK (false) NOT VALID
   guard ["pipeline_job", "pipeline_cache_scope"].contains(table) else {
     fail("unknown fixture table")
@@ -69,8 +69,8 @@ pub async fn reject_snapshot(
 
 ///|
 pub async fn job_count(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job
   client.query_all(sql).length()
@@ -78,8 +78,8 @@ pub async fn job_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn cache_scope_count(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT run_id
     #|FROM pipeline_cache_scope
   client.query_all(sql).length()
@@ -90,8 +90,8 @@ pub async fn allow_snapshot(
   client : @database.Database,
   table : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     $|ALTER TABLE \{table} DROP CONSTRAINT reject_snapshot
   guard ["pipeline_job", "pipeline_cache_scope"].contains(table) else {
     fail("unknown fixture table")
@@ -101,8 +101,8 @@ pub async fn allow_snapshot(
 
 ///|
 pub async fn change_workflow_source(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_run
     #|SET workflow_source = 'changed'
     #|WHERE number = 1
@@ -111,8 +111,8 @@ pub async fn change_workflow_source(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_pipeline_accounts(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'alice', 'Alice', 'test');
     #|
@@ -132,8 +132,8 @@ pub async fn complete_attempt(
   client : @database.Database,
   job_id : @ids.JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET
     #|  status = 'completed',
@@ -148,8 +148,8 @@ pub async fn attempts_for_job(
   client : @database.Database,
   job_id : @ids.JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job_attempt
     #|WHERE job_id = $1
@@ -161,18 +161,18 @@ pub async fn violate_job_constraint(
   client : @database.Database,
   mutation : String,
 ) -> Int32 {
-  // language = SQL
   let update_pipeline_run_sql =
+    // language = SQL
     #|UPDATE pipeline_run
     #|SET status = 'completed'
     #|WHERE number = 1
-  // language = SQL
   let update_pipeline_job_sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET conclusion = 'success'
     #|WHERE status = 'queued'
-  // language = SQL
   let insert_pipeline_job_need_sql =
+    // language = SQL
     #|INSERT INTO pipeline_job_need (run_id, job_key, needs_job_key)
     #|VALUES (999, 'build', 'test')
   client.execute(
@@ -190,8 +190,8 @@ pub async fn clear_run_context(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_run
     #|SET context_json = '{}'
     #|WHERE id = $1
@@ -210,8 +210,8 @@ pub async fn cache_scopes(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> CacheScopesRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_cache_scope
     #|WHERE run_id = $1
@@ -228,8 +228,8 @@ pub async fn rename_source_branch(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_request
     #|SET source_branch = 'renamed'
     #|WHERE id = $1
@@ -241,8 +241,8 @@ pub async fn rename_default_branch(
   client : @database.Database,
   mr_repository_id : @ids.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository
     #|SET default_branch = 'renamed'
     #|WHERE id = $1
@@ -258,8 +258,8 @@ pub async fn insert_legacy_run(
   source_ref : String,
   definition_version : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  repository_id,
     #|  number,
@@ -301,8 +301,8 @@ pub async fn insert_legacy_run(
 
 ///|
 pub async fn seed_legacy_job(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_job (run_id, job_key, ordinal, status)
     #|VALUES ($1, 'test', 0, 'queued')
   client.execute(sql, params=[id])
@@ -313,8 +313,8 @@ pub async fn schedule_group(
   client : @database.Database,
   original_id : @ids.RunId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT group_key
     #|FROM pipeline_run_schedule
     #|WHERE run_id = $1
@@ -326,8 +326,8 @@ pub async fn clear_run_finish_time(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_run
     #|SET finished_at_ms = NULL
     #|WHERE id = $1
@@ -339,8 +339,8 @@ pub async fn clear_step_timing(
   client : @database.Database,
   id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_step
     #|SET started_at_ms = NULL,
     #|  finished_at_ms = NULL
@@ -355,8 +355,8 @@ pub async fn expire_attempt_lease(
   deadline_ms : Int64,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET lease_until_ms = $1,
     #|  deadline_ms = $2
@@ -369,8 +369,8 @@ pub async fn concurrency_group(
   client : @database.Database,
   again_id : @ids.RunId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT group_key
     #|FROM pipeline_concurrency_slot
     #|WHERE run_id = $1
@@ -382,8 +382,8 @@ pub async fn job_slot_count(
   client : @database.Database,
   pending_job_id : @ids.JobId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_concurrency_slot
     #|WHERE job_id = $1
@@ -395,8 +395,8 @@ pub async fn job_attempt_count(
   client : @database.Database,
   pending_job_id : @ids.JobId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_job_attempt
     #|WHERE job_id = $1
@@ -409,8 +409,8 @@ pub async fn lease_attempt(
   job_id : @ids.JobId,
   number : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_job_attempt (job_id, number, status)
     #|VALUES ($1, $2, 'leased')
   ignore(client.execute(sql, params=[job_id.0, number]))

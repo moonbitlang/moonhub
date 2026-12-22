@@ -41,8 +41,8 @@ pub async fn run_sequence(
   sha : String,
   workflow_path : String,
 ) -> (@ids.PublicRunId?, @ids.RunAttempt, Int64?) {
-  // language = SQL
   let select_run_numbers_sql =
+    // language = SQL
     #|SELECT COALESCE(public_run_id, id) AS public_id,
     #|  workflow_run_number
     #|FROM pipeline_current_run
@@ -50,13 +50,13 @@ pub async fn run_sequence(
     #|  AND repository_id = $2
     #|  AND commit_sha = $3
     #|  AND status = 'completed'
-  // language = SQL
   let select_pipeline_run_sql =
+    // language = SQL
     #|SELECT MAX(run_attempt) + 1 AS attempt
     #|FROM pipeline_run
     #|WHERE COALESCE(public_run_id, id) = $1
-  // language = SQL
   let insert_pipeline_workflow_run_sequence_sql =
+    // language = SQL
     #|INSERT INTO pipeline_workflow_run_sequence (repository_id, workflow_path, last_number)
     #|VALUES ($1, $2, 1)
     #|ON CONFLICT (repository_id, workflow_path) DO UPDATE
@@ -93,8 +93,8 @@ pub async fn next_run_number(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> RunNumber {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(MAX(number), 0) + 1 AS number
     #|FROM pipeline_run
     #|WHERE repository_id = $1
@@ -109,8 +109,8 @@ pub async fn actor_name(
   tx : @database.DbTransaction,
   actor_id : @domain.UserId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name_key
     #|FROM "user"
     #|WHERE id = $1
@@ -132,8 +132,8 @@ pub async fn insert_run(
   workflow_run_number : Int64?,
   merge_group_id : MergeGroupId?,
 ) -> Run {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  repository_id,
     #|  number,
@@ -223,8 +223,8 @@ pub async fn copy_saved_environments(
   run_id : RunId,
   previous_id : RunId,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_run_saved_environment (run_id, job_key, environment_json, expanded_identity_json)
     #|SELECT $1, j.job_key, saved.environment_json, expanded.identity_json
     #|FROM pipeline_job j
@@ -240,8 +240,8 @@ pub async fn insert_jobs(
   run_id : RunId,
   definition : @workflow.Workflow,
 ) -> Unit {
-  // language = SQL
   let insert_pipeline_job_sql =
+    // language = SQL
     #|INSERT INTO pipeline_job (
     #|  run_id,
     #|  job_key,
@@ -253,8 +253,8 @@ pub async fn insert_jobs(
     #|  requires_containers
     #|)
     #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-  // language = SQL
   let select_pipeline_job_sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -304,8 +304,8 @@ pub async fn save_reuse_source(
   run_id : RunId,
   previous_id : RunId,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_run_reuse_source (run_id, source_run_id)
     #|VALUES ($1, $2)
   ignore(tx.execute(sql, params=[run_id.0, previous_id.0]))

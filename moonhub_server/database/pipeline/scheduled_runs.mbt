@@ -50,8 +50,8 @@ pub async fn default_branch(
   c : @database.Database,
   id : @ids.RepositoryId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT default_branch
     #|FROM repository
     #|WHERE id = $1
@@ -67,8 +67,8 @@ pub async fn configure_schedule(
   previous_minute : Int64,
   baseline : ScheduleSnapshot?,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_schedule_config (repository_id, actor_id, enabled, polled_minute, rule_snapshot)
     #|VALUES ($1, $2, $3, $4, NULLIF($5, '')::jsonb)
     #|ON CONFLICT (repository_id) DO UPDATE
@@ -96,8 +96,8 @@ pub async fn clear_retries(
   tx : @database.DbTransaction,
   id : @ids.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_schedule_retry
     #|WHERE repository_id = $1
   tx.execute(sql, params=[id.0])
@@ -109,8 +109,8 @@ pub async fn reset_schedule(
   id : @ids.RepositoryId,
   earliest : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_schedule_config
     #|SET last_error = ''
     #|WHERE repository_id = $1
@@ -139,8 +139,8 @@ pub async fn schedule_status(
   c : @database.Database,
   id : @ids.RepositoryId,
 ) -> ScheduleStatus? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT enabled, last_error
     #|FROM pipeline_schedule_config
     #|WHERE repository_id = $1
@@ -183,8 +183,8 @@ pub async fn due_schedules(
   minute : Int64,
   earliest : Int64,
 ) -> Array[DueSchedule] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  s.repository_id,
     #|  s.actor_id,
@@ -234,8 +234,8 @@ pub async fn schedule_retries(
   earliest : Int64,
   latest : Int64,
 ) -> Array[RetryMinute] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT minute, allowed_rules::text AS rules
     #|FROM pipeline_schedule_retry
     #|WHERE repository_id = $1
@@ -257,8 +257,8 @@ pub async fn advance_schedule(
   owner : String,
   name : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_schedule_config
     #|SET
     #|  polled_minute = GREATEST(polled_minute, $1),
@@ -298,8 +298,8 @@ pub async fn expire_retries(
   id : @ids.RepositoryId,
   minute : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_schedule_retry
     #|WHERE repository_id = $1
     #|  AND minute <= $2
@@ -313,8 +313,8 @@ pub async fn save_retry(
   due : Int64,
   rules : ScheduleSnapshot?,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_schedule_retry (repository_id, minute, allowed_rules)
     #|VALUES ($1, $2, NULLIF($3, '')::jsonb)
   tx.execute(sql, params=[id.0, due, encode_snapshot(rules)])

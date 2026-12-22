@@ -8,27 +8,27 @@ pub(all) enum ReferenceTarget {
 
 ///|
 fn reference_owner(target : ReferenceTarget) -> (String, Int64, String) {
-  // language = SQL
   let select_merge_request_sql =
+    // language = SQL
     #|SELECT id
     #|FROM merge_request
     #|WHERE id = $1
     #|  AND repository_id = $2
-  // language = SQL
   let select_issue_sql =
+    // language = SQL
     #|SELECT id
     #|FROM issue
     #|WHERE id = $1
     #|  AND repository_id = $2
-  // language = SQL
   let select_merge_activity_sql =
+    // language = SQL
     #|SELECT a.id
     #|FROM merge_activity a
     #|JOIN merge_request m ON m.id = a.merge_request_id
     #|WHERE a.id = $1
     #|  AND m.repository_id = $2
-  // language = SQL
   let select_issue_activity_sql =
+    // language = SQL
     #|SELECT a.id
     #|FROM issue_activity a
     #|JOIN issue i ON i.id = a.issue_id
@@ -48,8 +48,8 @@ pub async fn reference_repository(
   repository_id : @domain.RepositoryId,
   target : ReferenceTarget,
 ) -> @domain.RepoId? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT t.name_key AS owner, r.name AS name
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -73,8 +73,8 @@ pub async fn available_media_type(
   repository_id : @domain.RepositoryId,
   uploader_id : @domain.UserId,
 ) -> String? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT media_type
     #|FROM attachment a
     #|WHERE a.id = $1
@@ -102,16 +102,16 @@ pub async fn replace_references(
   ids : Array[String],
 ) -> Unit {
   let (column, owner_id, _) = reference_owner(target)
-  // language = SQL
   let delete_attachment_reference_sql =
+    // language = SQL
     #|DELETE FROM attachment_reference
     $|WHERE \{column} = $1
-  // language = SQL
   let insert_attachment_reference_sql =
+    // language = SQL
     $|INSERT INTO attachment_reference (attachment_id, \{column})
     #|VALUES ($1, $2)
-  // language = SQL
   let update_attachment_sql =
+    // language = SQL
     #|UPDATE attachment
     #|SET claimed = TRUE
     #|WHERE id = $1

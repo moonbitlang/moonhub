@@ -10,8 +10,8 @@ pub async fn mirror_url(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Destination? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT url
     #|FROM repository_mirror
     #|WHERE id = $1
@@ -28,8 +28,8 @@ pub async fn clear_host_check(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM mirror_host_check
     #|WHERE mirror_id = $1
   tx.execute(sql, params=[id])
@@ -44,8 +44,8 @@ pub async fn save_host_check(
   challenge : String,
   keys : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO mirror_host_check (mirror_id, version, url, challenge, host_keys)
     #|VALUES ($1, $2, $3, $4, $5)
     #|ON CONFLICT (mirror_id) DO UPDATE
@@ -71,8 +71,8 @@ pub async fn host_check(
   version : Int64,
   challenge : String,
 ) -> HostCheck? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT c.host_keys
     #|FROM mirror_host_check c
     #|JOIN repository_mirror m ON m.id = c.mirror_id
@@ -99,8 +99,8 @@ pub async fn confirm_host(
   actor_id : @domain.UserId,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  host_keys = $1,

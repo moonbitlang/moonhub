@@ -10,8 +10,8 @@ pub async fn public_scope(
   owner : String,
   name : String,
 ) -> PublicScope? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT repository.id, repository.team_id
     #|FROM repository
     #|JOIN team ON team.id = repository.team_id
@@ -34,8 +34,8 @@ pub async fn visible_names(
   owner : String,
   offset : Int64,
 ) -> Array[Name] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT t.name_key AS owner, r.name
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id

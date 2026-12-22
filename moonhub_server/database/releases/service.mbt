@@ -46,8 +46,8 @@ fn asset(row : @pgclient.Row) -> Asset raise {
 
 ///|
 async fn decode_release(c : @database.Database, row : @pgclient.Row) -> Release {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM release_asset
     #|WHERE release_id = $1
@@ -71,8 +71,8 @@ async fn decode_release(c : @database.Database, row : @pgclient.Row) -> Release 
 }
 
 ///|
-// language = SQL
 let release_select : String =
+  // language = SQL
   #|SELECT r.*, u.name_key author
   #|FROM repository_release r
   #|JOIN "user" u ON u.id = r.author_id
@@ -82,8 +82,8 @@ pub async fn ready_repository_id(
   c : @database.Database,
   repo : @domain.RepoId,
 ) -> @domain.RepositoryId {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -102,8 +102,8 @@ pub async fn list_releases(
   per_page : Int32,
   lookahead : Bool,
 ) -> Array[Release] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{release_select}
     #|WHERE r.repository_id = $1
     #|  AND r.deleted = FALSE
@@ -129,8 +129,8 @@ pub async fn find_release(
   id : Int64,
   drafts : Bool,
 ) -> Release? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{release_select}
     #|WHERE r.repository_id = $1
     #|  AND r.id = $2
@@ -142,8 +142,8 @@ pub async fn find_release(
 }
 
 ///|
-// language = SQL
 let select_repository_release_sql : String =
+  // language = SQL
   #|SELECT id
   #|FROM repository_release
   #|WHERE repository_id = $1
@@ -166,8 +166,8 @@ pub async fn latest_id(
   c : @database.Database,
   repo : @domain.RepositoryId,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository_release r
     #|LEFT JOIN repository_release_latest l ON l.release_id = r.id
@@ -204,8 +204,8 @@ pub async fn insert_draft(
   prerelease : Bool,
   actor : @domain.UserId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_release (
     #|  repository_id,
     #|  tag,
@@ -239,8 +239,8 @@ pub async fn edit_release(
   release : Release,
   pin : String?,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_release
     #|SET
     #|  title = $1,
@@ -270,8 +270,8 @@ pub async fn publish_release(
   release : Release,
   pin : String?,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_release
     #|SET
     #|  title = $1,
@@ -301,8 +301,8 @@ pub async fn publish_release(
 }
 
 ///|
-// language = SQL
 let select_release_asset_sql : String =
+  // language = SQL
   #|SELECT count(*) n
   #|FROM release_asset
   #|WHERE release_id = $1
@@ -331,8 +331,8 @@ pub async fn check_assets_tx(
 
 ///|
 pub async fn pin_latest(tx : @database.DbTransaction, id : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_release_latest (repository_id, release_id)
     #|SELECT repository_id, id
     #|FROM repository_release
@@ -348,8 +348,8 @@ pub async fn delete_draft(
   id : Int64,
   revision : Int64,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_release
     #|SET deleted = TRUE,
     #|  revision = revision + 1
@@ -365,8 +365,8 @@ pub async fn expire_assets(
   id : Int64,
   expires : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE release_asset
     #|SET state = 'deleted',
     #|  expires_ms = $1

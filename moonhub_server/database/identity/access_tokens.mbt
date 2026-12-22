@@ -12,8 +12,8 @@ pub async fn count_active_tokens(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS n
     #|FROM access_token a
     #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
@@ -38,8 +38,8 @@ pub async fn is_active(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM "user"
     #|WHERE id = $1
@@ -56,8 +56,8 @@ pub async fn insert_token(
   permission : @permissions.TokenPermissions,
   days : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO access_token (user_id, name, token_hash, permission, permission_set, expires_at)
     #|VALUES
     #|  (
@@ -86,8 +86,8 @@ pub async fn access_tokens(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[AccessToken] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  id,
     #|  name,
@@ -118,8 +118,8 @@ pub async fn revoke_access_token(
   id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE access_token
     #|SET
     #|  revoked_at = COALESCE(
@@ -153,8 +153,8 @@ pub async fn find_token(
   reader : @database.DbReadSnapshot,
   token_hash : String,
 ) -> TokenLookup {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  u.id,
     #|  u.name_key,

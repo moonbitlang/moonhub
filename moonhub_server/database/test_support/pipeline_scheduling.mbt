@@ -3,8 +3,8 @@ pub async fn run_admitted(
   client : @database.Database,
   other_id : @ids.RunId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT admitted
     #|FROM pipeline_run_schedule
     #|WHERE run_id = $1
@@ -21,8 +21,8 @@ pub struct ScheduledGroupsRow {
 pub async fn scheduled_groups(
   client : @database.Database,
 ) -> Array[ScheduledGroupsRow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT group_key, admitted
     #|FROM pipeline_run_schedule
     #|ORDER BY run_id
@@ -39,8 +39,8 @@ pub async fn wait_for_run(
   client : @database.Database,
   next_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
     #|WHERE run_id = $1
@@ -52,8 +52,8 @@ pub async fn clear_admission(
   client : @database.Database,
   next_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_concurrency_slot
     #|SET admitted = FALSE
     #|WHERE run_id = $1
@@ -65,8 +65,8 @@ pub async fn wait_for_later_runs(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
     #|WHERE run_id >= $1
@@ -83,8 +83,8 @@ pub struct ReconciliationStateRow {
 pub async fn reconciliation_state(
   client : @database.Database,
 ) -> ReconciliationStateRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_reconciliation
   let row = client.query_one(sql)
@@ -97,8 +97,8 @@ pub async fn wait_for_two_runs(
   first_id : @ids.RunId,
   arrival_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
     #|WHERE run_id IN ($1, $2)
@@ -107,8 +107,8 @@ pub async fn wait_for_two_runs(
 
 ///|
 pub async fn wait_for_all_jobs(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
   client.execute(sql)
@@ -116,8 +116,8 @@ pub async fn wait_for_all_jobs(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn clear_admissions(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_concurrency_slot
     #|SET admitted = FALSE
   client.execute(sql)
@@ -125,8 +125,8 @@ pub async fn clear_admissions(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn matrix_entry_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_matrix_expansion
   client.query_one(sql).get_name("n")
@@ -134,8 +134,8 @@ pub async fn matrix_entry_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn job_definition_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_job_definition
   client.query_one(sql).get_name("n")
@@ -146,8 +146,8 @@ pub async fn matrix_json(
   client : @database.Database,
   again_id : @ids.RunId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.matrix_json
     #|FROM pipeline_matrix_expansion e
     #|JOIN pipeline_job j ON j.id = e.job_id

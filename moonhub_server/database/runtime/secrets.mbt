@@ -14,8 +14,8 @@ pub async fn list_secrets(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RepositorySecret] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name, branch, workflow_path, version,
     #|  created_at, updated_at
     #|FROM repository_secret
@@ -38,8 +38,8 @@ pub async fn find_secret(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> StoredSecret? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT version, value
     #|FROM repository_secret
     #|WHERE repository_id = $1
@@ -57,8 +57,8 @@ pub async fn secret_count(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS total
     #|FROM repository_secret
     #|WHERE repository_id = $1
@@ -75,8 +75,8 @@ pub async fn save_secret(
   branch : String,
   workflow_path : String,
 ) -> RepositorySecret {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path)
     #|VALUES ($1, $2, $3, $4, $5)
     #|ON CONFLICT (repository_id, name) DO UPDATE
@@ -104,8 +104,8 @@ pub async fn delete_secret(
   name : String,
   version : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository_secret
     #|WHERE repository_id = $1
     #|  AND name = $2
@@ -121,8 +121,8 @@ pub async fn secret_policy_matches(
   branch : String,
   workflow_path : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name
     #|FROM repository_secret
     #|WHERE repository_id = $1
@@ -139,8 +139,8 @@ pub async fn secret_step_running(
   attempt_id : AttemptId,
   step_id : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT step_id
     #|FROM pipeline_step
     #|WHERE attempt_id = $1
@@ -150,8 +150,8 @@ pub async fn secret_step_running(
 }
 
 ///|
-// language = SQL
 let current_run_by_id_sql : String =
+  // language = SQL
   #|SELECT *
   #|FROM pipeline_current_run
   #|WHERE id = $1
@@ -192,8 +192,8 @@ pub async fn environment_secret(
   job_id : JobId,
   name : String,
 ) -> EnvironmentSecret? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT s.value, d.environment_id
     #|FROM pipeline_job_deployment d
     #|JOIN pipeline_deployment_admission allowed ON allowed.job_id = d.job_id
@@ -221,8 +221,8 @@ pub async fn delivered_secret(
   step_id : String,
   variable : String,
 ) -> DeliveredSecret? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT value, source_environment_id
     #|FROM pipeline_secret_delivery
     #|WHERE attempt_id = $1
@@ -242,8 +242,8 @@ pub async fn repository_secret(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT value
     #|FROM repository_secret
     #|WHERE repository_id = $1
@@ -257,8 +257,8 @@ pub async fn secret_delivery_bytes(
   tx : @database.DbTransaction,
   attempt_id : AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(SUM(octet_length(value)), 0) AS total
     #|FROM pipeline_secret_delivery
     #|WHERE attempt_id = $1
@@ -275,8 +275,8 @@ pub async fn record_delivery(
   value : String,
   source_environment_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value, source_environment_id)
     #|VALUES ($1, $2, $3, $4, $5)
   tx.execute(sql, params=[

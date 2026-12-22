@@ -6,8 +6,8 @@ pub async fn insert_user_key(
   public_key : String,
   fingerprint : String,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (fingerprint) DO NOTHING
@@ -22,8 +22,8 @@ pub async fn active_key_user(
   client : @database.Database,
   key_id : Int64,
 ) -> @domain.CurrentUser? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT "user".id, "user".name_key, "user".display_name,
     #|  "user".is_site_admin
     #|FROM ssh_key
@@ -47,8 +47,8 @@ pub async fn authorized_user_key(
   client : @database.Database,
   public_key : String,
 ) -> (Int64, String)? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT ssh_key.id, ssh_key.public_key
     #|FROM ssh_key
     #|JOIN "user" ON "user".id = ssh_key.user_id
@@ -65,8 +65,8 @@ pub async fn authorized_deploy_key(
   client : @database.Database,
   public_key : String,
 ) -> (Int64, String)? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT k.id, k.public_key
     #|FROM repository_deploy_key k
     #|JOIN repository r ON r.id = k.repository_id
@@ -85,8 +85,8 @@ pub async fn record_usage(
   deploy : Bool,
 ) -> Unit {
   let table = if deploy { "repository_deploy_key" } else { "ssh_key" }
-  // language = SQL
   let sql =
+    // language = SQL
     $|UPDATE \{table}
     #|SET
     #|  last_used_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')

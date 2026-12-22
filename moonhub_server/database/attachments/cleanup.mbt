@@ -1,7 +1,7 @@
 ///|
 pub async fn due_cleanup_ids(client : @database.Database) -> Array[String] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM attachment_file_garbage
     #|WHERE next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -11,8 +11,8 @@ pub async fn due_cleanup_ids(client : @database.Database) -> Array[String] {
 
 ///|
 pub async fn finish_cleanup(client : @database.Database, id : String) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM attachment_file_garbage
     #|WHERE id = $1
   ignore(client.execute(sql, params=[id]))
@@ -24,8 +24,8 @@ pub async fn retry_cleanup(
   message : String,
   id : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE attachment_file_garbage
     #|SET
     #|  attempts = attempts + 1,

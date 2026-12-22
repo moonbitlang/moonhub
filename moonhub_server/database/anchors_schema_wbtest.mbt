@@ -1,7 +1,7 @@
 ///|
 async test "baseline preserves unanchored discussions and prevents moving saved anchors" {
-  // language = SQL
   let insert_user_sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'alice', 'Alice', 'hash');
     #|
@@ -34,32 +34,32 @@ async test "baseline preserves unanchored discussions and prevents moving saved 
     #|  state_version = 2,
     #|  state_actor_id = 1
     #|WHERE id = 10;
-  // language = SQL
   let select_merge_discussion_sql =
+    // language = SQL
     #|SELECT *
     #|FROM merge_discussion
     #|WHERE id = 10
-  // language = SQL
   let select_collaboration_event_sql =
+    // language = SQL
     #|SELECT id
     #|FROM collaboration_event
-  // language = SQL
   let select_merge_activity_sql =
+    // language = SQL
     #|SELECT id
     #|FROM merge_activity
     #|WHERE id IN (10, 11)
-  // language = SQL
   let empty_anchor_sql =
+    // language = SQL
     #|UPDATE merge_discussion
     #|SET anchor = '{}'
     #|WHERE id = 10
-  // language = SQL
   let clear_anchor_sql =
+    // language = SQL
     #|UPDATE merge_discussion
     #|SET anchor = NULL
     #|WHERE id = 10
-  // language = SQL
   let move_anchor_sql =
+    // language = SQL
     #|UPDATE merge_discussion
     #|SET anchor = '{"moved":true}'
     #|WHERE id = 10

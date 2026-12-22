@@ -7,8 +7,8 @@ pub async fn delegation_target(
   admin : Bool,
   permission : String,
 ) -> @domain.RepositoryId? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -32,8 +32,8 @@ pub async fn requested_expiry(
   tx : @database.DbTransaction,
   minutes : Int64,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  to_char(
     #|    clock_timestamp() AT TIME ZONE 'UTC' + $1::bigint * interval '1 minute',
@@ -52,8 +52,8 @@ pub async fn insert_repository_token(
   permission : String,
   expires_at : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO access_token (user_id, name, token_hash, permission, expires_at)
     #|VALUES ($1, $2, $3, $4, $5)
     #|RETURNING id
@@ -74,8 +74,8 @@ pub async fn record_delegation(
   parent_id : Int64,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO delegated_access_token (token_id, parent_token_id, repository_id)
     #|VALUES ($1, $2, $3)
   tx.execute(sql, params=[id, parent_id, repository_id.0])
@@ -88,8 +88,8 @@ pub async fn matches_repository(
   owner : String,
   name : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id

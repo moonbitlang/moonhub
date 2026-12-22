@@ -6,8 +6,8 @@ pub struct SshSettings {
 
 ///|
 pub async fn ssh_settings(client : @database.Database) -> SshSettings? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT ssh_public_host, ssh_public_port
     #|FROM site_settings
     #|WHERE id = 1
@@ -26,8 +26,8 @@ pub async fn set_ssh(
   port : Int64,
   actor_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
     #|VALUES (1, $1, $2, $3)
     #|ON CONFLICT (id) DO UPDATE

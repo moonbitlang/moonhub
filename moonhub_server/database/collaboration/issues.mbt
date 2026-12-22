@@ -4,8 +4,8 @@ pub async fn eligible_assignee(
   team_id : Int64,
   id : @domain.UserId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT u.id
     #|FROM "user" AS u
     #|JOIN team_member AS tm ON tm.user_id = u.id
@@ -22,8 +22,8 @@ pub async fn issue_access(
   actor_id : @domain.UserId,
   author_id : @domain.UserId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT u.id
     #|FROM "user" AS u
     #|LEFT JOIN team_member AS m ON m.team_id = $1
@@ -49,8 +49,8 @@ pub async fn next_issue(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> NextIssue {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(MAX(number), 0) + 1 AS number
     #|FROM issue
     #|WHERE repository_id = $1
@@ -77,8 +77,8 @@ pub async fn insert_issue(
   description : String,
   assignee : @domain.UserId?,
 ) -> Identifier {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id)
     #|VALUES ($1, $2, $3, $4, $5, $6)
     #|RETURNING id
@@ -100,8 +100,8 @@ pub async fn open_issue(
   id : Int64,
   actor_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO issue_activity (issue_id, actor_id, kind)
     #|VALUES ($1, $2, 'opened')
   tx.execute(sql, params=[id, actor_id.0])
@@ -113,8 +113,8 @@ pub async fn lock_issue(
   repository_id : @domain.RepositoryId,
   number : @ids.IssueNumber,
 ) -> Issue? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{issue_select}
     #|WHERE i.repository_id = $1
     #|  AND i.number = $2
@@ -129,8 +129,8 @@ pub async fn insert_issue_comment(
   actor_id : @domain.UserId,
   body : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO issue_activity (issue_id, actor_id, kind, body)
     #|VALUES ($1, $2, 'comment', $3)
     #|RETURNING id
@@ -142,8 +142,8 @@ pub async fn touch_issue(
   tx : @database.DbTransaction,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE issue
     #|SET updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
@@ -158,8 +158,8 @@ pub async fn edit_issue(
   assignee : @domain.UserId?,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE issue
     #|SET
     #|  title = $1,
@@ -182,8 +182,8 @@ pub async fn record_edit(
   issue_id : @ids.IssueId,
   actor_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO issue_activity (issue_id, actor_id, kind)
     #|VALUES ($1, $2, 'assigned')
   tx.execute(sql, params=[issue_id.0, actor_id.0])
@@ -195,8 +195,8 @@ pub async fn set_issue_status(
   status : String,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE issue
     #|SET
     #|  status = $1,
@@ -218,8 +218,8 @@ pub async fn record_issue_activity(
   action : String,
   body : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO issue_activity (issue_id, actor_id, kind, body)
     #|VALUES ($1, $2, $3, $4)
   tx.execute(sql, params=[issue_id.0, actor_id.0, action, body])

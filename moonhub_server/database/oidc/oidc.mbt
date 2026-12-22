@@ -3,8 +3,8 @@ pub async fn grant_count(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_oidc_runtime
     #|WHERE attempt_id = $1
@@ -19,8 +19,8 @@ pub async fn insert_grant(
   execution : String,
   expires : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_oidc_runtime (token_hash, attempt_id, execution_id, expires_ms)
     #|VALUES ($1, $2, $3, $4)
   ignore(tx.execute(sql, params=[hash, id.0, execution, expires]))
@@ -33,8 +33,8 @@ pub async fn grant_execution(
   hash : String,
   now : Int64,
 ) -> String? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_oidc_runtime
     #|WHERE token_hash = $1
@@ -50,8 +50,8 @@ pub async fn request_count(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(SUM(requests)::bigint, 0) AS count
     #|FROM pipeline_oidc_runtime
     #|WHERE attempt_id = $1
@@ -63,8 +63,8 @@ pub async fn consume_request(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_oidc_runtime
     #|SET requests = requests + 1
     #|WHERE token_hash = $1
@@ -86,8 +86,8 @@ pub async fn claim_source(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> ClaimSource {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.*, m.number AS mr_number
     #|FROM pipeline_current_run r
     #|LEFT JOIN merge_check c ON c.id = r.merge_check_id
@@ -109,8 +109,8 @@ pub async fn claim_source(
 
 ///|
 pub async fn expire_runtime(client : @database.Database, now : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_oidc_runtime
     #|WHERE expires_ms <= $1
     #|  AND NOT EXISTS (

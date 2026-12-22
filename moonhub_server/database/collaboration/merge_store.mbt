@@ -4,8 +4,8 @@ pub async fn find_merge(
   repository_id : @domain.RepositoryId,
   number : Int64,
 ) -> MergeRequest? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{merge_request_select}
     #|WHERE m.repository_id = $1
     #|  AND m.number = $2
@@ -44,8 +44,8 @@ pub async fn revision(
   merge_id : Int64,
   version : Int64,
 ) -> Revision? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM merge_revision
     #|WHERE merge_request_id = $1
@@ -62,8 +62,8 @@ pub async fn insert_activity(
   body : String,
   version : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version)
     #|VALUES ($1, NULLIF(CAST($2 AS BIGINT), 0), $3, $4, $5)
     #|RETURNING id
@@ -82,8 +82,8 @@ pub async fn list_merges(
   reviewer : Int64,
   offset : Int64,
 ) -> Array[MergeRequest] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{merge_request_select}
     #|WHERE m.repository_id = $1
     #|  AND m.status = $2
@@ -142,8 +142,8 @@ pub async fn merge_meta(
   repository_id : @domain.RepositoryId,
   values : Array[Int64],
 ) -> Array[Meta] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  m.id,
     #|  m.updated_at,
@@ -216,8 +216,8 @@ pub async fn issue_merges(
   repository_id : @domain.RepositoryId,
   issue_id : @ids.IssueId,
 ) -> Array[MergeRequest] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{merge_request_select}
     #|WHERE m.repository_id = $1
     #|  AND m.issue_id = $2
@@ -234,8 +234,8 @@ pub async fn activity(
   merge_id : Int64,
   offset : Int64,
 ) -> Array[Activity] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
     #|FROM merge_activity AS a
     #|LEFT JOIN "user" AS u ON u.id = a.actor_id
@@ -263,8 +263,8 @@ pub async fn commit_merges(
   sha : String,
 ) -> Array[Number] {
   // Sort only the matching numbers after combining both sets of candidates.
-  // language = SQL
   let commit_pull_requests_sql =
+    // language = SQL
     #|SELECT number
     #|FROM (
     #|  SELECT m.number
@@ -317,8 +317,8 @@ pub(all) struct MergeRequest {
 }
 
 ///|
-// language = SQL
 let merge_request_select : String =
+  // language = SQL
   #|SELECT
   #|  m.*,
   #|  u.display_name AS author,

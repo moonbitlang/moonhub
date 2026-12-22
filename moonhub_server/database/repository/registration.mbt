@@ -1,6 +1,6 @@
 ///|
-// language = SQL
 let select_repository_sql : String =
+  // language = SQL
   #|SELECT id
   #|FROM repository
   #|WHERE team_id = $1
@@ -22,8 +22,8 @@ pub async fn register(
   name : String,
   visibility : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository (team_id, name, visibility)
     #|VALUES ($1, $2, $3)
   client.execute(sql, params=[team_id, name, visibility])

@@ -30,8 +30,8 @@ pub async fn linked_markdown(
   after : Int64,
 ) -> Array[Markdown] {
   let (table, column, reference) = document.columns()
-  // language = SQL
   let sql =
+    // language = SQL
     $|SELECT d.id, d.\{column} AS markdown
     $|FROM \{table} d
     #|JOIN (
@@ -61,8 +61,8 @@ pub async fn attachment_link(
   repository_id : @domain.RepositoryId,
 ) -> Unit? {
   let (_, _, reference) = document.columns()
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1 AS linked
     #|FROM attachment_reference ar
     #|JOIN attachment a ON a.id = ar.attachment_id
@@ -80,8 +80,8 @@ pub async fn update_markdown(
   id : Int64,
 ) -> Int32 {
   let (table, column, _) = document.columns()
-  // language = SQL
   let sql =
+    // language = SQL
     $|UPDATE \{table}
     $|SET \{column} = $1
     #|WHERE id = $2

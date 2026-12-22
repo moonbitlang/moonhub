@@ -25,8 +25,8 @@ pub async fn list_user_keys(
   client : @database.Database,
   user : @domain.UserId,
 ) -> Array[UserSshKey] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, title, fingerprint, created_at, last_used_at,
     #|  revoked_at
     #|FROM ssh_key
@@ -41,8 +41,8 @@ pub async fn active_user_key(
   user : @domain.UserId,
   id : Int64,
 ) -> UserSshKey? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, title, fingerprint, created_at, last_used_at,
     #|  revoked_at
     #|FROM ssh_key
@@ -60,8 +60,8 @@ pub async fn revoke_user_key(
   user : @domain.UserId,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE ssh_key
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1

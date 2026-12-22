@@ -3,8 +3,8 @@ pub async fn is_site_admin(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1
     #|FROM "user"
     #|WHERE id = $1
@@ -18,8 +18,8 @@ pub async fn active_username(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> String? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name_key
     #|FROM "user"
     #|WHERE id = $1
@@ -32,8 +32,8 @@ pub async fn grant_site_admin(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET
     #|  is_site_admin = TRUE,

@@ -3,8 +3,8 @@ pub async fn has_waiting_job(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -18,8 +18,8 @@ pub async fn waiting_for_admission(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT run_id
     #|FROM pipeline_run_schedule
     #|WHERE run_id = $1
@@ -38,8 +38,8 @@ pub async fn waiting_jobs(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> Array[WaitingJob] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, job_key
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -58,8 +58,8 @@ pub async fn still_waiting(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job
     #|WHERE id = $1
@@ -73,8 +73,8 @@ pub async fn dependency_statuses(
   run_id : RunId,
   job_key : String,
 ) -> Array[JobState] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT j.status, j.conclusion
     #|FROM pipeline_job_need n
     #|JOIN pipeline_job j ON j.run_id = n.run_id
@@ -91,8 +91,8 @@ pub async fn matrix_expanded(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_matrix_expansion
     #|WHERE job_id = $1
@@ -106,8 +106,8 @@ pub async fn ancestor_conclusions(
   job_key : String,
   prefix : String,
 ) -> Array[Conclusion?] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH RECURSIVE ancestors(job_key) AS (
     #|  SELECT needs_job_key
     #|  FROM pipeline_job_need
@@ -132,8 +132,8 @@ pub async fn ancestor_conclusions(
 
 ///|
 pub async fn has_slot(tx : @database.DbTransaction, job_id : JobId) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_concurrency_slot
     #|WHERE job_id = $1
@@ -145,8 +145,8 @@ pub async fn waiting_for_slot(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_concurrency_slot
     #|WHERE job_id = $1
@@ -159,8 +159,8 @@ pub async fn scheduling_status(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> JobState {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT status
     #|FROM pipeline_job
     #|WHERE id = $1
@@ -174,8 +174,8 @@ pub async fn set_allow_failure(
   allow_failure : Bool,
   job_id : JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET allow_failure = $1
     #|WHERE id = $2
@@ -189,8 +189,8 @@ pub async fn record_scheduling_error(
   message : String,
   job_id : JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET scheduling_error = $1
     #|WHERE id = $2
@@ -203,21 +203,21 @@ pub async fn resolve_waiting_job(
   job_id : JobId,
   allowed : Bool?,
 ) -> Int32 {
-  // language = SQL
   let queue_job_sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'queued'
     #|WHERE id = $1
     #|  AND status = 'waiting'
-  // language = SQL
   let skip_job_sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'skipped'
     #|WHERE id = $1
     #|  AND status = 'waiting'
-  // language = SQL
   let fail_job_sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'failure'
@@ -243,8 +243,8 @@ pub struct ReconciliationCursor {
 pub async fn reconciliation_cursor(
   tx : @database.DbTransaction,
 ) -> ReconciliationCursor {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT after_id, upper_id
     #|FROM pipeline_reconciliation
     #|WHERE singleton = 1
@@ -255,8 +255,8 @@ pub async fn reconciliation_cursor(
 
 ///|
 pub async fn last_active_run(tx : @database.DbTransaction) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(MAX(id), 0) AS last_id
     #|FROM pipeline_current_run
     #|WHERE status IN ('queued', 'running')
@@ -270,8 +270,8 @@ pub async fn active_runs(
   after : Int64,
   upper : Int64,
 ) -> Array[RunId] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_current_run
     #|WHERE status IN ('queued', 'running')
@@ -290,8 +290,8 @@ pub async fn advance_cursor(
   after : Int64,
   upper : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_reconciliation
     #|SET after_id = $1,
     #|  upper_id = $2
@@ -305,8 +305,8 @@ pub async fn release_stale_deployment_slots(
   after : Int64,
   last : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_concurrency_slot
     #|WHERE job_id IN (
     #|  SELECT j.id
@@ -330,8 +330,8 @@ pub async fn recheck_queued_deployments(
   after : Int64,
   last : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
     #|WHERE run_id > $1
@@ -356,8 +356,8 @@ pub async fn admit_runs(
   after : Int64,
   last : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{admit_concurrency}
     #|  AND pending.run_id > $1
     #|  AND pending.run_id <= $2
@@ -376,8 +376,8 @@ pub async fn matrix_group(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> MatrixGroup {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT run_id, matrix_group, matrix_fail_fast
     #|FROM pipeline_job
     #|WHERE id = $1
@@ -395,8 +395,8 @@ pub async fn cancel_matrix_waiters(
   run_id : RunId,
   group : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'cancelled'
@@ -414,8 +414,8 @@ pub async fn fence_matrix_attempts(
   group : String,
   job_id : JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE status <> 'completed'

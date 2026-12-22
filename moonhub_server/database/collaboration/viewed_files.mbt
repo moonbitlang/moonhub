@@ -5,8 +5,8 @@ pub async fn view_file(
   merge_id : Int64,
   file_id : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_viewed_file (user_id, merge_request_id, file_id)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT DO NOTHING
@@ -20,8 +20,8 @@ pub async fn unview_file(
   merge_id : Int64,
   file_id : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM merge_viewed_file
     #|WHERE user_id = $1
     #|  AND merge_request_id = $2
@@ -47,8 +47,8 @@ pub async fn viewed(
   files : Array[String],
 ) -> Array[File] {
   let placeholders = files.mapi((i, _) => "$" + (i + 3).to_string()).join(",")
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT file_id
     #|FROM merge_viewed_file
     #|WHERE user_id = $1
@@ -84,8 +84,8 @@ pub async fn anchor_counts(
   base_sha : String,
   head_sha : String,
 ) -> Array[Anchors] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  (anchor::jsonb ->> 'old_path') AS old_path,
     #|  (anchor::jsonb ->> 'new_path') AS new_path,
@@ -110,8 +110,8 @@ pub async fn discussions_for_file(
   old_path : String,
   new_path : String,
 ) -> Array[Identifier] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM merge_discussion
     #|WHERE merge_request_id = $1
@@ -135,8 +135,8 @@ pub async fn file_comments(
   discussion : Int64,
   after : Int64,
 ) -> Array[Activity] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
     #|FROM merge_activity a
     #|LEFT JOIN "user" u ON u.id = a.actor_id

@@ -1,14 +1,14 @@
 ///|
 async test "database query_one requires exactly one row" {
-  // language = SQL
   let select_answer_sql =
+    // language = SQL
     #|SELECT 42::bigint AS answer
-  // language = SQL
   let select_no_rows_sql =
+    // language = SQL
     #|SELECT 1
     #|WHERE false
-  // language = SQL
   let query_sql =
+    // language = SQL
     #|SELECT 1
     #|UNION ALL
     #|SELECT 2
@@ -34,28 +34,28 @@ async test "database query_one requires exactly one row" {
 }
 
 ///|
-// language = SQL
 let insert_item_sql : String =
+  // language = SQL
   #|INSERT INTO item
   #|VALUES (1)
 
 ///|
-// language = SQL
 let select_item_sql : String =
+  // language = SQL
   #|SELECT id
   #|FROM item
 
 ///|
 async test "write transactions roll back failures and allow the next transaction" {
-  // language = SQL
   let create_item_sql =
+    // language = SQL
     #|CREATE TABLE item (id BIGINT PRIMARY KEY)
-  // language = SQL
   let insert_second_item_sql =
+    // language = SQL
     #|INSERT INTO item
     #|VALUES (2)
-  // language = SQL
   let list_items_sql =
+    // language = SQL
     #|SELECT *
     #|FROM item
   @async.with_task_group(group => {
@@ -87,11 +87,11 @@ async test "write transactions roll back failures and allow the next transaction
 
 ///|
 async test "write coordination is shared on reopen and isolated across cloned databases" {
-  // language = SQL
   let query_sql =
+    // language = SQL
     #|SELECT pg_try_advisory_xact_lock(6430126808) AS acquired
-  // language = SQL
   let select_team_sql =
+    // language = SQL
     #|SELECT id
     #|FROM team
   if @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") == Some("1") {
@@ -121,8 +121,8 @@ async test "write coordination is shared on reopen and isolated across cloned da
 
 ///|
 async test "cancelled writes roll back and release the only connection" {
-  // language = SQL
   let create_item_sql =
+    // language = SQL
     #|CREATE TABLE item (id bigint PRIMARY KEY)
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {

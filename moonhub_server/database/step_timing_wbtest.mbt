@@ -1,7 +1,7 @@
 ///|
 async test "step timing preserves historical NULLs and repeats safely" {
-  // language = SQL
   let insert_user_sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'legacy', 'Legacy', 'hash');
     #|
@@ -53,13 +53,13 @@ async test "step timing preserves historical NULLs and repeats safely" {
     #|
     #|INSERT INTO pipeline_step (attempt_id, step_id, ordinal, state)
     #|VALUES (1, 'check', 0, 'success');
-  // language = SQL
   let select_pipeline_step_sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_step
     #|WHERE attempt_id = 1
-  // language = SQL
   let select_pipeline_job_attempt_sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_job_attempt
     #|WHERE id = 1

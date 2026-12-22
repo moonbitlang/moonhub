@@ -1,7 +1,7 @@
 ///|
 pub async fn set_bob_email(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET email = 'bob@example.com'
     #|WHERE name_key = 'bob'
@@ -13,8 +13,8 @@ pub async fn delete_invitation(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM invitation
     #|WHERE id = $1
   client.execute(sql, params=[id])
@@ -22,8 +22,8 @@ pub async fn delete_invitation(
 
 ///|
 pub async fn has_unlinked_mail(client : @database.Database) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM email_outbox
     #|WHERE invitation_id IS NULL
@@ -32,8 +32,8 @@ pub async fn has_unlinked_mail(client : @database.Database) -> Bool {
 
 ///|
 pub async fn enqueue_plain_mail(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO email_outbox (to_email, subject, body)
     #|VALUES ('guest@example.com', 'Plain email', 'Message')
   client.execute(sql)
@@ -44,8 +44,8 @@ pub async fn mark_invitation_mail_failed(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE email_outbox
     #|SET last_error = 'old failure'
     #|WHERE invitation_id = $1
@@ -57,8 +57,8 @@ pub async fn expire_mail_claim(
   client : @database.Database,
   message_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  locked_at = to_char(
@@ -71,8 +71,8 @@ pub async fn expire_mail_claim(
 
 ///|
 pub async fn enqueue_fixture_mail(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO email_outbox (to_email, subject, body)
     #|VALUES ('guest@example.com', 'Message', 'Fixture')
   client.execute(sql)
@@ -91,8 +91,8 @@ pub async fn mail_claim(
   client : @database.Database,
   current_id : Int64,
 ) -> MailClaimRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT status, locked_by, attempt_count, last_error
     #|FROM email_outbox
     #|WHERE id = $1
@@ -116,8 +116,8 @@ pub async fn delivered_mail(
   client : @database.Database,
   current_id : Int64,
 ) -> DeliveredMailRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT status, provider_message_id
     #|FROM email_outbox
     #|WHERE id = $1
@@ -130,8 +130,8 @@ pub async fn delivered_mail(
 
 ///|
 pub async fn enable_admin_notifications(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET email = 'admin@example.com'
     #|WHERE id = 3;
@@ -153,8 +153,8 @@ pub async fn enable_admin_notifications(client : @database.Database) -> Unit {
 
 ///|
 pub async fn restore_admin_notifications(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET is_site_admin = TRUE,
     #|  email = 'admin@example.com'
@@ -178,18 +178,18 @@ pub async fn revoke_notification_access(
   client : @database.Database,
   revoked : String,
 ) -> Int32 {
-  // language = SQL
   let update_notification_preferences_sql =
+    // language = SQL
     #|UPDATE notification_preferences
     #|SET email_enabled = FALSE
     #|WHERE user_id = 3
-  // language = SQL
   let update_notification_subscription_sql =
+    // language = SQL
     #|UPDATE notification_subscription
     #|SET subscribed = FALSE
     #|WHERE user_id = 3
-  // language = SQL
   let change_recipient_email_sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET email = 'other@example.com'
     #|WHERE id = 3
@@ -207,8 +207,8 @@ pub async fn revoke_notification_access(
 pub async fn configure_notification_recipient(
   client : @database.Database,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET email = 'admin@example.com'
     #|WHERE id = 3;
@@ -230,8 +230,8 @@ pub async fn configure_notification_recipient(
 
 ///|
 pub async fn begin_demo_transfer(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_transfer (repository_id, target_team_id, name)
     #|VALUES (1, 3, 'demo');
     #|
@@ -252,8 +252,8 @@ pub struct NotificationMailRow {
 pub async fn notification_mail(
   client : @database.Database,
 ) -> NotificationMailRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT status, body, locked_by
     #|FROM email_outbox
     #|WHERE template = 'collaboration_notification'
@@ -267,8 +267,8 @@ pub async fn notification_mail(
 
 ///|
 pub async fn finish_demo_transfer(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository_transfer
     #|WHERE repository_id = 1;
     #|
@@ -280,8 +280,8 @@ pub async fn finish_demo_transfer(client : @database.Database) -> Unit {
 
 ///|
 pub async fn retry_notification_mail(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -298,8 +298,8 @@ pub struct OnlyMessageRow {
 
 ///|
 pub async fn only_message(client : @database.Database) -> OnlyMessageRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT body, status
     #|FROM email_outbox
   let row = client.query_one(sql)
@@ -311,8 +311,8 @@ pub async fn invalidate_reset_mail(
   client : @database.Database,
   mutation : String,
 ) -> Unit {
-  // language = SQL
   let use_reset_sql =
+    // language = SQL
     #|UPDATE password_reset
     #|SET used_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   client.batch_execute(
@@ -329,8 +329,8 @@ pub async fn invalidate_reset_mail(
 
 ///|
 pub async fn enqueue_alice_mail(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO email_outbox (to_email, subject, body)
     #|VALUES ('alice@example.com', 'Ordinary email', 'Unchanged')
   client.execute(sql)
@@ -353,28 +353,28 @@ pub async fn invalidate_registration_mail(
   client : @database.Database,
   mutation : String,
 ) -> Unit {
-  // language = SQL
   let update_registration_email_verification_sql =
+    // language = SQL
     #|UPDATE registration_email_verification
     #|SET
     #|  expires_at = to_char(
     #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second',
     #|    'YYYY-MM-DD HH24:MI:SS'
     #|  )
-  // language = SQL
   let expire_registration_code_sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET
     #|  expires_at = to_char(
     #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 second',
     #|    'YYYY-MM-DD HH24:MI:SS'
     #|  )
-  // language = SQL
   let revoke_registration_code_sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-  // language = SQL
   let redeem_registration_code_sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   client.batch_execute(
@@ -390,8 +390,8 @@ pub async fn invalidate_registration_mail(
 
 ///|
 pub async fn enqueue_guest_mail(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO email_outbox (to_email, subject, body)
     #|VALUES ('guest@example.com', 'Ordinary email', 'Unchanged')
   client.execute(sql)
@@ -407,8 +407,8 @@ pub struct RegistrationMessageRow {
 pub async fn registration_message(
   client : @database.Database,
 ) -> RegistrationMessageRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT body, status
     #|FROM email_outbox
     #|WHERE template = 'registration_verification'
@@ -418,8 +418,8 @@ pub async fn registration_message(
 
 ///|
 pub async fn enqueue_settings_mail(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO email_outbox (to_email, subject, body)
     #|VALUES ('reader@example.com', 'Live SMTP', 'Invitation body')
   client.execute(sql)
@@ -427,8 +427,8 @@ pub async fn enqueue_settings_mail(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn sent_mail_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS count
     #|FROM email_outbox
     #|WHERE status = 'sent'
@@ -440,8 +440,8 @@ pub async fn redeem_code_as_bob(
   client : @database.Database,
   oldest_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET
     #|  redeemed_by_user_id = 2,

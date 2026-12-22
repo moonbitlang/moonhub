@@ -1,7 +1,7 @@
 ///|
 async test "baseline defaults mail settings and preserves SSH settings" {
-  // language = SQL
   let insert_site_settings_sql =
+    // language = SQL
     #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port)
     #|VALUES (1, 'git.example.com', 2222);
   @async.with_task_group(group => {

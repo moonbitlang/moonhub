@@ -3,8 +3,8 @@ pub async fn call_expanded(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_call_expansion
     #|WHERE job_id = $1
@@ -13,8 +13,8 @@ pub async fn call_expanded(
 
 ///|
 pub async fn job_key(tx : @database.DbTransaction, job_id : JobId) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_key
     #|FROM pipeline_job
     #|WHERE id = $1
@@ -27,8 +27,8 @@ pub async fn cancel_queued_job(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'cancelled'
@@ -43,8 +43,8 @@ pub async fn fence_job(
   now : Int64,
   job_id : JobId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE job_id = $2
@@ -58,8 +58,8 @@ pub async fn admit_group(
   repository_id : @domain.RepositoryId,
   key : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{admit_concurrency}
     #|  AND pending.repository_id = $1
     #|  AND pending.group_key = $2
@@ -79,8 +79,8 @@ pub async fn group_holders(
   repository_id : @domain.RepositoryId,
   key : String,
 ) -> Array[GroupHolder] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT run_id, job_id, admitted
     #|FROM pipeline_concurrency_live
     #|WHERE repository_id = $1
@@ -105,8 +105,8 @@ pub async fn caller_holds_group(
   repository_id : @domain.RepositoryId,
   key : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT s.id
     #|FROM pipeline_concurrency_live s
     #|JOIN pipeline_job caller ON caller.id = s.job_id
@@ -126,8 +126,8 @@ pub async fn creates_group_cycle(
   key : String,
   job_id : JobId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH RECURSIVE blocked(id, run_id, job_key) AS (
     #|  SELECT holder.id, holder.run_id, job.job_key
     #|  FROM pipeline_concurrency_live holder
@@ -169,8 +169,8 @@ pub async fn group_active(
   repository_id : @domain.RepositoryId,
   key : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_concurrency_live
     #|WHERE repository_id = $1
@@ -189,8 +189,8 @@ pub async fn reserve_slot(
   key : String,
   admitted : Bool,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_concurrency_slot (run_id, job_id, repository_id, group_key, admitted)
     #|VALUES ($1, NULLIF(CAST($2 AS BIGINT), 0), $3, $4, $5)
   tx.execute(sql, params=[
@@ -207,8 +207,8 @@ pub async fn reserve_slot(
 ///|
 // Evaluate all three guards against the live view. In particular, a cancelled
 // holder is still live until acknowledgement or lease expiry.
-// language = SQL
 let admit_concurrency : String =
+  // language = SQL
   #|UPDATE pipeline_concurrency_slot AS pending
   #|SET admitted = TRUE
   #|WHERE admitted = FALSE
@@ -240,8 +240,8 @@ pub async fn admit_successors(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> Array[RunId] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH admitted AS (
     $|  \{admit_concurrency}
     #|  AND EXISTS (

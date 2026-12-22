@@ -1,20 +1,20 @@
 ///|
 async test "baseline preserves repository variables and cascades deletion" {
-  // language = SQL
   let insert_repository_secret_sql =
+    // language = SQL
     #|INSERT INTO repository_secret (repository_id, name, value, branch, workflow_path)
     #|VALUES (1, 'EXISTING_SECRET', 'private-value', 'main', '.github/workflows/ci.yml');
-  // language = SQL
   let select_repository_secret_sql =
+    // language = SQL
     #|SELECT value
     #|FROM repository_secret
     #|WHERE name = 'EXISTING_SECRET'
-  // language = SQL
   let insert_repository_variable_sql =
+    // language = SQL
     #|INSERT INTO repository_variable (repository_id, name, value)
     #|VALUES (1, 'REGION', 'us-east-1')
-  // language = SQL
   let select_repository_variable_sql =
+    // language = SQL
     #|SELECT *
     #|FROM repository_variable
   @db_test.with_ssh_test_db(fresh=true, pool => {

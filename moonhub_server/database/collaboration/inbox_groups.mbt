@@ -43,8 +43,8 @@ pub async fn group_inbox(
   filter : String,
   offset : Int64,
 ) -> Array[Inbox] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH ranked AS (
     #|  SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position
     #|  FROM collaboration_notification_visible
@@ -82,8 +82,8 @@ pub async fn thread_status(
   actor_id : @domain.UserId,
   values : Array[Int64],
 ) -> Array[ThreadStatus] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  t.id,
     #|  COALESCE(i.status, m.status) AS status,
@@ -107,8 +107,8 @@ pub async fn thread_history(
   actor_id : @domain.UserId,
   values : Array[Int64],
 ) -> Array[Inbox] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH ranked AS (
     #|  SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY id DESC) AS position
     #|  FROM collaboration_notification_visible
@@ -128,8 +128,8 @@ pub async fn find_notification(
   thread : Int64,
   actor_id : @domain.UserId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM collaboration_notification_visible
     #|WHERE thread_id = $1
@@ -145,8 +145,8 @@ pub async fn read_thread(
   through : Int64,
   thread : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE collaboration_notification
     #|SET
     #|  read_at = COALESCE(

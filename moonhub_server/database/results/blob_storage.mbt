@@ -4,8 +4,8 @@ pub async fn capture_storage_location(
   id : Int64,
   location : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_artifact_location (artifact_id, location)
     #|VALUES ($1, $2)
   ignore(tx.execute(sql, params=[id, location]))
@@ -18,8 +18,8 @@ pub async fn reserve_blob(
   key : String,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_blob_garbage (location, key, kind, not_before_ms)
     #|VALUES ($1, $2, 'object', $3)
     #|ON CONFLICT (location, key, kind) DO UPDATE
@@ -35,8 +35,8 @@ pub async fn release_blob(
   location : String,
   key : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_blob_garbage
     #|WHERE location = $1
     #|  AND key = $2
@@ -52,8 +52,8 @@ pub async fn defer_blob_cleanup(
   kind : String,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_blob_garbage (location, key, kind, not_before_ms)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (location, key, kind) DO UPDATE
@@ -69,8 +69,8 @@ pub async fn due_blob_cleanup(
   client : @database.Database,
   now : Int64,
 ) -> Array[(String, String, String)] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT location, key, kind
     #|FROM pipeline_blob_garbage
     #|WHERE not_before_ms <= $1
@@ -90,8 +90,8 @@ pub async fn finish_blob_cleanup(
   key : String,
   kind : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_blob_garbage
     #|WHERE location = $1
     #|  AND key = $2

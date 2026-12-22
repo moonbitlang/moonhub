@@ -13,8 +13,8 @@ pub async fn artifact_access(
   hash : String,
   now : Int64,
 ) -> ArtifactAccess? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT runtime.attempt_id, runtime.origin, live.run_id,
     #|  live.repository_id
     #|FROM pipeline_artifact_runtime runtime
@@ -78,8 +78,8 @@ pub async fn blob_grant(
   now : Int64,
   block : String,
 ) -> BlobGrantLookup {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  art.*,
     #|  live.id AS live_attempt_id,

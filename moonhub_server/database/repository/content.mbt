@@ -4,8 +4,8 @@ pub async fn find_merge_revision(
   repository_id : @domain.RepositoryId,
   value : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1
     #|FROM merge_request AS mr
     #|JOIN merge_revision AS rev ON rev.merge_request_id = mr.id
