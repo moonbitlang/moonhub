@@ -52,10 +52,18 @@ pub async fn live_attempt(
   execution : String,
   now : Int64,
 ) -> RunningJob? {
-  let row = tx.query_opt(
-    "\{attempt_select} WHERE a.id=$1 AND a.execution_id=$2 AND a.status='running' AND a.lease_until_ms>$3 AND a.deadline_ms>$3 AND a.cancel_at_ms IS NULL AND r.cancel_requested=FALSE AND \{attempt_allowed}",
-    params=[attempt.0, execution, now],
-  )
+  // language = SQL
+  let sql =
+    $|\{attempt_select}
+    #|WHERE a.id = $1
+    #|  AND a.execution_id = $2
+    #|  AND a.status = 'running'
+    #|  AND a.lease_until_ms > $3
+    #|  AND a.deadline_ms > $3
+    #|  AND a.cancel_at_ms IS NULL
+    #|  AND r.cancel_requested = FALSE
+    $|  AND \{attempt_allowed}
+  let row = tx.query_opt(sql, params=[attempt.0, execution, now])
   guard row is Some(row) else { return None }
   Some({
     id: attempt,

@@ -11,16 +11,21 @@ pub async fn user_profile(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> UserProfile? {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  name_key,
+    #|  display_name,
+    #|  email,
+    #|  (
+    #|    SELECT time_zone
+    #|    FROM user_preferences
+    #|    WHERE user_id = "user".id
+    #|  ) AS time_zone
+    #|FROM "user"
+    #|WHERE id = $1
   client
-  .query_opt(
-    (
-      #|SELECT name_key, display_name, email,
-      #|  (SELECT time_zone FROM user_preferences WHERE user_id = "user".id) AS time_zone
-      #|FROM "user"
-      #|WHERE id = $1
-    ),
-    params=[user_id.0],
-  )
+  .query_opt(sql, params=[user_id.0])
   .map(row => {
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
@@ -35,14 +40,14 @@ pub async fn set_display_name(
   display_name : String,
   user_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE "user"
-      #|SET display_name = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE id = $2
-    ),
-    params=[display_name, user_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE "user"
+    #|SET
+    #|  display_name = $1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $2
+  tx.execute(sql, params=[display_name, user_id.0])
 }
 
 ///|
@@ -51,10 +56,13 @@ pub async fn set_time_zone(
   user_id : @domain.UserId,
   time_zone : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO user_preferences(user_id, time_zone) VALUES ($1, NULLIF($2, '')) ON CONFLICT(user_id) DO UPDATE SET time_zone = excluded.time_zone",
-    params=[user_id.0, time_zone],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO user_preferences (user_id, time_zone)
+    #|VALUES ($1, NULLIF($2, ''))
+    #|ON CONFLICT (user_id) DO UPDATE
+    #|SET time_zone = excluded.time_zone
+  tx.execute(sql, params=[user_id.0, time_zone])
 }
 
 ///|
@@ -63,12 +71,13 @@ pub async fn rename_personal_namespace(
   display_name : String,
   name_key : String,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE team
-      #|SET display_name = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE name_key = $2 AND kind = 'personal'
-    ),
-    params=[display_name, name_key],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE team
+    #|SET
+    #|  display_name = $1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE name_key = $2
+    #|  AND kind = 'personal'
+  tx.execute(sql, params=[display_name, name_key])
 }

@@ -17,14 +17,20 @@ pub async fn counts(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Counts {
-  decode_counts(
-    client.query_one(
-      (
-        #|SELECT
-        #|  (SELECT COUNT(*) FROM issue WHERE repository_id = $1 AND status = 'open') AS issues,
-        #|  (SELECT COUNT(*) FROM merge_request WHERE repository_id = $1 AND status = 'open') AS pull_requests
-      ),
-      params=[repository_id.0],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  (
+    #|    SELECT COUNT(*)
+    #|    FROM issue
+    #|    WHERE repository_id = $1
+    #|      AND status = 'open'
+    #|  ) AS issues,
+    #|  (
+    #|    SELECT COUNT(*)
+    #|    FROM merge_request
+    #|    WHERE repository_id = $1
+    #|      AND status = 'open'
+    #|  ) AS pull_requests
+  decode_counts(client.query_one(sql, params=[repository_id.0]))
 }

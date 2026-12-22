@@ -1,46 +1,56 @@
 ///|
 async test "PostgreSQL bound parameters, row types and transaction rollback" {
+  // language = SQL
+  let select_params_sql =
+    #|SELECT
+    #|  $1::text AS text,
+    #|  $2::bigint AS number,
+    #|  $3::boolean AS yes,
+    #|  NULL::text AS missing,
+    #|  'literal ?' AS literal
+  // language = SQL
+  let aggregate_values_sql =
+    #|SELECT
+    #|  SUM(n)::bigint AS total,
+    #|  max(n) AS high,
+    #|  min(n) AS low,
+    #|  ($4::text::jsonb ->> 'missing') IS NULL AS missing
+    #|FROM (VALUES ($1::bigint), ($2), ($3)) AS numbers(n)
+  // language = SQL
+  let create_moonhub_test_rollback_sql =
+    #|CREATE TABLE moonhub_test_rollback (id bigint PRIMARY KEY)
+  // language = SQL
+  let insert_moonhub_test_rollback_sql =
+    #|INSERT INTO moonhub_test_rollback
+    #|VALUES ($1)
+  // language = SQL
+  let find_rollback_table_sql =
+    #|SELECT to_regclass('moonhub_test_rollback')::text AS name
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
     fail("MOONHUB_TEST_POSTGRES_CONFIG is required")
   }
   @async.with_task_group(group => {
     let db = open_configured_database(group, postgres_config=config)
     defer db.close()
-    let hello = db.query_one(
-      "SELECT $1::text AS text, $2::bigint AS number, $3::boolean AS yes, NULL::text AS missing, 'literal ?' AS literal",
-      params=["d'Artagnan", 42L, true],
-    )
+    let hello = db.query_one(select_params_sql, params=["d'Artagnan", 42L, true])
     assert_eq((hello.get_name("text") : String), "d'Artagnan")
     assert_eq((hello.get_name("number") : Int64), 42L)
     assert_eq((hello.get_name("literal") : String), "literal ?")
     assert_true((hello.get_name("yes") : Bool))
     assert_eq((hello.get_name("missing") : String?), None)
     let absent : Int64? = None
-    let bounds = db.query_one(
-      "SELECT SUM(n)::bigint AS total, max(n) AS high, min(n) AS low, ($4::text::jsonb->>'missing') IS NULL AS missing FROM (VALUES ($1::bigint),($2),($3)) AS numbers(n)",
-      params=[9223372036854775807L, -9223372036854775808L, absent, "{}"],
-    )
+    let bounds = db.query_one(aggregate_values_sql, params=[
+      9223372036854775807L, -9223372036854775808L, absent, "{}",
+    ])
     assert_eq((bounds.get_name("total") : Int64), -1L)
     assert_eq((bounds.get_name("high") : Int64), 9223372036854775807L)
     assert_eq((bounds.get_name("low") : Int64), -9223372036854775808L)
     assert_true(bounds.get_name("missing"))
     let failed = try {
       db.with_transaction(tx => {
-        ignore(
-          tx.execute(
-            "CREATE TABLE moonhub_test_rollback (id bigint PRIMARY KEY)",
-          ),
-        )
-        ignore(
-          tx.execute("INSERT INTO moonhub_test_rollback VALUES ($1)", params=[
-            42L,
-          ]),
-        )
-        ignore(
-          tx.execute("INSERT INTO moonhub_test_rollback VALUES ($1)", params=[
-            42L,
-          ]),
-        )
+        ignore(tx.execute(create_moonhub_test_rollback_sql))
+        ignore(tx.execute(insert_moonhub_test_rollback_sql, params=[42L]))
+        ignore(tx.execute(insert_moonhub_test_rollback_sql, params=[42L]))
       })
       false
     } catch {
@@ -48,15 +58,28 @@ async test "PostgreSQL bound parameters, row types and transaction rollback" {
       error => raise error
     }
     assert_true(failed)
-    let result = db.query_one(
-      "SELECT to_regclass('moonhub_test_rollback')::text AS name",
-    )
+    let result = db.query_one(find_rollback_table_sql)
     assert_eq((result.get_name("name") : String?), None)
   })
 }
 
 ///|
 async test "PostgreSQL read snapshots bypass write coordination and retain one view" {
+  // language = SQL
+  let update_user_sql =
+    #|UPDATE "user"
+    #|SET display_name = 'Updated'
+    #|WHERE id = 1
+  // language = SQL
+  let query_sql =
+    #|SELECT
+    #|  current_setting('transaction_isolation') AS isolation,
+    #|  current_setting('transaction_read_only') AS read_only
+  // language = SQL
+  let select_display_name_sql =
+    #|SELECT display_name
+    #|FROM "user"
+    #|WHERE id = 1
   @db_test.with_ssh_test_db(db => {
     @async.with_timeout(5000, () => {
       @async.with_task_group(group => {
@@ -68,19 +91,13 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
             // Acquiring the existing transaction also acquires the global lock.
             writer_ready.put(())
             allow_write.get()
-            ignore(
-              tx.execute(
-                "UPDATE \"user\" SET display_name='Updated' WHERE id=1",
-              ),
-            )
+            ignore(tx.execute(update_user_sql))
           })
           written.put(())
         })
         writer_ready.get()
         db.with_read_snapshot(snapshot => {
-          let settings = snapshot.query_one(
-            "SELECT current_setting('transaction_isolation') AS isolation, current_setting('transaction_read_only') AS read_only",
-          )
+          let settings = snapshot.query_one(query_sql)
           assert_eq(
             (settings.get_name("isolation") : String),
             "repeatable read",
@@ -89,7 +106,7 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
           assert_eq(
             (
               snapshot
-              .query_one("SELECT display_name FROM \"user\" WHERE id=1")
+              .query_one(select_display_name_sql)
               .get_name("display_name") : String),
             "Alice",
           )
@@ -99,7 +116,7 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
           assert_eq(
             (
               snapshot
-              .query_one("SELECT display_name FROM \"user\" WHERE id=1")
+              .query_one(select_display_name_sql)
               .get_name("display_name") : String),
             "Alice",
           )
@@ -107,9 +124,8 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
         writer.wait()
         assert_eq(
           (
-            db
-            .query_one("SELECT display_name FROM \"user\" WHERE id=1")
-            .get_name("display_name") : String),
+            db.query_one(select_display_name_sql).get_name("display_name") :
+            String),
           "Updated",
         )
       })
@@ -119,6 +135,18 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
 
 ///|
 async test "PostgreSQL read snapshot errors and cancellation return the only connection" {
+  // language = SQL
+  let create_snapshot_write_is_forbidden_sql =
+    #|CREATE TABLE snapshot_write_is_forbidden (id bigint)
+  // language = SQL
+  let select_one_sql =
+    #|SELECT 1::bigint AS n
+  // language = SQL
+  let probe_sql =
+    #|SELECT 1
+  // language = SQL
+  let select_two_sql =
+    #|SELECT 2::bigint AS n
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
     fail("MOONHUB_TEST_POSTGRES_CONFIG is required")
   }
@@ -133,11 +161,7 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
       {
         let rejected = try {
           db.with_read_snapshot(snapshot => {
-            ignore(
-              snapshot.query_all(
-                "CREATE TABLE snapshot_write_is_forbidden(id bigint)",
-              ),
-            )
+            ignore(snapshot.query_all(create_snapshot_write_is_forbidden_sql))
           })
           false
         } catch {
@@ -145,16 +169,13 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
           err => raise err
         }
         assert_true(rejected)
-        assert_eq(
-          (db.query_one("SELECT 1::bigint AS n").get_name("n") : Int64),
-          1L,
-        )
+        assert_eq((db.query_one(select_one_sql).get_name("n") : Int64), 1L)
       }
       let entered : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
       let blocked : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
       let task = group.spawn(allow_failure=true, () => {
         db.with_read_snapshot(snapshot => {
-          ignore(snapshot.query_one("SELECT 1"))
+          ignore(snapshot.query_one(probe_sql))
           entered.put(())
           blocked.get()
         })
@@ -169,7 +190,7 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
       }
       db.with_read_snapshot(snapshot => {
         assert_eq(
-          (snapshot.query_one("SELECT 2::bigint AS n").get_name("n") : Int64),
+          (snapshot.query_one(select_two_sql).get_name("n") : Int64),
           2L,
         )
       })

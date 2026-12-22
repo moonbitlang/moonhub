@@ -11,10 +11,15 @@ pub struct Garbage {
 
 ///|
 pub async fn list_garbage(client : @database.Database) -> Array[Garbage] {
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM repository_file_garbage
+    #|WHERE next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|ORDER BY next_attempt_at, id
+    #|LIMIT 100
   client
-  .query_all(
-    "SELECT * FROM repository_file_garbage WHERE next_attempt_at<=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ORDER BY next_attempt_at,id LIMIT 100",
-  )
+  .query_all(sql)
   .map(row => Garbage::{
     id: row.get_name("id"),
     repository_id: @ids.Id::new(row.get_name("repository_id")),
@@ -37,11 +42,27 @@ pub async fn find_garbage(
   owner : String,
   name : String,
 ) -> Unit? {
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM repository_file_garbage
+    #|WHERE id = $1
+    #|  AND repository_id = $2
+    #|  AND resource_id = $3
+    #|  AND kind = $4
+    #|  AND path = $5
+    #|  AND owner = $6
+    #|  AND name = $7
   client
-  .query_opt(
-    "SELECT id FROM repository_file_garbage WHERE id=$1 AND repository_id=$2 AND resource_id=$3 AND kind=$4 AND path=$5 AND owner=$6 AND name=$7",
-    params=[id, repository_id.0, resource_id, kind, relative, owner, name],
-  )
+  .query_opt(sql, params=[
+    id,
+    repository_id.0,
+    resource_id,
+    kind,
+    relative,
+    owner,
+    name,
+  ])
   .map(_ => ())
 }
 
@@ -52,12 +73,15 @@ pub async fn find_git_owner(
   owner : String,
   name : String,
 ) -> Unit? {
-  client
-  .query_opt(
-    "SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=$1 OR (t.name_key=$2 AND r.name=$3) LIMIT 1",
-    params=[repository_id.0, owner, name],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT r.id
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.id = $1
+    #|  OR (t.name_key = $2 AND r.name = $3)
+    #|LIMIT 1
+  client.query_opt(sql, params=[repository_id.0, owner, name]).map(_ => ())
 }
 
 ///|
@@ -66,17 +90,26 @@ pub async fn find_resource_owner(
   repository_id : @domain.RepositoryId,
   resource_id : Int64,
 ) -> Unit? {
-  client
-  .query_opt(
-    "SELECT id FROM repository WHERE id=$1 UNION ALL SELECT repository_id AS id FROM repository_mirror WHERE id=$2 LIMIT 1",
-    params=[repository_id.0, resource_id],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM repository
+    #|WHERE id = $1
+    #|UNION ALL
+    #|SELECT repository_id AS id
+    #|FROM repository_mirror
+    #|WHERE id = $2
+    #|LIMIT 1
+  client.query_opt(sql, params=[repository_id.0, resource_id]).map(_ => ())
 }
 
 ///|
 pub async fn delete_garbage(client : @database.Database, id : Int64) -> Int32 {
-  client.execute("DELETE FROM repository_file_garbage WHERE id=$1", params=[id])
+  // language = SQL
+  let sql =
+    #|DELETE FROM repository_file_garbage
+    #|WHERE id = $1
+  client.execute(sql, params=[id])
 }
 
 ///|
@@ -85,16 +118,30 @@ pub async fn retry_garbage(
   message : String,
   id : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE repository_file_garbage SET attempts=attempts+1,last_error=$1,next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 minute', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$2",
-    params=[message, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_file_garbage
+    #|SET
+    #|  attempts = attempts + 1,
+    #|  last_error = $1,
+    #|  next_attempt_at = to_char(
+    #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 minute',
+    #|    'YYYY-MM-DD HH24:MI:SS'
+    #|  )
+    #|WHERE id = $2
+  client.execute(sql, params=[message, id])
 }
 
 ///|
 pub async fn defer_garbage(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    "UPDATE repository_file_garbage SET next_attempt_at=to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 second', 'YYYY-MM-DD HH24:MI:SS') WHERE id=$1",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_file_garbage
+    #|SET
+    #|  next_attempt_at = to_char(
+    #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '+1 second',
+    #|    'YYYY-MM-DD HH24:MI:SS'
+    #|  )
+    #|WHERE id = $1
+  client.execute(sql, params=[id])
 }

@@ -50,9 +50,12 @@ pub async fn default_branch(
   c : @database.Database,
   id : @ids.RepositoryId,
 ) -> String {
-  c
-  .query_one("SELECT default_branch FROM repository WHERE id=$1", params=[id.0])
-  .get_name("default_branch")
+  // language = SQL
+  let sql =
+    #|SELECT default_branch
+    #|FROM repository
+    #|WHERE id = $1
+  c.query_one(sql, params=[id.0]).get_name("default_branch")
 }
 
 ///|
@@ -64,24 +67,28 @@ pub async fn configure_schedule(
   previous_minute : Int64,
   baseline : ScheduleSnapshot?,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|INSERT INTO pipeline_schedule_config(repository_id,actor_id,enabled,polled_minute,rule_snapshot)
-      #|VALUES($1,$2,$3,$4,NULLIF($5,'')::jsonb) ON CONFLICT(repository_id) DO UPDATE SET
-      #|actor_id=excluded.actor_id,enabled=excluded.enabled,last_error='',last_scan_ms=0,
-      #|scan_revision=pipeline_schedule_config.scan_revision+1,
-      #|polled_minute=excluded.polled_minute,rule_snapshot=excluded.rule_snapshot
-      #|WHERE pipeline_schedule_config.enabled<>excluded.enabled
-      #|  OR pipeline_schedule_config.actor_id<>excluded.actor_id
-    ),
-    params=[
-      id.0,
-      source_id.0,
-      enabled,
-      previous_minute,
-      encode_snapshot(baseline),
-    ],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_schedule_config (repository_id, actor_id, enabled, polled_minute, rule_snapshot)
+    #|VALUES ($1, $2, $3, $4, NULLIF($5, '')::jsonb)
+    #|ON CONFLICT (repository_id) DO UPDATE
+    #|SET
+    #|  actor_id = excluded.actor_id,
+    #|  enabled = excluded.enabled,
+    #|  last_error = '',
+    #|  last_scan_ms = 0,
+    #|  scan_revision = pipeline_schedule_config.scan_revision + 1,
+    #|  polled_minute = excluded.polled_minute,
+    #|  rule_snapshot = excluded.rule_snapshot
+    #|WHERE pipeline_schedule_config.enabled <> excluded.enabled
+    #|  OR pipeline_schedule_config.actor_id <> excluded.actor_id
+  tx.execute(sql, params=[
+    id.0,
+    source_id.0,
+    enabled,
+    previous_minute,
+    encode_snapshot(baseline),
+  ])
 }
 
 ///|
@@ -89,9 +96,11 @@ pub async fn clear_retries(
   tx : @database.DbTransaction,
   id : @ids.RepositoryId,
 ) -> Int32 {
-  tx.execute("DELETE FROM pipeline_schedule_retry WHERE repository_id=$1", params=[
-    id.0,
-  ])
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_schedule_retry
+    #|WHERE repository_id = $1
+  tx.execute(sql, params=[id.0])
 }
 
 ///|
@@ -100,13 +109,18 @@ pub async fn reset_schedule(
   id : @ids.RepositoryId,
   earliest : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE pipeline_schedule_config SET last_error='' WHERE repository_id=$1
-      #|AND NOT EXISTS (SELECT 1 FROM pipeline_schedule_retry WHERE repository_id=$2 AND minute>=$3)
-    ),
-    params=[id.0, id.0, earliest],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_schedule_config
+    #|SET last_error = ''
+    #|WHERE repository_id = $1
+    #|  AND NOT EXISTS (
+    #|    SELECT 1
+    #|    FROM pipeline_schedule_retry
+    #|    WHERE repository_id = $2
+    #|      AND minute >= $3
+    #|  )
+  tx.execute(sql, params=[id.0, id.0, earliest])
 }
 
 ///|
@@ -125,12 +139,12 @@ pub async fn schedule_status(
   c : @database.Database,
   id : @ids.RepositoryId,
 ) -> ScheduleStatus? {
-  c
-  .query_opt(
-    "SELECT enabled,last_error FROM pipeline_schedule_config WHERE repository_id=$1",
-    params=[id.0],
-  )
-  .map(decode_schedule_status)
+  // language = SQL
+  let sql =
+    #|SELECT enabled, last_error
+    #|FROM pipeline_schedule_config
+    #|WHERE repository_id = $1
+  c.query_opt(sql, params=[id.0]).map(decode_schedule_status)
 }
 
 ///|
@@ -169,20 +183,37 @@ pub async fn due_schedules(
   minute : Int64,
   earliest : Int64,
 ) -> Array[DueSchedule] {
-  c
-  .query_all(
-    (
-      #|SELECT s.repository_id,s.actor_id,s.polled_minute,s.scan_revision,s.last_error,
-      #|  s.rule_snapshot::text AS saved_rules,r.default_branch,r.name,t.name_key owner,u.name_key actor
-      #|FROM pipeline_schedule_config s JOIN repository r ON r.id=s.repository_id
-      #|JOIN team t ON t.id=r.team_id JOIN "user" u ON u.id=s.actor_id
-      #|WHERE s.enabled=TRUE AND r.ready=TRUE AND (s.polled_minute<$1
-      #|  OR EXISTS (SELECT 1 FROM pipeline_schedule_retry f WHERE f.repository_id=s.repository_id AND f.minute BETWEEN $2 AND $3))
-      #|ORDER BY s.last_scan_ms,s.polled_minute,s.repository_id LIMIT 20
-    ),
-    params=[minute, earliest, minute],
-  )
-  .map(decode_due_schedule)
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  s.repository_id,
+    #|  s.actor_id,
+    #|  s.polled_minute,
+    #|  s.scan_revision,
+    #|  s.last_error,
+    #|  s.rule_snapshot::text AS saved_rules,
+    #|  r.default_branch,
+    #|  r.name,
+    #|  t.name_key owner,
+    #|  u.name_key actor
+    #|FROM pipeline_schedule_config s
+    #|JOIN repository r ON r.id = s.repository_id
+    #|JOIN team t ON t.id = r.team_id
+    #|JOIN "user" u ON u.id = s.actor_id
+    #|WHERE s.enabled = TRUE
+    #|  AND r.ready = TRUE
+    #|  AND (
+    #|    s.polled_minute < $1
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM pipeline_schedule_retry f
+    #|      WHERE f.repository_id = s.repository_id
+    #|        AND f.minute BETWEEN $2 AND $3
+    #|    )
+    #|  )
+    #|ORDER BY s.last_scan_ms, s.polled_minute, s.repository_id
+    #|LIMIT 20
+  c.query_all(sql, params=[minute, earliest, minute]).map(decode_due_schedule)
 }
 
 ///|
@@ -203,12 +234,14 @@ pub async fn schedule_retries(
   earliest : Int64,
   latest : Int64,
 ) -> Array[RetryMinute] {
-  c
-  .query_all(
-    "SELECT minute,allowed_rules::text AS rules FROM pipeline_schedule_retry WHERE repository_id=$1 AND minute BETWEEN $2 AND $3 ORDER BY minute",
-    params=[id.0, earliest, latest],
-  )
-  .map(decode_retry_minute)
+  // language = SQL
+  let sql =
+    #|SELECT minute, allowed_rules::text AS rules
+    #|FROM pipeline_schedule_retry
+    #|WHERE repository_id = $1
+    #|  AND minute BETWEEN $2 AND $3
+    #|ORDER BY minute
+  c.query_all(sql, params=[id.0, earliest, latest]).map(decode_retry_minute)
 }
 
 ///|
@@ -224,26 +257,39 @@ pub async fn advance_schedule(
   owner : String,
   name : String,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE pipeline_schedule_config SET polled_minute=GREATEST(polled_minute,$1),
-      #|last_scan_ms=$2,last_error=$3,rule_snapshot=NULLIF($4,'')::jsonb,scan_revision=scan_revision+1
-      #|WHERE repository_id=$5 AND enabled=TRUE AND actor_id=$6 AND scan_revision=$7
-      #|AND EXISTS (SELECT 1 FROM repository r JOIN team t ON t.id=r.team_id
-      #|  WHERE r.id=pipeline_schedule_config.repository_id AND r.ready=TRUE AND t.name_key=$8 AND r.name=$9)
-    ),
-    params=[
-      minute,
-      now_ms,
-      error,
-      encode_snapshot(rules),
-      id.0,
-      actor_id.0,
-      revision,
-      owner,
-      name,
-    ],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_schedule_config
+    #|SET
+    #|  polled_minute = GREATEST(polled_minute, $1),
+    #|  last_scan_ms = $2,
+    #|  last_error = $3,
+    #|  rule_snapshot = NULLIF($4, '')::jsonb,
+    #|  scan_revision = scan_revision + 1
+    #|WHERE repository_id = $5
+    #|  AND enabled = TRUE
+    #|  AND actor_id = $6
+    #|  AND scan_revision = $7
+    #|  AND EXISTS (
+    #|    SELECT 1
+    #|    FROM repository r
+    #|    JOIN team t ON t.id = r.team_id
+    #|    WHERE r.id = pipeline_schedule_config.repository_id
+    #|      AND r.ready = TRUE
+    #|      AND t.name_key = $8
+    #|      AND r.name = $9
+    #|  )
+  tx.execute(sql, params=[
+    minute,
+    now_ms,
+    error,
+    encode_snapshot(rules),
+    id.0,
+    actor_id.0,
+    revision,
+    owner,
+    name,
+  ])
 }
 
 ///|
@@ -252,10 +298,12 @@ pub async fn expire_retries(
   id : @ids.RepositoryId,
   minute : Int64,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM pipeline_schedule_retry WHERE repository_id=$1 AND minute<=$2",
-    params=[id.0, minute],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_schedule_retry
+    #|WHERE repository_id = $1
+    #|  AND minute <= $2
+  tx.execute(sql, params=[id.0, minute])
 }
 
 ///|
@@ -265,8 +313,9 @@ pub async fn save_retry(
   due : Int64,
   rules : ScheduleSnapshot?,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_schedule_retry(repository_id,minute,allowed_rules) VALUES($1,$2,NULLIF($3,'')::jsonb)",
-    params=[id.0, due, encode_snapshot(rules)],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_schedule_retry (repository_id, minute, allowed_rules)
+    #|VALUES ($1, $2, NULLIF($3, '')::jsonb)
+  tx.execute(sql, params=[id.0, due, encode_snapshot(rules)])
 }

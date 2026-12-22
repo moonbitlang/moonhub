@@ -3,10 +3,13 @@ pub async fn push_enabled(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Bool {
+  // language = SQL
+  let sql =
+    #|SELECT pipeline_push_enabled
+    #|FROM repository
+    #|WHERE id = $1
   client
-  .query_one("SELECT pipeline_push_enabled FROM repository WHERE id = $1", params=[
-    repository_id.0,
-  ])
+  .query_one(sql, params=[repository_id.0])
   .get_name("pipeline_push_enabled")
 }
 
@@ -16,10 +19,12 @@ pub async fn set_push(
   enabled : Bool,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  tx.execute("UPDATE repository SET pipeline_push_enabled = $1 WHERE id = $2", params=[
-    enabled,
-    repository_id.0,
-  ])
+  // language = SQL
+  let sql =
+    #|UPDATE repository
+    #|SET pipeline_push_enabled = $1
+    #|WHERE id = $2
+  tx.execute(sql, params=[enabled, repository_id.0])
 }
 
 ///|
@@ -27,12 +32,26 @@ pub async fn requires_push(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Bool {
-  tx
-  .query_one(
-    "SELECT (pipeline_push_enabled = TRUE OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) AS pipeline_push_enabled FROM repository WHERE id = $1",
-    params=[repository_id.0],
-  )
-  .get_name("pipeline_push_enabled")
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  (
+    #|    pipeline_push_enabled = TRUE
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM branch_required_check b
+    #|      WHERE b.repository_id = repository.id
+    #|    )
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM merge_request m
+    #|      WHERE m.repository_id = repository.id
+    #|        AND m.status = 'open'
+    #|    )
+    #|  ) AS pipeline_push_enabled
+    #|FROM repository
+    #|WHERE id = $1
+  tx.query_one(sql, params=[repository_id.0]).get_name("pipeline_push_enabled")
 }
 
 ///|
@@ -45,17 +64,18 @@ pub async fn prepare_ref(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, state) VALUES ($1, $2, $3, $4, $5, $6, 'prepared')",
-    params=[
-      repository_id.0,
-      actor_id.0,
-      source_key,
-      reference,
-      old_sha,
-      new_sha,
-    ],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, state)
+    #|VALUES ($1, $2, $3, $4, $5, $6, 'prepared')
+  tx.execute(sql, params=[
+    repository_id.0,
+    actor_id.0,
+    source_key,
+    reference,
+    old_sha,
+    new_sha,
+  ])
 }
 
 ///|
@@ -68,10 +88,24 @@ pub async fn finish_ref(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE repository_ref_event SET state = $1 WHERE repository_id = $2 AND source_key = $3 AND reference = $4 AND old_sha = $5 AND new_sha = $6 AND state = 'prepared'",
-    params=[status, repository_id.0, source_key, reference, old_sha, new_sha],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_ref_event
+    #|SET state = $1
+    #|WHERE repository_id = $2
+    #|  AND source_key = $3
+    #|  AND reference = $4
+    #|  AND old_sha = $5
+    #|  AND new_sha = $6
+    #|  AND state = 'prepared'
+  tx.execute(sql, params=[
+    status,
+    repository_id.0,
+    source_key,
+    reference,
+    old_sha,
+    new_sha,
+  ])
 }
 
 ///|
@@ -85,18 +119,45 @@ pub async fn merged_ref(
   pin : String,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, pin_ref, state) SELECT id, $1, $2, $3, $4, $5, $6, 'ready' FROM repository WHERE id = $7 AND (pipeline_push_enabled = TRUE OR EXISTS (SELECT 1 FROM branch_required_check b WHERE b.repository_id = repository.id) OR EXISTS (SELECT 1 FROM merge_request m WHERE m.repository_id = repository.id AND m.status = 'open')) ON CONFLICT DO NOTHING",
-    params=[
-      actor_id.0,
-      source_key,
-      reference,
-      previous,
-      sha,
-      pin,
-      repository_id.0,
-    ],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_ref_event (
+    #|  repository_id,
+    #|  actor_id,
+    #|  source_key,
+    #|  reference,
+    #|  old_sha,
+    #|  new_sha,
+    #|  pin_ref,
+    #|  state
+    #|)
+    #|SELECT id, $1, $2, $3, $4, $5, $6, 'ready'
+    #|FROM repository
+    #|WHERE id = $7
+    #|  AND (
+    #|    pipeline_push_enabled = TRUE
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM branch_required_check b
+    #|      WHERE b.repository_id = repository.id
+    #|    )
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM merge_request m
+    #|      WHERE m.repository_id = repository.id
+    #|        AND m.status = 'open'
+    #|    )
+    #|  )
+    #|ON CONFLICT DO NOTHING
+  tx.execute(sql, params=[
+    actor_id.0,
+    source_key,
+    reference,
+    previous,
+    sha,
+    pin,
+    repository_id.0,
+  ])
 }
 
 ///|
@@ -113,11 +174,15 @@ pub async fn ref_events(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefEvent] {
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM repository_ref_event
+    #|WHERE repository_id = $1
+    #|  AND state IN ('prepared', 'committed')
+    #|ORDER BY id
   client
-  .query_all(
-    "SELECT * FROM repository_ref_event WHERE repository_id = $1 AND state IN ('prepared', 'committed') ORDER BY id",
-    params=[repository_id.0],
-  )
+  .query_all(sql, params=[repository_id.0])
   .map(row => RefEvent::{
     id: row.get_name("id"),
     new_sha: row.get_name("new_sha"),
@@ -129,10 +194,12 @@ pub async fn ref_events(
 
 ///|
 pub async fn abort_ref(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    "UPDATE repository_ref_event SET state = 'aborted' WHERE id = $1",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_ref_event
+    #|SET state = 'aborted'
+    #|WHERE id = $1
+  client.execute(sql, params=[id])
 }
 
 ///|
@@ -141,8 +208,11 @@ pub async fn pin_ref(
   pin : String,
   id : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE repository_ref_event SET state = 'ready', pin_ref = $1 WHERE id = $2",
-    params=[pin, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_ref_event
+    #|SET state = 'ready',
+    #|  pin_ref = $1
+    #|WHERE id = $2
+  client.execute(sql, params=[pin, id])
 }

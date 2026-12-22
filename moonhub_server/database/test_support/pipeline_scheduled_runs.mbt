@@ -1,16 +1,29 @@
 ///|
 pub async fn set_pipeline_branch(client : @database.Database) -> Int32 {
-  client.execute("UPDATE repository SET default_branch='pipeline' WHERE id=1")
+  // language = SQL
+  let sql =
+    #|UPDATE repository
+    #|SET default_branch = 'pipeline'
+    #|WHERE id = 1
+  client.execute(sql)
 }
 
 ///|
 pub async fn reset_schedule_poll(client : @database.Database) -> Int32 {
-  client.execute("UPDATE pipeline_schedule_config SET polled_minute=-1")
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_schedule_config
+    #|SET polled_minute = -1
+  client.execute(sql)
 }
 
 ///|
 pub async fn set_all_pipeline_branches(client : @database.Database) -> Int32 {
-  client.execute("UPDATE repository SET default_branch='pipeline'")
+  // language = SQL
+  let sql =
+    #|UPDATE repository
+    #|SET default_branch = 'pipeline'
+  client.execute(sql)
 }
 
 ///|
@@ -19,11 +32,17 @@ pub struct ScheduleTicksRow {
 }
 
 ///|
+// language = SQL
+let select_pipeline_schedule_tick_sql : String =
+  #|SELECT minute
+  #|FROM pipeline_schedule_tick
+
+///|
 pub async fn schedule_ticks(
   client : @database.Database,
 ) -> Array[ScheduleTicksRow] {
   client
-  .query_all("SELECT minute FROM pipeline_schedule_tick")
+  .query_all(select_pipeline_schedule_tick_sql)
   .map(row => { minute: row.get_name("minute"), })
 }
 
@@ -36,24 +55,42 @@ pub struct OrderedTicksRow {
 pub async fn ordered_ticks(
   client : @database.Database,
 ) -> Array[OrderedTicksRow] {
-  client
-  .query_all("SELECT minute FROM pipeline_schedule_tick ORDER BY minute")
-  .map(row => { minute: row.get_name("minute"), })
+  // language = SQL
+  let sql =
+    #|SELECT minute
+    #|FROM pipeline_schedule_tick
+    #|ORDER BY minute
+  client.query_all(sql).map(row => { minute: row.get_name("minute"), })
 }
 
 ///|
+// language = SQL
+let select_pipeline_schedule_retry_sql : String =
+  #|SELECT minute
+  #|FROM pipeline_schedule_retry
+
+///|
 pub async fn retry_count(client : @database.Database) -> Int32 {
-  client.query_all("SELECT minute FROM pipeline_schedule_retry").length()
+  client.query_all(select_pipeline_schedule_retry_sql).length()
 }
 
 ///|
 pub async fn schedule_tick_count(client : @database.Database) -> Int32 {
-  client.query_all("SELECT * FROM pipeline_schedule_tick").length()
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_schedule_tick
+  client.query_all(sql).length()
 }
 
 ///|
 pub async fn change_default_branch(client : @database.Database) -> Int32 {
-  client.execute("UPDATE repository SET default_branch='changed' WHERE id=1")
+  // language = SQL
+  let sql =
+    #|UPDATE repository
+    #|SET default_branch = 'changed'
+    #|WHERE id = 1
+  client.execute(sql)
 }
 
 ///|
@@ -61,30 +98,28 @@ pub async fn reject_schedule_minute(
   client : @database.Database,
   minute : Int64,
 ) -> Unit {
-  client.batch_execute(
-    "ALTER TABLE pipeline_schedule_tick ADD CONSTRAINT fail_one CHECK (minute<>\{minute})",
-  )
+  // language = SQL
+  let sql =
+    $|ALTER TABLE pipeline_schedule_tick ADD CONSTRAINT fail_one CHECK (minute <> \{minute})
+  client.batch_execute(sql)
 }
 
 ///|
 pub async fn scheduled_minute(client : @database.Database) -> Int64 {
-  client
-  .query_one("SELECT minute FROM pipeline_schedule_tick")
-  .get_name("minute")
+  client.query_one(select_pipeline_schedule_tick_sql).get_name("minute")
 }
 
 ///|
 pub async fn retry_minute(client : @database.Database) -> Int64 {
-  client
-  .query_one("SELECT minute FROM pipeline_schedule_retry")
-  .get_name("minute")
+  client.query_one(select_pipeline_schedule_retry_sql).get_name("minute")
 }
 
 ///|
 pub async fn allow_schedule_minutes(client : @database.Database) -> Unit {
-  client.batch_execute(
-    "ALTER TABLE pipeline_schedule_tick DROP CONSTRAINT fail_one",
-  )
+  // language = SQL
+  let sql =
+    #|ALTER TABLE pipeline_schedule_tick DROP CONSTRAINT fail_one
+  client.batch_execute(sql)
 }
 
 ///|
@@ -97,9 +132,11 @@ pub struct ScheduleProgressRow {
 pub async fn schedule_progress(
   client : @database.Database,
 ) -> ScheduleProgressRow {
-  let row = client.query_one(
-    "SELECT scan_revision,polled_minute FROM pipeline_schedule_config",
-  )
+  // language = SQL
+  let sql =
+    #|SELECT scan_revision, polled_minute
+    #|FROM pipeline_schedule_config
+  let row = client.query_one(sql)
   {
     scan_revision: row.get_name("scan_revision"),
     polled_minute: row.get_name("polled_minute"),

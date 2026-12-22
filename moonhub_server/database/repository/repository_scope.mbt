@@ -5,11 +5,17 @@ pub async fn lookup_scope(
   owner : String,
   name : String,
 ) -> Scope? {
+  // language = SQL
+  let sql =
+    #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.ready = TRUE
+    #|  AND (r.id = $1 OR (t.name_key = $2 AND r.name = $3))
+    #|ORDER BY (r.id = $4) DESC
+    #|LIMIT 1
   client
-  .query_opt(
-    "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.ready=TRUE AND (r.id=$1 OR (t.name_key=$2 AND r.name=$3)) ORDER BY (r.id=$4) DESC LIMIT 1",
-    params=[repository_id.0, owner, name, repository_id.0],
-  )
+  .query_opt(sql, params=[repository_id.0, owner, name, repository_id.0])
   .map(row => Scope::{
     id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),
@@ -23,11 +29,15 @@ pub async fn current_scope(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Scope? {
+  // language = SQL
+  let sql =
+    #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.id = $1
+    #|  AND r.ready = TRUE
   tx
-  .query_opt(
-    "SELECT r.id,r.team_id,r.name,t.name_key AS owner FROM repository r JOIN team t ON t.id=r.team_id WHERE r.id=$1 AND r.ready=TRUE",
-    params=[repository_id.0],
-  )
+  .query_opt(sql, params=[repository_id.0])
   .map(row => Scope::{
     id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),

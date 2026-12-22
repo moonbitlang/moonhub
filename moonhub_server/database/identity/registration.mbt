@@ -10,13 +10,22 @@ pub(all) struct RegistrationCode {
 }
 
 ///|
+// language = SQL
 let registration_code_rows : String =
-  #|SELECT c.id, c.code, c.mnemonic, c.created_at, c.expires_at, u.name_key,
-  #|  CASE WHEN c.redeemed_at IS NOT NULL THEN 'Used'
-  #|       WHEN c.revoked_at IS NOT NULL THEN 'Revoked'
-  #|       WHEN c.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') THEN 'Expired'
-  #|       ELSE 'Available' END AS status
-  #|FROM registration_code c LEFT JOIN "user" u ON u.id = c.redeemed_by_user_id
+  #|SELECT
+  #|  c.id,
+  #|  c.code,
+  #|  c.mnemonic,
+  #|  c.created_at,
+  #|  c.expires_at,
+  #|  u.name_key, CASE
+  #|    WHEN c.redeemed_at IS NOT NULL THEN 'Used'
+  #|    WHEN c.revoked_at IS NOT NULL THEN 'Revoked'
+  #|    WHEN c.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') THEN 'Expired'
+  #|    ELSE 'Available'
+  #|  END AS status
+  #|FROM registration_code c
+  #|LEFT JOIN "user" u ON u.id = c.redeemed_by_user_id
 
 ///|
 fn registration_code_from_row(row : @pgclient.Row) -> RegistrationCode raise {
@@ -32,11 +41,18 @@ fn registration_code_from_row(row : @pgclient.Row) -> RegistrationCode raise {
 }
 
 ///|
+// language = SQL
 let filtered : String =
-  $|WITH codes AS (\{registration_code_rows}), filtered AS (
-  $|  SELECT * FROM codes WHERE ($1 = '' OR lower(status) = $2)
-  $|    AND (strpos(lower(mnemonic), lower($3)) > 0 OR strpos(lower(COALESCE(name_key, '')), lower($4)) > 0)
-  $|)
+  $|WITH codes AS (\{registration_code_rows}),
+  #|  filtered AS (
+  #|    SELECT *
+  #|    FROM codes
+  #|    WHERE ($1 = '' OR lower(status) = $2)
+  #|      AND (
+  #|        strpos(lower(mnemonic), lower($3)) > 0
+  #|        OR strpos(lower(COALESCE(name_key, '')), lower($4)) > 0
+  #|      )
+  #|  )
 
 ///|
 pub async fn count_codes(
@@ -44,9 +60,12 @@ pub async fn count_codes(
   status : String,
   query : String,
 ) -> Int64 {
-  let row = tx.query_one(filtered + " SELECT count(*) AS total FROM filtered", params=[
-    status, status, query, query,
-  ])
+  // language = SQL
+  let sql =
+    $|\{filtered}
+    #|SELECT count(*) AS total
+    #|FROM filtered
+  let row = tx.query_one(sql, params=[status, status, query, query])
   row.get_name("total")
 }
 
@@ -58,11 +77,16 @@ pub async fn list_codes(
   page_size : Int64,
   offset : Int64,
 ) -> Array[RegistrationCode] {
+  // language = SQL
+  let sql =
+    $|\{filtered}
+    #|SELECT *
+    #|FROM filtered
+    #|ORDER BY id DESC
+    #|LIMIT $5
+    #|OFFSET $6
   tx
-  .query_all(
-    filtered + " SELECT * FROM filtered ORDER BY id DESC LIMIT $5 OFFSET $6",
-    params=[status, status, query, query, page_size, offset],
-  )
+  .query_all(sql, params=[status, status, query, query, page_size, offset])
   .map(row => registration_code_from_row(row))
 }
 
@@ -71,9 +95,11 @@ pub async fn find_code(
   client : @database.Database,
   id : Int64,
 ) -> RegistrationCode? {
-  client
-  .query_opt(registration_code_rows + " WHERE c.id = $1", params=[id])
-  .map(row => registration_code_from_row(row))
+  // language = SQL
+  let sql =
+    $|\{registration_code_rows}
+    #|WHERE c.id = $1
+  client.query_opt(sql, params=[id]).map(row => registration_code_from_row(row))
 }
 
 ///|
@@ -83,10 +109,11 @@ pub async fn insert_code(
   mnemonic : String,
   user_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO registration_code (code, mnemonic, created_by_user_id) VALUES ($1, $2, $3)",
-    params=[code, mnemonic, user_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO registration_code (code, mnemonic, created_by_user_id)
+    #|VALUES ($1, $2, $3)
+  tx.execute(sql, params=[code, mnemonic, user_id.0])
 }
 
 ///|
@@ -95,17 +122,25 @@ pub async fn set_mnemonic(
   mnemonic : String,
   id : Int64,
 ) -> Int32 {
-  client.execute("UPDATE registration_code SET mnemonic = $1 WHERE id = $2", params=[
-    mnemonic, id,
-  ])
+  // language = SQL
+  let sql =
+    #|UPDATE registration_code
+    #|SET mnemonic = $1
+    #|WHERE id = $2
+  client.execute(sql, params=[mnemonic, id])
 }
 
 ///|
 pub async fn revoke_code(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    "UPDATE registration_code SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE registration_code
+    #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+    #|  AND redeemed_at IS NULL
+    #|  AND revoked_at IS NULL
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+  client.execute(sql, params=[id])
 }
 
 ///|
@@ -114,13 +149,17 @@ pub async fn redeem_code(
   user_id : @domain.UserId,
   code_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    (
-      #|UPDATE registration_code SET redeemed_by_user_id = $1, redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    ),
-    params=[user_id.0, code_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE registration_code
+    #|SET
+    #|  redeemed_by_user_id = $1,
+    #|  redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $2
+    #|  AND redeemed_at IS NULL
+    #|  AND revoked_at IS NULL
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+  tx.execute(sql, params=[user_id.0, code_id])
 }
 
 ///|
@@ -128,15 +167,15 @@ pub async fn available_code(
   tx : @database.DbTransaction,
   code : String,
 ) -> Int64? {
-  tx
-  .query_opt(
-    (
-      #|SELECT id FROM registration_code
-      #|WHERE code = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    ),
-    params=[code],
-  )
-  .map(row => row.get_name("id"))
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM registration_code
+    #|WHERE code = $1
+    #|  AND redeemed_at IS NULL
+    #|  AND revoked_at IS NULL
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+  tx.query_opt(sql, params=[code]).map(row => row.get_name("id"))
 }
 
 ///|
@@ -150,15 +189,24 @@ pub async fn recent_verifications(
   tx : @database.DbTransaction,
   code_id : Int64,
 ) -> RecentRequests {
-  let row = tx.query_one(
-    (
-      #|SELECT COUNT(*) AS count,
-      #|  COALESCE(MAX(created_at) > to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute', 'YYYY-MM-DD HH24:MI:SS'), FALSE) AS cooling_down
-      #|FROM registration_email_verification
-      #|WHERE registration_code_id = $1 AND created_at > to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 hour', 'YYYY-MM-DD HH24:MI:SS')
-    ),
-    params=[code_id],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  COUNT(*) AS count,
+    #|  COALESCE(
+    #|    MAX(created_at) > to_char(
+    #|      clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute',
+    #|      'YYYY-MM-DD HH24:MI:SS'
+    #|    ),
+    #|    FALSE
+    #|  ) AS cooling_down
+    #|FROM registration_email_verification
+    #|WHERE registration_code_id = $1
+    #|  AND created_at > to_char(
+    #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 hour',
+    #|    'YYYY-MM-DD HH24:MI:SS'
+    #|  )
+  let row = tx.query_one(sql, params=[code_id])
   { cooling_down: row.get_name("cooling_down"), count: row.get_name("count"), }
 }
 
@@ -170,13 +218,12 @@ pub async fn insert_verification(
   email : String,
   token_hash : String,
 ) -> Int64 {
-  let row = tx.query_one(
-    (
-      #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
-      #|VALUES ($1, $2, $3, $4) RETURNING id
-    ),
-    params=[code_id, browser_hash, email, token_hash],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
+    #|VALUES ($1, $2, $3, $4)
+    #|RETURNING id
+  let row = tx.query_one(sql, params=[code_id, browser_hash, email, token_hash])
   row.get_name("id")
 }
 
@@ -185,18 +232,19 @@ pub async fn registration_email(
   client : @database.Database,
   browser_hash : String,
 ) -> String? {
-  client
-  .query_opt(
-    (
-      #|SELECT v.email FROM registration_email_verification v
-      #|JOIN registration_code c ON c.id = v.registration_code_id
-      #|WHERE v.browser_hash = $1 AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|ORDER BY v.id DESC LIMIT 1
-    ),
-    params=[browser_hash],
-  )
-  .map(row => row.get_name("email"))
+  // language = SQL
+  let sql =
+    #|SELECT v.email
+    #|FROM registration_email_verification v
+    #|JOIN registration_code c ON c.id = v.registration_code_id
+    #|WHERE v.browser_hash = $1
+    #|  AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND c.redeemed_at IS NULL
+    #|  AND c.revoked_at IS NULL
+    #|  AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|ORDER BY v.id DESC
+    #|LIMIT 1
+  client.query_opt(sql, params=[browser_hash]).map(row => row.get_name("email"))
 }
 
 ///|
@@ -211,18 +259,21 @@ pub async fn find_verification(
   tx : @database.DbTransaction,
   browser_hash : String,
 ) -> Verification? {
+  // language = SQL
+  let sql =
+    #|SELECT v.email, v.registration_code_id,
+    #|  v.token_hash
+    #|FROM registration_email_verification v
+    #|JOIN registration_code c ON c.id = v.registration_code_id
+    #|WHERE v.browser_hash = $1
+    #|  AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND c.redeemed_at IS NULL
+    #|  AND c.revoked_at IS NULL
+    #|  AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|ORDER BY v.id DESC
+    #|LIMIT 1
   tx
-  .query_opt(
-    (
-      #|SELECT v.email, v.registration_code_id, v.token_hash
-      #|FROM registration_email_verification v
-      #|JOIN registration_code c ON c.id = v.registration_code_id
-      #|WHERE v.browser_hash = $1 AND v.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|  AND c.redeemed_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|ORDER BY v.id DESC LIMIT 1
-    ),
-    params=[browser_hash],
-  )
+  .query_opt(sql, params=[browser_hash])
   .map(row => {
     token_hash: row.get_name("token_hash"),
     email: row.get_name("email"),
@@ -235,17 +286,20 @@ pub async fn username_reserved(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
-  tx.query_opt(
-    (
-      #|SELECT 1 FROM team WHERE name_key = $1
-      #|UNION ALL
-      #|SELECT 1 FROM invitation WHERE name_key = $2 AND invited_user_id IS NULL
-      #|  AND status = 'sent' AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|LIMIT 1
-    ),
-    params=[name_key, name_key],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT 1
+    #|FROM team
+    #|WHERE name_key = $1
+    #|UNION ALL
+    #|SELECT 1
+    #|FROM invitation
+    #|WHERE name_key = $2
+    #|  AND invited_user_id IS NULL
+    #|  AND status = 'sent'
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|LIMIT 1
+  tx.query_opt(sql, params=[name_key, name_key]) is Some(_)
 }
 
 ///|
@@ -256,13 +310,13 @@ pub async fn register_user(
   email : String,
   password_hash : String,
 ) -> @domain.UserId? {
+  // language = SQL
+  let sql =
+    #|INSERT INTO "user" (name_key, display_name, email, password_hash)
+    #|VALUES ($1, $2, $3, $4)
+    #|ON CONFLICT DO NOTHING
+    #|RETURNING id
   tx
-  .query_opt(
-    (
-      #|INSERT INTO "user" (name_key, display_name, email, password_hash)
-      #|VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id
-    ),
-    params=[name_key, display_name, email, password_hash],
-  )
+  .query_opt(sql, params=[name_key, display_name, email, password_hash])
   .map(row => @ids.Id::new(row.get_name("id")))
 }

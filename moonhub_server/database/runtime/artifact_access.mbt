@@ -13,15 +13,19 @@ pub async fn artifact_access(
   hash : String,
   now : Int64,
 ) -> ArtifactAccess? {
-  let grant = tx.query_opt(
-    (
-      $|SELECT runtime.attempt_id, runtime.origin, live.run_id, live.repository_id
-      $|FROM pipeline_artifact_runtime runtime JOIN (\{running_attempt_sql}) live
-      $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id
-      $|WHERE runtime.token_hash=$2 AND runtime.expires_ms>$1 AND live.authorized
-    ),
-    params=[now, hash],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT runtime.attempt_id, runtime.origin, live.run_id,
+    #|  live.repository_id
+    #|FROM pipeline_artifact_runtime runtime
+    #|JOIN (
+    $|  \{running_attempt_sql}
+    #|) live ON live.id = runtime.attempt_id
+    #|  AND live.execution_id = runtime.execution_id
+    #|WHERE runtime.token_hash = $2
+    #|  AND runtime.expires_ms > $1
+    #|  AND live.authorized
+  let grant = tx.query_opt(sql, params=[now, hash])
   guard grant is Some(grant) else { return None }
   Some({
     runtime_hash: hash,
@@ -74,35 +78,58 @@ pub async fn blob_grant(
   now : Int64,
   block : String,
 ) -> BlobGrantLookup {
-  let row = tx.query_opt(
-    (
-      $|SELECT art.*, live.id AS live_attempt_id, live.run_id AS live_run_id,
-      $| ($4='read' AND art.kind='artifact' AND art.run_id<>live.run_id AND EXISTS(
-      $|   SELECT 1 FROM pipeline_job consumer
-      $|   JOIN pipeline_job_reuse reuse ON reuse.job_id=consumer.id
-      $|   JOIN pipeline_job source ON source.id=reuse.source_job_id
-      $|   JOIN pipeline_job_attempt producer ON producer.job_id=source.id
-      $|   WHERE consumer.run_id=live.run_id AND source.run_id=art.run_id
-      $|     AND producer.id=art.attempt_id
-      $| )) AS reused_by_live_run,
-      $| COALESCE(loc.location,'legacy-fs') AS storage_location,
-      $| old.file_key AS old_file, old.digest AS old_digest, COALESCE(old.size,0) AS old_size,
-      $| cache.scope AS cache_scope, scopes.scope, scopes.base_scope, scopes.default_scope
-      $|FROM pipeline_artifact_capability cap
-      $|JOIN pipeline_artifact_runtime runtime ON runtime.token_hash=cap.runtime_hash
-      $|JOIN (\{running_attempt_sql}) live
-      $| ON live.id=runtime.attempt_id AND live.execution_id=runtime.execution_id AND live.authorized
-      $|LEFT JOIN pipeline_artifact art ON art.id=cap.artifact_id AND art.repository_id=live.repository_id
-      $| AND art.state<>'deleted' AND art.expires_ms>$1
-      $|LEFT JOIN pipeline_artifact_location loc ON loc.artifact_id=art.id
-      $|LEFT JOIN pipeline_artifact_block old ON old.artifact_id=art.id AND old.block_id=$5
-      $|LEFT JOIN pipeline_cache cache ON cache.artifact_id=art.id AND cache.state<>'deleted'
-      $|LEFT JOIN pipeline_cache_scope scopes ON scopes.run_id=live.run_id
-      $|WHERE cap.token_hash=$2 AND cap.artifact_id=$3 AND cap.operation=$4
-      $| AND cap.expires_ms>$1 AND runtime.expires_ms>$1
-    ),
-    params=[now, hash, id, operation, block],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  art.*,
+    #|  live.id AS live_attempt_id,
+    #|  live.run_id AS live_run_id,
+    #|  (
+    #|    $4 = 'read'
+    #|    AND art.kind = 'artifact'
+    #|    AND art.run_id <> live.run_id
+    #|    AND EXISTS (
+    #|      SELECT 1
+    #|      FROM pipeline_job consumer
+    #|      JOIN pipeline_job_reuse reuse ON reuse.job_id = consumer.id
+    #|      JOIN pipeline_job source ON source.id = reuse.source_job_id
+    #|      JOIN pipeline_job_attempt producer ON producer.job_id = source.id
+    #|      WHERE consumer.run_id = live.run_id
+    #|        AND source.run_id = art.run_id
+    #|        AND producer.id = art.attempt_id
+    #|    )
+    #|  ) AS reused_by_live_run,
+    #|  COALESCE(loc.location, 'legacy-fs') AS storage_location,
+    #|  old.file_key AS old_file,
+    #|  old.digest AS old_digest,
+    #|  COALESCE(old.size, 0) AS old_size,
+    #|  cache.scope AS cache_scope,
+    #|  scopes.scope,
+    #|  scopes.base_scope,
+    #|  scopes.default_scope
+    #|FROM pipeline_artifact_capability cap
+    #|JOIN pipeline_artifact_runtime runtime ON runtime.token_hash = cap.runtime_hash
+    #|JOIN (
+    $|  \{running_attempt_sql}
+    #|) live ON live.id = runtime.attempt_id
+    #|  AND live.execution_id = runtime.execution_id
+    #|  AND live.authorized
+    #|LEFT JOIN pipeline_artifact art ON art.id = cap.artifact_id
+    #|  AND art.repository_id = live.repository_id
+    #|  AND art.state <> 'deleted'
+    #|  AND art.expires_ms > $1
+    #|LEFT JOIN pipeline_artifact_location loc ON loc.artifact_id = art.id
+    #|LEFT JOIN pipeline_artifact_block old ON old.artifact_id = art.id
+    #|  AND old.block_id = $5
+    #|LEFT JOIN pipeline_cache cache ON cache.artifact_id = art.id
+    #|  AND cache.state <> 'deleted'
+    #|LEFT JOIN pipeline_cache_scope scopes ON scopes.run_id = live.run_id
+    #|WHERE cap.token_hash = $2
+    #|  AND cap.artifact_id = $3
+    #|  AND cap.operation = $4
+    #|  AND cap.expires_ms > $1
+    #|  AND runtime.expires_ms > $1
+  let row = tx.query_opt(sql, params=[now, hash, id, operation, block])
   guard row is Some(row) else { return InvalidCapability }
   guard (row.get_name("id") : Int64?) is Some(_) else { return ScopeMismatch }
   Granted({

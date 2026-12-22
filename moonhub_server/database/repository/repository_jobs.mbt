@@ -14,10 +14,21 @@ pub(all) struct RepositoryJob {
 }
 
 ///|
+// language = SQL
 let repository_job_select : String =
-  #|SELECT r.id, r.team_id, t.name_key AS owner, r.name,
-  #|  j.requested_by_user_id, j.source_url, j.status, j.stage_token,
-  #|  j.last_error, j.attempt_count, j.source_kind, j.source_repository_id
+  #|SELECT
+  #|  r.id,
+  #|  r.team_id,
+  #|  t.name_key AS owner,
+  #|  r.name,
+  #|  j.requested_by_user_id,
+  #|  j.source_url,
+  #|  j.status,
+  #|  j.stage_token,
+  #|  j.last_error,
+  #|  j.attempt_count,
+  #|  j.source_kind,
+  #|  j.source_repository_id
   #|FROM repository_job AS j
   #|JOIN repository AS r ON r.id = j.repository_id
   #|JOIN team AS t ON t.id = r.team_id
@@ -52,16 +63,21 @@ pub async fn team_repos(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[TeamRepo] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  r.name,
+    #|  r.visibility,
+    #|  r.ready, CASE
+    #|    WHEN j.status = 'running' AND j.source_url = '' THEN 'creating'
+    #|    ELSE j.status
+    #|  END AS status
+    #|FROM repository AS r
+    #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
+    #|WHERE r.team_id = $1
+    #|ORDER BY r.name
   client
-  .query_all(
-    (
-      #|SELECT r.name, r.visibility, r.ready,
-      #|  CASE WHEN j.status = 'running' AND j.source_url = '' THEN 'creating' ELSE j.status END AS status
-      #|FROM repository AS r LEFT JOIN repository_job AS j ON j.repository_id = r.id
-      #|WHERE r.team_id = $1 ORDER BY r.name
-    ),
-    params=[team_id],
-  )
+  .query_all(sql, params=[team_id])
   .map(row => TeamRepo::{
     name: row.get_name("name"),
     visibility: row.get_name("visibility"),
@@ -76,11 +92,12 @@ pub async fn find_job(
   team_id : Int64,
   name : String,
 ) -> RepositoryJob? {
-  client
-  .query_opt("\{repository_job_select} WHERE r.team_id = $1 AND r.name = $2", params=[
-    team_id, name,
-  ])
-  .map(row => decode_job(row))
+  // language = SQL
+  let sql =
+    $|\{repository_job_select}
+    #|WHERE r.team_id = $1
+    #|  AND r.name = $2
+  client.query_opt(sql, params=[team_id, name]).map(row => decode_job(row))
 }
 
 ///|
@@ -90,14 +107,14 @@ pub async fn reserve_name(
   name : String,
   visibility : String,
 ) -> Identifier? {
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository (team_id, name, visibility, ready)
+    #|VALUES ($1, $2, $3, FALSE)
+    #|ON CONFLICT (team_id, name) DO NOTHING
+    #|RETURNING id
   tx
-  .query_opt(
-    (
-      #|INSERT INTO repository (team_id, name, visibility, ready)
-      #|VALUES ($1, $2, $3, FALSE) ON CONFLICT (team_id, name) DO NOTHING RETURNING id
-    ),
-    params=[team_id, name, visibility],
-  )
+  .query_opt(sql, params=[team_id, name, visibility])
   .map(row => Identifier::{ id: row.get_name("id"), })
 }
 
@@ -109,10 +126,17 @@ pub async fn enqueue_local(
   source_url : String,
   source_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO repository_job (repository_id, requested_by_user_id, source_url, source_kind, source_repository_id) VALUES ($1, $2, $3, 'local', $4)",
-    params=[id, actor_id.0, source_url, source_id],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_job (
+    #|  repository_id,
+    #|  requested_by_user_id,
+    #|  source_url,
+    #|  source_kind,
+    #|  source_repository_id
+    #|)
+    #|VALUES ($1, $2, $3, 'local', $4)
+  tx.execute(sql, params=[id, actor_id.0, source_url, source_id])
 }
 
 ///|
@@ -122,10 +146,11 @@ pub async fn enqueue_external(
   actor_id : @domain.UserId,
   source_url : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO repository_job (repository_id, requested_by_user_id, source_url, source_kind) VALUES ($1, $2, $3, 'external')",
-    params=[id, actor_id.0, source_url],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_job (repository_id, requested_by_user_id, source_url, source_kind)
+    #|VALUES ($1, $2, $3, 'external')
+  tx.execute(sql, params=[id, actor_id.0, source_url])
 }
 
 ///|
@@ -135,24 +160,36 @@ pub async fn retry_job(
   team_id : Int64,
   name : String,
 ) -> Int32 {
-  client.execute(
-    (
-      #|UPDATE repository_job SET status = 'pending', last_error = NULL,
-      #|  requested_by_user_id = $1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|WHERE status = 'failed' AND repository_id IN
-      #|  (SELECT id FROM repository WHERE team_id = $2 AND name = $3 AND ready = FALSE)
-    ),
-    params=[actor_id.0, team_id, name],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_job
+    #|SET
+    #|  status = 'pending',
+    #|  last_error = NULL,
+    #|  requested_by_user_id = $1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE status = 'failed'
+    #|  AND repository_id IN (
+    #|    SELECT id
+    #|    FROM repository
+    #|    WHERE team_id = $2
+    #|      AND name = $3
+    #|      AND ready = FALSE
+    #|  )
+  client.execute(sql, params=[actor_id.0, team_id, name])
 }
 
 ///|
 pub async fn discard_job(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    (
-      #|DELETE FROM repository WHERE id = $1 AND ready = FALSE AND id IN
-      #|  (SELECT repository_id FROM repository_job WHERE status = 'failed')
-    ),
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM repository
+    #|WHERE id = $1
+    #|  AND ready = FALSE
+    #|  AND id IN (
+    #|    SELECT repository_id
+    #|    FROM repository_job
+    #|    WHERE status = 'failed'
+    #|  )
+  client.execute(sql, params=[id])
 }

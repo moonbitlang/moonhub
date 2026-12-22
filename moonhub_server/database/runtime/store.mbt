@@ -163,25 +163,22 @@ pub fn Run::summary(self : Run) -> RunSummary {
 }
 
 ///|
-let commit_workflow_runs_sql =
-  #|WITH runs AS (
-  #|  SELECT number, workflow_name, status, conclusion,
-  #|         ROW_NUMBER() OVER (PARTITION BY workflow_path ORDER BY number DESC) AS position
-  #|  FROM pipeline_current_run
-  #|  WHERE repository_id = $1 AND ($2 = '' OR source_branch = $3) AND commit_sha = $4 AND merge_check_id IS NULL
-  #|)
-  #|SELECT number, workflow_name, status, conclusion FROM runs WHERE position = 1 ORDER BY number DESC
-
-///|
 pub async fn merge_check_context(
   client : @database.Database,
   run_id : RunId,
 ) -> MergeCheckContext? {
+  // language = SQL
+  let sql =
+    #|SELECT m.number, c.version, v.source_sha, v.target_sha
+    #|FROM pipeline_current_run p
+    #|JOIN merge_check c ON c.id = p.merge_check_id
+    #|JOIN merge_request m ON m.id = c.merge_request_id
+    #|JOIN merge_revision v ON v.merge_request_id = c.merge_request_id
+    #|  AND v.version = c.version
+    #|WHERE p.id = $1
+    #|  AND m.repository_id = p.repository_id
   client
-  .query_opt(
-    "SELECT m.number, c.version, v.source_sha, v.target_sha FROM pipeline_current_run p JOIN merge_check c ON c.id = p.merge_check_id JOIN merge_request m ON m.id = c.merge_request_id JOIN merge_revision v ON v.merge_request_id = c.merge_request_id AND v.version = c.version WHERE p.id = $1 AND m.repository_id = p.repository_id",
-    params=[run_id.0],
-  )
+  .query_opt(sql, params=[run_id.0])
   .map(row => {
     number: row.get_name("number"),
     version: row.get_name("version"),
@@ -196,10 +193,13 @@ pub async fn get_run(
   repository_id : @domain.RepositoryId,
   number : RunNumber,
 ) -> Run? {
-  let row = client.query_opt(
-    "SELECT * FROM pipeline_current_run WHERE repository_id = $1 AND number = $2",
-    params=[repository_id.0, number.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_current_run
+    #|WHERE repository_id = $1
+    #|  AND number = $2
+  let row = client.query_opt(sql, params=[repository_id.0, number.0])
   guard row is Some(row) else { return None }
   Some(Run::from_row(row))
 }
@@ -210,11 +210,26 @@ pub async fn run_summaries(
   repository_id : @domain.RepositoryId,
   page : Int64,
 ) -> Array[RunSummary] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  COALESCE(public_run_id, id) AS public_id,
+    #|  run_attempt,
+    #|  number,
+    #|  workflow_path,
+    #|  workflow_name,
+    #|  source_branch,
+    #|  commit_sha,
+    #|  status,
+    #|  conclusion,
+    #|  created_at
+    #|FROM pipeline_current_run
+    #|WHERE repository_id = $1
+    #|ORDER BY number DESC
+    #|LIMIT 51
+    #|OFFSET $2
   client
-  .query_all(
-    "SELECT COALESCE(public_run_id,id) AS public_id, run_attempt, number, workflow_path, workflow_name, source_branch, commit_sha, status, conclusion, created_at FROM pipeline_current_run WHERE repository_id = $1 ORDER BY number DESC LIMIT 51 OFFSET $2",
-    params=[repository_id.0, (page - 1L) * 50L],
-  )
+  .query_all(sql, params=[repository_id.0, (page - 1L) * 50L])
   .map(row => RunSummary::{
     public_id: @ids.Id::new(row.get_name("public_id")),
     run_attempt: @ids.Id::new(row.get_name("run_attempt")),
@@ -237,21 +252,29 @@ pub async fn list_runs(
   branch : String,
   workflow : String,
 ) -> Array[Run] {
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_current_run
+    #|WHERE repository_id = $1
+    #|  AND ($2 = '' OR status = $3 OR conclusion = $4)
+    #|  AND ($5 = '' OR source_branch = $6)
+    #|  AND ($7 = '' OR workflow_path = $8)
+    #|ORDER BY number DESC
+    #|LIMIT 51
+    #|OFFSET $9
   client
-  .query_all(
-    "SELECT * FROM pipeline_current_run WHERE repository_id = $1 AND ($2 = '' OR status = $3 OR conclusion = $4) AND ($5 = '' OR source_branch = $6) AND ($7 = '' OR workflow_path = $8) ORDER BY number DESC LIMIT 51 OFFSET $9",
-    params=[
-      repository_id.0,
-      status,
-      status,
-      status,
-      branch,
-      branch,
-      workflow,
-      workflow,
-      (page - 1L) * 50L,
-    ],
-  )
+  .query_all(sql, params=[
+    repository_id.0,
+    status,
+    status,
+    status,
+    branch,
+    branch,
+    workflow,
+    workflow,
+    (page - 1L) * 50L,
+  ])
   .map(row => Run::from_row(row))
 }
 
@@ -262,6 +285,25 @@ pub async fn commit_workflow_runs(
   branch : String,
   sha : String,
 ) -> Array[CommitWorkflowRun] {
+  // language = SQL
+  let commit_workflow_runs_sql =
+    #|WITH runs AS (
+    #|  SELECT
+    #|    number,
+    #|    workflow_name,
+    #|    status,
+    #|    conclusion,
+    #|    ROW_NUMBER() OVER (PARTITION BY workflow_path ORDER BY number DESC) AS position
+    #|  FROM pipeline_current_run
+    #|  WHERE repository_id = $1
+    #|    AND ($2 = '' OR source_branch = $3)
+    #|    AND commit_sha = $4
+    #|    AND merge_check_id IS NULL
+    #|)
+    #|SELECT number, workflow_name, status, conclusion
+    #|FROM runs
+    #|WHERE position = 1
+    #|ORDER BY number DESC
   client
   .query_all(commit_workflow_runs_sql, params=[
     repository_id.0,
@@ -281,11 +323,32 @@ pub async fn list_jobs(
   client : @database.Database,
   run_id : RunId,
 ) -> Array[JobRun] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  j.*,
+    #|  (
+    #|    SELECT original.number
+    #|    FROM pipeline_job_reuse reuse
+    #|    JOIN pipeline_job source ON source.id = reuse.source_job_id
+    #|    JOIN pipeline_current_run original ON original.id = source.run_id
+    #|    WHERE reuse.job_id = j.id
+    #|  ) AS reused_from,
+    #|  a.id AS attempt_id,
+    #|  COALESCE(report.revision, 0) AS report_revision
+    #|FROM pipeline_job j
+    #|LEFT JOIN pipeline_job_attempt a ON a.id = (
+    #|  SELECT latest.id
+    #|  FROM pipeline_job_attempt latest
+    #|  WHERE latest.job_id = j.id
+    #|  ORDER BY latest.number DESC
+    #|  LIMIT 1
+    #|)
+    #|LEFT JOIN pipeline_attempt_report report ON report.attempt_id = a.id
+    #|WHERE j.run_id = $1
+    #|ORDER BY j.ordinal
   client
-  .query_all(
-    "SELECT j.*, (SELECT original.number FROM pipeline_job_reuse reuse JOIN pipeline_job source ON source.id=reuse.source_job_id JOIN pipeline_current_run original ON original.id=source.run_id WHERE reuse.job_id=j.id) AS reused_from, a.id AS attempt_id, COALESCE(report.revision, 0) AS report_revision FROM pipeline_job j LEFT JOIN pipeline_job_attempt a ON a.id=(SELECT latest.id FROM pipeline_job_attempt latest WHERE latest.job_id=j.id ORDER BY latest.number DESC LIMIT 1) LEFT JOIN pipeline_attempt_report report ON report.attempt_id=a.id WHERE j.run_id = $1 ORDER BY j.ordinal",
-    params=[run_id.0],
-  )
+  .query_all(sql, params=[run_id.0])
   .map(row => {
     let status : String = row.get_name("status")
     {
@@ -326,10 +389,26 @@ pub async fn workflow_run_history(
   status : String,
   branch : String,
 ) -> (Int64, Array[Run]) {
-  let select = " FROM pipeline_current_run WHERE repository_id=$1 AND workflow_path=$2 AND ($3='' OR status=$4 OR conclusion=$5) AND ($6='' OR source_branch=$7)"
-
+  // language = SQL
+  let select =
+    #|FROM pipeline_current_run
+    #|WHERE repository_id = $1
+    #|  AND workflow_path = $2
+    #|  AND ($3 = '' OR status = $4 OR conclusion = $5)
+    #|  AND ($6 = '' OR source_branch = $7)
+  // language = SQL
+  let count_runs_sql =
+    #|SELECT count(*) n
+    $|\{select}
+  // language = SQL
+  let list_runs_sql =
+    #|SELECT *
+    $|\{select}
+    #|ORDER BY number DESC
+    #|LIMIT $8
+    #|OFFSET $9
   let count : Int64 = c
-    .query_one("SELECT count(*) n" + select, params=[
+    .query_one(count_runs_sql, params=[
       repository_id.0,
       workflow,
       status,
@@ -340,20 +419,17 @@ pub async fn workflow_run_history(
     ])
     .get_name("n")
   let rows = c
-    .query_all(
-      "SELECT *" + select + " ORDER BY number DESC LIMIT $8 OFFSET $9",
-      params=[
-        repository_id.0,
-        workflow,
-        status,
-        status,
-        status,
-        branch,
-        branch,
-        per_page,
-        (page - 1L) * per_page,
-      ],
-    )
+    .query_all(list_runs_sql, params=[
+      repository_id.0,
+      workflow,
+      status,
+      status,
+      status,
+      branch,
+      branch,
+      per_page,
+      (page - 1L) * per_page,
+    ])
     .map(Run::from_row)
   (count, rows)
 }
@@ -364,10 +440,15 @@ pub async fn run_attempts(
   repository_id : @domain.RepositoryId,
   public_id : @ids.PublicRunId,
 ) -> Array[Run] {
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_current_run
+    #|WHERE repository_id = $1
+    #|  AND COALESCE(public_run_id, id) = $2
+    #|ORDER BY run_attempt DESC
+    #|LIMIT 100
   c
-  .query_all(
-    "SELECT * FROM pipeline_current_run WHERE repository_id=$1 AND COALESCE(public_run_id,id)=$2 ORDER BY run_attempt DESC LIMIT 100",
-    params=[repository_id.0, public_id.0],
-  )
+  .query_all(sql, params=[repository_id.0, public_id.0])
   .map(row => Run::from_row(row))
 }

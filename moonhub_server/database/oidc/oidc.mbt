@@ -3,12 +3,12 @@ pub async fn grant_count(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Int64 {
-  tx
-  .query_one(
-    "SELECT COUNT(*) AS count FROM pipeline_oidc_runtime WHERE attempt_id=$1",
-    params=[id.0],
-  )
-  .get_name("count")
+  // language = SQL
+  let sql =
+    #|SELECT COUNT(*) AS count
+    #|FROM pipeline_oidc_runtime
+    #|WHERE attempt_id = $1
+  tx.query_one(sql, params=[id.0]).get_name("count")
 }
 
 ///|
@@ -19,12 +19,11 @@ pub async fn insert_grant(
   execution : String,
   expires : Int64,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_oidc_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES($1,$2,$3,$4)",
-      params=[hash, id.0, execution, expires],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_oidc_runtime (token_hash, attempt_id, execution_id, expires_ms)
+    #|VALUES ($1, $2, $3, $4)
+  ignore(tx.execute(sql, params=[hash, id.0, execution, expires]))
 }
 
 ///|
@@ -34,10 +33,14 @@ pub async fn grant_execution(
   hash : String,
   now : Int64,
 ) -> String? {
-  let grant = tx.query_opt(
-    "SELECT * FROM pipeline_oidc_runtime WHERE token_hash=$1 AND attempt_id=$2 AND expires_ms>$3",
-    params=[hash, id.0, now],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_oidc_runtime
+    #|WHERE token_hash = $1
+    #|  AND attempt_id = $2
+    #|  AND expires_ms > $3
+  let grant = tx.query_opt(sql, params=[hash, id.0, now])
   guard grant is Some(grant) else { return None }
   Some(grant.get_name("execution_id"))
 }
@@ -47,12 +50,12 @@ pub async fn request_count(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Int64 {
-  tx
-  .query_one(
-    "SELECT COALESCE(SUM(requests)::bigint,0) AS count FROM pipeline_oidc_runtime WHERE attempt_id=$1",
-    params=[id.0],
-  )
-  .get_name("count")
+  // language = SQL
+  let sql =
+    #|SELECT COALESCE(SUM(requests)::bigint, 0) AS count
+    #|FROM pipeline_oidc_runtime
+    #|WHERE attempt_id = $1
+  tx.query_one(sql, params=[id.0]).get_name("count")
 }
 
 ///|
@@ -60,12 +63,12 @@ pub async fn consume_request(
   tx : @database.DbTransaction,
   hash : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_oidc_runtime SET requests=requests+1 WHERE token_hash=$1",
-      params=[hash],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_oidc_runtime
+    #|SET requests = requests + 1
+    #|WHERE token_hash = $1
+  ignore(tx.execute(sql, params=[hash]))
 }
 
 ///|
@@ -83,10 +86,14 @@ pub async fn claim_source(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> ClaimSource {
-  let run = tx.query_one(
-    "SELECT r.*, m.number AS mr_number FROM pipeline_current_run r LEFT JOIN merge_check c ON c.id=r.merge_check_id LEFT JOIN merge_request m ON m.id=c.merge_request_id WHERE r.id=$1",
-    params=[run_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT r.*, m.number AS mr_number
+    #|FROM pipeline_current_run r
+    #|LEFT JOIN merge_check c ON c.id = r.merge_check_id
+    #|LEFT JOIN merge_request m ON m.id = c.merge_request_id
+    #|WHERE r.id = $1
+  let run = tx.query_one(sql, params=[run_id.0])
   let context : @workflow.RunContext = @workflow.parse_run_context(
     (run.get_name("context_json") : String?).unwrap_or("{}"),
   )
@@ -102,10 +109,15 @@ pub async fn claim_source(
 
 ///|
 pub async fn expire_runtime(client : @database.Database, now : Int64) -> Unit {
-  ignore(
-    client.execute(
-      "DELETE FROM pipeline_oidc_runtime WHERE expires_ms<=$1 AND NOT EXISTS (SELECT 1 FROM pipeline_job_attempt a WHERE a.id=pipeline_oidc_runtime.attempt_id AND a.status IN ('leased','running'))",
-      params=[now],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_oidc_runtime
+    #|WHERE expires_ms <= $1
+    #|  AND NOT EXISTS (
+    #|    SELECT 1
+    #|    FROM pipeline_job_attempt a
+    #|    WHERE a.id = pipeline_oidc_runtime.attempt_id
+    #|      AND a.status IN ('leased', 'running')
+    #|  )
+  ignore(client.execute(sql, params=[now]))
 }

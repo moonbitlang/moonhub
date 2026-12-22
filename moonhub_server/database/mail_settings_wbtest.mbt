@@ -1,5 +1,9 @@
 ///|
 async test "baseline defaults mail settings and preserves SSH settings" {
+  // language = SQL
+  let insert_site_settings_sql =
+    #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port)
+    #|VALUES (1, 'git.example.com', 2222);
   @async.with_task_group(group => {
     let pool = open_configured_database(
       group,
@@ -7,11 +11,7 @@ async test "baseline defaults mail settings and preserves SSH settings" {
     )
     defer pool.close()
     initialize_db(pool)
-    pool.batch_execute(
-      (
-        #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port) VALUES (1, 'git.example.com', 2222);
-      ),
-    )
+    pool.batch_execute(insert_site_settings_sql)
     initialize_db(pool)
     assert_eq(
       @repository.effective_ssh_endpoint(
@@ -24,9 +24,7 @@ async test "baseline defaults mail settings and preserves SSH settings" {
     assert_eq(@mail.load_mail_settings(pool).transport, "file")
     assert_eq(@mail.load_mail_settings(pool).smtp.port, 587)
     assert_eq(
-      (
-        pool.query_one("SELECT version FROM moonhub_schema").get_name("version") :
-        Int64),
+      (pool.query_one(select_moonhub_schema_sql).get_name("version") : Int64),
       database_schema_version,
     )
   })

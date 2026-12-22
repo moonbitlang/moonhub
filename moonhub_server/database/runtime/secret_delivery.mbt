@@ -6,10 +6,12 @@ pub async fn mask_oidc_credential(
   credential : String,
 ) -> Unit {
   ignore(
-    tx.execute(
-      "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES($1,$2,$3,$4)",
-      params=[id.0, "@oidc", hash, credential],
-    ),
+    tx.execute(insert_pipeline_secret_delivery_sql, params=[
+      id.0,
+      "@oidc",
+      hash,
+      credential,
+    ]),
   )
 }
 
@@ -21,10 +23,12 @@ pub async fn mask_oidc_token(
   jwt : String,
 ) -> Unit {
   ignore(
-    client.execute(
-      "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES($1,$2,$3,$4)",
-      params=[id.0, "@oidc", hash, jwt],
-    ),
+    client.execute(insert_pipeline_secret_delivery_sql, params=[
+      id.0,
+      "@oidc",
+      hash,
+      jwt,
+    ]),
   )
 }
 
@@ -35,10 +39,10 @@ pub async fn mask_api_download(
   hash : String,
   capability : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
-      params=[attempt.0, "@artifact-api", hash, capability],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value)
+    #|VALUES ($1, $2, $3, $4)
+    #|ON CONFLICT DO NOTHING
+  ignore(tx.execute(sql, params=[attempt.0, "@artifact-api", hash, capability]))
 }

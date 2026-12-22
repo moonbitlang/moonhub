@@ -5,17 +5,32 @@ async fn transfer_counters(
   admin : @database.Database,
   name : String,
 ) -> (Int64, Int64, Int64, Int64) {
-  let row = admin.query_one(
-    (
-      #|SELECT COALESCE(SUM(calls)::bigint,0) AS calls,
-      #| COALESCE(SUM(calls) FILTER (WHERE ltrim(query) LIKE 'SELECT pg_advisory_xact_lock(%')::bigint,0) AS locks,
-      #| COALESCE(SUM(calls) FILTER (WHERE ltrim(query) LIKE 'SELECT live.authorized AS archive_chunk_allowed%'
-      #|   OR ltrim(query) LIKE 'SELECT art.*, live.id AS live_attempt_id%')::bigint,0) AS checks,
-      #| COALESCE(SUM(calls) FILTER (WHERE ltrim(query) LIKE 'UPDATE pipeline_provider SET last_seen_ms%')::bigint,0) AS renewals
-      #|FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=$1)
-    ),
-    params=[name],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  COALESCE(SUM(calls)::bigint, 0) AS calls,
+    #|  COALESCE(
+    #|    SUM(calls) FILTER (WHERE ltrim(query) LIKE 'SELECT pg_advisory_xact_lock(%')::bigint,
+    #|    0
+    #|  ) AS locks,
+    #|  COALESCE(
+    #|    SUM(calls) FILTER (
+    #|      WHERE ltrim(query) LIKE 'SELECT live.authorized AS archive_chunk_allowed%'
+    #|      OR ltrim(query) LIKE 'SELECT art.*, live.id AS live_attempt_id%'
+    #|    )::bigint,
+    #|    0
+    #|  ) AS checks,
+    #|  COALESCE(
+    #|    SUM(calls) FILTER (WHERE ltrim(query) LIKE 'UPDATE pipeline_provider SET last_seen_ms%')::bigint,
+    #|    0
+    #|  ) AS renewals
+    #|FROM pg_stat_statements
+    #|WHERE dbid = (
+    #|  SELECT oid
+    #|  FROM pg_database
+    #|  WHERE datname = $1
+    #|)
+  let row = admin.query_one(sql, params=[name])
   (
     row.get_name("calls"),
     row.get_name("locks"),
@@ -38,15 +53,20 @@ pub async fn measure_transfer(
   archive~ : Bool,
   transfer : async (Ref[Int64]) -> Unit,
 ) -> TransferMetrics? {
+  // language = SQL
+  let current_database_sql =
+    #|SELECT current_database()::text AS name
+  // language = SQL
+  let insert_fixture_times_sql =
+    #|INSERT INTO fixture_times (scenario, elapsed_ms, chunks, calls, checks, locks)
+    #|VALUES ($1, $2, $3, $4, $5, $6)
   let chunks = Ref(0L)
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONTAINER") is Some(_) &&
     @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) else {
     transfer(chunks)
     return None
   }
-  let name : String = pool
-    .query_one("SELECT current_database()::text AS name")
-    .get_name("name")
+  let name : String = pool.query_one(current_database_sql).get_name("name")
   @async.with_task_group(group => {
     let db = @database.open_configured_database(
       group,
@@ -63,17 +83,14 @@ pub async fn measure_transfer(
     let (calls, locks, checks, renewals) = transfer_counters(admin, name)
     let scenario = if archive { "65 MiB archive" } else { "256 block upload" }
     ignore(
-      admin.execute(
-        "INSERT INTO fixture_times(scenario,elapsed_ms,chunks,calls,checks,locks) VALUES($1,$2,$3,$4,$5,$6)",
-        params=[
-          scenario,
-          elapsed,
-          chunks.val,
-          calls - calls0,
-          checks - checks0,
-          locks - locks0,
-        ],
-      ),
+      admin.execute(insert_fixture_times_sql, params=[
+        scenario,
+        elapsed,
+        chunks.val,
+        calls - calls0,
+        checks - checks0,
+        locks - locks0,
+      ]),
     )
     if result is Err(err) {
       raise err

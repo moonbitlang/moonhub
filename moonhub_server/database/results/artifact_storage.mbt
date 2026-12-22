@@ -5,22 +5,23 @@ pub async fn block_usage(
   scope : Int64,
   id : Int64,
 ) -> (Int64, Int64, Int64) {
-  let filter = if cache {
-    "a.kind='cache' AND a.repository_id=$2"
-  } else {
-    "a.kind='artifact' AND a.run_id=$2"
-  }
-  let usage = tx.query_one(
-    (
-      #|SELECT COALESCE(SUM(b.size)::bigint,0) AS total,
-      #| COALESCE(SUM(b.size) FILTER (WHERE b.artifact_id=$1)::bigint,0) AS own,
-      #| COUNT(*) FILTER (WHERE b.artifact_id=$1) AS count
-      #|FROM pipeline_artifact_block b JOIN pipeline_artifact a ON a.id=b.artifact_id
-    ) +
-    " WHERE " +
-    filter,
-    params=[id, scope],
-  )
+  // language = SQL
+  let cache_filter =
+    #|a.kind = 'cache' AND a.repository_id = $2
+  // language = SQL
+  let artifact_filter =
+    #|a.kind = 'artifact' AND a.run_id = $2
+  let filter = if cache { cache_filter } else { artifact_filter }
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  COALESCE(SUM(b.size)::bigint, 0) AS total,
+    #|  COALESCE(SUM(b.size) FILTER (WHERE b.artifact_id = $1)::bigint, 0) AS own,
+    #|  COUNT(*) FILTER (WHERE b.artifact_id = $1) AS count
+    #|FROM pipeline_artifact_block b
+    #|JOIN pipeline_artifact a ON a.id = b.artifact_id
+    $|WHERE \{filter}
+  let usage = tx.query_one(sql, params=[id, scope])
   (usage.get_name("total"), usage.get_name("own"), usage.get_name("count"))
 }
 
@@ -33,12 +34,15 @@ pub async fn stage_block(
   size : Int64,
   digest : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "INSERT INTO pipeline_artifact_block(artifact_id,block_id,file_key,size,digest) VALUES($1,$2,$3,$4,$5) ON CONFLICT(artifact_id,block_id) DO UPDATE SET file_key=excluded.file_key,size=excluded.size,digest=excluded.digest",
-      params=[id, block, file, size, digest],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_artifact_block (artifact_id, block_id, file_key, size, digest)
+    #|VALUES ($1, $2, $3, $4, $5)
+    #|ON CONFLICT (artifact_id, block_id) DO UPDATE
+    #|SET file_key = excluded.file_key,
+    #|  size = excluded.size,
+    #|  digest = excluded.digest
+  ignore(tx.execute(sql, params=[id, block, file, size, digest]))
 }
 
 ///|
@@ -53,12 +57,13 @@ pub async fn staged_blocks(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Map[String, Block] {
+  // language = SQL
+  let sql =
+    #|SELECT block_id, file_key, size, digest
+    #|FROM pipeline_artifact_block
+    #|WHERE artifact_id = $1
   let staged : Map[String, Block] = Map([])
-  for
-    entry in tx.query_all(
-      "SELECT block_id,file_key,size,digest FROM pipeline_artifact_block WHERE artifact_id=$1",
-      params=[id],
-    ) {
+  for entry in tx.query_all(sql, params=[id]) {
     staged[entry.get_name("block_id")] = {
       file_key: entry.get_name("file_key"),
       size: entry.get_name("size"),
@@ -75,12 +80,15 @@ pub async fn begin_assembly(
   order : String,
   id : Int64,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "UPDATE pipeline_artifact SET state='assembling',generation=$1,block_order=$2 WHERE id=$3 AND state='pending'",
-      params=[generation, order, id],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_artifact
+    #|SET state = 'assembling',
+    #|  generation = $1,
+    #|  block_order = $2
+    #|WHERE id = $3
+    #|  AND state = 'pending'
+  ignore(tx.execute(sql, params=[generation, order, id]))
 }
 
 ///|
@@ -89,12 +97,14 @@ pub async fn reset_assembly(
   id : Int64,
   generation : String,
 ) -> Unit {
-  ignore(
-    client.execute(
-      "UPDATE pipeline_artifact SET state='pending' WHERE id=$1 AND state='assembling' AND generation=$2",
-      params=[id, generation],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_artifact
+    #|SET state = 'pending'
+    #|WHERE id = $1
+    #|  AND state = 'assembling'
+    #|  AND generation = $2
+  ignore(client.execute(sql, params=[id, generation]))
 }
 
 ///|
@@ -105,11 +115,16 @@ pub async fn finish_assembly(
   id : Int64,
   generation : String,
 ) -> Bool {
-  tx.execute(
-    "UPDATE pipeline_artifact SET state='uploaded',size=$1,digest=$2 WHERE id=$3 AND generation=$4 AND state='assembling'",
-    params=[total, digest, id, generation],
-  ) ==
-  1
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_artifact
+    #|SET state = 'uploaded',
+    #|  size = $1,
+    #|  digest = $2
+    #|WHERE id = $3
+    #|  AND generation = $4
+    #|  AND state = 'assembling'
+  tx.execute(sql, params=[total, digest, id, generation]) == 1
 }
 
 ///|
@@ -124,22 +139,48 @@ pub async fn expire_artifacts(
   client : @database.Database,
   now : Int64,
 ) -> Array[ExpiredArtifact] {
+  // language = SQL
+  let update_pipeline_artifact_sql =
+    #|UPDATE pipeline_artifact
+    #|SET state = 'deleted'
+    #|WHERE expires_ms <= $1
+    #|  OR (
+    #|    state IN ('pending', 'assembling', 'uploaded')
+    #|    AND created_ms < $2
+    #|    AND EXISTS (
+    #|      SELECT 1
+    #|      FROM pipeline_job_attempt a
+    #|      WHERE a.id = attempt_id
+    #|        AND a.status = 'completed'
+    #|    )
+    #|  )
+  // language = SQL
+  let update_pipeline_cache_sql =
+    #|UPDATE pipeline_cache
+    #|SET state = 'deleted'
+    #|WHERE artifact_id IN (
+    #|  SELECT id
+    #|  FROM pipeline_artifact
+    #|  WHERE state = 'deleted'
+    #|)
+  // language = SQL
+  let select_pipeline_artifact_sql =
+    #|SELECT a.id, a.storage_key, COALESCE(l.location, 'legacy-fs') AS location
+    #|FROM pipeline_artifact a
+    #|LEFT JOIN pipeline_artifact_location l ON l.artifact_id = a.id
+    #|LEFT JOIN pipeline_blob_garbage g ON g.location = COALESCE(l.location, 'legacy-fs')
+    #|  AND g.key = a.storage_key
+    #|  AND g.kind = 'namespace'
+    #|WHERE a.state = 'deleted'
+    #|  AND (g.not_before_ms IS NULL OR g.not_before_ms <= $1)
+    #|ORDER BY COALESCE(g.not_before_ms, 0), a.id
+    #|LIMIT 100
   ignore(
-    client.execute(
-      "UPDATE pipeline_artifact SET state='deleted' WHERE expires_ms<=$1 OR (state IN ('pending','assembling','uploaded') AND created_ms<$2 AND EXISTS(SELECT 1 FROM pipeline_job_attempt a WHERE a.id=attempt_id AND a.status='completed'))",
-      params=[now, now - 3600000L],
-    ),
+    client.execute(update_pipeline_artifact_sql, params=[now, now - 3600000L]),
   )
-  ignore(
-    client.execute(
-      "UPDATE pipeline_cache SET state='deleted' WHERE artifact_id IN (SELECT id FROM pipeline_artifact WHERE state='deleted')",
-    ),
-  )
+  ignore(client.execute(update_pipeline_cache_sql))
   client
-  .query_all(
-    "SELECT a.id,a.storage_key,COALESCE(l.location,'legacy-fs') AS location FROM pipeline_artifact a LEFT JOIN pipeline_artifact_location l ON l.artifact_id=a.id LEFT JOIN pipeline_blob_garbage g ON g.location=COALESCE(l.location,'legacy-fs') AND g.key=a.storage_key AND g.kind='namespace' WHERE a.state='deleted' AND (g.not_before_ms IS NULL OR g.not_before_ms<=$1) ORDER BY COALESCE(g.not_before_ms,0),a.id LIMIT 100",
-    params=[now],
-  )
+  .query_all(select_pipeline_artifact_sql, params=[now])
   .map(row => {
     id: row.get_name("id"),
     storage_key: row.get_name("storage_key"),
@@ -154,28 +195,28 @@ pub async fn finish_namespace_cleanup(
   location : String,
   key : String,
 ) -> Unit {
-  ignore(
-    tx.execute(
-      "DELETE FROM pipeline_artifact WHERE id=$1 AND state='deleted'",
-      params=[id],
-    ),
-  )
-  ignore(
-    tx.execute(
-      "DELETE FROM pipeline_blob_garbage WHERE location=$1 AND key=$2 AND kind='namespace'",
-      params=[location, key],
-    ),
-  )
+  // language = SQL
+  let delete_pipeline_artifact_sql =
+    #|DELETE FROM pipeline_artifact
+    #|WHERE id = $1
+    #|  AND state = 'deleted'
+  // language = SQL
+  let delete_pipeline_blob_garbage_sql =
+    #|DELETE FROM pipeline_blob_garbage
+    #|WHERE location = $1
+    #|  AND key = $2
+    #|  AND kind = 'namespace'
+  ignore(tx.execute(delete_pipeline_artifact_sql, params=[id]))
+  ignore(tx.execute(delete_pipeline_blob_garbage_sql, params=[location, key]))
 }
 
 ///|
 pub async fn expire_runtime(client : @database.Database, now : Int64) -> Unit {
-  ignore(
-    client.execute(
-      "DELETE FROM pipeline_artifact_runtime WHERE expires_ms<=$1",
-      params=[now],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_artifact_runtime
+    #|WHERE expires_ms <= $1
+  ignore(client.execute(sql, params=[now]))
 }
 
 ///|
@@ -183,11 +224,17 @@ pub async fn namespace_in_use(
   client : @database.Database,
   key : String,
 ) -> Bool {
-  client.query_opt(
-    "SELECT id FROM pipeline_artifact WHERE storage_key=$1 UNION SELECT 1 FROM pipeline_blob_garbage WHERE key=$2 AND kind='namespace'",
-    params=[key, key],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM pipeline_artifact
+    #|WHERE storage_key = $1
+    #|UNION
+    #|SELECT 1
+    #|FROM pipeline_blob_garbage
+    #|WHERE key = $2
+    #|  AND kind = 'namespace'
+  client.query_opt(sql, params=[key, key]) is Some(_)
 }
 
 ///|
@@ -207,10 +254,19 @@ pub async fn user_artifact(
   repo : @domain.RepositoryId,
   now : Int64,
 ) -> StoredArtifact? {
-  let row = client.query_opt(
-    "SELECT a.*, COALESCE(l.location,'legacy-fs') AS storage_location FROM pipeline_artifact a JOIN pipeline_current_run r ON r.id=a.run_id LEFT JOIN pipeline_artifact_location l ON l.artifact_id=a.id WHERE a.id=$1 AND a.run_id=$2 AND a.repository_id=$3 AND a.kind='artifact' AND a.state='ready' AND a.expires_ms>$4",
-    params=[id, run_id.0, repo.0, now],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT a.*, COALESCE(l.location, 'legacy-fs') AS storage_location
+    #|FROM pipeline_artifact a
+    #|JOIN pipeline_current_run r ON r.id = a.run_id
+    #|LEFT JOIN pipeline_artifact_location l ON l.artifact_id = a.id
+    #|WHERE a.id = $1
+    #|  AND a.run_id = $2
+    #|  AND a.repository_id = $3
+    #|  AND a.kind = 'artifact'
+    #|  AND a.state = 'ready'
+    #|  AND a.expires_ms > $4
+  let row = client.query_opt(sql, params=[id, run_id.0, repo.0, now])
   guard row is Some(row) else { return None }
   Some({
     storage_location: row.get_name("storage_location"),

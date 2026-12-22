@@ -4,11 +4,13 @@ pub async fn find_merge(
   repository_id : @domain.RepositoryId,
   number : Int64,
 ) -> MergeRequest? {
+  // language = SQL
+  let sql =
+    $|\{merge_request_select}
+    #|WHERE m.repository_id = $1
+    #|  AND m.number = $2
   client
-  .query_opt(
-    "\{merge_request_select} WHERE m.repository_id = $1 AND m.number = $2",
-    params=[repository_id.0, number],
-  )
+  .query_opt(sql, params=[repository_id.0, number])
   .map(MergeRequest::from_row)
 }
 
@@ -42,12 +44,13 @@ pub async fn revision(
   merge_id : Int64,
   version : Int64,
 ) -> Revision? {
-  client
-  .query_opt(
-    "SELECT * FROM merge_revision WHERE merge_request_id = $1 AND version = $2",
-    params=[merge_id, version],
-  )
-  .map(decode_revision)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM merge_revision
+    #|WHERE merge_request_id = $1
+    #|  AND version = $2
+  client.query_opt(sql, params=[merge_id, version]).map(decode_revision)
 }
 
 ///|
@@ -59,11 +62,13 @@ pub async fn insert_activity(
   body : String,
   version : Int64,
 ) -> Int64 {
+  // language = SQL
+  let sql =
+    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version)
+    #|VALUES ($1, NULLIF(CAST($2 AS BIGINT), 0), $3, $4, $5)
+    #|RETURNING id
   tx
-  .query_one(
-    "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version) VALUES ($1, NULLIF(CAST($2 AS BIGINT), 0), $3, $4, $5) RETURNING id",
-    params=[merge_id, actor_id, kind, body, version],
-  )
+  .query_one(sql, params=[merge_id, actor_id, kind, body, version])
   .get_name("id")
 }
 
@@ -77,20 +82,37 @@ pub async fn list_merges(
   reviewer : Int64,
   offset : Int64,
 ) -> Array[MergeRequest] {
+  // language = SQL
+  let sql =
+    $|\{merge_request_select}
+    #|WHERE m.repository_id = $1
+    #|  AND m.status = $2
+    #|  AND strpos(lower(m.title), lower($3)) > 0
+    #|  AND (CAST($4 AS BIGINT) = 0 OR m.author_id = $5)
+    #|  AND (
+    #|    CAST($6 AS BIGINT) = 0
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM merge_review_request q
+    #|      WHERE q.merge_request_id = m.id
+    #|        AND q.user_id = $7
+    #|        AND q.pending = TRUE
+    #|    )
+    #|  )
+    #|ORDER BY m.number DESC
+    #|LIMIT 51
+    #|OFFSET $8
   client
-  .query_all(
-    "\{merge_request_select} WHERE m.repository_id = $1 AND m.status = $2 AND strpos(lower(m.title), lower($3)) > 0 AND (CAST($4 AS BIGINT) = 0 OR m.author_id = $5) AND (CAST($6 AS BIGINT) = 0 OR EXISTS (SELECT 1 FROM merge_review_request q WHERE q.merge_request_id = m.id AND q.user_id = $7 AND q.pending = TRUE)) ORDER BY m.number DESC LIMIT 51 OFFSET $8",
-    params=[
-      repository_id.0,
-      status,
-      query,
-      author,
-      author,
-      reviewer,
-      reviewer,
-      offset,
-    ],
-  )
+  .query_all(sql, params=[
+    repository_id.0,
+    status,
+    query,
+    author,
+    author,
+    reviewer,
+    reviewer,
+    offset,
+  ])
   .map(MergeRequest::from_row)
 }
 
@@ -120,12 +142,72 @@ pub async fn merge_meta(
   repository_id : @domain.RepositoryId,
   values : Array[Int64],
 ) -> Array[Meta] {
-  client
-  .query_all(
-    "SELECT m.id, m.updated_at, (SELECT COUNT(*) FROM merge_review v JOIN collaboration_access a ON a.repository_id = m.repository_id AND a.user_id = v.user_id AND a.contributor WHERE v.merge_request_id = m.id AND v.version = m.current_version AND (v.user_id <> m.author_id OR EXISTS (SELECT 1 FROM branch_rule b WHERE b.repository_id = m.repository_id AND b.branch = m.target_branch AND b.allow_self_approval = TRUE)) AND v.decision = 'approved') AS approvals, (SELECT COUNT(*) FROM merge_review_request q JOIN collaboration_access a ON a.repository_id = m.repository_id AND a.user_id = q.user_id AND a.contributor WHERE q.merge_request_id = m.id AND q.pending = TRUE) AS requested, CASE WHEN EXISTS (SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation AND (c.state = 'error' OR c.conclusion IN ('failure','timed_out','lost','cancelled'))) THEN 'failure' WHEN EXISTS (SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation AND c.state <> 'completed') THEN 'pending' WHEN EXISTS (SELECT 1 FROM merge_check c WHERE c.merge_request_id = m.id AND c.version = m.current_version AND c.generation = m.check_generation) THEN 'success' ELSE '' END AS checks FROM merge_request m WHERE m.repository_id = $1 AND m.id = ANY($2::bigint[])",
-    params=[repository_id.0, values],
-  )
-  .map(decode_meta)
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  m.id,
+    #|  m.updated_at,
+    #|  (
+    #|    SELECT COUNT(*)
+    #|    FROM merge_review v
+    #|    JOIN collaboration_access a ON a.repository_id = m.repository_id
+    #|      AND a.user_id = v.user_id
+    #|      AND a.contributor
+    #|    WHERE v.merge_request_id = m.id
+    #|      AND v.version = m.current_version
+    #|      AND (
+    #|        v.user_id <> m.author_id
+    #|        OR EXISTS (
+    #|          SELECT 1
+    #|          FROM branch_rule b
+    #|          WHERE b.repository_id = m.repository_id
+    #|            AND b.branch = m.target_branch
+    #|            AND b.allow_self_approval = TRUE
+    #|        )
+    #|      )
+    #|      AND v.decision = 'approved'
+    #|  ) AS approvals,
+    #|  (
+    #|    SELECT COUNT(*)
+    #|    FROM merge_review_request q
+    #|    JOIN collaboration_access a ON a.repository_id = m.repository_id
+    #|      AND a.user_id = q.user_id
+    #|      AND a.contributor
+    #|    WHERE q.merge_request_id = m.id
+    #|      AND q.pending = TRUE
+    #|  ) AS requested, CASE
+    #|    WHEN EXISTS (
+    #|      SELECT 1
+    #|      FROM merge_check c
+    #|      WHERE c.merge_request_id = m.id
+    #|        AND c.version = m.current_version
+    #|        AND c.generation = m.check_generation
+    #|        AND (
+    #|          c.state = 'error'
+    #|          OR c.conclusion IN ('failure', 'timed_out', 'lost', 'cancelled')
+    #|        )
+    #|    ) THEN 'failure'
+    #|    WHEN EXISTS (
+    #|      SELECT 1
+    #|      FROM merge_check c
+    #|      WHERE c.merge_request_id = m.id
+    #|        AND c.version = m.current_version
+    #|        AND c.generation = m.check_generation
+    #|        AND c.state <> 'completed'
+    #|    ) THEN 'pending'
+    #|    WHEN EXISTS (
+    #|      SELECT 1
+    #|      FROM merge_check c
+    #|      WHERE c.merge_request_id = m.id
+    #|        AND c.version = m.current_version
+    #|        AND c.generation = m.check_generation
+    #|    ) THEN 'success'
+    #|    ELSE ''
+    #|  END AS checks
+    #|FROM merge_request m
+    #|WHERE m.repository_id = $1
+    #|  AND m.id = ANY($2::bigint[])
+  client.query_all(sql, params=[repository_id.0, values]).map(decode_meta)
 }
 
 ///|
@@ -134,11 +216,15 @@ pub async fn issue_merges(
   repository_id : @domain.RepositoryId,
   issue_id : @ids.IssueId,
 ) -> Array[MergeRequest] {
+  // language = SQL
+  let sql =
+    $|\{merge_request_select}
+    #|WHERE m.repository_id = $1
+    #|  AND m.issue_id = $2
+    #|ORDER BY m.number DESC
+    #|LIMIT 50
   client
-  .query_all(
-    "\{merge_request_select} WHERE m.repository_id = $1 AND m.issue_id = $2 ORDER BY m.number DESC LIMIT 50",
-    params=[repository_id.0, issue_id.0],
-  )
+  .query_all(sql, params=[repository_id.0, issue_id.0])
   .map(MergeRequest::from_row)
 }
 
@@ -148,12 +234,16 @@ pub async fn activity(
   merge_id : Int64,
   offset : Int64,
 ) -> Array[Activity] {
-  client
-  .query_all(
-    "SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor FROM merge_activity AS a LEFT JOIN \"user\" AS u ON u.id = a.actor_id WHERE a.merge_request_id = $1 ORDER BY a.id DESC LIMIT 51 OFFSET $2",
-    params=[merge_id, offset],
-  )
-  .map(decode_activity)
+  // language = SQL
+  let sql =
+    #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
+    #|FROM merge_activity AS a
+    #|LEFT JOIN "user" AS u ON u.id = a.actor_id
+    #|WHERE a.merge_request_id = $1
+    #|ORDER BY a.id DESC
+    #|LIMIT 51
+    #|OFFSET $2
+  client.query_all(sql, params=[merge_id, offset]).map(decode_activity)
 }
 
 ///|
@@ -172,6 +262,24 @@ pub async fn commit_merges(
   repository_id : @domain.RepositoryId,
   sha : String,
 ) -> Array[Number] {
+  // Sort only the matching numbers after combining both sets of candidates.
+  // language = SQL
+  let commit_pull_requests_sql =
+    #|SELECT number
+    #|FROM (
+    #|  SELECT m.number
+    #|  FROM merge_request m
+    #|  WHERE m.repository_id = $1
+    #|    AND m.merged_sha = $2
+    #|  UNION
+    #|  SELECT m.number
+    #|  FROM merge_revision r
+    #|  JOIN merge_request m ON m.id = r.merge_request_id
+    #|    AND m.current_version = r.version
+    #|  WHERE r.source_sha = $3
+    #|    AND m.repository_id = $4
+    #|) AS matches
+    #|ORDER BY number DESC
   client
   .query_all(commit_pull_requests_sql, params=[
     repository_id.0,
@@ -209,12 +317,24 @@ pub(all) struct MergeRequest {
 }
 
 ///|
+// language = SQL
 let merge_request_select : String =
-  #|SELECT m.*, u.display_name AS author,
+  #|SELECT
+  #|  m.*,
+  #|  u.display_name AS author,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,
-  #|  COALESCE(j.status, '') AS job_status, COALESCE(j.last_error, '') AS job_error,
-  #|  COALESCE((SELECT number FROM issue WHERE id = m.issue_id), 0) AS issue_number
-  #|FROM merge_request AS m JOIN "user" AS u ON u.id = m.author_id
+  #|  COALESCE(j.status, '') AS job_status,
+  #|  COALESCE(j.last_error, '') AS job_error,
+  #|  COALESCE(
+  #|    (
+  #|      SELECT number
+  #|      FROM issue
+  #|      WHERE id = m.issue_id
+  #|    ),
+  #|    0
+  #|  ) AS issue_number
+  #|FROM merge_request AS m
+  #|JOIN "user" AS u ON u.id = m.author_id
   #|LEFT JOIN merge_job AS j ON j.merge_request_id = m.id
 
 ///|
@@ -244,15 +364,3 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     comparison_state: row.get_name("comparison_state"),
   }
 }
-
-///|
-// Sort only the matching numbers after combining both sets of candidates.
-let commit_pull_requests_sql =
-  #|SELECT number FROM (
-  #|  SELECT m.number FROM merge_request m
-  #|  WHERE m.repository_id = $1 AND m.merged_sha = $2
-  #|  UNION
-  #|  SELECT m.number FROM merge_revision r
-  #|  JOIN merge_request m ON m.id = r.merge_request_id AND m.current_version = r.version
-  #|  WHERE r.source_sha = $3 AND m.repository_id = $4
-  #|) AS matches ORDER BY number DESC

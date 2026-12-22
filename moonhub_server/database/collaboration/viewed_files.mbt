@@ -5,10 +5,12 @@ pub async fn view_file(
   merge_id : Int64,
   file_id : String,
 ) -> Int32 {
-  client.execute(
-    "INSERT INTO merge_viewed_file(user_id,merge_request_id,file_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-    params=[actor_id.0, merge_id, file_id],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO merge_viewed_file (user_id, merge_request_id, file_id)
+    #|VALUES ($1, $2, $3)
+    #|ON CONFLICT DO NOTHING
+  client.execute(sql, params=[actor_id.0, merge_id, file_id])
 }
 
 ///|
@@ -18,10 +20,13 @@ pub async fn unview_file(
   merge_id : Int64,
   file_id : String,
 ) -> Int32 {
-  client.execute(
-    "DELETE FROM merge_viewed_file WHERE user_id=$1 AND merge_request_id=$2 AND file_id=$3",
-    params=[actor_id.0, merge_id, file_id],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM merge_viewed_file
+    #|WHERE user_id = $1
+    #|  AND merge_request_id = $2
+    #|  AND file_id = $3
+  client.execute(sql, params=[actor_id.0, merge_id, file_id])
 }
 
 ///|
@@ -41,17 +46,19 @@ pub async fn viewed(
   merge_id : Int64,
   files : Array[String],
 ) -> Array[File] {
+  let placeholders = files.mapi((i, _) => "$" + (i + 3).to_string()).join(",")
+  // language = SQL
+  let sql =
+    #|SELECT file_id
+    #|FROM merge_viewed_file
+    #|WHERE user_id = $1
+    #|  AND merge_request_id = $2
+    $|  AND file_id IN (\{placeholders})
   let params : Array[&@pgclient.ToSql] = [actor_id.0, merge_id]
   for id in files {
     params.push(id)
   }
-  let placeholders = files.mapi((i, _) => "$" + (i + 3).to_string()).join(",")
-  client
-  .query_all(
-    "SELECT file_id FROM merge_viewed_file WHERE user_id=$1 AND merge_request_id=$2 AND file_id IN (\{placeholders})",
-    params~,
-  )
-  .map(decode_file)
+  client.query_all(sql, params~).map(decode_file)
 }
 
 ///|
@@ -77,11 +84,19 @@ pub async fn anchor_counts(
   base_sha : String,
   head_sha : String,
 ) -> Array[Anchors] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  (anchor::jsonb ->> 'old_path') AS old_path,
+    #|  (anchor::jsonb ->> 'new_path') AS new_path,
+    #|  COUNT(*) AS n
+    #|FROM merge_discussion
+    #|WHERE merge_request_id = $1
+    #|  AND (anchor::jsonb ->> 'base_sha') = $2
+    #|  AND (anchor::jsonb ->> 'head_sha') = $3
+    #|GROUP BY 1, 2
   client
-  .query_all(
-    "SELECT (anchor::jsonb->>'old_path') AS old_path,(anchor::jsonb->>'new_path') AS new_path,COUNT(*) AS n FROM merge_discussion WHERE merge_request_id=$1 AND (anchor::jsonb->>'base_sha')=$2 AND (anchor::jsonb->>'head_sha')=$3 GROUP BY 1,2",
-    params=[merge_id, base_sha, head_sha],
-  )
+  .query_all(sql, params=[merge_id, base_sha, head_sha])
   .map(decode_anchors)
 }
 
@@ -95,11 +110,22 @@ pub async fn discussions_for_file(
   old_path : String,
   new_path : String,
 ) -> Array[Identifier] {
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM merge_discussion
+    #|WHERE merge_request_id = $1
+    #|  AND id > $2
+    #|  AND (anchor::jsonb ->> 'base_sha') = $3
+    #|  AND (anchor::jsonb ->> 'head_sha') = $4
+    #|  AND (anchor::jsonb ->> 'old_path') = $5
+    #|  AND (anchor::jsonb ->> 'new_path') = $6
+    #|ORDER BY id
+    #|LIMIT 51
   client
-  .query_all(
-    "SELECT id FROM merge_discussion WHERE merge_request_id=$1 AND id>$2 AND (anchor::jsonb->>'base_sha')=$3 AND (anchor::jsonb->>'head_sha')=$4 AND (anchor::jsonb->>'old_path')=$5 AND (anchor::jsonb->>'new_path')=$6 ORDER BY id LIMIT 51",
-    params=[merge_id, after, base_sha, head_sha, old_path, new_path],
-  )
+  .query_all(sql, params=[
+    merge_id, after, base_sha, head_sha, old_path, new_path,
+  ])
   .map(decode_identifier)
 }
 
@@ -109,10 +135,18 @@ pub async fn file_comments(
   discussion : Int64,
   after : Int64,
 ) -> Array[Activity] {
+  // language = SQL
+  let sql =
+    #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
+    #|FROM merge_activity a
+    #|LEFT JOIN "user" u ON u.id = a.actor_id
+    #|WHERE a.discussion_id = $1
+    #|  AND a.id <> $2
+    #|  AND a.id > $3
+    #|  AND a.kind IN ('comment', 'comment_deleted')
+    #|ORDER BY a.id
+    #|LIMIT 51
   client
-  .query_all(
-    "SELECT a.*,COALESCE(u.display_name,'Moonhub') AS actor FROM merge_activity a LEFT JOIN \"user\" u ON u.id=a.actor_id WHERE a.discussion_id=$1 AND a.id<>$2 AND a.id>$3 AND a.kind IN ('comment','comment_deleted') ORDER BY a.id LIMIT 51",
-    params=[discussion, discussion, after],
-  )
+  .query_all(sql, params=[discussion, discussion, after])
   .map(decode_activity)
 }

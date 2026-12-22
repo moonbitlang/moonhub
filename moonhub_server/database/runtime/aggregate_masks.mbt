@@ -17,12 +17,24 @@ pub async fn mask_owner(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> MaskOwner {
-  decode_mask_owner(
-    tx.query_one(
-      "SELECT COALESCE(public_run_id,id) AS public_id,EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE jsonb_typeof(definition_json::jsonb->'jobs') WHEN 'array' THEN definition_json::jsonb->'jobs' WHEN 'object' THEN jsonb_path_query_array(definition_json::jsonb->'jobs', '$.*') ELSE '[]'::jsonb END) j WHERE jsonb_typeof(j.value::jsonb->'reusable_call')='object') AS has_calls FROM pipeline_current_run WHERE id=$1",
-      params=[run_id.0],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  COALESCE(public_run_id, id) AS public_id,
+    #|  EXISTS (
+    #|    SELECT 1
+    #|    FROM jsonb_array_elements_text(
+    #|      CASE jsonb_typeof(definition_json::jsonb -> 'jobs')
+    #|        WHEN 'array' THEN definition_json::jsonb -> 'jobs'
+    #|        WHEN 'object' THEN jsonb_path_query_array(definition_json::jsonb -> 'jobs', '$.*')
+    #|        ELSE '[]'::jsonb
+    #|      END
+    #|    ) j
+    #|    WHERE jsonb_typeof(j.value::jsonb -> 'reusable_call') = 'object'
+    #|  ) AS has_calls
+    #|FROM pipeline_current_run
+    #|WHERE id = $1
+  decode_mask_owner(tx.query_one(sql, params=[run_id.0]))
 }
 
 ///|
@@ -30,12 +42,13 @@ pub async fn has_overflow(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT digest FROM pipeline_call_secret_hash WHERE public_run_id=$1 AND units=0",
-    params=[public_id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT digest
+    #|FROM pipeline_call_secret_hash
+    #|WHERE public_run_id = $1
+    #|  AND units = 0
+  tx.query_opt(sql, params=[public_id.0]).map(_ => ())
 }
 
 ///|
@@ -43,12 +56,12 @@ pub async fn mask_count(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Int64 {
-  tx
-  .query_one(
-    "SELECT count(*) AS n FROM pipeline_call_secret_hash WHERE public_run_id=$1",
-    params=[public_id.0],
-  )
-  .get_name("n")
+  // language = SQL
+  let sql =
+    #|SELECT count(*) AS n
+    #|FROM pipeline_call_secret_hash
+    #|WHERE public_run_id = $1
+  tx.query_one(sql, params=[public_id.0]).get_name("n")
 }
 
 ///|
@@ -62,14 +75,19 @@ fn decode_secret_value(row : @pgclient.Row) -> SecretValue raise {
 }
 
 ///|
+// language = SQL
+let select_pipeline_secret_delivery_sql : String =
+  #|SELECT value
+  #|FROM pipeline_secret_delivery
+  #|WHERE attempt_id = $1
+
+///|
 pub async fn delivered_masks(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Array[SecretValue] {
   tx
-  .query_all("SELECT value FROM pipeline_secret_delivery WHERE attempt_id=$1", params=[
-    attempt_id.0,
-  ])
+  .query_all(select_pipeline_secret_delivery_sql, params=[attempt_id.0])
   .map(decode_secret_value)
 }
 
@@ -78,10 +96,12 @@ pub async fn insert_overflow(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES($1,'overflow',0) ON CONFLICT DO NOTHING",
-    params=[public_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_call_secret_hash (public_run_id, digest, units)
+    #|VALUES ($1, 'overflow', 0)
+    #|ON CONFLICT DO NOTHING
+  tx.execute(sql, params=[public_id.0])
 }
 
 ///|
@@ -91,10 +111,12 @@ pub async fn insert_mask(
   digest : String,
   units : Int64,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_call_secret_hash(public_run_id,digest,units) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-    params=[public_id.0, digest, units],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_call_secret_hash (public_run_id, digest, units)
+    #|VALUES ($1, $2, $3)
+    #|ON CONFLICT DO NOTHING
+  tx.execute(sql, params=[public_id.0, digest, units])
 }
 
 ///|
@@ -113,10 +135,10 @@ pub async fn call_masks(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Array[MaskDigest] {
-  tx
-  .query_all(
-    "SELECT digest,units FROM pipeline_call_secret_hash WHERE public_run_id=$1",
-    params=[public_id.0],
-  )
-  .map(decode_mask_digest)
+  // language = SQL
+  let sql =
+    #|SELECT digest, units
+    #|FROM pipeline_call_secret_hash
+    #|WHERE public_run_id = $1
+  tx.query_all(sql, params=[public_id.0]).map(decode_mask_digest)
 }

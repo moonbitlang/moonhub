@@ -6,11 +6,15 @@ pub struct Name {
 
 ///|
 pub async fn local_name(client : @database.Database, id : Int64) -> Name? {
+  // language = SQL
+  let sql =
+    #|SELECT t.name_key AS owner, r.name
+    #|FROM repository AS r
+    #|JOIN team AS t ON t.id = r.team_id
+    #|WHERE r.id = $1
+    #|  AND r.ready = TRUE
   client
-  .query_opt(
-    "SELECT t.name_key AS owner, r.name FROM repository AS r JOIN team AS t ON t.id = r.team_id WHERE r.id = $1 AND r.ready = TRUE",
-    params=[id],
-  )
+  .query_opt(sql, params=[id])
   .map(row => Name::{
     owner: row.get_name("owner"),
     name: row.get_name("name"),
@@ -28,11 +32,16 @@ pub async fn local_id(
   owner : String,
   name : String,
 ) -> Identifier? {
+  // language = SQL
+  let sql =
+    #|SELECT r.id
+    #|FROM repository AS r
+    #|JOIN team AS t ON t.id = r.team_id
+    #|WHERE t.name_key = $1
+    #|  AND r.name = $2
+    #|  AND r.ready = TRUE
   client
-  .query_opt(
-    "SELECT r.id FROM repository AS r JOIN team AS t ON t.id = r.team_id WHERE t.name_key = $1 AND r.name = $2 AND r.ready = TRUE",
-    params=[owner, name],
-  )
+  .query_opt(sql, params=[owner, name])
   .map(row => Identifier::{ id: row.get_name("id"), })
 }
 
@@ -42,16 +51,21 @@ pub async fn pin_local(
   id : Int64,
   source_id : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE repository_job SET source_kind = 'local', source_repository_id = $1 WHERE repository_id = $2",
-    params=[id, source_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_job
+    #|SET source_kind = 'local',
+    #|  source_repository_id = $1
+    #|WHERE repository_id = $2
+  client.execute(sql, params=[id, source_id])
 }
 
 ///|
 pub async fn pin_external(client : @database.Database, id : Int64) -> Int32 {
-  client.execute(
-    "UPDATE repository_job SET source_kind = 'external' WHERE repository_id = $1",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_job
+    #|SET source_kind = 'external'
+    #|WHERE repository_id = $1
+  client.execute(sql, params=[id])
 }

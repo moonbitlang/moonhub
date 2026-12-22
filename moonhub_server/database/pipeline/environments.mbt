@@ -3,11 +3,14 @@ pub async fn environment_names(
   client : @database.Database,
   repository_id : @ids.RepositoryId,
 ) -> Array[String] {
+  // language = SQL
+  let sql =
+    #|SELECT name
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+    #|ORDER BY name
   client
-  .query_all(
-    "SELECT name FROM repository_deployment_environment WHERE repository_id=$1 ORDER BY name",
-    params=[repository_id.0],
-  )
+  .query_all(sql, params=[repository_id.0])
   .map(row => row.get_name("name"))
 }
 
@@ -17,9 +20,11 @@ pub async fn has_environment(
   repository_id : @ids.RepositoryId,
   name : String,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT id FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2",
-    params=[repository_id.0, name],
-  )
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+    #|  AND name = $2
+  tx.query_opt(sql, params=[repository_id.0, name]) is Some(_)
 }

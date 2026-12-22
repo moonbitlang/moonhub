@@ -12,17 +12,24 @@ pub async fn count_active_tokens(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int64 {
-  let row = tx.query_one(
-    (
-      #|SELECT COUNT(*) AS n FROM access_token a
-      #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
-      #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-      #|WHERE a.user_id = $1 AND a.revoked_at IS NULL AND a.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-      #|AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL
-      #|AND parent.revoked_at IS NULL AND parent.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')))
-    ),
-    params=[user_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT COUNT(*) AS n
+    #|FROM access_token a
+    #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
+    #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
+    #|WHERE a.user_id = $1
+    #|  AND a.revoked_at IS NULL
+    #|  AND a.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND (
+    #|    d.token_id IS NULL
+    #|    OR (
+    #|      d.repository_id IS NOT NULL
+    #|      AND parent.revoked_at IS NULL
+    #|      AND parent.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|    )
+    #|  )
+  let row = tx.query_one(sql, params=[user_id.0])
   row.get_name("n")
 }
 
@@ -31,10 +38,13 @@ pub async fn is_active(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Bool {
-  tx.query_opt("SELECT id FROM \"user\" WHERE id = $1 AND status = 'active'", params=[
-    user_id.0,
-  ])
-  is Some(_)
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM "user"
+    #|WHERE id = $1
+    #|  AND status = 'active'
+  tx.query_opt(sql, params=[user_id.0]) is Some(_)
 }
 
 ///|
@@ -46,17 +56,29 @@ pub async fn insert_token(
   permission : @permissions.TokenPermissions,
   days : Int64,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO access_token(user_id, name, token_hash, permission, permission_set, expires_at) VALUES ($1, $2, $3, $4, $5, to_char(clock_timestamp() AT TIME ZONE 'UTC' + ($6::bigint) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS'))",
-    params=[
-      user_id.0,
-      name,
-      token_hash,
-      permission.primary(),
-      permission.encode(),
-      days,
-    ],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO access_token (user_id, name, token_hash, permission, permission_set, expires_at)
+    #|VALUES
+    #|  (
+    #|    $1,
+    #|    $2,
+    #|    $3,
+    #|    $4,
+    #|    $5,
+    #|    to_char(
+    #|      clock_timestamp() AT TIME ZONE 'UTC' + ($6::bigint) * interval '1 day',
+    #|      'YYYY-MM-DD HH24:MI:SS'
+    #|    )
+    #|  )
+  tx.execute(sql, params=[
+    user_id.0,
+    name,
+    token_hash,
+    permission.primary(),
+    permission.encode(),
+    days,
+  ])
 }
 
 ///|
@@ -64,11 +86,23 @@ pub async fn access_tokens(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[AccessToken] {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  id,
+    #|  name,
+    #|  COALESCE(permission_set, permission) AS permission,
+    #|  expires_at,
+    #|  revoked_at
+    #|FROM access_token
+    #|WHERE user_id = $1
+    #|ORDER BY (
+    #|  revoked_at IS NULL
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|) DESC, id DESC
+    #|LIMIT 100
   client
-  .query_all(
-    "SELECT id, name, COALESCE(permission_set, permission) AS permission, expires_at, revoked_at FROM access_token WHERE user_id = $1 ORDER BY (revoked_at IS NULL AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')) DESC, id DESC LIMIT 100",
-    params=[user_id.0],
-  )
+  .query_all(sql, params=[user_id.0])
   .map(row => {
     id: row.get_name("id"),
     name: row.get_name("name"),
@@ -84,10 +118,17 @@ pub async fn revoke_access_token(
   id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE access_token SET revoked_at = COALESCE(revoked_at, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')) WHERE id = $1 AND user_id = $2",
-    params=[id, user_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE access_token
+    #|SET
+    #|  revoked_at = COALESCE(
+    #|    revoked_at,
+    #|    to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  )
+    #|WHERE id = $1
+    #|  AND user_id = $2
+  tx.execute(sql, params=[id, user_id.0])
 }
 
 ///|
@@ -112,23 +153,36 @@ pub async fn find_token(
   reader : @database.DbReadSnapshot,
   token_hash : String,
 ) -> TokenLookup {
-  guard reader.query_opt(
-      (
-        #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.id AS token_id,
-        #|  COALESCE(a.permission_set, a.permission) AS permission,
-        #|  a.expires_at, d.token_id AS delegation, d.repository_id
-        #|FROM access_token a
-        #|JOIN "user" u ON u.id = a.user_id
-        #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
-        #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
-        #|WHERE a.token_hash = $1 AND a.revoked_at IS NULL AND a.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-        #|  AND u.status = 'active'
-        #|  AND (d.token_id IS NULL OR (d.repository_id IS NOT NULL AND parent.user_id = a.user_id
-        #|       AND parent.revoked_at IS NULL AND parent.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')))
-      ),
-      params=[token_hash],
-    )
-    is Some(row) else {
+  // language = SQL
+  let sql =
+    #|SELECT
+    #|  u.id,
+    #|  u.name_key,
+    #|  u.display_name,
+    #|  u.is_site_admin,
+    #|  a.id AS token_id,
+    #|  COALESCE(a.permission_set, a.permission) AS permission,
+    #|  a.expires_at,
+    #|  d.token_id AS delegation,
+    #|  d.repository_id
+    #|FROM access_token a
+    #|JOIN "user" u ON u.id = a.user_id
+    #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
+    #|LEFT JOIN access_token parent ON parent.id = d.parent_token_id
+    #|WHERE a.token_hash = $1
+    #|  AND a.revoked_at IS NULL
+    #|  AND a.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND u.status = 'active'
+    #|  AND (
+    #|    d.token_id IS NULL
+    #|    OR (
+    #|      d.repository_id IS NOT NULL
+    #|      AND parent.user_id = a.user_id
+    #|      AND parent.revoked_at IS NULL
+    #|      AND parent.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|    )
+    #|  )
+  guard reader.query_opt(sql, params=[token_hash]) is Some(row) else {
     return Missing
   }
   guard @permissions.TokenPermissions::parse(row.get_name("permission"))

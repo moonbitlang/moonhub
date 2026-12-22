@@ -4,12 +4,15 @@ pub async fn eligible_assignee(
   team_id : Int64,
   id : @domain.UserId,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT u.id FROM \"user\" AS u JOIN team_member AS tm ON tm.user_id = u.id WHERE tm.team_id = $1 AND u.id = $2 AND u.status = 'active'",
-    params=[team_id, id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT u.id
+    #|FROM "user" AS u
+    #|JOIN team_member AS tm ON tm.user_id = u.id
+    #|WHERE tm.team_id = $1
+    #|  AND u.id = $2
+    #|  AND u.status = 'active'
+  tx.query_opt(sql, params=[team_id, id.0]).map(_ => ())
 }
 
 ///|
@@ -19,18 +22,16 @@ pub async fn issue_access(
   actor_id : @domain.UserId,
   author_id : @domain.UserId,
 ) -> Unit? {
-  tx
-  .query_opt(
-    (
-      #|SELECT u.id
-      #|FROM "user" AS u
-      #|LEFT JOIN team_member AS m ON m.team_id = $1 AND m.user_id = u.id
-      #|WHERE u.id = $2 AND u.status = 'active'
-      #|  AND (u.id = $3 OR u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
-    ),
-    params=[team_id, actor_id.0, author_id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT u.id
+    #|FROM "user" AS u
+    #|LEFT JOIN team_member AS m ON m.team_id = $1
+    #|  AND m.user_id = u.id
+    #|WHERE u.id = $2
+    #|  AND u.status = 'active'
+    #|  AND (u.id = $3 OR u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+  tx.query_opt(sql, params=[team_id, actor_id.0, author_id.0]).map(_ => ())
 }
 
 ///|
@@ -48,12 +49,12 @@ pub async fn next_issue(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> NextIssue {
-  decode_nextissue(
-    tx.query_one(
-      "SELECT COALESCE(MAX(number), 0) + 1 AS number FROM issue WHERE repository_id = $1",
-      params=[repository_id.0],
-    ),
-  )
+  // language = SQL
+  let sql =
+    #|SELECT COALESCE(MAX(number), 0) + 1 AS number
+    #|FROM issue
+    #|WHERE repository_id = $1
+  decode_nextissue(tx.query_one(sql, params=[repository_id.0]))
 }
 
 ///|
@@ -76,18 +77,20 @@ pub async fn insert_issue(
   description : String,
   assignee : @domain.UserId?,
 ) -> Identifier {
+  // language = SQL
+  let sql =
+    #|INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id)
+    #|VALUES ($1, $2, $3, $4, $5, $6)
+    #|RETURNING id
   decode_identifier(
-    tx.query_one(
-      "INSERT INTO issue (repository_id, number, author_id, title, description, assignee_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-      params=[
-        repository_id.0,
-        number.0,
-        actor_id.0,
-        title,
-        description,
-        assignee.map(id => id.0),
-      ],
-    ),
+    tx.query_one(sql, params=[
+      repository_id.0,
+      number.0,
+      actor_id.0,
+      title,
+      description,
+      assignee.map(id => id.0),
+    ]),
   )
 }
 
@@ -97,10 +100,11 @@ pub async fn open_issue(
   id : Int64,
   actor_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES ($1, $2, 'opened')",
-    params=[id, actor_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO issue_activity (issue_id, actor_id, kind)
+    #|VALUES ($1, $2, 'opened')
+  tx.execute(sql, params=[id, actor_id.0])
 }
 
 ///|
@@ -109,13 +113,13 @@ pub async fn lock_issue(
   repository_id : @domain.RepositoryId,
   number : @ids.IssueNumber,
 ) -> Issue? {
-  tx
-  .query_opt(
-    "\{issue_select} WHERE i.repository_id = $1 AND i.number = $2" +
-    " FOR UPDATE OF i",
-    params=[repository_id.0, number.0],
-  )
-  .map(Issue::from_row)
+  // language = SQL
+  let sql =
+    $|\{issue_select}
+    #|WHERE i.repository_id = $1
+    #|  AND i.number = $2
+    #|FOR UPDATE OF i
+  tx.query_opt(sql, params=[repository_id.0, number.0]).map(Issue::from_row)
 }
 
 ///|
@@ -125,12 +129,12 @@ pub async fn insert_issue_comment(
   actor_id : @domain.UserId,
   body : String,
 ) -> Int64 {
-  tx
-  .query_one(
-    "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES ($1, $2, 'comment', $3) RETURNING id",
-    params=[issue_id.0, actor_id.0, body],
-  )
-  .get_name("id")
+  // language = SQL
+  let sql =
+    #|INSERT INTO issue_activity (issue_id, actor_id, kind, body)
+    #|VALUES ($1, $2, 'comment', $3)
+    #|RETURNING id
+  tx.query_one(sql, params=[issue_id.0, actor_id.0, body]).get_name("id")
 }
 
 ///|
@@ -138,10 +142,12 @@ pub async fn touch_issue(
   tx : @database.DbTransaction,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE issue SET updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $1",
-    params=[issue_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE issue
+    #|SET updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+  tx.execute(sql, params=[issue_id.0])
 }
 
 ///|
@@ -152,10 +158,22 @@ pub async fn edit_issue(
   assignee : @domain.UserId?,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE issue SET title = $1, description = $2, assignee_id = $3, edit_version = edit_version + 1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $4",
-    params=[title, description, assignee.map(id => id.0), issue_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE issue
+    #|SET
+    #|  title = $1,
+    #|  description = $2,
+    #|  assignee_id = $3,
+    #|  edit_version = edit_version + 1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $4
+  tx.execute(sql, params=[
+    title,
+    description,
+    assignee.map(id => id.0),
+    issue_id.0,
+  ])
 }
 
 ///|
@@ -164,10 +182,11 @@ pub async fn record_edit(
   issue_id : @ids.IssueId,
   actor_id : @domain.UserId,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO issue_activity (issue_id, actor_id, kind) VALUES ($1, $2, 'assigned')",
-    params=[issue_id.0, actor_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO issue_activity (issue_id, actor_id, kind)
+    #|VALUES ($1, $2, 'assigned')
+  tx.execute(sql, params=[issue_id.0, actor_id.0])
 }
 
 ///|
@@ -176,10 +195,19 @@ pub async fn set_issue_status(
   status : String,
   issue_id : @ids.IssueId,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE issue SET status = $1, closed_at = CASE WHEN $2 = 'closed' THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END, edit_version = edit_version + 1, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE id = $3",
-    params=[status, status, issue_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE issue
+    #|SET
+    #|  status = $1,
+    #|  closed_at = CASE
+    #|    WHEN $2 = 'closed' THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|    ELSE NULL
+    #|  END,
+    #|  edit_version = edit_version + 1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $3
+  tx.execute(sql, params=[status, status, issue_id.0])
 }
 
 ///|
@@ -190,10 +218,11 @@ pub async fn record_issue_activity(
   action : String,
   body : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES ($1, $2, $3, $4)",
-    params=[issue_id.0, actor_id.0, action, body],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO issue_activity (issue_id, actor_id, kind, body)
+    #|VALUES ($1, $2, $3, $4)
+  tx.execute(sql, params=[issue_id.0, actor_id.0, action, body])
 }
 
 ///|
@@ -203,9 +232,6 @@ pub async fn updated_issue(
   number : @ids.IssueNumber,
 ) -> Issue {
   Issue::from_row(
-    tx.query_one(
-      "\{issue_select} WHERE i.repository_id = $1 AND i.number = $2",
-      params=[repository_id.0, number.0],
-    ),
+    tx.query_one(issue_by_number_sql, params=[repository_id.0, number.0]),
   )
 }

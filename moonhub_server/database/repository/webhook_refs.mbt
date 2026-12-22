@@ -9,19 +9,37 @@ pub async fn prepare_webhook(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO webhook_ref_intent(repository_id,actor_id,deploy_key_id,source_key,reference,old_sha,new_sha,state) SELECT $1,$2,$3,$4,$5,$6,$7,'prepared' WHERE EXISTS(SELECT 1 FROM repository_webhook WHERE repository_id=$8 AND active=TRUE AND strpos(',' || events || ',',',push,')>0) ON CONFLICT DO NOTHING",
-    params=[
-      repository_id.0,
-      actor_id.map(id => id.0),
-      deploy_key_id,
-      source_key,
-      reference,
-      old_sha,
-      new_sha,
-      repository_id.0,
-    ],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO webhook_ref_intent (
+    #|  repository_id,
+    #|  actor_id,
+    #|  deploy_key_id,
+    #|  source_key,
+    #|  reference,
+    #|  old_sha,
+    #|  new_sha,
+    #|  state
+    #|)
+    #|SELECT $1, $2, $3, $4, $5, $6, $7, 'prepared'
+    #|WHERE EXISTS (
+    #|  SELECT 1
+    #|  FROM repository_webhook
+    #|  WHERE repository_id = $8
+    #|    AND active = TRUE
+    #|    AND strpos(',' || events || ',', ',push,') > 0
+    #|)
+    #|ON CONFLICT DO NOTHING
+  tx.execute(sql, params=[
+    repository_id.0,
+    actor_id.map(id => id.0),
+    deploy_key_id,
+    source_key,
+    reference,
+    old_sha,
+    new_sha,
+    repository_id.0,
+  ])
 }
 
 ///|
@@ -34,10 +52,24 @@ pub async fn finish_webhook(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE webhook_ref_intent SET state=$1 WHERE repository_id=$2 AND source_key=$3 AND reference=$4 AND old_sha=$5 AND new_sha=$6 AND state='prepared'",
-    params=[state, repository_id.0, source_key, reference, old_sha, new_sha],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE webhook_ref_intent
+    #|SET state = $1
+    #|WHERE repository_id = $2
+    #|  AND source_key = $3
+    #|  AND reference = $4
+    #|  AND old_sha = $5
+    #|  AND new_sha = $6
+    #|  AND state = 'prepared'
+  tx.execute(sql, params=[
+    state,
+    repository_id.0,
+    source_key,
+    reference,
+    old_sha,
+    new_sha,
+  ])
 }
 
 ///|
@@ -45,11 +77,15 @@ pub async fn webhook_refs(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefIntent] {
+  // language = SQL
+  let sql =
+    #|SELECT id, reference, old_sha, new_sha
+    #|FROM webhook_ref_intent
+    #|WHERE repository_id = $1
+    #|  AND state = 'prepared'
+    #|ORDER BY id
   client
-  .query_all(
-    "SELECT id,reference,old_sha,new_sha FROM webhook_ref_intent WHERE repository_id=$1 AND state='prepared' ORDER BY id",
-    params=[repository_id.0],
-  )
+  .query_all(sql, params=[repository_id.0])
   .map(row => RefIntent::{
     id: row.get_name("id"),
     reference: row.get_name("reference"),
@@ -64,10 +100,13 @@ pub async fn recover_webhook(
   state : String,
   id : Int64,
 ) -> Int32 {
-  client.execute(
-    "UPDATE webhook_ref_intent SET state=$1 WHERE id=$2 AND state='prepared'",
-    params=[state, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE webhook_ref_intent
+    #|SET state = $1
+    #|WHERE id = $2
+    #|  AND state = 'prepared'
+  client.execute(sql, params=[state, id])
 }
 
 ///|
@@ -76,10 +115,13 @@ pub async fn deploy_key(
   key_id : Int64,
   repository_id : @domain.RepositoryId,
 ) -> Unit? {
-  tx
-  .query_opt(
-    "SELECT id FROM repository_deploy_key WHERE id=$1 AND repository_id=$2 AND write_access=TRUE AND revoked_at IS NULL",
-    params=[key_id, repository_id.0],
-  )
-  .map(_ => ())
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM repository_deploy_key
+    #|WHERE id = $1
+    #|  AND repository_id = $2
+    #|  AND write_access = TRUE
+    #|  AND revoked_at IS NULL
+  tx.query_opt(sql, params=[key_id, repository_id.0]).map(_ => ())
 }

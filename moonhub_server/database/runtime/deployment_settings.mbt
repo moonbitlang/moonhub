@@ -17,34 +17,53 @@ pub async fn environments(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[DeploymentEnvironment] {
-  let rows = client.query_all(
-    "SELECT * FROM repository_deployment_environment WHERE repository_id=$1 ORDER BY name",
-    params=[repository_id.0],
-  )
+  // language = SQL
+  let select_repository_deployment_environment_sql =
+    #|SELECT *
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+    #|ORDER BY name
+  // language = SQL
+  let list_environment_variables_sql =
+    #|SELECT name, value, version
+    #|FROM deployment_environment_variable
+    #|WHERE environment_id = $1
+    #|ORDER BY name
+  // language = SQL
+  let select_reviewers_sql =
+    #|SELECT id, name_key, display_name
+    #|FROM "user"
+    #|WHERE id IN (
+    #|  SELECT CAST(value AS BIGINT)
+    #|  FROM jsonb_array_elements_text($1::text::jsonb)
+    #|)
+    #|ORDER BY name_key
+  // language = SQL
+  let select_deployment_environment_secret_sql =
+    #|SELECT name, version
+    #|FROM deployment_environment_secret
+    #|WHERE environment_id = $1
+  let rows = client.query_all(select_repository_deployment_environment_sql, params=[
+    repository_id.0,
+  ])
   [
     for row in rows => {
       let id : Int64 = row.get_name("id")
       let variables : Map[String, String] = Map([])
       let variable_versions : Map[String, Int64] = Map([])
-      for
-        value in client.query_all(
-          "SELECT name,value,version FROM deployment_environment_variable WHERE environment_id=$1 ORDER BY name",
-          params=[id],
-        ) {
+      for value in client.query_all(list_environment_variables_sql, params=[id]) {
         let name : String = value.get_name("name")
         variables[name] = value.get_name("value")
         variable_versions[name] = value.get_name("version")
       }
-      let users = client.query_all(
-        "SELECT id,name_key,display_name FROM \"user\" WHERE id IN (SELECT CAST(value AS BIGINT) FROM jsonb_array_elements_text($1::text::jsonb)) ORDER BY name_key",
-        params=[(row.get_name("reviewers_json") : String)],
-      )
+      let users = client.query_all(select_reviewers_sql, params=[
+        (row.get_name("reviewers_json") : String),
+      ])
       let secrets : Map[String, Int64] = Map([])
       for
-        value in client.query_all(
-          "SELECT name,version FROM deployment_environment_secret WHERE environment_id=$1",
-          params=[id],
-        ) {
+        value in client.query_all(select_deployment_environment_secret_sql, params=[
+          id,
+        ]) {
         secrets[value.get_name("name")] = value.get_name("version")
       }
       {
@@ -74,11 +93,7 @@ pub async fn valid_reviewer(
   repository_id : @domain.RepositoryId,
   reviewer : Int64,
 ) -> Bool {
-  tx.query_opt(
-    "SELECT u.id FROM \"user\" u JOIN repository r ON r.id=$1 LEFT JOIN team_member tm ON tm.team_id=r.team_id AND tm.user_id=u.id WHERE u.id=$2 AND u.status='active' AND (u.is_site_admin=TRUE OR tm.role IN ('owner','admin','member'))",
-    params=[repository_id.0, reviewer],
-  )
-  is Some(_)
+  tx.query_opt(select_user_sql, params=[repository_id.0, reviewer]) is Some(_)
 }
 
 ///|
@@ -93,11 +108,14 @@ pub async fn environment_version(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> EnvironmentVersion? {
+  // language = SQL
+  let sql =
+    #|SELECT id, version
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+    #|  AND name = $2
   tx
-  .query_opt(
-    "SELECT id,version FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2",
-    params=[repository_id.0, name],
-  )
+  .query_opt(sql, params=[repository_id.0, name])
   .map(row => { id: row.get_name("id"), version: row.get_name("version"), })
 }
 
@@ -107,10 +125,13 @@ pub async fn update_reviewers(
   reviewers : Array[Int64],
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE repository_deployment_environment SET reviewers_json=$1,version=version+1 WHERE id=$2",
-    params=[ToJson::to_json(reviewers).stringify(), id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE repository_deployment_environment
+    #|SET reviewers_json = $1,
+    #|  version = version + 1
+    #|WHERE id = $2
+  tx.execute(sql, params=[ToJson::to_json(reviewers).stringify(), id])
 }
 
 ///|
@@ -119,10 +140,17 @@ pub async fn cancel_environment_attempts(
   now : Int64,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE pipeline_job_attempt SET cancel_at_ms=COALESCE(cancel_at_ms,$1) WHERE status<>'completed' AND job_id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=$2)",
-    params=[now, id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job_attempt
+    #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
+    #|WHERE status <> 'completed'
+    #|  AND job_id IN (
+    #|    SELECT job_id
+    #|    FROM pipeline_job_deployment
+    #|    WHERE environment_id = $2
+    #|  )
+  tx.execute(sql, params=[now, id])
 }
 
 ///|
@@ -130,10 +158,17 @@ pub async fn release_environment_slots(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM pipeline_concurrency_slot WHERE job_id IN (SELECT j.id FROM pipeline_job j JOIN pipeline_job_deployment d ON d.job_id=j.id WHERE d.environment_id=$1 AND j.status='queued')",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM pipeline_concurrency_slot
+    #|WHERE job_id IN (
+    #|  SELECT j.id
+    #|  FROM pipeline_job j
+    #|  JOIN pipeline_job_deployment d ON d.job_id = j.id
+    #|  WHERE d.environment_id = $1
+    #|    AND j.status = 'queued'
+    #|)
+  tx.execute(sql, params=[id])
 }
 
 ///|
@@ -141,10 +176,17 @@ pub async fn reset_environment_jobs(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE pipeline_job SET status='waiting' WHERE status='queued' AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=$1)",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job
+    #|SET status = 'waiting'
+    #|WHERE status = 'queued'
+    #|  AND id IN (
+    #|    SELECT job_id
+    #|    FROM pipeline_job_deployment
+    #|    WHERE environment_id = $1
+    #|  )
+  tx.execute(sql, params=[id])
 }
 
 ///|
@@ -152,10 +194,12 @@ pub async fn environment_count(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
-  let row = tx.query_one(
-    "SELECT count(*) AS n FROM repository_deployment_environment WHERE repository_id=$1",
-    params=[repository_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT count(*) AS n
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+  let row = tx.query_one(sql, params=[repository_id.0])
   row.get_name("n")
 }
 
@@ -166,10 +210,15 @@ pub async fn insert_environment(
   name : String,
   reviewers : Array[Int64],
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO repository_deployment_environment(repository_id,name,reviewers_json) VALUES($1,$2,$3)",
-    params=[repository_id.0, name, ToJson::to_json(reviewers).stringify()],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_deployment_environment (repository_id, name, reviewers_json)
+    #|VALUES ($1, $2, $3)
+  tx.execute(sql, params=[
+    repository_id.0,
+    name,
+    ToJson::to_json(reviewers).stringify(),
+  ])
 }
 
 ///|
@@ -179,11 +228,15 @@ pub async fn find_environment_version(
   name : String,
   version : Int64,
 ) -> Int64? {
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+    #|  AND name = $2
+    #|  AND version = $3
   tx
-  .query_opt(
-    "SELECT id FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2 AND version=$3",
-    params=[repository_id.0, name, version],
-  )
+  .query_opt(sql, params=[repository_id.0, name, version])
   .map(row => row.get_name("id"))
 }
 
@@ -192,10 +245,20 @@ pub async fn cancel_environment_jobs(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE pipeline_job SET status='completed',conclusion='cancelled',scheduling_error='Deployment environment was deleted' WHERE status IN ('waiting','queued') AND id IN (SELECT job_id FROM pipeline_job_deployment WHERE environment_id=$1)",
-    params=[id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE pipeline_job
+    #|SET
+    #|  status = 'completed',
+    #|  conclusion = 'cancelled',
+    #|  scheduling_error = 'Deployment environment was deleted'
+    #|WHERE status IN ('waiting', 'queued')
+    #|  AND id IN (
+    #|    SELECT job_id
+    #|    FROM pipeline_job_deployment
+    #|    WHERE environment_id = $1
+    #|  )
+  tx.execute(sql, params=[id])
 }
 
 ///|
@@ -203,9 +266,11 @@ pub async fn delete_environment(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  tx.execute("DELETE FROM repository_deployment_environment WHERE id=$1", params=[
-    id,
-  ])
+  // language = SQL
+  let sql =
+    #|DELETE FROM repository_deployment_environment
+    #|WHERE id = $1
+  tx.execute(sql, params=[id])
 }
 
 ///|
@@ -214,11 +279,14 @@ pub async fn find_environment(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> Int64? {
+  // language = SQL
+  let sql =
+    #|SELECT id
+    #|FROM repository_deployment_environment
+    #|WHERE repository_id = $1
+    #|  AND name = $2
   tx
-  .query_opt(
-    "SELECT id FROM repository_deployment_environment WHERE repository_id=$1 AND name=$2",
-    params=[repository_id.0, name],
-  )
+  .query_opt(sql, params=[repository_id.0, name])
   .map(row => row.get_name("id"))
 }
 
@@ -239,12 +307,13 @@ pub async fn environment_value_version(
   secret : Bool,
 ) -> Int64? {
   let table = environment_value_table(secret)
-  tx
-  .query_opt(
-    "SELECT version FROM \{table} WHERE environment_id=$1 AND name=$2",
-    params=[id, name],
-  )
-  .map(row => row.get_name("version"))
+  // language = SQL
+  let sql =
+    #|SELECT version
+    $|FROM \{table}
+    #|WHERE environment_id = $1
+    #|  AND name = $2
+  tx.query_opt(sql, params=[id, name]).map(row => row.get_name("version"))
 }
 
 ///|
@@ -255,10 +324,13 @@ pub async fn count_other_values(
   secret : Bool,
 ) -> Int64 {
   let table = environment_value_table(secret)
-  let row = tx.query_one(
-    "SELECT count(*) AS n FROM \{table} WHERE environment_id=$1 AND name<>$2",
-    params=[id, name],
-  )
+  // language = SQL
+  let sql =
+    #|SELECT count(*) AS n
+    $|FROM \{table}
+    #|WHERE environment_id = $1
+    #|  AND name <> $2
+  let row = tx.query_one(sql, params=[id, name])
   row.get_name("n")
 }
 
@@ -271,10 +343,14 @@ pub async fn save_environment_value(
   secret : Bool,
 ) -> Int32 {
   let table = environment_value_table(secret)
-  tx.execute(
-    "INSERT INTO \{table}(environment_id,name,value) VALUES($1,$2,$3) ON CONFLICT(environment_id,name) DO UPDATE SET value=excluded.value,version=excluded.version",
-    params=[id, name, value],
-  )
+  // language = SQL
+  let sql =
+    $|INSERT INTO \{table} (environment_id, name, value)
+    #|VALUES ($1, $2, $3)
+    #|ON CONFLICT (environment_id, name) DO UPDATE
+    #|SET value = excluded.value,
+    #|  version = excluded.version
+  tx.execute(sql, params=[id, name, value])
 }
 
 ///|
@@ -285,9 +361,12 @@ pub async fn delete_environment_value(
   secret : Bool,
 ) -> Int32 {
   let table = environment_value_table(secret)
-  tx.execute("DELETE FROM \{table} WHERE environment_id=$1 AND name=$2", params=[
-    id, name,
-  ])
+  // language = SQL
+  let sql =
+    $|DELETE FROM \{table}
+    #|WHERE environment_id = $1
+    #|  AND name = $2
+  tx.execute(sql, params=[id, name])
 }
 
 ///|
@@ -302,9 +381,6 @@ pub async fn environment_variables(
   id : Int64,
 ) -> Array[EnvironmentValue] {
   tx
-  .query_all(
-    "SELECT name,value FROM deployment_environment_variable WHERE environment_id=$1",
-    params=[id],
-  )
+  .query_all(select_deployment_environment_variable_sql, params=[id])
   .map(row => { name: row.get_name("name"), value: row.get_name("value"), })
 }

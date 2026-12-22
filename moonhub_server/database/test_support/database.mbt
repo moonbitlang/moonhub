@@ -17,7 +17,25 @@ async fn ensure_template(
   config : Map[String, Json],
   dir : String,
 ) -> Unit {
-  let ready = "SELECT datallowconn FROM pg_database WHERE datname='moonhub_fixture'"
+  // language = SQL
+  let ready =
+    #|SELECT datallowconn
+    #|FROM pg_database
+    #|WHERE datname = 'moonhub_fixture'
+  // language = SQL
+  let create_moonhub_fixture_sql =
+    #|CREATE DATABASE moonhub_fixture TEMPLATE template0
+  // language = SQL
+  let drop_moonhub_fixture_sql =
+    #|DROP DATABASE moonhub_fixture
+    #|WITH (FORCE)
+  // language = SQL
+  let alter_moonhub_fixture_sql =
+    #|ALTER DATABASE moonhub_fixture ALLOW_CONNECTIONS false
+  // language = SQL
+  let insert_fixture_times_sql =
+    #|INSERT INTO fixture_times (scenario, elapsed_ms)
+    #|VALUES ('Template initialization', $1)
   if admin.query_opt(ready) is Some(row) &&
     !(row.get_name("datallowconn") : Bool) {
     return
@@ -30,9 +48,9 @@ async fn ensure_template(
       return
     }
     let started = @env.now()
-    admin.batch_execute("CREATE DATABASE moonhub_fixture TEMPLATE template0")
+    admin.batch_execute(create_moonhub_fixture_sql)
     errdefer @async.protect_from_cancel(() => {
-      admin.batch_execute("DROP DATABASE moonhub_fixture WITH (FORCE)")
+      admin.batch_execute(drop_moonhub_fixture_sql)
     })
     let file = dir + "/template.json"
     config["database"] = Json::string("moonhub_fixture")
@@ -46,15 +64,12 @@ async fn ensure_template(
       defer db.close()
       @database.initialize_db(db)
     })
-    admin.batch_execute(
-      "ALTER DATABASE moonhub_fixture ALLOW_CONNECTIONS false",
-    )
+    admin.batch_execute(alter_moonhub_fixture_sql)
     if @env.get_env_var("MOONHUB_TEST_POSTGRES_CONTAINER") is Some(_) {
       ignore(
-        admin.execute(
-          "INSERT INTO fixture_times(scenario,elapsed_ms) VALUES ('Template initialization',$1)",
-          params=[(@env.now() - started).reinterpret_as_int64()],
-        ),
+        admin.execute(insert_fixture_times_sql, params=[
+          (@env.now() - started).reinterpret_as_int64(),
+        ]),
       )
     }
   })
@@ -67,6 +82,9 @@ pub async fn[G] test_database_config(
   group : @async.TaskGroup[G],
   initialized~ : Bool = false,
 ) -> String {
+  // language = SQL
+  let generate_name_sql =
+    #|SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS name
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) &&
     !path.is_empty() else {
     fail("set MOONHUB_TEST_POSTGRES_CONFIG to a disposable PostgreSQL database")
@@ -83,11 +101,7 @@ pub async fn[G] test_database_config(
   )
   defer admin.close()
   let name : String = {
-    let name : String = admin
-      .query_one(
-        "SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS name",
-      )
-      .get_name("name")
+    let name : String = admin.query_one(generate_name_sql).get_name("name")
     // Never register a DROP for a failed CREATE. Shield the gap between the
     // server acknowledging creation and registering cleanup on the task group.
     @async.protect_from_cancel(() => {
@@ -98,9 +112,15 @@ pub async fn[G] test_database_config(
         } else {
           "template0"
         }
-        admin.batch_execute("CREATE DATABASE " + name + " TEMPLATE " + template)
+        // language = SQL
+        let create_database_sql =
+          $|CREATE DATABASE \{name} TEMPLATE \{template}
+        admin.batch_execute(create_database_sql)
       } else {
-        admin.batch_execute("CREATE SCHEMA " + name)
+        // language = SQL
+        let create_schema_sql =
+          $|CREATE SCHEMA \{name}
+        admin.batch_execute(create_schema_sql)
       }
       group.add_defer(() => {
         @async.protect_from_cancel(() => {
@@ -112,9 +132,16 @@ pub async fn[G] test_database_config(
             )
             defer db.close()
             if clone_databases {
-              db.batch_execute("DROP DATABASE " + name + " WITH (FORCE)")
+              // language = SQL
+              let drop_database_sql =
+                $|DROP DATABASE \{name}
+                #|WITH (FORCE)
+              db.batch_execute(drop_database_sql)
             } else {
-              db.batch_execute("DROP SCHEMA " + name + " CASCADE")
+              // language = SQL
+              let drop_schema_sql =
+                $|DROP SCHEMA \{name} CASCADE
+              db.batch_execute(drop_schema_sql)
             }
           })
         })
@@ -154,31 +181,42 @@ pub async fn with_ssh_test_db(
   fresh~ : Bool = false,
   connections~ : Int32 = 8,
 ) -> Unit {
+  // language = SQL
+  let insert_user_sql =
+    #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
+    #|VALUES
+    #|  (1, 'alice', 'Alice', 'test', FALSE),
+    #|  (2, 'bob', 'Bob', 'test', FALSE),
+    #|  (3, 'admin', 'Admin', 'test', TRUE);
+    #|
+    #|INSERT INTO team (id, name_key, display_name, kind)
+    #|VALUES
+    #|  (1, 'alice', 'Alice', 'personal'),
+    #|  (2, 'bob', 'Bob', 'personal'),
+    #|  (3, 'workshop', 'Workshop', 'org'),
+    #|  (4, 'squad', 'Squad', 'org');
+    #|
+    #|INSERT INTO team_member (team_id, user_id, role)
+    #|VALUES (1, 1, 'owner'),
+    #|  (2, 2, 'owner'),
+    #|  (3, 1, 'owner'),
+    #|  (4, 2, 'owner');
+    #|
+    #|INSERT INTO repository (team_id, name, visibility)
+    #|VALUES (1, 'demo', 'private'),
+    #|  (1, 'public', 'public');
+  // language = SQL
+  let reset_sequences_sql =
+    #|SELECT setval(pg_get_serial_sequence('"user"', 'id'), 3);
+    #|
+    #|SELECT setval(pg_get_serial_sequence('team', 'id'), 4);
   database_test_slot.acquire()
   defer database_test_slot.release()
   @async.with_task_group(group => {
     let pool = open_test_database(group, connections~, fresh~)
     defer pool.close()
-    pool.batch_execute(
-      (
-        #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
-        #|VALUES (1, 'alice', 'Alice', 'test', FALSE), (2, 'bob', 'Bob', 'test', FALSE),
-        #|  (3, 'admin', 'Admin', 'test', TRUE);
-        #|INSERT INTO team (id, name_key, display_name, kind)
-        #|VALUES (1, 'alice', 'Alice', 'personal'), (2, 'bob', 'Bob', 'personal'),
-        #|  (3, 'workshop', 'Workshop', 'org'), (4, 'squad', 'Squad', 'org');
-        #|INSERT INTO team_member (team_id, user_id, role)
-        #|VALUES (1, 1, 'owner'), (2, 2, 'owner'), (3, 1, 'owner'), (4, 2, 'owner');
-        #|INSERT INTO repository (team_id, name, visibility)
-        #|VALUES (1, 'demo', 'private'), (1, 'public', 'public');
-      ),
-    )
-    pool.batch_execute(
-      (
-        #|SELECT setval(pg_get_serial_sequence('"user"','id'), 3);
-        #|SELECT setval(pg_get_serial_sequence('team','id'), 4);
-      ),
-    )
+    pool.batch_execute(insert_user_sql)
+    pool.batch_execute(reset_sequences_sql)
     f(pool)
   })
 }

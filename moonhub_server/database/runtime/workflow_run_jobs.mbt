@@ -14,23 +14,44 @@ pub async fn workflow_run_jobs(
   page : Int32,
   per_page : Int32,
 ) -> (Int64, Array[WorkflowRunJob])? {
-  let run = tx.query_opt(
-    "SELECT id,definition_json FROM pipeline_current_run WHERE repository_id=$1 AND COALESCE(public_run_id,id)=$2 ORDER BY run_attempt DESC LIMIT 1",
-    params=[repository_id.0, public_run_id.0],
-  )
+  // language = SQL
+  let select_run_definition_sql =
+    #|SELECT id, definition_json
+    #|FROM pipeline_current_run
+    #|WHERE repository_id = $1
+    #|  AND COALESCE(public_run_id, id) = $2
+    #|ORDER BY run_attempt DESC
+    #|LIMIT 1
+  // language = SQL
+  let select_pipeline_job_sql =
+    #|SELECT count(*) n
+    #|FROM pipeline_job
+    #|WHERE run_id = $1
+  // language = SQL
+  let list_jobs =
+    #|SELECT
+    #|  j.id,
+    #|  j.job_key,
+    #|  j.status,
+    #|  COALESCE(j.actual_conclusion, j.conclusion) AS conclusion,
+    #|  COALESCE(previous.definition_json, d.definition_json) AS definition_json
+    #|FROM pipeline_job j
+    #|LEFT JOIN pipeline_job_definition d ON d.job_id = j.id
+    #|LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id = j.id
+    #|LEFT JOIN pipeline_job_definition previous ON previous.job_id = reuse.source_job_id
+    #|WHERE j.run_id = $1
+    #|ORDER BY j.ordinal
+    #|LIMIT $2
+    #|OFFSET $3
+  let run = tx.query_opt(select_run_definition_sql, params=[
+    repository_id.0,
+    public_run_id.0,
+  ])
   guard run is Some(run) else { return None }
   let id : @ids.RunId = @ids.Id::new(run.get_name("id"))
   let count : Int64 = tx
-    .query_one("SELECT count(*) n FROM pipeline_job WHERE run_id=$1", params=[
-      id.0,
-    ])
+    .query_one(select_pipeline_job_sql, params=[id.0])
     .get_name("n")
-  let list_jobs =
-    #| SELECT j.id,j.job_key,j.status,COALESCE(j.actual_conclusion,j.conclusion) AS conclusion,COALESCE(previous.definition_json,d.definition_json) AS definition_json
-    #| FROM pipeline_job j LEFT JOIN pipeline_job_definition d ON d.job_id=j.id
-    #| LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id=j.id
-    #| LEFT JOIN pipeline_job_definition previous ON previous.job_id=reuse.source_job_id
-    #| WHERE j.run_id=$1 ORDER BY j.ordinal LIMIT $2 OFFSET $3
   let rows = tx.query_all(list_jobs, params=[
     id.0,
     per_page.to_int64(),

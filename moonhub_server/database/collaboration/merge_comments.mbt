@@ -25,12 +25,13 @@ pub async fn comment(
   comment_id : Int64,
   merge_id : Int64,
 ) -> Comment? {
-  tx
-  .query_opt(
-    "SELECT actor_id, kind, version, body FROM merge_activity WHERE id = $1 AND merge_request_id = $2",
-    params=[comment_id, merge_id],
-  )
-  .map(decode_comment)
+  // language = SQL
+  let sql =
+    #|SELECT actor_id, kind, version, body
+    #|FROM merge_activity
+    #|WHERE id = $1
+    #|  AND merge_request_id = $2
+  tx.query_opt(sql, params=[comment_id, merge_id]).map(decode_comment)
 }
 
 ///|
@@ -41,8 +42,12 @@ pub async fn replace_comment(
   comment_id : Int64,
   merge_id : Int64,
 ) -> Int32 {
-  tx.execute(
-    "UPDATE merge_activity SET kind = $1, body = $2 WHERE id = $3 AND merge_request_id = $4",
-    params=[next, body, comment_id, merge_id],
-  )
+  // language = SQL
+  let sql =
+    #|UPDATE merge_activity
+    #|SET kind = $1,
+    #|  body = $2
+    #|WHERE id = $3
+    #|  AND merge_request_id = $4
+  tx.execute(sql, params=[next, body, comment_id, merge_id])
 }

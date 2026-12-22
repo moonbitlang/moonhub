@@ -3,12 +3,12 @@ pub async fn api_grant_count(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Int64 {
-  tx
-  .query_one(
-    "SELECT count(*) n FROM pipeline_api_runtime WHERE attempt_id=$1",
-    params=[id.0],
-  )
-  .get_name("n")
+  // language = SQL
+  let sql =
+    #|SELECT count(*) n
+    #|FROM pipeline_api_runtime
+    #|WHERE attempt_id = $1
+  tx.query_one(sql, params=[id.0]).get_name("n")
 }
 
 ///|
@@ -19,11 +19,18 @@ pub async fn insert_api_grant(
   execution_id : String,
   deadline_ms : Int64,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_api_runtime(token_hash,attempt_id,execution_id,expires_ms) VALUES($1,$2,$3,$4)",
-    params=[digest, id.0, execution_id, deadline_ms],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO pipeline_api_runtime (token_hash, attempt_id, execution_id, expires_ms)
+    #|VALUES ($1, $2, $3, $4)
+  tx.execute(sql, params=[digest, id.0, execution_id, deadline_ms])
 }
+
+///|
+// language = SQL
+let insert_pipeline_secret_delivery_sql : String =
+  #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value)
+  #|VALUES ($1, $2, $3, $4)
 
 ///|
 pub async fn deliver_api_token(
@@ -33,10 +40,12 @@ pub async fn deliver_api_token(
   digest : String,
   credential : String,
 ) -> Int32 {
-  tx.execute(
-    "INSERT INTO pipeline_secret_delivery(attempt_id,step_id,env_name,value) VALUES($1,$2,$3,$4)",
-    params=[id.0, key, digest, credential],
-  )
+  tx.execute(insert_pipeline_secret_delivery_sql, params=[
+    id.0,
+    key,
+    digest,
+    credential,
+  ])
 }
 
 ///|
@@ -59,12 +68,13 @@ pub async fn api_grant(
   digest : String,
   now : Int64,
 ) -> ApiGrant? {
-  tx
-  .query_opt(
-    "SELECT * FROM pipeline_api_runtime WHERE token_hash=$1 AND expires_ms>$2",
-    params=[digest, now],
-  )
-  .map(decode_api_grant)
+  // language = SQL
+  let sql =
+    #|SELECT *
+    #|FROM pipeline_api_runtime
+    #|WHERE token_hash = $1
+    #|  AND expires_ms > $2
+  tx.query_opt(sql, params=[digest, now]).map(decode_api_grant)
 }
 
 ///|
@@ -84,16 +94,18 @@ fn decode_api_run(row : @pgclient.Row) -> ApiRun raise {
 }
 
 ///|
+// language = SQL
+let select_run_context_sql : String =
+  #|SELECT merge_check_id, context_json
+  #|FROM pipeline_current_run
+  #|WHERE id = $1
+
+///|
 pub async fn api_run(
   tx : @database.DbReadSnapshot,
   run_id : @ids.RunId,
 ) -> ApiRun {
-  decode_api_run(
-    tx.query_one(
-      "SELECT merge_check_id,context_json FROM pipeline_current_run WHERE id=$1",
-      params=[run_id.0],
-    ),
-  )
+  decode_api_run(tx.query_one(select_run_context_sql, params=[run_id.0]))
 }
 
 ///|
@@ -101,9 +113,11 @@ pub async fn api_actor(
   tx : @database.DbReadSnapshot,
   requested_by_user_id : @ids.UserId,
 ) -> String {
-  tx
-  .query_one("SELECT name_key FROM \"user\" WHERE id=$1 AND status='active'", params=[
-    requested_by_user_id.0,
-  ])
-  .get_name("name_key")
+  // language = SQL
+  let sql =
+    #|SELECT name_key
+    #|FROM "user"
+    #|WHERE id = $1
+    #|  AND status = 'active'
+  tx.query_one(sql, params=[requested_by_user_id.0]).get_name("name_key")
 }

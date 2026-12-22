@@ -6,10 +6,13 @@ pub struct SshSettings {
 
 ///|
 pub async fn ssh_settings(client : @database.Database) -> SshSettings? {
+  // language = SQL
+  let sql =
+    #|SELECT ssh_public_host, ssh_public_port
+    #|FROM site_settings
+    #|WHERE id = 1
   client
-  .query_opt(
-    "SELECT ssh_public_host, ssh_public_port FROM site_settings WHERE id = 1",
-  )
+  .query_opt(sql)
   .map(row => SshSettings::{
     ssh_public_host: row.get_name("ssh_public_host"),
     ssh_public_port: row.get_name("ssh_public_port"),
@@ -23,13 +26,15 @@ pub async fn set_ssh(
   port : Int64,
   actor_id : @domain.UserId,
 ) -> Int32 {
-  client.execute(
-    (
-      #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
-      #|VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE SET
-      #|  ssh_public_host = excluded.ssh_public_host, ssh_public_port = excluded.ssh_public_port,
-      #|  updated_by_user_id = excluded.updated_by_user_id, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    ),
-    params=[host, port, actor_id.0],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO site_settings (id, ssh_public_host, ssh_public_port, updated_by_user_id)
+    #|VALUES (1, $1, $2, $3)
+    #|ON CONFLICT (id) DO UPDATE
+    #|SET
+    #|  ssh_public_host = excluded.ssh_public_host,
+    #|  ssh_public_port = excluded.ssh_public_port,
+    #|  updated_by_user_id = excluded.updated_by_user_id,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+  client.execute(sql, params=[host, port, actor_id.0])
 }

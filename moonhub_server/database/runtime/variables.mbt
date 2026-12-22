@@ -3,11 +3,15 @@ pub async fn list_variables(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[@v1.Variable] {
+  // language = SQL
+  let sql =
+    #|SELECT name, value, version, created_at,
+    #|  updated_at
+    #|FROM repository_variable
+    #|WHERE repository_id = $1
+    #|ORDER BY name
   client
-  .query_all(
-    "SELECT name, value, version, created_at, updated_at FROM repository_variable WHERE repository_id = $1 ORDER BY name",
-    params=[repository_id.0],
-  )
+  .query_all(sql, params=[repository_id.0])
   .map(row => variable_from_row(row))
 }
 
@@ -17,12 +21,14 @@ pub async fn snapshot_variables(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Map[String, String] {
+  // language = SQL
+  let sql =
+    #|SELECT name, value
+    #|FROM repository_variable
+    #|WHERE repository_id = $1
+    #|ORDER BY name
   let values : Map[String, String] = Map([])
-  for
-    row in tx.query_all(
-      "SELECT name, value FROM repository_variable WHERE repository_id = $1 ORDER BY name",
-      params=[repository_id.0],
-    ) {
+  for row in tx.query_all(sql, params=[repository_id.0]) {
     values[row.get_name("name")] = row.get_name("value")
   }
   values
@@ -34,11 +40,14 @@ pub async fn variable_version(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> @v1.Version? {
+  // language = SQL
+  let sql =
+    #|SELECT version
+    #|FROM repository_variable
+    #|WHERE repository_id = $1
+    #|  AND name = $2
   tx
-  .query_opt(
-    "SELECT version FROM repository_variable WHERE repository_id = $1 AND name = $2",
-    params=[repository_id.0, name],
-  )
+  .query_opt(sql, params=[repository_id.0, name])
   .map(row => @ids.Version::new(row.get_name("version")))
 }
 
@@ -49,10 +58,17 @@ pub async fn save_variable(
   name : String,
   value : String,
 ) -> @v1.Variable {
-  let row = tx.query_one(
-    "INSERT INTO repository_variable (repository_id, name, value) VALUES ($1, $2, $3) ON CONFLICT(repository_id, name) DO UPDATE SET value = excluded.value, version = excluded.version, updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') RETURNING name, value, version, created_at, updated_at",
-    params=[repository_id.0, name, value],
-  )
+  // language = SQL
+  let sql =
+    #|INSERT INTO repository_variable (repository_id, name, value)
+    #|VALUES ($1, $2, $3)
+    #|ON CONFLICT (repository_id, name) DO UPDATE
+    #|SET
+    #|  value = excluded.value,
+    #|  version = excluded.version,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|RETURNING name, value, version, created_at, updated_at
+  let row = tx.query_one(sql, params=[repository_id.0, name, value])
   variable_from_row(row)
 }
 
@@ -63,10 +79,13 @@ pub async fn delete_variable(
   name : String,
   version : @v1.Version,
 ) -> Int32 {
-  tx.execute(
-    "DELETE FROM repository_variable WHERE repository_id = $1 AND name = $2 AND version = $3",
-    params=[repository_id.0, name, version.0],
-  )
+  // language = SQL
+  let sql =
+    #|DELETE FROM repository_variable
+    #|WHERE repository_id = $1
+    #|  AND name = $2
+    #|  AND version = $3
+  tx.execute(sql, params=[repository_id.0, name, version.0])
 }
 
 ///|
