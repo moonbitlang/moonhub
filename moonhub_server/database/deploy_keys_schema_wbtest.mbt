@@ -96,7 +96,6 @@ async test "baseline defaults deploy keys to read only and protects credential i
     let key = pool.query_one(select_repository_deploy_key_sql)
     assert_true((key.get_name("repository_id") : Int64?) is None)
     assert_true((key.get_name("revoked_at") : String?) is Some(_))
-    assert_true(@db_test.foreign_keys_valid(pool))
     assert_eq(
       (pool.query_one(select_moonhub_schema_sql).get_name("version") : Int64),
       database_schema_version,

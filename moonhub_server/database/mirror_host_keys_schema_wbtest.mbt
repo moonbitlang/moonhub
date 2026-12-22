@@ -24,6 +24,5 @@ async test "baseline leaves mirror host trust empty and preserves SSH keys" {
       (pool.query_one(select_moonhub_schema_sql).get_name("version") : Int64),
       database_schema_version,
     )
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

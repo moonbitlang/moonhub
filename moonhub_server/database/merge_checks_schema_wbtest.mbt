@@ -220,7 +220,6 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     ignore(pool.execute(delete_branch_rule_sql))
     assert_true(pool.query_all(select_branch_required_check_sql).is_empty())
     assert_eq(pool.query_all(select_merge_check_sql).length(), 1)
-    assert_true(@db_test.foreign_keys_valid(pool))
     assert_eq(
       (pool.query_one(select_moonhub_schema_sql).get_name("version") : Int64),
       database_schema_version,

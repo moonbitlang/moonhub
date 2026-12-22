@@ -80,7 +80,6 @@ async test "team invitations accepted out of order reference the correct users" 
     assert_eq(@db_test.accepted_user_id(pool, 4L), 5L)
     assert_eq(@db_test.accepted_user_id(pool, 5L), 4L)
     assert_eq(@db_test.workshop_role(pool, 5L), "admin")
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

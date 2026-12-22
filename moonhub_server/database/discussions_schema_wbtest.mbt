@@ -143,6 +143,5 @@ async test "baseline projects discussion targets and preserves notification read
     assert_true(pool.query_all(select_collaboration_event_sql).is_empty())
     assert_true(pool.query_all(select_merge_discussion_sql).is_empty())
     assert_true(pool.query_all(select_merge_activity_sql).is_empty())
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

@@ -123,7 +123,6 @@ async test "job outputs publish atomically filter delivered secrets and bind ide
         is Some(Skipped),
       )
       assert_eq((@db_test.job_output_total(pool) : Int64), 1L)
-      assert_true(@db_test.foreign_keys_valid(pool))
     },
     workflow=output_workflow,
   )

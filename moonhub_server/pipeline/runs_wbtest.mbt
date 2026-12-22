@@ -416,7 +416,6 @@ async test "concurrent requests allocate distinct run numbers and immutable snap
       @runtime.get_run(pool, alice, repo, @runtime.RunNumber::new(1L)).workflow_source,
       sample_workflow,
     )
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

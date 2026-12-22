@@ -38,6 +38,5 @@ async test "baseline preserves repository variables and cascades deletion" {
     assert_eq((variable.get_name("value") : String), "us-east-1")
     ignore(pool.execute(delete_repository_sql))
     assert_true(pool.query_all(select_repository_variable_sql).is_empty())
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

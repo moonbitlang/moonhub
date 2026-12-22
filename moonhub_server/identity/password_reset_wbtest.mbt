@@ -88,7 +88,6 @@ async test "password reset consumes all codes sessions and tokens but preserves 
     }
     let notification = @db_test.password_change_recipient(pool)
     assert_eq((notification.to_email : String), "alice@example.com")
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

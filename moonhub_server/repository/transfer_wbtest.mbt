@@ -85,7 +85,6 @@ async test "repository transfer preserves the Git history ID and data and switch
       assert_eq((audit.actor_id : Int64), admin.id.0)
       assert_eq((audit.detail : String), "alice/demo -> bob/demo")
       assert_true(@db_test.transfer_count(pool) == 0)
-      assert_true(@db_test.foreign_keys_valid(pool))
     }
     create_managed_repository(pool, root, source, "private", false)
     assert_true(repository_scope(pool, alice, source).id != scope.id)

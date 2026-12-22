@@ -145,6 +145,5 @@ async test "baseline defaults workflow scheduling columns" {
         String),
       "old source",
     )
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

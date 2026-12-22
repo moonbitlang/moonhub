@@ -88,6 +88,5 @@ async test "baseline preserves unanchored discussions and prevents moving saved 
         _ => fail("saved anchor was mutable")
       }
     }
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

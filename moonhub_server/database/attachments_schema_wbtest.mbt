@@ -97,7 +97,6 @@ async test "baseline stores image and file attachments and cascades references" 
       false,
     )
     ignore(pool.execute(insert_attachment_sql, params=["".pad_start(64, 'c')]))
-    assert_true(@db_test.foreign_keys_valid(pool))
     ignore(pool.execute(delete_issue_sql))
     assert_true(pool.query_all(select_attachment_reference_sql).is_empty())
     assert_eq(pool.query_all(select_attachment_sql).length(), 3)

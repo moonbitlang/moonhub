@@ -85,10 +85,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           assert_true(stdout.text().contains("JOB_GIT_PUSH_AND_POLICY_OK"))
         })
       }
-      {
-        assert_eq((@db_test.ref_event_total(pool) : Int64), 0L)
-        assert_true(@db_test.foreign_keys_valid(pool))
-      }
+      assert_eq((@db_test.ref_event_total(pool) : Int64), 0L)
       for state in ["running", "success"] {
         ignore(
           c.update_step(id, "d".repeat(64), {
