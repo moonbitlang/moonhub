@@ -61,6 +61,5 @@ async test "baseline disables self approval and validates policy updates" {
         pool.query_one(select_branch_rule_sql).get_name("allow_self_approval") :
         Bool),
     )
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

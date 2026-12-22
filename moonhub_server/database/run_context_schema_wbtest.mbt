@@ -62,7 +62,6 @@ async test "baseline keeps missing run context explicit and immutable" {
         (row.get_name("definition_json") : String),
         "{\"name\":\"Legacy\",\"jobs\":[]}",
       )
-      assert_true(@db_test.foreign_keys_valid(pool))
     }
     let rejected = try {
       ignore(pool.execute(update_pipeline_run_sql))

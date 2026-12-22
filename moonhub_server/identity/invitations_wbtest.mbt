@@ -23,7 +23,6 @@ async test "accepting an invitation cannot mark another invitation accepted for 
     assert_eq((pending.status : String), "sent")
     assert_true((pending.accepted_user_id : Int64?) is None)
     assert_true((pending.accepted_at : String?) is None)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

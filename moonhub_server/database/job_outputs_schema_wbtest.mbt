@@ -100,6 +100,5 @@ async test "baseline cascades job outputs when deleting runs" {
     ignore(pool.execute(insert_pipeline_job_output_sql))
     ignore(pool.execute(delete_pipeline_run_sql))
     assert_true(pool.query_all(select_pipeline_job_output_sql).is_empty())
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

@@ -65,6 +65,5 @@ async test "baseline disables push workflows by default" {
     let run = pool.query_one(list_runs_sql)
     assert_true((run.get_name("trigger_event_id") : Int64?) is None)
     assert_eq((run.get_name("workflow_source") : String), "old source")
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

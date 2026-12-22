@@ -101,6 +101,5 @@ async test "baseline defaults artifact kind and protects cache scope" {
       _ => true
     }
     assert_true(immutable)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

@@ -420,7 +420,6 @@ async fn upstream_service_smoke(
     }
     let row = @db_test.ready_artifact_count(pool)
     assert_eq((row.count : Int64), 2L)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

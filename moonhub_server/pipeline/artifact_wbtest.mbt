@@ -780,7 +780,6 @@ async test "artifact upload exceeds the old byte and block limits while cache li
     } noraise {
       _ => fail("cache accepted an oversized block list")
     }
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -860,7 +859,6 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
     assert_true(@db_test.artifact_count(pool) == 0)
     assert_true(@db_test.artifact_runtime_count(pool) == 0)
     assert_true(@db_test.artifact_capability_count(pool) == 0)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

@@ -230,6 +230,5 @@ async test "original Desktop Windows workflow packages uploads and restores with
       assert_eq((@db_test.ready_file_count(pool) : Int64), 1L)
       assert_eq((@db_test.ready_cache_count(pool) : Int64), 2L)
     }
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

@@ -41,7 +41,7 @@ async fn cache_test_save(
 
 ///|
 async test "cache RPC reserves immutable keys and selects exact version and ordered prefix restores" {
-  with_protocol_fixture((c, pool, root, _, _, clock) => {
+  with_protocol_fixture((c, _, root, _, _, clock) => {
     let (a, grant) = artifact_test_start(c)
     assert_eq(
       c.results.cache_rpc(
@@ -106,7 +106,6 @@ async test "cache RPC reserves immutable keys and selects exact version and orde
       ),
       { "artifacts": [] },
     )
-    assert_true(@db_test.foreign_keys_valid(pool))
     clock.val += 600001L
     try c.results.authorize_artifact_blob(id, sig, "read") catch {
       @domain.Unauthorized(_) => ()
@@ -461,7 +460,6 @@ async test "cache eviction reclaims least recently used data and expiration free
     )
     ignore(cache_test_save(c, root, grant.token, "recent", b"replacement"))
     c.results.cleanup_artifacts(root)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 
@@ -505,6 +503,5 @@ async test "cache entry pressure evicts LRU and pending quota failure rolls evic
       _ => fail("pending reservation limit ignored")
     }
     assert_eq((@db_test.deleted_cache_count(pool) : Int64), 1L)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

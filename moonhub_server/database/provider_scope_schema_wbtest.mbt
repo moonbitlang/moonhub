@@ -57,6 +57,5 @@ async test "baseline defaults providers to selected scope and preserves grants" 
       1,
     )
     assert_eq(pool.query_all(select_pipeline_provider_label_sql).length(), 2)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

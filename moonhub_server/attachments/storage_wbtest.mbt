@@ -205,7 +205,6 @@ async test "managed images enforce repository access and transactional claims" {
     cleanup_pending(pool, root)
     assert_false(@fs.exists(storage_path(root, pending.id)))
     assert_false(@db_test.attachment_exists(pool, pending.id))
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }
 

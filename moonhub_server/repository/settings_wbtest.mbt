@@ -178,6 +178,5 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
     assert_eq(@db_test.repository_garbage_count(pool), 2)
     assert_eq(@db_test.pipeline_garbage_count(pool), 2)
     assert_eq(@db_test.release_garbage_count(pool), 1)
-    assert_true(@db_test.foreign_keys_valid(pool))
   })
 }

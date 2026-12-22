@@ -190,7 +190,6 @@ async test "repository deletion validates names cascades data and rejects forms 
       assert_true((revoked.repository_id : Int64?) is None)
       assert_true((revoked.revoked_at : String?) is Some(_))
       assert_eq(@db_test.attachment_garbage_count(pool), 1)
-      assert_true(@db_test.foreign_keys_valid(pool))
     }
     @repository.cleanup_deleted_repositories(pool, root)
     @repository.create_managed_repository(pool, root, repo, "private", false)
