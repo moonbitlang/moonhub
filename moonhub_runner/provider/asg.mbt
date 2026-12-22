@@ -1276,6 +1276,7 @@ async fn run_asg(
         }
       } catch {
         _ => {
+          demand_template_target.val = 0
           status.val = "failed"
           println(
             "runner: ASG reconciliation failed; check resource permissions, launch template and task limits",
