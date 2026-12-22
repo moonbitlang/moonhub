@@ -427,14 +427,14 @@ pub async fn prepare_anchored_merge_discussion(
 }
 
 ///|
-pub struct PreparedDiscussion {
-  priv actor_id : @domain.UserId
-  priv scope_id : @domain.RepositoryId
-  priv mr_id : Int64
-  priv version : Int64
-  priv revision : MergeRevision
-  priv anchor : @gitops.DiffAnchor
-  priv body : String
+struct PreparedDiscussion {
+  actor_id : @domain.UserId
+  scope_id : @domain.RepositoryId
+  mr_id : Int64
+  version : Int64
+  revision : MergeRevision
+  anchor : @gitops.DiffAnchor
+  body : String
 }
 
 ///|

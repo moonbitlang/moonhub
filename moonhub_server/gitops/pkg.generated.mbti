@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/gitops"
 
 import {
@@ -233,9 +233,7 @@ pub struct TreeEntry {
   path_is_utf8 : Bool
 }
 
-pub struct TreeHistory {
-  // private fields
-}
+type TreeHistory
 pub fn TreeHistory::cached_count(Self, @ids.Id[@ids.RepositoryTag], String) -> Int64?
 pub fn TreeHistory::cached_history(Self, @ids.Id[@ids.RepositoryTag], String, String) -> PathHistory
 pub async fn TreeHistory::commit_detail(Self, @ids.Id[@ids.RepositoryTag], String, String) -> CommitDetail

@@ -1,8 +1,8 @@
 ///|
 // Authentication also reads these records. Only parse settings when the
 // caller actually needs them, preserving errors for older stored profiles.
-pub struct ProviderSettings {
-  priv encoded : String
+struct ProviderSettings {
+  encoded : String
 }
 
 ///|

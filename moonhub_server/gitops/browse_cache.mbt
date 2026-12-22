@@ -35,13 +35,13 @@ let browse_cache_limit : Int32 = 32 * 1024 * 1024
 
 ///|
 /// Application-scoped cache and admission for pinned repository browsing.
-pub struct TreeHistory {
-  priv front_slots : @async.Semaphore
-  priv slots : @async.Semaphore
-  priv mut cache : Map[BrowseKey, (BrowseValue, Int32)]
-  priv inflight : Map[BrowseKey, (BrowseFlight, @async.Lazy[BrowseValue])]
-  priv mut cache_bytes : Int32
-  priv mut cache_peak_entries : Int32
+struct TreeHistory {
+  front_slots : @async.Semaphore
+  slots : @async.Semaphore
+  mut cache : Map[BrowseKey, (BrowseValue, Int32)]
+  inflight : Map[BrowseKey, (BrowseFlight, @async.Lazy[BrowseValue])]
+  mut cache_bytes : Int32
+  mut cache_peak_entries : Int32
 }
 
 ///|

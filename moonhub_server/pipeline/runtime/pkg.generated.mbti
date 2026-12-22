@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/pipeline/runtime"
 
 import {
@@ -102,9 +102,7 @@ pub(all) struct CheckRunWrite {
 }
 pub fn CheckRunWrite::new(name? : String, head_sha? : String, status? : String, conclusion? : String, output? : @hackwaly/moonhub_server/database/runtime.CheckOutput) -> Self
 
-pub struct Coordinator {
-  // private fields
-}
+type Coordinator
 pub async fn Coordinator::api_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::append_log(Self, @ids.Id[@ids.AttemptTag], String, @protocol.LogRequest) -> @protocol.LeaseState
 pub async fn Coordinator::arm_ci_worker(Self, String, String, Int64, Int64) -> Unit

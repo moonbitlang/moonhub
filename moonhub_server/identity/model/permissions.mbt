@@ -27,8 +27,8 @@ pub fn Permission::ordered() -> Array[Permission] {
 }
 
 ///|
-pub struct TokenPermissions {
-  priv values : Array[Permission]
+struct TokenPermissions {
+  values : Array[Permission]
 }
 
 ///|

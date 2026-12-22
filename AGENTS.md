@@ -62,10 +62,11 @@ You can browse and install extra skills here:
   change does not bring the visible changes to the external package users, it is
   typically a safe refactoring.
 
-- `--strip` is optional for native development builds and tests. The current
-  pin is `moonc v1.0.0-rc2+ca74ebe6d`. It keeps the normal debug build's `-O0`
-  while omitting source-level debugger information. See README.md for a cold
-  build time and peak-memory comparison.
+- Use `moonc v1.0.0-rc3+c5cfbd2c0` as pinned in `deploy/base.Dockerfile`.
+
+- `--strip` is optional for native development builds and tests. It keeps the
+  normal debug build's `-O0` while omitting source-level debugger information.
+  See README.md for a cold build time and peak-memory comparison.
 
 - Run a module's complete native test suite with
   `node scripts/test-module.cjs <module>`. The script selects native packages

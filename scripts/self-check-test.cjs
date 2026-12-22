@@ -141,7 +141,7 @@ test('module test entry point rejects module names outside the workspace', () =>
   assert.throws(() => main('unknown'), /Usage: node scripts\/test-module\.cjs/);
 });
 
-for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+testpin']) for (const mode of ['install', 'failure', 'wrong-version']) {
+for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+testpin', '1.0.0-rc3+testpin']) for (const mode of ['install', 'failure', 'wrong-version']) {
   test(`a mismatched runner uses an isolated pinned toolchain: ${pin}, ${mode}`, async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-toolchain-'));
     try {
@@ -190,7 +190,7 @@ for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+te
   });
 }
 
-for (const version of ['0.10.17+093cb8f9c', '0.10.18+fd7c30161-nightly', '1.0.0-rc1+3c0520448', '1.0.0-rc2+ca74ebe6d']) {
+for (const version of ['0.10.17+093cb8f9c', '0.10.18+fd7c30161-nightly', '1.0.0-rc1+3c0520448', '1.0.0-rc2+ca74ebe6d', '1.0.0-rc3+c5cfbd2c0']) {
   test(`CI keeps the workflow-selected MoonBit toolchain: ${version}`, async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ci-moonbit-'));
     try {

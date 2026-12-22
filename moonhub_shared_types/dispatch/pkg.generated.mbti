@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_shared_types/dispatch"
 
 import {
@@ -38,16 +38,12 @@ pub enum DispatchInputValue {
 pub fn DispatchInputValue::json_types() -> Array[String]
 pub impl @json.ToJson for DispatchInputValue
 
-pub struct DispatchInputs {
-  // private fields
-}
+type DispatchInputs
 pub fn DispatchInputs::decode(@json.Json) -> Self raise InvalidDispatch
 pub fn DispatchInputs::to_map(Self) -> Map[String, @json.Json]
 pub impl @json.ToJson for DispatchInputs
 
-pub struct SelectedJobs {
-  // private fields
-}
+type SelectedJobs
 pub fn SelectedJobs::decode(@json.Json) -> Self raise InvalidDispatch
 pub fn SelectedJobs::to_array(Self) -> Array[String]
 pub impl @json.ToJson for SelectedJobs

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/collaboration"
 
 import {
@@ -334,9 +334,7 @@ pub(all) enum MergeReview {
   Comment(String)
 }
 
-pub struct PreparedDiscussion {
-  // private fields
-}
+type PreparedDiscussion
 
 pub struct ThreadSubscription {
   id : Int64
