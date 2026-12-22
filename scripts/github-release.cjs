@@ -29,8 +29,10 @@ const linuxRunnerPaths = [
 const windowsRunnerPaths = [/^deploy\/windows\//, /^scripts\/build-windows-runner\.ps1$/];
 const runnerImageOnlyPaths = [
   /^deploy\/(?:ubuntu|windows)\//,
-  /^deploy\/(?:package-linux-runner-release|runner-release-linux|runner_release)\.py$/,
+  /^deploy\/(?:package-linux-runner-release|runner-release-linux|runner_release|production_runner_release|runner_release_cleanup)\.py$/,
+  /^deploy\/production-runner-state\.cjs$/,
   /^deploy\/package-linux-runner-release\.sh$/,
+  /^deploy\/runner-release-linux\.sh$/,
   /^scripts\/build-windows-runner\.ps1$/,
 ];
 
