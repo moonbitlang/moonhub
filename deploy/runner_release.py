@@ -115,6 +115,9 @@ def build_policy(raw, account, region):
             raise ValueError(f'Unsupported Image Builder platform for {name}')
     if {pool['platform'] for pool in pools.values()} != {'Linux', 'Windows'}:
         raise ValueError('The runner release needs both Linux and Windows pools')
+    templates = [pool['template'] for pool in pools.values()]
+    if len(set(templates)) != len(templates):
+        raise ValueError('Each runner pool needs its own launch template')
     return bucket, pools
 
 

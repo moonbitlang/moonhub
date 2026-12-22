@@ -260,9 +260,12 @@ fn should_read_published_template(
   published_ami : Bool,
   desired : Int32,
   actual : Int32,
-  highest_checked_demand : Int32,
+  checked_desired : Int32,
+  checked_actual : Int32,
 ) -> Bool {
-  published_ami && desired > actual && desired > highest_checked_demand
+  published_ami &&
+  desired > actual &&
+  (desired != checked_desired || actual != checked_actual)
 }
 
 ///|
@@ -1041,7 +1044,8 @@ async fn run_asg(
   let applied = Ref("0")
   let published_template = Ref("")
   let applied_template = Ref("")
-  let demand_template_target = Ref(0)
+  let checked_demand = Ref(-1)
+  let checked_capacity = Ref(-1)
   let status = Ref("pending")
   let spot_wait = Ref(0L)
   let latest : Ref[@protocol.ProviderSnapshot?] = Ref(None)
@@ -1105,16 +1109,19 @@ async fn run_asg(
         let published_ami = options.base.mode == LinuxCI ||
           options.base.mode == WindowsVM
         if !has_new_demand {
-          demand_template_target.val = 0
+          checked_demand.val = -1
+          checked_capacity.val = -1
         }
         if should_read_published_template(
             published_ami,
             desired,
             actual,
-            demand_template_target.val,
+            checked_demand.val,
+            checked_capacity.val,
           ) {
           published_template.val = default_template_version(options)
-          demand_template_target.val = desired
+          checked_demand.val = desired
+          checked_capacity.val = actual
         }
         let effective_config = provider_config
         if !published_ami {
@@ -1276,7 +1283,8 @@ async fn run_asg(
         }
       } catch {
         _ => {
-          demand_template_target.val = 0
+          checked_demand.val = -1
+          checked_capacity.val = -1
           status.val = "failed"
           println(
             "runner: ASG reconciliation failed; check resource permissions, launch template and task limits",

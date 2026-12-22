@@ -114,7 +114,9 @@ rebuild all pools.
    document on the Web instance.
 5. In GitHub `production`, set `AWS_RUNNER_IMAGE_ROLE_ARN` and
    `RUNNER_RELEASE_POLICY`. Use the same pool keys as the host settings below.
-   The policy has this shape, with example values replaced by live IDs.
+   Give every pool entry its own launch template. A pool's On-Demand and Spot
+   ASGs share that pool's template ID. The policy has this shape, with example
+   values replaced by live IDs.
 
    ```json
    {

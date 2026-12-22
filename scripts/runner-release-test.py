@@ -40,6 +40,15 @@ class ImageBuilderTest(unittest.TestCase):
                 with self.assertRaisesRegex(KeyError, 'template'):
                     release.build_policy(dict(bucket='runner', pools=pools), ACCOUNT, REGION)
 
+    def test_build_policy_rejects_shared_launch_templates_between_pools(self):
+        shared = dict(WINDOWS, template=LINUX['template'])
+        with self.assertRaisesRegex(ValueError, 'Each runner pool needs its own launch template'):
+            release.build_policy(
+                dict(bucket='runner', pools={'linux': LINUX, 'windows': shared}),
+                ACCOUNT,
+                REGION,
+            )
+
     def test_ami_publication_stages_every_template_before_setting_defaults(self):
         names = ['linux', 'windows']
         pools = {'linux': LINUX, 'windows': WINDOWS}
@@ -248,7 +257,7 @@ class ImageBuilderTest(unittest.TestCase):
                 self.exercise_platform_build(platform, Path(directory))
 
     def exercise_platform_build(self, platform, path):
-        pools = dict(linux=LINUX, openseek=LINUX, windows=WINDOWS)
+        pools = dict(linux=LINUX, openseek=dict(LINUX, template='lt-' + '2' * 17), windows=WINDOWS)
         selected = {name for name, pool in pools.items() if pool['platform'].lower() == platform}
         policy = dict(bucket='runner', pools=pools)
         objects = {}
