@@ -15,8 +15,8 @@ async function scenario(mode, failCleanup = false, stale = false, terminal = fal
     fs.writeFileSync(path.join(root, directory, '.existing'), 'preserved', {mode:0o600});
   }
   const stateFile = path.join(root, 'state.json');
-  fs.writeFileSync(stateFile, JSON.stringify({calls: [], volumes: [], groups: {on: {desired:0, instances:[]}, spot: {desired:0, instances:[]}}, defaultTemplateVersion:'2', parameter:false}));
-  if (stale) { const initial = JSON.parse(fs.readFileSync(stateFile)); initial.groups.on = {desired:1,template_version:'1',instances:[{id:'i-test',lifecycle:'InService',scale_in_protected:true,instance_type:'m6a.large',template_version:'1'}]}; fs.writeFileSync(stateFile, JSON.stringify(initial)); }
+  fs.writeFileSync(stateFile, JSON.stringify({calls: [], volumes: [], groups: {on: {desired:0, template_version:'1', instances:[]}, spot: {desired:0, template_version:'1', instances:[]}}, defaultTemplateVersion:'2', parameter:false}));
+  if (stale) { const initial = JSON.parse(fs.readFileSync(stateFile)); initial.groups.on = {desired:1,template_version:'1',instances:[{id:'i-test',lifecycle:'InService',scale_in_protected:true,instance_type:'m6a.large',template_version:'0'}]}; fs.writeFileSync(stateFile, JSON.stringify(initial)); }
   const state = () => JSON.parse(fs.readFileSync(stateFile));
   const tokenFile = path.join(root, 'registration');
   fs.writeFileSync(tokenFile, registration, {mode:0o600});
@@ -57,8 +57,9 @@ else if (args[0] === 'ec2') {
     assert.equal(request.NewInstancesProtectedFromScaleIn, true);
     assert.equal(request.MixedInstancesPolicy.LaunchTemplate.Overrides[0].InstanceType, 'm6a.large');
     const g = state.groups[request.AutoScalingGroupName];
+    const previousTemplateVersion = g.template_version;
     g.template_version = request.MixedInstancesPolicy.LaunchTemplate.LaunchTemplateSpecification.Version;
-    assert.equal(g.template_version, String(state.defaultTemplateVersion));
+    assert.equal(g.template_version, previousTemplateVersion || String(state.defaultTemplateVersion));
   } else if (args[1] === 'terminate-instance-in-auto-scaling-group') {
     assert.ok(args.includes('--should-decrement-desired-capacity'));
     for (const g of Object.values(state.groups)) {
@@ -300,6 +301,14 @@ async function main() {
       return;
     }
     await scenario('asg');
+    return;
+  }
+  if (process.argv.includes('--asg-stale')) {
+    if (process.platform !== 'linux' && !process.argv.includes('--force-asg-fixture')) {
+      console.log('Managed ASG stale-worker handling skipped: the fixture provisions Linux workers.');
+      return;
+    }
+    await scenario('asg', false, true);
     return;
   }
   if (process.argv.includes('--claim-race')) {
