@@ -3,8 +3,8 @@ pub async fn group_labels(
   tx : @database.DbTransaction,
   provider : Int64,
 ) -> Array[ProviderLabel] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT label
     #|FROM pipeline_provider_label
     #|WHERE provider_id = $1
@@ -30,8 +30,8 @@ fn decode_group_record(row : @pgclient.Row) -> GroupRecord raise {
 
 ///|
 pub async fn runner_groups(client : @database.Database) -> Array[GroupRecord] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, name, revision
     #|FROM pipeline_runner_group
     #|ORDER BY name
@@ -53,8 +53,8 @@ pub async fn group_providers(
   client : @database.Database,
   id : Int64,
 ) -> Array[GroupProvider] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT provider_id
     #|FROM pipeline_runner_group_provider
     #|WHERE group_id = $1
@@ -77,8 +77,8 @@ pub async fn group_repositories(
   client : @database.Database,
   id : Int64,
 ) -> Array[GroupRepository] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT t.name_key || '/' || r.name AS name
     #|FROM pipeline_runner_group_repository g
     #|JOIN repository r ON r.id = g.repository_id
@@ -104,8 +104,8 @@ pub async fn group_named(
   tx : @database.DbTransaction,
   name : String,
 ) -> GroupVersion? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, revision
     #|FROM pipeline_runner_group
     #|WHERE name = $1
@@ -114,8 +114,8 @@ pub async fn group_named(
 
 ///|
 pub async fn group_count(tx : @database.DbTransaction) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_runner_group
   tx.query_one(sql).get_name("count")
@@ -123,8 +123,8 @@ pub async fn group_count(tx : @database.DbTransaction) -> Int64 {
 
 ///|
 pub async fn insert_group(tx : @database.DbTransaction, name : String) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_runner_group (name)
     #|VALUES ($1)
     #|RETURNING id
@@ -136,8 +136,8 @@ pub async fn available_provider(
   tx : @database.DbTransaction,
   provider : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_provider
     #|WHERE id = $1
@@ -150,8 +150,8 @@ pub async fn clear_group_providers(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_runner_group_provider
     #|WHERE group_id = $1
   tx.execute(sql, params=[id])
@@ -162,8 +162,8 @@ pub async fn clear_group_repositories(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_runner_group_repository
     #|WHERE group_id = $1
   tx.execute(sql, params=[id])
@@ -175,8 +175,8 @@ pub async fn add_group_provider(
   id : Int64,
   provider : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_runner_group_provider (group_id, provider_id)
     #|VALUES ($1, $2)
     #|ON CONFLICT DO NOTHING
@@ -189,8 +189,8 @@ pub async fn add_group_repository(
   id : Int64,
   repo : @ids.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_runner_group_repository (group_id, repository_id)
     #|VALUES ($1, $2)
     #|ON CONFLICT DO NOTHING
@@ -199,8 +199,8 @@ pub async fn add_group_repository(
 
 ///|
 pub async fn advance_group(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_runner_group
     #|SET revision = revision + 1
     #|WHERE id = $1
@@ -213,8 +213,8 @@ pub async fn cancel_group_attempts(
   now : Int64,
   name : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE status <> 'completed'

@@ -3,8 +3,8 @@ pub async fn active_user_id(
   tx : @database.DbTransaction,
   email : String,
 ) -> @domain.UserId? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM "user"
     #|WHERE email = $1
@@ -17,8 +17,8 @@ pub async fn recent_resets(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> RecentRequests {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  count(*) AS count,
     #|  COALESCE(
@@ -45,8 +45,8 @@ pub async fn insert_reset(
   email : String,
   token_hash : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO password_reset (user_id, email, token_hash)
     #|VALUES ($1, $2, $3)
     #|RETURNING id
@@ -60,8 +60,8 @@ pub async fn reset_user(
   token_hash : String,
   email : String,
 ) -> @domain.UserId? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.user_id
     #|FROM password_reset AS r
     #|JOIN "user" AS u ON u.id = r.user_id
@@ -82,8 +82,8 @@ pub async fn change_password(
   password_hash : String,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET
     #|  password_hash = $1,
@@ -97,8 +97,8 @@ pub async fn revoke_user_sessions(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE session
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE user_id = $1
@@ -111,8 +111,8 @@ pub async fn revoke_user_tokens(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE access_token
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE user_id = $1
@@ -125,8 +125,8 @@ pub async fn consume_resets(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE password_reset
     #|SET used_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE user_id = $1

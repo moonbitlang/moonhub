@@ -23,8 +23,8 @@ pub async fn[A] Database::with_transaction(
   self : Database,
   f : async (DbTransaction) -> A,
 ) -> A {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT pg_advisory_xact_lock(6430126808)
   match
     self.pool.with_transaction(transaction => {

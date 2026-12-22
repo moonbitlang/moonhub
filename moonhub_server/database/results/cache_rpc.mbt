@@ -4,8 +4,8 @@ pub async fn expire_cache(
   repo : @domain.RepositoryId,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let update_pipeline_cache_sql =
+    // language = SQL
     #|UPDATE pipeline_cache
     #|SET state = 'deleted'
     #|WHERE repository_id = $1
@@ -15,8 +15,8 @@ pub async fn expire_cache(
     #|    WHERE repository_id = $2
     #|      AND (state = 'deleted' OR expires_ms <= $3)
     #|  )
-  // language = SQL
   let update_pipeline_artifact_sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'deleted'
     #|WHERE repository_id = $1
@@ -46,8 +46,8 @@ pub async fn cache_reservation(
   key : String,
   version : String,
 ) -> Reservation? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.id, a.attempt_id, a.state
     #|FROM pipeline_cache c
     #|JOIN pipeline_artifact a ON a.id = c.artifact_id
@@ -70,8 +70,8 @@ pub async fn cache_count(
   tx : @database.DbTransaction,
   repo : @domain.RepositoryId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_cache
     #|WHERE repository_id = $1
@@ -83,8 +83,8 @@ pub async fn active_cache_count(
   tx : @database.DbTransaction,
   repo : @domain.RepositoryId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_cache
     #|WHERE repository_id = $1
@@ -97,8 +97,8 @@ pub async fn pending_cache_count(
   tx : @database.DbTransaction,
   repo : @domain.RepositoryId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_cache
     #|WHERE repository_id = $1
@@ -111,8 +111,8 @@ pub async fn oldest_entry(
   tx : @database.DbTransaction,
   repo : @domain.RepositoryId,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT artifact_id
     #|FROM pipeline_cache
     #|WHERE repository_id = $1
@@ -124,8 +124,8 @@ pub async fn oldest_entry(
 
 ///|
 pub async fn evict_cache(tx : @database.DbTransaction, id : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_cache
     #|SET state = 'deleted'
     #|WHERE artifact_id = $1
@@ -143,8 +143,8 @@ pub async fn insert_cache_artifact(
   storage_key : String,
   now : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_artifact (
     #|  repository_id,
     #|  run_id,
@@ -181,8 +181,8 @@ pub async fn reserve_cache(
   version : String,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_cache (
     #|  artifact_id,
     #|  repository_id,
@@ -214,8 +214,8 @@ pub async fn find_cache_upload(
   attempt : @ids.AttemptId,
   now : Int64,
 ) -> CacheUpload? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*
     #|FROM pipeline_cache c
     #|JOIN pipeline_artifact a ON a.id = c.artifact_id
@@ -241,14 +241,14 @@ pub async fn finalize_cache(
   id : Int64,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let update_pipeline_artifact_sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'ready',
     #|  expires_ms = $1
     #|WHERE id = $2
-  // language = SQL
   let update_pipeline_cache_sql =
+    // language = SQL
     #|UPDATE pipeline_cache
     #|SET state = 'ready',
     #|  last_access_ms = $1
@@ -274,8 +274,8 @@ pub async fn lookup_cache(
   now : Int64,
   lookup : String,
 ) -> CacheHit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.id, c.key
     #|FROM pipeline_cache c
     #|JOIN pipeline_artifact a ON a.id = c.artifact_id
@@ -299,13 +299,13 @@ pub async fn touch_cache(
   id : Int64,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let update_pipeline_cache_sql =
+    // language = SQL
     #|UPDATE pipeline_cache
     #|SET last_access_ms = $1
     #|WHERE artifact_id = $2
-  // language = SQL
   let update_pipeline_artifact_sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET expires_ms = $1
     #|WHERE id = $2

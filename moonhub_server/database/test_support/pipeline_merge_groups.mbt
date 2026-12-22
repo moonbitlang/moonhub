@@ -1,7 +1,7 @@
 ///|
 pub async fn poll_queue_now(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET poll_after = 0
   client.execute(sql)
@@ -9,8 +9,8 @@ pub async fn poll_queue_now(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn retry_group_now(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_queue_group
     #|SET retry_after = 0
   client.execute(sql)
@@ -26,8 +26,8 @@ pub struct MergeRefEventsRow {
 pub async fn merge_ref_events(
   client : @database.Database,
 ) -> Array[MergeRefEventsRow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT old_sha, new_sha
     #|FROM repository_ref_event
     #|WHERE source_key LIKE 'merge:%'
@@ -41,8 +41,8 @@ pub async fn merge_ref_events(
 
 ///|
 pub async fn merge_group_event_count(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM webhook_event
     #|WHERE kind = 'merge_group'
@@ -54,8 +54,8 @@ pub async fn expire_queue_group(
   client : @database.Database,
   entry_id : @ids.ResourceId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_queue_group
     #|SET deadline = 0
     #|WHERE entry_id = $1
@@ -80,8 +80,8 @@ pub async fn set_batch_base(
   last : Bool,
   entry_id : @ids.ResourceId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET
     #|  batch_base_sha = $1,
@@ -108,8 +108,8 @@ pub async fn seed_push_webhook(
   scope_id : @ids.RepositoryId,
   actor_id : @ids.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_webhook (repository_id, creator_id, url, secret, events)
     #|VALUES ($1, $2, 'https://example.com/hook', 'fixture', 'push')
   client.execute(sql, params=[scope_id.0, actor_id.0])
@@ -124,8 +124,8 @@ pub struct MergePushPayloadsRow {
 pub async fn merge_push_payloads(
   client : @database.Database,
 ) -> Array[MergePushPayloadsRow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT payload
     #|FROM webhook_event
     #|WHERE kind = 'push'
@@ -135,8 +135,8 @@ pub async fn merge_push_payloads(
 
 ///|
 pub async fn merge_ref_event_count(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_ref_event
     #|WHERE source_key LIKE 'merge:%'

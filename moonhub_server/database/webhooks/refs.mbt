@@ -10,8 +10,8 @@ pub async fn recovery_page(
   client : @database.Database,
   after : Int64,
 ) -> Array[Recovery] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT DISTINCT r.id, r.team_id, r.name, t.name_key AS owner
     #|FROM webhook_ref_intent e
     #|JOIN repository r ON r.id = e.repository_id

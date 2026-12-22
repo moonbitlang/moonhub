@@ -91,21 +91,21 @@ pub async fn[G] open_configured_database(
 
 ///|
 pub async fn initialize_db(pool : Database) -> Unit {
-  // language = SQL
   let create_schema_version_sql =
+    // language = SQL
     #|CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)
-  // language = SQL
   let migrate_to_82_sql =
+    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = 82
     #|WHERE version = 81
-  // language = SQL
   let migrate_to_83_sql =
+    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = 83
     #|WHERE version = 82
-  // language = SQL
   let insert_moonhub_schema_sql =
+    // language = SQL
     #|INSERT INTO moonhub_schema
     #|VALUES ($1)
   pool.with_transaction(tx => {

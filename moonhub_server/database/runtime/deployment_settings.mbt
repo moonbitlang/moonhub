@@ -17,20 +17,20 @@ pub async fn environments(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[DeploymentEnvironment] {
-  // language = SQL
   let select_repository_deployment_environment_sql =
+    // language = SQL
     #|SELECT *
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
     #|ORDER BY name
-  // language = SQL
   let list_environment_variables_sql =
+    // language = SQL
     #|SELECT name, value, version
     #|FROM deployment_environment_variable
     #|WHERE environment_id = $1
     #|ORDER BY name
-  // language = SQL
   let select_reviewers_sql =
+    // language = SQL
     #|SELECT id, name_key, display_name
     #|FROM "user"
     #|WHERE id IN (
@@ -38,8 +38,8 @@ pub async fn environments(
     #|  FROM jsonb_array_elements_text($1::text::jsonb)
     #|)
     #|ORDER BY name_key
-  // language = SQL
   let select_deployment_environment_secret_sql =
+    // language = SQL
     #|SELECT name, version
     #|FROM deployment_environment_secret
     #|WHERE environment_id = $1
@@ -108,8 +108,8 @@ pub async fn environment_version(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> EnvironmentVersion? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, version
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
@@ -125,8 +125,8 @@ pub async fn update_reviewers(
   reviewers : Array[Int64],
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_deployment_environment
     #|SET reviewers_json = $1,
     #|  version = version + 1
@@ -140,8 +140,8 @@ pub async fn cancel_environment_attempts(
   now : Int64,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE status <> 'completed'
@@ -158,8 +158,8 @@ pub async fn release_environment_slots(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_concurrency_slot
     #|WHERE job_id IN (
     #|  SELECT j.id
@@ -176,8 +176,8 @@ pub async fn reset_environment_jobs(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
     #|WHERE status = 'queued'
@@ -194,8 +194,8 @@ pub async fn environment_count(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
@@ -210,8 +210,8 @@ pub async fn insert_environment(
   name : String,
   reviewers : Array[Int64],
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_deployment_environment (repository_id, name, reviewers_json)
     #|VALUES ($1, $2, $3)
   tx.execute(sql, params=[
@@ -228,8 +228,8 @@ pub async fn find_environment_version(
   name : String,
   version : Int64,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
@@ -245,8 +245,8 @@ pub async fn cancel_environment_jobs(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job
     #|SET
     #|  status = 'completed',
@@ -266,8 +266,8 @@ pub async fn delete_environment(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository_deployment_environment
     #|WHERE id = $1
   tx.execute(sql, params=[id])
@@ -279,8 +279,8 @@ pub async fn find_environment(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
@@ -307,8 +307,8 @@ pub async fn environment_value_version(
   secret : Bool,
 ) -> Int64? {
   let table = environment_value_table(secret)
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT version
     $|FROM \{table}
     #|WHERE environment_id = $1
@@ -324,8 +324,8 @@ pub async fn count_other_values(
   secret : Bool,
 ) -> Int64 {
   let table = environment_value_table(secret)
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     $|FROM \{table}
     #|WHERE environment_id = $1
@@ -343,8 +343,8 @@ pub async fn save_environment_value(
   secret : Bool,
 ) -> Int32 {
   let table = environment_value_table(secret)
-  // language = SQL
   let sql =
+    // language = SQL
     $|INSERT INTO \{table} (environment_id, name, value)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT (environment_id, name) DO UPDATE
@@ -361,8 +361,8 @@ pub async fn delete_environment_value(
   secret : Bool,
 ) -> Int32 {
   let table = environment_value_table(secret)
-  // language = SQL
   let sql =
+    // language = SQL
     $|DELETE FROM \{table}
     #|WHERE environment_id = $1
     #|  AND name = $2

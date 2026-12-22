@@ -5,8 +5,8 @@ async fn transfer_counters(
   admin : @database.Database,
   name : String,
 ) -> (Int64, Int64, Int64, Int64) {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  COALESCE(SUM(calls)::bigint, 0) AS calls,
     #|  COALESCE(
@@ -53,11 +53,11 @@ pub async fn measure_transfer(
   archive~ : Bool,
   transfer : async (Ref[Int64]) -> Unit,
 ) -> TransferMetrics? {
-  // language = SQL
   let current_database_sql =
+    // language = SQL
     #|SELECT current_database()::text AS name
-  // language = SQL
   let insert_fixture_times_sql =
+    // language = SQL
     #|INSERT INTO fixture_times (scenario, elapsed_ms, chunks, calls, checks, locks)
     #|VALUES ($1, $2, $3, $4, $5, $6)
   let chunks = Ref(0L)

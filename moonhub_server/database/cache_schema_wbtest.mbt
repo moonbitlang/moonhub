@@ -1,7 +1,7 @@
 ///|
 async test "baseline defaults artifact kind and protects cache scope" {
-  // language = SQL
   let insert_user_sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'legacy', 'Legacy', 'hash');
     #|
@@ -61,21 +61,21 @@ async test "baseline defaults artifact kind and protects cache scope" {
     #|  expires_ms
     #|)
     #|VALUES (1, 1, 1, 1, 'bundle', 'key', 'ready', 7, 'digest', 1, 999999);
-  // language = SQL
   let select_pipeline_artifact_sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_artifact
     #|WHERE id = 1
-  // language = SQL
   let select_pipeline_cache_scope_sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_cache_scope
-  // language = SQL
   let insert_pipeline_cache_scope_sql =
+    // language = SQL
     #|INSERT INTO pipeline_cache_scope
     #|VALUES (1, 'refs/heads/main', '', 'refs/heads/main')
-  // language = SQL
   let update_pipeline_cache_scope_sql =
+    // language = SQL
     #|UPDATE pipeline_cache_scope
     #|SET scope = 'refs/heads/other'
   @async.with_task_group(group => {

@@ -4,8 +4,8 @@ pub async fn mark_merged(
   sha : String,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  status = 'merged',
@@ -21,8 +21,8 @@ pub async fn succeed_job(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_job
     #|SET
     #|  status = 'succeeded',
@@ -38,8 +38,8 @@ pub async fn merge_group(
   sha : String,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_queue_group
     #|SET state = 'merged'
     #|WHERE head_sha = $1
@@ -58,8 +58,8 @@ pub async fn leave_queue(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET active = FALSE
     #|WHERE merge_request_id = $1
@@ -82,8 +82,8 @@ pub async fn closing_issue(
   repository_id : @domain.RepositoryId,
   number : Int64,
 ) -> Identifier? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM issue
     #|WHERE repository_id = $1
@@ -94,8 +94,8 @@ pub async fn closing_issue(
 
 ///|
 pub async fn close_issue(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE issue
     #|SET
     #|  status = 'closed',
@@ -114,8 +114,8 @@ pub async fn record_close(
   actor_id : @domain.UserId,
   body : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO issue_activity (issue_id, actor_id, kind, body)
     #|VALUES ($1, $2, 'close', $3)
   tx.execute(sql, params=[id, actor_id.0, body])
@@ -136,8 +136,8 @@ pub async fn actor_name(
   client : @database.Database,
   actor_id : @domain.UserId,
 ) -> ActorName? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name_key
     #|FROM "user"
     #|WHERE id = $1
@@ -151,8 +151,8 @@ pub async fn save_result(
   result : String,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_job
     #|SET
     #|  result_sha = $1,
@@ -183,8 +183,8 @@ fn decode_job(row : @pgclient.Row) -> Job raise {
 
 ///|
 pub async fn next_job(client : @database.Database) -> Job? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  j.merge_request_id,
     #|  j.actor_id,
@@ -228,8 +228,8 @@ fn decode_jobstate(row : @pgclient.Row) -> JobState raise {
 
 ///|
 pub async fn job(client : @database.Database, merge_id : Int64) -> JobState? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha
     #|FROM merge_job
     #|WHERE merge_request_id = $1
@@ -238,8 +238,8 @@ pub async fn job(client : @database.Database, merge_id : Int64) -> JobState? {
 
 ///|
 pub async fn run_job(client : @database.Database, merge_id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_job
     #|SET
     #|  status = 'running',
@@ -263,8 +263,8 @@ pub async fn job_result(
   client : @database.Database,
   merge_id : Int64,
 ) -> Saved? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(result_sha, '') AS result_sha
     #|FROM merge_job
     #|WHERE merge_request_id = $1
@@ -277,8 +277,8 @@ pub async fn fail_job(
   message : String,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_job
     #|SET
     #|  status = 'failed',

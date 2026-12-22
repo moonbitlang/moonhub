@@ -14,8 +14,8 @@ pub(all) struct RepositoryJob {
 }
 
 ///|
-// language = SQL
 let repository_job_select : String =
+  // language = SQL
   #|SELECT
   #|  r.id,
   #|  r.team_id,
@@ -63,8 +63,8 @@ pub async fn team_repos(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[TeamRepo] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  r.name,
     #|  r.visibility,
@@ -92,8 +92,8 @@ pub async fn find_job(
   team_id : Int64,
   name : String,
 ) -> RepositoryJob? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{repository_job_select}
     #|WHERE r.team_id = $1
     #|  AND r.name = $2
@@ -107,8 +107,8 @@ pub async fn reserve_name(
   name : String,
   visibility : String,
 ) -> Identifier? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository (team_id, name, visibility, ready)
     #|VALUES ($1, $2, $3, FALSE)
     #|ON CONFLICT (team_id, name) DO NOTHING
@@ -126,8 +126,8 @@ pub async fn enqueue_local(
   source_url : String,
   source_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_job (
     #|  repository_id,
     #|  requested_by_user_id,
@@ -146,8 +146,8 @@ pub async fn enqueue_external(
   actor_id : @domain.UserId,
   source_url : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_job (repository_id, requested_by_user_id, source_url, source_kind)
     #|VALUES ($1, $2, $3, 'external')
   tx.execute(sql, params=[id, actor_id.0, source_url])
@@ -160,8 +160,8 @@ pub async fn retry_job(
   team_id : Int64,
   name : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_job
     #|SET
     #|  status = 'pending',
@@ -181,8 +181,8 @@ pub async fn retry_job(
 
 ///|
 pub async fn discard_job(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository
     #|WHERE id = $1
     #|  AND ready = FALSE

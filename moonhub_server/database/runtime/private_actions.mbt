@@ -4,8 +4,8 @@ pub async fn private_dependency(
   repository_id : @ids.RepositoryId,
   target : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_dependency_grant
     #|WHERE repository_id = $1

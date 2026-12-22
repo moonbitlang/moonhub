@@ -9,8 +9,8 @@ pub async fn reserve_upload(
   byte_size : Int64,
   digest : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO attachment (id, repository_id, uploader_id, filename, media_type, byte_size, sha256)
     #|VALUES ($1, $2, $3, $4, $5, $6, $7)
   ignore(
@@ -28,8 +28,8 @@ pub async fn reserve_upload(
 
 ///|
 pub async fn discard_upload(client : @database.Database, id : String) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM attachment
     #|WHERE id = $1
     #|  AND ready = 0
@@ -38,8 +38,8 @@ pub async fn discard_upload(client : @database.Database, id : String) -> Unit {
 
 ///|
 pub async fn mark_ready(tx : @database.DbTransaction, id : String) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE attachment
     #|SET ready = 1
     #|WHERE id = $1
@@ -53,8 +53,8 @@ pub async fn download_metadata(
   repo : @domain.RepositoryId,
   user : @domain.UserId,
 ) -> (String, String)? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT filename, media_type
     #|FROM attachment a
     #|WHERE id = $1
@@ -76,8 +76,8 @@ pub async fn download_metadata(
 
 ///|
 pub async fn expire_unclaimed(tx : @database.DbTransaction) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM attachment
     #|WHERE id IN (
     #|  SELECT a.id

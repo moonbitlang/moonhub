@@ -9,8 +9,8 @@ pub async fn insert_publication(
   diagnostic : String,
   publication : @release_model.ReleasePublication,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_ref_event (
     #|  repository_id,
     #|  actor_id,

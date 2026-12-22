@@ -17,8 +17,8 @@ pub async fn mask_owner(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> MaskOwner {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  COALESCE(public_run_id, id) AS public_id,
     #|  EXISTS (
@@ -42,8 +42,8 @@ pub async fn has_overflow(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT digest
     #|FROM pipeline_call_secret_hash
     #|WHERE public_run_id = $1
@@ -56,8 +56,8 @@ pub async fn mask_count(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_call_secret_hash
     #|WHERE public_run_id = $1
@@ -75,8 +75,8 @@ fn decode_secret_value(row : @pgclient.Row) -> SecretValue raise {
 }
 
 ///|
-// language = SQL
 let select_pipeline_secret_delivery_sql : String =
+  // language = SQL
   #|SELECT value
   #|FROM pipeline_secret_delivery
   #|WHERE attempt_id = $1
@@ -96,8 +96,8 @@ pub async fn insert_overflow(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_call_secret_hash (public_run_id, digest, units)
     #|VALUES ($1, 'overflow', 0)
     #|ON CONFLICT DO NOTHING
@@ -111,8 +111,8 @@ pub async fn insert_mask(
   digest : String,
   units : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_call_secret_hash (public_run_id, digest, units)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT DO NOTHING
@@ -135,8 +135,8 @@ pub async fn call_masks(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Array[MaskDigest] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT digest, units
     #|FROM pipeline_call_secret_hash
     #|WHERE public_run_id = $1

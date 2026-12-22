@@ -19,8 +19,8 @@ pub async fn log_tails(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Array[LogTail] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT step_id, stream, content
     #|FROM pipeline_log_tail
     #|WHERE attempt_id = $1
@@ -36,8 +36,8 @@ pub async fn flush_tail(
   stream : String,
   mask : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_log_chunk (attempt_id, step_id, stream, content, payload_hash)
     #|VALUES ($1, $2, $3, $4, '')
   tx.execute(sql, params=[attempt_id.0, step, stream, mask])
@@ -48,8 +48,8 @@ pub async fn clear_tails(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_log_tail
     #|WHERE attempt_id = $1
   tx.execute(sql, params=[attempt_id.0])
@@ -60,8 +60,8 @@ pub async fn clear_oidc(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_oidc_runtime
     #|WHERE attempt_id = $1
   tx.execute(sql, params=[attempt_id.0])
@@ -72,8 +72,8 @@ pub async fn clear_deliveries(
   tx : @database.DbTransaction,
   attempt_id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_secret_delivery
     #|WHERE attempt_id = $1
   tx.execute(sql, params=[attempt_id.0])
@@ -95,8 +95,8 @@ pub async fn existing_chunk(
   id : @ids.AttemptId,
   wire_sequence : Int64,
 ) -> ChunkHash? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT payload_hash
     #|FROM pipeline_log_chunk
     #|WHERE attempt_id = $1
@@ -121,8 +121,8 @@ pub async fn log_tail(
   step_id : String,
   stream : String,
 ) -> TailContent? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT content
     #|FROM pipeline_log_tail
     #|WHERE attempt_id = $1
@@ -136,8 +136,8 @@ pub async fn log_secrets(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Array[SecretValue] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT DISTINCT value
     #|FROM pipeline_secret_delivery
     #|WHERE attempt_id = $1
@@ -154,8 +154,8 @@ pub async fn append_log(
   content : String,
   hash : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_log_chunk (attempt_id, sequence, step_id, stream, content, payload_hash)
     #|VALUES ($1, $2, $3, $4, $5, $6)
   tx.execute(sql, params=[id.0, wire_sequence, step_id, stream, content, hash])
@@ -169,8 +169,8 @@ pub async fn save_tail(
   stream : String,
   tail : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_log_tail (attempt_id, step_id, stream, content)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (attempt_id, step_id, stream) DO UPDATE
@@ -185,8 +185,8 @@ pub async fn advance_log(
   size : Int64,
   id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET log_sequence = $1,
     #|  log_bytes = log_bytes + $2
@@ -210,8 +210,8 @@ pub async fn log_attempt(
   attempt_id : @ids.AttemptId,
   id : @ids.RunId,
 ) -> LogAttempt? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.status
     #|FROM pipeline_job_attempt a
     #|JOIN pipeline_job j ON j.id = a.job_id
@@ -244,8 +244,8 @@ pub async fn log_chunks(
   attempt_id : @ids.AttemptId,
   after : Int64,
 ) -> Array[LogChunk] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, step_id, stream, content
     #|FROM pipeline_log_chunk
     #|WHERE attempt_id = $1

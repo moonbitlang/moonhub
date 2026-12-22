@@ -4,8 +4,8 @@ pub async fn cancel_provider_jobs(
   now : Int64,
   provider_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE provider_id = $2
@@ -33,8 +33,8 @@ pub async fn change_scope(
   scope : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET repository_scope = $1
     #|WHERE id = $2

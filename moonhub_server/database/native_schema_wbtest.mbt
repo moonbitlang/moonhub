@@ -1,11 +1,11 @@
 ///|
 async test "schema 83 rejects other versions and preserves native flags on reopen" {
-  // language = SQL
   let set_schema_version_sql =
+    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = $1
-  // language = SQL
   let update_moonhub_schema_sql =
+    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = 83;
     #|
@@ -33,13 +33,13 @@ async test "schema 83 rejects other versions and preserves native flags on reope
     #|  claimed
     #|)
     #|VALUES (repeat('a', 64), 1, 1, 'image.png', 'image/png', 42, 'digest', 2, true);
-  // language = SQL
   let select_admin_flag_sql =
+    // language = SQL
     #|SELECT is_site_admin
     #|FROM "user"
     #|WHERE id = 1
-  // language = SQL
   let select_repository_sql =
+    // language = SQL
     #|SELECT
     #|  r.id,
     #|  r.ready,
@@ -88,18 +88,18 @@ async test "schema 83 rejects other versions and preserves native flags on reope
 
 ///|
 async test "UTC defaults and epoch boundaries survive a non-UTC session" {
-  // language = SQL
   let query_sql =
+    // language = SQL
     #|SET LOCAL TIME ZONE 'America/New_York'
-  // language = SQL
   let insert_invitation_sql =
+    // language = SQL
     #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, is_site_admin)
     #|VALUES ('root', 'root@example.com', 'root', 'Root', 'hash', TRUE)
     #|RETURNING
     #|  created_at::timestamp BETWEEN (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 second' AND (clock_timestamp() AT TIME ZONE 'UTC') AS utc,
     #|  expires_at::timestamp - created_at::timestamp BETWEEN interval '7 days' AND interval '7 days 1 second' AS lifetime
-  // language = SQL
   let select_timestamp_sql =
+    // language = SQL
     #|SELECT
     #|  floor(extract(epoch FROM timestamp '1969-12-31 23:59:59.999'))::bigint AS before_epoch,
     #|  to_char(
@@ -132,8 +132,8 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 
 ///|
 async test "schema 82 migration allows a replacement name after revocation" {
-  // language = SQL
   let alter_pipeline_provider_sql =
+    // language = SQL
     #|DROP INDEX pipeline_provider_active_name;
     #|
     #|ALTER TABLE pipeline_provider ADD CONSTRAINT pipeline_provider_name_key UNIQUE (name);
@@ -143,12 +143,12 @@ async test "schema 82 migration allows a replacement name after revocation" {
     #|
     #|UPDATE moonhub_schema
     #|SET version = 82;
-  // language = SQL
   let insert_pipeline_provider_sql =
+    // language = SQL
     #|INSERT INTO pipeline_provider (name, token_hash)
     #|VALUES ($1, $2)
-  // language = SQL
   let select_pipeline_provider_sql =
+    // language = SQL
     #|SELECT count(*) AS count
     #|FROM pipeline_provider
     #|WHERE name = 'linux-vm-asg'
@@ -189,8 +189,8 @@ async test "schema 82 migration allows a replacement name after revocation" {
 
 ///|
 async test "schema 81 migrations roll back on dependencies and retry in place" {
-  // language = SQL
   let alter_pipeline_provider_sql =
+    // language = SQL
     #|DROP INDEX pipeline_provider_active_name;
     #|
     #|ALTER TABLE pipeline_provider ADD CONSTRAINT pipeline_provider_name_key UNIQUE (name);
@@ -216,16 +216,16 @@ async test "schema 81 migrations roll back on dependencies and retry in place" {
     #|
     #|CREATE VIEW extra_dependency AS
     #|SELECT datetime('now') AS stamp;
-  // language = SQL
   let insert_retry_team_sql =
+    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ('retry', 'Retry', 'org')
     #|RETURNING created_at
-  // language = SQL
   let drop_extra_dependency_sql =
+    // language = SQL
     #|DROP VIEW extra_dependency
-  // language = SQL
   let insert_team_sql =
+    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ('new', 'New', 'org')
     #|RETURNING

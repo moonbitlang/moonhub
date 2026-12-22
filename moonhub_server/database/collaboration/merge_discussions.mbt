@@ -37,8 +37,8 @@ pub async fn one_discussion(
   merge_id : Int64,
   id : Int64,
 ) -> Array[Discussion] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{discussion_select}
     #|WHERE d.merge_request_id = $1
     #|  AND d.id = $2
@@ -51,8 +51,8 @@ pub async fn selected_discussions(
   merge_id : Int64,
   values : Array[Int64],
 ) -> Array[Discussion] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{discussion_select}
     #|WHERE d.merge_request_id = $1
     #|  AND d.id = ANY($2::bigint[])
@@ -71,8 +71,8 @@ pub async fn list_discussions(
   commit : String,
   offset : Int64,
 ) -> Array[Discussion] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{discussion_select}
     #|WHERE d.merge_request_id = $1
     #|  AND ($2 = 'all' OR d.resolved = $3)
@@ -130,8 +130,8 @@ pub async fn roots(
   client : @database.Database,
   values : Array[Int64],
 ) -> Array[Activity] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
     #|FROM merge_activity a
     #|LEFT JOIN "user" u ON u.id = a.actor_id
@@ -145,8 +145,8 @@ pub async fn replies(
   id : Int64,
   offset : Int64,
 ) -> Array[Activity] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
     #|FROM merge_activity a
     #|LEFT JOIN "user" u ON u.id = a.actor_id
@@ -164,8 +164,8 @@ pub async fn recent_replies(
   client : @database.Database,
   values : Array[Int64],
 ) -> Array[Activity] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH ranked AS (
     #|  SELECT
     #|    a.*,
@@ -189,8 +189,8 @@ pub async fn count_comments(
   merge_id : Int64,
   whitespace : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM merge_activity
     #|WHERE merge_request_id = $1
@@ -213,8 +213,8 @@ pub async fn conversation(
   filter : String,
   resolved : Bool,
 ) -> Array[Activity] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*, COALESCE(u.display_name, 'Moonhub') AS actor
     #|FROM merge_activity a
     #|LEFT JOIN "user" u ON u.id = a.actor_id
@@ -239,8 +239,8 @@ pub async fn count_unresolved(
   client : @database.Database,
   merge_id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM merge_discussion
     #|WHERE merge_request_id = $1
@@ -264,8 +264,8 @@ pub async fn discussion_version(
   id : Int64,
   merge_id : Int64,
 ) -> DiscussionVersion? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT version
     #|FROM merge_discussion
     #|WHERE id = $1
@@ -282,8 +282,8 @@ pub async fn insert_reply(
   version : Int64,
   id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version, discussion_id)
     #|VALUES ($1, $2, 'comment', $3, $4, $5)
     #|RETURNING id
@@ -317,8 +317,8 @@ pub async fn discussion_state(
   id : Int64,
   merge_id : Int64,
 ) -> DiscussionState? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT author_id, resolved, state_version
     #|FROM merge_discussion
     #|WHERE id = $1
@@ -336,8 +336,8 @@ pub async fn resolve(
   merge_id : Int64,
   state_version : @ids.DiscussionStateVersion,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_discussion
     #|SET
     #|  resolved = $1,
@@ -367,8 +367,8 @@ pub async fn comment_position(
   merge_id : Int64,
   comment : Int64,
 ) -> Position? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  c.id,
     #|  (
@@ -399,8 +399,8 @@ pub async fn insert_root(
   body : String,
   version : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version)
     #|VALUES ($1, $2, 'comment', $3, $4)
     #|RETURNING id
@@ -414,8 +414,8 @@ pub async fn anchor(
   id : Int64,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_discussion
     #|SET anchor = $1
     #|WHERE id = $2
@@ -424,8 +424,8 @@ pub async fn anchor(
 }
 
 ///|
-// language = SQL
 let discussion_select : String =
+  // language = SQL
   #|SELECT
   #|  d.*,
   #|  COALESCE(u.display_name, '') AS state_actor,

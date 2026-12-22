@@ -1,7 +1,7 @@
 ///|
 pub async fn poll_merge_checks_now(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_request
     #|SET comparison_poll_after = 0,
     #|  checks_poll_after = 0
@@ -13,8 +13,8 @@ pub async fn cancellation_requested(
   client : @database.Database,
   old_run_id : @ids.RunId,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT cancel_requested
     #|FROM pipeline_run
     #|WHERE id = $1
@@ -26,8 +26,8 @@ pub async fn succeed_run(
   client : @database.Database,
   old_run_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_run
     #|SET status = 'completed',
     #|  conclusion = 'success'
@@ -46,8 +46,8 @@ pub async fn merge_poll_deadline(
   client : @database.Database,
   mr_id : Int64,
 ) -> MergePollDeadlineRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT checks_poll_after, floor(extract(epoch FROM clock_timestamp()))::bigint AS now
     #|FROM merge_request
     #|WHERE id = $1
@@ -63,8 +63,8 @@ pub async fn reset_check_poll(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_request
     #|SET checks_poll_after = 0
     #|WHERE id = $1
@@ -76,8 +76,8 @@ pub async fn check_poll_time(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT checks_poll_after
     #|FROM merge_request
     #|WHERE id = $1
@@ -93,8 +93,8 @@ pub async fn seed_pending_check(
   path : String,
   state : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, state, automatic)
     #|VALUES ($1, $2, $3, $4, $5, TRUE)
   client.execute(sql, params=[
@@ -107,8 +107,8 @@ pub async fn mark_branches_unavailable(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  comparison_state = 'branches_unavailable',
@@ -122,8 +122,8 @@ pub async fn merge_check_id(
   client : @database.DbTransaction,
   mr_id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM merge_check
     #|WHERE merge_request_id = $1
@@ -134,8 +134,8 @@ pub async fn merge_check_id(
 pub async fn seed_previous_generation_success(
   client : @database.Database,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'success';

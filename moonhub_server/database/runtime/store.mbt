@@ -167,8 +167,8 @@ pub async fn merge_check_context(
   client : @database.Database,
   run_id : RunId,
 ) -> MergeCheckContext? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT m.number, c.version, v.source_sha, v.target_sha
     #|FROM pipeline_current_run p
     #|JOIN merge_check c ON c.id = p.merge_check_id
@@ -193,8 +193,8 @@ pub async fn get_run(
   repository_id : @domain.RepositoryId,
   number : RunNumber,
 ) -> Run? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
@@ -210,8 +210,8 @@ pub async fn run_summaries(
   repository_id : @domain.RepositoryId,
   page : Int64,
 ) -> Array[RunSummary] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  COALESCE(public_run_id, id) AS public_id,
     #|  run_attempt,
@@ -252,8 +252,8 @@ pub async fn list_runs(
   branch : String,
   workflow : String,
 ) -> Array[Run] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
@@ -285,8 +285,8 @@ pub async fn commit_workflow_runs(
   branch : String,
   sha : String,
 ) -> Array[CommitWorkflowRun] {
-  // language = SQL
   let commit_workflow_runs_sql =
+    // language = SQL
     #|WITH runs AS (
     #|  SELECT
     #|    number,
@@ -323,8 +323,8 @@ pub async fn list_jobs(
   client : @database.Database,
   run_id : RunId,
 ) -> Array[JobRun] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  j.*,
     #|  (
@@ -389,19 +389,19 @@ pub async fn workflow_run_history(
   status : String,
   branch : String,
 ) -> (Int64, Array[Run]) {
-  // language = SQL
   let select =
+    // language = SQL
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
     #|  AND workflow_path = $2
     #|  AND ($3 = '' OR status = $4 OR conclusion = $5)
     #|  AND ($6 = '' OR source_branch = $7)
-  // language = SQL
   let count_runs_sql =
+    // language = SQL
     #|SELECT count(*) n
     $|\{select}
-  // language = SQL
   let list_runs_sql =
+    // language = SQL
     #|SELECT *
     $|\{select}
     #|ORDER BY number DESC
@@ -440,8 +440,8 @@ pub async fn run_attempts(
   repository_id : @domain.RepositoryId,
   public_id : @ids.PublicRunId,
 ) -> Array[Run] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1

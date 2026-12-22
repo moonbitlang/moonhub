@@ -5,8 +5,8 @@ pub async fn lookup_scope(
   owner : String,
   name : String,
 ) -> Scope? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -29,8 +29,8 @@ pub async fn current_scope(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Scope? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id

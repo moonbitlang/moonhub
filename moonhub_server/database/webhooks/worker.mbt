@@ -15,8 +15,8 @@ pub async fn claim_delivery(
   tx : @database.DbTransaction,
   lease : String,
 ) -> Assignment? {
-  // language = SQL
   let update_webhook_attempt_sql =
+    // language = SQL
     #|UPDATE webhook_attempt
     #|SET
     #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
@@ -31,8 +31,8 @@ pub async fn claim_delivery(
     #|        'YYYY-MM-DD HH24:MI:SS'
     #|      )
     #|  )
-  // language = SQL
   let expire_deliveries_sql =
+    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = CASE
@@ -51,8 +51,8 @@ pub async fn claim_delivery(
     #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute',
     #|    'YYYY-MM-DD HH24:MI:SS'
     #|  )
-  // language = SQL
   let cancel_deliveries_sql =
+    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = 'cancelled',
@@ -78,8 +78,8 @@ pub async fn claim_delivery(
     #|      AND r.ready = TRUE
     #|      AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
     #|  )
-  // language = SQL
   let select_webhook_delivery_sql =
+    // language = SQL
     #|SELECT d.id, d.event_id, d.attempts, e.kind, e.payload, h.url,
     #|  h.secret
     #|FROM webhook_delivery d
@@ -94,8 +94,8 @@ pub async fn claim_delivery(
     #|  )
     #|ORDER BY d.next_attempt_at, d.id
     #|LIMIT 1
-  // language = SQL
   let update_webhook_delivery_sql =
+    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = 'sending',
@@ -103,8 +103,8 @@ pub async fn claim_delivery(
     #|  lease = $2,
     #|  locked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $3
-  // language = SQL
   let insert_webhook_attempt_sql =
+    // language = SQL
     #|INSERT INTO webhook_attempt (delivery_id, attempt)
     #|VALUES ($1, $2)
   // Restarted/expired attempts remain visible, and can be retried at least once.
@@ -139,8 +139,8 @@ pub async fn finish_delivery(
   code : Int32,
   error : String,
 ) -> Unit {
-  // language = SQL
   let update_webhook_attempt_sql =
+    // language = SQL
     #|UPDATE webhook_attempt
     #|SET
     #|  response_code = $1,
@@ -149,8 +149,8 @@ pub async fn finish_delivery(
     #|WHERE delivery_id = $3
     #|  AND attempt = $4
     #|  AND completed_at IS NULL
-  // language = SQL
   let update_webhook_delivery_sql =
+    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = CASE
@@ -197,8 +197,8 @@ pub async fn finish_delivery(
 
 ///|
 pub async fn is_current(client : @database.Database, job : Assignment) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT d.id
     #|FROM webhook_delivery d
     #|JOIN repository_webhook h ON h.id = d.webhook_id
