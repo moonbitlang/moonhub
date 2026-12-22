@@ -57,9 +57,8 @@ else if (args[0] === 'ec2') {
     assert.equal(request.NewInstancesProtectedFromScaleIn, true);
     assert.equal(request.MixedInstancesPolicy.LaunchTemplate.Overrides[0].InstanceType, 'm6a.large');
     const g = state.groups[request.AutoScalingGroupName];
-    const previousTemplateVersion = g.template_version;
     g.template_version = request.MixedInstancesPolicy.LaunchTemplate.LaunchTemplateSpecification.Version;
-    assert.equal(g.template_version, previousTemplateVersion || String(state.defaultTemplateVersion));
+    assert.equal(g.template_version, String(state.defaultTemplateVersion));
   } else if (args[1] === 'terminate-instance-in-auto-scaling-group') {
     assert.ok(args.includes('--should-decrement-desired-capacity'));
     for (const g of Object.values(state.groups)) {
