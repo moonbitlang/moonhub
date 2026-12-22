@@ -69,14 +69,14 @@ priv struct JwtHeader {
 ///|
 // Private material stays in the coordinator process. Node's standard crypto
 // implementation receives it through stdin, never argv, env, logs or a job plan.
-pub struct OidcIssuer {
-  priv config : SigningRequest
-  priv node : String
-  priv kid : String
-  priv issuer : String
-  priv audiences : Array[String]
-  priv keys : Array[PublicKey]
-  priv signing : @async.Semaphore
+struct OidcIssuer {
+  config : SigningRequest
+  node : String
+  kid : String
+  issuer : String
+  audiences : Array[String]
+  keys : Array[PublicKey]
+  signing : @async.Semaphore
 }
 
 ///|

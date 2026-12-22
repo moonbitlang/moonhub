@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/database/runtime"
 
 import {
@@ -937,9 +937,7 @@ pub struct DisplayStep {
   finished_at_ms : Int64?
 }
 
-pub struct EncodedDeploymentSnapshot {
-  // private fields
-}
+type EncodedDeploymentSnapshot
 pub fn EncodedDeploymentSnapshot::byte_length(Self) -> Int32
 
 pub struct EnvironmentSecret {
@@ -1147,9 +1145,7 @@ pub struct ProviderRecord {
 pub fn ProviderRecord::matches_schema(Self, Array[@protocol.ConfigField]) -> Bool
 pub fn ProviderRecord::schema(Self) -> Array[@protocol.ConfigField] raise
 
-pub struct ProviderSettings {
-  // private fields
-}
+type ProviderSettings
 pub fn ProviderSettings::execution_mode(Self) -> String? raise
 pub fn ProviderSettings::max_workers(Self) -> String? raise
 pub fn ProviderSettings::values(Self) -> Map[String, String] raise

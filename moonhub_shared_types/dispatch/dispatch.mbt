@@ -34,8 +34,8 @@ pub impl ToJson for DispatchInputValue with fn to_json(self) {
 }
 
 ///|
-pub struct DispatchInputs {
-  priv values : Map[String, DispatchInputValue]
+struct DispatchInputs {
+  values : Map[String, DispatchInputValue]
 }
 
 ///|
@@ -76,8 +76,8 @@ pub impl ToJson for DispatchInputs with fn to_json(self) {
 }
 
 ///|
-pub struct SelectedJobs {
-  priv jobs : Array[String]
+struct SelectedJobs {
+  jobs : Array[String]
 }
 
 ///|

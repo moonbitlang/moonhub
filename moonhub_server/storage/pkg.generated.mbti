@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/storage"
 
 import {
@@ -19,8 +19,6 @@ pub suberror StorageError {
 }
 
 // Types and methods
-type Backend
-
 pub struct Config {
   artifacts : String
   caches : String
@@ -42,14 +40,10 @@ pub(all) struct Part {
   digest : String
 }
 
-pub struct Reader {
-  // private fields
-}
+type Reader
 pub async fn Reader::read(Self) -> Bytes?
 
-pub struct Store {
-  // private fields
-}
+type Store
 pub async fn Store::compose(Self, String, Array[Part]) -> ObjectInfo
 pub fn Store::location(Self) -> String
 pub async fn Store::put(Self, String, Bytes) -> Unit

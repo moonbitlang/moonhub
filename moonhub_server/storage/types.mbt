@@ -52,8 +52,8 @@ pub(all) struct Part {
 }
 
 ///|
-pub struct Reader {
-  priv next : async () -> Bytes?
+struct Reader {
+  next : async () -> Bytes?
 }
 
 ///|
@@ -64,17 +64,17 @@ pub async fn Reader::read(self : Reader) -> Bytes? {
 ///|
 // Descriptors contain destinations, never credentials. Persist them with each
 // object so changing the default backend does not move or hide existing data.
-enum Backend {
+priv enum Backend {
   Filesystem(String)
   S3
 }
 
 ///|
-pub struct Store {
-  priv backend : Backend
-  priv descriptor : Location
-  priv node : String
-  priv helper : String
+struct Store {
+  backend : Backend
+  descriptor : Location
+  node : String
+  helper : String
 }
 
 ///|

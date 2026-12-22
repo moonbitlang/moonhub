@@ -73,12 +73,10 @@ already activated administrator account.
 
 The base installs dependencies with `npm ci`; the application image builds browser
 assets and compiles the native executable on Linux, without running tests. No
-host MoonBit or Node installation is needed. Set `MOONBIT_VERSION` for `deploy.sh`
-to select an archived MoonBit toolchain release;
-its default is `1.0.0-rc2+ca74ebe6d`, matching the formatter syntax in this
-repository. Upgrade the dependency base and Runner together with the application;
-older toolchains cannot parse the new `#derive(...)` attributes or inclusive
-range patterns. Dependency resolution checks the downloaded packages without
+host MoonBit or Node installation is needed. The default `MOONBIT_VERSION`
+is `1.0.0-rc3+c5cfbd2c0`. Set it explicitly for `deploy.sh` to select another
+archived release. Upgrade the dependency base and Runner together with the
+application. Dependency resolution checks the downloaded packages without
 modifying their manifests or tracked application inputs.
 
 ### Dependency Base Image

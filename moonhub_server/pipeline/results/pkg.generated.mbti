@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/pipeline/results"
 
 import {
@@ -30,9 +30,7 @@ pub struct ArtifactBlob {
 }
 pub async fn ArtifactBlob::with_reader(Self, async (@storage.Reader) -> Unit) -> Unit
 
-pub struct Service {
-  // private fields
-}
+type Service
 pub async fn Service::artifact_api_blob(Self, @hackwaly/moonhub_server/pipeline/runtime.Coordinator, String, @moonhub_domain.RepoId, Int64, String) -> ArtifactBlob
 pub async fn Service::artifact_api_download(Self, @hackwaly/moonhub_server/pipeline/runtime.Coordinator, String, @moonhub_domain.RepoId, Int64) -> String
 pub async fn Service::artifact_blob(Self, String, Int64, String) -> ArtifactBlob

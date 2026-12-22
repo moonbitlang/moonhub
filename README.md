@@ -134,12 +134,13 @@ through SSM. See [CI and release operations](docs/github-ci.md).
 
 ## MoonBit toolchain
 
-Use `moonc v1.0.0-rc2+ca74ebe6d` (December 4, 2026), the exact
-version pinned in `deploy/base.Dockerfile`, or a compatible newer compiler.
-The source and generated interfaces use `#derive(...)` attributes, which older
-compilers do not support. Local self-checks install the pinned version into a
-project-local directory when necessary; GitHub CI installs and verifies the same
-production pin.
+Use `moonc v1.0.0-rc3+c5cfbd2c0` (December 21, 2026), the exact version
+pinned in `deploy/base.Dockerfile`. Local self-checks install it into a
+project-local directory when necessary. GitHub CI installs and verifies the
+same version. Run `moon version --all` to check your local installation.
+
+Use the pinned toolchain for `moon fmt` and `moon info`. RC2 moves SQL language
+comments above the binding and generates different interface files.
 
 ## Browser Assets
 
@@ -178,11 +179,11 @@ Server tests require a [disposable PostgreSQL database](db/postgres/README.md#te
 and an absolute `MOONHUB_TEST_POSTGRES_CONFIG` path. Install Node database
 dependencies with `npm ci --prefix deploy` before self-check or browser tests.
 
-The current compiler pin supports ordinary native debug builds and tests.
+MoonBit supports ordinary native debug builds and tests.
 MoonBit schedules test executables using the CPU capacity available to the
 process. `--strip` is optional and removes source-level debugger information
 while keeping the normal debug build's `-O0`. On this workstation, a cold full
-server build with the pinned compiler took 22.95 seconds and peaked at 2.43 GB
+server build with MoonBit RC2 took 22.95 seconds and peaked at 2.43 GB
 RSS without `--strip`, and 20.25 seconds and 1.81 GB with it. Choose it as a
 local resource/performance setting. The build outputs were placed in separate
 temporary target directories.

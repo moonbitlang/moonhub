@@ -7,8 +7,8 @@ pub struct DeploymentSnapshot {
 }
 
 ///|
-pub struct EncodedDeploymentSnapshot {
-  priv data : String
+struct EncodedDeploymentSnapshot {
+  data : String
 }
 
 ///|

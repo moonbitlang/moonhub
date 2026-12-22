@@ -5,9 +5,9 @@ pub(all) suberror ExecutionError {
 }
 
 ///|
-pub struct Coordinator {
-  priv pool : @database.Database
-  priv clock : () -> Int64
+struct Coordinator {
+  pool : @database.Database
+  clock : () -> Int64
 }
 
 ///|

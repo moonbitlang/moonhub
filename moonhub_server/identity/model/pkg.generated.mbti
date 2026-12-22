@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "hackwaly/moonhub_server/identity/model"
 
 // Values
@@ -18,9 +18,7 @@ pub(all) enum Permission {
 pub fn Permission::key(Self) -> String
 pub fn Permission::ordered() -> Array[Self]
 
-pub struct TokenPermissions {
-  // private fields
-}
+type TokenPermissions
 pub fn TokenPermissions::allows(Self, String) -> Bool
 pub fn TokenPermissions::can_delegate(Self) -> Bool
 pub fn TokenPermissions::encode(Self) -> String

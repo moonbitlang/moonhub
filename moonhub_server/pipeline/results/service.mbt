@@ -1,9 +1,9 @@
 ///|
-pub struct Service {
-  priv pool : @database.Database
-  priv storage : @storage.Config?
-  priv downloads : @async.Semaphore
-  priv clock : () -> Int64
+struct Service {
+  pool : @database.Database
+  storage : @storage.Config?
+  downloads : @async.Semaphore
+  clock : () -> Int64
 }
 
 ///|

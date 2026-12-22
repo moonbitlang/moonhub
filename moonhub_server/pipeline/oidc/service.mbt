@@ -1,8 +1,8 @@
 ///|
-pub struct Service {
-  priv pool : @database.Database
-  priv oidc : OidcIssuer?
-  priv clock : () -> Int64
+struct Service {
+  pool : @database.Database
+  oidc : OidcIssuer?
+  clock : () -> Int64
 }
 
 ///|
