@@ -90,6 +90,7 @@ priv struct CloudGroup {
   min : Int32
   max : Int32
   desired : Int32
+  template_version : String?
   instances : Array[CloudInstance]
 }
 
@@ -197,7 +198,7 @@ async fn aws_request(
 async fn cloud_group(options : ManagedOptions, name : String) -> CloudGroup {
   let result = aws_request(options, [
     "autoscaling", "describe-auto-scaling-groups", "--auto-scaling-group-names",
-    name, "--query", "AutoScalingGroups[].{name:AutoScalingGroupName,min:MinSize,max:MaxSize,desired:DesiredCapacity,instances:Instances[].{id:InstanceId,lifecycle:LifecycleState,scale_in_protected:ProtectedFromScaleIn,instance_type:InstanceType,template_version:LaunchTemplate.Version}}",
+    name, "--query", "AutoScalingGroups[].{name:AutoScalingGroupName,min:MinSize,max:MaxSize,desired:DesiredCapacity,template_version:MixedInstancesPolicy.LaunchTemplate.LaunchTemplateSpecification.Version || LaunchTemplate.Version,instances:Instances[].{id:InstanceId,lifecycle:LifecycleState,scale_in_protected:ProtectedFromScaleIn,instance_type:InstanceType,template_version:LaunchTemplate.Version}}",
   ])
   let groups : Array[CloudGroup] = @json.from_json(result)
   guard groups.length() == 1 &&
@@ -209,6 +210,62 @@ async fn cloud_group(options : ManagedOptions, name : String) -> CloudGroup {
     )
   }
   groups[0]
+}
+
+///|
+fn parse_default_template_version(result : Json) -> String raise ProviderError {
+  guard result is Array(versions) && versions.length() == 1 else {
+    raise InvalidConfiguration(
+      "Could not resolve the published launch template version.",
+    )
+  }
+  guard versions[0] is Number(version, ..) &&
+    version > 0.0 &&
+    version == version.floor() &&
+    version <= 9007199254740991.0 else {
+    raise InvalidConfiguration(
+      "Could not resolve the published launch template version.",
+    )
+  }
+  versions[0].stringify()
+}
+
+///|
+fn validate_numeric_template_version(
+  version : String,
+) -> String raise ProviderError {
+  guard @protocol.parse_decimal(version) is Some(parsed) && parsed > 0L else {
+    raise InvalidConfiguration(
+      "ASG must use a numeric launch template version.",
+    )
+  }
+  version
+}
+
+///|
+async fn default_template_version(options : ManagedOptions) -> String {
+  let result = aws_request(options, [
+    "ec2",
+    "describe-launch-templates",
+    "--launch-template-ids",
+    options.launch_template,
+    "--query",
+    "LaunchTemplates[].DefaultVersionNumber",
+  ])
+  parse_default_template_version(result)
+}
+
+///|
+fn should_read_published_template(
+  published_ami : Bool,
+  desired : Int32,
+  actual : Int32,
+  checked_desired : Int32,
+  checked_actual : Int32,
+) -> Bool {
+  published_ami &&
+  desired > actual &&
+  (desired != checked_desired || actual != checked_actual)
 }
 
 ///|
@@ -985,6 +1042,10 @@ async fn run_asg(
   let runner_os = Ref("linux")
   let observed = Ref("0")
   let applied = Ref("0")
+  let published_template = Ref("")
+  let applied_template = Ref("")
+  let checked_demand = Ref(-1)
+  let checked_capacity = Ref(-1)
   let status = Ref("pending")
   let spot_wait = Ref(0L)
   let latest : Ref[@protocol.ProviderSnapshot?] = Ref(None)
@@ -1026,7 +1087,12 @@ async fn run_asg(
       }
       observed.val = snapshot.config_revision
       try {
-        if @protocol.validate_config(config_schema(options), snapshot.config)
+        let provider_config = snapshot.config.copy()
+        if options.base.mode != MacOSVM &&
+          provider_config.contains("template_version") {
+          provider_config.remove("template_version")
+        }
+        if @protocol.validate_config(config_schema(options), provider_config)
           is Some(message) {
           raise InvalidConfiguration(message)
         }
@@ -1036,16 +1102,68 @@ async fn run_asg(
         } else {
           Some(cloud_group(options, options.spot_asg))
         }
-        if applied.val != observed.val {
-          runner_os.val = validate_cloud_configuration(options, snapshot.config)
-          configure_group(options, on_demand.name, snapshot.config, false)
-          if spot is Some(spot) {
-            configure_group(options, spot.name, snapshot.config, true)
-          }
-        }
         let desired = desired_workers(snapshot)
         let actual = on_demand.instances.length() +
           spot.map(g => g.instances.length()).unwrap_or(0)
+        let has_new_demand = desired > actual
+        let published_ami = options.base.mode == LinuxCI ||
+          options.base.mode == WindowsVM
+        if !has_new_demand {
+          checked_demand.val = -1
+          checked_capacity.val = -1
+        }
+        if should_read_published_template(
+            published_ami,
+            desired,
+            actual,
+            checked_demand.val,
+            checked_capacity.val,
+          ) {
+          published_template.val = default_template_version(options)
+          checked_demand.val = desired
+          checked_capacity.val = actual
+        }
+        let effective_config = provider_config
+        if !published_ami {
+          effective_config["template_version"] = snapshot.config
+            .get("template_version")
+            .unwrap_or("")
+        } else if published_template.val.is_empty() {
+          effective_config["template_version"] = match
+            on_demand.template_version {
+            Some(version) => version
+            None =>
+              raise InvalidConfiguration(
+                "ASG must use a numeric launch template version.",
+              )
+          }
+        } else {
+          effective_config["template_version"] = published_template.val
+        }
+        if published_ami {
+          effective_config["template_version"] = validate_numeric_template_version(
+            effective_config.get("template_version").unwrap_or(""),
+          )
+        }
+        if options.base.mode == LinuxCI {
+          effective_config["runner_image"] = "moonhub-linux-ci:current"
+        }
+        if applied.val != observed.val ||
+          applied_template.val !=
+          effective_config.get("template_version").unwrap_or("") {
+          runner_os.val = validate_cloud_configuration(
+            options, effective_config,
+          )
+          configure_group(options, on_demand.name, effective_config, false)
+          if spot is Some(spot) {
+            configure_group(options, spot.name, effective_config, true)
+          }
+          applied_template.val = effective_config
+            .get("template_version")
+            .unwrap_or("")
+        }
+        let effective_snapshot = { ..snapshot, config: effective_config, }
+        let desired = desired_workers(effective_snapshot)
         let live_keys = on_demand.instances.map(i => i.id)
         if spot is Some(spot) {
           live_keys.append(spot.instances.map(i => i.id))
@@ -1053,14 +1171,14 @@ async fn run_asg(
         let excess = Ref(
           actual -
           desired -
-          snapshot.workers
+          effective_snapshot.workers
           .filter(w => w.draining && live_keys.contains(w.key))
           .length(),
         )
         reconcile_group(
           options,
           token,
-          snapshot,
+          effective_snapshot,
           on_demand,
           excess,
           runner_os.val,
@@ -1070,7 +1188,7 @@ async fn run_asg(
           reconcile_group(
             options,
             token,
-            snapshot,
+            effective_snapshot,
             spot,
             excess,
             runner_os.val,
@@ -1079,7 +1197,7 @@ async fn run_asg(
         }
         // Termination decrements desired capacity. Always refresh before scaling
         // so a stale count cannot recreate the instance just retired.
-        let maximum = number(snapshot.config, "max_workers")
+        let maximum = number(effective_config, "max_workers")
         let fresh_on = ensure_group_maximum(
           options,
           cloud_group(options, on_demand.name),
@@ -1104,7 +1222,7 @@ async fn run_asg(
         let count = fresh_on.instances.length() +
           fresh_spot.map(g => g.instances.length()).unwrap_or(0)
         let now = @env.now().reinterpret_as_int64()
-        let prefer_spot = snapshot.config.get("purchase_policy") ==
+        let prefer_spot = effective_config.get("purchase_policy") ==
           Some("spot-with-on-demand-fallback") &&
           fresh_spot is Some(_)
         if count < desired {
@@ -1113,7 +1231,7 @@ async fn run_asg(
               spot_wait.val = now
             }
             if now - spot_wait.val >=
-              number(snapshot.config, "spot_wait_seconds").to_int64() * 1000L {
+              number(effective_config, "spot_wait_seconds").to_int64() * 1000L {
               cancel_pending_capacity(options, spot)
               let checked_spot = cloud_group(options, spot.name)
               let checked_on = cloud_group(options, fresh_on.name)
@@ -1156,7 +1274,7 @@ async fn run_asg(
           }
         }
         applied.val = observed.val
-        status.val = if snapshot.workers.any(w => {
+        status.val = if effective_snapshot.workers.any(w => {
             w.draining && live_keys.contains(w.key)
           }) {
           "replacing"
@@ -1165,6 +1283,8 @@ async fn run_asg(
         }
       } catch {
         _ => {
+          checked_demand.val = -1
+          checked_capacity.val = -1
           status.val = "failed"
           println(
             "runner: ASG reconciliation failed; check resource permissions, launch template and task limits",

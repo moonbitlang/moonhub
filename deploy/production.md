@@ -43,10 +43,11 @@ SSH-import bind, HTTP bind and Git SSH port. Do not recreate or rename data volu
 The dedicated provider uses the Linux CI profile and all-repository scope. Set
 `MOONHUB_ASG_RUNNER_IMAGE` to the exact CI image preloaded on its AMI.
 The [GitHub runner release](runner-releases.md) updates Linux and Windows
-runner images only when runner build inputs changed or the release input
-`refresh_runner_images=true` was selected. Application-only releases leave saved
-runner image bindings and numeric launch template versions in place. The
-controller startup image remains an enrollment default.
+runner Launch Template defaults only when runner build inputs changed or the
+release input `refresh_runner_images=true` was selected. Application-only
+releases leave those defaults in place. The controller reads the current
+default when it needs capacity, then drains old workers after their active jobs
+finish. The controller startup image remains an enrollment default.
 
 For an operator-managed EC2 build, set `release_sha` to the verified release SHA
 and run these commands in an authorized SSM session:
@@ -100,10 +101,12 @@ Build the matching Ubuntu CI image and prepare an unenrolled Ubuntu 24.04 x64
 AMI following [Single-use Linux CI](../docs/linux-ci-runner.md). Supply its AMI ID
 to `deploy/asg-vm-pool.yml` with `GuestPlatform=linux`. Configure the stack's
 ASG name, launch template and bootstrap prefix in `production.env`. The
-controller defaults to numeric template version 1 on enrollment. On later
-releases, select the approved numeric version and its preloaded image in
-**Pipeline providers → Execution settings**. Keep the template ID and
-instance-type allowlist stable for an enrolled provider.
+controller uses numeric template version 1 on enrollment. On later AMI
+releases, the release workflow sets the Launch Template default. The controller
+reads it when new capacity is needed and uses it for newly launched workers.
+Existing instances continue on their current AMI until their jobs finish and
+the controller drains them. Keep the template ID and instance-type allowlist
+stable for an enrolled provider.
 
 ## Upgrade and verification
 
@@ -168,7 +171,8 @@ Configure image ownership once, before the first managed deployment:
    with existing named environments fails preflight; names never imply ownership.
 4. Confirm registry retention preserves current and rollback release digests.
 
-Managed images support Debian 12, Ubuntu 22.04 and Ubuntu 24.04 on x64. A declared
+Managed DinD images support Debian 12, Ubuntu 22.04 and Ubuntu 24.04 on x64. A
+declared
 ARM64 environment fails before any image build or production pause. Other
 providers, disposable ASG images, launch templates and unlisted environments retain
 their existing settings and grants. When the named default is pinned, its image
@@ -374,12 +378,18 @@ from an operator laptop proves that the production controller can run it.
 | Identity | Required access |
 | --- | --- |
 | Provisioning operator | Create/update dedicated ECR, roles and instance profile, security group, launch templates and zero-capacity ASGs; install the scoped controller/worker policies. |
-| Web instance role / controller | Describe the dedicated cloud resources, scale and drain ASGs, provision the instance-scoped SSM parameter, disable IMDS and disassociate the bootstrap role. Scope the mutating actions and PassRole to the intended pool. See the Linux and Windows VM guides for the isolation and volume checks. Image publication additionally requires ECR push access. |
+| Web instance role / controller | Describe the dedicated cloud resources, read the launch-template default when additional capacity is needed, scale and drain ASGs, provision the instance-scoped SSM parameter, disable IMDS and disassociate the bootstrap role. Scope the mutating actions and PassRole to the intended pool. See the Linux and Windows VM guides for the isolation and volume checks. Image publication additionally requires ECR push access. |
 | Worker instance role | SSM managed-instance connectivity and get/decrypt only the instance's tagged bootstrap parameter. Preload the runner image during AMI preparation. |
 
+Runner image publication uses the GitHub runner image role to create and select
+launch-template versions independently from this host. The controller reads
+the launch-template default while reconciling a capacity increase and applies
+that numeric version to its ASGs.
+
 ASG configuration also validates permission to use the selected launch template.
-Grant the controller the required EC2 launch authorization for that template's
-AMI, security groups, subnets and newly created instance/network-interface/volume
+Grant the controller `ec2:DescribeLaunchTemplates` with `Resource: "*"`. It
+also needs EC2 launch authorization for that template's AMI, security groups,
+subnets and newly created instance/network-interface/volume
 resources, together with applicable tag-on-create permissions. Scope PassRole to
 the worker role. Recheck the policy when changing template resources; permission
 for one template does not automatically authorize a replacement template.
@@ -482,7 +492,7 @@ during rollout.
 | Upgrade reports provider pause restoration failure | Recover Web health and restore the original state with the reported `provider-state.json` journal as described above. The upgrade exits unsuccessfully if restoration fails. |
 | Idle workers exceed `idle_seconds` with `standby_workers=0` | Check `systemctl status moonhub-runner-controller.service` and its journal on the Web host. The controller performs ASG retirement; worker heartbeats alone do not prove it is running. Recover the controller service, then allow a reconciliation cycle to drain and terminate idle instances. |
 | Restart temporarily cannot acquire the controller lease | Wait for the previous 60-second lease to expire; the systemd restart delay is 65 seconds. Do not create another provider or replace credentials. |
-| Runtime image/template changes do not take effect after changing CLI flags | Saved server configuration wins after enrollment. Update the matching Runner image and numeric template version in Execution settings, then wait for acknowledgement. |
+| Runner AMI publication is visible but no worker uses it | The controller reads the Launch Template default when it needs capacity. Existing workers retain their version until their jobs finish and the controller drains them. |
 
 Deployment changes and this runbook belong in the same GitHub PR. Update both
 whenever an operational decision changes, and distinguish completed acceptance from pending

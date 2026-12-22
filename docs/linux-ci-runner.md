@@ -89,6 +89,7 @@ grant permissions by itself.
 
 The controller additionally needs scoped `ssm:AddTagsToResource`,
 `ssm:GetCommandInvocation`, `ec2:DescribeInstances`,
+`ec2:DescribeLaunchTemplates`,
 `ec2:ModifyInstanceMetadataOptions`, `ec2:DescribeIamInstanceProfileAssociations`,
 `ec2:DisassociateIamInstanceProfile`, `ec2:DescribeVolumes` and
 `ssm:DescribeParameters`. A local retirement journal survives controller

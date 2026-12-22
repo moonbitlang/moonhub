@@ -16,6 +16,9 @@ async function runnerState(db, request) {
       applied: String(row.config_revision) === String(row.applied_revision) &&
         String(row.config_revision) === String(row.observed_revision) && row.control_status === 'applied' &&
         Number(row.controller_until_ms) > Date.now(),
+      acknowledged: String(row.config_revision) === String(row.applied_revision) &&
+        String(row.config_revision) === String(row.observed_revision) &&
+        ['applied', 'replacing'].includes(row.control_status) && Number(row.controller_until_ms) > Date.now(),
     };
   };
   if (request.operation === 'state') {
@@ -71,7 +74,7 @@ async function runnerState(db, request) {
     const row = matches[0];
     return { provider: String(row.provider_id), worker: row.worker_key, actual: row.conclusion, checked_out: row.checked_out };
   }
-  if (!['pause', 'change', 'resume'].includes(request.operation)) throw new Error('Invalid runner deployment operation');
+  if (!['pause', 'change', 'roll', 'roll-restore', 'resume'].includes(request.operation)) throw new Error('Invalid runner deployment operation');
   for (const entry of request.providers) {
     const row = await provider(entry.id);
     if (row.name !== entry.name || row.mode !== 'asg' || row.revision !== entry.revision ||
@@ -79,11 +82,14 @@ async function runnerState(db, request) {
         row.paused !== entry.paused || !isDeepStrictEqual(row.config, entry.config)) {
       throw new Error(`Runner configuration changed during release: ${entry.name}`);
     }
-    if (request.operation === 'change') {
-      if (!row.paused) throw new Error(`Pause ${entry.name} before changing its launch template`);
+    if (request.operation === 'change' || request.operation === 'roll' || request.operation === 'roll-restore') {
+      if (request.operation === 'change' && !row.paused) throw new Error(`Pause ${entry.name} before changing its launch template`);
       const active = (await db.query("SELECT 1 FROM pipeline_job_attempt WHERE provider_id=$1 AND status<>'completed'", [BigInt(entry.id)])).rows[0];
-      if (active) throw new Error(`Active job prevents replacing ${entry.name}`);
-      await db.query("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2", [JSON.stringify({ ...row.config, ...entry.changes }), BigInt(entry.id)]);
+      if (request.operation === 'change' && active) throw new Error(`Active job prevents replacing ${entry.name}`);
+      const updated = await db.query("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2 AND config_revision=$3 RETURNING config_revision", [
+        JSON.stringify({ ...row.config, ...entry.changes }), BigInt(entry.id), BigInt(entry.revision),
+      ]);
+      if (updated.rows.length !== 1) throw new Error(`Runner configuration changed during release: ${entry.name}`);
     } else {
       await db.query('UPDATE pipeline_provider SET paused=$1 WHERE id=$2', [request.operation === 'pause', BigInt(entry.id)]);
     }

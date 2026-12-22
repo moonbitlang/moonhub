@@ -36,14 +36,14 @@ test('SSM uses version 2 with the verified release image set', async () => {
   } });
 });
 
-test('approved application releases use SSM version 5 in either image mode and reject skipped deployments', async () => {
+test('approved application releases use SSM version 6 in either image mode and reject skipped deployments', async () => {
   for (const imageSet of ['', '123-2']) {
     const releaseEnv = { ...env, MOONHUB_RELEASE: '1', RELEASE_IMAGE_SET: imageSet,
       PRODUCTION_IMAGE_SOURCE: imageSet ? 'ci' : 'ec2' };
     let reply = success;
     const deployRelease = () => deploy({ env: releaseEnv, sleep: async () => {}, log: () => {}, aws: args => {
       if (args[1] !== 'send-command') return reply;
-      assert.equal(args[args.indexOf('--document-version') + 1], '5');
+      assert.equal(args[args.indexOf('--document-version') + 1], '6');
       assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
         Revision: [revision], DrainOnly: ['false'], ...(imageSet && { ImageSet: [imageSet] }),
       });
@@ -55,15 +55,15 @@ test('approved application releases use SSM version 5 in either image mode and r
   }
 });
 
-test('runner releases require the exact manifest verification from SSM version 5', async () => {
+test('runner releases require the exact manifest verification from SSM version 6', async () => {
   const manifest = '3'.repeat(64);
   const releaseEnv = { ...env, MOONHUB_RELEASE: '1', RUNNER_MANIFEST_SHA: manifest };
   let reply = success;
   const start = () => deploy({ env: releaseEnv, sleep: async () => {}, log: () => {}, aws: args => {
     if (args[1] !== 'send-command') return reply;
-    assert.equal(args[args.indexOf('--document-version') + 1], '5');
+    assert.equal(args[args.indexOf('--document-version') + 1], '6');
     assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
-      Revision: [revision], RunnerManifest: [manifest], DrainOnly: ['false'],
+      Revision: [revision], RunnerManifest: [manifest], RunnerOnly: ['false'], DrainOnly: ['false'],
     });
     return { Command: { CommandId: 'command-4' } };
   } });
@@ -72,11 +72,32 @@ test('runner releases require the exact manifest verification from SSM version 5
   assert.equal(await start(), reply);
 });
 
+test('rolling runner refresh uses SSM version 6 without image-set deployment or draft reservation', async () => {
+  const manifest = '4'.repeat(64);
+  let reserved = false;
+  const releaseEnv = { ...env, MOONHUB_RELEASE: '1', RUNNER_MANIFEST_SHA: manifest, PRODUCTION_IMAGE_SOURCE: 'ec2' };
+  let reply = { Status: 'Success', StandardOutputContent:
+    `MOONHUB_RUNNERS_OK:${revision}:${manifest}\nMOONHUB_RUNNER_REFRESH_OK:${revision}:${manifest}\nMOONHUB_DEPLOY_OK:${revision}` };
+  await deploy({ mode: 'runners', env: releaseEnv, reserve: () => { reserved = true; }, sleep: async () => {}, log: () => {}, aws: args => {
+    if (args[1] !== 'send-command') return reply;
+    assert.equal(args[args.indexOf('--document-version') + 1], '6');
+    assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
+      Revision: [revision], RunnerManifest: [manifest], RunnerOnly: ['true'], DrainOnly: ['false'],
+    });
+    return { Command: { CommandId: 'command-runner-refresh' } };
+  } });
+  assert.equal(reserved, false);
+  reply = { ...reply, StandardOutputContent: `MOONHUB_RUNNERS_OK:${revision}:${manifest}\nMOONHUB_DEPLOY_OK:${revision}` };
+  await assert.rejects(deploy({ mode: 'runners', env: releaseEnv, sleep: async () => {}, log: () => {}, aws: args =>
+    args[1] === 'send-command' ? { Command: { CommandId: 'command-runner-refresh' } } : reply }), /without a rolling runner refresh verification marker/);
+  await assert.rejects(deploy({ mode: 'runners', env: { ...releaseEnv, RELEASE_IMAGE_SET: '123-2' }, aws: () => assert.fail('called AWS') }), /runner refresh requires/);
+});
+
 test('release drain runs as a separately verified SSM operation', async () => {
   let reply = { Status: 'Success', StandardOutputContent: `MOONHUB_DRAIN_OK:${revision}` };
   await deploy({ mode: 'drain', env: { ...env, PRODUCTION_IMAGE_SOURCE: 'ci', MOONHUB_RELEASE: '1' }, sleep: async () => {}, log: () => {}, aws: args => {
     if (args[1] !== 'send-command') return reply;
-    assert.equal(args[args.indexOf('--document-version') + 1], '5');
+    assert.equal(args[args.indexOf('--document-version') + 1], '6');
     assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
       Revision: [revision], DrainOnly: ['true'],
     });
@@ -88,10 +109,10 @@ test('release drain runs as a separately verified SSM operation', async () => {
   await assert.rejects(deploy({ mode: 'drain', env: { ...env, MOONHUB_RELEASE: '1', RUNNER_MANIFEST_SHA: 'b'.repeat(64) }, aws: () => assert.fail('called AWS') }), /without a runner manifest/);
 });
 
-test('application releases use SSM version 5 and omit runner rollout parameters', async () => {
+test('application releases use SSM version 6 and omit runner refresh parameters', async () => {
   await deploy({ env: { ...env, MOONHUB_RELEASE: '1' }, sleep: async () => {}, log: () => {}, aws: args => {
     if (args[1] !== 'send-command') return success;
-    assert.equal(args[args.indexOf('--document-version') + 1], '5');
+    assert.equal(args[args.indexOf('--document-version') + 1], '6');
     assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
       Revision: [revision], DrainOnly: ['false'],
     });
@@ -99,14 +120,14 @@ test('application releases use SSM version 5 and omit runner rollout parameters'
   } });
 });
 
-test('release SSM uses v5 for its separately verified drain operation', async () => {
+test('release SSM uses v6 for its separately verified drain operation', async () => {
   for (const [mode, expectedDrain] of [['drain', 'true'], ['deploy', 'false']]) {
     const expectedMarker = mode === 'drain' ? `MOONHUB_DRAIN_OK:${revision}` : `MOONHUB_DEPLOY_OK:${revision}`;
     let reserved = false;
     await deploy({ mode, env: { ...env, MOONHUB_RELEASE: '1' }, sleep: async () => {}, log: () => {}, aws: args => {
       if (args[1] !== 'send-command') return { Status: 'Success', StandardOutputContent: expectedMarker };
       assert.equal(reserved, mode === 'deploy');
-      assert.equal(args[args.indexOf('--document-version') + 1], '5');
+      assert.equal(args[args.indexOf('--document-version') + 1], '6');
       assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
       Revision: [revision], DrainOnly: [expectedDrain],
       });
@@ -198,12 +219,16 @@ elif sys.argv[1] == 'apply':
         sys.exit('checkout failed')
     if os.environ.get('TEST_PENDING_AFTER_APPLY') != '1':
         pending.unlink(missing_ok=True)
+elif sys.argv[1] == 'recover' and os.environ.get('TEST_RECOVER_FAIL') == '1':
+    sys.exit('recovery failed')
 `);
     git('add', '.'); git('commit', '-qm', 'initial');
     run('git', ['clone', '-q', '--bare', source, remote]);
     git('remote', 'add', 'origin', 'git@github.com:moonbitlang/moonhub.git');
     git('config', `url.${remote}.insteadOf`, 'git@github.com:moonbitlang/moonhub.git');
     const first = git('rev-parse', 'HEAD');
+    const oldReceipt = path.join(source, '.git', 'moonhub-verified-deployment');
+    fs.writeFileSync(oldReceipt, first + ' 123-2\n');
     fs.writeFileSync(path.join(source, 'deploy/production.env'), 'MOONHUB_COMPOSE_PROJECT_NAME=fixture\nMOONHUB_SERVER=https://example.invalid\n');
     const wrapper = path.join(root, 'deploy.sh');
     fs.writeFileSync(wrapper, fs.readFileSync(path.join(__dirname, '../deploy/github-deploy.sh'), 'utf8')
@@ -225,10 +250,12 @@ esac
     fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\necho wait >> "$TEST_CALLS"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o755 });
     const calls = path.join(root, 'calls');
+    const output = path.join(root, 'output');
+    fs.writeFileSync(output, '');
     const runnerState = path.join(root, 'runner-state');
-    const check = (sha, extra = {}, args = [], release = false, manifest = '', drainOnly = false) => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []),
-      ...(drainOnly ? ['--drain-only'] : []), ...(manifest ? ['--runner-manifest', manifest] : []), sha, ...args], { encoding: 'utf8', env: {
-      ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha,
+    const check = (sha, extra = {}, args = [], release = false, manifest = '', drainOnly = false, runnerOnly = false) => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []),
+      ...(drainOnly ? ['--drain-only'] : []), ...(runnerOnly ? ['--runner-only'] : []), ...(manifest ? ['--runner-manifest', manifest] : []), sha, ...args], { encoding: 'utf8', env: {
+      ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha, GITHUB_OUTPUT: output,
       TEST_RUNNER_FLAGS: path.join(root, 'runner-flags'),
       MOONHUB_RUNNER_RELEASE_STATE: runnerState, ...extra,
     } });
@@ -257,8 +284,7 @@ esac
     fs.writeFileSync(calls, '');
     result = check(first, { TEST_ACTIVE: '1' }, ['123-2'], true);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nprepare-release 123-2\nwait\nupgrade 123-2\nstatus 123-2\n');
-    fs.unlinkSync(calls + '.busy');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nstatus 123-2\n');
     result = check(first, { TEST_HEALTH: 'unhealthy' });
     assert.notEqual(result.status, 0); assert.doesNotMatch(result.stdout, /MOONHUB_DEPLOY_OK:/);
     result = check(first, { TEST_UPGRADE_FAIL: '9' });
@@ -294,6 +320,7 @@ esac
     fs.writeFileSync(path.join(source, 'candidate'), 'release candidate');
     git('add', '.'); git('commit', '-qm', 'release candidate');
     const candidate = git('rev-parse', 'HEAD');
+    fs.writeFileSync(oldReceipt, `${next} 123-2\n`);
     git('commit', '--allow-empty', '-qm', 'development advances');
     const advanced = git('rev-parse', 'HEAD');
     git('push', remote, 'HEAD:refs/heads/development');
@@ -315,13 +342,31 @@ esac
     assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nstatus 123-2\n');
     assert.equal(fs.readFileSync(path.join(root, 'runner-flags'), 'utf8'), '');
     fs.writeFileSync(calls, '');
+    fs.writeFileSync(output, '');
+    fs.writeFileSync(oldReceipt, `${candidate} 123-2\n`);
+    result = check(candidate, { MOONHUB_AWS_REGION: 'us-west-2', MOONHUB_RUNNER_RELEASE_FILE: '/test/policy' }, [], true, 'd'.repeat(64), false, true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(git('rev-parse', 'HEAD'), candidate, 'runner-only refresh changed the deployed checkout');
+    assert.match(result.stdout, /MOONHUB_RUNNER_REFRESH_OK:/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\nprepare\napply\n');
+    fs.writeFileSync(calls, '');
     result = check(next, {}, [], true);
     assert.notEqual(result.status, 0); assert.match(result.stdout, /non-fast-forward release update/);
     assert.equal(fs.readFileSync(calls, 'utf8'), '');
 
     const digest = 'd'.repeat(64);
     const runnerEnv = { MOONHUB_AWS_REGION: 'us-west-2', MOONHUB_RUNNER_RELEASE_FILE: '/test/policy' };
-    fs.mkdirSync(runnerState);
+    fs.writeFileSync(calls, '');
+    result = check(candidate, runnerEnv, [], true, digest, false, true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`MOONHUB_RUNNER_REFRESH_OK:${candidate}:${digest}`));
+    assert.match(result.stdout, new RegExp(`MOONHUB_RUNNERS_OK:${candidate}:${digest}`));
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\nprepare\napply\n');
+    fs.writeFileSync(calls, '');
+    result = check(candidate, { ...runnerEnv, TEST_CANARY_FAIL: '1' }, [], true, digest, false, true);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /checkout failed/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\nprepare\napply\nrecover\n');
     fs.writeFileSync(path.join(runnerState, 'pending.json'), JSON.stringify({ revision: candidate }));
     result = check(advanced, runnerEnv, ['123-3'], true, digest);
     assert.notEqual(result.status, 0);
@@ -331,7 +376,7 @@ esac
     assert.notEqual(result.status, 0);
     assert.match(result.stdout, /checkout failed/);
     assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'recover-dind\nrecover-dind\nstatus 123-2\nprepare\napply\n');
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\nprepare\napply\nrecover\nrecover-dind\nrecover-dind\nstatus 123-2\nprepare\napply\n');
     fs.writeFileSync(path.join(root, 'runner-flags'), '');
     fs.writeFileSync(calls, '');
     result = check(candidate, runnerEnv, ['123-3'], true, digest);

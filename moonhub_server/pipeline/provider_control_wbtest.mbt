@@ -527,6 +527,90 @@ async test "controller schema extension preserves configuration and requires the
 }
 
 ///|
+async test "ASG controller retires the database launch template version field" {
+  @test_support.with_repository_test_data((pool, _) => {
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let runtime = test_services(pool).runtime
+    let provider = runtime.create_provider(
+      admin,
+      "managed",
+      "a".repeat(64),
+      ["self-hosted", "linux"],
+      [],
+    )
+    let base = control_registration(mode="asg")
+    let execution_mode : @protocol.ConfigField = {
+      ..base.schema[0],
+      name: "execution_mode",
+      title: "Execution mode",
+      kind: "choice",
+      choices: ["linux-ci"],
+    }
+    let runner_image : @protocol.ConfigField = {
+      ..base.schema[0],
+      name: "runner_image",
+      title: "Runner image",
+    }
+    let instance_type : @protocol.ConfigField = {
+      ..base.schema[0],
+      name: "instance_type",
+      title: "Instance type",
+      kind: "choice",
+      choices: ["m6a.large"],
+    }
+    let template_version : @protocol.ConfigField = {
+      ..base.schema[0],
+      name: "template_version",
+      title: "Launch template version",
+      kind: "integer",
+      minimum: 1,
+      maximum: 1000000,
+    }
+    let registered = {
+      ..base,
+      schema: base.schema +
+      [runner_image, execution_mode, instance_type, template_version],
+      defaults: {
+        "image": "runner:v1",
+        "runner_image": "ci:previous",
+        "execution_mode": "linux-ci",
+        "instance_type": "m6a.large",
+        "template_version": "6",
+      },
+    }
+    ignore(runtime.register_runner("a".repeat(64), registered))
+    runtime.save_provider_config(admin, provider.id, 1L, {
+      "image": "runner:saved",
+      "runner_image": "ci:previous",
+      "execution_mode": "linux-ci",
+      "instance_type": "m6a.large",
+      "template_version": "6",
+    })
+    let sync : @protocol.ProviderSyncRequest = {
+      environment_protocol: None,
+      version: 1,
+      controller_id: "manager",
+      observed_revision: "2",
+      applied_revision: "2",
+      status: "applied",
+      schema: Some(base.schema + [execution_mode, instance_type]),
+      defaults: Some({
+        "image": "runner:v1",
+        "execution_mode": "linux-ci",
+        "instance_type": "m6a.large",
+      }),
+    }
+    let upgraded = runtime.sync_provider("b".repeat(64), sync)
+    assert_eq(upgraded.config_revision, "3")
+    assert_eq(upgraded.config.get("template_version"), None)
+    assert_eq(upgraded.config.get("runner_image"), None)
+    assert_eq(upgraded.config.get("image"), Some("runner:saved"))
+    assert_eq(upgraded.schema.length(), 3)
+    assert_eq(runtime.provider_control(admin, provider.id).status, "pending")
+  })
+}
+
+///|
 async test "prepared VM workers acknowledge drain only after explicit cleanup" {
   @test_support.with_repository_test_data((pool, _) => {
     let c = test_services(pool)

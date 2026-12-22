@@ -26,6 +26,12 @@ on:
       image-checksum:
         description: SHA-256 checksum of the tested release image archive
         value: ${{ jobs.docker-ssh.outputs.image-checksum }}
+      linux-bundle-checksum:
+        description: SHA-256 checksum of the tested Linux runner bundle archive
+        value: ${{ jobs.docker-ssh.outputs.linux-bundle-checksum }}
+      linux-bundle-artifact:
+        description: Tested Linux runner bundle archive artifact ID
+        value: ${{ jobs.docker-ssh.outputs.linux-bundle-artifact }}
       windows-artifact:
         description: Tested Windows Server 2025 VM runner artifact ID
         value: ${{ jobs.windows-runner-bundle.outputs.artifact-id }}
@@ -86,6 +92,8 @@ jobs:
     outputs:
       image-artifact: ${{ steps.upload-images.outputs.artifact-id }}
       image-checksum: ${{ steps.pack-images.outputs.checksum }}
+      linux-bundle-artifact: ${{ steps.upload-linux-bundles.outputs.artifact-id }}
+      linux-bundle-checksum: ${{ steps.pack-images.outputs.linux-bundle-checksum }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -147,6 +155,11 @@ jobs:
             images+=("moonhub-controller:$release" "moonhub-runner:$release" "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04")
           fi
           docker save "${images[@]}" | gzip -1 > "$RUNNER_TEMP/release-images.tar.gz"
+          if [[ "${{ inputs.update-linux-amis }}" == true ]]; then
+            tar -czf "$RUNNER_TEMP/linux-runner-bundles.tar.gz" -C "$RUNNER_TEMP/linux-runner-bundles" .
+            bundle_checksum=$(sha256sum "$RUNNER_TEMP/linux-runner-bundles.tar.gz")
+            echo "linux-bundle-checksum=${bundle_checksum%% *}" >> "$GITHUB_OUTPUT"
+          fi
           checksum=$(sha256sum "$RUNNER_TEMP/release-images.tar.gz")
           echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -155,6 +168,15 @@ jobs:
           name: release-images-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/release-images.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload-linux-bundles
+        if: inputs.update-linux-amis
+        with:
+          name: linux-runner-bundles-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/linux-runner-bundles.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

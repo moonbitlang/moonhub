@@ -8,6 +8,8 @@ const sharedRunnerPaths = [
   /^LICENSE$/,
   /^deploy\/base\.Dockerfile$/,
   /^deploy\/runner_release\.py$/,
+  /^deploy\/production_runner_release\.py$/,
+  /^deploy\/production-runner-state\.cjs$/,
   /^moon\.work$/,
   /^moonhub_(?:runner|runner_runtime|runner_protocol|shared_types|io)\//,
   /^scripts\/(?:resolve-dependencies|workspace-modules)\.cjs$/,
@@ -27,6 +29,15 @@ const linuxRunnerPaths = [
   /^scripts\/managed-images-ci\.sh$/,
 ];
 const windowsRunnerPaths = [/^deploy\/windows\//, /^scripts\/build-windows-runner\.ps1$/];
+const runnerImageOnlyPaths = [
+  /^deploy\/(?:ubuntu|windows)\//,
+  /^deploy\/(?:package-linux-runner-release|runner-release-linux|runner_release|production_runner_release|runner_release_cleanup)\.py$/,
+  /^deploy\/runner_release\.py$/,
+  /^deploy\/production-runner-state\.cjs$/,
+  /^deploy\/package-linux-runner-release\.sh$/,
+  /^deploy\/runner-release-linux\.sh$/,
+  /^scripts\/build-windows-runner\.ps1$/,
+];
 
 function runnerReleasePlatforms(baseline, candidate, git = execFileSync) {
   const files = git('git', ['diff', '--name-only', '--no-renames', '-z', baseline, candidate], { encoding: 'utf8' })
@@ -34,6 +45,13 @@ function runnerReleasePlatforms(baseline, candidate, git = execFileSync) {
   const changed = patterns => files.some(file => patterns.some(pattern => pattern.test(file)));
   const shared = changed(sharedRunnerPaths);
   return { linux: shared || changed(linuxRunnerPaths), windows: shared || changed(windowsRunnerPaths) };
+}
+
+function releaseRequiresApplicationDeployment(baseline, candidate, runnerUpdate, git = execFileSync) {
+  if (!runnerUpdate) return true;
+  const files = git('git', ['diff', '--name-only', '--no-renames', '-z', baseline, candidate], { encoding: 'utf8' })
+    .split('\0').filter(Boolean);
+  return files.some(file => !runnerImageOnlyPaths.some(pattern => pattern.test(file)));
 }
 
 function releaseEnvironment(repo, api) {
@@ -129,6 +147,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
     const updateRunners = selected.length > 0;
     output('update-runners', updateRunners);
     output('runner-platforms', selected.join(','));
+    output('runner-only', updateRunners && !releaseRequiresApplicationDeployment(baseline, sha, true, git));
     if (env.GITHUB_STEP_SUMMARY) {
       appendFileSync(env.GITHUB_STEP_SUMMARY,
         `Candidate \`${sha}\`\n\nPrevious release \`${baseline}\`\n\nRunner AMI builds: ${selected.join(', ') || (skipRunnerImages === 'true' ? 'skipped by dispatch input' : 'none, keep current AMIs pinned')}\n`);
@@ -189,4 +208,4 @@ if (require.main === module) {
   try { release(process.argv[2]); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { release, runnerReleasePlatforms };
+module.exports = { release, runnerReleasePlatforms, releaseRequiresApplicationDeployment };

@@ -271,13 +271,15 @@ def drain(pools, current):
     poll('paused runner jobs and instances to drain', 10 * 60, empty)
 
 
-def await_applied(entries, pools, paused=None):
+def await_applied(entries, pools, paused=None, rolling=False):
     def ready():
         rows = state('state', providers=entries)
         for row, expected in zip(rows, entries):
             if not same(row, expected) or row['paused'] != (expected['paused'] if paused is None else paused):
                 raise RuntimeError(f'Unexpected configuration during controller acknowledgement: {row["name"]}')
-        return all(row['applied'] for row in rows) and all(
+        acknowledgement = 'acknowledged' if rolling else 'applied'
+        acknowledged = all(row[acknowledgement] for row in rows)
+        return acknowledged and all(
             group_ready(pools[row['name']], row['config']['template_version']) for row in rows)
     poll('runner controllers to apply the pinned launch template versions', 3 * 60, ready)
 
@@ -286,12 +288,26 @@ def restore(saved, pools, journal):
     before, after = saved['before'], saved['after']
     rows = state('state', providers=before)
     for row, original, target in zip(rows, before, after):
-        reverted = dict(original, revision=str(int(target['revision']) + 1))
-        if not any(same(row, item) for item in (original, target, reverted)):
+        known = same(row, original) or same(row, target)
+        if saved.get('strategy') == 'rolling':
+            rolled_back = dict(original, revision=str(int(target['revision']) + 1))
+            known = known or same(row, rolled_back)
+        else:
+            reverted = dict(original, revision=str(int(target['revision']) + 1))
+            known = known or same(row, reverted)
+        if not known:
             raise RuntimeError(f'Rollback conflict on {row["name"]}; inspect {journal}')
     if all(same(row, original) and row['paused'] == original['paused'] for row, original in zip(rows, before)):
         # Preflight can fail before the rollover owns any pause or binding.
         # Leave live capacity and running jobs alone in that case.
+        return
+    if saved.get('strategy') == 'rolling':
+        changes = [dict(row, changes=original['config']) for row, original in zip(rows, before)
+                   if row['config'] != original['config']]
+        if changes:
+            state('roll-restore', providers=changes)
+        expected = state('state', providers=before)
+        await_applied(expected, pools, rolling=True)
         return
     state('pause', providers=rows)
     rows = state('state', providers=before)
@@ -348,7 +364,7 @@ def recover(settings, manifest, manifest_sha, directory):
     sync_dir(directory)
 
 
-def prepare(settings, manifest, manifest_sha, directory):
+def prepare(settings, manifest, manifest_sha, directory, rolling=False):
     pools = configure_targets(settings, manifest)
     policy_sha = digest(canonical(settings))
     pending_path = directory / 'pending.json'
@@ -356,6 +372,8 @@ def prepare(settings, manifest, manifest_sha, directory):
         pending = json.loads(private_file(pending_path).read_bytes())
         if pending['manifest'] != manifest_sha or pending['deployment_policy'] != policy_sha:
             raise RuntimeError(f'Runner release policy or manifest conflicts with {pending_path}')
+        if pending.get('strategy', 'paused') != ('rolling' if rolling else 'paused'):
+            raise RuntimeError(f'Runner release strategy conflicts with {pending_path}')
         if not pending.get('rollback') and 'dind_manifest_sha' not in pending:
             return
         recover(settings, manifest, manifest_sha, directory)
@@ -403,7 +421,7 @@ def prepare(settings, manifest, manifest_sha, directory):
             config['runner_image'] = 'moonhub-linux-ci:release-' + manifest['revision']
         after.append(dict(row, config=config, revision=str(int(row['revision']) + int(config != row['config']))))
     journal = dict(revision=manifest['revision'], manifest=manifest_sha, deployment_policy=policy_sha,
-         pools=images, before=before, after=after, runs=[])
+         strategy='rolling' if rolling else 'paused', pools=images, before=before, after=after, runs=[])
     save(pending_path, journal)
 
 
@@ -426,6 +444,10 @@ def rollout(settings, manifest, manifest_sha, directory):
     if 'dind_manifest_sha' in saved:
         raise RuntimeError(f'Prepare the runner release again before applying the legacy journal: {path}')
     before, after = saved['before'], saved['after']
+    strategy = saved.get('strategy', 'paused')
+    if strategy not in ('rolling', 'paused'):
+        raise RuntimeError(f'Invalid runner release strategy in {path}')
+    rolling = strategy == 'rolling'
     live_ids = {row['id'] for row in before}
     pools = {key: pool for key, pool in pools.items() if pool['id'] in live_ids}
     images = {key: saved['pools'][key] for key in pools}
@@ -436,7 +458,7 @@ def rollout(settings, manifest, manifest_sha, directory):
     if path != journal:
         for key, image in images.items():
             verify_ami(key, image, manifest['revision'] if key in manifest['pools'] else None)
-        await_applied(after, by_name)
+        await_applied(after, by_name, rolling=rolling)
         check_targets(settings, pools, after)
         print(f'Runner release already verified: {path}', flush=True)
         return
@@ -450,7 +472,8 @@ def rollout(settings, manifest, manifest_sha, directory):
             continue
         if not same(row, original):
             raise RuntimeError(f'Runner configuration drifted since release preparation: {row["name"]}')
-        changes.append(dict(row, paused=1, changes=target['config']))
+        changes.append(dict(row, paused=row['paused'] if rolling else 1, changes=target['config'],
+                            revision=row['revision']))
     try:
         targets = check_targets(settings, pools, before)
         canary = Canary(settings['canary']) if targets or saved['runs'] else None
@@ -462,11 +485,16 @@ def rollout(settings, manifest, manifest_sha, directory):
         save(journal, saved)
         for key, image in images.items():
             verify_ami(key, image, manifest['revision'] if key in manifest['pools'] else None)
-        state('pause', providers=rows)
-        drain(by_name, rows)
-        state('change', providers=changes)
-        await_applied(after, by_name, paused=1)
-        state('resume', providers=[dict(row, paused=1) for row in after if not row['paused']])
+        if rolling:
+            if changes:
+                state('roll', providers=changes)
+            await_applied(after, by_name, rolling=True)
+        else:
+            state('pause', providers=rows)
+            drain(by_name, rows)
+            state('change', providers=changes)
+            await_applied(after, by_name, paused=1)
+            state('resume', providers=[dict(row, paused=1) for row in after if not row['paused']])
         pending = {}
         for target in targets:
             number = canary.dispatch(target)
@@ -485,9 +513,13 @@ def rollout(settings, manifest, manifest_sha, directory):
             return not pending
 
         if pending:
-            poll('checkout canaries for the release pools', 20 * 60, verify_pending)
+            timeout = 90 if rolling else 20
+            poll('checkout canaries for the release pools', timeout * 60, verify_pending)
         saved['verified'] = verified
-        await_applied(after, by_name)
+        if rolling:
+            await_applied(after, by_name, rolling=True)
+        else:
+            await_applied(after, by_name)
         check_targets(settings, pools, after)
     except Exception as error:
         print(f'Runner checkout rollout failed: {error}', file=sys.stderr, flush=True)
@@ -507,6 +539,7 @@ def main():
     parser.add_argument('operation', choices=['prepare', 'apply', 'recover'])
     parser.add_argument('revision')
     parser.add_argument('manifest_sha')
+    parser.add_argument('--rolling', action='store_true')
     args = parser.parse_args()
     revision = match(SHA, args.revision, 'release SHA')
     manifest_sha = match(DIGEST, args.manifest_sha, 'runner manifest checksum')
@@ -527,8 +560,13 @@ def main():
             manifest = json.loads(path.read_bytes())
             if manifest['revision'] != revision or not manifest_pool_set_matches(manifest, settings['pools']):
                 raise ValueError('Runner release manifest does not belong to this deployment')
+            if args.rolling and args.operation != 'prepare':
+                raise ValueError('Only runner release preparation accepts the rolling strategy')
             operation = {'prepare': prepare, 'apply': rollout, 'recover': recover}[args.operation]
-            operation(settings, manifest, manifest_sha, directory)
+            if args.operation == 'prepare':
+                operation(settings, manifest, manifest_sha, directory, rolling=args.rolling)
+            else:
+                operation(settings, manifest, manifest_sha, directory)
 
 
 if __name__ == '__main__':

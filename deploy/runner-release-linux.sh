@@ -29,5 +29,8 @@ COPY ci-entrypoint.sh /usr/local/libexec/moonhub-ci-entrypoint
 USER $base_user
 DOCKERFILE
 DOCKER_BUILDKIT=0 docker build --network none --pull=false --tag "$image" "$work"
+if [ "$image" != moonhub-linux-ci:current ]; then
+  docker tag "$image" moonhub-linux-ci:current
+fi
 install -D -m 0755 "$work/bin/moonhub-runner" /usr/local/bin/moonhub-runner
 install -D -m 0755 "$work/ci-host.sh" /usr/local/libexec/moonhub-ci-host

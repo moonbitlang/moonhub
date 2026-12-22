@@ -18,16 +18,112 @@ MANIFEST = 'b' * 64
 ACCOUNT = '123456789012'
 REGION = 'us-west-2'
 LINUX = {'platform': 'Linux', 'base_ami': 'ami-' + '0' * 17,
+         'template': 'lt-' + '0' * 17,
          'infrastructure': f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:infrastructure-configuration/linux',
          'base_task_image': f'{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/moonhub-release/runner-base:base',
          'base_task_id': 'sha256:' + '0' * 64,
          'disk_gib': 40, 'root_device': '/dev/sda1', 'selector': 'ubuntu-22.04'}
 WINDOWS = {'platform': 'Windows', 'base_ami': 'ami-' + '1' * 17,
+           'template': 'lt-' + '1' * 17,
            'disk_gib': 120,
            'infrastructure': f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:infrastructure-configuration/windows'}
 
 
 class ImageBuilderTest(unittest.TestCase):
+    def test_build_policy_requires_a_template_for_every_platform(self):
+        for source in (LINUX, WINDOWS):
+            with self.subTest(platform=source['platform']):
+                invalid = dict(source)
+                del invalid['template']
+                pools = {'linux': LINUX, 'windows': WINDOWS}
+                pools['linux' if source['platform'] == 'Linux' else 'windows'] = invalid
+                with self.assertRaisesRegex(KeyError, 'template'):
+                    release.build_policy(dict(bucket='runner', pools=pools), ACCOUNT, REGION)
+
+    def test_build_policy_rejects_shared_launch_templates_between_pools(self):
+        shared = dict(WINDOWS, template=LINUX['template'])
+        with self.assertRaisesRegex(ValueError, 'Each runner pool needs its own launch template'):
+            release.build_policy(
+                dict(bucket='runner', pools={'linux': LINUX, 'windows': shared}),
+                ACCOUNT,
+                REGION,
+            )
+
+    def test_ami_publication_stages_every_template_before_setting_defaults(self):
+        names = ['linux', 'windows']
+        pools = {'linux': LINUX, 'windows': WINDOWS}
+        build_pools = pools
+        manifest = {'pools': {
+            name: {'ami': 'ami-' + str(index) * 17, 'platform': pools[name]['platform'],
+                   'bundle_sha256': str(index) * 64}
+            for index, name in enumerate(names, 2)
+        }}
+        defaults = {name: '4' for name in names}
+        calls = []
+
+        def aws(service, action, *args, **kwargs):
+            calls.append((action, args, kwargs))
+            if action == 'describe-images':
+                image = args[args.index('--image-ids') + 1]
+                if image not in {value['ami'] for value in manifest['pools'].values()}:
+                    name = next(key for key, pool in pools.items()
+                                if pool['base_ami'] == image)
+                    mappings = [{'DeviceName': '/dev/sda1', 'Ebs': {'VolumeSize': 40}}]
+                    return {'Images': [{'ImageId': image, 'RootDeviceName': '/dev/sda1',
+                                        'BlockDeviceMappings': mappings}]}
+                name = next(key for key, value in manifest['pools'].items() if value['ami'] == image)
+                index = names.index(name) + 2
+                windows = pools[name]['platform'] == 'Windows'
+                return {'Images': [{'ImageId': image, 'State': 'available', 'Public': False,
+                                    'Architecture': 'x86_64', 'RootDeviceName': '/dev/sda1',
+                                    'Platform': 'windows' if windows else None,
+                                    'BlockDeviceMappings': [{'DeviceName': '/dev/sda1',
+                                                             'Ebs': {'Encrypted': True, 'VolumeSize': 40}}],
+                                    'Tags': [{'Key': 'MoonHubRunnerPool', 'Value': name},
+                                             {'Key': 'MoonHubRelease', 'Value': REVISION},
+                                             {'Key': 'MoonHubRuntimeSHA256', 'Value': str(index) * 64}]}]}
+            if action == 'describe-launch-templates':
+                template = args[args.index('--launch-template-ids') + 1]
+                name = next(key for key, pool in pools.items() if pool['template'] == template)
+                return {'LaunchTemplates': [{'LaunchTemplateId': template,
+                                             'DefaultVersionNumber': int(defaults[name])}]}
+            if action == 'describe-launch-template-versions':
+                template = args[args.index('--launch-template-id') + 1]
+                if '--filters' in args:
+                    return {'LaunchTemplateVersions': []}
+                version = args[args.index('--versions') + 1]
+                name = next(key for key, pool in pools.items() if pool['template'] == template)
+                image = manifest['pools'][name]['ami'] if version == '5' else 'ami-' + ('0' if name == 'linux' else '1') * 17
+                return {'LaunchTemplateVersions': [{'VersionNumber': int(version),
+                                                    'LaunchTemplateData': {'ImageId': image,
+                                                                           'InstanceType': 'm6a.large',
+                                                                           'MetadataOptions': {'HttpTokens': 'required'}}}]}
+            if action == 'create-launch-template-version':
+                request = kwargs['request']
+                template = request['LaunchTemplateId']
+                name = next(key for key, pool in pools.items() if pool['template'] == template)
+                image = manifest['pools'][name]['ami']
+                return {'LaunchTemplateVersion': {'VersionNumber': 5,
+                                                  'LaunchTemplateData': {'ImageId': image,
+                                                                         'InstanceType': 'm6a.large',
+                                                                         'MetadataOptions': {'HttpTokens': 'required'}}}}
+            if action == 'modify-launch-template':
+                request = kwargs['request']
+                name = next(key for key, pool in pools.items() if pool['template'] == request['LaunchTemplateId'])
+                defaults[name] = request['DefaultVersion']
+                return {}
+            self.fail(f'Unexpected AWS call {action} {args}')
+
+        with patch.object(release, 'aws', aws):
+            staged = release.publish_ami_versions(manifest, MANIFEST, pools, build_pools, REVISION)
+        self.assertEqual({name: row['version'] for name, row in staged.items()}, {'linux': '5', 'windows': '5'})
+        operations = [call[0] for call in calls]
+        last_stage = max(index for index, operation in enumerate(operations)
+                         if operation == 'create-launch-template-version')
+        first_default = operations.index('modify-launch-template')
+        self.assertLess(last_stage, first_default)
+        self.assertEqual(defaults, {'linux': '5', 'windows': '5'})
+
     def test_linux_base_task_image_accepts_immutable_manifest_reference(self):
         references = [
             '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base:immutable-v2',
@@ -93,11 +189,11 @@ class ImageBuilderTest(unittest.TestCase):
                                   if '--probe-environment' in command)
                 self.assertIn('55s docker run --rm --network none --privileged', task_probe)
                 self.assertIn('--volume /var/lib/docker', task_probe)
-                self.assertIn(f'moonhub-linux-ci:release-{REVISION} --linux-ci --probe-environment', task_probe)
+                self.assertIn('moonhub-linux-ci:current --linux-ci --probe-environment', task_probe)
                 self.assertNotIn('--entrypoint', task_probe)
                 xxd_probe = next(command for command in test['steps'][0]['inputs']['commands']
                                  if 'xxd -r -p' in command)
-                self.assertIn(f'--user 10001:10001 --entrypoint bash moonhub-linux-ci:release-{REVISION}', xxd_probe)
+                self.assertIn('--user 10001:10001 --entrypoint bash moonhub-linux-ci:current', xxd_probe)
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('$awsCliReady = ($LASTEXITCODE -eq 0', json.dumps(build))
@@ -161,7 +257,7 @@ class ImageBuilderTest(unittest.TestCase):
                 self.exercise_platform_build(platform, Path(directory))
 
     def exercise_platform_build(self, platform, path):
-        pools = dict(linux=LINUX, openseek=LINUX, windows=WINDOWS)
+        pools = dict(linux=LINUX, openseek=dict(LINUX, template='lt-' + '2' * 17), windows=WINDOWS)
         selected = {name for name, pool in pools.items() if pool['platform'].lower() == platform}
         policy = dict(bucket='runner', pools=pools)
         objects = {}
@@ -626,10 +722,41 @@ class RolloutTest(unittest.TestCase):
             self.assertEqual(production.Canary(settings).commit, REVISION)
 
     def test_rollout_canaries_and_recovery(self):
-        for outcome in ('success', 'failure', 'interrupted', 'rollback interrupted'):
+        for outcome in ('success', 'failure', 'interrupted', 'rollback interrupted', 'rolling failure'):
             for retain_windows in (False, True):
                 with self.subTest(outcome=outcome, retain_windows=retain_windows), tempfile.TemporaryDirectory() as directory:
                     self.exercise(Path(directory), outcome, retain_windows)
+
+    def test_rolling_refresh_keeps_active_jobs_and_provider_enabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.exercise(Path(directory), 'rolling failure', False, rolling=True)
+
+    def test_rolling_retry_recognizes_committed_config_before_journal_update(self):
+        row = dict(id='1', name='linux', mode='asg', config={'template_version': '7'}, revision='22',
+                   paused=0, applied=False, acknowledged=True, active=1)
+        original = dict(row, config={'template_version': '6'}, revision='21')
+        pool = dict(id='1', name='linux', template='lt-' + '1' * 17, groups=['linux-asg'])
+        windows = dict(id='2', name='windows', template='lt-' + '2' * 17, groups=['windows-asg'])
+        settings = {'pools': {'linux': pool, 'windows': windows}, 'canary': {'repository': 'operations/checkout'}}
+        manifest = {'revision': REVISION, 'format': 2, 'retained_pools': ['windows'],
+                    'pools': {'linux': {'platform': 'Linux', 'ami': 'ami-' + '1' * 17}}}
+        saved = dict(manifest=MANIFEST, deployment_policy=production.digest(production.canonical(settings)),
+                     before=[original], after=[dict(original, config=row['config'], revision='22')],
+                     strategy='rolling', pools={'linux': {'ami': manifest['pools']['linux']['ami'], 'platform': 'Linux'},
+                                                'windows': {'ami': 'ami-' + '2' * 17, 'platform': 'Windows'}},
+                     runs=[])
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Path(directory) / 'pending.json'
+            journal.write_bytes(production.canonical(saved))
+            journal.chmod(0o600)
+            state_rows = [dict(row)]
+            with patch.object(production, 'state', side_effect=lambda operation, **_: state_rows), \
+                 patch.object(production, 'check_targets', return_value=[]), \
+                 patch.object(production, 'verify_ami', return_value=('/dev/sda1', 40)), \
+                 patch.object(production, 'group_ready', return_value=True), \
+                 patch.object(production, 'poll', side_effect=lambda _, __, fn: fn()):
+                production.rollout(settings, manifest, MANIFEST, Path(directory))
+            self.assertFalse(journal.exists())
 
     def test_paused_asg_does_not_receive_canaries_or_resume(self):
         for outcome in ('success', 'failure', 'interrupted'):
@@ -640,7 +767,7 @@ class RolloutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self.exercise(Path(directory), 'success', False, revoke_linux=True)
 
-    def exercise(self, path, outcome, retain_windows, pause_linux=False, revoke_linux=False):
+    def exercise(self, path, outcome, retain_windows, pause_linux=False, revoke_linux=False, rolling=False):
         pools = {
             'linux': dict(id='1', name='linux', group='release-linux', job='linux',
                           template='lt-' + '1' * 17, groups=['linux-asg']),
@@ -652,7 +779,8 @@ class RolloutTest(unittest.TestCase):
             '2': {'execution_mode': 'windows-vm', 'template_version': '6'},
         }
         providers = {pool['id']: dict(id=pool['id'], name=name, mode='asg', config=configs[pool['id']],
-                                     paused=int(pause_linux and name == 'linux'), revision='21', applied=True)
+                                     paused=int(pause_linux and name == 'linux'), revision='21', applied=True,
+                                     acknowledged=True, active=int(rolling))
                      for name, pool in pools.items()}
         if revoke_linux:
             providers['1']['revoked'] = 1
@@ -669,7 +797,7 @@ class RolloutTest(unittest.TestCase):
             del manifest['pools']['windows']
             manifest.update(format=2, retained_pools=['windows'])
         operations, attempted = [], []
-        failure = outcome in ('failure', 'rollback interrupted')
+        failure = outcome in ('failure', 'rollback interrupted', 'rolling failure')
         pending = path / 'pending.json'
         receipt = path / f'{REVISION}-{MANIFEST}-{production.digest(production.canonical(settings))}.json'
         self_check = self
@@ -684,11 +812,22 @@ class RolloutTest(unittest.TestCase):
                 return True
             for snapshot in request['providers']:
                 provider = providers[snapshot['id']]
-                self.assertEqual(snapshot['revision'], provider['revision'])
+                expected_revision = provider['revision']
+                if operation not in ('roll', 'roll-restore'):
+                    self.assertEqual(snapshot['revision'], expected_revision)
                 self.assertEqual(snapshot['paused'], provider['paused'])
-                if operation == 'change':
+                if operation == 'roll':
+                    self.assertEqual(provider['active'], 1)
+                    provider.update(config=snapshot['changes'], revision=str(int(provider['revision']) + 1),
+                                    acknowledged=True, applied=False)
+                    snapshot['revision'] = provider['revision']
+                elif operation == 'roll-restore':
+                    provider.update(config=snapshot['changes'], revision=str(int(provider['revision']) + 1),
+                                    acknowledged=True, applied=False)
+                elif operation == 'change':
                     self.assertEqual(provider['paused'], 1)
                     provider.update(config=snapshot['changes'], revision=str(int(provider['revision']) + 1))
+                    snapshot['revision'] = provider['revision']
                 else:
                     provider['paused'] = int(operation == 'pause')
             return True
@@ -708,7 +847,7 @@ class RolloutTest(unittest.TestCase):
                 for provider in providers.values():
                     if provider['id'] not in managed_ids:
                         continue
-                    version = '6' if retain_windows and provider['id'] == '2' else '7'
+                    version = '6' if provider['config']['template_version'] == '6' else '7'
                     self_check.assertEqual(provider['config']['template_version'], version)
                     self_check.assertEqual(provider['paused'], initial_pause[provider['id']])
                 if target['name'] == 'windows':
@@ -730,10 +869,11 @@ class RolloutTest(unittest.TestCase):
              patch.object(production, 'stage_template', return_value='7'), \
              patch.object(production, 'group_ready', return_value=True), \
              patch.object(production, 'drain'):
-            production.prepare(settings, manifest, MANIFEST, path)
-            for provider in providers.values():
-                if provider['id'] in managed_ids:
-                    provider['paused'] = 1
+            production.prepare(settings, manifest, MANIFEST, path, rolling=rolling)
+            if not rolling:
+                for provider in providers.values():
+                    if provider['id'] in managed_ids:
+                        provider['paused'] = 1
             if outcome == 'interrupted':
                 saved = json.loads(pending.read_bytes())
                 saved['runs'] = ['9']
@@ -768,9 +908,19 @@ class RolloutTest(unittest.TestCase):
                 expected_image = 'linux:previous' if revoke_linux else 'moonhub-linux-ci:release-' + REVISION
                 self.assertEqual(providers['1']['config']['runner_image'], expected_image)
                 self.assertEqual([row['paused'] for row in providers.values()], list(initial_pause.values()))
+                if rolling:
+                    self.assertIn('roll', operations)
+                    self.assertNotIn('pause', operations)
+                    self.assertNotIn('change', operations)
+                    self.assertNotIn('resume', operations)
+                    self.assertNotIn('drain', operations)
+                    self.assertTrue(all(row['active'] == 1 for row in providers.values()))
                 if outcome == 'interrupted':
                     self.assertIn('cancel', operations)
                     self.assertEqual([row['revision'] for row in providers.values()], ['22', '21' if retain_windows else '22'])
+                    for row in providers.values():
+                        row['acknowledged'] = True
+                        row['applied'] = True
                 operations.clear()
                 production.prepare(settings, manifest, MANIFEST, path)
                 production.rollout(settings, manifest, MANIFEST, path)
@@ -834,7 +984,8 @@ class RolloutTest(unittest.TestCase):
         def aws(service, action, *args, **kwargs):
             if action == 'describe-launch-template-versions':
                 return {'LaunchTemplateVersions': []}
-            self.assertEqual(kwargs['request']['LaunchTemplateData'], dict(ImageId=ami, BlockDeviceMappings=original['BlockDeviceMappings']))
+            self.assertEqual(kwargs['request']['LaunchTemplateData'],
+                             {'ImageId': ami, 'BlockDeviceMappings': original['BlockDeviceMappings']})
             return {'LaunchTemplateVersion': dict(VersionNumber=7, LaunchTemplateData=dict(original, ImageId=ami))}
 
         with patch.object(production, 'template', return_value=original), patch.object(production, 'aws', aws):
@@ -879,7 +1030,7 @@ class RolloutTest(unittest.TestCase):
             INSERT INTO pipeline_run VALUES (1,1,10,'${'a'.repeat(40)}');
             CREATE TABLE pipeline_job(id INTEGER, run_id INTEGER, job_key TEXT);
             INSERT INTO pipeline_job VALUES (1,1,'linux');
-            CREATE TABLE pipeline_job_attempt(id INTEGER, job_id INTEGER, provider_id INTEGER, conclusion TEXT, worker_id INTEGER);
+            CREATE TABLE pipeline_job_attempt(id INTEGER, job_id INTEGER, provider_id INTEGER, conclusion TEXT, worker_id INTEGER, status TEXT DEFAULT 'running');
             INSERT INTO pipeline_job_attempt VALUES (1,1,1,'success',1);
             CREATE TABLE pipeline_worker(id INTEGER, worker_key TEXT);
             INSERT INTO pipeline_worker VALUES (1,'i-aaaaaaaaaaaaaaaaa');
@@ -914,6 +1065,17 @@ class RolloutTest(unittest.TestCase):
             db.query("UPDATE pipeline_step SET state='success' WHERE step_id='verify-head'");
             assert.equal((await runnerState(attempt)).checked_out, true);
             await assert.rejects(runnerState({...attempt, commit:'b'.repeat(40)}), /exactly one canary attempt/);
+          db.query("UPDATE pipeline_job_attempt SET conclusion=NULL,status='running' WHERE id=1; UPDATE pipeline_provider SET paused=false WHERE id=1");
+            const activeProvider = {id:'1',name:'linux',mode:'asg',revision:'6',paused:0,config:{}};
+            await assert.rejects(runnerState({operation:'change',providers:[{...activeProvider,changes:{template_version:'7'}}]}), /Pause linux/);
+            db.query('UPDATE pipeline_provider SET paused=true WHERE id=1');
+            activeProvider.paused = 1;
+            await assert.rejects(runnerState({operation:'change',providers:[{...activeProvider,changes:{template_version:'7'}}]}), /Active job prevents replacing/);
+            db.query('UPDATE pipeline_provider SET paused=false WHERE id=1');
+            activeProvider.paused = 0;
+            await runnerState({operation:'roll',providers:[{...activeProvider,changes:{template_version:'7'}}]});
+            assert.equal(db.query('SELECT paused FROM pipeline_provider WHERE id=1').rows[0].paused, false);
+            assert.equal(db.query('SELECT config_revision FROM pipeline_provider WHERE id=1').rows[0].config_revision, 7);
           })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => db.close());
         """
         result = subprocess.run(['node', '--no-warnings', '-e', script], cwd=production.ROOT.parent,

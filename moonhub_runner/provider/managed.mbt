@@ -159,16 +159,18 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
         maximum=3600,
       ),
     )
-    schema.push(
-      config_field(
-        "template_version",
-        "Launch template version",
-        "integer",
-        "Use an immutable, pre-built AMI version. Existing workers drain before replacement.",
-        minimum=1,
-        maximum=1000000,
-      ),
-    )
+    if options.base.mode == MacOSVM {
+      schema.push(
+        config_field(
+          "template_version",
+          "Launch template version",
+          "integer",
+          "Use an immutable, pre-built macOS guest version. Existing workers drain before replacement.",
+          minimum=1,
+          maximum=1000000,
+        ),
+      )
+    }
     schema.push(
       config_field(
         "purchase_policy",
@@ -203,7 +205,11 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
       ),
     )
   }
-  schema
+  if options.mode == "asg" && options.base.mode == LinuxCI {
+    schema.filter(field => field.name != "runner_image")
+  } else {
+    schema
+  }
 }
 
 ///|
@@ -235,7 +241,12 @@ pub fn config_defaults(options : ManagedOptions) -> Map[String, String] {
     defaults["max_workers"] = "1"
     defaults["standby_workers"] = "0"
     defaults["idle_seconds"] = "600"
-    defaults["template_version"] = "1"
+    if options.base.mode == MacOSVM {
+      defaults["template_version"] = "1"
+    }
+    if options.base.mode == LinuxCI {
+      defaults.remove("runner_image")
+    }
     defaults["purchase_policy"] = "on-demand"
     defaults["spot_wait_seconds"] = "120"
   }

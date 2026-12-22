@@ -14,20 +14,23 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reser
   const release = env.MOONHUB_RELEASE === '1';
   const manifest = env.RUNNER_MANIFEST_SHA || '';
   const drainOnly = mode === 'drain';
-  if (!['deploy', 'drain'].includes(mode)) throw new Error('Invalid production operation');
+  const runnerOnly = mode === 'runners';
+  if (!['deploy', 'drain', 'runners'].includes(mode)) throw new Error('Invalid production operation');
   if (drainOnly && (!release || manifest)) throw new Error('A drain operation requires a release without a runner manifest');
   if (imageSource !== 'ec2' && imageSource !== 'ci') throw new Error('Invalid production image source');
-  if (!drainOnly && (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '')) {
+  if (!drainOnly && !runnerOnly && (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '')) {
     throw new Error('Invalid release image set for the selected image source');
   }
   if (manifest && (!release || !/^[0-9a-f]{64}$/.test(manifest))) throw new Error('Invalid release runner manifest');
+  if (runnerOnly && (!release || !manifest || imageSet)) throw new Error('A runner refresh requires a release manifest without an application image set');
   const parameters = { Revision: [revision] };
   if (!drainOnly && imageSet) parameters.ImageSet = [imageSet];
   if (manifest) parameters.RunnerManifest = [manifest];
+  if (release && (runnerOnly || manifest)) parameters.RunnerOnly = [String(runnerOnly)];
   if (release) parameters.DrainOnly = [String(drainOnly)];
-  if (release && !drainOnly) reserve();
+  if (release && !drainOnly && !runnerOnly) reserve();
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
-    '--document-version', release ? '5' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
+    '--document-version', release ? '6' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
     '--timeout-seconds', '600', '--comment', `GitHub production ${revision}`]);
   const commandId = sent.Command.CommandId;
   log(`SSM command ${commandId}; commit ${revision}`);
@@ -63,11 +66,17 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reser
     if (manifest && !lines.includes(`MOONHUB_RUNNERS_OK:${revision}:${manifest}`)) {
       throw new Error('SSM returned success without a runner release verification marker');
     }
+    if (runnerOnly && !lines.includes(`MOONHUB_RUNNER_REFRESH_OK:${revision}:${manifest}`)) {
+      throw new Error('SSM returned success without a rolling runner refresh verification marker');
+    }
     if (!deployed && (release || !lines.some(line => line.startsWith(`${skipped} (`) || line === skipped))) {
       throw new Error('SSM returned success without a deployment verification marker');
     }
     const outcome = deployed ? 'Deployed and verified' : 'Skipped superseded commit';
     if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `deployed=${deployed}\n`);
+    if (runnerOnly && env.GITHUB_OUTPUT) {
+      fs.appendFileSync(env.GITHUB_OUTPUT, 'runner-refresh=true\n');
+    }
     if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${outcome}: \`${revision}\`\n\nSSM command: \`${commandId}\`\n`);
     return result;
   }

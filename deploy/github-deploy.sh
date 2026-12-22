@@ -4,6 +4,7 @@ set -Eeuo pipefail
 umask 077
 release=false
 drain_only=false
+runner_only=false
 runner_manifest=''
 if [[ ${1:-} == --release ]]; then
   release=true
@@ -13,12 +14,18 @@ if $release && [[ ${1:-} == --drain-only ]]; then
   drain_only=true
   shift
 fi
+if $release && [[ ${1:-} == --runner-only ]]; then
+  runner_only=true
+  shift
+fi
 if $release && [[ ${1:-} == --runner-manifest ]]; then
   [[ -z ${2:-} || ${2:-} =~ ^[0-9a-f]{64}$ ]] || { printf 'Invalid runner manifest checksum.\n' >&2; exit 2; }
   runner_manifest=$2
   shift 2
 fi
 $drain_only && [ -n "$runner_manifest" ] && { printf 'A drain-only command cannot carry a runner manifest.\n' >&2; exit 2; }
+$runner_only && [ -z "$runner_manifest" ] && { printf 'A rolling runner refresh requires a manifest.\n' >&2; exit 2; }
+$drain_only && $runner_only && { printf 'A drain-only command cannot refresh runners.\n' >&2; exit 2; }
 [[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { printf 'Expected a full commit SHA.\n' >&2; exit 2; }
 revision=$1
 shift
@@ -32,7 +39,17 @@ log=$(mktemp /var/log/moonhub/deploy-"$revision".XXXXXX)
 # SSM only returns the first 24 KB. Keep the full build log on the host and
 # return its tail, including the final verification marker, to Actions.
 exec 3>&1
-trap 'result=$?; tail -c 16000 "$log" >&3; printf "\nDeployment log: %s\n" "$log" >&3; exit "$result"' EXIT
+runner_source=''
+runner_env_file=''
+finish() {
+  local result=$?
+  if [ -n "$runner_env_file" ]; then rm -f -- "$runner_env_file" || true; fi
+  if [ -n "$runner_source" ]; then rm -rf -- "$runner_source" || true; fi
+  tail -c 16000 "$log" >&3
+  printf '\nDeployment log: %s\n' "$log" >&3
+  exit "$result"
+}
+trap finish EXIT
 exec >"$log" 2>&1
 cd /srv/moonhub/source
 [ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; exit 1; }
@@ -113,7 +130,7 @@ if $drain_only; then
 fi
 
 pending=$MOONHUB_RUNNER_RELEASE_STATE/pending.json
-if [ -f "$pending" ] && { [ -z "$runner_manifest" ] || [ "$(jq -er .revision "$pending")" != "$revision" ]; }; then
+if ! $runner_only && [ -f "$pending" ] && { [ -z "$runner_manifest" ] || [ "$(jq -er .revision "$pending")" != "$revision" ]; }; then
   ./deploy/production.sh recover-dind
   if [ -f "$pending" ]; then
     printf 'Resume the pending runner release before changing the production checkout: %s\n' "$pending" >&2
@@ -125,8 +142,49 @@ export GIT_SSH_COMMAND='ssh -F /dev/null -i /etc/moonhub/github_ed25519 -o Ident
 if $release; then
   git fetch --no-tags origin "$revision"
   test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$revision"
-  git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward release update.\n' >&2; exit 1; }
-  git switch --no-overwrite-ignore --detach "$revision"
+  if $runner_only; then
+    receipt=$(git rev-parse --git-path moonhub-verified-deployment)
+    [ -f "$receipt" ] || { printf 'Runner refresh requires a verified production deployment receipt.\n' >&2; exit 1; }
+    read -r deployed_sha deployed_batch < "$receipt"
+    [[ "$deployed_sha" =~ ^[0-9a-f]{40}$ ]] || { printf 'Invalid verified production deployment receipt.\n' >&2; exit 1; }
+    [ "$(git rev-parse HEAD)" = "$deployed_sha" ] || { printf 'Runner refresh checkout differs from the last verified Web deployment.\n' >&2; exit 1; }
+    if [[ -n "$deployed_batch" ]]; then
+      [[ "$deployed_batch" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid verified production image set.\n' >&2; exit 1; }
+    fi
+    ./deploy/production.sh status ${deployed_batch:+$deployed_batch} || {
+      printf 'Runner refresh requires the previously verified Web and SSH deployment to remain healthy.\n' >&2
+      exit 1
+    }
+    service=''
+    container=''
+    expected_image=''
+    if [[ -n "$deployed_batch" ]]; then
+      expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${deployed_sha:0:12}-ci-$deployed_batch") || exit 1
+    fi
+    for service in web ssh; do
+      container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1
+      [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$deployed_sha" ] &&
+        [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] || {
+          printf 'Runner refresh found an unhealthy or unverified %s container.\n' "$service" >&2
+          exit 1
+        }
+      if [[ -n "$deployed_batch" ]]; then
+        [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ] || {
+          printf 'Runner refresh found a %s container from a different image set.\n' "$service" >&2
+          exit 1
+        }
+      fi
+    done
+    [ "$(systemctl is-active moonhub-runner-controller.service)" = active ] || {
+      printf 'Runner refresh requires an active ASG controller.\n' >&2
+      exit 1
+    }
+    curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
+    git merge-base --is-ancestor "$deployed_sha" "$revision" || { printf 'Refusing a non-fast-forward runner refresh update.\n' >&2; exit 1; }
+  else
+    git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward release update.\n' >&2; exit 1; }
+    git switch --no-overwrite-ignore --detach "$revision"
+  fi
 else
   # SSM document versions 1 and 2 retain the former production push contract.
   branch=production
@@ -149,6 +207,40 @@ else
     git switch -c "$branch"
   fi
   git merge --ff-only "$revision"
+fi
+
+if $runner_only; then
+  [ -n "$runner_manifest" ] || exit 2
+  runner_source=$(mktemp -d /tmp/moonhub-runner-release.XXXXXX)
+  git archive "$revision" deploy | tar -x -C "$runner_source"
+  if [ -n "$deployed_batch" ]; then
+    runner_env_file=$(mktemp /tmp/moonhub-runner-release-env.XXXXXX)
+    printf 'RELEASE_IMAGE_SET=%s\n' "$deployed_batch" > "$runner_env_file"
+    chmod 600 "$runner_env_file"
+    set -a
+    . "$runner_env_file"
+    set +a
+    rm -f -- "$runner_env_file"
+    runner_env_file=''
+  fi
+  runner_script=$runner_source/deploy/production_runner_release.py
+  runner_prepare() { python3 "$runner_script" prepare "$revision" "$runner_manifest" --rolling; }
+  runner_apply() { python3 "$runner_script" apply "$revision" "$runner_manifest"; }
+  runner_recover() { python3 "$runner_script" recover "$revision" "$runner_manifest"; }
+  if ! runner_prepare; then exit 1; fi
+  if ! runner_apply; then
+    runner_recover || \
+      printf 'Runner recovery requires attention: %s\n' "$pending" >&2
+    exit 1
+  fi
+  if [ -f "$pending" ]; then
+    printf 'Runner refresh remains pending after checkout verification: %s\n' "$pending" >&2
+    exit 1
+  fi
+  printf 'MOONHUB_RUNNERS_OK:%s:%s\n' "$revision" "$runner_manifest"
+  printf 'MOONHUB_RUNNER_REFRESH_OK:%s:%s\n' "$revision" "$runner_manifest"
+  printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
+  exit 0
 fi
 
 # Recover an interrupted DinD transaction before preparing runner or Web state.

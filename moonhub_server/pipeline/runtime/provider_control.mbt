@@ -278,22 +278,48 @@ pub async fn Coordinator::sync_provider(
           raise @domain.BadRequest(message~)
         }
         let old_schema : Array[@protocol.ConfigField] = row.schema()
-        guard old_schema.length() <= schema.length() else {
+        let retired_launch_template_field = (row.mode : String) == "asg" &&
+          schema.any(field => field.name == "instance_type") &&
+          old_schema.any(field => field.name == "template_version") &&
+          !schema.any(field => field.name == "template_version")
+        let retired_linux_runner_image_field = (row.mode : String) == "asg" &&
+          defaults.get("execution_mode") == Some("linux-ci") &&
+          old_schema.any(field => field.name == "runner_image") &&
+          !schema.any(field => field.name == "runner_image")
+        let retired_fields = if retired_launch_template_field {
+          if retired_linux_runner_image_field {
+            ["template_version", "runner_image"]
+          } else {
+            ["template_version"]
+          }
+        } else if retired_linux_runner_image_field {
+          ["runner_image"]
+        } else {
+          []
+        }
+        let compatible_old_schema = old_schema.filter(field => {
+          !retired_fields.contains(field.name)
+        })
+        guard compatible_old_schema.length() <= schema.length() else {
           raise Conflict(
             "Controller schema can only append configuration fields.",
           )
         }
-        for i in 0..<old_schema.length() {
-          guard ToJson::to_json(old_schema[i]).stringify() ==
+        for i in 0..<compatible_old_schema.length() {
+          guard ToJson::to_json(compatible_old_schema[i]).stringify() ==
             ToJson::to_json(schema[i]).stringify() else {
             raise Conflict(
               "Controller schema can only append configuration fields.",
             )
           }
         }
-        if old_schema.length() < schema.length() {
+        if compatible_old_schema.length() < schema.length() ||
+          !retired_fields.is_empty() {
           let config : Map[String, String] = row.settings.values()
-          for i in old_schema.length()..<schema.length() {
+          for field in retired_fields {
+            config.remove(field)
+          }
+          for i in compatible_old_schema.length()..<schema.length() {
             let field = schema[i]
             guard field.name != "execution_mode" ||
               (

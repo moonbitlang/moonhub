@@ -57,7 +57,7 @@ schema using generic text, integer and choice fields. No AWS credentials are sto
 
 - Docker and Linux CI: runner image, CPU and memory limits per job.
 - ASG: instance type from the local allowlist, total worker limit, standby worker
-  count, idle timeout, numeric launch-template version, purchase policy and Spot
+  count, idle timeout, purchase policy and Spot
   wait timeout. Standby workers are kept idle in addition to active and queued
   work; total workers remain capped by Maximum workers. The controller raises
   `MaxSize` of each configured ASG when needed to support that limit, even if
@@ -96,10 +96,14 @@ Each ASG instance runs one job. Enroll an ASG with the profile for its guest OS.
 - [macOS VM](macos-asg-runner.md) runs macOS 15 ARM64 jobs as a local administrator
   in a fresh Tart guest on an Apple Silicon EC2 Mac.
 
-Use a dedicated minimum-zero ASG with an explicit, immutable launch-template
+Use a dedicated minimum-zero ASG with an explicit, numeric launch-template
 version. Linux supports an optional separate Spot ASG with bounded wait and
-On-Demand fallback. Install AWS CLI v2 on the controller, pin encrypted
+On-Demand fallback. AMI publication sets the launch template's default version.
+The controller reads it when demand needs more instances and fixes the ASG to
+that numeric version. Install AWS CLI v2 on the controller, pin encrypted
 DeleteOnTermination EBS mappings, and scope SSM and IAM permissions to the pool.
+Existing workers keep their original version until their jobs finish and they
+are drained.
 The controller waits for the instance to report Online through SSM before it
 creates a worker identity. The boot budget from EC2 LaunchTime is 15 minutes
 for Linux and Windows and 30 minutes for macOS.
