@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { commandIndex } = require('./fixtures/command-index.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -401,18 +402,18 @@ else if(a[0]==='autoscaling'){
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(paused(),false,'successful upgrade left provider paused');
   assert.ok(upgraded.calls.some(a=>a[0]==='web-upgrade'));
-  const preflightIndex=upgraded.calls.findIndex(a=>a[0]==='upgrade-preflight');
-  assert.ok(preflightIndex>=0 && preflightIndex < upgraded.calls.findIndex(a=>a.includes('pause-all')));
+  const preflightIndex=commandIndex(upgraded.calls, a=>a[0]==='upgrade-preflight');
+  const pauseIndex=commandIndex(upgraded.calls, a=>a.includes('pause-all'));
+  assert.ok(preflightIndex < pauseIndex);
   const rejectedUpgrade=runUpgrade({TEST_PREFLIGHT_FAIL:'1'});
   assert.notEqual(rejectedUpgrade.status,0);
   assert.ok(!rejectedUpgrade.calls.some(a=>a.includes('pause-all')||a[0]==='web-upgrade'||(a[0]==='systemctl'&&a[1]==='stop')),
     'failed upgrade preflight interrupted production');
   assert.ok(!upgraded.calls.some(a=>a[0]==='aws'&&a[1]==='autoscaling'),'unchanged controller required zero ASGs');
   assert.equal(upgradeDb.query('SELECT paused FROM pipeline_provider WHERE id=2').rows[0].paused,false,'secondary provider left paused');
-  const pauseIndex=upgraded.calls.findIndex(a=>a.includes('pause-all'));
-  assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='push'),'paused claims during image publication');
-  assert.ok(pauseIndex>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'),'temporary pause retired idle workers');
-  assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))<upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'));
+  assert.ok(pauseIndex>commandIndex(upgraded.calls, a=>a[0]==='push'),'paused claims during image publication');
+  assert.ok(pauseIndex>commandIndex(upgraded.calls, a=>a[0]==='systemctl'&&a[1]==='stop'),'temporary pause retired idle workers');
+  assert.ok(commandIndex(upgraded.calls, a=>a.includes('restore'))<commandIndex(upgraded.calls, a=>a[0]==='systemctl'&&a[1]==='start'));
   const releaseEnv = {MOONHUB_RELEASE_ECR_PREFIX:'123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release'};
   const receipt = path.join(controllerState,'release-images',revision+'-123-2.json');
   const short = revision.slice(0,12);
@@ -428,7 +429,7 @@ else if(a[0]==='autoscaling'){
   assert.equal(lookups.length,3);
   assert.ok(lookups.every(a=>a.includes('imageTag='+revision+'-123-2')));
   assert.equal(pulled.calls.filter(a=>a.includes('pull')).length,3);
-  assert.ok(pulled.calls.every((a,i)=>!a.includes('pull') || (a.at(-1).includes('@sha256:') && i<pulled.calls.findIndex(a=>a.includes('pause-all')))));
+  assert.ok(pulled.calls.every((a,i)=>!a.includes('pull') || (a.at(-1).includes('@sha256:') && i<commandIndex(pulled.calls, a=>a.includes('pause-all')))));
   assert.ok(!pulled.calls.some(a=>a[0]==='buildx'||a[0]==='push'));
   assert.deepEqual(pulled.calls.filter(a=>a[0]==='tag').map(a=>a.at(-1)),
     ['moonhub','moonhub-runner','moonhub-controller'].map(repo=>repo+':'+short+'-ci-123-2'));
@@ -463,7 +464,7 @@ else if(a[0]==='autoscaling'){
   assert.equal(applicationRelease.status,0,applicationRelease.stderr);
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='tag'&&a.at(-1).includes('/runner:')),
     'application release tagged a runner image for ECR');
-  assert.ok(!applicationRelease.calls.some(a=>a[0]==='describe-images'&&a.includes('--repository-name')&&a[a.indexOf('--repository-name')+1].endsWith('/runner')),
+  assert.ok(!applicationRelease.calls.some(a=>a[0]==='aws'&&a[1]==='ecr'&&a[2]==='describe-images'&&a.includes('--repository-name')&&a[a.indexOf('--repository-name')+1].endsWith('/runner')),
     'application release resolved a runner image release digest');
   assert.deepEqual(applicationRelease.calls.filter(a=>a[0]==='tag').map(a=>a.at(-1)), ['moonhub:'+short+'-ci-123-2']);
   assert.ok(!applicationRelease.calls.some(a=>a[0]==='create'||a[0]==='cp'||a[0]==='systemctl'&&['stop','restart'].includes(a[1])&&a[2]==='moonhub-runner-controller.service'),
@@ -497,8 +498,7 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.query("UPDA
 `,{mode:0o755});
   upgraded=runUpgrade({MOONHUB_PRODUCTION_DRAIN_TIMEOUT:'5'});
   assert.equal(upgraded.status,0,upgraded.stderr);
-  assert.ok(upgraded.calls.some(a=>a[0]==='wait-cleanup'),'did not wait for worker cleanup');
-  assert.ok(upgraded.calls.findIndex(a=>a[0]==='wait-cleanup') < upgraded.calls.findIndex(a=>a[0]==='web-upgrade'));
+  assert.ok(commandIndex(upgraded.calls, a=>a[0]==='wait-cleanup') < commandIndex(upgraded.calls, a=>a[0]==='web-upgrade'));
   assert.equal(upgradeDb.query('SELECT paused FROM pipeline_provider WHERE id=2').rows[0].paused,false);
   upgradeDb.query("UPDATE pipeline_worker SET state='ready'");
   upgraded=runUpgrade({TEST_CONTROLLER:'changed'});
@@ -574,13 +574,13 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.query("UPDA
   const dindConfig=JSON.parse(upgradeDb.query('SELECT config_json FROM pipeline_provider WHERE id=2').rows[0].config_json);
   assert.deepEqual(dindConfig,{runner_image:'123456789012.dkr.ecr.us-west-2.amazonaws.com/runner@sha256:'+'e'.repeat(64),cpus:'2',memory_mib:'3584'});
   assert.equal(dindPaused(),false);
-  assert.ok(upgraded.calls.findIndex(a=>a[0]==='dind-images' && a[1]==='prepare')<upgraded.calls.findIndex(a=>a.includes('pause-all')));
+  assert.ok(commandIndex(upgraded.calls, a=>a[0]==='dind-images' && a[1]==='prepare')<commandIndex(upgraded.calls, a=>a.includes('pause-all')));
   assert.ok(!upgraded.calls.some(a=>a.includes('load')),'reimported the already verified target image');
   assert.ok(fs.existsSync(path.join(dindState,'current-release.json')));
   assert.ok(!fs.existsSync(path.join(dindState,'pending-release.json')));
-  assert.ok(upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='stop'&&a[2]==='moonhub-dind-controller.service')<upgraded.calls.findIndex(a=>a.includes('retire')));
-  assert.ok(upgraded.calls.findIndex(a=>a.includes('restore'))>upgraded.calls.findIndex(a=>a[0]==='systemctl'&&a[1]==='start'&&a[2]==='moonhub-dind-controller.service'));
-  assert.ok(upgraded.calls.findIndex(a=>a[0]==='dind-images' && a[1]==='prune')>upgraded.calls.findIndex(a=>a.includes('restore')));
+  assert.ok(commandIndex(upgraded.calls, a=>a[0]==='systemctl'&&a[1]==='stop'&&a[2]==='moonhub-dind-controller.service')<commandIndex(upgraded.calls, a=>a.includes('retire')));
+  assert.ok(commandIndex(upgraded.calls, a=>a.includes('restore'))>commandIndex(upgraded.calls, a=>a[0]==='systemctl'&&a[1]==='start'&&a[2]==='moonhub-dind-controller.service'));
+  assert.ok(commandIndex(upgraded.calls, a=>a[0]==='dind-images' && a[1]==='prune')>commandIndex(upgraded.calls, a=>a.includes('restore')));
   assert.doesNotMatch(upgraded.stderr,/DinD old-image pruning failed/);
   const dindJournals=fs.readdirSync(upgradeEnv.MOONHUB_BACKUP_DIR).map(n=>path.join(upgradeEnv.MOONHUB_BACKUP_DIR,n,'dind','journal.json')).filter(p=>fs.existsSync(p));
   assert.equal(JSON.parse(fs.readFileSync(dindJournals[0],'utf8')).before.config.runner_image,'moonhub-runner:old');
