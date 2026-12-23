@@ -126,9 +126,15 @@ pub async fn Service::artifact_rpc(
   }
   self.pool.with_transaction(tx => {
     let prior = require_artifact_access(tx.reader(), token, (self.clock)())
+    @runtime_db.lock_attempt(tx, prior.attempt_id)
     tx.lock(ArtifactQuota(prior.run_id.0))
     let now = (self.clock)()
     let access = require_artifact_access(tx.reader(), token, now)
+    guard access.attempt_id == prior.attempt_id &&
+      access.run_id == prior.run_id &&
+      access.repository_id == prior.repository_id else {
+      raise @domain.Unauthorized(message="artifact runtime changed")
+    }
     let scope : ArtifactScope = decode_rpc(payload)
     guard scope.workflow_run_backend_id == access.run_id.to_string() else {
       raise @domain.Forbidden(message="artifact run scope mismatch")

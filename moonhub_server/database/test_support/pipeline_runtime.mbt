@@ -588,3 +588,111 @@ pub async fn dependency_grant_count(client : @database.Database) -> Int64 {
     #|SELECT count(*) AS n FROM pipeline_dependency_grant
   client.query_one(sql).get_name("n")
 }
+
+///|
+pub async fn hold_attempt(
+  tx : @database.DbTransaction,
+  id : @ids.AttemptId,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_job_attempt WHERE id = $1 FOR UPDATE
+  ignore(tx.query_one(sql, params=[id.0]))
+}
+
+///|
+pub async fn hold_check_run(tx : @database.DbTransaction, id : Int64) -> Unit {
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_check_run WHERE id = $1 FOR UPDATE
+  ignore(tx.query_one(sql, params=[id]))
+}
+
+///|
+pub async fn seed_api_grants(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+  execution_id : String,
+  expires_ms : Int64,
+  count : Int32,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO pipeline_api_runtime (token_hash, attempt_id, execution_id, expires_ms)
+    #|SELECT 'seed-api-' || ($1::bigint)::text || '-' || i::text, $1, $2, $3
+    #|FROM generate_series(1, $4) AS i
+  ignore(
+    client.execute(sql, params=[attempt_id.0, execution_id, expires_ms, count]),
+  )
+}
+
+///|
+pub async fn api_grant_count(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n
+    #|FROM pipeline_api_runtime
+    #|WHERE attempt_id = $1
+  client.query_one(sql, params=[attempt_id.0]).get_name("n")
+}
+
+///|
+pub async fn seed_dependency_grants(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+  execution_id : String,
+  expires_ms : Int64,
+  count : Int32,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO pipeline_dependency_runtime (token_hash, attempt_id, execution_id, expires_ms)
+    #|SELECT 'seed-dep-' || ($1::bigint)::text || '-' || i::text, $1, $2, $3
+    #|FROM generate_series(1, $4) AS i
+  ignore(
+    client.execute(sql, params=[attempt_id.0, execution_id, expires_ms, count]),
+  )
+}
+
+///|
+pub async fn dependency_runtime_count(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n
+    #|FROM pipeline_dependency_runtime
+    #|WHERE attempt_id = $1
+  client.query_one(sql, params=[attempt_id.0]).get_name("n")
+}
+
+///|
+pub async fn set_dependency_requests(
+  client : @database.Database,
+  token_hash : String,
+  count : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE pipeline_dependency_runtime
+    #|SET requests = $2
+    #|WHERE token_hash = $1
+  client.execute(sql, params=[token_hash, count])
+}
+
+///|
+pub async fn dependency_request_sum(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COALESCE(SUM(requests)::bigint, 0) AS n
+    #|FROM pipeline_dependency_runtime
+    #|WHERE attempt_id = $1
+  client.query_one(sql, params=[attempt_id.0]).get_name("n")
+}

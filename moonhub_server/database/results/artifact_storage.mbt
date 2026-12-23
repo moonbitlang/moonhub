@@ -229,6 +229,35 @@ pub async fn finish_namespace_cleanup(
 }
 
 ///|
+pub async fn expire_capabilities(
+  client : @database.Database,
+  now : Int64,
+) -> Unit {
+  let artifact_sql =
+    // language = SQL
+    #|WITH expired AS (
+    #|  SELECT token_hash FROM pipeline_artifact_capability
+    #|  WHERE expires_ms <= $1
+    #|  ORDER BY expires_ms, token_hash
+    #|  LIMIT 4096 FOR UPDATE SKIP LOCKED
+    #|)
+    #|DELETE FROM pipeline_artifact_capability c
+    #|USING expired e WHERE c.token_hash = e.token_hash
+  let api_sql =
+    // language = SQL
+    #|WITH expired AS (
+    #|  SELECT token_hash FROM pipeline_artifact_api_capability
+    #|  WHERE expires_ms <= $1
+    #|  ORDER BY expires_ms, token_hash
+    #|  LIMIT 4096 FOR UPDATE SKIP LOCKED
+    #|)
+    #|DELETE FROM pipeline_artifact_api_capability c
+    #|USING expired e WHERE c.token_hash = e.token_hash
+  ignore(client.execute(artifact_sql, params=[now]))
+  ignore(client.execute(api_sql, params=[now]))
+}
+
+///|
 pub async fn expire_runtime(client : @database.Database, now : Int64) -> Unit {
   let sql =
     // language = SQL

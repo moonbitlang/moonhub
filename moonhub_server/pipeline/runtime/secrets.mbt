@@ -182,7 +182,7 @@ pub async fn Coordinator::step_secrets(
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
-    @queries.lock_attempt(tx, id)
+    @queries.lock_attempt(tx, id, pipeline_config=true)
     let row = load_live_attempt(tx, id, token, (self.clock)())
     guard (row.status : String) == "running" &&
       (row.cancel_at_ms : Int64?) is None &&

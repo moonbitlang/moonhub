@@ -16,23 +16,6 @@ pub async fn mask_oidc_credential(
 }
 
 ///|
-pub async fn mask_oidc_token(
-  client : @database.Database,
-  id : @ids.AttemptId,
-  hash : String,
-  jwt : String,
-) -> Unit {
-  ignore(
-    client.execute(insert_pipeline_secret_delivery_sql, params=[
-      id.0,
-      "@oidc",
-      hash,
-      jwt,
-    ]),
-  )
-}
-
-///|
 pub async fn mask_api_download(
   tx : @database.DbTransaction,
   attempt : @ids.AttemptId,

@@ -50,6 +50,7 @@ pub async fn Service::artifact_runtime(
   }
   @runtime.Coordinator::new(self.pool).authenticate_attempt(id, token)
   self.pool.with_transaction(tx => {
+    @runtime_db.lock_attempt(tx, id)
     let now = (self.clock)()
     let row = @runtime.live_attempt(tx.reader(), id, request.execution_id, now)
     let expires = Int64::min(now + 3600000L, row.deadline_ms)

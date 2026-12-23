@@ -14,7 +14,7 @@ pub async fn active_capability_count(@database.DbTransaction, @ids.Id[@ids.Attem
 
 pub async fn api_artifact_exists(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Bool
 
-pub async fn api_download_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
+pub async fn api_download_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Int64
 
 pub async fn api_download_grant(@database.Database, String, Int64, Int64) -> (String, @ids.Id[@ids.RunTag])?
 
@@ -44,8 +44,6 @@ pub async fn defer_blob_cleanup(@database.DbTransaction, String, String, String,
 
 pub async fn delete_artifact(@database.DbTransaction, Int64) -> Unit
 
-pub async fn delete_expired_api_downloads(@database.DbTransaction, Int64) -> Unit
-
 pub async fn due_blob_cleanup(@database.Database, Int64) -> Array[(String, String, String, Int64)]
 
 pub async fn evict_cache(@database.DbTransaction, Int64) -> Unit
@@ -53,6 +51,8 @@ pub async fn evict_cache(@database.DbTransaction, Int64) -> Unit
 pub async fn expire_artifacts(@database.Database, Int64) -> Array[ExpiredArtifact]
 
 pub async fn expire_cache(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Unit
+
+pub async fn expire_capabilities(@database.Database, Int64) -> Unit
 
 pub async fn expire_run_artifacts(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) -> Unit
 

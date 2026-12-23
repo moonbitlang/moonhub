@@ -50,8 +50,16 @@ pub async fn Coordinator::write_check_run(
   fields : CheckRunWrite,
   id? : Int64,
 ) -> CheckRun {
-  let (actor, attempt) = self.job_api_access(token, repo, ChecksWrite)
+  check_token(token)
+  let digest = @identity.hash_token(token)
+  let (_, initial) = self.job_api_access_hash(digest, repo, ChecksWrite)
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, initial.id)
+    let attempt = self.authorize_job_api(tx.reader(), digest, repo, ChecksWrite)
+    guard attempt.id == initial.id &&
+      attempt.repository_id == initial.repository_id else {
+      raise @domain.Unauthorized(message="job API credential changed")
+    }
     let existing = match id {
       Some(id) =>
         @queries.owned_check(tx, id, attempt.repository_id, attempt.id)
@@ -139,7 +147,7 @@ pub async fn Coordinator::write_check_run(
           attempt.repository_id,
           attempt.run_id,
           attempt.id,
-          actor.id,
+          attempt.requested_by_user_id,
           sha,
           name,
           status,

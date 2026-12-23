@@ -86,7 +86,14 @@ records/blocks still consume quota until their files are removed. Cache archives
 retain their separate 512 MiB and 64-block limits. Retention
 is seven days by default and at most 90 days; the original Action handles its
 `retention-days` input. Each attempt can have at most 128 live runtime grants
-and 4,096 unexpired signed capabilities across those grants.
+and 4,096 unexpired signed capabilities across those grants, shared by artifact
+and cache operations. Job API downloads have a separate limit of 4,096 per
+attempt. At the exact expiry time a capability stops authorizing access and
+frees its quota slot, even if its database row remains. Each cleanup pass
+directly deletes up to 4,096 expired rows from each capability table and
+skips locked rows for later passes. Deleting a parent grant or artifact can
+also remove capabilities by cascade. Log masking remains in effect through
+attempt completion.
 
 The Web worker reaps expired and deleted artifacts once a minute, at most 100
 records per sweep. It also removes incomplete uploads older than one hour whose

@@ -40,16 +40,26 @@ pub async fn Service::artifact_api_download(
   repo : @domain.RepoId,
   id : Int64,
 ) -> String {
-  let (actor, attempt) = coordinator.job_api_access(token, repo, ActionsRead)
+  let (actor, initial) = coordinator.job_api_access(token, repo, ActionsRead)
   @repository.authorize_repository(self.pool, actor, repo, Read)
+  let digest = @identity.hash_token(token)
   self.pool.with_transaction(tx => {
+    @runtime_db.lock_attempt(tx, initial.id)
+    let attempt = coordinator.authorize_job_api(
+      tx.reader(),
+      digest,
+      repo,
+      ActionsRead,
+    )
+    guard attempt.id == initial.id &&
+      attempt.repository_id == initial.repository_id else {
+      raise @domain.Unauthorized(message="job API credential changed")
+    }
     let now = (self.clock)()
     guard @queries.api_artifact_exists(tx, id, attempt.repository_id, now) else {
       raise @domain.NotFound(message="artifact not found")
     }
-    @queries.delete_expired_api_downloads(tx, now)
-    let digest = @identity.hash_token(token)
-    let count : Int64 = @queries.api_download_count(tx, attempt.id)
+    let count : Int64 = @queries.api_download_count(tx, attempt.id, now)
     guard count < 4096L else {
       raise @domain.BadRequest(message="artifact download grant limit exceeded")
     }
