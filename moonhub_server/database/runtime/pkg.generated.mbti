@@ -424,7 +424,7 @@ pub async fn live_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], St
 
 pub async fn load_display_rows(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunNumberTag], calls? : @ref.Ref[Int32]) -> (DisplayRun, Array[DisplayJob], Array[DisplayStep], Array[DisplayEdge])?
 
-pub async fn lock_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], scheduling? : Bool) -> Unit
+pub async fn lock_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], scheduling? : Bool, pipeline_config? : Bool) -> Unit
 
 pub async fn lock_candidate(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.JobTag]) -> Bool
 
@@ -453,8 +453,6 @@ pub async fn mask_count(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> 
 pub async fn mask_dependency(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
 
 pub async fn mask_oidc_credential(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String) -> Unit
-
-pub async fn mask_oidc_token(@database.Database, @ids.Id[@ids.AttemptTag], String, String) -> Unit
 
 pub async fn mask_owner(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> MaskOwner
 

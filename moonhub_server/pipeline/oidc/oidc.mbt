@@ -60,6 +60,7 @@ pub async fn Service::oidc_runtime(
   let issuer = self.oidc_issuer()
   @runtime.Coordinator::new(self.pool).authenticate_attempt(id, token)
   self.pool.with_transaction(tx => {
+    @runtime_db.lock_attempt(tx, id)
     let now = (self.clock)()
     let row = oidc_live(tx, id, request.execution_id, now)
     // Retain expired grants until completion so issuance budgets cannot
@@ -91,13 +92,44 @@ pub async fn Service::oidc_runtime(
 }
 
 ///|
-async fn Service::oidc_claims(
+async fn Service::authorize_oidc_request(
+  self : Service,
+  tx : @database.DbTransaction,
+  id : @runtime.AttemptId,
+  hash : String,
+) -> (@runtime.LiveAttempt, Int64, Int64) {
+  let now = (self.clock)()
+  guard @queries.grant_execution(tx, id, hash, now) is Some(execution) else {
+    raise @domain.Unauthorized(message="invalid OIDC request credential")
+  }
+  let row = oidc_live(tx, id, execution, now)
+  let expires = Int64::min(now + 300000L, row.deadline_ms) / 1000L
+  guard expires > now / 1000L else {
+    raise @domain.Unauthorized(message="job is expiring")
+  }
+  (row, now, expires)
+}
+
+///|
+pub async fn Service::oidc_token(
   self : Service,
   id : @runtime.AttemptId,
   token : String,
   audience : String,
-  consume : Bool,
-) -> OidcClaims {
+) -> Json {
+  let issuer = self.oidc_issuer()
+  self.issue_oidc_token(id, token, audience, claims => issuer.sign(claims))
+}
+
+///|
+async fn Service::issue_oidc_token(
+  self : Service,
+  id : @runtime.AttemptId,
+  token : String,
+  audience : String,
+  on_queue? : () -> Unit,
+  sign : async (OidcClaims) -> String,
+) -> Json {
   guard token.length() == 64 &&
     token.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
     raise @domain.Unauthorized(message="invalid runner credentials")
@@ -111,20 +143,22 @@ async fn Service::oidc_claims(
   guard issuer.audiences.contains(audience) else {
     raise @domain.BadRequest(message="OIDC audience is not allowed")
   }
+  let hash = @identity.hash_token(token)
   self.pool.with_transaction(tx => {
-    let now = (self.clock)()
-    let hash = @identity.hash_token(token)
-    guard @queries.grant_execution(tx, id, hash, now) is Some(execution) else {
-      raise @domain.Unauthorized(message="invalid OIDC request credential")
-    }
-    let row = oidc_live(tx, id, execution, now)
-    let count : Int64 = @queries.request_count(tx, id)
-    guard !consume || count < 256L else {
+    ignore(self.authorize_oidc_request(tx, id, hash))
+  })
+  if on_queue is Some(signal) {
+    signal()
+  }
+  @async.with_timeout(10000, () => issuer.signing.acquire())
+  defer issuer.signing.release()
+  let claims = self.pool.with_transaction(tx => {
+    @runtime_db.lock_attempt(tx, id)
+    let (row, now, expires) = self.authorize_oidc_request(tx, id, hash)
+    guard @queries.request_count(tx, id) < 256L else {
       raise @domain.BadRequest(message="OIDC request limit exceeded")
     }
-    if consume {
-      @queries.consume_request(tx, hash)
-    }
+    @queries.consume_request(tx, hash)
     let run = @queries.claim_source(tx, row.run_id)
     let context = run.context
     let repository_id : @domain.RepositoryId = row.repository_id
@@ -145,10 +179,6 @@ async fn Service::oidc_claims(
         .replace_all(old="%", new="%25")
         .replace_all(old=":", new="%3A")
       })
-    let expires = Int64::min(now + 300000L, row.deadline_ms) / 1000L
-    guard expires > now / 1000L else {
-      raise @domain.Unauthorized(message="job is expiring")
-    }
     OidcClaims::{
       iss: issuer.issuer,
       sub: subject,
@@ -168,25 +198,16 @@ async fn Service::oidc_claims(
       workflow_ref: repo + "/" + run.workflow_path + "@" + row.commit_sha,
     }
   })
-}
-
-///|
-pub async fn Service::oidc_token(
-  self : Service,
-  id : @runtime.AttemptId,
-  token : String,
-  audience : String,
-) -> Json {
-  let issuer = self.oidc_issuer()
-  // Authenticate before using a signing slot, then recheck after queueing and
-  // after signing. Cancellation/revocation during either wait cannot issue a token.
-  ignore(self.oidc_claims(id, token, audience, false))
-  @async.with_timeout(10000, () => issuer.signing.acquire())
-  defer issuer.signing.release()
-  let claims = self.oidc_claims(id, token, audience, true)
-  let jwt = issuer.sign(claims)
-  ignore(self.oidc_claims(id, token, audience, false))
-  @runtime_db.mask_oidc_token(self.pool, id, @identity.hash_token(jwt), jwt)
+  // Signing can block. Commit the request charge and release the attempt first.
+  let jwt = sign(claims)
+  self.pool.with_transaction(tx => {
+    @runtime_db.lock_attempt(tx, id)
+    let (_, now, _) = self.authorize_oidc_request(tx, id, hash)
+    guard claims.exp > (now / 1000L).to_double() else {
+      raise @domain.Unauthorized(message="OIDC token expired during signing")
+    }
+    @runtime_db.mask_oidc_credential(tx, id, @identity.hash_token(jwt), jwt)
+  })
   ToJson::to_json(OidcToken::{ value: jwt, })
 }
 

@@ -8,6 +8,7 @@ pub async fn Coordinator::source_runtime(
   check_version(request.version)
   self.authenticate_attempt(id, token)
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id)
     let attempt = live_attempt(
       tx.reader(),
       id,

@@ -60,6 +60,8 @@ pub async fn allow_schedule_minutes(@database.Database) -> Unit
 
 pub async fn allow_snapshot(@database.Database, String) -> Unit
 
+pub async fn api_grant_count(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
 pub async fn api_team_count(@database.Database) -> Int64
 
 pub async fn api_user_count(@database.Database) -> Int64
@@ -92,7 +94,15 @@ pub async fn attachment_garbage_count(@database.Database) -> Int32
 
 pub async fn attachment_reference_count(@database.Database) -> Int32
 
+pub async fn attempt_api_download_count(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn attempt_artifact_capability_count(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn attempt_artifact_runtime_count(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
 pub async fn attempt_count(@database.Database) -> Int32
+
+pub async fn attempt_is_locked(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Bool
 
 pub async fn attempt_logs(@database.Database, @ids.Id[@ids.AttemptTag]) -> Array[AttemptLogsRow]
 
@@ -262,6 +272,10 @@ pub async fn dependency_credential(@database.Database) -> String
 
 pub async fn dependency_grant_count(@database.Database) -> Int64
 
+pub async fn dependency_request_sum(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn dependency_runtime_count(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
 pub async fn dependency_version(@database.Database) -> Int64
 
 pub async fn deployment_snapshot(@database.Database, @ids.Id[@ids.RunTag]) -> String
@@ -315,6 +329,8 @@ pub async fn expire_download_artifact(@database.Database, Int64) -> Int32
 pub async fn expire_host_check(@database.Database) -> Int32
 
 pub async fn expire_mail_claim(@database.Database, Int64) -> Int32
+
+pub async fn expire_oidc_grant(@database.Database, String, Int64) -> Int32
 
 pub async fn expire_queue_group(@database.Database, @ids.Id[@ids.ResourceTag]) -> Int32
 
@@ -378,11 +394,19 @@ pub async fn hide_provider_labels(@database.Database) -> Unit
 
 pub async fn hide_public_repository(@database.Database) -> Int32
 
+pub async fn hold_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Unit
+
+pub async fn hold_check_run(@database.DbTransaction, Int64) -> Unit
+
+pub async fn hold_expired_capabilities(@database.DbTransaction, Int64) -> Unit
+
 pub async fn hold_notification_selection(@database.DbTransaction, make_private? : Bool) -> Unit
 
 pub async fn hold_provider_and_cursor(@database.DbTransaction, Int64) -> Unit
 
 pub async fn hold_runner_group(@database.DbTransaction, String) -> Unit
+
+pub async fn hold_secret_delivery(@database.DbTransaction) -> Unit
 
 pub async fn insert_legacy_run(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
 
@@ -509,6 +533,10 @@ pub async fn namespace_count(@database.Database, String, String) -> Int64
 pub async fn namespace_pending_cleanup(@database.Database, String) -> Bool
 
 pub async fn notification_mail(@database.Database) -> NotificationMailRow
+
+pub async fn oidc_grant_count(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
+
+pub async fn oidc_request_sum(@database.Database, @ids.Id[@ids.AttemptTag]) -> Int64
 
 pub async fn only_message(@database.Database) -> OnlyMessageRow
 
@@ -782,6 +810,14 @@ pub async fn seed_alice_invitation(@database.Database, String) -> Int32
 
 pub async fn seed_anchor_comment(@database.Database, Int64, @ids.Id[@ids.UserTag], String) -> Int64
 
+pub async fn seed_api_downloads(@database.Database, String, Int64, Int64, Int32) -> Unit
+
+pub async fn seed_api_grants(@database.Database, @ids.Id[@ids.AttemptTag], String, Int64, Int32) -> Unit
+
+pub async fn seed_artifact_capabilities(@database.Database, String, Int64, Int64, Int32) -> Unit
+
+pub async fn seed_artifact_grants(@database.Database, @ids.Id[@ids.AttemptTag], String, Int64, Int32) -> Unit
+
 pub async fn seed_attached_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn seed_attachment_activity(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Int32
@@ -815,6 +851,8 @@ pub async fn seed_conflicting_invitation(@database.Database) -> Int64
 pub async fn seed_deleted_repository_data(@database.Database) -> Unit
 
 pub async fn seed_demo(@database.Database) -> Int32
+
+pub async fn seed_dependency_grants(@database.Database, @ids.Id[@ids.AttemptTag], String, Int64, Int32) -> Unit
 
 pub async fn seed_dependency_repository(@database.Database) -> Int32
 
@@ -865,6 +903,8 @@ pub async fn seed_mirror_cleanup(@database.Database) -> Int32
 pub async fn seed_named_repository(@database.Database, String) -> Int32
 
 pub async fn seed_namespace_user(@database.Database, String) -> Int32
+
+pub async fn seed_oidc_grants(@database.Database, @ids.Id[@ids.AttemptTag], String, Int64, Int32) -> Unit
 
 pub async fn seed_org_repositories(@database.Database) -> Int32
 
@@ -958,6 +998,8 @@ pub async fn set_bob_role(@database.Database, String) -> Int32
 
 pub async fn set_cleanup_deadline(@database.Database, Int64) -> Int32
 
+pub async fn set_dependency_requests(@database.Database, String, Int64) -> Int32
+
 pub async fn set_environment_value(@database.Database, String, Int64) -> Int32
 
 pub async fn set_fixture_password(@database.Database, String) -> Int32
@@ -969,6 +1011,8 @@ pub async fn set_invitation_expiry(@database.Database, String, String, Int64) ->
 pub async fn set_invitation_status(@database.Database, String, Int64) -> Int32
 
 pub async fn set_job_stage_token(@database.Database, String, Int64) -> Int32
+
+pub async fn set_oidc_requests(@database.Database, String, Int64) -> Int32
 
 pub async fn set_pipeline_branch(@database.Database) -> Int32
 

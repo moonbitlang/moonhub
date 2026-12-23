@@ -86,9 +86,15 @@ pub async fn Service::cache_rpc(
   let version = cache_string(entry.version, "version", 256)
   self.pool.with_transaction(tx => {
     let prior = require_artifact_access(tx.reader(), token, (self.clock)())
+    @runtime_db.lock_attempt(tx, prior.attempt_id)
     tx.lock(CacheQuota(prior.repository_id.0))
     let now = (self.clock)()
     let access = require_artifact_access(tx.reader(), token, now)
+    guard access.attempt_id == prior.attempt_id &&
+      access.run_id == prior.run_id &&
+      access.repository_id == prior.repository_id else {
+      raise @domain.Unauthorized(message="artifact runtime changed")
+    }
     let scopes = cache_scopes(tx.reader(), access)
     @queries.expire_cache(tx, access.repository_id, now)
     match operation {

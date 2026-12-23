@@ -148,3 +148,113 @@ pub async fn expire_download_artifact(
     #|WHERE id = $1
   client.execute(sql, params=[artifact_id])
 }
+
+///|
+pub async fn seed_artifact_grants(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+  execution_id : String,
+  expires_ms : Int64,
+  count : Int32,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO pipeline_artifact_runtime (token_hash, attempt_id, execution_id, origin, expires_ms)
+    #|SELECT 'seed-art-' || ($1::bigint)::text || '-' || i::text, $1, $2, 'https://results.example', $3
+    #|FROM generate_series(1, $4) AS i
+  ignore(
+    client.execute(sql, params=[attempt_id.0, execution_id, expires_ms, count]),
+  )
+}
+
+///|
+pub async fn attempt_artifact_runtime_count(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n
+    #|FROM pipeline_artifact_runtime
+    #|WHERE attempt_id = $1
+  client.query_one(sql, params=[attempt_id.0]).get_name("n")
+}
+
+///|
+pub async fn seed_artifact_capabilities(
+  client : @database.Database,
+  runtime_hash : String,
+  artifact_id : Int64,
+  expires_ms : Int64,
+  count : Int32,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO pipeline_artifact_capability (token_hash, runtime_hash, artifact_id, operation, expires_ms)
+    #|SELECT 'seed-cap-' || ($2::bigint)::text || '-' || i::text, $1, $2, 'read', $3
+    #|FROM generate_series(1, $4) AS i
+  ignore(
+    client.execute(sql, params=[runtime_hash, artifact_id, expires_ms, count]),
+  )
+}
+
+///|
+pub async fn attempt_artifact_capability_count(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n
+    #|FROM pipeline_artifact_capability c
+    #|JOIN pipeline_artifact_runtime r ON r.token_hash = c.runtime_hash
+    #|WHERE r.attempt_id = $1
+  client.query_one(sql, params=[attempt_id.0]).get_name("n")
+}
+
+///|
+pub async fn seed_api_downloads(
+  client : @database.Database,
+  api_hash : String,
+  artifact_id : Int64,
+  expires_ms : Int64,
+  count : Int32,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO pipeline_artifact_api_capability (token_hash, api_hash, artifact_id, expires_ms)
+    #|SELECT 'seed-dl-' || ($2::bigint)::text || '-' || i::text, $1, $2, $3
+    #|FROM generate_series(1, $4) AS i
+  ignore(client.execute(sql, params=[api_hash, artifact_id, expires_ms, count]))
+}
+
+///|
+pub async fn attempt_api_download_count(
+  client : @database.Database,
+  attempt_id : @ids.AttemptId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n
+    #|FROM pipeline_artifact_api_capability c
+    #|JOIN pipeline_api_runtime g ON g.token_hash = c.api_hash
+    #|WHERE g.attempt_id = $1
+  client.query_one(sql, params=[attempt_id.0]).get_name("n")
+}
+
+///|
+pub async fn hold_expired_capabilities(
+  tx : @database.DbTransaction,
+  now : Int64,
+) -> Unit {
+  let artifact_sql =
+    // language = SQL
+    #|SELECT token_hash FROM pipeline_artifact_capability
+    #|WHERE expires_ms <= $1 ORDER BY expires_ms, token_hash LIMIT 1 FOR UPDATE
+  let api_sql =
+    // language = SQL
+    #|SELECT token_hash FROM pipeline_artifact_api_capability
+    #|WHERE expires_ms <= $1 ORDER BY expires_ms, token_hash LIMIT 1 FOR UPDATE
+  ignore(tx.query_one(artifact_sql, params=[now]))
+  ignore(tx.query_one(api_sql, params=[now]))
+}

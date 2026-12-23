@@ -119,21 +119,10 @@ pub async fn api_artifact_exists(
 }
 
 ///|
-pub async fn delete_expired_api_downloads(
-  tx : @database.DbTransaction,
-  now : Int64,
-) -> Unit {
-  let sql =
-    // language = SQL
-    #|DELETE FROM pipeline_artifact_api_capability
-    #|WHERE expires_ms <= $1
-  ignore(tx.execute(sql, params=[now]))
-}
-
-///|
 pub async fn api_download_count(
   tx : @database.DbTransaction,
   attempt : @ids.AttemptId,
+  now : Int64,
 ) -> Int64 {
   let sql =
     // language = SQL
@@ -141,7 +130,8 @@ pub async fn api_download_count(
     #|FROM pipeline_artifact_api_capability c
     #|JOIN pipeline_api_runtime g ON g.token_hash = c.api_hash
     #|WHERE g.attempt_id = $1
-  tx.query_one(sql, params=[attempt.0]).get_name("n")
+    #|  AND c.expires_ms > $2
+  tx.query_one(sql, params=[attempt.0, now]).get_name("n")
 }
 
 ///|

@@ -582,3 +582,974 @@ async test "PostgreSQL configuration authorization holds membership until commit
     })
   })
 }
+
+///|
+// Queue the first operation in PostgreSQL before starting the second. The
+// second can wait on the holder directly or on a lock acquired by the first.
+async fn[A, B] ordered_writes(
+  pool : @database.Database,
+  hold : async (@database.DbTransaction) -> Unit,
+  first : async () -> A,
+  second : async () -> B,
+  while_blocked? : async () -> Unit,
+) -> (A, B) {
+  @async.with_task_group(group => {
+    let (one, two) = pool.with_transaction(tx => {
+      hold(tx)
+      @async.with_timeout(4000, () => {
+        let one = group.spawn(first)
+        while @db_test.blocked_writers(tx) < 1L {
+          @async.pause()
+        }
+        let two = group.spawn(second)
+        while @db_test.blocked_writers(tx) < 2L {
+          @async.pause()
+        }
+        if while_blocked is Some(check) {
+          check()
+        }
+        (one, two)
+      })
+    })
+    (one.wait(), two.wait())
+  })
+}
+
+///|
+async test "PostgreSQL secret delivery waits for policy changes and deletion before locking the attempt" {
+  for delete in [false, true] {
+    with_secret_fixture((pool, root, c, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let scope = @repository.repository_scope(pool, actor, protocol_repo)
+      let secret = @runtime.list_secrets(pool, actor, protocol_repo)[0]
+      let (assignment, lease) = claim_dag_attempt(c, provider_secret)
+      let id = @runtime.parse_attempt_id(assignment.attempt_id)
+      let request : @protocol.SecretRequest = {
+        version: 1,
+        execution_id: "c".repeat(32),
+        step_id: "check",
+      }
+      ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
+      ignore(
+        c.runtime.update_step(id, lease, {
+          version: 1,
+          step_id: request.step_id,
+          report: Running,
+        }),
+      )
+      if delete {
+        assert_true(
+          c.runtime.step_secrets(id, lease, request).env.get("CREDENTIALS") ==
+          Some(credentials_fixture),
+        )
+      }
+      ignore(
+        ordered_writes(
+          pool,
+          tx => tx.lock(PipelineConfig(scope.id.0)),
+          () => {
+            if delete {
+              @runtime.delete_secret(
+                pool,
+                actor,
+                protocol_repo,
+                secret.name,
+                secret.version,
+              )
+            } else {
+              ignore(
+                @runtime.save_secret(
+                  pool,
+                  root,
+                  actor,
+                  scope,
+                  secret.name,
+                  Some("replacement-token"),
+                  secret.branch,
+                  ".github/workflows/other.yml",
+                  secret.version,
+                ),
+              )
+            }
+          },
+          () => {
+            try c.runtime.step_secrets(id, lease, request) catch {
+              @domain.Forbidden(..) => ()
+              err => raise err
+            } noraise {
+              _ => fail("revoked secret delivered")
+            }
+          },
+          // A blocked config reader must leave the attempt available.
+          while_blocked=() => ignore(c.runtime.heartbeat(id, lease, 1)),
+        ),
+      )
+      assert_eq(
+        @db_test.secret_delivery_count(pool),
+        if delete {
+          1
+        } else {
+          0
+        },
+      )
+    })
+  }
+}
+
+///|
+async test "PostgreSQL check writes and completion serialize authorization, masking and cleanup" {
+  for mode in ["create", "update", "write-first"] {
+    with_protocol_fixture(
+      (c, pool, _, _, _, _) => {
+        let (assignment, lease) = claim_dag_attempt(c, provider_secret)
+        let id = @runtime.parse_attempt_id(assignment.attempt_id)
+        let execution_id = "e".repeat(32)
+        ignore(c.runtime.start(id, lease, 1, execution_id~))
+        let token = c.runtime.api_runtime(id, lease, {
+            version: 1,
+            execution_id,
+          }).token
+        let original = c.runtime.write_check_run(
+          token,
+          protocol_repo,
+          @runtime.CheckRunWrite::new(
+            name="coverage",
+            head_sha=assignment.commit_sha,
+          ),
+        )
+        let complete = () => {
+          c.runtime.complete(id, lease, completion(conclusion="failure"))
+        }
+        let write = () => {
+          let check_id = if mode == "create" { None } else { Some(original.id) }
+          c.runtime.write_check_run(
+            token,
+            protocol_repo,
+            @runtime.CheckRunWrite::new(
+              name=if mode == "create" { "another" } else { "coverage" },
+              head_sha=assignment.commit_sha,
+              conclusion="success",
+              output={
+                title: token,
+                summary: "credential=" + token,
+                text: Some(token),
+              },
+            ),
+            id?=check_id,
+          )
+        }
+        if mode == "write-first" {
+          // Pause the UPDATE after masking, while it still owns the attempt.
+          let (saved, _) = ordered_writes(
+            pool,
+            tx => @db_test.hold_check_run(tx, original.id),
+            write,
+            complete,
+            while_blocked=() => {
+              assert_eq(@db_test.secret_delivery_count(pool), 1)
+            },
+          )
+          assert_true(
+            saved.output
+            is Some(
+              { title: "***", summary: "credential=***", text: Some("***"), },
+            ),
+          )
+        } else {
+          ignore(
+            ordered_writes(
+              pool,
+              tx => @db_test.hold_attempt(tx, id),
+              complete,
+              () => {
+                try write() catch {
+                  @domain.Unauthorized(..) => ()
+                  err => raise err
+                } noraise {
+                  _ => fail("completed attempt wrote a check")
+                }
+              },
+            ),
+          )
+        }
+        assert_eq(@db_test.secret_delivery_count(pool), 0)
+        let page = @runtime.check_runs(
+          pool,
+          @identity.active_user_by_name(pool, "alice"),
+          protocol_repo,
+          assignment.commit_sha,
+        )
+        assert_eq(page.total_count, 1L)
+        let check = page.check_runs[0]
+        if mode == "write-first" {
+          assert_eq(check.conclusion, Some("success"))
+          assert_true(
+            check.output
+            is Some(
+              { title: "***", summary: "credential=***", text: Some("***"), },
+            ),
+          )
+        } else {
+          assert_true(check == original)
+        }
+      },
+      workflow="permissions: {checks: write}\n" +
+        @test_support.single_job_workflow,
+    )
+  }
+}
+
+///|
+async test "PostgreSQL concurrent Git source requests issue one credential per attempt independently" {
+  let workflow =
+    #|on: workflow_dispatch
+    #|permissions: {contents: read}
+    #|jobs:
+    #|  first:
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo first}]
+    #|  second:
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo second}]
+  with_protocol_fixture(
+    (c, pool, _, _, _, _) => {
+      let (a, lease) = claim_dag_attempt(c, provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (b, other_lease) = claim_dag_attempt(c, provider)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let other = @runtime.parse_attempt_id(b.attempt_id)
+      let request : @protocol.ExecutionRequest = {
+        version: 1,
+        execution_id: "a".repeat(32),
+      }
+      ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
+      ignore(
+        c.runtime.start(
+          other,
+          other_lease,
+          1,
+          execution_id=request.execution_id,
+        ),
+      )
+      let issue = () => c.runtime.source_runtime(id, lease, request).token
+      let (one, two) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        issue,
+        issue,
+        while_blocked=() => {
+          ignore(c.runtime.source_runtime(other, other_lease, request))
+          assert_eq(@db_test.secret_delivery_count(pool), 1)
+        },
+      )
+      assert_true(!one.is_empty() && one == two)
+      assert_eq(@db_test.secret_delivery_count(pool), 2)
+    },
+    workflow~,
+  )
+}
+
+///|
+async test "PostgreSQL Job API issuance serializes quota, completion and independent attempts" {
+  let workflow =
+    #|on: workflow_dispatch
+    #|permissions: {contents: read}
+    #|jobs:
+    #|  first:
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo first}]
+    #|  second:
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo second}]
+  with_protocol_fixture(
+    (c, pool, _, _, _, clock) => {
+      let (a, lease) = claim_dag_attempt(c, provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (b, other_lease) = claim_dag_attempt(c, provider)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let other = @runtime.parse_attempt_id(b.attempt_id)
+      let request : @protocol.ExecutionRequest = {
+        version: 1,
+        execution_id: "a".repeat(32),
+      }
+      ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
+      ignore(
+        c.runtime.start(
+          other,
+          other_lease,
+          1,
+          execution_id=request.execution_id,
+        ),
+      )
+      @db_test.seed_api_grants(
+        pool,
+        id,
+        request.execution_id,
+        clock.val + 3600000L,
+        127,
+      )
+      let issue_result = async fn() -> Bool {
+        try {
+          ignore(c.runtime.api_runtime(id, lease, request))
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let (one, two) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        issue_result,
+        issue_result,
+        while_blocked=() => {
+          ignore(c.runtime.api_runtime(other, other_lease, request))
+          assert_eq(@db_test.api_grant_count(pool, other), 1L)
+        },
+      )
+      assert_true(one != two)
+      assert_eq(@db_test.api_grant_count(pool, id), 128L)
+    },
+    workflow~,
+  )
+  for mode in ["complete-first", "issue-first"] {
+    with_protocol_fixture(
+      (c, pool, _, _, _, _) => {
+        let (a, lease) = claim_dag_attempt(c, provider_secret)
+        let id = @runtime.parse_attempt_id(a.attempt_id)
+        let request : @protocol.ExecutionRequest = {
+          version: 1,
+          execution_id: "b".repeat(32),
+        }
+        ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
+        let complete = () => {
+          c.runtime.complete(id, lease, completion(conclusion="failure"))
+        }
+        if mode == "complete-first" {
+          ignore(
+            ordered_writes(
+              pool,
+              tx => @db_test.hold_attempt(tx, id),
+              complete,
+              () => {
+                try ignore(c.runtime.api_runtime(id, lease, request)) catch {
+                  @domain.Unauthorized(_) => ()
+                  err => raise err
+                } noraise {
+                  _ => fail("completed attempt issued Job API grant")
+                }
+              },
+            ),
+          )
+          assert_eq(@db_test.api_grant_count(pool, id), 0L)
+          assert_eq(@db_test.secret_delivery_count(pool), 0)
+        } else {
+          let (issued, _) = ordered_writes(
+            pool,
+            tx => @db_test.hold_attempt(tx, id),
+            () => c.runtime.api_runtime(id, lease, request),
+            complete,
+          )
+          assert_true(!issued.token.is_empty())
+          assert_eq(@db_test.api_grant_count(pool, id), 1L)
+          assert_eq(@db_test.secret_delivery_count(pool), 0)
+        }
+      },
+      workflow="permissions: {contents: read}\n" +
+        @test_support.single_job_workflow,
+    )
+  }
+}
+
+///|
+async test "PostgreSQL dependency issuance and cross-credential budget serialize with completion" {
+  let workflow =
+    #|on: workflow_dispatch
+    #|permissions: {contents: read}
+    #|jobs:
+    #|  first:
+    #|    runs-on: [self-hosted, linux]
+    #|    steps: [{uses: actions/checkout@v4, with: {fetch-depth: 0}}]
+    #|  second:
+    #|    runs-on: [self-hosted, linux]
+    #|    steps: [{uses: actions/checkout@v4, with: {fetch-depth: 0}}]
+  with_protocol_fixture(
+    (c, pool, root, _, _, clock) => {
+      let (a, lease) = claim_dag_attempt(c, provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (b, other_lease) = claim_dag_attempt(c, provider)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let other = @runtime.parse_attempt_id(b.attempt_id)
+      let request : @protocol.ExecutionRequest = {
+        version: 1,
+        execution_id: "c".repeat(32),
+      }
+      ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
+      ignore(
+        c.runtime.start(
+          other,
+          other_lease,
+          1,
+          execution_id=request.execution_id,
+        ),
+      )
+      // Issue two real credentials on attempt A, then seed 125 more to leave 1 slot.
+      let grant1 = c.runtime.dependency_runtime(id, lease, request)
+      let grant2 = c.runtime.dependency_runtime(id, lease, request)
+      @db_test.seed_dependency_grants(
+        pool,
+        id,
+        request.execution_id,
+        clock.val + 3600000L,
+        125,
+      )
+      let issue_result = async fn() -> Bool {
+        try {
+          ignore(c.runtime.dependency_runtime(id, lease, request))
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let (one, two) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        issue_result,
+        issue_result,
+        while_blocked=() => {
+          ignore(c.runtime.dependency_runtime(other, other_lease, request))
+          assert_eq(@db_test.dependency_runtime_count(pool, other), 1L)
+        },
+      )
+      assert_true(one != two)
+      assert_eq(@db_test.dependency_runtime_count(pool, id), 128L)
+
+      // Leave 1 request in the 4,096 per-attempt budget and race two different credentials.
+      assert_eq(
+        @db_test.set_dependency_requests(
+          pool,
+          @identity.hash_token(grant1.token),
+          4095L,
+        ),
+        1,
+      )
+      let use_token = async fn(token : String) -> Bool {
+        try {
+          ignore(
+            c.runtime.resolve_private_action(token, "private/action", "v1"),
+          )
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let (r1, r2) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        () => use_token(grant1.token),
+        () => use_token(grant2.token),
+      )
+      assert_true(r1 != r2)
+      assert_eq(@db_test.dependency_request_sum(pool, id), 4096L)
+      ignore(root)
+    },
+    workflow~,
+  )
+  for mode in ["complete-first", "issue-first"] {
+    with_protocol_fixture(
+      (c, pool, _, _, _, _) => {
+        let (a, lease) = claim_dag_attempt(c, provider_secret)
+        let id = @runtime.parse_attempt_id(a.attempt_id)
+        let request : @protocol.ExecutionRequest = {
+          version: 1,
+          execution_id: "d".repeat(32),
+        }
+        ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
+        let complete = () => {
+          c.runtime.complete(id, lease, completion(conclusion="failure"))
+        }
+        if mode == "complete-first" {
+          ignore(
+            ordered_writes(
+              pool,
+              tx => @db_test.hold_attempt(tx, id),
+              complete,
+              () => {
+                try
+                  ignore(c.runtime.dependency_runtime(id, lease, request))
+                catch {
+                  @domain.Unauthorized(_) => ()
+                  err => raise err
+                } noraise {
+                  _ => fail("completed attempt issued dependency grant")
+                }
+              },
+            ),
+          )
+          assert_eq(@db_test.dependency_runtime_count(pool, id), 0L)
+          assert_eq(@db_test.secret_delivery_count(pool), 0)
+        } else {
+          let (issued, _) = ordered_writes(
+            pool,
+            tx => @db_test.hold_attempt(tx, id),
+            () => c.runtime.dependency_runtime(id, lease, request),
+            complete,
+          )
+          assert_true(!issued.token.is_empty())
+          assert_eq(@db_test.dependency_runtime_count(pool, id), 1L)
+          assert_eq(@db_test.secret_delivery_count(pool), 0)
+        }
+      },
+      workflow=dependency_workflow,
+    )
+  }
+}
+
+///|
+async test "PostgreSQL artifact runtime and shared artifact/cache capabilities enforce attempt quotas" {
+  let workflow =
+    #|on: workflow_dispatch
+    #|jobs:
+    #|  first:
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo first}]
+    #|  second:
+    #|    runs-on: self-hosted
+    #|    steps: [{run: echo second}]
+  with_protocol_fixture(
+    (c, pool, _, _, _, clock) => {
+      let (a, lease) = claim_dag_attempt(c, provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (b, other_lease) = claim_dag_attempt(c, provider)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let other = @runtime.parse_attempt_id(b.attempt_id)
+      let req : @protocol.ArtifactRuntimeRequest = {
+        version: 1,
+        execution_id: "e".repeat(32),
+        origin: "https://moonhub.example",
+      }
+      ignore(c.runtime.start(id, lease, 1, execution_id=req.execution_id))
+      ignore(
+        c.runtime.start(other, other_lease, 1, execution_id=req.execution_id),
+      )
+      let runtime = c.results.artifact_runtime(id, lease, req)
+      @db_test.seed_artifact_grants(
+        pool,
+        id,
+        req.execution_id,
+        clock.val + 3600000L,
+        126,
+      )
+      let issue_result = async fn() -> Bool {
+        try {
+          ignore(c.results.artifact_runtime(id, lease, req))
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let (one, two) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        issue_result,
+        issue_result,
+        while_blocked=() => {
+          ignore(c.results.artifact_runtime(other, other_lease, req))
+          assert_eq(@db_test.attempt_artifact_runtime_count(pool, other), 1L)
+        },
+      )
+      assert_true(one != two)
+      assert_eq(@db_test.attempt_artifact_runtime_count(pool, id), 128L)
+
+      // Create one artifact (consumes 1 capability), then seed 4,094 more to leave 1 slot.
+      let created = c.results.artifact_rpc(
+        runtime.token,
+        "CreateArtifact",
+        artifact_test_request(a, { "name": "seed-artifact", "version": 4 }),
+      )
+      let (artifact_id, _) = artifact_test_url(created, "signed_upload_url")
+      @db_test.seed_artifact_capabilities(
+        pool,
+        @identity.hash_token(runtime.token),
+        artifact_id,
+        clock.val + 3600000L,
+        4094,
+      )
+      let artifact_create = async fn() -> Bool {
+        try {
+          ignore(
+            c.results.artifact_rpc(
+              runtime.token,
+              "CreateArtifact",
+              artifact_test_request(a, { "name": "race-artifact", "version": 4 }),
+            ),
+          )
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let cache_create = async fn() -> Bool {
+        try {
+          ignore(
+            c.results.cache_rpc(runtime.token, "CreateCacheEntry", {
+              "key": "race-cache",
+              "version": "v1",
+            }),
+          )
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let (c1, c2) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        artifact_create,
+        cache_create,
+      )
+      assert_true(c1 != c2)
+      assert_eq(@db_test.attempt_artifact_capability_count(pool, id), 4096L)
+
+      // Completion first blocks subsequent artifact_runtime issuance.
+      ignore(
+        ordered_writes(
+          pool,
+          tx => @db_test.hold_attempt(tx, other),
+          () => {
+            c.runtime.complete(
+              other,
+              other_lease,
+              completion(conclusion="failure"),
+            )
+          },
+          () => {
+            try
+              ignore(c.results.artifact_runtime(other, other_lease, req))
+            catch {
+              @domain.Unauthorized(_) => ()
+              err => raise err
+            } noraise {
+              _ => fail("completed attempt issued artifact runtime")
+            }
+          },
+        ),
+      )
+      assert_eq(@db_test.attempt_artifact_runtime_count(pool, other), 1L)
+    },
+    workflow~,
+  )
+}
+
+///|
+let download_workflow : String =
+  #|on: workflow_dispatch
+  #|permissions: {actions: read}
+  #|jobs:
+  #|  first:
+  #|    runs-on: self-hosted
+  #|    steps: [{run: echo first}]
+  #|  second:
+  #|    runs-on: self-hosted
+  #|    steps: [{run: echo second}]
+
+///|
+async test "PostgreSQL artifact API downloads serialize quota, completion and independent attempts" {
+  with_protocol_fixture(
+    (c, pool, root, _, _, clock) => {
+      let (a, lease) = claim_dag_attempt(c, provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (b, other_lease) = claim_dag_attempt(c, provider)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let other = @runtime.parse_attempt_id(b.attempt_id)
+      let exec = "f".repeat(32)
+      ignore(c.runtime.start(id, lease, 1, execution_id=exec))
+      ignore(c.runtime.start(other, other_lease, 1, execution_id=exec))
+      // Produce a ready artifact in the run.
+      let art_grant = c.results.artifact_runtime(id, lease, {
+        version: 1,
+        execution_id: exec,
+        origin: "https://moonhub.example",
+      })
+      let created = c.results.artifact_rpc(
+        art_grant.token,
+        "CreateArtifact",
+        artifact_test_request(a, { "name": "bin-linux", "version": 4 }),
+      )
+      let (artifact_id, sig) = artifact_test_url(created, "signed_upload_url")
+      c.results.stage_artifact_block(root, artifact_id, sig, "YQ==", b"abc")
+      c.results.commit_artifact_blocks(root, artifact_id, sig, ["YQ=="])
+      let hash = "sha256:" + @crypto.bytes_to_hex_string(@crypto.sha256(b"abc"))
+      ignore(
+        c.results.artifact_rpc(
+          art_grant.token,
+          "FinalizeArtifact",
+          artifact_test_request(a, {
+            "name": "bin-linux",
+            "size": "3",
+            "hash": hash,
+          }),
+        ),
+      )
+      let api1 = c.runtime.api_runtime(id, lease, {
+        version: 1,
+        execution_id: exec,
+      })
+      let api2 = c.runtime.api_runtime(id, lease, {
+        version: 1,
+        execution_id: exec,
+      })
+      let other_api = c.runtime.api_runtime(other, other_lease, {
+        version: 1,
+        execution_id: exec,
+      })
+      @db_test.seed_api_downloads(
+        pool,
+        @identity.hash_token(api1.token),
+        artifact_id,
+        clock.val + 600000L,
+        4095,
+      )
+      let download = async fn(token : String) -> Bool {
+        try {
+          ignore(
+            c.results.artifact_api_download(
+              c.runtime,
+              token,
+              protocol_repo,
+              artifact_id,
+            ),
+          )
+          true
+        } catch {
+          @domain.BadRequest(_) => false
+          err => raise err
+        }
+      }
+      let (d1, d2) = ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        () => download(api1.token),
+        () => download(api2.token),
+        while_blocked=() => {
+          assert_true(download(other_api.token))
+          assert_eq(@db_test.attempt_api_download_count(pool, other), 1L)
+        },
+      )
+      assert_true(d1 != d2)
+      assert_eq(@db_test.attempt_api_download_count(pool, id), 4096L)
+    },
+    workflow=download_workflow,
+  )
+  for mode in ["complete-first", "download-first"] {
+    with_protocol_fixture(
+      (c, pool, root, _, _, _) => {
+        let (a, lease) = claim_dag_attempt(c, provider_secret)
+        let id = @runtime.parse_attempt_id(a.attempt_id)
+        let exec = "9".repeat(32)
+        ignore(c.runtime.start(id, lease, 1, execution_id=exec))
+        let art_grant = c.results.artifact_runtime(id, lease, {
+          version: 1,
+          execution_id: exec,
+          origin: "https://moonhub.example",
+        })
+        let created = c.results.artifact_rpc(
+          art_grant.token,
+          "CreateArtifact",
+          artifact_test_request(a, { "name": "bin-linux", "version": 4 }),
+        )
+        let (artifact_id, sig) = artifact_test_url(created, "signed_upload_url")
+        c.results.stage_artifact_block(root, artifact_id, sig, "YQ==", b"abc")
+        c.results.commit_artifact_blocks(root, artifact_id, sig, ["YQ=="])
+        let hash = "sha256:" +
+          @crypto.bytes_to_hex_string(@crypto.sha256(b"abc"))
+        ignore(
+          c.results.artifact_rpc(
+            art_grant.token,
+            "FinalizeArtifact",
+            artifact_test_request(a, {
+              "name": "bin-linux",
+              "size": "3",
+              "hash": hash,
+            }),
+          ),
+        )
+        let api = c.runtime.api_runtime(id, lease, {
+          version: 1,
+          execution_id: exec,
+        })
+        let complete = () => {
+          c.runtime.complete(id, lease, completion(conclusion="failure"))
+        }
+        if mode == "complete-first" {
+          ignore(
+            ordered_writes(
+              pool,
+              tx => @db_test.hold_attempt(tx, id),
+              complete,
+              () => {
+                try
+                  ignore(
+                    c.results.artifact_api_download(
+                      c.runtime,
+                      api.token,
+                      protocol_repo,
+                      artifact_id,
+                    ),
+                  )
+                catch {
+                  @domain.Unauthorized(_) => ()
+                  err => raise err
+                } noraise {
+                  _ => fail("completed attempt issued artifact download")
+                }
+              },
+            ),
+          )
+          assert_eq(@db_test.attempt_api_download_count(pool, id), 0L)
+          assert_eq(@db_test.secret_delivery_count(pool), 0)
+        } else {
+          let (cap, _) = ordered_writes(
+            pool,
+            tx => @db_test.hold_attempt(tx, id),
+            () => {
+              c.results.artifact_api_download(
+                c.runtime,
+                api.token,
+                protocol_repo,
+                artifact_id,
+              )
+            },
+            complete,
+          )
+          assert_true(!cap.is_empty())
+          assert_eq(@db_test.attempt_api_download_count(pool, id), 1L)
+          assert_eq(@db_test.secret_delivery_count(pool), 0)
+        }
+      },
+      workflow="permissions: {actions: read}\n" +
+        @test_support.single_job_workflow,
+    )
+  }
+}
+
+///|
+async test "PostgreSQL artifact expiry frees quota while cleanup skips locked capabilities in bounded batches" {
+  with_protocol_fixture(
+    (c, pool, root, _, _, clock) => {
+      let (a, lease) = claim_dag_attempt(c, provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (b, other_lease) = claim_dag_attempt(c, provider)
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let other = @runtime.parse_attempt_id(b.attempt_id)
+      let exec = "f".repeat(32)
+      ignore(c.runtime.start(id, lease, 1, execution_id=exec))
+      ignore(c.runtime.start(other, other_lease, 1, execution_id=exec))
+      let runtime = c.results.artifact_runtime(id, lease, {
+        version: 1,
+        execution_id: exec,
+        origin: "https://moonhub.example",
+      })
+      let other_runtime = c.results.artifact_runtime(other, other_lease, {
+        version: 1,
+        execution_id: exec,
+        origin: "https://moonhub.example",
+      })
+      let artifact = upload_rerun_fixture_artifact(
+        c, root, a, runtime, "expiry", b"abc",
+      )
+      let api = c.runtime.api_runtime(id, lease, {
+        version: 1,
+        execution_id: exec,
+      })
+      let other_api = c.runtime.api_runtime(other, other_lease, {
+        version: 1,
+        execution_id: exec,
+      })
+      @db_test.seed_artifact_capabilities(
+        pool,
+        @identity.hash_token(runtime.token),
+        artifact,
+        clock.val - 1L,
+        8194,
+      )
+      @db_test.seed_api_downloads(
+        pool,
+        @identity.hash_token(api.token),
+        artifact,
+        clock.val,
+        8194,
+      )
+      let issue = async fn(token : String, api_token : String, key : String) {
+        ignore(
+          c.results.cache_rpc(token, "CreateCacheEntry", {
+            "key": key,
+            "version": "v1",
+          }),
+        )
+        ignore(
+          c.results.artifact_api_download(
+            c.runtime,
+            api_token,
+            protocol_repo,
+            artifact,
+          ),
+        )
+      }
+      issue(runtime.token, api.token, "same")
+      let check_remaining = async fn(expired : Int64) {
+        // The upload, cache and API capabilities remain live.
+        assert_eq(
+          @db_test.attempt_artifact_capability_count(pool, id),
+          expired + 2L,
+        )
+        assert_eq(@db_test.attempt_api_download_count(pool, id), expired + 1L)
+      }
+      check_remaining(8194L)
+      pool.with_transaction(tx => {
+        @db_test.hold_expired_capabilities(tx, clock.val)
+        @async.with_timeout(10000, () => {
+          issue(other_runtime.token, other_api.token, "other")
+          let masks = @db_test.secret_delivery_count(pool)
+          c.results.cleanup_artifacts(root)
+          check_remaining(4098L)
+          @async.with_task_group(group => {
+            let worker = group.spawn(() => c.results.cleanup_artifacts(root))
+            c.results.cleanup_artifacts(root)
+            worker.wait()
+          })
+          check_remaining(1L)
+          assert_eq(@db_test.secret_delivery_count(pool), masks)
+        })
+      })
+      c.results.cleanup_artifacts(root)
+      check_remaining(0L)
+      assert_eq(@db_test.attempt_artifact_capability_count(pool, other), 1L)
+      assert_eq(@db_test.attempt_api_download_count(pool, other), 1L)
+    },
+    workflow=download_workflow,
+  )
+}

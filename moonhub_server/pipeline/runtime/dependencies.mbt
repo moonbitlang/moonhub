@@ -129,6 +129,7 @@ pub async fn Coordinator::dependency_runtime(
   check_version(request.version)
   self.authenticate_attempt(id, token)
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id)
     let row = live_attempt(
       tx.reader(),
       id,
@@ -174,21 +175,29 @@ async fn Coordinator::dependency_attempt(
   count_request~ : Bool = true,
 ) -> LiveAttempt {
   check_token(token)
-  let grant = @queries.active_dependency(
-    tx,
-    @identity.hash_token(token),
-    (self.clock)(),
-  )
+  let digest = @identity.hash_token(token)
+  let initial = @queries.active_dependency(tx, digest, (self.clock)())
 
-  guard grant is Some(grant) else {
+  guard initial is Some(initial) else {
     raise @domain.Unauthorized(message="invalid dependency credential")
   }
-  let row = live_attempt(
-    tx.reader(),
-    grant.attempt_id,
-    grant.execution_id,
-    (self.clock)(),
-  )
+  if count_request {
+    @queries.lock_attempt(tx, initial.attempt_id)
+  }
+  let now = (self.clock)()
+  let grant = if count_request {
+    guard @queries.active_dependency(tx, digest, now) is Some(grant) else {
+      raise @domain.Unauthorized(message="invalid dependency credential")
+    }
+    guard grant.attempt_id == initial.attempt_id &&
+      grant.execution_id == initial.execution_id else {
+      raise @domain.Unauthorized(message="dependency credential changed")
+    }
+    grant
+  } else {
+    initial
+  }
+  let row = live_attempt(tx.reader(), grant.attempt_id, grant.execution_id, now)
   guard row.job().dependency_access() == RepositoryGrants else {
     raise @domain.Forbidden(message="dependency runtime not authorized")
   }
@@ -200,7 +209,7 @@ async fn Coordinator::dependency_attempt(
   guard count < 4096L else {
     raise @domain.BadRequest(message="dependency request budget exceeded")
   }
-  ignore(@queries.count_dependency_request(tx, @identity.hash_token(token)))
+  ignore(@queries.count_dependency_request(tx, digest))
   row
 }
 

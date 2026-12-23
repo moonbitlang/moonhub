@@ -46,10 +46,46 @@ propagate to the caller.
    Policy writers then take exclusive `Schedule(repository_id)`. All writers
    take exclusive `PipelineConfig(repository_id)` before checking revisions
    and quotas and keep the locks through the mutation, audit and commit.
+   Step secret delivery takes shared `PipelineConfig(repository_id)` before
+   locking the attempt for update. Deployment policy writers can cancel
+   attempts while holding the configuration lock, so the order matters.
+   Completion takes `Schedule(repository_id)` before the attempt. Check Run
+   writes, Git source issuance and runtime credential issuance or quota
+   consumption (Job API, dependency grants and requests, OIDC grants and token
+   requests, artifact runtime grants and capabilities, and artifact API
+   downloads) lock the attempt row before reading the clock, rechecking
+   authorization and mutating grants or delivery records. Artifact and cache
+   RPCs lock the attempt before `ArtifactQuota(run_id)` or
+   `CacheQuota(repository_id)`. OIDC validates the audience, credential, live
+   execution and permission before queueing without locking the attempt.
+   After queueing it locks the attempt, revalidates, charges the request and
+   builds claims. Signing runs after commit. A new transaction locks the
+   attempt again, revalidates and checks the signed JWT's original expiry
+   before recording it for masking. Failed signing or rejection after signing
+   leaves the charge in place. Completion waits for any such delivery to
+   commit before removing grants and masking records.
 5. Lock business objects, quota scopes and cleanup records. Block writes use
    run quotas for artifacts and repository quotas for caches. Cleanup tokens
    fence stale completion and failure updates. Webhook rows can proceed
    independently even on the same hook. Delivery remains at least once.
+
+Artifact and cache issuance counts capabilities across the attempt's runtime
+grants with `expires_ms > now`. API downloads use the same rule with a
+separate budget across the attempt's Job API grants. Neither count deletes
+rows. Runtime grant issuance still removes expired artifact runtimes for its
+own attempt. The artifact cleanup worker selects expired capabilities in
+`(expires_ms, token_hash)` order with `FOR UPDATE SKIP LOCKED`, deleting up to
+4,096 per table per pass. Foreign key cascades can remove additional rows.
+Capability cleanup leaves masking records for completion to remove.
+
+Schema 84 indexes API capability expiry but lacks an index on `api_hash`.
+In a local PostgreSQL 16.12 `EXPLAIN ANALYZE` with 1,000 runtime grants and
+100,000 downloads (20,000 expired), the old global delete took 9.0 ms and
+the subsequent count took 19.6 ms. The filtered count took 21.6 ms. Its
+hash join scanned 80,000 live entries through the expiry index to count 80
+for one attempt. This removes the global write and its row waits, but count
+cost still depends on other attempts' live downloads. These timings describe
+one synthetic run.
 
 For advisory locks, PostgreSQL hashes the current schema, a colon and the
 serialized Resource variant with hashtextextended seed zero. ProviderSet uses
@@ -62,6 +98,10 @@ that require it. The fixture template has its own maintenance database lock.
 | Write path | Invariant | Operations |
 | --- | --- | --- |
 | Pipeline configuration | Repository and environment values in a snapshot must agree. Quotas and revisions belong to the same write. | Read revisions and quotas under the repository lock. Check conditional writes before auditing. Use fresh database identities for values and grants, and pair policy revision with environment ID. |
+| Step secrets | Policy, environment admission and delivered value must agree. | Hold both locks through commit. Recheck the execution, step and current permissions even on replay. Reuse the first delivery only while its scope remains authorized. |
+| Check Runs | Completion must wait for masking and persistence before deleting delivery records. | Authenticate before locking. Under the attempt lock, recheck the grant, execution, lease, repository and checks permission. Mask output, enforce the attempt limit and create or update the check before releasing the lock. |
+| Git source credentials | Concurrent requests for one live attempt share one credential. | Under the attempt lock, verify the execution and source permission, then return the stored token or insert the first delivery. Other attempts can proceed independently. |
+| Runtime credentials | Per-attempt issuance and request budgets cannot be exceeded across concurrent requests or credentials, and completion cleanup cannot race with delivery inserts. | Lock the attempt row before reading the clock, rechecking liveness and permissions, enforcing quotas and inserting grants or delivery masks. Artifact and cache RPCs lock the attempt before quota locks. OIDC consumes request budget under the attempt lock before signing, then re-locks and rechecks after signing before masking the JWT. |
 | Runner credentials | A hash belongs to one provider, registration, worker or attempt, including revoked providers and past attempts. | Check all tables after reserving the hash. Recognize retries by identity and matching credentials before rejecting reuse. |
 | Runner groups | Membership and repository grants change together. | Take `RunnerGroupSet` for creation and the count limit. Lock the named row for update before checking its revision, replacing grants and requesting cancellation. |
 | Pipeline execution and scheduling | Provider eligibility, admission, capacity, concurrency slots, claim, renewal and completion must agree on the current attempt. | Candidate scans, authorization views, job decoding, state updates and dependency propagation. Recheck after any speculative reads. |

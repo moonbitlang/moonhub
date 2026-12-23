@@ -1077,6 +1077,7 @@ pub async fn lock_attempt(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
   scheduling~ : Bool = false,
+  pipeline_config~ : Bool = false,
 ) -> Unit {
   let scope =
     // language = SQL
@@ -1085,8 +1086,15 @@ pub async fn lock_attempt(
   let sql =
     // language = SQL
     #|SELECT id FROM pipeline_job_attempt WHERE id=$1 FOR UPDATE
-  if scheduling && tx.query_opt(scope, params=[id.0]) is Some(row) {
-    tx.lock(Schedule(row.get_name("repository_id")))
+  if (scheduling || pipeline_config) &&
+    tx.query_opt(scope, params=[id.0]) is Some(row) {
+    let repository_id : Int64 = row.get_name("repository_id")
+    if scheduling {
+      tx.lock(Schedule(repository_id))
+    }
+    if pipeline_config {
+      tx.lock(PipelineConfig(repository_id), shared=true)
+    }
   }
   ignore(tx.query_opt(sql, params=[id.0]))
 }

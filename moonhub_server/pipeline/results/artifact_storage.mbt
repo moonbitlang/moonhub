@@ -387,6 +387,7 @@ pub async fn Service::cleanup_artifacts(self : Service, root : String) -> Unit {
     }
   }
   {
+    @queries.expire_capabilities(self.pool, now)
     @queries.expire_runtime(self.pool, now)
     @oidc_db.expire_runtime(self.pool, now)
   }

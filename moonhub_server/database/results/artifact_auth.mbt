@@ -40,20 +40,14 @@ pub async fn active_capability_count(
   attempt : @ids.AttemptId,
   now : Int64,
 ) -> Int64 {
-  let delete_pipeline_artifact_capability_sql =
-    // language = SQL
-    #|DELETE FROM pipeline_artifact_capability
-    #|WHERE expires_ms <= $1
-  let select_pipeline_artifact_capability_sql =
+  let sql =
     // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_artifact_capability c
     #|JOIN pipeline_artifact_runtime r ON r.token_hash = c.runtime_hash
     #|WHERE r.attempt_id = $1
-  ignore(tx.execute(delete_pipeline_artifact_capability_sql, params=[now]))
-  tx
-  .query_one(select_pipeline_artifact_capability_sql, params=[attempt.0])
-  .get_name("count")
+    #|  AND c.expires_ms > $2
+  tx.query_one(sql, params=[attempt.0, now]).get_name("count")
 }
 
 ///|
