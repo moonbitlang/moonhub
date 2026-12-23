@@ -604,6 +604,8 @@ pub async fn run_summaries(@database.Database, @ids.Id[@ids.RepositoryTag], Int6
 
 pub async fn runner_groups(@database.Database) -> Array[GroupRecord]
 
+pub async fn runner_role(@database.Database, String) -> RunnerRole?
+
 pub async fn running_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit?
 
 pub async fn save_environment_value(@database.DbTransaction, Int64, String, String, Bool, Int64) -> Int32
@@ -1237,6 +1239,12 @@ pub struct RunSummary {
   commit_sha : String
   state : @v1.RunState
   created_at : String
+}
+
+pub(all) enum RunnerRole {
+  Standalone
+  Controller
+  Worker
 }
 
 pub struct RunningJob {

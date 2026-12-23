@@ -250,6 +250,12 @@ pub async fn Coordinator::claim(
     )
   }
   check_token(token)
+  match @queries.runner_role(self.pool, @identity.hash_token(token)) {
+    Some(Worker | Standalone) => ()
+    Some(Controller) =>
+      raise @domain.Forbidden(message="Managed controllers cannot claim tasks.")
+    None => raise @domain.Unauthorized(message="invalid runner credentials")
+  }
   ignore(self.expire_attempts())
   self.advance_all_runs()
   self.pool.with_transaction(tx => {

@@ -113,6 +113,7 @@ pub(all) enum Resource {
   Schedule(Int64)
   Branch(Int64, String)
   HookSet(Int64)
+  AccessTokenQuota(Int64)
   ArtifactQuota(Int64)
   CacheQuota(Int64)
 }

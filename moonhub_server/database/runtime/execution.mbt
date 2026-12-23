@@ -1090,3 +1090,33 @@ pub async fn lock_attempt(
   }
   ignore(tx.query_opt(sql, params=[id.0]))
 }
+
+///|
+pub(all) enum RunnerRole {
+  Standalone
+  Controller
+  Worker
+}
+
+///|
+pub async fn runner_role(
+  client : @database.Database,
+  hash : String,
+) -> RunnerRole? {
+  let sql =
+    // language = SQL
+    #|SELECT FALSE AS worker, mode FROM pipeline_provider
+    #|WHERE token_hash = $1 AND NOT revoked
+    #|UNION ALL
+    #|SELECT TRUE, p.mode FROM pipeline_worker w
+    #|JOIN pipeline_provider p ON p.id = w.provider_id
+    #|WHERE w.token_hash = $1 AND NOT p.revoked
+  guard client.query_opt(sql, params=[hash]) is Some(row) else { return None }
+  if row.get_name("worker") {
+    Some(Worker)
+  } else if (row.get_name("mode") : String).is_empty() {
+    Some(Standalone)
+  } else {
+    Some(Controller)
+  }
+}

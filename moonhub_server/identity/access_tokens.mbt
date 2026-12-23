@@ -23,6 +23,7 @@ async fn require_token_capacity(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Unit {
+  tx.lock(AccessTokenQuota(user_id.0))
   let count : Int64 = @queries.count_active_tokens(tx, user_id)
 
   guard count < 20L else {
