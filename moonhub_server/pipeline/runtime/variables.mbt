@@ -36,7 +36,7 @@ pub async fn save_variable(
   }
   let name = name.to_upper()
   pool.with_transaction(tx => {
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, Values)
     let existing = @queries.variable_version(tx, scope.id, name)
 
     if existing is Some(existing) {
@@ -67,7 +67,7 @@ pub async fn save_variable(
       is Some(saved) else {
       raise Conflict("Variable changed. Reload its settings before saving.")
     }
-    @audit.record_audit(tx, scope.id, actor.id, "variable_saved", name)
+    @repo_db.record_audit(tx, scope.id, actor.id, "variable_saved", name)
 
     saved
   })
@@ -83,7 +83,7 @@ pub async fn delete_variable(
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_transaction(tx => {
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, Values)
     guard version > 0L &&
       @queries.delete_variable(
         tx,
@@ -96,7 +96,7 @@ pub async fn delete_variable(
         "Variable changed or was deleted. Reload its settings before deleting.",
       )
     }
-    @audit.record_audit(
+    @repo_db.record_audit(
       tx,
       scope.id,
       actor.id,

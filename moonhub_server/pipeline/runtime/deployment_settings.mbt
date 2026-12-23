@@ -43,8 +43,7 @@ pub async fn Coordinator::save_deployment_environment(
     )
   }
   self.pool.with_transaction(tx => {
-    tx.lock(Schedule(scope.id.0))
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, DeploymentPolicy)
     for reviewer in reviewers {
       guard @queries.valid_reviewer(tx, scope.id, reviewer) else {
         raise @domain.BadRequest(
@@ -85,7 +84,7 @@ pub async fn Coordinator::save_deployment_environment(
         raise Conflict("Environment configuration changed. Reload settings.")
       }
     }
-    @audit.record_audit(
+    @repo_db.record_audit(
       tx,
       scope.id,
       actor.id,
@@ -107,8 +106,7 @@ pub async fn Coordinator::delete_deployment_environment(
 ) -> Unit {
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_transaction(tx => {
-    tx.lock(Schedule(scope.id.0))
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, DeploymentPolicy)
     let row = @queries.find_environment_version(tx, scope.id, name, version)
 
     guard row is Some(row) else {
@@ -123,7 +121,7 @@ pub async fn Coordinator::delete_deployment_environment(
     guard @queries.delete_environment(tx, id, version) == 1 else {
       raise Conflict("Environment configuration changed. Reload settings.")
     }
-    @audit.record_audit(
+    @repo_db.record_audit(
       tx,
       scope.id,
       actor.id,
@@ -164,7 +162,7 @@ pub async fn save_deployment_value(
     }
   }
   pool.with_transaction(tx => {
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, Values)
     let row = @queries.find_environment(tx, scope.id, environment)
 
     guard row is Some(row) else {
@@ -219,7 +217,7 @@ pub async fn save_deployment_value(
         raise Conflict("Environment configuration changed. Reload settings.")
       }
     }
-    @audit.record_audit(
+    @repo_db.record_audit(
       tx,
       scope.id,
       actor.id,

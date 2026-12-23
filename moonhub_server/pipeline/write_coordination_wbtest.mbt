@@ -465,3 +465,120 @@ async test "PostgreSQL deployment commits survive scheduling failure but roll ba
     assert_true(@db_test.scheduling_state(pool) is (0L, _, _))
   })
 }
+
+///|
+async fn reject_stale_config_write(
+  pool : @database.Database,
+  change : String,
+  write : async () -> Unit,
+) -> Unit {
+  @async.with_task_group(group => {
+    let task = pool.with_transaction(tx => {
+      @db_test.change_config_access(tx, change)
+      let task = group.spawn(() => {
+        try write() catch {
+          @domain.NotFound(_) | @domain.Forbidden(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("configuration committed after " + change)
+        }
+      })
+      @async.with_timeout(4000, () => {
+        while @db_test.blocked_writers(tx) == 0L {
+          @async.pause()
+        }
+      })
+      task
+    })
+    task.wait()
+  })
+}
+
+///|
+async test "PostgreSQL configuration writes reject repository and permission changes before commit" {
+  for change in ["transfer", "reuse", "demote", "disable"] {
+    @db_test.with_ssh_test_db(pool => {
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let original = @runtime.save_variable(
+        pool, alice, protocol_repo, "MESSAGE", "original", 0L,
+      )
+      let version = original.version.0
+      reject_stale_config_write(pool, change, () => {
+        if change == "demote" {
+          @runtime.delete_variable(
+            pool, alice, protocol_repo, "MESSAGE", version,
+          )
+        } else {
+          ignore(
+            @runtime.save_variable(
+              pool, alice, protocol_repo, "MESSAGE", "changed", version,
+            ),
+          )
+        }
+      })
+      let (value, current) = @db_test.demo_variable(pool)
+      assert_eq(value, "original")
+      assert_eq(current, version)
+      assert_eq(@db_test.variable_audit(pool).length(), 1)
+    })
+  }
+}
+
+///|
+async test "PostgreSQL grants require current site admin and source repository identity" {
+  for change in ["revoke_admin", "move_source"] {
+    @db_test.with_ssh_test_db(pool => {
+      let admin = @identity.active_user_by_name(pool, "admin")
+      ignore(@db_test.grant_team_membership(pool, 1L, admin.id))
+      @db_test.set_team_role(pool, 1L, admin.id, "admin")
+      reject_stale_config_write(pool, change, () => {
+        @runtime.save_dependency_grant(
+          pool,
+          admin,
+          protocol_repo,
+          "moonhub",
+          "alice/public",
+          "refs/heads/main",
+          None,
+          0L,
+        )
+      })
+      assert_eq(@db_test.dependency_grant_count(pool), 0L)
+    })
+  }
+}
+
+///|
+async test "PostgreSQL configuration authorization holds membership until commit" {
+  @db_test.with_ssh_test_db(pool => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    @async.with_task_group(group => {
+      let (writer, demotion) = pool.with_transaction(tx => {
+        tx.lock(PipelineConfig(1L))
+        let writer = group.spawn(() => {
+          @runtime.save_variable(
+            pool, alice, protocol_repo, "MESSAGE", "allowed", 0L,
+          )
+        })
+        @async.with_timeout(4000, () => {
+          while @db_test.blocked_writers(tx) == 0L {
+            @async.pause()
+          }
+          let demotion = group.spawn(() => {
+            @db_test.set_team_role(pool, 1L, alice.id, "member")
+          })
+          while @db_test.blocked_writers(tx) < 2L {
+            @async.pause()
+          }
+          (writer, demotion)
+        })
+      })
+      let saved = writer.wait()
+      demotion.wait()
+      let (value, version) = @db_test.demo_variable(pool)
+      assert_eq(value, "allowed")
+      assert_eq(version, saved.version.0)
+      assert_eq(@db_test.variable_audit(pool).length(), 1)
+    })
+  })
+}

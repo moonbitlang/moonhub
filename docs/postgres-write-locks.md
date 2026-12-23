@@ -38,8 +38,14 @@ propagate to the caller.
    changes commit with their audit records before best-effort scheduling.
    The background loop retries failed reconciliation.
    Run snapshots take shared `PipelineConfig(repository_id)` after scheduling.
-   Policy writers take the same locks in that order, both exclusively.
-   Other configuration writers take only the exclusive configuration lock.
+   Configuration writers first use `access_tx` to lock the active account,
+   membership, team and ready repository. Match the captured repository and
+   team IDs at the original path. Require the current owner or admin role
+   or site administrator status. Dependency grants require a current site
+   administrator and also lock and verify any MoonHub source repository.
+   Policy writers then take exclusive `Schedule(repository_id)`. All writers
+   take exclusive `PipelineConfig(repository_id)` before checking revisions
+   and quotas and keep the locks through the mutation, audit and commit.
 5. Lock business objects, quota scopes and cleanup records. Block writes use
    run quotas for artifacts and repository quotas for caches. Cleanup tokens
    fence stale completion and failure updates. Webhook rows can proceed
@@ -63,11 +69,20 @@ that require it. The fixture template has its own maintenance database lock.
 | Identity and registration | Consume invitations and reset grants once, recheck credentials before creating a session and keep account and team state consistent. | Login verifies bcrypt before acquisition and rechecks the hash under lock. Registration, reset and invitation acceptance can hash passwords inside their transactions. |
 | Artifact and cache storage | Reserve object cleanup before I/O. Serialize quota checks, block replacement, tombstones and cleanup ownership. | Aggregate block sizes and counts, select eviction victims and update metadata. Hashing and file or S3 transfers belong outside the transaction. |
 | Collaboration and branch rules | Lock the Issue or MR before versioned mutations. Coordinate branch policy and queue invalidation by repository ID and target. | Issue and MR counters advance separately in the insert transaction. A later failed Git comparison cannot return the number to the allocator. |
-| Webhooks and mail | Select eligible, unlocked deliveries and retain the worker credential. | Lock the delivery before closing its attempt. Recheck authorization before HTTP. Transfers exclude new sends. |
+| Webhooks and mail | Select eligible, unlocked deliveries and retain the worker credential. | Lock the delivery before closing its attempt. Recheck authorization before HTTP. Transfers exclude new sends and preserve queued notifications. |
 | Repository jobs, mirrors and merge workers | Preserve staging tokens, mirror generation, merge versions and Git publication intents. | Import claim compares status and stage token. Mirror claims lock the mirror and take key share on the repository. Ordered work retains its existing file locks. |
 | Attachments and releases | Claim references before deleting unclaimed uploads. Serialize draft changes and publication on the release. | Cleanup advances the due time under a row lock. Acknowledgments include the exact claimed deadline. |
 | SSH and deploy keys | A fingerprint covers both key tables, including revoked entries. | Reserve the fingerprint before checking either table. Lock the same fingerprint on access changes and revocation. |
 | Production provider and DinD state scripts | Prevent new claims between the active-attempt check and pause or replacement. Validate identity before restoring. | Provider and environment scans, history updates and synchronous recovery journal output. Read-only DinD inventory uses a plain transaction. |
+
+Collaboration mail claims take key share on the ready repository and lock
+the outbox row for update, skipping locked candidates. The claim update
+uses a fresh statement snapshot to check visibility, active account, address,
+email preference and subscription before issuing a credential or counting an
+attempt. Explicit assignments and review requests bypass the subscription
+check. Cleanup uses the same predicate and clears undeliverable bodies.
+Pending transfers defer delivery until links have been updated. SMTP and
+file delivery run outside the transaction.
 
 Archive chunk authorization needs a fresh view of committed permissions.
 Only cancellation recording requires writer coordination. A snapshot held for

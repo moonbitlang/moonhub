@@ -25,4 +25,4 @@ moon -C moonhub_server test --strip --deny-warn pipeline/runtime/display_wbtest.
 moon -C moonhub_server test --strip --deny-warn pipeline/display_wbtest.mbt --filter 'timeout and lost*'
 moon -C moonhub_server test --strip --deny-warn pipeline/environments_wbtest.mbt pipeline/provider_scope_wbtest.mbt
 moon -C moonhub_server test --strip --deny-warn pipeline/merge_checks_wbtest.mbt --filter 'MR worker and merge worker reject changed target and revoked permissions'
-moon -C moonhub_server test --strip --deny-warn collaboration webhooks
+moon -C moonhub_server test --strip --deny-warn collaboration webhooks mail/notifications_wbtest.mbt
