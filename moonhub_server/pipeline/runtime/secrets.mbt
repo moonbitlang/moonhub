@@ -49,10 +49,8 @@ pub async fn save_secret(
         )
       err => raise err
     }
-    // Git validation yields; recheck access before persisting any credential.
-    ignore(require_run_author(pool, actor, scope.repo))
     pool.with_transaction(tx => {
-      tx.lock(PipelineConfig(scope.id.0))
+      authorize_config_write(tx, actor, scope, Values)
       let existing = @queries.find_secret(tx, scope.id, name)
 
       if existing is Some(existing) {
@@ -91,7 +89,7 @@ pub async fn save_secret(
         raise Conflict("Secret changed. Reload its settings before saving.")
       }
 
-      @audit.record_audit(tx, scope.id, actor.id, "secret_saved", name)
+      @repo_db.record_audit(tx, scope.id, actor.id, "secret_saved", name)
 
       saved
     })
@@ -108,13 +106,13 @@ pub async fn delete_secret(
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_transaction(tx => {
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, Values)
     guard @queries.delete_secret(tx, scope.id, name.to_upper(), version) == 1 else {
       raise Conflict(
         "Secret changed or was deleted. Reload its settings before deleting.",
       )
     }
-    @audit.record_audit(
+    @repo_db.record_audit(
       tx,
       scope.id,
       actor.id,

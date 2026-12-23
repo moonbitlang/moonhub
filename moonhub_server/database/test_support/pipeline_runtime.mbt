@@ -532,3 +532,59 @@ pub async fn restore_reconciliation_and_block_audit(
     #|ALTER TABLE repository_audit ADD CONSTRAINT block_audit CHECK (kind <> 'deployment_environment_saved') NOT VALID
   client.batch_execute(sql)
 }
+
+///|
+/// Leave the previous state visible to preflight reads while the transaction
+/// holds the row the configuration writer must lock.
+pub async fn change_config_access(
+  tx : @database.DbTransaction,
+  change : String,
+) -> Unit {
+  let demote =
+    // language = SQL
+    #|UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1
+  let disable =
+    // language = SQL
+    #|UPDATE "user" SET status = 'disabled' WHERE id = 1
+  let hold_member =
+    // language = SQL
+    #|SELECT role FROM team_member WHERE team_id = 1 AND user_id = 1 FOR UPDATE
+  let transfer =
+    // language = SQL
+    #|UPDATE repository SET team_id = 3 WHERE id = $1
+  let replace =
+    // language = SQL
+    #|INSERT INTO repository (team_id, name) VALUES (1, 'demo')
+  match change {
+    "demote" => ignore(tx.execute(demote))
+    "disable" => ignore(tx.execute(disable))
+    "revoke_admin" => ignore(tx.execute(revoke_admin_sql))
+    "transfer" | "reuse" => {
+      // Release the membership wait into a fresh lookup of the original path.
+      ignore(tx.query_one(hold_member))
+      ignore(tx.execute(transfer, params=[1L]))
+      if change == "reuse" {
+        ignore(tx.execute(replace))
+      }
+    }
+    "move_source" => ignore(tx.execute(transfer, params=[2L]))
+    _ => fail("unknown configuration access change")
+  }
+}
+
+///|
+pub async fn demo_variable(client : @database.Database) -> (String, Int64) {
+  let sql =
+    // language = SQL
+    #|SELECT value, version FROM repository_variable WHERE repository_id = 1
+  let row = client.query_one(sql)
+  (row.get_name("value"), row.get_name("version"))
+}
+
+///|
+pub async fn dependency_grant_count(client : @database.Database) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n FROM pipeline_dependency_grant
+  client.query_one(sql).get_name("n")
+}

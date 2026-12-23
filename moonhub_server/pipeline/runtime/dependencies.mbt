@@ -41,7 +41,7 @@ pub async fn save_dependency_grant(
         pool,
         actor,
         @domain.parse_transport_repo(target),
-      ).id,
+      ),
     )
   } else {
     guard reference.is_empty() &&
@@ -61,7 +61,7 @@ pub async fn save_dependency_grant(
     None
   }
   pool.with_transaction(tx => {
-    tx.lock(PipelineConfig(scope.id.0))
+    authorize_config_write(tx, actor, scope, DependencyGrant(source))
     let existing = @queries.grant_version(tx, scope.id, kind, target, reference)
 
     guard existing.unwrap_or(0L) == version else {
@@ -97,7 +97,7 @@ pub async fn save_dependency_grant(
           kind,
           target,
           reference,
-          source,
+          source.map(repo => repo.id),
           credential,
         )
         is Some(revision) &&

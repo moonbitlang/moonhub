@@ -27,6 +27,7 @@ async test "transfer pauses collaboration emails, blocks active sends, and retar
       assert_true(claim_next_email(pool, "worker") is None)
       let queued = @db_test.notification_mail(pool)
       assert_eq((queued.status : String), "pending")
+      assert_eq(queued.attempt_count, 0L)
       assert_true((queued.body : String).contains("/alice/demo/issues/1"))
       assert_true((queued.locked_by : String?) is None)
       @db_test.finish_demo_transfer(pool)
@@ -64,5 +65,77 @@ async test "transfer pauses collaboration emails, blocks active sends, and retar
     let moved = claim_next_email(pool, "worker").unwrap()
     assert_true(moved.body.contains("/workshop/demo/issues/1"))
     assert_false(moved.body.contains("/alice/demo/issues/1"))
+  })
+}
+
+///|
+async test "PostgreSQL notification claims reject revocations after the cleanup sweep" {
+  for
+    revoked in [
+      "visibility", "account", "address", "preference", "subscription",
+    ] {
+    @db_test.with_ssh_test_db(pool => {
+      @db_test.enable_admin_notifications(pool)
+      if revoked == "visibility" {
+        ignore(@db_test.make_repository_public(pool))
+        ignore(@db_test.invalidate_admin(pool, "demote_admin"))
+      }
+      @async.with_task_group(group => {
+        let worker = pool.with_transaction(tx => {
+          @db_test.hold_notification_selection(
+            tx,
+            make_private=revoked == "visibility",
+          )
+          let worker = group.spawn(() => claim_next_email(pool, "worker"))
+          @async.with_timeout(4000, () => {
+            while @db_test.blocked_writers(tx) == 0L {
+              @async.pause()
+            }
+          })
+          match revoked {
+            "visibility" => ()
+            "account" => ignore(@db_test.disable_site_admin(pool))
+            _ => ignore(@db_test.revoke_notification_access(pool, revoked))
+          }
+          worker
+        })
+        assert_true(worker.wait() is None, msg=revoked)
+      })
+      let mail = @db_test.notification_mail(pool)
+      assert_eq(mail.status, "failed")
+      assert_eq(
+        mail.body,
+        "Collaboration notification is no longer deliverable.",
+      )
+      assert_true(mail.locked_by is None)
+      assert_eq(mail.attempt_count, 0L)
+    })
+  }
+}
+
+///|
+async test "PostgreSQL concurrent mail workers share one notification attempt" {
+  @db_test.with_ssh_test_db(pool => {
+    @db_test.enable_admin_notifications(pool)
+    @async.with_task_group(group => {
+      let workers = pool.with_transaction(tx => {
+        @db_test.hold_notification_selection(tx)
+        let workers = [
+          for _ in 0..<2 => group.spawn(() => claim_next_email(pool, "worker"))
+        ]
+        @async.with_timeout(4000, () => {
+          while @db_test.blocked_writers(tx) < 2L {
+            @async.pause()
+          }
+        })
+        workers
+      })
+      let first = workers[0].wait()
+      let second = workers[1].wait()
+      assert_true((first is None) != (second is None))
+      let mail = @db_test.notification_mail(pool)
+      assert_eq(mail.attempt_count, 1L)
+      assert_true(mail.locked_by is Some(_))
+    })
   })
 }

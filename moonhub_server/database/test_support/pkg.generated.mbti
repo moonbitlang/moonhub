@@ -142,6 +142,8 @@ pub async fn cancellation_requested(@database.Database, @ids.Id[@ids.RunTag]) ->
 
 pub async fn cancellation_time(@database.Database, @ids.Id[@ids.AttemptTag]) -> CancellationTimeRow
 
+pub async fn change_config_access(@database.DbTransaction, String) -> Unit
+
 pub async fn change_default_branch(@database.Database) -> Int32
 
 pub async fn change_discussion_anchor(@database.Database, String, Int64) -> Int32
@@ -254,7 +256,11 @@ pub async fn delivery_delay(@database.Database, Int64) -> Int64
 
 pub async fn delivery_status(@database.Database) -> String
 
+pub async fn demo_variable(@database.Database) -> (String, Int64)
+
 pub async fn dependency_credential(@database.Database) -> String
+
+pub async fn dependency_grant_count(@database.Database) -> Int64
 
 pub async fn dependency_version(@database.Database) -> Int64
 
@@ -371,6 +377,8 @@ pub async fn has_unlinked_mail(@database.Database) -> Bool
 pub async fn hide_provider_labels(@database.Database) -> Unit
 
 pub async fn hide_public_repository(@database.Database) -> Int32
+
+pub async fn hold_notification_selection(@database.DbTransaction, make_private? : Bool) -> Unit
 
 pub async fn hold_provider_and_cursor(@database.DbTransaction, Int64) -> Unit
 
@@ -1222,6 +1230,7 @@ pub struct MergeRefEventsRow {
 pub struct NotificationMailRow {
   status : String
   body : String
+  attempt_count : Int64
   locked_by : String?
 }
 

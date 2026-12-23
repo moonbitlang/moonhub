@@ -245,6 +245,7 @@ pub async fn begin_demo_transfer(client : @database.Database) -> Unit {
 pub struct NotificationMailRow {
   status : String
   body : String
+  attempt_count : Int64
   locked_by : String?
 }
 
@@ -254,13 +255,14 @@ pub async fn notification_mail(
 ) -> NotificationMailRow {
   let sql =
     // language = SQL
-    #|SELECT status, body, locked_by
+    #|SELECT status, body, attempt_count, locked_by
     #|FROM email_outbox
     #|WHERE template = 'collaboration_notification'
   let row = client.query_one(sql)
   {
     status: row.get_name("status"),
     body: row.get_name("body"),
+    attempt_count: row.get_name("attempt_count"),
     locked_by: row.get_name("locked_by"),
   }
 }
@@ -448,4 +450,23 @@ pub async fn redeem_code_as_bob(
     #|  redeemed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
   client.execute(sql, params=[oldest_id])
+}
+
+///|
+/// Allow the cleanup sweep's plain read, then block SELECT FOR KEY SHARE
+/// before a worker can pick a notification. Use only in a private fixture.
+pub async fn hold_notification_selection(
+  tx : @database.DbTransaction,
+  make_private~ : Bool = false,
+) -> Unit {
+  let hold =
+    // language = SQL
+    #|LOCK TABLE repository IN EXCLUSIVE MODE
+  let hide =
+    // language = SQL
+    #|UPDATE repository SET visibility = 'private' WHERE id = 1
+  ignore(tx.execute(hold))
+  if make_private {
+    ignore(tx.execute(hide))
+  }
 }
