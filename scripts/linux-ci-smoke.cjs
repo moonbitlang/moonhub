@@ -1,5 +1,5 @@
-// Real privileged Docker/DinD acceptance. Run only on a dedicated validation
-// host or Docker Desktop VM. This never mounts that host's Docker socket.
+// Accept the native runner on a disposable Ubuntu VM or the legacy runner
+// inside its dedicated task container. Both use real workflow containers.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -11,7 +11,7 @@ const image = process.env.MOONHUB_LINUX_CI_IMAGE || 'moonhub-runner:linux-ci-dev
 const docker = (args, options = {}) => execFileSync('docker', args, {
   encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024, ...options,
 });
-function createRunnerFixture({token, cancel, containerMode = '', name, now = Date.now, runDocker = docker}) {
+function createRunnerFixture({token, cancel, containerMode = '', name, now = Date.now, runDocker = docker, vm = false, attempt = '1'}) {
   const logs = [], events = []; let execution = '', sequence = 0, conclusion = '', started = 0, cancelReady = false, timeoutAt = 0, cleanupVerified = false, failure;
   const server = http.createServer(async (req, res) => {
     try {
@@ -24,7 +24,7 @@ function createRunnerFixture({token, cancel, containerMode = '', name, now = Dat
       events.push(event);
       if (operation === 'artifact-runtime') {
         assert.equal(body.version, 1); assert.equal(body.execution_id, execution);
-        assert.equal(body.origin, 'http://host.docker.internal:' + server.address().port);
+        assert.equal(body.origin, runnerOrigin(server, vm));
         res.writeHead(200, {'Content-Type': 'application/json'});
         res.end(JSON.stringify({token: crypto.randomBytes(32).toString('hex'), results_url: body.origin, expires_ms: String(time + 300000)})); return;
       }
@@ -37,13 +37,14 @@ function createRunnerFixture({token, cancel, containerMode = '', name, now = Dat
         conclusion = body.conclusion;
         if (containerMode) {
           for (const args of [['ps', '-aq'], ['network', 'ls', '-q'], ['image', 'ls', '-q']]) {
-            assert.equal(runDocker(['exec', '--user', '0', name, 'docker', ...args, '--filter', 'label=io.moonhub.workflow=' + execution]).trim(), '', 'job resources survived completion');
+            const prefix = vm ? ['--host', 'unix:///var/run/docker.sock'] : ['exec', '--user', '0', name, 'docker'];
+            assert.equal(runDocker([...prefix, ...args, '--filter', 'label=io.moonhub.workflow=' + execution]).trim(), '', 'job resources survived completion');
           }
           cleanupVerified = true;
         }
       }
       else assert.ok(['heartbeat', 'steps'].includes(operation));
-      const response = {version: 1, execution_id: execution, attempt_id: '1',
+      const response = {version: 1, execution_id: execution, attempt_id: attempt,
         state: conclusion ? 'completed' : 'running', server_time_ms: String(time),
         lease_until_ms: String(time + 60000), deadline_ms: String(timeoutAt || started + 300000),
         cancel_requested: cancel && cancelReady, log_sequence: String(sequence), conclusion};
@@ -54,16 +55,28 @@ function createRunnerFixture({token, cancel, containerMode = '', name, now = Dat
   });
   return {server, logs, events, get failure() { return failure; }, get conclusion() { return conclusion; }, get cleanupVerified() { return cleanupVerified; }};
 }
-async function scenario(cancel, containerMode = '') {
+function runnerOrigin(server, vm) {
+  return 'http://' + (vm ? '127.0.0.1' : 'host.docker.internal') + ':' + server.address().port;
+}
+async function scenario(cancel, containerMode = '', vm = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ci-smoke-'));
   const name = 'moonhub-ci-smoke-' + crypto.randomBytes(8).toString('hex');
   const token = crypto.randomBytes(32).toString('hex');
-  const fixture = createRunnerFixture({token, cancel, containerMode, name});
+  const attempt = vm ? String(crypto.randomInt(1000000, 2147483647)) : '1';
+  const fixture = createRunnerFixture({token, cancel, containerMode, name, vm, attempt});
   const {server, logs, events} = fixture;
-  await new Promise(resolve => server.listen(0, '0.0.0.0', resolve));
+  await new Promise(resolve => server.listen(0, vm ? '127.0.0.1' : '0.0.0.0', resolve));
   const script = [
     'test "$(id -u)" = 10001',
     'test "$(sudo -n id -u)" = 0',
+    ...(vm ? ['! systemd-detect-virt --quiet --container', 'grep -Fq /moonhub.slice/moonhub-job.slice/moonhub-linux-job- /proc/self/cgroup',
+      'slice=/sys/fs/cgroup/moonhub.slice/moonhub-job.slice',
+      'test "$(cat "$slice/cpu.max")" = "200000 100000"',
+      'test "$(cat "$slice/memory.max")" = 3221225472',
+      'test "$(cat "$slice/pids.max")" = 512',
+      'test "$(cat /run/moonhub-ci/profile)" = linux-vm-v1',
+      'sudo -n test ! -e /root/.aws/credentials',
+      'sudo -n test ! -e /var/lib/amazon/ssm/credentials'] : []),
     'libraries="$(ldconfig -p)"',
     'for library in libnspr4.so libnss3.so libnssutil3.so libsmime3.so libasound.so.2; do',
     '  grep -Fq "$library " <<< "$libraries" || { echo "Missing shared library: $library" >&2; exit 1; }',
@@ -81,14 +94,15 @@ async function scenario(cancel, containerMode = '') {
     'docker pull busybox:1.37',
     'docker build -t ci-probe image',
     'docker run --rm ci-probe grep -q shared-workspace /proof',
+    ...(vm ? ['docker run --rm --cgroupns host ci-probe grep -Fq /moonhub.slice/moonhub-job.slice/ /proc/self/cgroup'] : []),
     'node -e \'require("http").createServer((q,s)=>s.end("same-network")).listen(18789,"0.0.0.0")\' >/dev/null 2>&1 &',
     'docker run --rm --init --network host --ipc=host --memory 128m --cpus 0.5 --pids-limit 32 --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" ci-probe sh -ec \'test "$(cat /sys/fs/cgroup/memory.max)" = 134217728; test "$(cat /sys/fs/cgroup/pids.max)" = 32; grep -q shared-workspace image/proof; wget -qO- http://127.0.0.1:18789 | grep -q same-network\'',
-    ...(cancel ? ['docker run --detach --name ci-background busybox:1.37 sleep 120 >/dev/null'] : []),
+    ...(cancel ? [`docker run --detach --name ${name}-background busybox:1.37 sleep 120 >/dev/null`] : []),
     'echo CI_DOCKER_READY',
     ...(cancel ? ['sleep 120'] : ['echo CI_JOB_PASSED']),
   ].join('\n');
   const now = Date.now();
-  const assignment = {version:20, attempt_id: '1', run_id: '1', job_id: '1', repository: 'test/ci',
+  const assignment = {version:20, attempt_id: attempt, run_id: '1', job_id: '1', repository: 'test/ci',
     commit_sha: 'a'.repeat(40), lease_until_ms: String(now + 60000), server_time_ms: String(now), state: 'leased',
     job: { dependencies:'Denied',permissions:{contents:'Denied',actions_read:false,pull_requests_write:false,checks_write:false,id_token_write:false},variables:{},dispatch_inputs:{},event:{},outputs:{},needs:{},context:{},matrix:{},strategy:{},reports:false, id: 'ci', name: 'CI profile', runs_on: ['self-hosted', 'linux'], timeout_minutes: 5,
       steps: [{id: 'probe', name: 'Probe', kind: ['Run',{run:script,shell:'bash',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0}]}};
@@ -117,20 +131,26 @@ async function scenario(cancel, containerMode = '') {
     ];
   }
   const manifest = path.join(root, 'assignment.json'); fs.writeFileSync(manifest, JSON.stringify(assignment), {mode: 0o644});
+  const stop = () => {
+    if (vm) execFileSync('sudo', ['-n', 'systemctl', 'stop', `moonhub-linux-job-${attempt}.service`], {timeout: 15000, stdio: 'ignore'});
+    else docker(['rm', '-f', name], {stdio: 'ignore'});
+  };
   let timer;
   try {
-    docker(['volume', 'create', '--label', 'io.moonhub.ci.smoke=1', name]);
-    const child = spawn('docker', ['run', '--rm', '--interactive', '--name', name, '--privileged', '--cgroupns', 'private',
+    if (!vm) docker(['volume', 'create', '--label', 'io.moonhub.ci.smoke=1', name]);
+    const child = vm ? spawn('sudo', ['-n', '/usr/local/libexec/moonhub-ci-host', 'execute', attempt,
+      manifest, runnerOrigin(server, vm), '2', '3072m', '--allow-http'], {stdio: ['pipe', 'pipe', 'pipe']})
+      : spawn('docker', ['run', '--rm', '--interactive', '--name', name, '--privileged', '--cgroupns', 'private',
       '--memory', '3g', '--cpus', '2', '--pids-limit', '512', '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=1g',
       '--tmpfs', '/workspace:rw,exec,nosuid,nodev,size=128m,uid=10001,gid=10001,mode=0700',
       '--mount', 'type=bind,src=' + manifest + ',dst=/control/assignment.json,readonly',
       '--mount', 'type=volume,src=' + name + ',dst=/var/lib/docker',
-      '--add-host', 'host.docker.internal:host-gateway', image, '--server', 'http://host.docker.internal:' + server.address().port,
+      '--add-host', 'host.docker.internal:host-gateway', image, '--server', runnerOrigin(server, vm),
       '--assignment', '/control/assignment.json', '--allow-http', '--linux-ci'], {stdio: ['pipe', 'pipe', 'pipe']});
     let output = '', diagnostic = '';
     child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { diagnostic += chunk; });
     child.stdin.on('error', () => {}); child.stdin.end(token + '\n');
-    timer = setTimeout(() => { try { docker(['rm', '-f', name]); } catch {} }, 360000);
+    timer = setTimeout(() => { try { stop(); } catch {} }, 360000);
     const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
     if (fixture.failure) throw fixture.failure;
     const expected = cancel ? 'cancelled' : containerMode === 'timeout' ? 'timed_out' : ['failure', 'startup'].includes(containerMode) ? 'failure' : 'success';
@@ -139,16 +159,23 @@ async function scenario(cancel, containerMode = '') {
     assert.equal(report.conclusion, expected); assert.equal(fixture.conclusion, report.conclusion);
     if (containerMode !== 'startup') assert.ok(logs.join('').includes('CI_DOCKER_READY'));
     if (containerMode) assert.ok(fixture.cleanupVerified);
-    assert.equal(docker(['ps', '-aq', '--filter', 'name=^' + name + '$']).trim(), '');
+    if (!vm) assert.equal(docker(['ps', '-aq', '--filter', 'name=^' + name + '$']).trim(), '');
     console.log('LINUX_CI_' + (containerMode || 'native') + '_' + expected + '_OK');
   } finally {
-    clearTimeout(timer); try { docker(['rm', '-f', name], {stdio: 'ignore'}); } catch {}
-    docker(['volume', 'rm', name]);
+    clearTimeout(timer);
+    try { stop(); } catch {}
+    if (vm && cancel && !containerMode) {
+      try { docker(['--host', 'unix:///var/run/docker.sock', 'rm', '-f', name + '-background'], {stdio: 'ignore'}); } catch {}
+    } else if (!vm) {
+      docker(['volume', 'rm', name]);
+    }
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); fs.rmSync(root, {recursive: true, force: true});
   }
 }
 module.exports = {createRunnerFixture};
 if (require.main === module) {
-  (async () => { await scenario(false); await scenario(true);
-    for (const mode of ['success', 'failure', 'startup', 'cancel', 'timeout']) await scenario(mode === 'cancel', mode); })().catch(error => {console.error(error); process.exitCode = 1;});
+  const vm = process.argv.includes('--vm');
+  if (vm) assert.equal(process.platform, 'linux');
+  (async () => { await scenario(false, '', vm); await scenario(true, '', vm);
+    for (const mode of ['success', 'failure', 'startup', 'cancel', 'timeout']) await scenario(mode === 'cancel', mode, vm); })().catch(error => {console.error(error); process.exitCode = 1;});
 }

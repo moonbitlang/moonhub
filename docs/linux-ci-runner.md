@@ -1,57 +1,43 @@
-# Single-use Linux Docker CI
+# Single-use Linux VM runner
 
-The Linux ASG profile runs jobs with passwordless sudo and their own Docker daemon
-inside a privileged Ubuntu task container. Each EC2 instance accepts at most
-one job and is then terminated by the outside ASG controller.
+The Linux ASG profile consumes at most one job per EC2 instance. On a Linux VM
+AMI, MoonHub starts the Runner directly in the Ubuntu guest as `moonhub-job`, a
+non-root account with passwordless sudo. The Runner uses the VM's local Docker
+Engine for job containers, services, and Docker actions. Its workspace paths
+resolve identically for shell steps and Docker bind mounts. Shell steps, Docker
+containers and image builds share a systemd slice with the provider's CPU and
+memory limits and a 512-task cap. The outside ASG controller retires the
+instance after the job.
 
-This profile treats the complete worker EC2 as untrusted after job execution
-starts. Its EC2 VM boundary, instance IAM boundary and externally enforced VPC
-network policy protect other systems. Container privilege is never enabled on
-the Web host, its DinD provider or a reusable shared worker.
+The job account can administer the guest, so the EC2 instance and its externally
+enforced IAM and VPC policies are the isolation boundary. The profile requires a
+dedicated instance, AMI, role, ASG, launch template and bootstrap prefix. Scope
+provider grants to the intended repositories. Enroll as `--mode asg --linux-ci`
+and advertise the selectors that match the guest OS.
 
 ## Images and enrollment
 
-Build the matching image from a reviewed commit on a dedicated build host:
+Prepare a never-enrolled Ubuntu 22.04 or 24.04 AMD64 base with systemd, a running
+local Docker Engine using the systemd cgroup driver with cgroup v2, a Unix socket
+owned by the `docker` group, AWS CLI, SSM Agent, sudo, Git and the job tools
+your workflows use. Include any compiler, browser libraries and MoonBit
+toolchain needed by existing workloads. The native release bundle supplies the Runner, step launcher, Node 20/24, npm, `xxd` and
+the Actions runtime. It installs the bootstrap entrypoint and job account.
 
-```sh
-docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
-  --target ci-runner -t registry.example/moonhub-linux-ci:COMMIT .
-```
+For managed pools, set `execution` to `vm` in the [runner release policy](../deploy/runner-releases.md).
+For separate pools, run `deploy/ubuntu/install-vm-runtime.sh BUNDLE SELECTOR` as
+root on the clean base, using the matching verified release bundle and selector.
+Build the encrypted AMI from that base. Provision the pool with
+`deploy/asg-vm-pool.yml`, `GuestPlatform=linux`, IMDSv2 with hop limit 1, no
+inbound management ports, and encrypted DeleteOnTermination disks.
 
-The image supplies Ubuntu 24.04, sudo, a Docker CLI/daemon, Node 20/24 and the
-native runner. Its root entrypoint starts a job-local Unix-socket daemon after
-the upstream DinD cgroup initialization, then drops to UID 10001 and executes
-the runner as PID 1. Shell steps can use passwordless sudo. The runner disables
-process dumps before loading an attempt token. Root task code is nevertheless
-able to compromise the worker; neither same-container process protection nor
-log masking is a boundary against root.
-
-The per-job daemon shares the job's network namespace and workspace. Thus
-`docker run --network host` can reach a service started by an earlier workflow
-command, and bind mounts using `GITHUB_WORKSPACE` resolve to the same directory.
-`/var/lib/docker` is a separate disposable volume, avoiding overlay-on-overlay
-storage. No host Docker socket, host bootstrap directory or provider credential
-is mounted into the task. The outside worker removes the task container and
-both workspace and Docker-data volumes; instance termination remains mandatory.
-
-Use a separate provider identity, ASGs, launch template, AMI, IAM role and
-bootstrap prefix. Grant only the intended repositories. Start its controller
-with the ASG options plus `--linux-ci`. The profile is fixed when the provider
-enrolls. Select an image labelled `io.moonhub.runner.execution=linux-ci-v1`.
-
-Provision the AMD64 Ubuntu 24.04 pool using `deploy/asg-vm-pool.yml` with
-`GuestPlatform=linux` and the approved AMI. Install `deploy/ubuntu/ci-host.sh` as root-owned 0755
-`/usr/local/libexec/moonhub-ci-host` in the dedicated AMI. Pre-pull its exact
-configured runner image, install the matching native worker and remove build
-credentials. Keep IMDSv2 required with hop limit 1 during provisioning, an
-encrypted root disk with DeleteOnTermination and no inbound management ports.
-Do not use the existing general worker instance profile or merely add new
-Ubuntu labels to a generic Debian image.
-
-The [GitHub runner release](../deploy/runner-releases.md) builds each managed
-pool's AMI from its clean base and installs the tested runner runtime while
-preserving the pool's toolchain image. The release changes the saved provider
-binding when the new AMI passes verification.
+Existing Linux CI AMIs continue using their baked task image during the transition.
+Record the previous numeric launch-template default before switching a pool. Verify
+the native AMI on a staging pool that accepts only its canary workflows, then promote
+the verified AMI through the release path. To roll back, restore the previous
+launch-template default. The controller reads it the next time the pool needs
+more capacity. Drain idle workers on the newer AMI if the rollback needs to take
+effect before demand increases. Let active jobs finish before their workers retire.
 
 ## Bootstrap and credentials
 
@@ -119,14 +105,13 @@ An immutable local consumption marker also refuses an accidental worker-service
 restart. An unarmed/failed bootstrap remains unable to claim and is retired after
 the bounded startup lease. Configuration revisions invalidate prior arming.
 
-Privileged containers can alter global kernel settings such as core-pattern
-handling, so this profile is for single-use EC2s only. That supports original
-workflow commands such as `sudo sysctl`; these changes disappear with the EC2.
+Jobs can change guest kernel settings through commands such as `sudo sysctl`.
+Retiring the EC2 discards those changes.
 Success reports do not independently establish that arbitrary job code was honest.
 
 ## Validation and rollout
 
-Upgrade the coordinator, controller, AMI worker and task image together.
+Use the matching coordinator, controller and AMI runtime when validating a rollout.
 
 ```sh
 moon -C moonhub_server test --strip database pipeline
@@ -134,16 +119,18 @@ moon -C moonhub_runner_runtime test --strip runner
 moon -C moonhub_runner test --strip provider
 moon -C moonhub_runner build --strip cmd/moonhub-runner
 node scripts/linux-ci-lifecycle.cjs
-MOONHUB_LINUX_CI_IMAGE=moonhub-runner:linux-ci-dev node scripts/linux-ci-smoke.cjs
+# On a fresh Ubuntu 24.04 AMD64 VM with a local Docker Engine
+bash scripts/managed-images-ci.sh
+bash scripts/linux-vm-ci.sh
 ```
 
 The lifecycle fixture runs the real controller with strict AWS/HTTP adapters and
 checks bootstrap ordering, external metadata disable before arming, saved image
 selection, terminal guest behavior and outside termination. The service tests
 exercise authorization, revision changes, idempotent claims and refusal of a
-second job. The real container smoke checks apt installation, Docker build/run,
-workspace bind mounts, host networking, nested resource limits and cancellation.
-Run privileged validation only on a dedicated host or disposable Docker VM.
+second job. The VM smoke checks native execution, sudo, Docker build/run,
+workspace bind mounts, host networking, job and service containers, Docker
+actions, and cancellation. The smoke changes the guest and requires a disposable Ubuntu VM.
 
 Before production acceptance, verify the dedicated IAM boundary/network policy,
 cold AMI bootstrap, fixed job deadline, success/failure/cancellation and EC2/root

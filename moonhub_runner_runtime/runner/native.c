@@ -93,9 +93,14 @@ int64_t moonhub_runner_monotonic(void) {
 int32_t moonhub_runner_prepare(int32_t local) {
   if (local == 1) return 0;
 #ifdef __linux__
-  if (getpid() != 1 || geteuid() == 0) return -1;
-  if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) return -1;
-  if (local == 2) return moonhub_ci_profile() && prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 0 ? 0 : -1;
+  if (geteuid() == 0) return -1;
+  if (local == 2) {
+    int profile = moonhub_ci_profile();
+    if (!((profile == 1 && getpid() == 1) || (profile == 2 && geteuid() == 10001))) return -1;
+    return prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 &&
+           prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 0 ? 0 : -1;
+  }
+  if (local != 0 || getpid() != 1 || prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) return -1;
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return -1;
   return 0;
 #elif defined(__APPLE__)

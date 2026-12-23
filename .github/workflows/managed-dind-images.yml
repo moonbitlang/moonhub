@@ -37,3 +37,6 @@ jobs:
       - name: Build and accept all three real task images
         if: steps.changes.outputs.run == 'true'
         run: bash scripts/managed-images-ci.sh
+      - name: Exercise the native Linux VM runner
+        if: steps.changes.outputs.run == 'true'
+        run: bash scripts/linux-vm-ci.sh

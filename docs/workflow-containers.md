@@ -59,10 +59,8 @@ automatically.
 Every created container, network and built action image carries the execution
 identity. Cleanup runs outside the cancelled step group before completion,
 including success, failure, cancellation, timeout and failed startup. Unverified
-cleanup reports a lost execution. The provider's outer task and one-use instance
-fence remain mandatory, including for unlabelled resources created by scripts.
+cleanup reports a lost execution. The one-use instance fence also retires unlabelled resources created by scripts.
 
-`scripts/linux-ci-smoke.cjs` exercises real Docker/DinD in the existing Docker SSH
-CI job. It verifies service connectivity, action command files and removal of
-labelled resources before each terminal completion. It requires a dedicated
-validation host or Docker Desktop VM; mocked unit tests do not replace it.
+`scripts/linux-vm-ci.sh` runs the native Ubuntu Runner on a disposable CI VM. It
+verifies service connectivity, action command files, and removal of labelled
+resources before each terminal completion.

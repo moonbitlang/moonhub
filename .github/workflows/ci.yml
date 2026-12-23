@@ -142,6 +142,8 @@ jobs:
             images+=("moonhub-runner:${GITHUB_SHA:0:12}")
           fi
           bash scripts/linux-runner-tools-smoke.sh "${images[@]}"
+      - name: Exercise the native Linux VM runner
+        run: bash scripts/linux-vm-ci.sh
       - name: Validate the tested Ubuntu runner bundles
         if: inputs.update-linux-amis
         run: bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"

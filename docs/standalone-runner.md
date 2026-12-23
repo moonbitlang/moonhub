@@ -89,8 +89,8 @@ a new provider enrollment. The UI cannot select arbitrary cloud resources.
 
 Each ASG instance runs one job. Enroll an ASG with the profile for its guest OS.
 
-- [Linux CI](linux-ci-runner.md) runs Ubuntu jobs with passwordless sudo and a
-  job-local Docker daemon.
+- [Linux CI](linux-ci-runner.md) runs Ubuntu jobs with passwordless sudo on a
+  single-use EC2 VM. Workflow containers use the guest Docker Engine.
 - [Windows VM](windows-vm-runner.md) runs native jobs as a local administrator
   on Windows Server 2025.
 - [macOS VM](macos-asg-runner.md) runs macOS 15 ARM64 jobs as a local administrator

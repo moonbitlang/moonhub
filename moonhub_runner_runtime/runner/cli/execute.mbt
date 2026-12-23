@@ -52,7 +52,7 @@ pub fn command() -> @argparse.Command {
       @argparse.FlagArg(
         "linux-ci",
         long="linux-ci",
-        about="Execute in a prepared privileged single-use Linux CI container.",
+        about="Execute in a prepared single-use Linux CI environment.",
       ),
       @argparse.FlagArg(
         "windows-vm",
