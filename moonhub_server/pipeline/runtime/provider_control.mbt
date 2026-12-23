@@ -115,6 +115,7 @@ pub async fn Coordinator::register_runner(
     )
   }
   self.pool.with_transaction(tx => {
+    tx.lock(ProviderSet)
     let hash = @identity.hash_token(registration_token)
     let credential_hash = @identity.hash_token(request.provider_token)
     let row = @queries.registration_provider(tx, request.name, hash)
@@ -250,7 +251,9 @@ pub async fn Coordinator::sync_provider(
     "Invalid applied revision.",
   )
   ignore(self.expire_attempts())
+  self.advance_all_runs()
   self.pool.with_transaction(tx => {
+    @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let row = authenticate_provider(tx.reader(), token)
     let id : Int64 = row.id
     guard [Some(1), Some(2)].contains(request.environment_protocol) ||
@@ -364,7 +367,6 @@ pub async fn Coordinator::sync_provider(
       ),
     )
     // A zero-standby controller cannot rely on a worker claim to expose demand.
-    advance_all_runs(tx, now)
   })
   self.pool.with_read_snapshot(snapshot => {
     control_snapshot(snapshot, authenticate_provider(snapshot, token))
@@ -383,6 +385,7 @@ pub async fn Coordinator::register_worker(
     raise @domain.BadRequest(message="Invalid worker key.")
   }
   self.pool.with_transaction(tx => {
+    @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let parent = authenticate_provider(tx.reader(), token)
     let id : Int64 = parent.id
     guard !(parent.mode : String).is_empty() else {
@@ -437,6 +440,7 @@ pub async fn Coordinator::sync_worker(
     parse_protocol_int64(value, "Invalid historical environment cursor.")
   })
   self.pool.with_transaction(tx => {
+    @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let row = authenticate_worker(tx, token)
     let id : Int64 = row.id
     let revision : Int64 = row.config_revision
@@ -569,6 +573,7 @@ pub async fn Coordinator::drain_worker(
   worker_id : Int64,
 ) -> Unit {
   self.pool.with_transaction(tx => {
+    @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let parent = authenticate_provider(tx.reader(), token)
     let id : Int64 = parent.id
     guard @queries.drain_worker(tx, worker_id, id) == 1 else {
@@ -586,6 +591,7 @@ pub async fn Coordinator::arm_ci_worker(
   revision : Int64,
 ) -> Unit {
   self.pool.with_transaction(tx => {
+    @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let parent = authenticate_provider(tx.reader(), token)
     guard (parent.mode : String) == "asg" &&
       parent.settings.execution_mode().bind(disposable_runner_os) is Some(_) &&

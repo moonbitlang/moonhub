@@ -300,7 +300,7 @@ pub async fn authenticated_attempt(
     // language = SQL
     $|\{attempt_select}
     #|WHERE a.id = $1
-    #|  AND a.token_hash = $2
+    #|  AND a.token_hash = $2 FOR UPDATE OF a
   let row = tx.query_opt(sql, params=[id.0, hash])
   guard row is Some(row) else { return None }
   Some({
@@ -529,16 +529,41 @@ pub async fn expired_attempts(
   now : Int64,
   grace : Int64,
 ) -> Array[ExpiredAttempt] {
+  let scopes =
+    // language = SQL
+    #|SELECT r.repository_id
+    #|FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id
+    #|JOIN pipeline_run r ON r.id=j.run_id
+    $|WHERE \{expired_attempt_condition}
+    #|ORDER BY a.lease_until_ms,a.id LIMIT 100
   let sql =
     // language = SQL
     #|SELECT a.*, j.run_id
     #|FROM pipeline_job_attempt a
     #|JOIN pipeline_job j ON j.id = a.job_id
+    #|JOIN pipeline_run r ON r.id=j.run_id
     $|WHERE \{expired_attempt_condition}
+    #| AND r.repository_id IN (SELECT value::bigint FROM jsonb_array_elements_text($5::text::jsonb))
     #|ORDER BY a.lease_until_ms, a.id
-    #|LIMIT 100
+    #|LIMIT 100 FOR UPDATE OF a SKIP LOCKED
+  let repos : Array[Int64] = []
+  for row in tx.query_all(scopes, params=[now, now, grace, now]) {
+    let repo : Int64 = row.get_name("repository_id")
+    if !repos.contains(repo) && tx.try_lock(Schedule(repo)) {
+      repos.push(repo)
+    }
+  }
+  if repos.is_empty() {
+    return []
+  }
   tx
-  .query_all(sql, params=[now, now, grace, now])
+  .query_all(sql, params=[
+    now,
+    now,
+    grace,
+    now,
+    ToJson::to_json(repos).stringify(),
+  ])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     job_id: @ids.Id::new(row.get_name("job_id")),
@@ -588,8 +613,8 @@ pub async fn provider_seen(
   let sql =
     // language = SQL
     #|UPDATE pipeline_provider
-    #|SET last_seen_ms = $1
-    #|WHERE id = $2
+    #|SET last_seen_ms = GREATEST(last_seen_ms,$1)
+    #|WHERE id IN (SELECT id FROM pipeline_provider WHERE id=$2 FOR UPDATE SKIP LOCKED)
   ignore(tx.execute(sql, params=[now, provider_id]))
 }
 
@@ -814,22 +839,17 @@ pub async fn insert_lease(
 ) -> @ids.AttemptId {
   let sql =
     // language = SQL
+    #|WITH allocated AS (
+    #|INSERT INTO job_attempt_counter (scope_id, last_number)
+    #|VALUES ($1, 1)
+    #|ON CONFLICT (scope_id) DO UPDATE SET last_number = job_attempt_counter.last_number + 1
+    #|RETURNING last_number AS number)
     #|INSERT INTO pipeline_job_attempt (job_id, number, status, provider_id, request_id, token_hash, lease_until_ms)
-    #|SELECT $1, COALESCE(MAX(number), 0) + 1, 'leased', $2, $3,
-    #|  $4, $5
-    #|FROM pipeline_job_attempt
-    #|WHERE job_id = $6
+    #|SELECT $1, number, 'leased', $2, $3, $4, $5 FROM allocated
     #|RETURNING id
   @ids.Id::new(
     tx
-    .query_one(sql, params=[
-      job_id.0,
-      provider_id,
-      request_id,
-      hash,
-      until,
-      job_id.0,
-    ])
+    .query_one(sql, params=[job_id.0, provider_id, request_id, hash, until])
     .get_name("id"),
   )
 }
@@ -1018,4 +1038,52 @@ pub async fn has_active_runs(client : @database.Database) -> Bool {
     #|WHERE status IN ('queued', 'running')
     #|LIMIT 1
   client.query_opt(sql) is Some(_)
+}
+
+///|
+pub async fn lock_provider_credentials(
+  tx : @database.DbTransaction,
+  hash : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_provider WHERE token_hash=$1 OR id IN
+    #| (SELECT provider_id FROM pipeline_worker WHERE token_hash=$1)
+    #| ORDER BY id FOR UPDATE
+  ignore(tx.query_all(sql, params=[hash]))
+}
+
+///|
+pub async fn lock_candidate(
+  tx : @database.DbTransaction,
+  run : @ids.RunId,
+  job : @ids.JobId,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT j.id FROM pipeline_job j JOIN pipeline_run r ON j.run_id=r.id
+    #|JOIN repository repo ON repo.id=r.repository_id
+    #|JOIN "user" actor ON actor.id=r.requested_by_user_id
+    #|WHERE r.id=$1 AND j.id=$2 AND j.status='queued' AND repo.ready
+    #|FOR SHARE OF actor SKIP LOCKED FOR KEY SHARE OF repo SKIP LOCKED FOR UPDATE OF r,j SKIP LOCKED
+  tx.query_opt(sql, params=[run.0, job.0]) is Some(_)
+}
+
+///|
+pub async fn lock_attempt(
+  tx : @database.DbTransaction,
+  id : @ids.AttemptId,
+  scheduling~ : Bool = false,
+) -> Unit {
+  let scope =
+    // language = SQL
+    #|SELECT r.repository_id FROM pipeline_job_attempt a JOIN pipeline_job j ON j.id=a.job_id
+    #|JOIN pipeline_run r ON r.id=j.run_id WHERE a.id=$1
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_job_attempt WHERE id=$1 FOR UPDATE
+  if scheduling && tx.query_opt(scope, params=[id.0]) is Some(row) {
+    tx.lock(Schedule(row.get_name("repository_id")))
+  }
+  ignore(tx.query_opt(sql, params=[id.0]))
 }

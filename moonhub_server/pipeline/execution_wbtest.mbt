@@ -1659,7 +1659,8 @@ async test "PostgreSQL runner demand and idle lease checks bypass the write lock
   with_protocol_fixture((fixture, pool, _, _, provider, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     @async.with_timeout(4000, () => {
-      pool.with_transaction(_ => {
+      pool.with_transaction(tx => {
+        tx.lock(Schedule(1L))
         assert_eq(fixture.runtime.expire_attempts(), 0)
         let control = fixture.runtime.provider_control(admin, provider.id)
         assert_eq(control.snapshot.queued_jobs, 1)
@@ -1698,5 +1699,28 @@ async test "V20 claim refuses legacy versions and insufficient capabilities befo
       coordinator.runtime.claim(provider_secret, request)
       is Some({ version: 20, .. }),
     )
+  })
+}
+
+///|
+async test "PostgreSQL another provider claims queued work while the cursor is busy" {
+  with_protocol_fixture((fixture, pool, _, _, provider, _) => {
+    let other = "c".repeat(64)
+    ignore(
+      fixture.runtime.create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "other",
+        other,
+        ["self-hosted", "linux"],
+        [protocol_repo],
+      ),
+    )
+    pool.with_transaction(tx => {
+      @db_test.hold_provider_and_cursor(tx, provider.id)
+      @async.with_timeout(4000, () => {
+        assert_true(fixture.runtime.claim(other, claim_request()) is Some(_))
+      })
+    })
+    assert_eq(@db_test.attempt_count(pool), 1)
   })
 }

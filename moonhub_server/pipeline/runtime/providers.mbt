@@ -136,6 +136,7 @@ pub async fn Coordinator::create_provider(
     }
   ]
   self.pool.with_transaction(tx => {
+    tx.lock(ProviderSet)
     guard @queries.provider_exists(tx, name, @identity.hash_token(token))
       is None &&
       @queries.provider_token_conflict(tx, @identity.hash_token(token)) is None else {
@@ -247,6 +248,7 @@ pub async fn Coordinator::ensure_provider(
   }
   let hash = @identity.hash_token(token)
   self.pool.with_transaction(tx => {
+    tx.lock(ProviderSet)
     let existing = @queries.provider_named(tx, name)
     if existing is Some(row) {
       guard (row.token_hash : String) == hash else {
@@ -364,6 +366,7 @@ pub async fn Coordinator::revoke_provider(
   require_provider_admin(self.pool, actor)
   let now = (self.clock)()
   self.pool.with_transaction(tx => {
+    tx.lock(ProviderSet)
     guard @queries.revoke_provider(tx, id) == 1 else {
       raise @domain.NotFound(message="provider not found")
     }

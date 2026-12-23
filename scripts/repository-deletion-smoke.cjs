@@ -134,7 +134,7 @@ async function main() {
     stale.stdin.end();
     await until(() => opened(stale.pid, admission), 'old SSH request did not queue');
     db(c => {
-      c.query('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+      c.query('BEGIN');
       c.query('DELETE FROM repository WHERE id=$1', [repoId()]);
       c.query("INSERT INTO repository(team_id,name) SELECT id,'demo' FROM team WHERE name_key='root'; COMMIT");
     });

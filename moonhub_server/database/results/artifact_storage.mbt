@@ -129,6 +129,7 @@ pub async fn finish_assembly(
 
 ///|
 pub struct ExpiredArtifact {
+  token : Int64
   id : Int64
   storage_key : String
   location : String
@@ -165,6 +166,7 @@ pub async fn expire_artifacts(
     #|)
   let select_pipeline_artifact_sql =
     // language = SQL
+    #|WITH due AS (
     #|SELECT a.id, a.storage_key, COALESCE(l.location, 'legacy-fs') AS location
     #|FROM pipeline_artifact a
     #|LEFT JOIN pipeline_artifact_location l ON l.artifact_id = a.id
@@ -174,7 +176,13 @@ pub async fn expire_artifacts(
     #|WHERE a.state = 'deleted'
     #|  AND (g.not_before_ms IS NULL OR g.not_before_ms <= $1)
     #|ORDER BY COALESCE(g.not_before_ms, 0), a.id
-    #|LIMIT 100
+    #|LIMIT 100 FOR UPDATE OF a SKIP LOCKED), claimed AS (
+    #|INSERT INTO pipeline_blob_garbage(location,key,kind,not_before_ms,claim_token)
+    #|SELECT location,storage_key,'namespace',$1::bigint+60000,nextval('pipeline_cleanup_token') FROM due
+    #|ON CONFLICT(location,key,kind) DO UPDATE SET not_before_ms=excluded.not_before_ms,
+    #| claim_token=excluded.claim_token WHERE pipeline_blob_garbage.not_before_ms <= $1
+    #|RETURNING key,location,claim_token)
+    #|SELECT d.*,c.claim_token FROM due d JOIN claimed c ON c.key=d.storage_key AND c.location=d.location
   ignore(
     client.execute(update_pipeline_artifact_sql, params=[now, now - 3600000L]),
   )
@@ -182,6 +190,7 @@ pub async fn expire_artifacts(
   client
   .query_all(select_pipeline_artifact_sql, params=[now])
   .map(row => {
+    token: row.get_name("claim_token"),
     id: row.get_name("id"),
     storage_key: row.get_name("storage_key"),
     location: row.get_name("location"),
@@ -194,7 +203,13 @@ pub async fn finish_namespace_cleanup(
   id : Int64,
   location : String,
   key : String,
+  token : Int64,
 ) -> Unit {
+  let current =
+    // language = SQL
+    #|SELECT a.id FROM pipeline_artifact a JOIN pipeline_blob_garbage g ON g.key=a.storage_key
+    #|WHERE a.id=$1 AND a.state='deleted' AND g.kind='namespace' AND g.location=$2 AND g.claim_token=$3
+    #|FOR UPDATE OF a,g
   let delete_pipeline_artifact_sql =
     // language = SQL
     #|DELETE FROM pipeline_artifact
@@ -206,6 +221,9 @@ pub async fn finish_namespace_cleanup(
     #|WHERE location = $1
     #|  AND key = $2
     #|  AND kind = 'namespace'
+  guard tx.query_opt(current, params=[id, location, token]) is Some(_) else {
+    return
+  }
   ignore(tx.execute(delete_pipeline_artifact_sql, params=[id]))
   ignore(tx.execute(delete_pipeline_blob_garbage_sql, params=[location, key]))
 }
@@ -275,4 +293,21 @@ pub async fn user_artifact(
     size: row.get_name("size"),
     digest: row.get_name("digest"),
   })
+}
+
+///|
+pub async fn lock_upload(tx : @database.DbTransaction, id : Int64) -> Unit {
+  let scope =
+    // language = SQL
+    #|SELECT kind,repository_id,run_id FROM pipeline_artifact WHERE id=$1
+  let target =
+    // language = SQL
+    #|SELECT id FROM pipeline_artifact WHERE id=$1 FOR UPDATE
+  guard tx.query_opt(scope, params=[id]) is Some(row) else { return }
+  if (row.get_name("kind") : String) == "cache" {
+    tx.lock(CacheQuota(row.get_name("repository_id")))
+  } else {
+    tx.lock(ArtifactQuota(row.get_name("run_id")))
+  }
+  ignore(tx.query_opt(target, params=[id]))
 }

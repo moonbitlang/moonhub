@@ -125,6 +125,8 @@ pub async fn Service::artifact_rpc(
     raise @domain.BadRequest(message="invalid artifact RPC")
   }
   self.pool.with_transaction(tx => {
+    let prior = require_artifact_access(tx.reader(), token, (self.clock)())
+    tx.lock(ArtifactQuota(prior.run_id.0))
     let now = (self.clock)()
     let access = require_artifact_access(tx.reader(), token, now)
     let scope : ArtifactScope = decode_rpc(payload)

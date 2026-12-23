@@ -251,7 +251,9 @@ pub async fn Coordinator::claim(
   }
   check_token(token)
   ignore(self.expire_attempts())
+  self.advance_all_runs()
   self.pool.with_transaction(tx => {
+    @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let now = (self.clock)()
     let worker_id = @queries.worker_id(tx, @identity.hash_token(token))
     let provider = if worker_id is Some(_) {
@@ -287,7 +289,6 @@ pub async fn Coordinator::claim(
       )
     }
     @queries.provider_seen(tx, provider_id, now)
-    advance_all_runs(tx, now)
     let hash = @identity.hash_token(request.attempt_token)
     let previous = @queries.previous_claim(
       tx,
@@ -300,7 +301,8 @@ pub async fn Coordinator::claim(
         raise Conflict("claim request was reused with different credentials")
       }
       let id : AttemptId = previous.id
-      let row = load_live_attempt(tx, id, request.attempt_token, now)
+      @queries.lock_attempt(tx, id)
+      let row = load_live_attempt(tx, id, request.attempt_token, (self.clock)())
       guard row.cancel_at_ms is None else {
         raise Conflict("claim has been cancelled")
       }
@@ -365,8 +367,19 @@ pub async fn Coordinator::claim(
         )
         guard candidate is Some(candidate) else { return None }
         guard candidate.job.decode() is Some(job) else { raise InvalidRecord }
-        if supports_job(request, job) {
-          break candidate
+        if supports_job(request, job) &&
+          @queries.lock_candidate(tx, candidate.run_id, candidate.id) {
+          // Use a fresh statement snapshot for matrix limits and routing.
+          if @queries.next_candidate(
+              tx,
+              provider_id,
+              prepared,
+              candidate.id.0 - 1L,
+            )
+            is Some(fresh) &&
+            fresh.id == candidate.id {
+            break fresh
+          }
         }
         continue candidate.id.0
       }
@@ -488,6 +501,7 @@ pub async fn Coordinator::start(
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id)
     let now = (self.clock)()
     let row = load_live_attempt(tx, id, token, now)
     let bound : String? = row.execution_id
@@ -528,6 +542,7 @@ pub async fn Coordinator::heartbeat(
   self.authenticate_attempt(id, token)
   ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id)
     let now = (self.clock)()
     let row = load_live_attempt(tx, id, token, now)
     // A provider cannot indefinitely reserve work without starting its runner.
@@ -560,6 +575,7 @@ pub async fn Coordinator::complete(
   let payload = ToJson::to_json(CompletionIdentity::new(request))
   let hash = @identity.hash_token(payload.stringify())
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id, scheduling=true)
     let row = attempt_row(tx, id, token)
     if row.status == "completed" {
       guard row.result_hash == Some(hash) else {
@@ -632,7 +648,7 @@ pub fn Coordinator::start_lease_worker(
     for ;; {
       try {
         if @queries.has_active_runs(self.pool) {
-          self.pool.with_transaction(tx => advance_all_runs(tx, (self.clock)()))
+          self.advance_all_runs()
         }
       } catch {
         _ => println("pipeline run reconciliation failed")

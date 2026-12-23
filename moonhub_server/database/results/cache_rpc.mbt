@@ -226,6 +226,7 @@ pub async fn find_cache_upload(
     #|  AND c.state <> 'deleted'
     #|  AND a.attempt_id = $5
     #|  AND a.expires_ms > $6
+    #|FOR UPDATE
   tx
   .query_opt(sql, params=[repo.0, scope, key, version, attempt.0, now])
   .map(row => {

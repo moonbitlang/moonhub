@@ -95,7 +95,7 @@ pub async fn registration_provider(
     #|FROM pipeline_provider
     #|WHERE name = $1
     #|  AND (token_hash = $2 OR registration_hash = $3)
-    #|  AND revoked = FALSE
+    #|  AND revoked = FALSE FOR UPDATE
   tx.query_opt(sql, params=[name, hash, hash]).map(decode_provider)
 }
 
@@ -393,7 +393,7 @@ pub async fn worker_by_token(
     #|FROM pipeline_worker w
     #|JOIN pipeline_provider p ON p.id = w.provider_id
     #|WHERE w.token_hash = $1
-    #|  AND p.revoked = FALSE
+    #|  AND p.revoked = FALSE FOR UPDATE OF w
   tx.query_opt(sql, params=[hash]).map(decode_worker)
 }
 

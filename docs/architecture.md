@@ -307,7 +307,7 @@ management permissions, and uses the original ID for secret storage and audit
 records.
 Creation and import publication use the same name lock; imports transfer data
 in private staging, then verify the running job and staging token
-before publishing. Deletion takes the PostgreSQL advisory lock, rechecks
+before publishing. Deletion locks the repository name and row, rechecks
 identity, access and busy resources, and atomically journals files with the
 cascading database deletion. Logical deletion does not wait for reader locks;
 its journal reserves the name until physical cleanup finishes. Git cleanup tries
@@ -362,7 +362,7 @@ Attachments, repository workers and the standalone provider use `filelock`
 directly, without adding Git or business dependencies to the provider. Early
 close followed by deferred close is supported, including SSH reader admission.
 
-A mirror worker selects an ID, locks it, claims it under the advisory lock, and
+A mirror worker selects an ID, locks it, locks the repository and mirror rows, and
 only then creates its data directory. A failed claim creates no data directory.
 Deletion holds only the repository lock and rejects a syncing mirror through
 its transactional busy check; it never waits for a mirror lock while holding

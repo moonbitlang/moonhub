@@ -475,7 +475,7 @@ return a generic 500 response.
 
 ### State, Cancellation and Recovery
 
-Claims take the PostgreSQL advisory lock, recheck current actor and
+Claims lock the provider, worker, run and job rows, recheck current actor and
 repository permissions, match labels, and atomically allocate a leased attempt.
 Start is idempotent and records the fixed job deadline once. Leases last at most
 60 seconds; running heartbeats renew up to the job deadline. Leased-but-not-started

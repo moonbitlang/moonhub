@@ -482,7 +482,7 @@ Before upgrading, drain work, stop writers and take a complete backup of
 PostgreSQL and both named volumes at the same recovery point. The wrapper
 archives volumes and images. Arrange PostgreSQL backup independently, or use
 tested point-in-time recovery covering the interval with writers stopped.
-Web [migrates schemas 81 and 82 to 83](../db/README.md) on startup. Restore the
+Web [migrates schema 83 to 84](../db/README.md) on startup. Restore the
 pre-upgrade PostgreSQL backup when reverting to an older image.
 Preserve the SSH host-key volume on restore to keep the server identity. **`docker compose down -v`
 deletes the repositories, local files and SSH host keys**.

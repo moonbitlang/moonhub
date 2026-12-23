@@ -12,7 +12,8 @@ function fixture(run) {
   const config = createTestDatabase();
   const db = new PostgresFixture(config);
   try {
-    db.query(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,mode TEXT,revoked BOOLEAN,paused BOOLEAN,config_json TEXT,config_revision BIGINT,observed_revision BIGINT,applied_revision BIGINT,control_status TEXT,controller_id TEXT,controller_until_ms BIGINT);
+    db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84);
+            CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,mode TEXT,revoked BOOLEAN,paused BOOLEAN,config_json TEXT,config_revision BIGINT,observed_revision BIGINT,applied_revision BIGINT,control_status TEXT,controller_id TEXT,controller_until_ms BIGINT);
       CREATE TABLE pipeline_worker(provider_id BIGINT,state TEXT,draining BOOLEAN,worker_key TEXT,applied_revision BIGINT,last_seen_ms BIGINT);
       CREATE TABLE pipeline_job_attempt(provider_id BIGINT,status TEXT);
       INSERT INTO pipeline_provider VALUES(1,'dind','docker',false,true,'{"runner_image":"runner:old","cpus":"2","memory_mib":"3584"}',2,2,2,'applied','old',0);
