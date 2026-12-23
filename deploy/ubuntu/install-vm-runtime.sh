@@ -13,6 +13,7 @@ for path in /run/moonhub-runner/bootstrap.json /root/.docker/config.json \
   /root/.aws/credentials /var/lib/amazon/ssm/credentials; do
   [ ! -e "$path" ] && [ ! -L "$path" ] || fail 'Linux VM base contains credentials.'
 done
+[ "$(docker --host unix:///var/run/docker.sock info --format '{{.CgroupDriver}}/{{.CgroupVersion}}')" = systemd/2 ] || fail 'Linux VM Docker requires the systemd cgroup driver and cgroup v2.'
 containers=$(docker --host unix:///var/run/docker.sock ps -aq)
 volumes=$(docker --host unix:///var/run/docker.sock volume ls -q)
 [ -z "$containers" ] && [ -z "$volumes" ] || fail 'Linux VM base contains Docker containers or volumes.'
@@ -20,9 +21,28 @@ volumes=$(docker --host unix:///var/run/docker.sock volume ls -q)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 tar -xf "$bundle" -C "$work"
-for executable in moonhub-runner moonhub-runner-step xxd node; do
+# The dedicated guest daemon defaults all containers and Docker builds to the
+# job slice. Preserve unrelated Docker settings on the base image.
+python3 - "$work/docker-daemon.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+path = Path('/etc/docker/daemon.json')
+settings = json.loads(path.read_text()) if path.exists() else {}
+settings['cgroup-parent'] = 'moonhub-job.slice'
+Path(sys.argv[1]).write_text(json.dumps(settings, indent=2) + '\n')
+PYTHON
+/usr/bin/dockerd --validate --config-file "$work/docker-daemon.json"
+install -D -m 0644 "$work/docker-daemon.json" /etc/docker/daemon.json
+printf '[Unit]\nDescription=MoonHub Linux VM job workloads\n' > "$work/moonhub-job.slice"
+install -m 0644 "$work/moonhub-job.slice" /etc/systemd/system/moonhub-job.slice
+systemctl daemon-reload
+systemctl restart docker.service
+for executable in moonhub-runner moonhub-runner-step xxd; do
   install -m 0755 "$work/bin/$executable" /usr/local/bin/
 done
+install -m 0755 "$work/node24/bin/node" /usr/local/bin/node
 install -D -m 0755 "$work/node20/bin/node" /opt/actions/node20/bin/node
 install -d -m 0755 /usr/local/lib/node_modules
 rm -rf -- /usr/local/lib/moonhub/actions /usr/local/lib/node_modules/npm

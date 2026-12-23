@@ -50,8 +50,9 @@ rebuild all pools.
    per configured pool.
 3. Prepare trusted, never-enrolled base AMIs. A native Linux pool uses
    `execution: vm` in the release policy and an Ubuntu AMD64 base matching its
-   `selector`. Prepare Docker, AWS CLI, SSM, sudo, Git, and the pool's workflow
-   tools on the base. Image Builder installs the release runtime on that guest.
+   `selector`. Prepare Docker with the systemd cgroup driver and cgroup v2, AWS
+   CLI, SSM, sudo, Git, and the pool's workflow tools on the base. Image Builder
+   installs the release runtime on that guest.
    While a pool is still using its legacy task image, omit `execution` and retain
    `base_task_image` and `base_task_id`. Check the task image ID on the Image
    Builder host with `docker image inspect --format '{{.Id}}' IMAGE` and give its

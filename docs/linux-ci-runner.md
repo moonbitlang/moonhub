@@ -4,8 +4,10 @@ The Linux ASG profile consumes at most one job per EC2 instance. On a Linux VM
 AMI, MoonHub starts the Runner directly in the Ubuntu guest as `moonhub-job`, a
 non-root account with passwordless sudo. The Runner uses the VM's local Docker
 Engine for job containers, services, and Docker actions. Its workspace paths
-resolve identically for shell steps and Docker bind mounts. The outside ASG
-controller retires the instance after the job.
+resolve identically for shell steps and Docker bind mounts. Shell steps, Docker
+containers and image builds share a systemd slice with the provider's CPU and
+memory limits and a 512-task cap. The outside ASG controller retires the
+instance after the job.
 
 The job account can administer the guest, so the EC2 instance and its externally
 enforced IAM and VPC policies are the isolation boundary. The profile requires a
@@ -16,10 +18,10 @@ and advertise the selectors that match the guest OS.
 ## Images and enrollment
 
 Prepare a never-enrolled Ubuntu 22.04 or 24.04 AMD64 base with systemd, a running
-local Docker Engine with its Unix socket owned by the `docker` group, AWS CLI,
-SSM Agent, sudo, Git and the job tools your workflows use. Include any compiler,
-browser libraries and MoonBit toolchain needed by existing workloads. The native
-release bundle supplies the Runner, step launcher, Node 20/24, npm, `xxd` and
+local Docker Engine using the systemd cgroup driver with cgroup v2, a Unix socket
+owned by the `docker` group, AWS CLI, SSM Agent, sudo, Git and the job tools
+your workflows use. Include any compiler, browser libraries and MoonBit
+toolchain needed by existing workloads. The native release bundle supplies the Runner, step launcher, Node 20/24, npm, `xxd` and
 the Actions runtime. It installs the bootstrap entrypoint and job account.
 
 For managed pools, set `execution` to `vm` in the [runner release policy](../deploy/runner-releases.md).
@@ -33,8 +35,9 @@ Existing Linux CI AMIs continue using their baked task image during the transiti
 Record the previous numeric launch-template default before switching a pool. Verify
 the native AMI on a staging pool that accepts only its canary workflows, then promote
 the verified AMI through the release path. To roll back, restore the previous
-launch-template default and let the controller drain obsolete workers after their
-active jobs finish.
+launch-template default. The controller reads it the next time the pool needs
+more capacity. Drain idle workers on the newer AMI if the rollback needs to take
+effect before demand increases. Let active jobs finish before their workers retire.
 
 ## Bootstrap and credentials
 

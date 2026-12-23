@@ -22,12 +22,12 @@ for selector in "${selectors[@]}"; do
   format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "io.moonhub.runner.environment"}}'
   test "$(docker image inspect -f "$format" "$image")" = "linux/amd64 $GITHUB_SHA $selector"
   root=$stage/$selector
-  mkdir -p "$root/bin" "$root/actions" "$root/node20/bin"
+  mkdir -p "$root/bin" "$root/actions" "$root/node20/bin" "$root/node24/bin"
   container=$(docker create "$image")
   docker cp "$container:/usr/local/bin/moonhub-runner" "$root/bin/"
   docker cp "$container:/usr/local/bin/moonhub-runner-step" "$root/bin/"
   docker cp "$container:/usr/bin/xxd" "$root/bin/"
-  docker cp "$container:/usr/local/bin/node" "$root/bin/"
+  docker cp "$container:/usr/local/bin/node" "$root/node24/bin/"
   docker cp "$container:/opt/actions/node20/bin/node" "$root/node20/bin/"
   docker cp "$container:/usr/local/lib/node_modules/npm" "$root/npm"
   docker cp "$container:/usr/local/lib/moonhub/actions/." "$root/actions/"
@@ -36,5 +36,5 @@ for selector in "${selectors[@]}"; do
   install -m 0755 deploy/ubuntu/ci-host.sh "$root/ci-host.sh"
   install -m 0755 deploy/ubuntu/ci-entrypoint.sh "$root/ci-entrypoint.sh"
   tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
-    -C "$root" -cf "$output/$selector.tar" bin actions ci-host.sh ci-entrypoint.sh node20 npm
+    -C "$root" -cf "$output/$selector.tar" bin actions ci-host.sh ci-entrypoint.sh node20 node24 npm
 done

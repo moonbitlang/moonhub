@@ -6,9 +6,10 @@ umask 077
 [ "$(id -u)" = 0 ]
 if [ "${1:-}" = probe ]; then
   [ "$#" = 1 ] && [ -f /etc/moonhub/linux-vm ]
-  /usr/sbin/runuser --user moonhub-job -- /usr/bin/env -i \
+  docker_cgroups=$(/usr/sbin/runuser --user moonhub-job -- /usr/bin/env -i \
     DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG=/run/moonhub-ci/client \
-    /usr/bin/docker info --format '{{.ServerVersion}}' >/dev/null
+    /usr/bin/docker info --format '{{.CgroupDriver}}/{{.CgroupVersion}}')
+  [ "$docker_cgroups" = systemd/2 ]
   exec /usr/sbin/runuser --user moonhub-job -- /usr/local/bin/moonhub-runner execute --probe-environment
 fi
 if [ "${1:-}" = execute ]; then
@@ -25,14 +26,16 @@ if [ "${1:-}" = execute ]; then
   # without making the parent Docker client config writable to the job user.
   install -d -m 0755 /run/moonhub-ci/client
   install -d -o moonhub-job -g moonhub-job -m 0700 /run/moonhub-ci/client/buildx
-  # systemd owns the cgroup even if the worker or its child exits unexpectedly.
+  # The guest Docker Engine uses the same slice as its default cgroup parent.
+  # Apply task limits to the slice so Docker workloads share the Runner's budget.
+  /usr/bin/systemctl set-property --runtime moonhub-job.slice \
+    "CPUQuota=$(($5 * 100))%" "MemoryMax=${6%m}M" TasksMax=512
+  # systemd owns the service cgroup even if its launcher exits unexpectedly.
   # --pipe sends the credential on stdin. No token enters the unit properties.
   exec /usr/bin/systemd-run --quiet --wait --pipe --unit="moonhub-linux-job-$2.service" \
-    --uid=moonhub-job --gid=moonhub-job --service-type=exec \
+    --uid=moonhub-job --gid=moonhub-job --service-type=exec --slice=moonhub-job.slice \
     --property=KillMode=control-group --property=TimeoutStopSec=10s --property=LimitCORE=0 \
-    --property="CPUQuota=$(($5 * 100))%" --property="MemoryMax=${6%m}M" \
     /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$root/workspace" \
-      DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG=/run/moonhub-ci/client \
       /usr/local/bin/moonhub-runner execute --linux-ci --workspace "$root/workspace" \
       --assignment "$root/assignment.json" --server "$4" "${@:7}"
 fi
