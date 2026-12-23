@@ -64,8 +64,14 @@ propagate to the caller.
    before recording it for masking. Failed signing or rejection after signing
    leaves the charge in place. Completion waits for any such delivery to
    commit before removing grants and masking records.
-5. Lock business objects, quota scopes and cleanup records. Block writes use
-   run quotas for artifacts and repository quotas for caches. Cleanup tokens
+5. Lock business objects, quota scopes and cleanup records. Blob uploads lock the
+   producer’s `pipeline_job_attempt` row for update, then take
+   `ArtifactQuota(run_id)` or `CacheQuota(repository_id)`, then lock the
+   target `pipeline_artifact` row for update. Only then read the clock and
+   recheck the capability, live execution and authorization. Block reservation
+   and archive assembly start follow this order before filesystem or S3 I/O.
+   Perform I/O outside the transaction, then repeat the locks and checks
+   before recording the block or marking the archive uploaded. Cleanup tokens
    fence stale completion and failure updates. Webhook rows can proceed
    independently even on the same hook. Delivery remains at least once.
 

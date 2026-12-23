@@ -66,6 +66,8 @@ pub async fn api_team_count(@database.Database) -> Int64
 
 pub async fn api_user_count(@database.Database) -> Int64
 
+pub async fn artifact_block_count(@database.Database, Int64) -> Int64
+
 pub async fn artifact_capability_count(@database.Database) -> Int32
 
 pub async fn artifact_count(@database.Database) -> Int32
@@ -393,6 +395,8 @@ pub async fn has_unlinked_mail(@database.Database) -> Bool
 pub async fn hide_provider_labels(@database.Database) -> Unit
 
 pub async fn hide_public_repository(@database.Database) -> Int32
+
+pub async fn hold_artifact_block(@database.DbTransaction, Int64, String) -> Unit
 
 pub async fn hold_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Unit
 
