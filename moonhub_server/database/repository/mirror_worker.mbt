@@ -99,6 +99,7 @@ pub async fn pending_mirror(
     #|  AND r.ready = TRUE
     #|  AND m.status = 'pending'
     #|  AND m.next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|FOR KEY SHARE OF r FOR UPDATE OF m
   tx
   .query_opt(sql, params=[id])
   .map(row => PendingMirror::{

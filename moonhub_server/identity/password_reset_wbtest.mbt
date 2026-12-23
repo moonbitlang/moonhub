@@ -229,3 +229,26 @@ test "recovery password policy handles bcrypt byte limits" {
   assert_true(new_password_error("\u4e00".repeat(24)) is None)
   assert_true(new_password_error("\u4e00".repeat(25)) is Some(_))
 }
+
+///|
+async test "two concurrent consumers of one password reset grant have one winner" {
+  @db_test.with_ssh_test_db(pool => {
+    ignore(
+      @db_test.set_alice_credentials(pool, hash_password("OriginalPassword123")),
+    )
+    request_password_reset(pool, "alice@example.com")
+    let code = latest_reset_code(pool)
+    @async.with_task_group(group => {
+      let first = group.spawn(() => {
+        reset_password(pool, "alice@example.com", code, "FirstPassword123")
+      })
+      let second = group.spawn(() => {
+        reset_password(pool, "alice@example.com", code, "SecondPassword123")
+      })
+      let won = first.wait()
+      assert_true(won != second.wait())
+      let password = if won { "FirstPassword123" } else { "SecondPassword123" }
+      assert_true(authenticate_user(pool, "alice", password) is Some(_))
+    })
+  })
+}

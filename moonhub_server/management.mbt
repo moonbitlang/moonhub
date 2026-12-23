@@ -336,7 +336,9 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       }
       "ssh-key-revoke" => {
         let id = cli_key_id(options)
-        let changed = @queries.admin_revoke_key(pool, id)
+        let changed = pool.with_transaction(tx => {
+          @queries.admin_revoke_key(tx, id)
+        })
         guard changed == 1 else {
           raise @domain.NotFound(message="active SSH key not found")
         }

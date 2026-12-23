@@ -58,5 +58,9 @@ pub async fn create_managed_repository(
   guard bare.trim() == "true" else {
     raise @domain.BadRequest(message="only bare repositories can be registered")
   }
-  let _ = @repo_db.register(pool, team.id, repo.name, visibility)
+  pool.with_transaction(tx => {
+    tx.lock(RepositoryName(repo.path()))
+    require_repository_name_available(tx.reader(), repo)
+    ignore(@repo_db.register(tx, team.id, repo.name, visibility))
+  })
 }

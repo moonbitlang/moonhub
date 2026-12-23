@@ -12,6 +12,7 @@ pub async fn draft_matches(
     #|  AND draft = TRUE
     #|  AND deleted = FALSE
     #|  AND revision = $2
+    #|FOR UPDATE
   tx.query_opt(sql, params=[release_id, revision]) is Some(_)
 }
 
@@ -162,6 +163,7 @@ pub async fn is_draft(tx : @database.DbTransaction, release_id : Int64) -> Bool 
     #|WHERE id = $1
     #|  AND draft = TRUE
     #|  AND deleted = FALSE
+    #|FOR UPDATE
   tx.query_opt(sql, params=[release_id]) is Some(_)
 }
 
@@ -193,6 +195,7 @@ pub async fn expire_pending_assets(c : @database.Database, now : Int64) -> Unit 
 
 ///|
 pub struct CleanupTask {
+  lease : Int64
   id : Int64
   object_only : Bool
   location : String
@@ -206,14 +209,17 @@ pub async fn due_cleanup_tasks(
 ) -> Array[CleanupTask] {
   let sql =
     // language = SQL
-    #|SELECT *
+    #|WITH due AS (SELECT id
     #|FROM release_blob_garbage
     #|WHERE due_ms <= $1
     #|ORDER BY due_ms, id
-    #|LIMIT 100
+    #|LIMIT 100 FOR UPDATE SKIP LOCKED)
+    #|UPDATE release_blob_garbage g SET due_ms=$1::bigint+60000
+    #|FROM due WHERE g.id=due.id RETURNING g.*
   c
   .query_all(sql, params=[now])
   .map(row => {
+    lease: row.get_name("due_ms"),
     id: row.get_name("id"),
     object_only: (row.get_name("kind") : String) == "object",
     location: row.get_name("location"),
@@ -222,12 +228,16 @@ pub async fn due_cleanup_tasks(
 }
 
 ///|
-pub async fn finish_cleanup(c : @database.Database, id : Int64) -> Unit {
+pub async fn finish_cleanup(
+  c : @database.Database,
+  id : Int64,
+  lease : Int64,
+) -> Unit {
   let sql =
     // language = SQL
     #|DELETE FROM release_blob_garbage
-    #|WHERE id = $1
-  ignore(c.execute(sql, params=[id]))
+    #|WHERE id = $1 AND due_ms=$2
+  ignore(c.execute(sql, params=[id, lease]))
 }
 
 ///|
@@ -235,11 +245,12 @@ pub async fn retry_cleanup(
   c : @database.Database,
   id : Int64,
   expires : Int64,
+  lease : Int64,
 ) -> Unit {
   let sql =
     // language = SQL
     #|UPDATE release_blob_garbage
     #|SET due_ms = $1
-    #|WHERE id = $2
-  ignore(c.execute(sql, params=[expires, id]))
+    #|WHERE id = $2 AND due_ms=$3
+  ignore(c.execute(sql, params=[expires, id, lease]))
 }

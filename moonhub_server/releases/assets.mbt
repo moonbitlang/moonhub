@@ -198,9 +198,15 @@ pub async fn Service::cleanup(self : Service) -> Unit {
       } else {
         self.store(row.location).remove_namespace(row.storage_key)
       }
-      @queries.finish_cleanup(self.pool, id)
+      @queries.finish_cleanup(self.pool, id, row.lease)
     } catch {
-      _ => @queries.retry_cleanup(self.pool, id, now + 60000L)
+      _ =>
+        @queries.retry_cleanup(
+          self.pool,
+          id,
+          (self.clock)() + 60000L,
+          row.lease,
+        )
     }
   }
 }

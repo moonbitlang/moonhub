@@ -225,6 +225,10 @@ async test "expired leases retry and revoked owners cancel without network" {
     assert_eq(first.id, second.id)
     assert_eq(second.attempt, 2L)
     assert_true(first.lease != second.lease)
+    pool.with_transaction(tx => {
+      @queries.finish_delivery(tx, first, true, 200, "")
+    })
+    assert_true(@queries.is_current(pool, second))
     {
       let row = @db_test.first_attempt_error(pool)
       assert_eq((row.error : String), "Delivery lease expired")
@@ -586,4 +590,39 @@ test "unsupported and excessive webhook subscriptions are rejected" {
       _ => fail("accepted invalid webhook subscriptions")
     }
   }
+}
+
+///|
+async test "a busy delivery does not block the next delivery on its hook" {
+  @db_test.with_ssh_test_db(pool => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let id = save_hook(
+      pool,
+      actor,
+      repo,
+      0L,
+      0L,
+      "https://example.com/hook",
+      "0123456789abcdef",
+      [Issue],
+      true,
+      Policy::new(),
+    )
+    ping(pool, actor, repo, id)
+    ping(pool, actor, repo, id)
+    pool.with_transaction(tx => {
+      let first = @queries.claim_delivery(tx, "first").unwrap()
+      let second = @async.with_timeout(3000, () => claim(pool)).unwrap()
+      assert_true(second.id > first.id)
+      assert_true(claim(pool) is None)
+      assert_true(@queries.is_current(pool, second))
+    })
+    assert_eq(
+      deliveries(pool, actor, repo, id)
+      .filter(d => d.status == "sending")
+      .length(),
+      2,
+    )
+  })
 }

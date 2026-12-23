@@ -143,10 +143,20 @@ pub async fn transfer_repository(
   sync_transfer_directory(root)
   @async.protect_from_cancel(() => {
     pool.with_transaction(tx => {
+      tx.lock_all(exclusive=[
+        RepositoryName(scope.repo.path()),
+        RepositoryName(target.path()),
+      ])
       require_current_scope_tx(tx, scope)
       ignore(
         authorized_settings(
-          @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+          @repo_db.access_tx(
+            tx,
+            actor.id,
+            repo.owner,
+            repo.name,
+            exclusive=true,
+          ),
           repo,
         ),
       )
@@ -171,6 +181,10 @@ pub async fn transfer_repository(
     })
     move_repository_directory(root, repo, target)
     pool.with_transaction(tx => {
+      tx.lock_all(exclusive=[
+        RepositoryName(scope.repo.path()),
+        RepositoryName(target.path()),
+      ])
       guard require_transfer_namespace(tx.reader(), actor.id, scope.team_id) ==
         repo.owner &&
         require_transfer_namespace(tx.reader(), actor.id, target_team_id) ==
@@ -245,6 +259,10 @@ async fn rollback_repository_transfer(
     sync_transfer_directory("\{root}/\{target.owner}")
   }
   pool.with_transaction(tx => {
+    tx.lock_all(exclusive=[
+      RepositoryName(scope.repo.path()),
+      RepositoryName(target.path()),
+    ])
     ignore(@repo_db.restore_repository(tx, scope.id))
     ignore(@repo_db.clear_transfer(tx, scope.id))
   })

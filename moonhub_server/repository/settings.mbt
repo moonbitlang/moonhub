@@ -69,7 +69,7 @@ pub async fn change_repository_visibility(
   defer lock.close()
   pool.with_transaction(tx => {
     let current = authorized_settings(
-      @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+      @repo_db.access_tx(tx, actor.id, repo.owner, repo.name, exclusive=true),
       repo,
     )
     check_settings_identity(current, id)
@@ -133,7 +133,7 @@ pub async fn delete_repository(
   pool.with_transaction(tx => {
     check_settings_identity(
       authorized_settings(
-        @repo_db.access_tx(tx, actor.id, repo.owner, repo.name),
+        @repo_db.access_tx(tx, actor.id, repo.owner, repo.name, exclusive=true),
         repo,
       ),
       id,

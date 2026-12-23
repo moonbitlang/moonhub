@@ -35,6 +35,7 @@ pub async fn issue_repository_token(
   }
   let token = "mhr_" + random_hex(32)
   pool.with_transaction(tx => {
+    @queries.lock_token(tx, hash_token(parent_token))
     let parent = load_access_token(tx.reader(), hash_token(parent_token))
     require_unscoped_token(parent)
     guard parent.permission.can_delegate() else {
@@ -97,6 +98,16 @@ pub async fn authenticate_repository_token_tx(
   required : String,
   repo : @domain.RepoId,
 ) -> (@domain.CurrentUser, @domain.RepositoryId?) {
+  @queries.lock_token(
+    tx,
+    hash_token(
+      if valid_repository_token(token) {
+        "repository:" + token
+      } else {
+        token
+      },
+    ),
+  )
   authenticate_repository(tx.reader(), token, required, repo)
 }
 

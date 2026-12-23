@@ -40,7 +40,7 @@ pub async fn find_asset(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, 
 
 pub async fn find_release(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Release?
 
-pub async fn finish_cleanup(@database.Database, Int64) -> Unit
+pub async fn finish_cleanup(@database.Database, Int64, Int64) -> Unit
 
 pub async fn id_by_tag(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Int64?
 
@@ -60,7 +60,7 @@ pub async fn ready_repository_id(@database.Database, @moonhub_domain.RepoId) -> 
 
 pub async fn reserve_asset(@database.DbTransaction, Int64, String, String, String, String, String, String, Int64) -> Int64
 
-pub async fn retry_cleanup(@database.Database, Int64, Int64) -> Unit
+pub async fn retry_cleanup(@database.Database, Int64, Int64, Int64) -> Unit
 
 pub async fn tag_exists(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
 
@@ -81,6 +81,7 @@ pub(all) struct Asset {
 }
 
 pub struct CleanupTask {
+  lease : Int64
   id : Int64
   object_only : Bool
   location : String

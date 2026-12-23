@@ -13,7 +13,7 @@ pub async fn abort_ref(@database.Database, Int64) -> Int32
 
 pub async fn access(@database.Database, @ids.Id[@ids.UserTag], String, String) -> Access?
 
-pub async fn access_tx(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String) -> Access?
+pub async fn access_tx(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, exclusive? : Bool) -> Access?
 
 pub async fn active_merge(@database.DbReadSnapshot, Int64) -> Unit?
 
@@ -199,7 +199,7 @@ pub async fn recover_webhook(@database.Database, String, Int64) -> Int32
 
 pub async fn ref_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefEvent]
 
-pub async fn register(@database.Database, Int64, String, String) -> Int32
+pub async fn register(@database.DbTransaction, Int64, String, String) -> Int32
 
 pub async fn remove_transfer(@database.DbTransaction, Int64) -> Int32
 

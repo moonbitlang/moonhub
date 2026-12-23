@@ -112,6 +112,7 @@ pub async fn authenticate_access_token_tx(
   token : String,
   required : String,
 ) -> @domain.CurrentUser {
+  @queries.lock_token(tx, hash_token(token))
   authenticate_account(tx.reader(), token, required).actor
 }
 

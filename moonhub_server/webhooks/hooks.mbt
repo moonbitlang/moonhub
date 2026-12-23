@@ -94,6 +94,7 @@ pub async fn save_hook(
   }
   let selected = event_kinds.filter(kind => events.contains(kind))
   pool.with_transaction(tx => {
+    lock_hook_settings(tx, actor, scope)
     let hook_id = if id == 0L {
       guard @queries.hook_count(tx, scope.id) < 20L else {
         raise @domain.BadRequest(message="at most 20 webhooks per repository")
@@ -151,6 +152,7 @@ pub async fn delete_hook(
 ) -> Unit {
   let scope = require_manager(pool, actor, repo)
   pool.with_transaction(tx => {
+    lock_hook_settings(tx, actor, scope)
     guard @queries.delete_hook(tx, scope.id, id, expected) == 1 else {
       raise @domain.BadRequest(
         message="webhook changed or was removed; reload before deleting",
@@ -211,6 +213,7 @@ pub async fn redeliver(
     raise @domain.BadRequest(message="enable the webhook before redelivery")
   }
   pool.with_transaction(tx => {
+    lock_hook_settings(tx, actor, scope)
     guard @queries.redeliver(tx, hook_id, id) == 1 else {
       raise @domain.BadRequest(
         message="delivery is pending, sending or missing",
@@ -239,6 +242,7 @@ pub async fn ping(
     raise @domain.BadRequest(message="enable the webhook before sending a test")
   }
   pool.with_transaction(tx => {
+    lock_hook_settings(tx, actor, scope)
     @queries.insert_ping(
       tx,
       scope.id,
@@ -261,4 +265,23 @@ pub async fn ping(
         }) : Json).stringify(),
     )
   })
+}
+
+///|
+async fn lock_hook_settings(
+  tx : @database.DbTransaction,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+) -> Unit {
+  let current = @repository.repository_scope_tx(
+    tx,
+    actor,
+    scope.repo,
+    operation=Write,
+  )
+  guard current.id == scope.id &&
+    @identity.can_manage_team_tx(tx, actor, current.team_id) else {
+    raise @domain.Forbidden(message="repository owner or admin required")
+  }
+  tx.lock(HookSet(current.id.0))
 }

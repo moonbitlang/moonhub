@@ -207,3 +207,15 @@ pub async fn find_token(
     },
   })
 }
+
+///|
+pub async fn lock_token(tx : @database.DbTransaction, hash : String) -> Unit {
+  let sql =
+    // language = SQL
+    #|SELECT a.id FROM access_token a JOIN "user" u ON u.id=a.user_id
+    #|WHERE a.token_hash=$1 OR a.id IN (
+    #| SELECT d.parent_token_id FROM delegated_access_token d
+    #| JOIN access_token child ON child.id=d.token_id WHERE child.token_hash=$1)
+    #|ORDER BY a.id FOR SHARE OF u,a
+  ignore(tx.query_all(sql, params=[hash]))
+}

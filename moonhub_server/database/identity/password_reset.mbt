@@ -9,6 +9,7 @@ pub async fn active_user_id(
     #|FROM "user"
     #|WHERE email = $1
     #|  AND status = 'active'
+    #|FOR UPDATE
   tx.query_opt(sql, params=[email]).map(row => @ids.Id::new(row.get_name("id")))
 }
 
@@ -60,6 +61,9 @@ pub async fn reset_user(
   token_hash : String,
   email : String,
 ) -> @domain.UserId? {
+  let account =
+    // language = SQL
+    #|SELECT id FROM "user" WHERE email=$1 AND status='active' FOR UPDATE
   let sql =
     // language = SQL
     #|SELECT r.user_id
@@ -71,6 +75,8 @@ pub async fn reset_user(
     #|  AND u.status = 'active'
     #|  AND r.used_at IS NULL
     #|  AND r.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|FOR UPDATE OF u, r
+  guard tx.query_opt(account, params=[email]) is Some(_) else { return None }
   tx
   .query_opt(sql, params=[token_hash, email])
   .map(row => @ids.Id::new(row.get_name("user_id")))

@@ -15,24 +15,13 @@ pub async fn claim_delivery(
   tx : @database.DbTransaction,
   lease : String,
 ) -> Assignment? {
-  let update_webhook_attempt_sql =
-    // language = SQL
-    #|UPDATE webhook_attempt
-    #|SET
-    #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
-    #|  error = 'Delivery lease expired'
-    #|WHERE completed_at IS NULL
-    #|  AND delivery_id IN (
-    #|    SELECT id
-    #|    FROM webhook_delivery
-    #|    WHERE status = 'sending'
-    #|      AND locked_at <= to_char(
-    #|        clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute',
-    #|        'YYYY-MM-DD HH24:MI:SS'
-    #|      )
-    #|  )
   let expire_deliveries_sql =
     // language = SQL
+    #|WITH expired AS (
+    #|  SELECT id FROM webhook_delivery WHERE status = 'sending'
+    #|    AND locked_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 minute','YYYY-MM-DD HH24:MI:SS')
+    #|  ORDER BY locked_at,id LIMIT 32 FOR UPDATE SKIP LOCKED
+    #|), reclaimed AS (
     #|UPDATE webhook_delivery
     #|SET
     #|  status = CASE
@@ -46,11 +35,12 @@ pub async fn claim_delivery(
     #|  lease = NULL,
     #|  locked_at = NULL,
     #|  last_error = 'Delivery lease expired'
-    #|WHERE status = 'sending'
-    #|  AND locked_at <= to_char(
-    #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '-1 minute',
-    #|    'YYYY-MM-DD HH24:MI:SS'
-    #|  )
+    #|WHERE id IN (SELECT id FROM expired)
+    #|RETURNING id, attempts)
+    #|UPDATE webhook_attempt a
+    #|SET completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
+    #|    error = 'Delivery lease expired'
+    #|FROM reclaimed d WHERE a.delivery_id = d.id AND a.attempt = d.attempts AND a.completed_at IS NULL
   let cancel_deliveries_sql =
     // language = SQL
     #|UPDATE webhook_delivery
@@ -58,7 +48,7 @@ pub async fn claim_delivery(
     #|  status = 'cancelled',
     #|  last_error = 'Webhook disabled or owner access revoked',
     #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE status = 'pending'
+    #|WHERE id IN (SELECT id FROM webhook_delivery WHERE status = 'pending'
     #|  AND webhook_id NOT IN (
     #|    SELECT h.id
     #|    FROM repository_webhook h
@@ -78,6 +68,7 @@ pub async fn claim_delivery(
     #|      AND r.ready = TRUE
     #|      AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
     #|  )
+    #|ORDER BY id LIMIT 32 FOR UPDATE SKIP LOCKED)
   let select_webhook_delivery_sql =
     // language = SQL
     #|SELECT d.id, d.event_id, d.attempts, e.kind, e.payload, h.url,
@@ -85,7 +76,11 @@ pub async fn claim_delivery(
     #|FROM webhook_delivery d
     #|JOIN webhook_event e ON e.id = d.event_id
     #|JOIN repository_webhook h ON h.id = d.webhook_id
-    #|WHERE d.status = 'pending'
+    #|JOIN repository r ON r.id=h.repository_id
+    #|JOIN "user" u ON u.id=h.creator_id
+    #|WHERE d.status = 'pending' AND h.active AND r.ready AND u.status='active'
+    #| AND (u.is_site_admin OR EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=r.team_id
+    #|   AND m.user_id=u.id AND m.role IN ('owner','admin') FOR SHARE))
     #|  AND d.next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|  AND NOT EXISTS (
     #|    SELECT 1
@@ -93,7 +88,7 @@ pub async fn claim_delivery(
     #|    WHERE x.repository_id = h.repository_id
     #|  )
     #|ORDER BY d.next_attempt_at, d.id
-    #|LIMIT 1
+    #|LIMIT 1 FOR UPDATE OF d SKIP LOCKED FOR SHARE OF h,u SKIP LOCKED FOR KEY SHARE OF r SKIP LOCKED
   let update_webhook_delivery_sql =
     // language = SQL
     #|UPDATE webhook_delivery
@@ -102,13 +97,21 @@ pub async fn claim_delivery(
     #|  attempts = $1,
     #|  lease = $2,
     #|  locked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE id = $3
+    #|WHERE id = $3 AND status='pending' AND attempts = $1::bigint - 1
+    #|  AND EXISTS (
+    #|    SELECT 1 FROM repository_webhook h
+    #|    JOIN repository r ON r.id=h.repository_id
+    #|    JOIN "user" u ON u.id=h.creator_id
+    #|    WHERE h.id=webhook_delivery.webhook_id AND h.active AND r.ready AND u.status='active'
+    #|      AND NOT EXISTS (SELECT 1 FROM repository_transfer x WHERE x.repository_id=r.id)
+    #|      AND (u.is_site_admin OR EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=r.team_id
+    #|        AND m.user_id=u.id AND m.role IN ('owner','admin') FOR SHARE))
+    #|  ) RETURNING id
   let insert_webhook_attempt_sql =
     // language = SQL
     #|INSERT INTO webhook_attempt (delivery_id, attempt)
     #|VALUES ($1, $2)
   // Restarted/expired attempts remain visible, and can be retried at least once.
-  ignore(tx.execute(update_webhook_attempt_sql))
   ignore(tx.execute(expire_deliveries_sql))
   ignore(tx.execute(cancel_deliveries_sql))
   guard tx.query_opt(select_webhook_delivery_sql) is Some(row) else {
@@ -117,7 +120,10 @@ pub async fn claim_delivery(
   let id : Int64 = row.get_name("id")
   let attempt = (row.get_name("attempts") : Int64) + 1L
 
-  ignore(tx.execute(update_webhook_delivery_sql, params=[attempt, lease, id]))
+  guard tx.query_opt(update_webhook_delivery_sql, params=[attempt, lease, id])
+    is Some(_) else {
+    return None
+  }
   ignore(tx.execute(insert_webhook_attempt_sql, params=[id, attempt]))
   Some({
     id,
@@ -139,6 +145,14 @@ pub async fn finish_delivery(
   code : Int32,
   error : String,
 ) -> Unit {
+  let current =
+    // language = SQL
+    #|WITH owned AS MATERIALIZED (
+    #|  SELECT id,locked_at FROM webhook_delivery WHERE id=$1 AND status='sending'
+    #|    AND lease=$2 AND attempts=$3 FOR UPDATE
+    #|)
+    #|SELECT id FROM owned WHERE locked_at >
+    #|  to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 minute','YYYY-MM-DD HH24:MI:SS')
   let update_webhook_attempt_sql =
     // language = SQL
     #|UPDATE webhook_attempt
@@ -173,6 +187,10 @@ pub async fn finish_delivery(
     #|WHERE id = $5
     #|  AND status = 'sending'
     #|  AND lease = $6
+  guard tx.query_opt(current, params=[job.id, job.lease, job.attempt])
+    is Some(_) else {
+    return
+  }
   ignore(
     tx.execute(update_webhook_attempt_sql, params=[
       code.to_int64(),
@@ -209,9 +227,19 @@ pub async fn is_current(client : @database.Database, job : Assignment) -> Bool {
     #|  AND m.user_id = u.id
     #|WHERE d.id = $1
     #|  AND d.lease = $2
-    #|  AND d.status = 'sending'
+    #|  AND d.status = 'sending' AND d.attempts=$3
+    #|  AND d.locked_at > to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 minute','YYYY-MM-DD HH24:MI:SS')
+    #|  AND h.url=$4 AND h.secret=$5
+    #|  AND NOT EXISTS (SELECT 1 FROM repository_transfer x WHERE x.repository_id=r.id)
     #|  AND h.active = TRUE
     #|  AND r.ready = TRUE
     #|  AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
-  client.query_opt(sql, params=[job.id, job.lease]) is Some(_)
+  client.query_opt(sql, params=[
+    job.id,
+    job.lease,
+    job.attempt,
+    job.url,
+    job.secret,
+  ])
+  is Some(_)
 }
