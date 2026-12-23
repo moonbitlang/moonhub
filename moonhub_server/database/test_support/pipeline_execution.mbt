@@ -152,3 +152,18 @@ pub async fn dependency_credential(client : @database.Database) -> String {
     #|  AND target = 'private/action'
   client.query_one(sql).get_name("credential")
 }
+
+///|
+pub async fn hold_provider_and_cursor(
+  tx : @database.DbTransaction,
+  provider : Int64,
+) -> Unit {
+  let provider_sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_provider WHERE id=$1 FOR UPDATE
+  let cursor_sql =
+    // language = SQL
+    #|SELECT singleton FROM pipeline_reconciliation WHERE singleton=1 FOR UPDATE
+  ignore(tx.query_one(provider_sql, params=[provider]))
+  ignore(tx.query_one(cursor_sql))
+}

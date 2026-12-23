@@ -218,6 +218,8 @@ pub async fn delete_invitation(@database.Database, Int64) -> Int32
 
 pub async fn delete_invitation_mail(@database.Database, Int64) -> Int32
 
+pub async fn delete_issue_number(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
+
 pub async fn delete_merge_request(@database.Database, Int64) -> Int32
 
 pub async fn delete_release(@database.Database, Int64) -> Int32
@@ -363,6 +365,8 @@ pub async fn has_unlinked_mail(@database.Database) -> Bool
 pub async fn hide_provider_labels(@database.Database) -> Unit
 
 pub async fn hide_public_repository(@database.Database) -> Int32
+
+pub async fn hold_provider_and_cursor(@database.DbTransaction, Int64) -> Unit
 
 pub async fn insert_legacy_run(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
 

@@ -29,8 +29,8 @@ to this directory. In the JSON, set `root_certificate` to
 ## Initialization and recovery
 
 Web handles [database initialization](../README.md).
-Write transactions use a transaction-scoped advisory lock shared by MoonHub
-and deployment commands. Read-only snapshots skip that lock. The pool needs
+Write transactions use [resource locks](../../docs/postgres-write-locks.md)
+and Read Committed isolation. Read-only snapshots use Repeatable Read. The pool needs
 a spare connection to serve reads while a write is in progress.
 
 A Docker volume backup alone cannot restore the application. Take a PostgreSQL

@@ -579,3 +579,15 @@ pub async fn change_discussion_anchor(
     #|WHERE id = $2
   client.execute(sql, params=[anchor, id])
 }
+
+///|
+pub async fn delete_issue_number(
+  db : @database.Database,
+  repo : @ids.RepositoryId,
+  number : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM issue WHERE repository_id=$1 AND number=$2
+  db.execute(sql, params=[repo.0, number])
+}

@@ -94,47 +94,30 @@ pub async fn initialize_db(pool : Database) -> Unit {
   let create_schema_version_sql =
     // language = SQL
     #|CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)
-  let migrate_to_82_sql =
+  let upgrade_sql =
     // language = SQL
-    #|UPDATE moonhub_schema
-    #|SET version = 82
-    #|WHERE version = 81
-  let migrate_to_83_sql =
+    #|UPDATE moonhub_schema SET version = 84 WHERE version = 83
+  let budget =
     // language = SQL
-    #|UPDATE moonhub_schema
-    #|SET version = 83
-    #|WHERE version = 82
+    #|SET LOCAL lock_timeout = '2min'
   let insert_moonhub_schema_sql =
     // language = SQL
     #|INSERT INTO moonhub_schema
     #|VALUES ($1)
   pool.with_transaction(tx => {
+    tx.batch_execute(budget)
+    tx.lock(SchemaInit)
     tx.batch_execute(create_schema_version_sql)
     match tx.query_opt(select_moonhub_schema_sql) {
       Some(row) => {
         let version : Int64 = row.get_name("version")
-        if version == 81L {
-          // Replace defaults and installed trigger bodies before removing the
-          // old functions, then apply later schema upgrades. The write
-          // transaction also serializes Web startups.
-          for
-            file in ["db/postgres/time.sql", "db/postgres/migrate-81-to-82.sql"] {
-            tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
-          }
-          ignore(tx.execute(migrate_to_82_sql))
+        if version == 83L {
           tx.batch_execute(
             @fs.read_file(
-              database_asset_path("db/postgres/migrate-82-to-83.sql"),
+              database_asset_path("db/postgres/migrate-83-to-84.sql"),
             ).text(),
           )
-          ignore(tx.execute(migrate_to_83_sql))
-        } else if version == 82L {
-          tx.batch_execute(
-            @fs.read_file(
-              database_asset_path("db/postgres/migrate-82-to-83.sql"),
-            ).text(),
-          )
-          ignore(tx.execute(migrate_to_83_sql))
+          ignore(tx.execute(upgrade_sql))
         } else if version != database_schema_version {
           raise @domain.BadRequest(message="unsupported database version")
         }

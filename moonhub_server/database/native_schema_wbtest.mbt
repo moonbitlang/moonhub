@@ -1,5 +1,5 @@
 ///|
-async test "schema 83 rejects other versions and preserves native flags on reopen" {
+async test "schema 84 rejects other versions and preserves native flags on reopen" {
   let set_schema_version_sql =
     // language = SQL
     #|UPDATE moonhub_schema
@@ -7,7 +7,7 @@ async test "schema 83 rejects other versions and preserves native flags on reope
   let update_moonhub_schema_sql =
     // language = SQL
     #|UPDATE moonhub_schema
-    #|SET version = 83;
+    #|SET version = 84;
     #|
     #|INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin)
     #|VALUES ('alice', 'Alice', 'hash', true);
@@ -58,7 +58,7 @@ async test "schema 83 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 84L] {
+    for version in [80L, 81L, 82L, 85L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -71,7 +71,7 @@ async test "schema 83 rejects other versions and preserves native flags on reope
     db.batch_execute(update_moonhub_schema_sql)
     initialize_db(db)
     assert_true(db.query_one(select_admin_flag_sql).get_name("is_site_admin"))
-    assert_eq(@db_test.schema_version(db), 83L)
+    assert_eq(@db_test.schema_version(db), 84L)
     let flags = db.query_one(select_repository_sql)
     let repo_id : @domain.RepositoryId = @domain.RepositoryId::new(
       flags.get_name("id"),
@@ -131,145 +131,30 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 }
 
 ///|
-async test "schema 82 migration allows a replacement name after revocation" {
-  let alter_pipeline_provider_sql =
+async test "schema 83 migration rolls back and retries in place" {
+  let downgrade =
     // language = SQL
-    #|DROP INDEX pipeline_provider_active_name;
-    #|
-    #|ALTER TABLE pipeline_provider ADD CONSTRAINT pipeline_provider_name_key UNIQUE (name);
-    #|
-    #|INSERT INTO pipeline_provider (name, token_hash, revoked)
-    #|VALUES ('linux-vm-asg', 'old-token', TRUE);
-    #|
-    #|UPDATE moonhub_schema
-    #|SET version = 82;
-  let insert_pipeline_provider_sql =
+    #|DROP TABLE issue_counter, merge_request_counter, pipeline_run_counter, run_attempt_counter;
+    #|DROP INDEX webhook_pending_due, webhook_sending_expiry;
+    #|ALTER TABLE pipeline_blob_garbage DROP COLUMN claim_token;
+    #|DROP SEQUENCE pipeline_cleanup_token;
+    #|UPDATE moonhub_schema SET version = 83
+  let repair =
     // language = SQL
-    #|INSERT INTO pipeline_provider (name, token_hash)
-    #|VALUES ($1, $2)
-  let select_pipeline_provider_sql =
-    // language = SQL
-    #|SELECT count(*) AS count
-    #|FROM pipeline_provider
-    #|WHERE name = 'linux-vm-asg'
+    #|DROP TABLE job_attempt_counter
   @async.with_task_group(group => {
-    let db = open_configured_database(
-      group,
-      postgres_config=@db_test.test_database_config(group),
-    )
+    let db = @db_test.open_test_database(group)
     defer db.close()
-    initialize_db(db)
-    db.batch_execute(alter_pipeline_provider_sql)
-    initialize_db(db)
-    initialize_db(db)
-    assert_eq(@db_test.schema_version(db), 83L)
-    ignore(
-      db.execute(insert_pipeline_provider_sql, params=[
-        "linux-vm-asg", "new-token",
-      ]),
-    )
-    let active = try {
-      ignore(
-        db.execute(insert_pipeline_provider_sql, params=[
-          "linux-vm-asg", "duplicate-token",
-        ]),
-      )
-      false
-    } catch {
-      @pgclient.Database(detail) => detail.code == Some("23505")
-      err => raise err
-    }
-    assert_true(active)
-    assert_eq(
-      (db.query_one(select_pipeline_provider_sql).get_name("count") : Int64),
-      2L,
-    )
-  })
-}
-
-///|
-async test "schema 81 migrations roll back on dependencies and retry in place" {
-  let alter_pipeline_provider_sql =
-    // language = SQL
-    #|DROP INDEX pipeline_provider_active_name;
-    #|
-    #|ALTER TABLE pipeline_provider ADD CONSTRAINT pipeline_provider_name_key UNIQUE (name);
-    #|
-    #|UPDATE moonhub_schema
-    #|SET version = 81;
-    #|
-    #|CREATE FUNCTION moonhub_utc_time(text, text) RETURNS timestamp LANGUAGE sql RETURN timestamp '2000-01-01';
-    #|
-    #|CREATE FUNCTION datetime(text, text DEFAULT NULL) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
-    #|
-    #|CREATE FUNCTION strftime(text, text, text DEFAULT NULL) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
-    #|
-    #|CREATE FUNCTION strftime(text, numeric, text) RETURNS text LANGUAGE sql RETURN 'legacy'::text;
-    #|
-    #|ALTER TABLE team ALTER COLUMN created_at
-    #|SET DEFAULT datetime('now');
-    #|
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ('original', 'Original', 'org');
-    #|
-    #|CREATE OR REPLACE FUNCTION mh_repository_deploy_key_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM datetime('now'); RETURN OLD; END; $$;
-    #|
-    #|CREATE VIEW extra_dependency AS
-    #|SELECT datetime('now') AS stamp;
-  let insert_retry_team_sql =
-    // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ('retry', 'Retry', 'org')
-    #|RETURNING created_at
-  let drop_extra_dependency_sql =
-    // language = SQL
-    #|DROP VIEW extra_dependency
-  let insert_team_sql =
-    // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ('new', 'New', 'org')
-    #|RETURNING
-    #|  created_at <> 'legacy' AS changed,
-    #|  (
-    #|    SELECT count(*)
-    #|    FROM team
-    #|    WHERE created_at = 'legacy'
-    #|  ) AS preserved,
-    #|  NOT EXISTS (
-    #|    SELECT
-    #|    FROM pg_proc
-    #|    WHERE pronamespace = current_schema()::regnamespace
-    #|      AND (
-    #|        proname IN ('datetime', 'strftime', 'moonhub_utc_time')
-    #|        OR prosrc ~ '(datetime|strftime|moonhub_utc_time)\('
-    #|      )
-    #|  ) AS clean
-  @async.with_task_group(group => {
-    let db = open_configured_database(
-      group,
-      postgres_config=@db_test.test_database_config(group),
-    )
-    defer db.close()
-    initialize_db(db)
-    // Recreate the old signatures and both kinds of consumers. PostgreSQL
-    // tracks the default dependency but not references inside PL/pgSQL.
-    db.batch_execute(alter_pipeline_provider_sql)
+    db.batch_execute(downgrade)
     try initialize_db(db) catch {
-      @pgclient.Database(detail) => assert_eq(detail.code, Some("2BP01"))
+      @pgclient.Database(detail) => assert_eq(detail.code, Some("42P07"))
       err => raise err
     } noraise {
-      _ => fail("dropped a function with an external dependency")
+      _ => fail("expected counter collision")
     }
-    assert_eq(@db_test.schema_version(db), 81L)
-    let before = db.query_one(insert_retry_team_sql)
-    assert_eq((before.get_name("created_at") : String), "legacy")
-    db.batch_execute(drop_extra_dependency_sql)
-    initialize_db(db)
-    initialize_db(db)
     assert_eq(@db_test.schema_version(db), 83L)
-    let after = db.query_one(insert_team_sql)
-    assert_true(after.get_name("changed"))
-    assert_true(after.get_name("clean"))
-    assert_eq((after.get_name("preserved") : Int64), 2L)
+    db.batch_execute(repair)
+    initialize_db(db)
+    assert_eq(@db_test.schema_version(db), 84L)
   })
 }

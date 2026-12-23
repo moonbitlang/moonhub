@@ -17,6 +17,9 @@ async fn ensure_template(
   config : Map[String, Json],
   dir : String,
 ) -> Unit {
+  let budget =
+    // language = SQL
+    #|SET LOCAL lock_timeout='2min'
   let ready =
     // language = SQL
     #|SELECT datallowconn
@@ -41,6 +44,8 @@ async fn ensure_template(
     return
   }
   admin.with_transaction(tx => {
+    ignore(tx.execute(budget))
+    tx.lock(FixtureTemplate)
     if tx.query_opt(ready) is Some(row) {
       guard !(row.get_name("datallowconn") : Bool) else {
         fail("unexpected unsealed fixture database")

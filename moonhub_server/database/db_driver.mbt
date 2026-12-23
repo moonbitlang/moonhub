@@ -23,21 +23,150 @@ pub async fn[A] Database::with_transaction(
   self : Database,
   f : async (DbTransaction) -> A,
 ) -> A {
+  self.write(f, false)
+}
+
+///|
+/// Only for callbacks whose entire effect rolls back with the transaction.
+pub async fn[A] Database::with_retryable_transaction(
+  self : Database,
+  f : async (DbTransaction) -> A,
+) -> A {
+  self.write(f, true)
+}
+
+///|
+#derive(Eq)
+pub(all) enum WriteFailure {
+  LockTimeout
+  Deadlock
+  Serialization
+  UniqueConflict
+  Other
+}
+
+///|
+pub fn write_failure(err : Error) -> WriteFailure {
+  match err {
+    @pgclient.Database(detail) =>
+      match detail.code {
+        Some("55P03") => LockTimeout
+        Some("40P01") => Deadlock
+        Some("40001") => Serialization
+        Some("23505") => UniqueConflict
+        _ => Other
+      }
+    _ => Other
+  }
+}
+
+///|
+async fn[A] Database::write(
+  self : Database,
+  f : async (DbTransaction) -> A,
+  retry : Bool,
+) -> A {
   let sql =
     // language = SQL
-    #|SELECT pg_advisory_xact_lock(6430126808)
-  match
-    self.pool.with_transaction(transaction => {
-      try {
-        // Keep the ordering of read-modify-write transactions across processes.
-        ignore(transaction.query_one(sql))
-        Ok(f(DbTransaction(transaction)))
-      } catch {
-        err => Err(err)
+    #|SET LOCAL lock_timeout = '5s'
+  for attempt = 1; ; attempt = attempt + 1 {
+    let record = @pgpool.TransactionRecord()
+    let result = self.pool.with_transaction(
+      transaction => {
+        try {
+          transaction.batch_execute(sql)
+          Ok(f(DbTransaction(transaction)))
+        } catch {
+          err => Err(err)
+        }
+      },
+      options=@pgpool.TransactionOptions(isolation_level=ReadCommitted),
+      record~,
+    )
+    match result {
+      Ok(value) => return value
+      Err(err) => {
+        guard retry &&
+          attempt < 3 &&
+          record.status() is RolledBack &&
+          write_failure(err) is (Deadlock | Serialization) else {
+          raise err
+        }
+        @async.sleep(5 * attempt + @random.int32(limit=12))
       }
-    }) {
-    Ok(result) => result
-    Err(err) => raise err
+    }
+  }
+}
+
+///|
+#derive(Eq, Compare, ToJson)
+pub(all) enum Resource {
+  SchemaInit
+  FixtureTemplate
+  Namespace(String)
+  Fingerprint(String)
+  RepositoryName(String)
+  ProviderSet
+  Schedule(Int64)
+  Branch(Int64, String)
+  HookSet(Int64)
+  ArtifactQuota(Int64)
+  CacheQuota(Int64)
+}
+
+///|
+async fn DbTransaction::acquire(
+  self : DbTransaction,
+  resource : Resource,
+  shared : Bool,
+  wait : Bool,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|WITH resource AS (SELECT hashtextextended(current_schema() || ':' || $1::text, 0) AS k)
+    #|SELECT CASE WHEN $2 THEN
+    #|  CASE WHEN $3 THEN pg_advisory_xact_lock_shared(k) IS NOT NULL
+    #|       ELSE pg_advisory_xact_lock(k) IS NOT NULL END
+    #|  WHEN $3 THEN pg_try_advisory_xact_lock_shared(k)
+    #|  ELSE pg_try_advisory_xact_lock(k) END AS acquired FROM resource
+  // Deployment scripts run inside either version of the Web image.
+  let key = match resource {
+    ProviderSet => "provider-set"
+    _ => ToJson::to_json(resource).stringify()
+  }
+  self.query_one(sql, params=[key, wait, shared]).get_name("acquired")
+}
+
+///|
+pub async fn DbTransaction::lock(
+  self : DbTransaction,
+  resource : Resource,
+  shared~ : Bool = false,
+) -> Unit {
+  ignore(self.acquire(resource, shared, true))
+}
+
+///|
+pub async fn DbTransaction::try_lock(
+  self : DbTransaction,
+  resource : Resource,
+  shared~ : Bool = false,
+) -> Bool {
+  self.acquire(resource, shared, false)
+}
+
+///|
+pub async fn DbTransaction::lock_all(
+  self : DbTransaction,
+  exclusive~ : Array[Resource],
+  shared~ : Array[Resource] = [],
+) -> Unit {
+  let keys = exclusive + shared
+  keys.sort()
+  for i, key in keys {
+    if i == 0 || key != keys[i - 1] {
+      self.lock(key, shared=!exclusive.contains(key))
+    }
   }
 }
 

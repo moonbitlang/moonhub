@@ -104,13 +104,16 @@ async test "write coordination is shared on reopen and isolated across cloned da
       let second = @db_test.open_test_database(group)
       defer second.close()
 
-      first.with_transaction(_ => {
-        {
-          let row = reopened.query_one(query_sql)
-          assert_false(row.get_name("acquired"))
-        }
+      first.with_transaction(holder => {
+        ignore(holder.query_one(query_sql))
+        holder.lock(Schedule(1L))
+        reopened.with_transaction(tx => {
+          assert_false(tx.try_lock(Schedule(1L)))
+          assert_true(tx.try_lock(Schedule(2L)))
+        })
         @async.with_timeout(5000, () => {
           second.with_transaction(tx => {
+            assert_true(tx.try_lock(Schedule(1L)))
             assert_true(tx.query_all(select_team_sql).is_empty())
           })
         })
@@ -155,5 +158,125 @@ async test "cancelled writes roll back and release the only connection" {
         assert_true(tx.query_opt(select_item_sql) is None)
       })
     })
+  })
+}
+
+///|
+async test "only explicitly replayable transactions retry after rollback" {
+  let conflict =
+    // language = SQL
+    #|DO $$ BEGIN RAISE EXCEPTION 'retry fixture' USING ERRCODE='40001'; END $$
+  let settings =
+    // language = SQL
+    #|SELECT current_setting('transaction_isolation') AS isolation,
+    #| current_setting('lock_timeout') AS budget
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      connections=1,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    let mut attempts = 0
+    try
+      db.with_transaction(tx => {
+        attempts += 1
+        tx.batch_execute(conflict)
+      })
+    catch {
+      err => assert_true(write_failure(err) is Serialization)
+    } noraise {
+      _ => fail("expected serialization failure")
+    }
+    assert_eq(attempts, 1)
+    attempts = 0
+    db.with_retryable_transaction(tx => {
+      attempts += 1
+      if attempts < 3 {
+        tx.batch_execute(conflict)
+      }
+      let row = tx.query_one(settings)
+      assert_eq((row.get_name("isolation") : String), "read committed")
+      assert_eq((row.get_name("budget") : String), "5s")
+    })
+    assert_eq(attempts, 3)
+  })
+}
+
+///|
+async test "shared resources coexist and timed out writes roll back without replay" {
+  let budget =
+    // language = SQL
+    #|SET LOCAL lock_timeout='100ms'
+  @async.with_task_group(group => {
+    let db = @db_test.open_test_database(group)
+    defer db.close()
+    let mut attempts = 0
+    db.with_transaction(holder => {
+      holder.lock_all(shared=[Schedule(1L), Schedule(2L)], exclusive=[
+        Schedule(2L),
+      ])
+      try
+        db.with_retryable_transaction(tx => {
+          attempts += 1
+          assert_true(tx.try_lock(Schedule(1L), shared=true))
+          assert_false(tx.try_lock(Schedule(2L), shared=true))
+          tx.batch_execute(budget)
+          tx.lock(Schedule(2L))
+        })
+      catch {
+        err => assert_true(write_failure(err) is LockTimeout)
+      } noraise {
+        _ => fail("acquired an exclusive lock held by another writer")
+      }
+    })
+    assert_eq(attempts, 1)
+    db.with_transaction(tx => assert_true(tx.try_lock(Schedule(2L))))
+  })
+}
+
+///|
+async test "a PostgreSQL deadlock rolls back one writer before its retry" {
+  let create =
+    // language = SQL
+    #|CREATE TABLE deadlock_probe(id bigint PRIMARY KEY)
+  let insert =
+    // language = SQL
+    #|INSERT INTO deadlock_probe VALUES ($1)
+  let count =
+    // language = SQL
+    #|SELECT count(*) AS n FROM deadlock_probe
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      connections=2,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    db.batch_execute(create)
+    let ready : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
+    let proceed : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
+    async fn writer(first : Int64, second : Int64) -> Int32 {
+      let mut runs = 0
+      db.with_retryable_transaction(tx => {
+        runs += 1
+        tx.lock(Schedule(first))
+        ignore(tx.execute(insert, params=[first]))
+        if runs == 1 {
+          ready.put(())
+          proceed.get()
+        }
+        tx.lock(Schedule(second))
+      })
+      runs
+    }
+    let one = group.spawn(() => writer(1L, 2L))
+    let two = group.spawn(() => writer(2L, 1L))
+    ready.get()
+    ready.get()
+    proceed.put(())
+    proceed.put(())
+    assert_eq(one.wait() + two.wait(), 3)
+    assert_eq((db.query_one(count).get_name("n") : Int64), 2L)
   })
 }

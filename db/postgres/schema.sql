@@ -2628,3 +2628,28 @@ $$;
 
 CREATE TRIGGER pipeline_provider_environment_limit BEFORE INSERT ON pipeline_provider_environment
 FOR EACH ROW EXECUTE FUNCTION mh_pipeline_provider_environment_limit();
+
+CREATE SEQUENCE pipeline_cleanup_token;
+ALTER TABLE pipeline_blob_garbage ADD COLUMN claim_token bigint;
+CREATE INDEX webhook_pending_due ON webhook_delivery(next_attempt_at,id) WHERE status='pending';
+CREATE INDEX webhook_sending_expiry ON webhook_delivery(locked_at,id) WHERE status='sending';
+CREATE TABLE issue_counter (
+  scope_id bigint PRIMARY KEY REFERENCES repository(id) ON DELETE CASCADE,
+  last_number bigint NOT NULL CHECK (last_number > 0)
+);
+CREATE TABLE merge_request_counter (
+  scope_id bigint PRIMARY KEY REFERENCES repository(id) ON DELETE CASCADE,
+  last_number bigint NOT NULL CHECK (last_number > 0)
+);
+CREATE TABLE pipeline_run_counter (
+  scope_id bigint PRIMARY KEY REFERENCES repository(id) ON DELETE CASCADE,
+  last_number bigint NOT NULL CHECK (last_number > 0)
+);
+CREATE TABLE run_attempt_counter (
+  scope_id bigint PRIMARY KEY REFERENCES pipeline_run(id) ON DELETE CASCADE,
+  last_number bigint NOT NULL CHECK (last_number > 0)
+);
+CREATE TABLE job_attempt_counter (
+  scope_id bigint PRIMARY KEY REFERENCES pipeline_job(id) ON DELETE CASCADE,
+  last_number bigint NOT NULL CHECK (last_number > 0)
+);
