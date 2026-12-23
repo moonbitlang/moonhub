@@ -21,6 +21,10 @@ if [ "${1:-}" = execute ]; then
   chmod 0755 "$root"
   install -m 0444 -- "$3" "$root/assignment.json"
   install -d -o moonhub-job -g moonhub-job -m 0700 "$root/workspace"
+  # Buildx writes state beneath DOCKER_CONFIG. Allow writes to that subtree
+  # without making the parent Docker client config writable to the job user.
+  install -d -m 0755 /run/moonhub-ci/client
+  install -d -o moonhub-job -g moonhub-job -m 0700 /run/moonhub-ci/client/buildx
   # systemd owns the cgroup even if the worker or its child exits unexpectedly.
   # --pipe sends the credential on stdin. No token enters the unit properties.
   exec /usr/bin/systemd-run --quiet --wait --pipe --unit="moonhub-linux-job-$2.service" \
