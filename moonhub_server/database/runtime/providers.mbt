@@ -136,43 +136,6 @@ fn decode_worker(row : @pgclient.Row) -> WorkerRecord raise {
 }
 
 ///|
-pub async fn provider_exists(
-  tx : @database.DbTransaction,
-  name : String,
-  hash : String,
-) -> Unit? {
-  let sql =
-    // language = SQL
-    #|SELECT id
-    #|FROM pipeline_provider
-    #|WHERE (name = $1 AND revoked = FALSE)
-    #|  OR token_hash = $2
-    #|LIMIT 1
-  tx.query_opt(sql, params=[name, hash]).map(_ => ())
-}
-
-///|
-pub async fn provider_token_conflict(
-  tx : @database.DbTransaction,
-  hash : String,
-) -> Unit? {
-  let sql =
-    // language = SQL
-    #|SELECT id
-    #|FROM pipeline_job_attempt
-    #|WHERE token_hash = $1
-    #|UNION
-    #|SELECT id
-    #|FROM pipeline_worker
-    #|WHERE token_hash = $2
-    #|UNION
-    #|SELECT id
-    #|FROM pipeline_provider
-    #|WHERE registration_hash = $3
-  tx.query_opt(sql, params=[hash, hash, hash]).map(_ => ())
-}
-
-///|
 pub async fn insert_provider(
   tx : @database.DbTransaction,
   name : String,
@@ -317,28 +280,6 @@ pub async fn provider_named(
     #|WHERE name = $1
     #|  AND revoked = FALSE FOR UPDATE
   tx.query_opt(sql, params=[name]).map(decode_provider)
-}
-
-///|
-pub async fn new_provider_conflict(
-  tx : @database.DbTransaction,
-  hash : String,
-) -> Unit? {
-  let sql =
-    // language = SQL
-    #|SELECT id
-    #|FROM pipeline_provider
-    #|WHERE token_hash = $1
-    #|  OR registration_hash = $2
-    #|UNION
-    #|SELECT id
-    #|FROM pipeline_job_attempt
-    #|WHERE token_hash = $3
-    #|UNION
-    #|SELECT id
-    #|FROM pipeline_worker
-    #|WHERE token_hash = $4
-  tx.query_opt(sql, params=[hash, hash, hash, hash]).map(_ => ())
 }
 
 ///|

@@ -36,6 +36,7 @@ pub async fn save_variable(
   }
   let name = name.to_upper()
   pool.with_transaction(tx => {
+    tx.lock(PipelineConfig(scope.id.0))
     let existing = @queries.variable_version(tx, scope.id, name)
 
     if existing is Some(existing) {
@@ -61,9 +62,11 @@ pub async fn save_variable(
         message="Repository variable values exceed the 256 KiB JSON snapshot limit.",
       )
     }
-    // AUTOINCREMENT revisions remain unique after deleting/recreating a name.
-    let saved = @queries.save_variable(tx, scope.id, name, value)
-
+    // database-generated revisions remain unique after deleting/recreating a name.
+    guard @queries.save_variable(tx, scope.id, name, value, version)
+      is Some(saved) else {
+      raise Conflict("Variable changed. Reload its settings before saving.")
+    }
     @audit.record_audit(tx, scope.id, actor.id, "variable_saved", name)
 
     saved
@@ -80,6 +83,7 @@ pub async fn delete_variable(
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_transaction(tx => {
+    tx.lock(PipelineConfig(scope.id.0))
     guard version > 0L &&
       @queries.delete_variable(
         tx,

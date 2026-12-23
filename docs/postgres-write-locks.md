@@ -16,12 +16,23 @@ propagate to the caller.
    SSH fingerprint.
 3. Lock the repository for key share on ordinary writes and for update on
    transfer, visibility changes and deletion. Recheck identity and access.
-   Lock providers before their workers. Deployment scripts coordinate with
+   Provider creation, enrollment and maintenance take `ProviderSet` first.
+   Reserve new credentials with `RunnerCredential(hash)` before locking a
+   provider and then its worker. Enrollment reserves both hashes in sorted
+   order. Worker registration and claims reserve only the new token hash.
+   Deployment scripts coordinate with
    old writers only on 83 and reject unknown versions.
 4. Schedule by repository, then lock runs, jobs and attempts. A short cursor
    transaction selects up to 100 runs within a frozen upper bound. A busy
    repository is revisited on the next pass. Claims recheck candidates after
-   acquiring the run and job rows.
+   acquiring the run and job rows. Deployment claims first try a shared
+   `Schedule(repository_id)` lock. Policy edits, deletion and review take
+   it exclusively. Group claims take a shared group row lock before the
+   run. Skip busy candidates and continue scanning. Keep these locks
+   through lease commit and recheck authorization at start.
+   Run snapshots take shared `PipelineConfig(repository_id)` after scheduling.
+   Policy writers take the same locks in that order, both exclusively.
+   Other configuration writers take only the exclusive configuration lock.
 5. Lock business objects, quota scopes and cleanup records. Block writes use
    run quotas for artifacts and repository quotas for caches. Cleanup tokens
    fence stale completion and failure updates. Webhook rows can proceed
@@ -37,6 +48,9 @@ that require it. The fixture template has its own maintenance database lock.
 
 | Write path | Invariant | Operations |
 | --- | --- | --- |
+| Pipeline configuration | Repository and environment values in a snapshot must agree. Quotas and revisions belong to the same write. | Read revisions and quotas under the repository lock. Check conditional writes before auditing. Use fresh database identities for values and grants, and pair policy revision with environment ID. |
+| Runner credentials | A hash belongs to one provider, registration, worker or attempt, including revoked providers and past attempts. | Check all tables after reserving the hash. Recognize retries by identity and matching credentials before rejecting reuse. |
+| Runner groups | Membership and repository grants change together. | Take `RunnerGroupSet` for creation and the count limit. Lock the named row for update before checking its revision, replacing grants and requesting cancellation. |
 | Pipeline execution and scheduling | Provider eligibility, admission, capacity, concurrency slots, claim, renewal and completion must agree on the current attempt. | Candidate scans, authorization views, job decoding, state updates and dependency propagation. Recheck after any speculative reads. |
 | Repository transfer, ref events and workers | Namespace reservations, pending transfers, repository identity and event publication must agree with competing writers. | Ownership checks, event inserts, recovery checks on directory state and file locks. Keep repository file locks for Git and filesystem coordination. |
 | Identity and registration | Consume invitations and reset grants once, recheck credentials before creating a session and keep account and team state consistent. | Login verifies bcrypt before acquisition and rechecks the hash under lock. Registration, reset and invitation acceptance can hash passwords inside their transactions. |

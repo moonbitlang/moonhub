@@ -80,6 +80,9 @@ pub async fn Coordinator::save_runner_group(
     }
   ]
   self.pool.with_transaction(tx => {
+    if revision == 0L {
+      tx.lock(RunnerGroupSet)
+    }
     let previous = @queries.group_named(tx, name)
     let id : Int64 = match previous {
       Some(row) => {

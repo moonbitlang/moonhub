@@ -180,21 +180,19 @@ pub async fn count_other_values(@database.DbTransaction, Int64, String, Bool) ->
 
 pub async fn creates_group_cycle(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @ids.Id[@ids.JobTag]) -> Bool
 
-pub async fn credential_conflict(@database.DbTransaction, String) -> Unit?
-
 pub async fn current_call_inputs(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Map[String, @json.Json]?
 
 pub async fn current_run(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Run
 
 pub async fn current_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> StepRecord?
 
-pub async fn delete_environment(@database.DbTransaction, Int64) -> Int32
+pub async fn delete_environment(@database.DbTransaction, Int64, Int64) -> Int32
 
 pub async fn delete_environment_profile(@database.DbTransaction, Int64, Int64) -> Int32
 
-pub async fn delete_environment_value(@database.DbTransaction, Int64, String, Bool) -> Int32
+pub async fn delete_environment_value(@database.DbTransaction, Int64, String, Bool, Int64) -> Int32
 
-pub async fn delete_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> Int32
+pub async fn delete_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, Int64) -> Int32
 
 pub async fn delete_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int32
 
@@ -368,7 +366,7 @@ pub async fn insert_expanded_job(@database.DbTransaction, @ids.Id[@ids.RunTag], 
 
 pub async fn insert_git_token(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Int32
 
-pub async fn insert_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.RepositoryTag]?, String?) -> Int64
+pub async fn insert_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.RepositoryTag]?, String?) -> Int64?
 
 pub async fn insert_group(@database.DbTransaction, String) -> Int64
 
@@ -430,6 +428,8 @@ pub async fn lock_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], sch
 
 pub async fn lock_candidate(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.JobTag]) -> Bool
 
+pub async fn lock_claim_group(@database.DbTransaction, String) -> Bool
+
 pub async fn lock_provider_credentials(@database.DbTransaction, String) -> Unit
 
 pub async fn lock_schedule_scope(@database.DbTransaction, Int64, wait~ : Bool) -> Bool
@@ -470,8 +470,6 @@ pub async fn merge_check_context(@database.Database, @ids.Id[@ids.RunTag]) -> Me
 
 pub async fn merge_event(@database.DbTransaction, @ids.Id[@ids.MergeCheckTag]) -> MergeEvent
 
-pub async fn new_provider_conflict(@database.DbTransaction, String) -> Unit?
-
 pub async fn next_candidate(@database.DbTransaction, Int64, Array[String], Int64) -> Candidate?
 
 pub async fn next_ordinal(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
@@ -510,8 +508,6 @@ pub async fn provider_candidates(@database.Database, @ids.Id[@ids.JobTag], @ids.
 
 pub async fn provider_environments(@database.DbReadSnapshot, Int64) -> Array[@hackwaly/moonhub_runner_protocol/pipeline/environment.Profile]
 
-pub async fn provider_exists(@database.DbTransaction, String, String) -> Unit?
-
 pub async fn provider_label(@database.DbTransaction, Int64, String) -> Bool
 
 pub async fn provider_labels(@database.DbTransaction, Int64) -> Array[ProviderLabel]
@@ -527,8 +523,6 @@ pub async fn provider_repositories_client(@database.Database, Int64) -> Array[St
 pub async fn provider_repositories_tx(@database.DbTransaction, Int64) -> Array[String]
 
 pub async fn provider_seen(@database.DbTransaction, Int64, Int64) -> Unit
-
-pub async fn provider_token_conflict(@database.DbTransaction, String) -> Unit?
 
 pub async fn publish_configuration(@database.DbTransaction, Array[@protocol.ConfigField], Map[String, String], Int64) -> Int32
 
@@ -612,7 +606,7 @@ pub async fn runner_groups(@database.Database) -> Array[GroupRecord]
 
 pub async fn running_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Unit?
 
-pub async fn save_environment_value(@database.DbTransaction, Int64, String, String, Bool) -> Int32
+pub async fn save_environment_value(@database.DbTransaction, Int64, String, String, Bool, Int64) -> Int32
 
 pub async fn save_job_definition(@database.DbTransaction, @ids.Id[@ids.JobTag], @workflow.Job) -> Unit
 
@@ -620,11 +614,11 @@ pub async fn save_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int6
 
 pub async fn save_reuse_source(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Unit
 
-pub async fn save_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String) -> RepositorySecret
+pub async fn save_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String, Int64) -> RepositorySecret?
 
 pub async fn save_tail(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
 
-pub async fn save_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> @v1.Variable
+pub async fn save_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> @v1.Variable?
 
 pub async fn saved_call_inputs(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Map[String, @json.Json]?
 
@@ -674,7 +668,7 @@ pub async fn update_configuration(@database.DbTransaction, Map[String, String], 
 
 pub async fn update_profile(@database.DbTransaction, @hackwaly/moonhub_shared_types/environment.Definition, Bool, Int64, Bool, Int64) -> Int32
 
-pub async fn update_reviewers(@database.DbTransaction, Array[Int64], Int64) -> Int32
+pub async fn update_reviewers(@database.DbTransaction, Array[Int64], Int64, Int64) -> Int32
 
 pub async fn update_step(@database.DbTransaction, String, Int64, Int64, Int64, @ids.Id[@ids.AttemptTag], String) -> Int32
 
@@ -800,6 +794,7 @@ pub struct CallExpansion {
 }
 
 pub struct Candidate {
+  repository_id : Int64
   id : @ids.Id[@ids.JobTag]
   run_id : @ids.Id[@ids.RunTag]
   job : JobDefinition

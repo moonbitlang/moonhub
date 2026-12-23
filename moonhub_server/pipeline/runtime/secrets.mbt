@@ -52,6 +52,7 @@ pub async fn save_secret(
     // Git validation yields; recheck access before persisting any credential.
     ignore(require_run_author(pool, actor, scope.repo))
     pool.with_transaction(tx => {
+      tx.lock(PipelineConfig(scope.id.0))
       let existing = @queries.find_secret(tx, scope.id, name)
 
       if existing is Some(existing) {
@@ -76,15 +77,19 @@ pub async fn save_secret(
         }
       }
       let saved_value = value.unwrap_or_else(() => existing.unwrap().value)
-      // The AUTOINCREMENT revision survives deletion/recreation of a name.
-      let saved = @queries.save_secret(
-        tx,
-        scope.id,
-        name,
-        saved_value,
-        branch,
-        workflow_path,
-      )
+      // The database-generated revision survives deletion/recreation of a name.
+      guard @queries.save_secret(
+          tx,
+          scope.id,
+          name,
+          saved_value,
+          branch,
+          workflow_path,
+          version,
+        )
+        is Some(saved) else {
+        raise Conflict("Secret changed. Reload its settings before saving.")
+      }
 
       @audit.record_audit(tx, scope.id, actor.id, "secret_saved", name)
 
@@ -103,6 +108,7 @@ pub async fn delete_secret(
 ) -> Unit {
   let scope = require_run_author(pool, actor, repo)
   pool.with_transaction(tx => {
+    tx.lock(PipelineConfig(scope.id.0))
     guard @queries.delete_secret(tx, scope.id, name.to_upper(), version) == 1 else {
       raise Conflict(
         "Secret changed or was deleted. Reload its settings before deleting.",

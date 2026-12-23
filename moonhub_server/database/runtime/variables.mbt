@@ -57,19 +57,27 @@ pub async fn save_variable(
   repository_id : @domain.RepositoryId,
   name : String,
   value : String,
-) -> @v1.Variable {
-  let sql =
+  version : Int64,
+) -> @v1.Variable? {
+  let create =
     // language = SQL
     #|INSERT INTO repository_variable (repository_id, name, value)
     #|VALUES ($1, $2, $3)
-    #|ON CONFLICT (repository_id, name) DO UPDATE
-    #|SET
-    #|  value = excluded.value,
-    #|  version = excluded.version,
-    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|ON CONFLICT DO NOTHING
     #|RETURNING name, value, version, created_at, updated_at
-  let row = tx.query_one(sql, params=[repository_id.0, name, value])
-  variable_from_row(row)
+  let update =
+    // language = SQL
+    #|UPDATE repository_variable
+    #|SET value = $3, version = DEFAULT,
+    #|    updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE repository_id = $1 AND name = $2 AND version = $4
+    #|RETURNING name, value, version, created_at, updated_at
+  let row = if version == 0L {
+    tx.query_opt(create, params=[repository_id.0, name, value])
+  } else {
+    tx.query_opt(update, params=[repository_id.0, name, value, version])
+  }
+  row.map(variable_from_row)
 }
 
 ///|

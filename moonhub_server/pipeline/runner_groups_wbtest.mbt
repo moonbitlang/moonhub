@@ -62,6 +62,10 @@ async test "runner group claims intersect membership repository grants labels an
       )
       c.runtime.set_provider_labels(admin, provider.id, ["self-hosted", "linux"])
       let restarted = @runtime.Coordinator::new(pool, clock=() => clock.val)
+      pool.with_transaction(tx => {
+        @db_test.hold_runner_group(tx, "trusted")
+        assert_true(restarted.claim(provider_secret, claim_request()) is None)
+      })
       let assignment = restarted
         .claim(provider_secret, claim_request())
         .unwrap()

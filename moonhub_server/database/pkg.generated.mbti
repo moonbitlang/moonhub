@@ -224,6 +224,9 @@ pub(all) enum Resource {
   Fingerprint(String)
   RepositoryName(String)
   ProviderSet
+  RunnerCredential(String)
+  RunnerGroupSet
+  PipelineConfig(Int64)
   Schedule(Int64)
   Branch(Int64, String)
   HookSet(Int64)

@@ -108,8 +108,19 @@ pub async fn group_named(
     // language = SQL
     #|SELECT id, revision
     #|FROM pipeline_runner_group
-    #|WHERE name = $1
+    #|WHERE name = $1 FOR UPDATE
   tx.query_opt(sql, params=[name]).map(decode_group_version)
+}
+
+///|
+pub async fn lock_claim_group(
+  tx : @database.DbTransaction,
+  name : String,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_runner_group WHERE name = $1 FOR SHARE SKIP LOCKED
+  tx.query_opt(sql, params=[name]) is Some(_)
 }
 
 ///|

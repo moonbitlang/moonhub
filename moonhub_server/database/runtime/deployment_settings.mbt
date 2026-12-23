@@ -124,14 +124,15 @@ pub async fn update_reviewers(
   tx : @database.DbTransaction,
   reviewers : Array[Int64],
   id : Int64,
+  version : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE repository_deployment_environment
     #|SET reviewers_json = $1,
     #|  version = version + 1
-    #|WHERE id = $2
-  tx.execute(sql, params=[ToJson::to_json(reviewers).stringify(), id])
+    #|WHERE id = $2 AND version = $3
+  tx.execute(sql, params=[ToJson::to_json(reviewers).stringify(), id, version])
 }
 
 ///|
@@ -214,6 +215,7 @@ pub async fn insert_environment(
     // language = SQL
     #|INSERT INTO repository_deployment_environment (repository_id, name, reviewers_json)
     #|VALUES ($1, $2, $3)
+    #|ON CONFLICT DO NOTHING
   tx.execute(sql, params=[
     repository_id.0,
     name,
@@ -265,12 +267,13 @@ pub async fn cancel_environment_jobs(
 pub async fn delete_environment(
   tx : @database.DbTransaction,
   id : Int64,
+  version : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|DELETE FROM repository_deployment_environment
-    #|WHERE id = $1
-  tx.execute(sql, params=[id])
+    #|WHERE id = $1 AND version = $2
+  tx.execute(sql, params=[id, version])
 }
 
 ///|
@@ -341,16 +344,23 @@ pub async fn save_environment_value(
   name : String,
   value : String,
   secret : Bool,
+  version : Int64,
 ) -> Int32 {
   let table = environment_value_table(secret)
-  let sql =
+  let create =
     // language = SQL
     $|INSERT INTO \{table} (environment_id, name, value)
     #|VALUES ($1, $2, $3)
-    #|ON CONFLICT (environment_id, name) DO UPDATE
-    #|SET value = excluded.value,
-    #|  version = excluded.version
-  tx.execute(sql, params=[id, name, value])
+    #|ON CONFLICT DO NOTHING
+  let update =
+    // language = SQL
+    $|UPDATE \{table} SET value = $3, version = DEFAULT
+    #|WHERE environment_id = $1 AND name = $2 AND version = $4
+  if version == 0L {
+    tx.execute(create, params=[id, name, value])
+  } else {
+    tx.execute(update, params=[id, name, value, version])
+  }
 }
 
 ///|
@@ -359,14 +369,15 @@ pub async fn delete_environment_value(
   id : Int64,
   name : String,
   secret : Bool,
+  version : Int64,
 ) -> Int32 {
   let table = environment_value_table(secret)
   let sql =
     // language = SQL
     $|DELETE FROM \{table}
     #|WHERE environment_id = $1
-    #|  AND name = $2
-  tx.execute(sql, params=[id, name])
+    #|  AND name = $2 AND version = $3
+  tx.execute(sql, params=[id, name, version])
 }
 
 ///|
