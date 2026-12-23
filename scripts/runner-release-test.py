@@ -683,6 +683,18 @@ class ImageBuilderTest(unittest.TestCase):
 
 
 class RolloutTest(unittest.TestCase):
+    def test_state_subprocess_timeout_covers_database_lock_waits(self):
+        with patch.dict('os.environ', MOONHUB_COMPOSE_PROJECT_NAME='test'), \
+                patch('subprocess.check_output', return_value='true') as run:
+            for timeout, operations in [
+                (45, ('state', 'attempt', 'release-targets')),
+                (180, ('pause', 'change', 'roll', 'roll-restore', 'resume')),
+            ]:
+                for operation in operations:
+                    with self.subTest(operation=operation):
+                        production.state(operation, providers=[])
+                        self.assertEqual(run.call_args.kwargs['timeout'], timeout)
+
     def test_retained_ami_must_be_a_private_encrypted_release_image_for_its_pool(self):
         ami = 'ami-' + '1' * 17
         old_revision = 'c' * 40

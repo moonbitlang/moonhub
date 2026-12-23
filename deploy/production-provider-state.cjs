@@ -6,12 +6,13 @@ const { openPostgres } = require(require('node:path').resolve(__dirname,
 async function main() {
   let db;
   try {
-    const [operation, argument] = process.argv.slice(2);
+    const [operation, argument, dockerName, dockerId] = process.argv.slice(2);
     db = await openPostgres(config);
     await db.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await db.query("SET LOCAL lock_timeout = '2min'");
+    await db.query("SET LOCAL statement_timeout = '150s'");
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
     if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
-    await db.query("SET LOCAL lock_timeout = '2min'");
     if (schema[0].version === '83') {
       await db.query('SELECT pg_advisory_xact_lock(6430126808)');
     } else {
@@ -19,6 +20,14 @@ async function main() {
       await db.query('SELECT id FROM pipeline_provider WHERE NOT revoked ORDER BY id FOR UPDATE');
     }
     if (operation === 'pause' || operation === 'pause-all') {
+      if (operation === 'pause-all' && (dockerName !== undefined || dockerId !== undefined)) {
+        const docker = (await db.query(
+          "SELECT id FROM pipeline_provider WHERE name=$1 AND mode='docker' AND NOT revoked FOR UPDATE", [dockerName]
+        )).rows[0];
+        if (!docker || !dockerName || String(docker.id) !== dockerId) {
+          throw new Error('Docker provider identity changed after preflight; refusing pause-all');
+        }
+      }
       const query = 'SELECT id, name, paused, revoked, repository_scope FROM pipeline_provider WHERE name=$1 AND revoked=FALSE';
       const row = argument && (await db.query(query, [argument])).rows[0];
       if (row && (row.revoked || row.repository_scope !== 'all')) throw new Error('Production provider needs active all-repository authorization');

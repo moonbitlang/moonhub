@@ -1,6 +1,6 @@
 // Host deployment owns the stopped local controller; never read its credentials.
 const fs = require('node:fs');
-const config = process.env.MOONHUB_POSTGRES_CONFIG;
+const configPath = process.env.MOONHUB_POSTGRES_CONFIG;
 const { openPostgres } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
 async function main() {
@@ -9,26 +9,31 @@ async function main() {
     const [operation, name, argument, previousController] = process.argv.slice(2);
     const managedRead = ['inventory','preflight','verify-release','verify-recovery','recovery-check'].includes(operation);
     const readOnly = managedRead || operation === 'verify' || operation === 'current-image';
-    db = await openPostgres(config);
+    db = await openPostgres(configPath);
     await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN ISOLATION LEVEL READ COMMITTED');
-    const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
     if (!readOnly) {
       await db.query("SET LOCAL lock_timeout = '2min'");
-      if (schema[0].version === '83') {
-        await db.query('SELECT pg_advisory_xact_lock(6430126808)');
-      } else {
-        await db.query('SELECT id FROM pipeline_provider WHERE name=$1 AND NOT revoked FOR UPDATE', [name]);
+      await db.query("SET LOCAL statement_timeout = '150s'");
+    }
+    const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
+    if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
+    if (!readOnly && schema[0].version === '83') {
+      await db.query('SELECT pg_advisory_xact_lock(6430126808)');
+    }
+    const query = 'SELECT * FROM pipeline_provider WHERE name=$1 AND NOT revoked';
+    const provider = (await db.query(readOnly ? query : query + ' FOR UPDATE', [name])).rows[0];
+    if (!provider || provider.mode !== 'docker' || provider.revoked) throw new Error('Expected the existing active Docker provider');
+    if (['retire', 'pause', 'pause-recovery'].includes(operation)) {
+      let expectedId = argument;
+      if (operation === 'pause-recovery') {
+        const saved = JSON.parse(argument);
+        if (saved?.format !== 2 || saved.before?.name !== name) throw new Error('Invalid recovery provider identity');
+        expectedId = saved.before.id;
+      }
+      if (typeof expectedId !== 'string' || !/^[1-9][0-9]*$/.test(expectedId) || expectedId !== String(provider.id)) {
+        throw new Error('Docker provider identity changed or missing; refusing ' + operation);
       }
     }
-    if (operation === 'pause-recovery') {
-      const saved = JSON.parse(argument);
-      if (saved?.format !== 2 || !/^[1-9][0-9]*$/.test(saved.before?.id || '')) throw new Error('Invalid recovery provider identity');
-      await db.query(`UPDATE pipeline_provider SET paused=TRUE WHERE id=$1`, [BigInt(saved.before.id)]);
-    } else {
-    const query = 'SELECT * FROM pipeline_provider WHERE name=$1 AND revoked=FALSE';
-    const provider = (await db.query(query, [name])).rows[0];
-    if (!provider || provider.mode !== 'docker' || provider.revoked) throw new Error('Expected the existing active Docker provider');
     const config = JSON.parse(provider.config_json);
     const inactive = async () => {
       if (!provider.paused) throw new Error('Pause the Docker provider first');
@@ -167,7 +172,7 @@ async function main() {
         config.runner_image = saved.previous_image;
         await db.query("UPDATE pipeline_provider SET config_json=$1,config_revision=config_revision+1,control_status='pending' WHERE id=$2", [JSON.stringify(config), provider.id]);
       }
-    } else if (operation === 'pause') {
+    } else if (operation === 'pause' || operation === 'pause-recovery') {
       // Pausing stops new claims without interrupting an already running task.
       await db.query(`UPDATE pipeline_provider SET paused=TRUE WHERE id=$1`, [provider.id]);
     } else if (operation === 'verify') {
@@ -181,7 +186,6 @@ async function main() {
       console.log('Docker controller and saved task image match the deployed release.');
     } else {
       throw new Error('Expected current-image, retire, image, restore-image, pause or verify');
-    }
     }
     await db.query('COMMIT');
   } catch (error) {

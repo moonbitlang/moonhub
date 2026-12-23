@@ -62,7 +62,7 @@ class PostgresFixture {
 
 // Never fall back to an operator's application credentials. Only the random
 // schema is disposable. Child processes receive its private configuration.
-function createTestDatabase({ previewDir, keep = process.env.MOONHUB_KEEP_PREVIEW === '1' } = {}) {
+function createTestDatabase({ previewDir, testContext, keep = process.env.MOONHUB_KEEP_PREVIEW === '1' } = {}) {
   const directory = keep ? previewDir : undefined;
   const source = process.env.MOONHUB_TEST_POSTGRES_CONFIG;
   if (!source) throw new Error('Set MOONHUB_TEST_POSTGRES_CONFIG to a disposable PostgreSQL database');
@@ -80,11 +80,15 @@ function createTestDatabase({ previewDir, keep = process.env.MOONHUB_KEEP_PREVIE
     throw error;
   }
   // Detached previews keep the schema and config across restarts.
-  if (!directory) process.once('exit', () => {
+  const cleanup = () => {
     const db = new PostgresFixture(file);
     try { db.query('DROP SCHEMA ' + schema + ' CASCADE'); }
     finally { db.close(); fs.rmSync(dir, { recursive: true }); }
-  });
+  };
+  if (!directory) {
+    if (testContext) testContext.after(cleanup);
+    else process.once('exit', cleanup);
+  }
   return file;
 }
 

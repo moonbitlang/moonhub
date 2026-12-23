@@ -66,8 +66,8 @@ cleanup() {
     result=1
   fi
   if [ "$DIND_KEEP_PAUSED" = 1 ]; then
-    docker exec -i --user git "$PROJECT-web-1" node --no-warnings - pause "$DIND_NAME" < "$ROOT/deploy/production-dind-state.cjs" || result=1
-    printf 'Local Docker provider kept paused after an incomplete switch; recovery backup: %s\n' "$DIND_BACKUP" >&2
+    dind_state pause "$DIND_PROVIDER_ID" || printf 'Could not confirm Docker provider pause.\n' >&2
+    printf 'Incomplete Docker controller switch; recovery backup: %s\n' "$DIND_BACKUP" >&2
     result=1
   fi
   if [ "$RESTART_CONTROLLER" = 1 ]; then systemctl start "$SERVICE" || result=1; fi
@@ -396,7 +396,11 @@ upgrade() {
   # Builds and publication finish first, keeping the pause window short.
   local primary=${MOONHUB_PROVIDER_NAME:-asg}
   if [ "$DIND_UPDATE" = 0 ]; then primary=; fi
-  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - pause-all "$primary" < "$ROOT/deploy/production-provider-state.cjs" > "$PROVIDER_STATE_FILE"
+  local pause_args=(pause-all "$primary")
+  if [ "$DIND_ENABLED" = 1 ] && [ "$DIND_UPDATE" = 1 ]; then
+    pause_args+=("$DIND_NAME" "$DIND_PROVIDER_ID")
+  fi
+  docker exec -i --user git "$PROJECT-web-1" node --no-warnings - "${pause_args[@]}" < "$ROOT/deploy/production-provider-state.cjs" > "$PROVIDER_STATE_FILE"
   printf 'All provider claims paused for production switch.\n'
   if [ "$DIND_ENABLED" = 1 ] && [ "$DIND_UPDATE" = 1 ]; then stop_dind; fi
   local readiness=("$primary")

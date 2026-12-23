@@ -7,6 +7,7 @@ DIND_UPDATE=1
 DIND_KEEP_PAUSED=0
 DIND_VERIFIED=0
 DIND_PREVIOUS_CONTROLLER=''
+DIND_PROVIDER_ID=''
 DIND_BACKUP=''
 discover_dind() {
   [[ "$DIND_SERVICE" =~ ^[a-zA-Z0-9_-]+\.service$ ]] || return 1
@@ -33,6 +34,11 @@ discover_dind() {
 dind_state() {
   docker exec -i --user git "$PROJECT-web-1" node --no-warnings - "$1" "$DIND_NAME" "${2:-}" "${3:-}" < "$ROOT/deploy/production-dind-state.cjs"
 }
+dind_provider_id() {
+  jq -er --arg name "$DIND_NAME" --argjson format "$1" '
+    select(.format == $format and .before.name == $name and .before.mode == "docker")
+    | .before.id | strings | select(test("^[1-9][0-9]*$"))'
+}
 preflight_dind() {
   [ -z "$DIND_PREFLIGHT" ] || return 0
   discover_dind
@@ -58,6 +64,7 @@ preflight_dind() {
   policy=$(python3 "$ROOT/deploy/production-dind-release.py" policy --policy "${MOONHUB_DIND_ENVIRONMENTS_FILE:-}")
   DIND_PREFLIGHT=$(mktemp /tmp/moonhub-dind-preflight.XXXXXX)
   dind_state preflight "$policy" > "$DIND_PREFLIGHT"
+  DIND_PROVIDER_ID=$(dind_provider_id 1 < "$DIND_PREFLIGHT")
   if [ "${MOONHUB_RUNNER_RELEASE_PREPARED:-}" = 1 ]; then
     jq -e '. as $p | any(.before.environments[]; .is_default == 1 and (.id as $id | $p.managed | index($id) != null))' \
       "$DIND_PREFLIGHT" >/dev/null || {
@@ -134,7 +141,7 @@ stop_dind() {
   [ -z "$(docker -H "$DIND_SOCKET" ps -aq --filter 'name=^moonhub-pipeline-')" ] || {
     printf 'Local Docker task containers remain; recovery must wait for cleanup.\n' >&2; return 1;
   }
-  DIND_PREVIOUS_CONTROLLER=$(dind_state retire)
+  DIND_PREVIOUS_CONTROLLER=$(dind_state retire "$DIND_PROVIDER_ID")
 }
 install_dind() {
   [ "$DIND_ENABLED" = 1 ] || return 0
@@ -175,16 +182,20 @@ recover_dind() {
   saved=$(jq -er '.provider_state | select(startswith("/"))' <<< "$pointer")
   DIND_KEEP_PAUSED=1
   DIND_VERIFIED=0
-  dind_state pause-recovery "$(cat "$DIND_BACKUP/journal.json")" || return 1
+  local journal
+  DIND_PROVIDER_ID=''
+  journal=$(cat "$DIND_BACKUP/journal.json") || return 1
+  DIND_PROVIDER_ID=$(dind_provider_id 2 <<< "$journal") || return 1
+  dind_state pause-recovery "$journal" || return 1
   dind_policy_matches "$DIND_BACKUP/journal.json" || return 1
   { cmp -s "$DIND_UNIT" "$DIND_BACKUP/controller.service" || cmp -s "$DIND_UNIT" "$DIND_BACKUP/candidate.service"; } || { printf 'Controller unit changed; inspect %s\n' "$DIND_BACKUP" >&2; return 1; }
   { cmp -s "$DIND_BINARY" "$DIND_BACKUP/moonhub-runner" || cmp -s "$DIND_BINARY" "$DIND_BACKUP/candidate-runner"; } || { printf 'Controller binary changed; inspect %s\n' "$DIND_BACKUP" >&2; return 1; }
   # Do not stop a controller or restore files until all journal CAS checks pass.
-  dind_state recovery-check "$(cat "$DIND_BACKUP/journal.json")" >/dev/null || return 1
+  dind_state recovery-check "$journal" >/dev/null || return 1
   systemctl stop "$DIND_SERVICE" || return 1
   [ -z "$(docker -H "$DIND_SOCKET" ps -aq --filter 'name=^moonhub-pipeline-')" ] || return 1
-  dind_state retire >/dev/null || return 1
-  dind_state restore-release "$(cat "$DIND_BACKUP/journal.json")" > "$DIND_BACKUP/recovered.json" || return 1
+  dind_state retire "$DIND_PROVIDER_ID" >/dev/null || return 1
+  dind_state restore-release "$journal" > "$DIND_BACKUP/recovered.json" || return 1
   install -m 755 "$DIND_BACKUP/moonhub-runner" "$DIND_BINARY.new" || return 1
   mv "$DIND_BINARY.new" "$DIND_BINARY" || return 1
   install -m 644 "$DIND_BACKUP/controller.service" "$DIND_UNIT.new" || return 1
