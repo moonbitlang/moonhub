@@ -14,6 +14,9 @@ propagate to the caller.
 2. Reserve namespace and repository names, then lock credentials, accounts
    and authorization records. Use the normalized owner/name and the exact
    SSH fingerprint.
+   Token issuance locks the active account for share and takes exclusive
+   `AccessTokenQuota(user_id)` before counting active tokens. Delegation
+   locks the parent first and uses the same quota through commit.
 3. Lock the repository for key share on ordinary writes and for update on
    transfer, visibility changes and deletion. Recheck identity and access.
    Provider creation, enrollment and maintenance take `ProviderSet` first.
@@ -30,6 +33,10 @@ propagate to the caller.
    it exclusively. Group claims take a shared group row lock before the
    run. Skip busy candidates and continue scanning. Keep these locks
    through lease commit and recheck authorization at start.
+   Claim and controller polls verify credentials and role before lease expiry
+   and scheduling, then authenticate again under the provider lock. Policy
+   changes commit with their audit records before best-effort scheduling.
+   The background loop retries failed reconciliation.
    Run snapshots take shared `PipelineConfig(repository_id)` after scheduling.
    Policy writers take the same locks in that order, both exclusively.
    Other configuration writers take only the exclusive configuration lock.

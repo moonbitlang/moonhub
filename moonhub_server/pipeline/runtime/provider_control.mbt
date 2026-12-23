@@ -254,6 +254,13 @@ pub async fn Coordinator::sync_provider(
     request.applied_revision,
     "Invalid applied revision.",
   )
+  check_token(token)
+  match @queries.runner_role(self.pool, @identity.hash_token(token)) {
+    Some(Controller) => ()
+    Some(Standalone) =>
+      raise @domain.BadRequest(message="Invalid configuration acknowledgement.")
+    _ => raise @domain.Unauthorized(message="invalid runner credentials")
+  }
   ignore(self.expire_attempts())
   self.advance_all_runs()
   self.pool.with_transaction(tx => {

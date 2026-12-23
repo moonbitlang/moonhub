@@ -118,3 +118,69 @@ async test "PostgreSQL schema 84 preserves credentials and authenticates during 
     assert_eq(access_tokens(pool, alice)[0].id, 41L)
   })
 }
+
+///|
+async test "ordinary and delegated issuers serialize only the same user's quota" {
+  for delegated in 0..<3 {
+    @db_test.with_ssh_test_db(pool => {
+      let alice = active_user_by_name(pool, "alice")
+      let bob = active_user_by_name(pool, "bob")
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let parents = [
+        for i in 0..<19 => {
+          create_access_token(pool, alice, i.to_string(), "read", 1)
+        }
+      ]
+      @async.with_task_group(group => {
+        let tasks = pool.with_transaction(tx => {
+          tx.lock(AccessTokenQuota(alice.id.0))
+          let tasks = [
+            for i in 0..<2 => {
+              group.spawn(() => {
+                try {
+                  if i < delegated {
+                    ignore(
+                      issue_repository_token(
+                        pool,
+                        parents[i],
+                        repo,
+                        "child",
+                        "read",
+                        60L,
+                      ),
+                    )
+                  } else {
+                    ignore(
+                      create_access_token(pool, alice, "ordinary", "read", 1),
+                    )
+                  }
+                  true
+                } catch {
+                  @domain.BadRequest(message~) => {
+                    assert_eq(
+                      message, "revoke an existing token before creating another",
+                    )
+                    false
+                  }
+                  err => raise err
+                }
+              })
+            }
+          ]
+          @async.with_timeout(4000, () => {
+            while @db_test.blocked_writers(tx) < 2L {
+              @async.pause()
+            }
+            ignore(create_access_token(pool, bob, "independent", "read", 1))
+          })
+          tasks
+        })
+        assert_true(tasks[0].wait() != tasks[1].wait())
+      })
+      assert_eq(
+        pool.with_transaction(tx => @queries.count_active_tokens(tx, alice.id)),
+        20L,
+      )
+    })
+  }
+}

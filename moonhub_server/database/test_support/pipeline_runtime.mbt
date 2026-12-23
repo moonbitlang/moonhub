@@ -491,3 +491,44 @@ pub async fn fill_variable_quota(pool : @database.Database) -> Unit {
     #|SELECT 1, 'KEY_' || i, '' FROM generate_series(1,499) i
   ignore(pool.execute(sql))
 }
+
+///|
+pub async fn mark_reconciliation_page(client : @database.Database) -> Unit {
+  let sql =
+    // language = SQL
+    #|UPDATE pipeline_reconciliation SET after_id = 1, upper_id = 1
+  client.batch_execute(sql)
+}
+
+///|
+pub async fn scheduling_state(
+  client : @database.Database,
+) -> (Int64, Int64, Int64) {
+  let sql =
+    // language = SQL
+    #|SELECT after_id,
+    #| (SELECT count(*) FROM pipeline_job WHERE status = 'waiting') AS waiting,
+    #| (SELECT count(*) FROM pipeline_job_attempt WHERE status = 'leased') AS leased
+    #|FROM pipeline_reconciliation
+  let row = client.query_one(sql)
+  (row.get_name("after_id"), row.get_name("waiting"), row.get_name("leased"))
+}
+
+///|
+pub async fn block_policy_reconciliation(client : @database.Database) -> Unit {
+  let sql =
+    // language = SQL
+    #|ALTER TABLE pipeline_reconciliation ADD CONSTRAINT block_page CHECK (after_id <> 0)
+  client.batch_execute(sql)
+}
+
+///|
+pub async fn restore_reconciliation_and_block_audit(
+  client : @database.Database,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|ALTER TABLE pipeline_reconciliation DROP CONSTRAINT block_page;
+    #|ALTER TABLE repository_audit ADD CONSTRAINT block_audit CHECK (kind <> 'deployment_environment_saved') NOT VALID
+  client.batch_execute(sql)
+}

@@ -339,3 +339,129 @@ async test "deployment claims skip policy changes and deletion while another rep
     })
   }
 }
+
+///|
+async test "PostgreSQL rejected runner polls leave scheduling and expired leases alone" {
+  with_deployment_fixture((c, pool, _, _, clock) => {
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let controller = "b".repeat(64)
+    let worker = "c".repeat(64)
+    let registration = "e".repeat(64)
+    let managed = c.runtime.create_provider(
+      admin,
+      "managed",
+      registration,
+      ["self-hosted", "linux"],
+      [protocol_repo],
+    )
+    ignore(c.runtime.register_runner(registration, control_registration()))
+    let sync = environment_sync(1L)
+    ignore(c.runtime.sync_provider(controller, sync))
+    ignore(
+      c.runtime.register_worker(controller, {
+        version: 1,
+        key: "worker",
+        token: worker,
+      }),
+    )
+    let claim = claim_request(secret="d".repeat(64))
+    assert_true(c.runtime.claim(provider_secret, claim) is Some(_))
+    clock.val += 600000L
+    @db_test.mark_reconciliation_page(pool)
+    let before = @db_test.scheduling_state(pool)
+    assert_eq(before, (1L, 2L, 1L))
+    let unknown = "f".repeat(64)
+    for token in [unknown, controller] {
+      try c.runtime.claim(token, claim) catch {
+        @domain.Forbidden(..) if token == controller => ()
+        @domain.Unauthorized(..) if token == unknown => ()
+        err => raise err
+      } noraise {
+        _ => fail("invalid claim accepted")
+      }
+    }
+    for token in [unknown, provider_secret, worker] {
+      try c.runtime.sync_provider(token, sync) catch {
+        @domain.BadRequest(..) if token == provider_secret => ()
+        @domain.Unauthorized(..) if token != provider_secret => ()
+        err => raise err
+      } noraise {
+        _ => fail("invalid sync accepted")
+      }
+    }
+    assert_eq(@db_test.scheduling_state(pool), before)
+    c.runtime.revoke_provider(admin, managed.id)
+    for token in [controller, worker] {
+      try c.runtime.claim(token, claim) catch {
+        @domain.Unauthorized(..) => ()
+        err => raise err
+      } noraise {
+        _ => fail("revoked claim accepted")
+      }
+    }
+    try c.runtime.sync_provider(controller, sync) catch {
+      @domain.Unauthorized(..) => ()
+      err => raise err
+    } noraise {
+      _ => fail("revoked sync accepted")
+    }
+    assert_eq(@db_test.scheduling_state(pool), before)
+    ignore(
+      c.runtime.claim(
+        provider_secret,
+        claim_request(id="2", secret="9".repeat(64)),
+      ),
+    )
+    assert_true(@db_test.scheduling_state(pool) is (0L, _, 0L))
+  })
+}
+
+///|
+async test "PostgreSQL deployment commits survive scheduling failure but roll back on audit failure" {
+  with_deployment_fixture((c, pool, _, _, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @runtime.require_run_author(pool, actor, protocol_repo)
+    let before = @db_test.audit_entries(pool, scope.id).length()
+    @db_test.mark_reconciliation_page(pool)
+    @db_test.block_policy_reconciliation(pool)
+    c.runtime.save_deployment_environment(actor, protocol_repo, "preview", 0L, [])
+    let config = @runtime.list_deployment_environments(
+      pool, actor, protocol_repo,
+    )
+    let preview = config.filter(e => e.name == "preview")[0]
+    c.runtime.delete_deployment_environment(
+      actor,
+      protocol_repo,
+      "preview",
+      preview.version,
+    )
+    let audit = @db_test.audit_entries(pool, scope.id)
+    assert_eq(audit.length(), before + 2)
+    assert_eq(audit[before].kind, "deployment_environment_saved")
+    assert_eq(audit[before + 1].kind, "deployment_environment_deleted")
+    assert_true(@db_test.scheduling_state(pool) is (1L, _, _))
+    @db_test.restore_reconciliation_and_block_audit(pool)
+    try
+      c.runtime.save_deployment_environment(
+        actor,
+        protocol_repo,
+        "preview",
+        0L,
+        [],
+      )
+    catch {
+      err =>
+        assert_eq(@db_test.server_error_details(err).sqlstate, Some("23514"))
+    } noraise {
+      _ => fail("audit failure ignored")
+    }
+    assert_eq(@db_test.audit_entries(pool, scope.id).length(), before + 2)
+    assert_true(
+      @runtime.list_deployment_environments(pool, actor, protocol_repo).all(e => {
+        e.name != "preview"
+      }),
+    )
+    ignore(c.runtime.claim(provider_secret, claim_request()))
+    assert_true(@db_test.scheduling_state(pool) is (0L, _, _))
+  })
+}

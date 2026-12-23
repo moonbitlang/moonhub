@@ -43,7 +43,7 @@ pub async fn is_active(
     #|SELECT id
     #|FROM "user"
     #|WHERE id = $1
-    #|  AND status = 'active'
+    #|  AND status = 'active' FOR SHARE
   tx.query_opt(sql, params=[user_id.0]) is Some(_)
 }
 

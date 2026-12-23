@@ -114,6 +114,8 @@ pub async fn blob_garbage_total(@database.Database) -> Int64
 
 pub async fn blob_pending_cleanup(@database.Database, String) -> Bool
 
+pub async fn block_policy_reconciliation(@database.Database) -> Unit
+
 pub async fn block_revision(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn blocked_writers(@database.DbTransaction) -> Int64
@@ -464,6 +466,8 @@ pub async fn mark_merge_running(@database.Database, String, Int64) -> Int32
 
 pub async fn mark_pending_unready(@database.Database) -> Int32
 
+pub async fn mark_reconciliation_page(@database.Database) -> Unit
+
 pub async fn matrix_entry_count(@database.Database) -> Int64
 
 pub async fn matrix_json(@database.Database, @ids.Id[@ids.RunTag]) -> String
@@ -688,6 +692,8 @@ pub async fn restore_invitation(@database.Database) -> Int32
 
 pub async fn restore_public_visibility(@database.Database) -> Int32
 
+pub async fn restore_reconciliation_and_block_audit(@database.Database) -> Unit
+
 pub async fn restore_reset(@database.Database) -> Unit
 
 pub async fn restore_transferred_repository(@database.Database) -> Unit
@@ -747,6 +753,8 @@ pub async fn scheduled_groups(@database.Database) -> Array[ScheduledGroupsRow]
 pub async fn scheduled_job_keys(@database.Database, @ids.Id[@ids.RunTag], Int64) -> Array[ScheduledJobKeysRow]
 
 pub async fn scheduled_minute(@database.Database) -> Int64
+
+pub async fn scheduling_state(@database.Database) -> (Int64, Int64, Int64)
 
 pub async fn schema_version(@database.Database) -> Int64
 

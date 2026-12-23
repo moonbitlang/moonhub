@@ -93,7 +93,7 @@ pub async fn Coordinator::save_deployment_environment(
       name,
     )
   })
-  self.advance_all_runs()
+  self.reconcile_after_policy_commit()
 }
 
 ///|
@@ -131,7 +131,7 @@ pub async fn Coordinator::delete_deployment_environment(
       name,
     )
   })
-  self.advance_all_runs()
+  self.reconcile_after_policy_commit()
 }
 
 ///|
@@ -227,4 +227,14 @@ pub async fn save_deployment_value(
       environment + "/" + name,
     )
   })
+}
+
+///|
+/// The policy and audit record are durable. The background loop retries scheduling.
+async fn Coordinator::reconcile_after_policy_commit(self : Coordinator) -> Unit {
+  self.advance_all_runs() catch {
+    err if @async.is_being_cancelled() => raise err
+    _ =>
+      println("pipeline reconciliation after deployment policy commit failed")
+  }
 }
