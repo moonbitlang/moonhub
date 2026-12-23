@@ -118,6 +118,10 @@ pub async fn Coordinator::register_runner(
     tx.lock(ProviderSet)
     let hash = @identity.hash_token(registration_token)
     let credential_hash = @identity.hash_token(request.provider_token)
+    tx.lock_all(exclusive=[
+      RunnerCredential(hash),
+      RunnerCredential(credential_hash),
+    ])
     let row = @queries.registration_provider(tx, request.name, hash)
     guard row is Some(row) else {
       raise @domain.Unauthorized(message="Invalid provider registration.")
@@ -139,7 +143,7 @@ pub async fn Coordinator::register_runner(
       }
       return ()
     }
-    guard @queries.credential_conflict(tx, credential_hash) is None else {
+    guard @queries.unused_credentials(tx, credential_hash) else {
       raise Conflict("Credential already in use.")
     }
     guard @queries.active_attempt(tx, id) is None else {
@@ -385,19 +389,20 @@ pub async fn Coordinator::register_worker(
     raise @domain.BadRequest(message="Invalid worker key.")
   }
   self.pool.with_transaction(tx => {
+    let hash = @identity.hash_token(request.token)
+    tx.lock(RunnerCredential(hash))
     @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let parent = authenticate_provider(tx.reader(), token)
     let id : Int64 = parent.id
     guard !(parent.mode : String).is_empty() else {
       raise @domain.BadRequest(message="Not a managed provider.")
     }
-    let hash = @identity.hash_token(request.token)
     if @queries.worker_key(tx, id, request.key) is Some(existing) {
       guard (existing.token_hash : String) == hash else {
         raise Conflict("Worker key already registered.")
       }
     } else {
-      guard @queries.credential_conflict(tx, hash) is None else {
+      guard @queries.unused_credentials(tx, hash) else {
         raise Conflict("Credential already in use.")
       }
       let now = (self.clock)()

@@ -44,6 +44,7 @@ pub async fn Coordinator::save_deployment_environment(
   }
   self.pool.with_transaction(tx => {
     tx.lock(Schedule(scope.id.0))
+    tx.lock(PipelineConfig(scope.id.0))
     for reviewer in reviewers {
       guard @queries.valid_reviewer(tx, scope.id, reviewer) else {
         raise @domain.BadRequest(
@@ -59,7 +60,9 @@ pub async fn Coordinator::save_deployment_environment(
         expected_environment_id.unwrap_or(id) == id else {
         raise Conflict("Environment changed; reload before saving.")
       }
-      ignore(@queries.update_reviewers(tx, reviewers, id))
+      guard @queries.update_reviewers(tx, reviewers, id, version) == 1 else {
+        raise Conflict("Environment configuration changed. Reload settings.")
+      }
       ignore(@queries.cancel_environment_attempts(tx, (self.clock)(), id))
       ignore(@queries.release_environment_slots(tx, id))
       ignore(@queries.reset_environment_jobs(tx, id))
@@ -72,9 +75,15 @@ pub async fn Coordinator::save_deployment_environment(
           message="A repository supports at most 64 deployment environments.",
         )
       }
-      ignore(
-        @queries.insert_environment(tx, scope.id, name.to_lower(), reviewers),
-      )
+      guard @queries.insert_environment(
+          tx,
+          scope.id,
+          name.to_lower(),
+          reviewers,
+        ) ==
+        1 else {
+        raise Conflict("Environment configuration changed. Reload settings.")
+      }
     }
     @audit.record_audit(
       tx,
@@ -99,6 +108,7 @@ pub async fn Coordinator::delete_deployment_environment(
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_transaction(tx => {
     tx.lock(Schedule(scope.id.0))
+    tx.lock(PipelineConfig(scope.id.0))
     let row = @queries.find_environment_version(tx, scope.id, name, version)
 
     guard row is Some(row) else {
@@ -110,7 +120,9 @@ pub async fn Coordinator::delete_deployment_environment(
     }
     ignore(@queries.cancel_environment_attempts(tx, (self.clock)(), id))
     ignore(@queries.cancel_environment_jobs(tx, id))
-    ignore(@queries.delete_environment(tx, id))
+    guard @queries.delete_environment(tx, id, version) == 1 else {
+      raise Conflict("Environment configuration changed. Reload settings.")
+    }
     @audit.record_audit(
       tx,
       scope.id,
@@ -152,6 +164,7 @@ pub async fn save_deployment_value(
     }
   }
   pool.with_transaction(tx => {
+    tx.lock(PipelineConfig(scope.id.0))
     let row = @queries.find_environment(tx, scope.id, environment)
 
     guard row is Some(row) else {
@@ -189,11 +202,22 @@ pub async fn save_deployment_value(
           )
         }
       }
-      ignore(
-        @queries.save_environment_value(tx, id, name.to_upper(), value, secret),
-      )
+      guard @queries.save_environment_value(
+          tx,
+          id,
+          name.to_upper(),
+          value,
+          secret,
+          version,
+        ) ==
+        1 else {
+        raise Conflict("Environment configuration changed. Reload settings.")
+      }
     } else {
-      ignore(@queries.delete_environment_value(tx, id, name, secret))
+      guard @queries.delete_environment_value(tx, id, name, secret, version) ==
+        1 else {
+        raise Conflict("Environment configuration changed. Reload settings.")
+      }
     }
     @audit.record_audit(
       tx,

@@ -253,6 +253,8 @@ pub async fn Coordinator::claim(
   ignore(self.expire_attempts())
   self.advance_all_runs()
   self.pool.with_transaction(tx => {
+    let hash = @identity.hash_token(request.attempt_token)
+    tx.lock(RunnerCredential(hash))
     @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let now = (self.clock)()
     let worker_id = @queries.worker_id(tx, @identity.hash_token(token))
@@ -289,7 +291,6 @@ pub async fn Coordinator::claim(
       )
     }
     @queries.provider_seen(tx, provider_id, now)
-    let hash = @identity.hash_token(request.attempt_token)
     let previous = @queries.previous_claim(
       tx,
       provider_id,
@@ -368,6 +369,14 @@ pub async fn Coordinator::claim(
         guard candidate is Some(candidate) else { return None }
         guard candidate.job.decode() is Some(job) else { raise InvalidRecord }
         if supports_job(request, job) &&
+          (
+            job.deployment_environment.is_empty() ||
+            tx.try_lock(Schedule(candidate.repository_id), shared=true)
+          ) &&
+          (
+            job.runner_group.is_empty() ||
+            @queries.lock_claim_group(tx, job.runner_group)
+          ) &&
           @queries.lock_candidate(tx, candidate.run_id, candidate.id) {
           // Use a fresh statement snapshot for matrix limits and routing.
           if @queries.next_candidate(

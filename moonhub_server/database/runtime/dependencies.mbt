@@ -40,6 +40,7 @@ pub async fn delete_grant(
   kind : String,
   target : String,
   reference : String,
+  version : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -47,8 +48,8 @@ pub async fn delete_grant(
     #|WHERE repository_id = $1
     #|  AND kind = $2
     #|  AND target = $3
-    #|  AND reference = $4
-  tx.execute(sql, params=[repository_id.0, kind, target, reference])
+    #|  AND reference = $4 AND version = $5
+  tx.execute(sql, params=[repository_id.0, kind, target, reference, version])
 }
 
 ///|
@@ -60,7 +61,7 @@ pub async fn insert_grant(
   reference : String,
   source : @domain.RepositoryId?,
   credential : String?,
-) -> Int64 {
+) -> Int64? {
   let sql =
     // language = SQL
     #|INSERT INTO pipeline_dependency_grant (
@@ -73,8 +74,9 @@ pub async fn insert_grant(
     #|  version
     #|)
     #|VALUES ($1, $2, $3, $4, NULLIF(CAST($5 AS BIGINT), 0), NULLIF($6, ''), 1)
+    #|ON CONFLICT DO NOTHING
     #|RETURNING id
-  let row = tx.query_one(sql, params=[
+  let row = tx.query_opt(sql, params=[
     repository_id.0,
     kind,
     target,
@@ -82,7 +84,7 @@ pub async fn insert_grant(
     source.map(id => id.0).unwrap_or(0L),
     credential.unwrap_or(""),
   ])
-  row.get_name("id")
+  row.map(row => row.get_name("id"))
 }
 
 ///|

@@ -123,32 +123,6 @@ pub async fn provider_labels(
 }
 
 ///|
-pub async fn credential_conflict(
-  tx : @database.DbTransaction,
-  credential_hash : String,
-) -> Unit? {
-  let sql =
-    // language = SQL
-    #|SELECT id
-    #|FROM pipeline_provider
-    #|WHERE token_hash = $1
-    #|  OR registration_hash = $2
-    #|UNION
-    #|SELECT id
-    #|FROM pipeline_worker
-    #|WHERE token_hash = $3
-    #|UNION
-    #|SELECT id
-    #|FROM pipeline_job_attempt
-    #|WHERE token_hash = $4
-  tx
-  .query_opt(sql, params=[
-    credential_hash, credential_hash, credential_hash, credential_hash,
-  ])
-  .map(_ => ())
-}
-
-///|
 pub async fn active_attempt(tx : @database.DbTransaction, id : Int64) -> Unit? {
   let sql =
     // language = SQL

@@ -457,3 +457,37 @@ pub async fn exhaust_dependency_requests(
     #|WHERE token_hash = $1
   client.execute(sql, params=[token_hash])
 }
+
+///|
+pub async fn blocked_writers(tx : @database.DbTransaction) -> Int64 {
+  let sql =
+    // language = SQL
+    #|WITH RECURSIVE blocked(pid) AS (
+    #|  SELECT pg_backend_pid()
+    #|  UNION
+    #|  SELECT l.pid FROM pg_locks l JOIN blocked b ON b.pid = ANY(pg_blocking_pids(l.pid))
+    #|  WHERE NOT l.granted
+    #|)
+    #|SELECT count(*) - 1 AS n FROM blocked
+  tx.query_one(sql).get_name("n")
+}
+
+///|
+pub async fn hold_runner_group(
+  tx : @database.DbTransaction,
+  name : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_runner_group WHERE name = $1 FOR UPDATE
+  ignore(tx.query_one(sql, params=[name]))
+}
+
+///|
+pub async fn fill_variable_quota(pool : @database.Database) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO repository_variable(repository_id, name, value)
+    #|SELECT 1, 'KEY_' || i, '' FROM generate_series(1,499) i
+  ignore(pool.execute(sql))
+}

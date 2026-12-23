@@ -61,6 +61,7 @@ pub async fn save_dependency_grant(
     None
   }
   pool.with_transaction(tx => {
+    tx.lock(PipelineConfig(scope.id.0))
     let existing = @queries.grant_version(tx, scope.id, kind, target, reference)
 
     guard existing.unwrap_or(0L) == version else {
@@ -76,19 +77,33 @@ pub async fn save_dependency_grant(
     // The AUTOINCREMENT identity is also the opaque revision. Replacing
     // the row atomically prevents stale writes after deletion/recreation;
     // in-flight downloads also reject the changed grant identity.
-    ignore(@queries.delete_grant(tx, scope.id, kind, target, reference))
+    if existing is Some(_) || delete {
+      guard @queries.delete_grant(
+          tx,
+          scope.id,
+          kind,
+          target,
+          reference,
+          version,
+        ) ==
+        1 else {
+        raise Conflict("dependency grant changed")
+      }
+    }
     if !delete {
-      let revision : Int64 = @queries.insert_grant(
-        tx,
-        scope.id,
-        kind,
-        target,
-        reference,
-        source,
-        credential,
-      )
-
-      ignore(@queries.set_grant_revision(tx, revision))
+      guard @queries.insert_grant(
+          tx,
+          scope.id,
+          kind,
+          target,
+          reference,
+          source,
+          credential,
+        )
+        is Some(revision) &&
+        @queries.set_grant_revision(tx, revision) == 1 else {
+        raise Conflict("dependency grant changed")
+      }
     }
   })
 }

@@ -116,6 +116,8 @@ pub async fn blob_pending_cleanup(@database.Database, String) -> Bool
 
 pub async fn block_revision(@database.DbTransaction, String, Int64) -> Int32
 
+pub async fn blocked_writers(@database.DbTransaction) -> Int64
+
 pub let bob_id : @ids.Id[@ids.UserTag]
 
 pub async fn bob_membership(@database.Database) -> Bool
@@ -332,6 +334,8 @@ pub async fn fail_workflow_check(@database.Database, Int64, String) -> Int32
 
 pub async fn failed_cleanup_count(@database.Database) -> Int32
 
+pub async fn fill_variable_quota(@database.Database) -> Unit
+
 pub async fn finish_demo_transfer(@database.Database) -> Unit
 
 pub async fn finish_mirror_sync(@database.Database, Int64) -> Int32
@@ -367,6 +371,8 @@ pub async fn hide_provider_labels(@database.Database) -> Unit
 pub async fn hide_public_repository(@database.Database) -> Int32
 
 pub async fn hold_provider_and_cursor(@database.DbTransaction, Int64) -> Unit
+
+pub async fn hold_runner_group(@database.DbTransaction, String) -> Unit
 
 pub async fn insert_legacy_run(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
 

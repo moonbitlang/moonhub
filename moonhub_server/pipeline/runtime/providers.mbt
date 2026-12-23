@@ -137,17 +137,13 @@ pub async fn Coordinator::create_provider(
   ]
   self.pool.with_transaction(tx => {
     tx.lock(ProviderSet)
-    guard @queries.provider_exists(tx, name, @identity.hash_token(token))
-      is None &&
-      @queries.provider_token_conflict(tx, @identity.hash_token(token)) is None else {
+    let hash = @identity.hash_token(token)
+    tx.lock(RunnerCredential(hash))
+    guard @queries.provider_named(tx, name) is None &&
+      @queries.unused_credentials(tx, hash) else {
       raise Conflict("provider name or credential already exists")
     }
-    let id : Int64 = @queries.insert_provider(
-      tx,
-      name,
-      @identity.hash_token(token),
-      scope.value(),
-    )
+    let id : Int64 = @queries.insert_provider(tx, name, hash, scope.value())
     for label in labels {
       let _ = @queries.add_label(tx, id, label)
     }
@@ -249,6 +245,7 @@ pub async fn Coordinator::ensure_provider(
   let hash = @identity.hash_token(token)
   self.pool.with_transaction(tx => {
     tx.lock(ProviderSet)
+    tx.lock(RunnerCredential(hash))
     let existing = @queries.provider_named(tx, name)
     if existing is Some(row) {
       guard (row.token_hash : String) == hash else {
@@ -281,7 +278,7 @@ pub async fn Coordinator::ensure_provider(
     let row = if existing is Some(row) {
       row
     } else {
-      guard @queries.new_provider_conflict(tx, hash) is None else {
+      guard @queries.unused_credentials(tx, hash) else {
         raise Conflict("provider credential is already in use")
       }
       @queries.ensure_provider(tx, name, hash)

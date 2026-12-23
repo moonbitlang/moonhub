@@ -221,6 +221,7 @@ pub async fn insert_run_snapshot(
   guard @queries.lock_schedule_scope(tx, scope.0, wait=true) else {
     raise @domain.NotFound(message="repository is no longer available")
   }
+  tx.lock(PipelineConfig(scope.0), shared=true)
   let (data, context) = match request {
     Initial(trigger, data) => {
       let saved = trigger.context(data.repository, data.sha)

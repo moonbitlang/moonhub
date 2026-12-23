@@ -716,6 +716,7 @@ pub async fn active_attempt_count(
 
 ///|
 pub struct Candidate {
+  repository_id : Int64
   id : @ids.JobId
   run_id : @ids.RunId
   job : JobDefinition
@@ -733,6 +734,7 @@ pub async fn next_candidate(
     #|SELECT
     #|  queued.id,
     #|  queued.run_id,
+    #|  r.repository_id,
     #|  j.job_key,
     #|  r.definition_version,
     #|  r.definition_json,
@@ -768,6 +770,7 @@ pub async fn next_candidate(
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     run_id: @ids.Id::new(row.get_name("run_id")),
+    repository_id: row.get_name("repository_id"),
     job: definition(row),
   })
 }

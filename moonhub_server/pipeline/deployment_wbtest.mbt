@@ -146,6 +146,16 @@ async test "deployment waits after dependencies without capacity or credentials 
       assert_eq((@db_test.job_slot_count(pool, pending.job_id) : Int64), 0L)
       assert_eq((@db_test.job_attempt_count(pool, pending.job_id) : Int64), 0L)
     }
+    pool.with_transaction(tx => {
+      tx.lock(Schedule(run.repository_id.0))
+      assert_true(
+        c.runtime.claim(
+          provider_secret,
+          claim_request(id="2", secret="c".repeat(64)),
+        )
+        is None,
+      )
+    })
     let stage = c.runtime
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
       .unwrap()
