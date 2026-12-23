@@ -174,6 +174,24 @@ class ImageBuilderTest(unittest.TestCase):
                 REGION,
             )
 
+    def test_linux_vm_policy_installs_and_probes_the_guest_without_a_task_image(self):
+        pool = {key: value for key, value in LINUX.items() if not key.startswith('base_task_')}
+        pool['execution'] = 'vm'
+        policy = dict(bucket='runner', pools={'linux': pool, 'windows': WINDOWS})
+        release.build_policy(policy, ACCOUNT, REGION)
+        document = release.component(pool, REVISION, 's3://runner/bundle', MANIFEST, REGION)
+        commands = json.dumps(document)
+        self.assertIn(MANIFEST, commands)
+        self.assertIn('base64 -d | bash -s -- /var/tmp/moonhub-release-runtime.tar ubuntu-22.04', commands)
+        self.assertIn('moonhub-ci-host probe', commands)
+        self.assertIn('sudo -n true', commands)
+        for legacy in ('docker pull', '--privileged', '/var/lib/docker'):
+            self.assertNotIn(legacy, commands)
+        for key in ('base_task_image', 'base_task_id'):
+            bad_pool = dict(pool, **{key: LINUX[key]})
+            with self.assertRaisesRegex(ValueError, 'cannot specify a base task image'):
+                release.build_policy(dict(bucket='runner', pools={'linux': bad_pool, 'windows': WINDOWS}), ACCOUNT, REGION)
+
     def test_exact_artifact_is_installed_and_tested_on_cold_boot(self):
         for pool in (LINUX, WINDOWS):
             document = release.component(pool, REVISION, 's3://runner/bundle', MANIFEST, REGION)

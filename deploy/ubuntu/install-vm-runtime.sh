@@ -1,0 +1,46 @@
+#!/bin/bash
+# Install a verified release bundle onto a clean and dedicated Ubuntu EC2 base.
+set -Eeuo pipefail
+umask 022
+[ "$(id -u)" = 0 ]
+[ "$#" = 2 ]
+bundle=$1 selector=$2
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+. /etc/os-release
+case "$selector" in ubuntu-22.04|ubuntu-24.04) ;; *) fail 'Unsupported Ubuntu release selector.' ;; esac
+[ "$ID-$VERSION_ID" = "$selector" ] && [ "$(uname -m)" = x86_64 ] || fail 'Linux VM base must match the release Ubuntu distribution and AMD64 architecture.'
+for path in /run/moonhub-runner/bootstrap.json /root/.docker/config.json \
+  /root/.aws/credentials /var/lib/amazon/ssm/credentials; do
+  [ ! -e "$path" ] && [ ! -L "$path" ] || fail 'Linux VM base contains credentials.'
+done
+containers=$(docker --host unix:///var/run/docker.sock ps -aq)
+volumes=$(docker --host unix:///var/run/docker.sock volume ls -q)
+[ -z "$containers" ] && [ -z "$volumes" ] || fail 'Linux VM base contains Docker containers or volumes.'
+[ "$(stat -c %G /var/run/docker.sock)" = docker ] || fail 'The local Docker socket must be owned by the docker group.'
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+tar -xf "$bundle" -C "$work"
+for executable in moonhub-runner moonhub-runner-step xxd node; do
+  install -m 0755 "$work/bin/$executable" /usr/local/bin/
+done
+install -D -m 0755 "$work/node20/bin/node" /opt/actions/node20/bin/node
+install -d -m 0755 /usr/local/lib/node_modules
+rm -rf -- /usr/local/lib/moonhub/actions /usr/local/lib/node_modules/npm
+install -d -m 0755 /usr/local/lib/moonhub/actions
+cp -a "$work/actions/." /usr/local/lib/moonhub/actions/
+cp -a "$work/npm" /usr/local/lib/node_modules/npm
+ln -sfn ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+ln -sfn ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+if ! getent passwd moonhub-job >/dev/null; then
+  groupadd --gid 10001 moonhub-job
+  useradd --uid 10001 --gid moonhub-job --groups docker --no-create-home \
+    --home-dir /var/lib/moonhub-job --shell /usr/sbin/nologin moonhub-job
+fi
+[ "$(id -u moonhub-job)" = 10001 ] && [ "$(id -g moonhub-job)" = 10001 ] || fail 'Unexpected UID or GID for moonhub-job.'
+install -d -m 0755 /var/lib/moonhub-job
+[ -z "$(ls -A /var/lib/moonhub-job)" ] || fail 'Linux VM base contains prior job state.'
+printf 'moonhub-job ALL=(ALL) NOPASSWD: ALL\n' > "$work/sudoers"
+visudo -cf "$work/sudoers"
+install -m 0440 "$work/sudoers" /etc/sudoers.d/moonhub-job
+install -D -m 0755 "$work/ci-host.sh" /usr/local/libexec/moonhub-ci-host
+install -D -m 0444 /dev/null /etc/moonhub/linux-vm

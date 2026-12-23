@@ -97,8 +97,7 @@ security-group inbound rules empty.
 
 ## Launch template and initial enrollment
 
-Build the matching Ubuntu CI image and prepare an unenrolled Ubuntu 24.04 x64
-AMI following [Single-use Linux CI](../docs/linux-ci-runner.md). Supply its AMI ID
+Prepare an unenrolled Ubuntu 24.04 x64 VM Runner AMI following [Single-use Linux CI](../docs/linux-ci-runner.md). Supply its AMI ID
 to `deploy/asg-vm-pool.yml` with `GuestPlatform=linux`. Configure the stack's
 ASG name, launch template and bootstrap prefix in `production.env`. The
 controller uses numeric template version 1 on enrollment. On later AMI

@@ -66,6 +66,10 @@ pub async fn run_worker(base : Options, token : String) -> Unit {
     run_windows_vm_worker(base, token)
     return
   }
+  if base.mode == LinuxCI && @fs.exists("/etc/moonhub/linux-vm") {
+    run_linux_vm_worker(base, token)
+    return
+  }
   let workspace : Ref[PreparedWorkspace?] = Ref(None)
   let release_workspace : async () -> Unit = () => {
     if workspace.val is Some(prepared) {
@@ -390,7 +394,7 @@ async fn run_backend_worker(
           })
         }
       }
-      if (base.mode == WindowsVM || base.mode == MacOSVM) &&
+      if base.execution_mode() is Some(_) &&
         snapshot.isolation_revision != Some(applied.val) {
         @async.sleep(base.poll_ms)
         continue

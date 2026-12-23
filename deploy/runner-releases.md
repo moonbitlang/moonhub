@@ -7,9 +7,8 @@ AMIs for the selected Linux or Windows pools. It extracts the Linux runtime
 from the tested Ubuntu images in the verified release archive and uses the
 checksum-verified Windows bundle for Windows builds. Each selected pool gets
 a private, encrypted AMI that passes a test on a fresh EC2 instance.
-The Linux test starts the task image through its configured entrypoint and
-requires its Docker daemon and runner probe to start within the job lease.
-It also runs `xxd` as the task user in the assembled image.
+The Linux VM test probes the installed Runner as the job user on a fresh guest,
+including access to the local Docker Engine and job tools.
 
 The release job validates AMI provenance, stages numeric launch template
 versions for every selected pool, then sets each template's default version.
@@ -49,18 +48,14 @@ rebuild all pools.
    outbound S3, SSM and the installer dependencies required by the base AMIs.
    Check the regional Image Builder and EC2 quotas for one concurrent build
    per configured pool.
-3. Prepare trusted, never-enrolled base AMIs. A Linux base needs AMD64 Ubuntu,
-   Docker, AWS CLI and SSM. Grant the builder instance role read access to the
-   pool's `linux-ci-v1` task image in ECR.
-   Image Builder authenticates to the account's regional ECR repository, pulls
-   the configured image reference and verifies its image ID before building
-   the runner AMI.
-   Pull the exact ECR reference on the Linux AMD64 base AMI before running
-   `docker image inspect --format '{{.Id}}' IMAGE` to record `base_task_id`.
-   Docker's containerd image store can report the registry image digest as
-   the image ID. The release overlays the runner, step launcher, Actions runtime,
-   and `xxd` from the selected Ubuntu image onto this base. Use a
-   runtime `selector` no newer than either the host or the container distribution.
+3. Prepare trusted, never-enrolled base AMIs. A native Linux pool uses
+   `execution: vm` in the release policy and an Ubuntu AMD64 base matching its
+   `selector`. Prepare Docker, AWS CLI, SSM, sudo, Git, and the pool's workflow
+   tools on the base. Image Builder installs the release runtime on that guest.
+   While a pool is still using its legacy task image, omit `execution` and retain
+   `base_task_image` and `base_task_id`. Check the task image ID on the Image
+   Builder host with `docker image inspect --format '{{.Id}}' IMAGE` and give its
+   builder role read access to the account's regional ECR repository.
    A Windows base needs Windows Server 2025 x64, EC2Launch v2, SSM Agent,
    AWS CLI 2.38.6 and Visual Studio Build Tools 17.14.37906.3 with SDK 26100.
    The release build verifies those pinned versions and reuses them when present.
@@ -130,8 +125,7 @@ rebuild all pools.
          "root_device": "/dev/sda1",
          "disk_gib": 40,
          "selector": "ubuntu-24.04",
-         "base_task_image": "123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base:ubuntu24",
-         "base_task_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+         "execution": "vm"
        },
        "windows": {
          "platform": "Windows",

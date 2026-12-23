@@ -112,23 +112,6 @@ fn container_args(
 }
 
 ///|
-async fn read_bounded(
-  reader : @process.ReadFromProcess,
-  limit : Int32,
-) -> String {
-  let bytes : Array[Byte] = []
-  while reader.read_some(max_len=4096) is Some(chunk) {
-    // Continue draining a noisy subprocess after reaching the retained limit.
-    for byte in chunk {
-      if bytes.length() < limit {
-        bytes.push(byte)
-      }
-    }
-  }
-  @utf8.decode_lossy(Bytes::from_array(bytes))
-}
-
-///|
 async fn run_container(
   options : Options,
   assignment : @protocol.Assignment,
@@ -147,57 +130,13 @@ async fn run_container(
       "process"
     },
   )
-  @async.with_timeout(
+  run_assignment_process(
+    options.docker,
+    args,
+    docker_environment(options),
     assignment.job.timeout_minutes * 60000 + 90000,
-    () => {
-      // Reader handles must outlive their task group, including cancellation
-      // of the Docker client while an overlapped Windows read is pending.
-      let (stdout, stdout_writer) = @process.read_from_process()
-      defer stdout.close()
-      let (stderr, stderr_writer) = @process.read_from_process()
-      defer stderr.close()
-      let (stdin, stdin_writer) = @process.write_to_process()
-      defer stdin_writer.close()
-      @async.with_task_group(group => {
-        let process = @process.spawn(
-          group,
-          options.docker,
-          args,
-          inherit_env=false,
-          extra_env=docker_environment(options),
-          stdin~,
-          stdout=stdout_writer,
-          stderr=stderr_writer,
-          cancel_handler=@process.graceful_cancel(timeout=15000),
-        )
-        let output = group.spawn(() => read_bounded(stdout, 65536))
-        let diagnostic = group.spawn(() => read_bounded(stderr, 8192))
-        group.spawn_bg(() => {
-          stdin_writer.write(attempt_token + "\n")
-          stdin_writer.close()
-        })
-        let code = process.wait()
-        let output = output.wait()
-        let diagnostic_text = diagnostic.wait()
-        if code != 0 && !diagnostic_text.trim().is_empty() {
-          println(
-            "pipeline provider: docker: \{diagnostic_text.replace_all(old=attempt_token, new="[REDACTED]").trim()}",
-          )
-        }
-        let report : @protocol.RunnerCompletion = @json.from_json(
-          @json.parse(output.trim()),
-        ) catch {
-          _ => raise DockerFailure(code)
-        }
-        let reported = report.reported
-        if !reported {
-          // Keep provider logs generic: Docker diagnostics can contain user output.
-          println("pipeline provider: runner returned an unconfirmed result")
-        }
-        { code, reported, }
-      })
-    },
-    error=Stopped,
+    attempt_token,
+    docker_diagnostics=true,
   )
 }
 

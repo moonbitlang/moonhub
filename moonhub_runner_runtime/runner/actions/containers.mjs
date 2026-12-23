@@ -53,7 +53,17 @@ function ownedId(id) {
 }
 async function isolated(config, adapters) {
   if (process.platform !== 'linux' || config.container_isolation !== true) throw new Error('Containers require an explicitly isolated Linux CI provider');
-  if (!adapters.docker && (await fs.readFile('/run/moonhub-ci/profile', 'utf8')).trim() !== 'linux-ci-v1') throw new Error('Job-local Docker isolation is unavailable');
+  if (!adapters.docker) {
+    const profile = '/run/moonhub-ci/profile';
+    const marker = await fs.lstat(profile);
+    if (!marker.isFile() || marker.uid !== 0 || (marker.mode & 0o022) !== 0 || marker.size !== 12) {
+      throw new Error('Job-local Docker isolation is unavailable');
+    }
+    const value = await fs.readFile(profile, 'utf8');
+    if (value !== 'linux-ci-v1\n' && (value !== 'linux-vm-v1\n' || process.geteuid() !== 10001)) {
+      throw new Error('Job-local Docker isolation is unavailable');
+    }
+  }
 }
 function clientEnvironment(values = {}) {
   // Never accept workflow-selected Docker hosts, client configuration, TLS or

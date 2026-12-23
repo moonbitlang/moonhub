@@ -94,6 +94,8 @@ async fn validate_assignment(
         "Windows VM executor requires an isolated guest and an elevated local job account."
       } else if options.mode == MacOSVM {
         "macOS VM executor requires a virtualized macOS guest and its dedicated administrator account."
+      } else if options.mode == LinuxCI {
+        "Linux CI requires a prepared single-use execution environment."
       } else {
         "runner requires an isolated non-administrator container; --unsafe-local is for trusted tests only"
       },
@@ -720,8 +722,8 @@ async fn Runtime::cleanup_processes(self : Runtime) -> Unit {
   }
   if self.options.mode != UnsafeLocal {
     kill_namespace()
-    // Privileged job descendants can change UID. The outside worker removes
-    // the entire container; the ASG controller then terminates the instance.
+    // Privileged job descendants can change UID. The ASG controller retires
+    // the entire guest after the job reaches a terminal state.
     if self.options.mode == LinuxCI {
       guard containers_clean else { raise Stopped("lost") }
       return

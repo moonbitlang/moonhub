@@ -124,7 +124,8 @@ int main(int argc, char **argv) {
   if (setsid() < 0) return 125;
 #ifdef __linux__
   if (linux_ci) {
-    if (!moonhub_ci_profile()) return 125;
+    int profile = moonhub_ci_profile();
+    if (profile == 0 || (profile == 2 && geteuid() != 10001)) return 125;
   } else if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return 125;
 #else
   if (linux_ci) return 125;

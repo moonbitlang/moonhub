@@ -113,7 +113,7 @@ async fn run(args : ArrayView[String]) -> Int32 {
           @argparse.FlagArg(
             "linux-ci",
             long="linux-ci",
-            about="Opt in a dedicated single-use Linux CI ASG with privileged task containers.",
+            about="Enroll a dedicated single-use Linux CI ASG.",
           ),
           @argparse.FlagArg(
             "windows-vm",
