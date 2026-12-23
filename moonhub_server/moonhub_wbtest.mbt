@@ -4,15 +4,18 @@ test "native entry point discovers server and management commands" {
   guard parser.parse_outcome(argv=["--help"]) is Help(help) else {
     fail("native root help is unavailable")
   }
-  for name in ["serve", "provider", "runner", "repo-create", "pipeline-rerun"] {
+  for
+    name in [
+      "serve", "migrate", "provider", "runner", "repo-create", "pipeline-rerun",
+    ] {
     assert_true(help.contains(name), msg=name)
   }
   assert_false(help.contains("ssh-authorized-key"))
   assert_false(help.contains("job-git-hook"))
   for
     command in [
-      "repo-create", "deploy-key-add", "storage-check", "oidc-check", "provider",
-      "runner",
+      "migrate", "repo-create", "deploy-key-add", "storage-check", "oidc-check",
+      "provider", "runner",
     ] {
     guard parser.parse_outcome(argv=[command, "--help"]) is Help(direct) &&
       parser.parse_outcome(argv=["help", command]) is Help(nested) else {

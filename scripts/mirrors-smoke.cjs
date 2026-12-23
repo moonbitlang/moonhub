@@ -7,7 +7,7 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const root = path.resolve(__dirname, '..');
 const { chromium } = require(path.join(root, 'js/node_modules/playwright'));
 const review = path.join(root, '_build/mirrors-smoke');
@@ -31,7 +31,6 @@ async function until(check, message) {
 (async () => {
   fs.mkdirSync(review, { recursive: true });
   fs.mkdirSync(path.join(temp, 'repos'));
-  fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   delete env.MOONHUB_SSH_IMPORT_ROOT; delete env.MOONHUB_IMPORT_SSH;
   const hostKeys = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB';
@@ -44,6 +43,7 @@ async function until(check, message) {
   const port = listener.address().port; await new Promise(r => listener.close(r));
   const base = 'http://127.0.0.1:' + port;
   const log = fs.openSync(path.join(temp, 'server.log'), 'w', 0o600);
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   server = spawn(binary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], { cwd: temp, env, stdio: ['ignore', log, log] });
   fs.closeSync(log);
   await until(async () => { if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(temp, 'server.log'), 'utf8')); try { return (await fetch(base + '/-/login')).ok; } catch { return false; } }, 'server did not start');

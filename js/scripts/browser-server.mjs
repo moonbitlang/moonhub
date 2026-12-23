@@ -1,11 +1,11 @@
 // Disposable browser fixtures only; never opens a development or deployed DB.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createTestDatabase, PostgresFixture } from '../../scripts/fixtures/postgres.cjs';
+import { createTestDatabase, migrateTestDatabase, PostgresFixture } from '../../scripts/fixtures/postgres.cjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = mkdtempSync(join(tmpdir(), 'moonhub-browser-'));
@@ -224,8 +224,9 @@ try {
   git(['update-ref', 'refs/heads/pr-ux-checks-base', uxBase]);
   for (const name of ['pr-ux-feature', 'pr-ux-files', 'pr-ux-review', 'pr-ux-stale', 'pr-ux-inline', 'pr-ux-checks']) git(['update-ref', `refs/heads/${name}`, uxParent]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
-  cpSync(join(root, 'db'), join(directory, 'db'), { recursive: true });
-  server = spawn(join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe'), [repos,
+  const binary = join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
+  migrateTestDatabase(binary, database);
+  server = spawn(binary, [repos,
     '--assets', join(root, 'assets'), '--host', '127.0.0.1', '--port', port,
     '--root-user', 'browser-root', '--root-password', 'browser-test-password'], {
     cwd: directory, env: { ...process.env, MOONHUB_DIFF_WORKER: join(root, '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe'), MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: join(directory, 'mail'), MOONHUB_SSH_PUBLIC_URL: 'ssh://git@ssh.example.test:2222', MOONHUB_GIT_HTTPS_ORIGIN: 'https://git.example.test' },

@@ -8,7 +8,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
@@ -42,9 +42,10 @@ async function shot(page, name, width = 1440) {
 }
 async function main() {
   fs.mkdirSync(output, { recursive: true }); fs.mkdirSync(path.join(temp, 'repos'));
-  fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true }); fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
+  fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const listener = net.createServer(); await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve)); const port = listener.address().port; await new Promise(resolve => listener.close(resolve)); base = `http://127.0.0.1:${port}`;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   server = spawn(binary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], { cwd: temp, env, stdio: ['ignore', log, log] }); fs.closeSync(log);
   for (let i = 0; i < 150; i++) { if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(output, 'server.log'), 'utf8')); try { if ((await fetch(base + '/-/login')).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   await form('/-/login', { name_key: 'root', password }); await form('/-/change-password', { new_password: password, confirm_password: password });

@@ -204,8 +204,13 @@ The server requires PostgreSQL 16 or later. Create a dedicated database and
 export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
-Web initializes an empty database on first start. Existing databases must use
-[schema 83 or 84](db/README.md).
+Before first startup, initialize the empty database from the checkout root.
+Web requires schema 84. For an existing site, follow the [offline upgrade
+instructions](db/README.md) before starting the new version.
+
+```sh
+moon run moonhub_server -- migrate
+```
 
 Use the tracked test fixture under `testdata/repos`:
 

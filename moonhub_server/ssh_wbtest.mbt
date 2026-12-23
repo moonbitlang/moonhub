@@ -26,8 +26,8 @@ test "SSH read timeouts default and explicit options override environment" {
       ),
     ] {
     let (_, options) = moonhub_command().parse(argv=args, env~).subcommand.unwrap()
-    assert_eq(ssh_read_seconds(options, "read-idle-timeout-seconds"), idle)
-    assert_eq(ssh_read_seconds(options, "read-max-seconds"), maximum)
+    assert_eq(cli_timeout_seconds(options, "read-idle-timeout-seconds"), idle)
+    assert_eq(cli_timeout_seconds(options, "read-max-seconds"), maximum)
   }
   for
     (name, variable) in [
@@ -47,7 +47,7 @@ test "SSH read timeouts default and explicit options override environment" {
           args.push("--\{name}=\{value}")
         }
         let (_, options) = moonhub_command().parse(argv=args, env~).subcommand.unwrap()
-        try ignore(ssh_read_seconds(options, name)) catch {
+        try ignore(cli_timeout_seconds(options, name)) catch {
           @domain.BadRequest(_) => ()
           err => raise err
         } noraise {

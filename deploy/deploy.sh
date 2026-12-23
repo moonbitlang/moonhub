@@ -461,6 +461,11 @@ upgrade() {
     printf 'Refusing deployment from a dirty worktree. Commit or stash changes first.\n' >&2
     exit 1
   }
+  local migration_timeout=${MOONHUB_MIGRATION_TIMEOUT:-600}
+  [[ "$migration_timeout" =~ ^[1-9][0-9]{0,6}$ ]] && [ "$migration_timeout" -le 2147483 ] || {
+    printf 'MOONHUB_MIGRATION_TIMEOUT must be an integer from 1 through 2147483 seconds\n' >&2
+    return 1
+  }
   recovery_requirements
   build_images
   validate_oidc
@@ -474,6 +479,8 @@ upgrade() {
   SWITCH_STARTED=1
   "${compose[@]}" stop
   finish_backup
+  printf 'Migrating PostgreSQL with %s before starting services...\n' "$RUNTIME_IMAGE"
+  "${compose[@]}" run --rm --no-deps --pull never -T web moonhub migrate --timeout-seconds "$migration_timeout"
   start_services
   if [ -n "${MOONHUB_SWITCH_MARKER:-}" ]; then rm -f -- "$MOONHUB_SWITCH_MARKER"; fi
   prune_backups

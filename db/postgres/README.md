@@ -28,7 +28,7 @@ to this directory. In the JSON, set `root_certificate` to
 
 ## Initialization and recovery
 
-Web handles [database initialization](../README.md).
+Run [`moonhub migrate`](../README.md) before starting Web.
 Write transactions use [resource locks](../../docs/postgres-write-locks.md)
 and Read Committed isolation. Read-only snapshots use Repeatable Read. The pool needs
 a spare connection to serve reads while a write is in progress.

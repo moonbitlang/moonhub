@@ -7,7 +7,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require('playwright');
 const { fillMarkdown } = require('./markdown-browser-helpers.cjs');
@@ -30,7 +30,6 @@ function query(sql) {
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(path.join(temp, 'repos'));
-  fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const listener = net.createServer();
   await new Promise((resolve, reject) => { listener.once('error', reject); listener.listen(0, '127.0.0.1', resolve); });
@@ -38,6 +37,7 @@ async function main() {
   await new Promise(resolve => listener.close(resolve));
   const base = `http://127.0.0.1:${port}`;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   server = spawn(binary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], { cwd: temp, env, stdio: ['ignore', log, log] });
   fs.closeSync(log);
   await until(async () => { if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(output, 'server.log'), 'utf8')); try { return (await fetch(base + '/-/login')).ok; } catch { return false; } }, 'server did not start');

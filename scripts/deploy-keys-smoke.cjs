@@ -1,4 +1,4 @@
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -56,6 +56,8 @@ async function start() {
   if (docker) {
     env.MOONHUB_POSTGRES_CONFIG_DIR = require('./fixtures/docker-postgres.cjs').postgresDirectory(temp);
     composeStarted = true;
+    dc(['up', '-d', '--wait', '--wait-timeout', '180', 'postgres']);
+    dc(['run', '--rm', '--no-deps', '--pull', 'never', '-T', 'web', 'moonhub', 'migrate']);
     dc(['up', '--no-build', '-d', '--wait', '--wait-timeout', '180']);
     base = 'http://' + dc(['port', 'web', '8080']);
     sshPort = dc(['port', 'ssh', '2222']).split(':').pop();
@@ -72,6 +74,7 @@ async function start() {
     await new Promise(resolve => listener.close(resolve));
     base = `http://127.0.0.1:${port}`;
     const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
+    migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
     server = spawn(binary, [env.MOONHUB_REPO_ROOT, '--assets', path.join(root, 'assets'), '--host', '127.0.0.1',
       '--port', String(port), '--root-user', 'root', '--root-password-file', env.MOONHUB_SMOKE_SECRET],
     { cwd: root, env, detached: true, stdio: ['ignore', log, log] });

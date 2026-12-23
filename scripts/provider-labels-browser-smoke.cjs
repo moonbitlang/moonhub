@@ -1,4 +1,4 @@
-const { createTestDatabase } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -45,7 +45,6 @@ async function capture(page, state) {
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(path.join(temp, 'repos'));
-  fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const listener = net.createServer();
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
@@ -53,6 +52,7 @@ async function main() {
   await new Promise(resolve => listener.close(resolve));
   const base = `http://127.0.0.1:${port}`;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   server = spawn(binary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], {
     cwd: temp, env, detached: true, stdio: ['ignore', log, log],
   });

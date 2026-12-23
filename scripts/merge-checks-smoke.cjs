@@ -6,7 +6,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(__dirname, '../js')] }));
 
@@ -141,7 +141,6 @@ async function executeCheck(expected, expectedWorkflow, setup = false) {
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(path.join(temp, 'repos'));
-  fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   execFileSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', path.join(root, 'moonhub_runner_runtime/runner/step-launcher.c'), '-o', path.join(temp, 'step-launcher')]);
   const listener = net.createServer();
@@ -149,6 +148,7 @@ async function main() {
   port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   base = `http://127.0.0.1:${port}`;
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   await startServer();
   await form('/-/login', { name_key: 'root', password });
   await form('/-/change-password', { new_password: password, confirm_password: password });

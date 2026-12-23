@@ -6,7 +6,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn, execFileSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { chromium, request } = require('playwright');
 
 const repo = path.resolve(__dirname, '..');
@@ -45,13 +45,13 @@ async function start() {
     } catch { /* An earlier preview may already be stopped. */ }
   }
   fs.mkdirSync(path.join(data, 'repos'), { recursive: true });
-  fs.cpSync(path.join(repo, 'db'), path.join(data, 'db'), { recursive: true });
   fs.writeFileSync(path.join(data, 'password'), password, { mode: 0o600 });
   const port = await availablePort();
   url = `http://127.0.0.1:${port}`;
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
   const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: path.join(data, 'mail') };
   for (const key of ['MOONHUB_ROOT_PASSWORD', 'MOONHUB_ROOT_PASSWORD_FILE', 'MOONHUB_SSH_PUBLIC_URL', 'MOONHUB_SSH_INTERNAL_URL']) delete env[key];
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   server = spawn(binary, [path.join(data, 'repos'), '--assets', path.join(repo, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', username, '--root-password-file', path.join(data, 'password')], { cwd: data, env, detached: true, stdio: ['ignore', log, log] });
   fs.closeSync(log);
   let ready = false;

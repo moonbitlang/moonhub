@@ -126,6 +126,8 @@ if [ "${MOONHUB_SMOKE_SKIP_BUILD:-0}" != 1 ]; then
   bash deploy/deploy.sh build-base
   "${compose[@]}" build web
 fi
+"${compose[@]}" up -d --wait --wait-timeout 180 postgres
+"${compose[@]}" run --rm --no-deps --pull never -T web moonhub migrate
 "${compose[@]}" up --no-build -d --wait --wait-timeout 180
 refresh_endpoints
 

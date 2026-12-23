@@ -7,7 +7,7 @@ const net = require('node:net');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
 const { fillMarkdown, pressMarkdown } = require('./markdown-browser-helpers.cjs');
 const root = path.resolve(__dirname, '..');
@@ -39,7 +39,6 @@ function query(sql, values) {
 }
 async function main() {
   fs.mkdirSync(output, { recursive: true });
-  fs.cpSync(path.join(root, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.mkdirSync(path.join(temp, 'repos'));
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const listener = net.createServer();
@@ -47,8 +46,15 @@ async function main() {
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   const base = `http://127.0.0.1:${port}`;
+  const webArgs = [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')];
+  const empty = spawnSync(serverBinary, webArgs, { cwd: root, env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(empty.status, 1, empty.stderr);
+  assert.match(empty.stderr, /moonhub migrate/);
+  assert.equal(query("SELECT to_regclass('moonhub_schema') AS schema")[0].schema, null);
+  migrateTestDatabase(serverBinary, database);
+  assert.equal(query('SELECT COUNT(*)::int AS n FROM invitation')[0].n, 0);
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
-  server = spawn(serverBinary, [path.join(temp, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'root', '--root-password-file', path.join(temp, 'password')], { cwd: temp, env, stdio: ['ignore', 'pipe', log] });
+  server = spawn(serverBinary, webArgs, { cwd: temp, env, stdio: ['ignore', 'pipe', log] });
   fs.closeSync(log);
   await until(async () => { if (server.exitCode !== null) throw new Error(fs.readFileSync(path.join(output, 'server.log'), 'utf8')); try { return (await fetch(base + '/-/login')).ok; } catch { return false; } }, 'server did not start');
   let cookie;

@@ -1,13 +1,16 @@
 ///|
+let database_option : @argparse.OptionArg = @argparse.OptionArg(
+  "db",
+  long="db",
+  env="MOONHUB_POSTGRES_CONFIG",
+  default_values=[""],
+  about="PostgreSQL configuration JSON file.",
+)
+
+///|
 fn management_storage_options() -> Array[@argparse.OptionArg] {
   [
-    @argparse.OptionArg(
-      "db",
-      long="db",
-      env="MOONHUB_POSTGRES_CONFIG",
-      default_values=[""],
-      about="PostgreSQL configuration JSON file.",
-    ),
+    database_option,
     @argparse.OptionArg(
       "root",
       long="root",
@@ -21,6 +24,19 @@ fn management_storage_options() -> Array[@argparse.OptionArg] {
 ///|
 fn management_commands() -> Array[@argparse.Command] {
   [
+    @argparse.Command(
+      "migrate",
+      about="Initialize or upgrade PostgreSQL with all writers stopped, then verify the schema and exit.",
+      options=[
+        database_option,
+        OptionArg(
+          "timeout-seconds",
+          long="timeout-seconds",
+          default_values=["600"],
+          about="Migration time limit in seconds.",
+        ),
+      ],
+    ),
     @argparse.Command(
       "job-git-hook",
       options=management_storage_options(),
@@ -231,7 +247,10 @@ fn cli_key_id(matches : @argparse.Matches) -> Int64 raise {
 }
 
 ///|
-fn ssh_read_seconds(matches : @argparse.Matches, name : String) -> Int32 raise {
+fn cli_timeout_seconds(
+  matches : @argparse.Matches,
+  name : String,
+) -> Int32 raise {
   let value = cli_value(matches, name)
   let seconds = @string.parse_int(value) catch { _ => 0 }
   guard !value.is_empty() &&
@@ -255,6 +274,18 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       connections=1,
     )
     defer pool.close()
+    if command == "migrate" {
+      let seconds = cli_timeout_seconds(options, "timeout-seconds")
+      @async.with_timeout(
+        seconds * 1000,
+        () => @database.initialize_db(pool),
+        error=@domain.BadRequest(
+          message="Migration timed out. Check the database version before retrying.",
+        ),
+      )
+      println("Verified PostgreSQL schema \{@database.database_schema_version}")
+      return 0
+    }
     @database.require_current_schema(pool)
     match command {
       "git-http-hook" =>
@@ -285,10 +316,10 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
           pool,
           @ssh.SshCredential::parse(cli_value(options, "id")),
           cli_value(options, "root"),
-          read_idle_timeout_seconds=ssh_read_seconds(
+          read_idle_timeout_seconds=cli_timeout_seconds(
             options, "read-idle-timeout-seconds",
           ),
-          read_max_seconds=ssh_read_seconds(options, "read-max-seconds"),
+          read_max_seconds=cli_timeout_seconds(options, "read-max-seconds"),
         )
       "ssh-ref-transaction" =>
         @ssh.record_ref_transaction(

@@ -1,5 +1,6 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -92,4 +93,12 @@ function createTestDatabase({ previewDir, testContext, keep = process.env.MOONHU
   return file;
 }
 
-module.exports = { createTestDatabase, PostgresFixture };
+// Run from the checkout so the candidate binary sees its migration SQL even
+// when the web fixture uses a disposable working directory.
+function migrateTestDatabase(binary, config) {
+  execFileSync(path.resolve(binary), ['migrate', '--db', path.resolve(config)], {
+    cwd: path.resolve(__dirname, '../..'), stdio: ['ignore', 'pipe', 'inherit'],
+  });
+}
+
+module.exports = { createTestDatabase, migrateTestDatabase, PostgresFixture };

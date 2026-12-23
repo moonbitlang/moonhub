@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -85,7 +85,6 @@ async function main(source, image) {
     assert.equal(probe.architecture, 'x64');
     assert.match(probe.os_release, /^ID=ubuntu$/m);
     assert.match(probe.os_release, /^VERSION_ID="?22\.04"?$/m);
-    fs.cpSync(path.join(root, 'db'), path.join(directory, 'db'), { recursive: true });
     fs.mkdirSync(repos);
     const password = randomBytes(24).toString('hex');
     const passwordFile = path.join(directory, 'password');
@@ -102,6 +101,7 @@ async function main(source, image) {
     base = `http://${host}:${port}`;
     const log = fs.openSync(path.join(directory, 'server.log'), 'w+', 0o600);
     try {
+      migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
       server = spawn(binary, [repos, '--assets', path.join(root, 'assets'), '--host', host,
         '--port', String(port), '--root-user', 'root', '--root-password-file', passwordFile], {
         cwd: directory, env, stdio: ['ignore', log, log],

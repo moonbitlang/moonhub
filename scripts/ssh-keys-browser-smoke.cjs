@@ -1,4 +1,4 @@
-const { createTestDatabase } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -79,7 +79,6 @@ async function capture(page, state) {
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(path.join(temp, 'repos'));
-  fs.cpSync(path.join(repo, 'db'), path.join(temp, 'db'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
   const port = await availablePort();
   const url = `http://127.0.0.1:${port}`;
@@ -90,7 +89,9 @@ async function main() {
   delete env.MOONHUB_SSH_PUBLIC_URL;
   env.MOONHUB_SSH_INTERNAL_URL = 'ssh://git@ssh:2222';
   const log = fs.openSync(path.join(output, 'server.log'), 'w', 0o600);
-  server = spawn(process.env.MOONHUB_BINARY || path.join(repo, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe'), [
+  const binary = process.env.MOONHUB_BINARY || path.join(repo, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
+  server = spawn(binary, [
     path.join(temp, 'repos'), '--assets', path.join(repo, 'assets'),
     '--host', '127.0.0.1', '--port', String(port), '--root-user', username,
     '--root-password-file', path.join(temp, 'password'),

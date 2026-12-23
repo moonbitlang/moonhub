@@ -26,10 +26,12 @@ and separate persistent volumes. It binds only to loopback: HTTP on port `18080`
 and Git SSH on port `12222`. Its `preview` account password is stored in the
 Git-ignored `deploy/secrets/preview_password` file.
 
-Start or resume the prepared environment with:
+For first startup with the preview image built and writers stopped, run the following.
+For a restart on the same schema, only the `up` step is needed.
 
 ```sh
 export MOONHUB_POSTGRES_CONFIG_DIR=/private/preview/postgres
+docker compose --env-file /dev/null -f compose.yaml -f deploy/compose.preview.yaml run --rm --no-deps web moonhub migrate
 docker compose --env-file /dev/null -f compose.yaml -f deploy/compose.preview.yaml up -d --wait
 ```
 
@@ -58,7 +60,9 @@ export MOONHUB_POSTGRES_CONFIG_DIR=/private/moonhub/postgres
 mkdir -p deploy/secrets
 (umask 077; openssl rand -base64 32 > deploy/secrets/root_password)
 ./deploy/deploy.sh build-base
-docker compose up -d --build --wait
+docker compose build web
+docker compose run --rm --no-deps web moonhub migrate
+docker compose up -d --no-build --wait
 ```
 
 Open `http://localhost:8080`, sign in as `root` using the contents of
@@ -296,8 +300,8 @@ trusted administrators: Git configuration and server-side hooks are executable
 server configuration, not ordinary Git objects.
 
 Register repositories with a team to make them available through Web and SSH.
-Web [initializes an empty database](../db/README.md). SSH waits for Web
-readiness and requires the current schema.
+Both Web and SSH require the [current database schema](../db/README.md).
+SSH waits for Web readiness.
 
 ## SSH Import
 
@@ -477,12 +481,14 @@ subsequent deliveries without restarting Web. The default file transport writes
 messages under `/data/mail_outbox`. See [email delivery](../README.md#email-delivery).
 
 For manual Compose builds, refresh/check the dependency base with
-`./deploy/deploy.sh build-base` before `docker compose up -d --build --wait`.
+`./deploy/deploy.sh build-base` before `docker compose build web`.
 Before upgrading, drain work, stop writers and take a complete backup of
 PostgreSQL and both named volumes at the same recovery point. The wrapper
 archives volumes and images. Arrange PostgreSQL backup independently, or use
 tested point-in-time recovery covering the interval with writers stopped.
-Web [migrates schema 83 to 84](../db/README.md) on startup. Restore the
+For manual upgrades run `docker compose run --rm --no-deps web moonhub migrate`
+with the new image after backup. Once [migration](../db/README.md) succeeds,
+run `docker compose up -d --no-build --wait`. Restore the
 pre-upgrade PostgreSQL backup when reverting to an older image.
 Preserve the SSH host-key volume on restore to keep the server identity. **`docker compose down -v`
 deletes the repositories, local files and SSH host keys**.
@@ -495,7 +501,11 @@ PostgreSQL directory and volume names against the current mounts. Run
 `./deploy/deploy.sh check-upgrade` with a locally prepared candidate to repeat
 these checks without switching. A new project with no containers can still
 bootstrap through `upgrade`. After successful checks the wrapper stops the
-target services, creates a consistent volume backup, and starts the new release.
+target services, creates a consistent volume backup, runs `moonhub migrate` in
+a one-off Web container and starts the new release only on success. Set
+`MOONHUB_MIGRATION_TIMEOUT` in seconds (default 600) to adjust the migration
+budget independently of service health checks. Restore uses the archived image
+and its matching database backup. It does not run the candidate migration.
 
 ```sh
 ./deploy/deploy.sh upgrade
