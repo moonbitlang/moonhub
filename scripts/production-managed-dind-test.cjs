@@ -157,11 +157,30 @@ test('an explicit empty policy preserves every named binding and the legacy defa
   }
 }));
 
-test('pause-all waits for an in-flight claim and checks attempts after locking providers', async () => {
+async function blockedWrite(db, env, args, release, holdMs = 0) {
   const { spawn } = require('node:child_process');
   const { once } = require('node:events');
   const { setTimeout: delay } = require('node:timers/promises');
-  const config = createTestDatabase();
+  const child = spawn(process.execPath, args, { env, timeout: 30000 + holdMs });
+  const closed = once(child, 'close');
+  let stdout = '', stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const deadline = Date.now() + 15000;
+  while (!db.query(`SELECT 1 FROM pg_locks
+      WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`).rowCount) {
+    assert.equal(child.exitCode, null, stderr);
+    assert.ok(Date.now() < deadline, 'deployment never waited on the provider row');
+    await delay(20);
+  }
+  if (holdMs) await delay(holdMs);
+  db.query(release);
+  const [status] = await closed;
+  return {status, stdout, stderr};
+}
+
+test('pause-all waits for an in-flight claim and checks attempts after locking providers', async testContext => {
+  const config = createTestDatabase({testContext});
   const db = new PostgresFixture(config);
   const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: config };
   const script = 'deploy/production-provider-state.cjs';
@@ -172,22 +191,11 @@ test('pause-all waits for an in-flight claim and checks attempts after locking p
       INSERT INTO pipeline_provider VALUES(1,'linux',false,false,'all');
       CREATE TABLE pipeline_job_attempt(status text);`);
     db.query('BEGIN; SELECT id FROM pipeline_provider WHERE id=1 FOR UPDATE');
-    const child = spawn(process.execPath, [script, 'pause-all', 'linux'], { env, timeout: 20000 });
-    const closed = once(child, 'close');
-    let journal = '', diagnostic = '';
-    child.stdout.on('data', chunk => { journal += chunk; });
-    child.stderr.on('data', chunk => { diagnostic += chunk; });
-    const deadline = Date.now() + 15000;
-    while (!db.query(`SELECT 1 FROM pg_locks
-        WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`).rowCount) {
-      assert.equal(child.exitCode, null, 'pause finished before the claim committed');
-      assert.ok(Date.now() < deadline, 'pause never waited on the provider row');
-      await delay(20);
-    }
-    db.query("INSERT INTO pipeline_job_attempt VALUES('leased'); COMMIT");
-    assert.notEqual((await closed)[0], 0);
-    assert.match(diagnostic, /active attempts/);
-    assert.equal(journal, '');
+    const result = await blockedWrite(db, env, [script, 'pause-all', 'linux'],
+      "INSERT INTO pipeline_job_attempt VALUES('leased'); COMMIT");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /active attempts/);
+    assert.equal(result.stdout, '');
     assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, false);
 
     db.query('DELETE FROM pipeline_job_attempt');
@@ -203,4 +211,95 @@ test('pause-all waits for an in-flight claim and checks attempts after locking p
   } finally {
     db.close();
   }
+});
+
+test('retirement cannot follow a name to a replacement committed during the row lock wait', async testContext => {
+  const config = createTestDatabase({testContext});
+  const db = new PostgresFixture(config);
+  const env = {...process.env, MOONHUB_POSTGRES_CONFIG:config};
+  const script = 'deploy/production-dind-state.cjs';
+  const id = '9007199254740993';
+  try {
+    initializeSchema(db);
+    db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
+      INSERT INTO moonhub_schema VALUES(84);
+      INSERT INTO pipeline_provider(id,name,token_hash,mode,paused,config_json)
+        VALUES(1,'dind','old','docker',true,'{}')`);
+    const preflight = spawnSync(process.execPath,[script,'preflight','dind','null'],{env,encoding:'utf8'});
+    assert.equal(preflight.status,0,preflight.stderr);
+    const {before} = JSON.parse(preflight.stdout);
+    db.query(`BEGIN;
+      UPDATE pipeline_provider SET revoked=true WHERE id=1;
+      INSERT INTO pipeline_provider(id,name,token_hash,mode,paused,config_json,controller_until_ms)
+        VALUES(${id},'dind','new','docker',true,'{"runner_image":"new"}',12345678901234);
+      INSERT INTO pipeline_worker(provider_id,worker_key,token_hash,state,last_seen_ms,idle_since_ms)
+        VALUES(${id},'new','worker','ready',1,1)`);
+    const snapshot = () => db.query(`SELECT p.*, w.state, w.draining FROM pipeline_provider p
+      JOIN pipeline_worker w ON p.id=w.provider_id WHERE p.id=$1`,[id]).rows;
+    const replacement = snapshot();
+    const result = await blockedWrite(db,env,[script,'retire','dind',before.id],'COMMIT');
+    assert.equal(result.status,1,result.stderr);
+    assert.match(result.stderr,/existing active Docker provider/);
+    assert.deepEqual(snapshot(),replacement);
+    db.query('UPDATE pipeline_provider SET paused=false WHERE id=$1',[id]);
+    const unpaused = snapshot();
+    for (const args of [
+      ['deploy/production-provider-state.cjs','pause-all','','dind',before.id],
+      ['deploy/production-provider-state.cjs','pause-all','','dind'],
+      [script,'pause-recovery','dind',JSON.stringify({format:2,before})],
+      [script,'pause','dind',before.id], [script,'pause','dind'], [script,'retire','dind'],
+      [script,'pause','dind','9007199254740992'],
+    ]) {
+      const failed = spawnSync(process.execPath,args,{env,encoding:'utf8'});
+      assert.equal(failed.status,1,failed.stderr);
+      assert.match(failed.stderr,/identity/);
+      assert.equal(failed.stdout,'');
+      assert.deepEqual(snapshot(),unpaused);
+    }
+    for (const op of ['pause','retire']) {
+      const ok = spawnSync(process.execPath,[script,op,'dind',id],{env,encoding:'utf8'});
+      assert.equal(ok.status,0,ok.stderr);
+    }
+    assert.equal(snapshot()[0].state,'drained');
+  } finally { db.close(); }
+});
+
+test('deployment writes use local 120s lock and 150s SQL budgets and survive a 16s wait', async testContext => {
+  const config = createTestDatabase({testContext});
+  const db = new PostgresFixture(config);
+  const env = {...process.env, MOONHUB_POSTGRES_CONFIG:config};
+  try {
+    initializeSchema(db);
+    db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
+      INSERT INTO moonhub_schema VALUES(84);
+      INSERT INTO pipeline_provider(id,name,mode,token_hash,config_json,config_revision)
+        VALUES(1,'dind','docker','docker','{}',1),(2,'linux','asg','asg','{}',1);
+      CREATE FUNCTION check_budget() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF current_setting('lock_timeout')::interval <> interval '120 seconds'
+          OR current_setting('statement_timeout')::interval <> interval '150 seconds' THEN
+          RAISE EXCEPTION 'unexpected deployment timeouts';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER check_budget BEFORE UPDATE ON pipeline_provider
+        FOR EACH ROW EXECUTE FUNCTION check_budget();`);
+    db.query('BEGIN; SELECT id FROM pipeline_provider WHERE id=1 FOR UPDATE');
+    const waited = await blockedWrite(db,env,['deploy/production-dind-state.cjs','pause','dind','1'],'COMMIT',16000);
+    assert.equal(waited.status,0,waited.stderr);
+    db.query('UPDATE moonhub_schema SET version=83');
+    db.query('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+    const legacy = await blockedWrite(db,env,['deploy/production-dind-state.cjs','retire','dind','1'],'COMMIT');
+    assert.equal(legacy.status,0,legacy.stderr);
+    db.query('UPDATE moonhub_schema SET version=84');
+    const request = {operation:'pause',providers:[{id:'2',name:'linux',revision:'1',paused:0,config:{}}]};
+    for (const [script,...args] of [
+      ['runner',JSON.stringify(request)], ['provider','pause-all','','dind','1'],
+    ]) {
+      const result = spawnSync(process.execPath,['-',...args],{env,encoding:'utf8',
+        input:fs.readFileSync(`deploy/production-${script}-state.cjs`)});
+      assert.equal(result.status,0,result.stderr);
+    }
+    assert.equal(db.query('SELECT count(*) FROM pipeline_provider WHERE paused').rows[0].count,'2');
+  } finally { db.close(); }
 });

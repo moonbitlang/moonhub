@@ -231,6 +231,19 @@ only the default image. It rejects
 an unfinished recovery journal. Verification uses `MOONHUB_DIND_START_TIMEOUT`
 (default 180 seconds, maximum 600).
 
+Managed DinD uses the decimal provider ID from preflight for the initial pause,
+worker retirement and failure cleanup. Recovery uses the ID from the saved
+journal. Each operation checks the active Docker provider's name and ID under
+lock. If the name has been reused, the transaction rolls back. Keep the backup
+and any pending pointer, compare the journal's `before.id` with the current
+inventory and resolve the identity conflict before retrying. Do not assume the
+replacement is paused or edit the journal to target it.
+
+The provider, DinD and runner state scripts allow 5 seconds to connect and
+15 seconds per read-only SQL statement. Write transactions allow 120 seconds
+per lock wait and 150 seconds per statement. The runner release process allows
+45 seconds for a read-only subprocess and 180 seconds for a write subprocess.
+
 Preflight accepts [schema 83 or 84](../db/README.md) and checks that the
 running and candidate images see the same database and version. Before
 switching from 83, capture a consistent PostgreSQL backup alongside the stopped

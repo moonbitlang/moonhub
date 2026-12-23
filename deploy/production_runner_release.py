@@ -62,10 +62,11 @@ def save(path, data):
 
 
 def state(operation, **data):
+    timeout = 45 if operation in ('state', 'attempt', 'release-targets') else 180
     with (ROOT / 'production-runner-state.cjs').open() as script:
         output = subprocess.check_output(['docker', 'exec', '-i', '--user', 'git',
             os.environ['MOONHUB_COMPOSE_PROJECT_NAME'] + '-web-1', 'node', '--no-warnings', '-',
-            json.dumps(dict(operation=operation, **data))], stdin=script, text=True, timeout=45)
+            json.dumps(dict(operation=operation, **data))], stdin=script, text=True, timeout=timeout)
     return json.loads(output)
 
 

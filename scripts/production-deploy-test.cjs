@@ -567,6 +567,7 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.query("UPDA
   upgradeDb.query('UPDATE pipeline_provider SET paused=false WHERE id=2');
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
+  assert.deepEqual(upgraded.calls.find(a=>a.includes('pause-all')).slice(-2), ['dind','2']);
   assert.equal(fs.readFileSync(dindBinary,'utf8'),'changed','independent controller was skipped');
   assert.match(fs.readFileSync(dindUnit,'utf8'),/@sha256:/);
   assert.ok(fs.readFileSync(dindUnit,'utf8').includes('MemoryMax=256M\nCPUQuota=25%'));
@@ -589,6 +590,20 @@ const db=new PostgresFixture(process.env.MOONHUB_POSTGRES_CONFIG);db.query("UPDA
   assert.ok(!upgraded.calls.some(a=>a[0]==='dind-images' && a[1]==='prune'),'failed verification advanced image retention');
   assert.equal(dindPaused(),true);
   assert.match(upgraded.stderr,/recovery backup:/);
+  // A retry must use the interrupted release's identity even during EXIT cleanup.
+  const pending = path.join(dindState,'pending-release.json');
+  const pointer = fs.readFileSync(pending,'utf8');
+  upgradeDb.query(`UPDATE pipeline_provider SET revoked=true WHERE id=2;
+    INSERT INTO pipeline_provider(id,name,repository_scope,revoked,paused,mode,config_json)
+      VALUES(9007199254740993,'dind','all',false,false,'docker','{}')`);
+  upgraded=runUpgrade(dindEnv);
+  assert.notEqual(upgraded.status,0);
+  assert.match(upgraded.stderr,/refusing pause-recovery/);
+  assert.match(upgraded.stderr,/refusing pause$/m);
+  assert.equal(upgradeDb.query('SELECT paused FROM pipeline_provider WHERE id=9007199254740993').rows[0].paused,false);
+  assert.equal(fs.readFileSync(pending,'utf8'),pointer);
+  upgradeDb.query('DELETE FROM pipeline_provider WHERE id=9007199254740993; UPDATE pipeline_provider SET revoked=false WHERE id=2');
+  upgradeDb.query('UPDATE moonhub_schema SET version=84');
   upgraded=runUpgrade(dindEnv);
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(dindPaused(),false,'retry did not recover the provider original pause state');

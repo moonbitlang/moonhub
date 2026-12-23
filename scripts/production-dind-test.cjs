@@ -26,12 +26,12 @@ function fixture(run) {
 
 test('stopped worker retirement requires paused claims and no active attempt', () => fixture(({db,command}) => {
   db.query('UPDATE pipeline_provider SET paused=false');
-  assert.notEqual(command('retire','dind').status,0);
+  assert.notEqual(command('retire','dind','1').status,0);
   db.query("UPDATE pipeline_provider SET paused=true;INSERT INTO pipeline_job_attempt VALUES(1,'running')");
-  assert.notEqual(command('retire','dind').status,0);
+  assert.notEqual(command('retire','dind','1').status,0);
   assert.equal(db.query('SELECT state FROM pipeline_worker').rows[0].state,'ready');
   db.query('DELETE FROM pipeline_job_attempt');
-  const result=command('retire','dind');assert.equal(result.status,0,result.stderr);
+  const result=command('retire','dind','1');assert.equal(result.status,0,result.stderr);
   assert.equal(result.stdout.trim(),'old');
   assert.deepEqual({...db.query('SELECT state,draining FROM pipeline_worker').rows[0]},{state:'drained',draining:true});
 }));
@@ -76,7 +76,7 @@ test('verification requires a new live controller and a worker on the applied im
   assert.notEqual(verify().status,0,'accepted unapplied image settings');
   db.query('UPDATE pipeline_provider SET applied_revision=2;UPDATE pipeline_worker SET applied_revision=1');
   assert.notEqual(verify().status,0,'accepted a worker using the previous image');
-  assert.equal(command('pause','dind').status,0);
+  assert.equal(command('pause','dind','1').status,0);
   assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused,true);
 }));
 
