@@ -236,7 +236,7 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
       })
       if metrics is Some(m) {
         // Include the final block-list PUT. A heartbeat can be in flight at
-        // either sample boundary, between acquiring the lock and renewing.
+        // either sample boundary, between the lock query and renewal.
         assert_eq(m.chunks, 256L)
         assert_eq(m.checks, 4L * (m.chunks + 1L))
         assert_true(m.locks <= 2L * (m.chunks + 1L) + m.renewals + 1L)

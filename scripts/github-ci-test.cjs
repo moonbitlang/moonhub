@@ -832,6 +832,15 @@ test('Development Linux runs the complete native Server graph once with the rele
   }
 });
 
+test('PostgreSQL summaries count advisory lock queries using the transfer metrics filter', () => {
+  const summary = fs.readFileSync(path.join(root, 'scripts/postgres-summary.sh'), 'utf8');
+  const metrics = fs.readFileSync(path.join(root, 'moonhub_server/database/test_support/metrics.mbt'), 'utf8');
+  const filter = String.raw`query ~* '^\s*WITH resource AS .*pg_advisory_xact_lock'`;
+  assert.ok(summary.includes(`'| Advisory lock queries | ' || coalesce(sum(calls),0) || ' |' FROM pg_stat_statements WHERE ${filter}`));
+  assert.ok(summary.includes('| Authorization checks | Advisory lock queries |'));
+  assert.ok(metrics.includes(`SUM(calls) FILTER (WHERE ${filter})`));
+});
+
 test('Development CI tests PostgreSQL 18 once and keeps deployment recovery in that job', () => {
   const postgres = development.match(/^  postgres:\n([\s\S]+?)(?=^  frontend:)/m)?.[1];
   assert.ok(postgres);

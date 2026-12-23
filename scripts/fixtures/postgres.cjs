@@ -58,6 +58,35 @@ class PostgresFixture {
   #id = randomUUID();
   constructor(config) { request({ id: this.#id, method: 'open', config }); }
   query(sql, args) { return request({ id: this.#id, method: 'query', sql, args }); }
+  // Direct inserts bypass the allocators. Mirror migrate-83-to-84.sql without
+  // reusing numbers that have since been deleted from the fixture.
+  seedNumberedRows(write) {
+    this.query('BEGIN');
+    try {
+      write();
+      this.query(`
+        INSERT INTO issue_counter (scope_id, last_number)
+        SELECT repository_id, MAX(number) FROM issue GROUP BY 1
+        ON CONFLICT (scope_id) DO UPDATE SET last_number = GREATEST(issue_counter.last_number, EXCLUDED.last_number);
+        INSERT INTO merge_request_counter (scope_id, last_number)
+        SELECT repository_id, MAX(number) FROM merge_request GROUP BY 1
+        ON CONFLICT (scope_id) DO UPDATE SET last_number = GREATEST(merge_request_counter.last_number, EXCLUDED.last_number);
+        INSERT INTO pipeline_run_counter (scope_id, last_number)
+        SELECT repository_id, MAX(number) FROM pipeline_run GROUP BY 1
+        ON CONFLICT (scope_id) DO UPDATE SET last_number = GREATEST(pipeline_run_counter.last_number, EXCLUDED.last_number);
+        INSERT INTO run_attempt_counter (scope_id, last_number)
+        SELECT COALESCE(public_run_id, id), MAX(run_attempt) FROM pipeline_run GROUP BY 1
+        ON CONFLICT (scope_id) DO UPDATE SET last_number = GREATEST(run_attempt_counter.last_number, EXCLUDED.last_number);
+        INSERT INTO job_attempt_counter (scope_id, last_number)
+        SELECT job_id, MAX(number) FROM pipeline_job_attempt GROUP BY 1
+        ON CONFLICT (scope_id) DO UPDATE SET last_number = GREATEST(job_attempt_counter.last_number, EXCLUDED.last_number);
+      `);
+      this.query('COMMIT');
+    } catch (error) {
+      this.query('ROLLBACK');
+      throw error;
+    }
+  }
   close() { request({ id: this.#id, method: 'close' }); }
 }
 

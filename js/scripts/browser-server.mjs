@@ -1,4 +1,5 @@
 // Disposable browser fixtures only; never opens a development or deployed DB.
+import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -247,7 +248,7 @@ try {
   }
   if (!ready) throw new Error('Browser fixture server did not start.');
   const db = new PostgresFixture(database);
-  try {
+  function seedBrowserData() {
     // Reuse the freshly generated bootstrap hash; tests log in via the real route.
     const { password_hash } = db.query('SELECT password_hash FROM invitation WHERE kind = $1', ['root']).rows[0];
     db.query('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)', ['alice', 'Alice', password_hash]);
@@ -294,6 +295,19 @@ try {
       {step_id:'second',summary:'## Second summary\nAll done',annotations:[{severity:'notice',message:'completed successfully',title:'',file:'',line:0,end_line:0,column:0,end_column:0}]}
     ]};
     db.query('INSERT INTO pipeline_attempt_report(attempt_id,revision,payload_hash,content_json) VALUES($1,1,$2,$3)', [reportAttempt,'browser-fixture',JSON.stringify(report)]);
+  }
+  try {
+    db.seedNumberedRows(seedBrowserData);
+    for (const [table, expected] of [
+      ['issue_counter', [[2, 1]]],
+      ['merge_request_counter', [[2, 2]]],
+      ['pipeline_run_counter', [[1, 2]]],
+      ['run_attempt_counter', [[1, 1], [2, 1]]],
+      ['job_attempt_counter', [[1, 1]]],
+    ]) {
+      const { rows } = db.query(`SELECT scope_id, last_number FROM ${table} ORDER BY scope_id`);
+      assert.deepEqual(rows.map(row => [Number(row.scope_id), Number(row.last_number)]), expected, table);
+    }
   } finally { db.close(); }
   console.log('MoonHub browser fixture ready');
 } catch (error) {
