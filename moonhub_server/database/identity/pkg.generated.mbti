@@ -101,6 +101,8 @@ pub async fn join_team(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], St
 
 pub async fn list_codes(@database.DbReadSnapshot, String, String, Int64, Int64) -> Array[RegistrationCode]
 
+pub async fn lock_token(@database.DbTransaction, String) -> Unit
+
 pub async fn lookup_login(@database.Database, String, Bool) -> LoginCredential?
 
 pub async fn matches_repository(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String, String) -> Bool

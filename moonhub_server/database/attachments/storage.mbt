@@ -95,7 +95,7 @@ pub async fn expire_unclaimed(tx : @database.DbTransaction) -> Unit {
     #|      FROM attachment_reference r
     #|      WHERE r.attachment_id = a.id
     #|    )
-    #|  LIMIT 100
+    #|  ORDER BY a.id LIMIT 100 FOR UPDATE SKIP LOCKED
     #|)
   ignore(tx.execute(sql))
 }

@@ -204,9 +204,23 @@ pub async fn access_tx(
   actor_id : @domain.UserId,
   owner : String,
   name : String,
+  exclusive~ : Bool = false,
 ) -> Access? {
+  let membership =
+    // language = SQL
+    #|SELECT m.role FROM team_member m JOIN team t ON t.id=m.team_id
+    #|WHERE t.name_key=$1 AND m.user_id=$2 FOR SHARE OF m
+  let mode = if exclusive { "UPDATE" } else { "KEY SHARE" }
+  let sql =
+    // language = SQL
+    $|\{select_repository_access_sql}
+    $|FOR \{mode} OF r FOR SHARE OF u, t
+  if exclusive {
+    client.lock(RepositoryName(owner + "/" + name))
+  }
+  ignore(client.query_opt(membership, params=[owner, actor_id.0]))
   client
-  .query_opt(select_repository_access_sql, params=[actor_id.0, owner, name])
+  .query_opt(sql, params=[actor_id.0, owner, name])
   .map(row => Access::{
     id: @ids.Id::new(row.get_name("id")),
     team_id: row.get_name("team_id"),

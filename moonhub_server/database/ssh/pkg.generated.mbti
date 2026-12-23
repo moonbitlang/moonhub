@@ -12,7 +12,7 @@ pub async fn active_key_user(@database.Database, Int64) -> @moonhub_domain.Curre
 
 pub async fn active_user_key(@database.Database, @ids.Id[@ids.UserTag], Int64) -> UserSshKey?
 
-pub async fn admin_revoke_key(@database.Database, Int64) -> Int32
+pub async fn admin_revoke_key(@database.DbTransaction, Int64) -> Int32
 
 pub async fn authorized_deploy_key(@database.Database, String) -> (Int64, String)?
 
@@ -38,7 +38,7 @@ pub async fn record_usage(@database.Database, Int64, Bool) -> Unit
 
 pub async fn revoke_deploy_key(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
 
-pub async fn revoke_user_key(@database.Database, @ids.Id[@ids.UserTag], Int64) -> Int32
+pub async fn revoke_user_key(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Int32
 
 pub async fn update_access(@database.DbTransaction, Int64, Bool) -> Unit
 

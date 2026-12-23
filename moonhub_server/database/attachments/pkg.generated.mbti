@@ -14,11 +14,11 @@ pub async fn discard_upload(@database.Database, String) -> Unit
 
 pub async fn download_metadata(@database.Database, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> (String, String)?
 
-pub async fn due_cleanup_ids(@database.Database) -> Array[String]
+pub async fn due_cleanup_ids(@database.Database) -> Array[(String, String)]
 
 pub async fn expire_unclaimed(@database.DbTransaction) -> Unit
 
-pub async fn finish_cleanup(@database.Database, String) -> Unit
+pub async fn finish_cleanup(@database.Database, String, String) -> Unit
 
 pub async fn mark_ready(@database.DbTransaction, String) -> Unit
 
@@ -28,7 +28,7 @@ pub async fn replace_references(@database.DbTransaction, ReferenceTarget, Array[
 
 pub async fn reserve_upload(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Int64, String) -> Unit
 
-pub async fn retry_cleanup(@database.Database, String, String) -> Unit
+pub async fn retry_cleanup(@database.Database, String, String, String) -> Unit
 
 // Errors
 

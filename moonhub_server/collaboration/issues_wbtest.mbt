@@ -247,3 +247,51 @@ async test "failed replacement of issue attachment rolls back edit and prior ref
     assert_eq((row.attachment_id : String), original)
   })
 }
+
+///|
+async test "concurrent issue writers progress while the same repository is scheduling" {
+  @db_test.with_ssh_test_db(pool => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, alice, {
+      owner: "alice",
+      name: "demo",
+    })
+    pool.with_transaction(holder => {
+      holder.lock(Schedule(scope.id.0))
+      @async.with_timeout(5000, () => {
+        @async.with_task_group(group => {
+          let one = group.spawn(() => {
+            create_issue(pool, scope, alice, "One", "", None)
+          })
+          let two = group.spawn(() => {
+            create_issue(pool, scope, alice, "Two", "", None)
+          })
+          let numbers = [one.wait().0, two.wait().0]
+          numbers.sort()
+          assert_eq(numbers, [1L, 2L])
+        })
+      })
+    })
+  })
+}
+
+///|
+async test "rolled back numbers are available but deleted issues leave a high water mark" {
+  @db_test.with_ssh_test_db(pool => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, alice, {
+      owner: "alice",
+      name: "demo",
+    })
+    pool.with_transaction(tx => {
+      assert_eq(@store.next_issue(tx, scope.id).number.0, 1L)
+      raise @domain.BadRequest(message="fixture rollback")
+    }) catch {
+      @domain.BadRequest(message="fixture rollback") => ()
+      err => raise err
+    }
+    assert_eq(create_issue(pool, scope, alice, "One", "", None).0, 1L)
+    assert_eq(@db_test.delete_issue_number(pool, scope.id, 1L), 1)
+    assert_eq(create_issue(pool, scope, alice, "Two", "", None).0, 2L)
+  })
+}

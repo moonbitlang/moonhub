@@ -27,7 +27,9 @@ pub async fn revoke_own_ssh_key(
   user : @domain.CurrentUser,
   id : Int64,
 ) -> Unit {
-  let changed = @queries.revoke_user_key(pool, user.id, id)
+  let changed = pool.with_transaction(tx => {
+    @queries.revoke_user_key(tx, user.id, id)
+  })
   guard changed == 1 else {
     raise @domain.NotFound(message="SSH key not found")
   }

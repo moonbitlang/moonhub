@@ -56,7 +56,7 @@ pub async fn active_user_key(
 
 ///|
 pub async fn revoke_user_key(
-  client : @database.Database,
+  client : @database.DbTransaction,
   user : @domain.UserId,
   id : Int64,
 ) -> Int32 {
@@ -67,5 +67,6 @@ pub async fn revoke_user_key(
     #|WHERE id = $1
     #|  AND user_id = $2
     #|  AND revoked_at IS NULL
+  lock_key(client, id, deploy=false)
   client.execute(sql, params=[id, user.0])
 }

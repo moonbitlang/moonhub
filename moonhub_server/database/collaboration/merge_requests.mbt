@@ -87,9 +87,10 @@ pub async fn next_merge(
 ) -> NextMerge {
   let sql =
     // language = SQL
-    #|SELECT COALESCE(MAX(number), 0) + 1 AS number
-    #|FROM merge_request
-    #|WHERE repository_id = $1
+    #|INSERT INTO merge_request_counter (scope_id, last_number)
+    #|VALUES ($1, 1)
+    #|ON CONFLICT (scope_id) DO UPDATE SET last_number = merge_request_counter.last_number + 1
+    #|RETURNING last_number AS number
   decode_nextmerge(tx.query_one(sql, params=[repository_id.0]))
 }
 
@@ -563,6 +564,7 @@ pub async fn queue_enabled(
     #|WHERE repository_id = $1
     #|  AND branch = $2
     #|  AND merge_queue = TRUE
+  tx.lock(Branch(repository_id.0, target))
   tx.query_opt(sql, params=[repository_id.0, target]).map(_ => ())
 }
 

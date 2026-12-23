@@ -76,6 +76,8 @@ pub async fn deploy_key_access(
     #|WHERE id = $1
     #|  AND repository_id = $2
     #|  AND revoked_at IS NULL
+    #|FOR UPDATE
+  lock_key(tx, key_id, deploy=true)
   let row = tx.query_opt(sql, params=[key_id, repo.0])
   guard row is Some(row) else { return None }
   Some(row.get_name("write_access"))
@@ -108,6 +110,7 @@ pub async fn revoke_deploy_key(
     #|WHERE id = $1
     #|  AND repository_id = $2
     #|  AND revoked_at IS NULL
+  lock_key(tx, key_id, deploy=true)
   tx.execute(sql, params=[key_id, repo.0])
 }
 
@@ -129,6 +132,27 @@ pub async fn key_exists(
     #|WHERE fingerprint = $3
     #|  OR public_key = $4
     #|LIMIT 1
+  tx.lock(Fingerprint(fingerprint))
   tx.query_opt(sql, params=[fingerprint, public_key, fingerprint, public_key])
   is Some(_)
+}
+
+///|
+// Both key tables retain revoked fingerprints. Resolve the immutable identity
+// first, then reread the mutable access or revocation state under its lock.
+async fn lock_key(
+  tx : @database.DbTransaction,
+  id : Int64,
+  deploy~ : Bool,
+) -> Unit {
+  let user_sql =
+    // language = SQL
+    #|SELECT fingerprint FROM ssh_key WHERE id=$1
+  let deploy_sql =
+    // language = SQL
+    #|SELECT fingerprint FROM repository_deploy_key WHERE id=$1
+  let sql = if deploy { deploy_sql } else { user_sql }
+  if tx.query_opt(sql, params=[id]) is Some(row) {
+    tx.lock(Fingerprint(row.get_name("fingerprint")))
+  }
 }

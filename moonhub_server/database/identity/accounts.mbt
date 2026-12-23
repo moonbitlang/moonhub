@@ -103,8 +103,18 @@ pub async fn recheck_login(
   identifier : String,
   by_email : Bool,
 ) -> LoginCredential? {
+  let lock_user =
+    // language = SQL
+    #|SELECT id FROM "user" WHERE id = $1 FOR SHARE
+  let lock_invitation =
+    // language = SQL
+    #|SELECT id FROM invitation WHERE id = $1 FOR SHARE
   let login_sql = login_query(by_email)
   let params : Array[&@pgclient.ToSql] = [identifier, identifier]
+  guard tx.query_opt(login_sql, params~) is Some(row) else { return None }
+  let prior = decode_login(row)
+  let sql = if prior.invitation { lock_invitation } else { lock_user }
+  guard tx.query_opt(sql, params=[prior.id]) is Some(_) else { return None }
   tx.query_opt(login_sql, params~).map(row => decode_login(row))
 }
 
@@ -286,6 +296,7 @@ pub async fn find_invitation(
     #|  AND invited_user_id IS NULL
     #|  AND status = 'sent'
     #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|FOR UPDATE
   tx
   .query_opt(invitation_sql, params=[invitation_id])
   .map(row => {
@@ -362,7 +373,8 @@ pub async fn accept_invitation(
     #|  status = 'accepted',
     #|  accepted_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
     #|  accepted_user_id = $1
-    #|WHERE id = $2
+    #|WHERE id = $2 AND status = 'sent'
+    #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   tx.execute(sql, params=[user_id.0, invitation_id])
 }
 
@@ -397,6 +409,7 @@ pub async fn namespace_reserved(
     #|  AND status = 'sent'
     #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|LIMIT 1
+  tx.lock(Namespace(name_key))
   tx.query_opt(sql, params=[name_key, name_key]) is Some(_)
 }
 
@@ -530,8 +543,12 @@ pub async fn team_role_tx(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> String? {
+  let sql =
+    // language = SQL
+    $|\{team_role_sql}
+    #|FOR SHARE
   tx
-  .query_opt(team_role_sql, params=[team_id, user_id.0])
+  .query_opt(sql, params=[team_id, user_id.0])
   .map(row => row.get_name("role"))
 }
 

@@ -322,6 +322,10 @@ pub async fn check_assets_tx(
   tx : @database.DbTransaction,
   release : Release,
 ) -> Bool {
+  let lock =
+    // language = SQL
+    #|SELECT id FROM repository_release WHERE id=$1 FOR UPDATE
+  guard tx.query_opt(lock, params=[release.id]) is Some(_) else { return false }
   (
     tx
     .query_one(select_release_asset_sql, params=[release.id, release.commit_sha])

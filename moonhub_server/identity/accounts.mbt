@@ -157,7 +157,9 @@ pub async fn accept_invitation(
           team_role.unwrap(),
         )
       }
-      let _ = @queries.accept_invitation(tx, user.id, invitation_session.id)
+      guard @queries.accept_invitation(tx, user.id, invitation_session.id) == 1 else {
+        raise @domain.BadRequest(message="Invitation expired.")
+      }
 
       let _ = @queries.end_invitation_sessions(tx, invitation_session.id)
 

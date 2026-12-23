@@ -155,6 +155,13 @@ pub async fn claim_next_email(
     #|      'YYYY-MM-DD HH24:MI:SS'
     #|    )
     #|  )
+    #|  AND (notification_id IS NULL OR EXISTS (
+    #|    SELECT 1 FROM collaboration_notification n
+    #|    JOIN collaboration_event e ON e.id=n.event_id
+    #|    JOIN collaboration_thread t ON t.id=e.thread_id
+    #|    JOIN repository r ON r.id=t.repository_id
+    #|    WHERE n.id=email_outbox.notification_id AND r.ready
+    #|    FOR KEY SHARE OF r SKIP LOCKED))
     #|  AND NOT EXISTS (
     #|    SELECT 1
     #|    FROM collaboration_notification n
@@ -187,7 +194,7 @@ pub async fn claim_next_email(
     #|    )
     #|  )
     #|ORDER BY next_attempt_at, id
-    #|LIMIT 1
+    #|LIMIT 1 FOR UPDATE SKIP LOCKED
   let lock_mail_sql =
     // language = SQL
     #|UPDATE email_outbox

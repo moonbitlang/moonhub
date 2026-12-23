@@ -17,7 +17,7 @@ pub async fn find_name(
 
 ///|
 pub async fn register(
-  client : @database.Database,
+  client : @database.DbTransaction,
   team_id : Int64,
   name : String,
   visibility : String,

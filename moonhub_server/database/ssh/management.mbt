@@ -40,12 +40,16 @@ pub async fn list_managed_keys(
 }
 
 ///|
-pub async fn admin_revoke_key(client : @database.Database, id : Int64) -> Int32 {
+pub async fn admin_revoke_key(
+  client : @database.DbTransaction,
+  id : Int64,
+) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE ssh_key
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
     #|  AND revoked_at IS NULL
+  lock_key(client, id, deploy=false)
   client.execute(sql, params=[id])
 }

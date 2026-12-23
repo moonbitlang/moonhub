@@ -88,6 +88,7 @@ pub async fn available_media_type(
     #|      WHERE ar.attachment_id = a.id
     #|    )
     #|  )
+    #|FOR UPDATE OF a
   guard tx.query_opt(sql, params=[id, repository_id.0, uploader_id.0])
     is Some(row) else {
     return None

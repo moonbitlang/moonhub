@@ -49,6 +49,8 @@ pub async fn lock_rule(
     #|FROM branch_rule
     #|WHERE repository_id = $1
     #|  AND branch = $2
+    #|FOR UPDATE
+  tx.lock(Branch(repository_id.0, branch))
   tx.query_opt(sql, params=[repository_id.0, branch]).map(decode_rule)
 }
 

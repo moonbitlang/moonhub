@@ -70,6 +70,8 @@ pub async fn enqueue_repository(
     raise @domain.BadRequest(message="repository directory already exists")
   }
   pool.with_transaction(tx => {
+    tx.lock(RepositoryName(repo.path()))
+    require_repository_name_available(tx.reader(), repo)
     // Serialize this final check with token revocation and the job insert.
     if write_token is Some(token) {
       let current = @identity.authenticate_access_token_tx(tx, token, "write")

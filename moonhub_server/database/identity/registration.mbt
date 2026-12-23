@@ -175,6 +175,7 @@ pub async fn available_code(
     #|  AND redeemed_at IS NULL
     #|  AND revoked_at IS NULL
     #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|FOR UPDATE
   tx.query_opt(sql, params=[code]).map(row => row.get_name("id"))
 }
 
@@ -271,7 +272,7 @@ pub async fn find_verification(
     #|  AND c.revoked_at IS NULL
     #|  AND c.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|ORDER BY v.id DESC
-    #|LIMIT 1
+    #|LIMIT 1 FOR UPDATE OF c,v
   tx
   .query_opt(sql, params=[browser_hash])
   .map(row => {
@@ -299,6 +300,7 @@ pub async fn username_reserved(
     #|  AND status = 'sent'
     #|  AND expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|LIMIT 1
+  tx.lock(Namespace(name_key))
   tx.query_opt(sql, params=[name_key, name_key]) is Some(_)
 }
 

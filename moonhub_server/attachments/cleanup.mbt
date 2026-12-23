@@ -27,7 +27,7 @@ async fn cleanup_attachment_garbage(
   root : String,
 ) -> Unit {
   let rows = @queries.due_cleanup_ids(pool)
-  for id in rows {
+  for (id, lease) in rows {
     try {
       guard valid_id(id) else {
         raise @domain.BadRequest(message="invalid attachment cleanup ID")
@@ -47,7 +47,7 @@ async fn cleanup_attachment_garbage(
           @fs.remove(path)
         }
       }
-      @queries.finish_cleanup(pool, id)
+      @queries.finish_cleanup(pool, id, lease)
     } catch {
       err if @async.is_being_cancelled() => raise err
       err => {
@@ -56,7 +56,7 @@ async fn cleanup_attachment_garbage(
           _ => "\{err}"
         }
         println("attachment cleanup failed for \{id}: \{message}")
-        @queries.retry_cleanup(pool, message, id)
+        @queries.retry_cleanup(pool, message, id, lease)
       }
     }
   }

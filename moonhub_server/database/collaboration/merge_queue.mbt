@@ -42,6 +42,7 @@ pub async fn obsolete_groups(
     #|  AND entry_id IN (
     $|    \{entries}
     #|  )
+  tx.lock(Branch(repository_id.0, branch))
   tx.execute(update_merge_queue_group_sql, params=[
     repository_id.0,
     branch,

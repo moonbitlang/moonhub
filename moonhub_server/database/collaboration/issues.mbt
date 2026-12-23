@@ -12,6 +12,7 @@ pub async fn eligible_assignee(
     #|WHERE tm.team_id = $1
     #|  AND u.id = $2
     #|  AND u.status = 'active'
+    #|FOR SHARE OF u,tm
   tx.query_opt(sql, params=[team_id, id.0]).map(_ => ())
 }
 
@@ -51,9 +52,10 @@ pub async fn next_issue(
 ) -> NextIssue {
   let sql =
     // language = SQL
-    #|SELECT COALESCE(MAX(number), 0) + 1 AS number
-    #|FROM issue
-    #|WHERE repository_id = $1
+    #|INSERT INTO issue_counter (scope_id, last_number)
+    #|VALUES ($1, 1)
+    #|ON CONFLICT (scope_id) DO UPDATE SET last_number = issue_counter.last_number + 1
+    #|RETURNING last_number AS number
   decode_nextissue(tx.query_one(sql, params=[repository_id.0]))
 }
 

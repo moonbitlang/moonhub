@@ -56,7 +56,7 @@ async test "delegated tokens cap expiry and remain scoped when the repository is
 }
 
 ///|
-async test "PostgreSQL schema 83 preserves credentials and authenticates under the write lock" {
+async test "PostgreSQL schema 84 preserves credentials and authenticates during a write" {
   @db_test.with_ssh_test_db(fresh=true, pool => {
     let alice = active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -90,7 +90,8 @@ async test "PostgreSQL schema 83 preserves credentials and authenticates under t
       assert_eq((row.expires_at : String), child.expires_at)
       assert_eq((row.permission_set : String), "write,git:write")
       @async.with_timeout(5000, () => {
-        pool.with_transaction(_ => {
+        pool.with_transaction(tx => {
+          tx.lock(Schedule(1L))
           assert_eq(
             authenticate_access_token(pool, parent, "write").id,
             alice.id,
