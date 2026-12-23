@@ -3,6 +3,7 @@ import {
   "moonbitlang/async",
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
+  "moonbitlang/core/random",
   "moonbitlang/async/fs",
   "moonbit-community/postgres/client" @pgclient,
   "moonbit-community/postgres/pgpool",

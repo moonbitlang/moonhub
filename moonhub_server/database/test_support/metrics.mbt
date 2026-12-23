@@ -10,7 +10,7 @@ async fn transfer_counters(
     #|SELECT
     #|  COALESCE(SUM(calls)::bigint, 0) AS calls,
     #|  COALESCE(
-    #|    SUM(calls) FILTER (WHERE query ~* '^\s*SELECT\s+pg_advisory_xact_lock\s*\(')::bigint,
+    #|    SUM(calls) FILTER (WHERE query ~* '^\s*WITH resource AS .*pg_advisory_xact_lock')::bigint,
     #|    0
     #|  ) AS locks,
     #|  COALESCE(

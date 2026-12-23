@@ -88,7 +88,7 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
         let written : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
         let writer = group.spawn(() => {
           db.with_transaction(tx => {
-            // Acquiring the existing transaction also acquires the global lock.
+            tx.lock(Namespace("alice"))
             writer_ready.put(())
             allow_write.get()
             ignore(tx.execute(update_user_sql))

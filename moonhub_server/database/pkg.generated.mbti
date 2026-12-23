@@ -19,6 +19,8 @@ pub async fn require_current_schema(Database) -> Unit
 
 pub fn startup_error_message(Error) -> String?
 
+pub fn write_failure(Error) -> WriteFailure
+
 // Errors
 
 // Types and methods
@@ -52,6 +54,7 @@ pub async fn Database::query_all(Self, String, params? : Array[&@client.ToSql]) 
 pub async fn Database::query_one(Self, String, params? : Array[&@client.ToSql]) -> @client.Row
 pub async fn Database::query_opt(Self, String, params? : Array[&@client.ToSql]) -> @client.Row?
 pub async fn[A] Database::with_read_snapshot(Self, async (DbReadSnapshot) -> A) -> A
+pub async fn[A] Database::with_retryable_transaction(Self, async (DbTransaction) -> A) -> A
 pub async fn[A] Database::with_transaction(Self, async (DbTransaction) -> A) -> A
 
 type DbReadSnapshot
@@ -61,10 +64,13 @@ pub async fn DbReadSnapshot::query_opt(Self, String, params? : Array[&@client.To
 
 type DbTransaction
 pub async fn DbTransaction::execute(Self, String, params? : Array[&@client.ToSql]) -> Int32
+pub async fn DbTransaction::lock(Self, Resource, shared? : Bool) -> Unit
+pub async fn DbTransaction::lock_all(Self, exclusive~ : Array[Resource], shared? : Array[Resource]) -> Unit
 pub async fn DbTransaction::query_all(Self, String, params? : Array[&@client.ToSql]) -> Array[@client.Row]
 pub async fn DbTransaction::query_one(Self, String, params? : Array[&@client.ToSql]) -> @client.Row
 pub async fn DbTransaction::query_opt(Self, String, params? : Array[&@client.ToSql]) -> @client.Row?
 pub fn DbTransaction::reader(Self) -> DbReadSnapshot
+pub async fn DbTransaction::try_lock(Self, Resource, shared? : Bool) -> Bool
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DispatchEvent {
@@ -210,6 +216,21 @@ pub(all) struct PushEvent {
   after : String
 }
 
+#derive(Compare, Eq, @json.ToJson)
+pub(all) enum Resource {
+  SchemaInit
+  FixtureTemplate
+  Namespace(String)
+  Fingerprint(String)
+  RepositoryName(String)
+  ProviderSet
+  Schedule(Int64)
+  Branch(Int64, String)
+  HookSet(Int64)
+  ArtifactQuota(Int64)
+  CacheQuota(Int64)
+}
+
 #derive(@json.FromJson)
 pub(all) struct ReviewRequestEvent {
   schema_version : Int32
@@ -260,6 +281,15 @@ pub(all) struct WorkflowEvent {
   repository : WebhookRepository
   sender : @v1.Nullable[WebhookSender]
   run : RunSnapshot
+}
+
+#derive(Eq)
+pub(all) enum WriteFailure {
+  LockTimeout
+  Deadlock
+  Serialization
+  UniqueConflict
+  Other
 }
 
 // Type aliases
