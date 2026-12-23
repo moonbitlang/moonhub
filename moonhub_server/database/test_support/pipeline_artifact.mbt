@@ -258,3 +258,27 @@ pub async fn hold_expired_capabilities(
   ignore(tx.query_one(artifact_sql, params=[now]))
   ignore(tx.query_one(api_sql, params=[now]))
 }
+
+///|
+pub async fn artifact_block_count(
+  client : @database.Database,
+  id : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS n FROM pipeline_artifact_block WHERE artifact_id = $1
+  client.query_one(sql, params=[id]).get_name("n")
+}
+
+///|
+pub async fn hold_artifact_block(
+  tx : @database.DbTransaction,
+  id : Int64,
+  block : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|SELECT block_id FROM pipeline_artifact_block
+    #|WHERE artifact_id = $1 AND block_id = $2 FOR UPDATE
+  ignore(tx.query_one(sql, params=[id, block]))
+}

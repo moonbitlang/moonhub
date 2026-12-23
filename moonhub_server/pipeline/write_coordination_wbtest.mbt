@@ -1553,3 +1553,166 @@ async test "PostgreSQL artifact expiry frees quota while cleanup skips locked ca
     workflow=download_workflow,
   )
 }
+
+///|
+async fn expect_rejected_upload(upload : async () -> Unit) -> Unit {
+  try upload() catch {
+    @domain.Unauthorized(_) => ()
+    err => raise err
+  } noraise {
+    _ => fail("inactive attempt authorized an upload")
+  }
+}
+
+///|
+async test "PostgreSQL blob upload waits for completion while another job in the run uploads" {
+  with_protocol_fixture(
+    (c, pool, root, _, _, _) => {
+      let create = async fn(provider : String) {
+        let (a, lease) = claim_dag_attempt(c, provider)
+        let id = @runtime.parse_attempt_id(a.attempt_id)
+        let exec = "f".repeat(32)
+        ignore(c.runtime.start(id, lease, 1, execution_id=exec))
+        let grant = c.results.artifact_runtime(id, lease, {
+          version: 1,
+          execution_id: exec,
+          origin: "https://moonhub.example",
+        })
+        let created = c.results.artifact_rpc(
+          grant.token,
+          "CreateArtifact",
+          artifact_test_request(a, { "name": a.job.id, "version": 4 }),
+        )
+        (id, lease, artifact_test_url(created, "signed_upload_url"))
+      }
+      let (id, lease, (artifact, sig)) = create(provider_secret)
+      let provider = second_merge_check_provider(
+        c,
+        @identity.active_user_by_name(pool, "admin"),
+      )
+      let (_, _, (other, other_sig)) = create(provider)
+      ignore(
+        ordered_writes(
+          pool,
+          tx => @db_test.hold_attempt(tx, id),
+          () => c.runtime.complete(id, lease, completion(conclusion="failure")),
+          () => {
+            expect_rejected_upload(() => {
+              c.results.stage_artifact_block(
+                root, artifact, sig, "YQ==", b"late",
+              )
+            })
+          },
+          while_blocked=() => {
+            c.results.stage_artifact_block(
+              root, other, other_sig, "YQ==", b"live",
+            )
+          },
+        ),
+      )
+      assert_eq(@db_test.artifact_block_count(pool, artifact), 0L)
+      assert_eq(@db_test.artifact_block_count(pool, other), 1L)
+    },
+    workflow=download_workflow,
+  )
+}
+
+///|
+async test "PostgreSQL blob upload rejects archive commit after cancellation" {
+  with_protocol_fixture((c, pool, root, run, _, _) => {
+    let (a, grant) = artifact_test_start(c)
+    let id = @runtime.parse_attempt_id(a.attempt_id)
+    let created = c.results.artifact_rpc(
+      grant.token,
+      "CreateArtifact",
+      artifact_test_request(a, { "name": "archive", "version": 4 }),
+    )
+    let (artifact, sig) = artifact_test_url(created, "signed_upload_url")
+    c.results.stage_artifact_block(root, artifact, sig, "YQ==", b"data")
+    let actor = @identity.active_user_by_name(pool, "alice")
+    ignore(
+      ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        () => c.runtime.cancel_run(actor, protocol_repo, run.number),
+        () => {
+          expect_rejected_upload(() => {
+            c.results.commit_artifact_blocks(root, artifact, sig, ["YQ=="])
+          })
+        },
+      ),
+    )
+    assert_eq(@db_test.artifact_state(pool, artifact), "pending")
+  })
+}
+
+///|
+async test "PostgreSQL blob upload holds the attempt until block replacement commits" {
+  with_protocol_fixture((c, pool, root, _, _, _) => {
+    let (a, grant) = artifact_test_start(c)
+    let id = @runtime.parse_attempt_id(a.attempt_id)
+    let created = c.results.artifact_rpc(
+      grant.token,
+      "CreateArtifact",
+      artifact_test_request(a, { "name": "replace", "version": 4 }),
+    )
+    let (artifact, sig) = artifact_test_url(created, "signed_upload_url")
+    c.results.stage_artifact_block(root, artifact, sig, "YQ==", b"old")
+    // The upsert waits on the existing block only after storage I/O.
+    ignore(
+      ordered_writes(
+        pool,
+        tx => @db_test.hold_artifact_block(tx, artifact, "YQ=="),
+        () => {
+          c.results.stage_artifact_block(
+            root, artifact, sig, "YQ==", b"replacement",
+          )
+        },
+        () => {
+          c.runtime.complete(
+            id,
+            attempt_secret,
+            completion(conclusion="failure"),
+          )
+        },
+      ),
+    )
+    assert_eq(@db_test.artifact_total_size(pool, artifact).total, 11L)
+  })
+}
+
+///|
+async test "PostgreSQL blob upload cannot evict a cache after completion" {
+  with_protocol_fixture((c, pool, root, _, _, _) => {
+    let (a, grant) = artifact_test_start(c)
+    let id = @runtime.parse_attempt_id(a.attempt_id)
+    let old = cache_test_save(c, root, grant.token, "old", b"old")
+    let created = c.results.cache_rpc(
+      grant.token,
+      "CreateCacheEntry",
+      cache_test_request("new"),
+    )
+    let (cache, sig) = artifact_test_url(created, "signed_upload_url")
+    ignore(@db_test.set_block_size(pool, 10737418240L, old))
+    ignore(
+      ordered_writes(
+        pool,
+        tx => @db_test.hold_attempt(tx, id),
+        () => {
+          c.runtime.complete(
+            id,
+            attempt_secret,
+            completion(conclusion="failure"),
+          )
+        },
+        () => {
+          expect_rejected_upload(() => {
+            c.results.stage_artifact_block(root, cache, sig, "YQ==", b"new")
+          })
+        },
+      ),
+    )
+    assert_eq(@db_test.cache_state(pool, old), "ready")
+    assert_eq(@db_test.artifact_block_count(pool, cache), 0L)
+  })
+}

@@ -328,7 +328,11 @@ pub async fn user_artifact(
 pub async fn lock_upload(tx : @database.DbTransaction, id : Int64) -> Unit {
   let scope =
     // language = SQL
-    #|SELECT kind,repository_id,run_id FROM pipeline_artifact WHERE id=$1
+    #|SELECT a.kind, a.repository_id, a.run_id
+    #|FROM pipeline_artifact a
+    #|JOIN pipeline_job_attempt attempt ON attempt.id = a.attempt_id
+    #|WHERE a.id = $1
+    #|FOR UPDATE OF attempt
   let target =
     // language = SQL
     #|SELECT id FROM pipeline_artifact WHERE id=$1 FOR UPDATE
