@@ -122,6 +122,7 @@ pub async fn Service::stage_artifact_block(
   let size = bytes.length().to_int64()
   let digest = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
   let reservation : (String, String, Bool)? = self.pool.with_transaction(tx => {
+    @queries.lock_upload(tx, id)
     let now = (self.clock)()
     let row = artifact_blob_access(tx.reader(), id, sig, "write", now, block~)
     let cache = row.kind == "cache"
@@ -164,6 +165,7 @@ pub async fn Service::stage_artifact_block(
   })
   store.put(filename, bytes)
   let old_file : String? = self.pool.with_transaction(tx => {
+    @queries.lock_upload(tx, id)
     let row = artifact_blob_access(
       tx.reader(),
       id,
@@ -204,7 +206,9 @@ pub async fn Service::stage_artifact_block(
       raise @domain.BadRequest(message="artifact block count exceeded")
     }
     @queries.stage_block(tx, id, block, file, size, digest)
-    @queries.release_blob(tx, location, filename)
+    guard @queries.release_blob(tx, location, filename) else {
+      raise @runtime.Conflict("Upload reservation expired")
+    }
     if old_file is Some(old) {
       @queries.reserve_blob(tx, location, key + "/" + old, (self.clock)())
     }
@@ -240,6 +244,7 @@ pub async fn Service::commit_artifact_blocks(
   let order = ToJson::to_json(blocks).stringify()
   let generation = @identity.random_hex(32)
   let pending : (String, String, Array[@storage.Part], Int64)? = self.pool.with_transaction(tx => {
+      @queries.lock_upload(tx, id)
       let row = artifact_blob_access(
         tx.reader(),
         id,
@@ -316,11 +321,14 @@ pub async fn Service::commit_artifact_blocks(
   }
   let digest = info.digest
   self.pool.with_transaction(tx => {
+    @queries.lock_upload(tx, id)
     ignore(artifact_blob_access(tx.reader(), id, sig, "write", (self.clock)()))
     guard @queries.finish_assembly(tx, total, digest, id, generation) else {
       raise @runtime.Conflict("artifact commit superseded")
     }
-    @queries.release_blob(tx, location, output_path)
+    guard @queries.release_blob(tx, location, output_path) else {
+      raise @runtime.Conflict("Upload reservation expired")
+    }
   })
   success = true
 }
@@ -360,7 +368,7 @@ pub async fn Service::cleanup_artifacts(self : Service, root : String) -> Unit {
     try {
       self.blob_store(root, location).remove_namespace(key)
       self.pool.with_transaction(tx => {
-        @queries.finish_namespace_cleanup(tx, id, location, key)
+        @queries.finish_namespace_cleanup(tx, id, location, key, row.token)
       })
     } catch {
       _ => {
@@ -372,6 +380,7 @@ pub async fn Service::cleanup_artifacts(self : Service, root : String) -> Unit {
             key,
             "namespace",
             (self.clock)(),
+            row.token,
           )
         })
       }

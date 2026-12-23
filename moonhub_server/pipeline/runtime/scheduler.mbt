@@ -220,11 +220,9 @@ async fn advance_run_jobs(
 }
 
 ///|
-async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
+async fn scan_page(tx : @database.DbTransaction) -> Array[(RunId, Int64)] {
   // Freeze the upper bound so continuous arrivals cannot extend a pass.
-  // Claims, controllers and the lease worker commit progress with the page.
-  let cursor = @queries.reconciliation_cursor(tx)
-
+  guard @queries.reconciliation_cursor(tx) is Some(cursor) else { return [] }
   let after : Int64 = cursor.after_id
   let upper : Int64 = if after == 0L {
     @queries.last_active_run(tx)
@@ -236,7 +234,7 @@ async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
   let last : Int64 = if runs.is_empty() {
     0L
   } else {
-    runs[runs.length() - 1].0
+    runs[runs.length() - 1].0.0
   }
   let done = runs.length() < 100 || last == upper
   if after != 0L || !done {
@@ -256,15 +254,38 @@ async fn advance_all_runs(tx : @database.DbTransaction, now : Int64) -> Unit {
       ),
     )
   }
-  guard !runs.is_empty() else { return }
-  // Recheck queued approvals before they can consume a provider or a group slot.
-  ignore(@queries.release_stale_deployment_slots(tx, after, last))
-  ignore(@queries.recheck_queued_deployments(tx, after, last))
-  ignore(@queries.admit_runs(tx, after, last))
-  for row in runs {
-    let run_id = row
-    advance_run_jobs(tx, run_id, now)
-    finalize_run(tx, run_id, now)
+  runs
+}
+
+///|
+async fn Coordinator::advance_all_runs(self : Coordinator) -> Unit {
+  let page = self.pool.with_transaction(scan_page)
+  let groups : Map[Int64, Array[RunId]] = Map([])
+  for entry in page {
+    let (run, repo) = entry
+    match groups.get(repo) {
+      Some(ids) => ids.push(run)
+      None => groups[repo] = [run]
+    }
+  }
+  for repo, runs in groups {
+    self.pool.with_transaction(tx => {
+      guard @queries.lock_schedule_scope(tx, repo, wait=false) else { return }
+      let after = runs[0].0 - 1L
+      let last = runs[runs.length() - 1].0
+      let active = @queries.active_schedule_page(tx, repo, after, last)
+      if active.is_empty() {
+        return
+      }
+      let now = (self.clock)()
+      ignore(@queries.release_stale_deployment_slots(tx, after, last, repo))
+      ignore(@queries.recheck_queued_deployments(tx, after, last, repo))
+      ignore(@queries.admit_runs(tx, after, last, repo))
+      for run_id in active {
+        advance_run_jobs(tx, run_id, now)
+        finalize_run(tx, run_id, now)
+      }
+    })
   }
 }
 

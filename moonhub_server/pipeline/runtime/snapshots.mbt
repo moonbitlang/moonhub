@@ -214,6 +214,13 @@ pub async fn insert_run_snapshot(
   request : RunSnapshotRequest,
   now? : Int64,
 ) -> Run {
+  let scope = match request {
+    Initial(_, data) => data.repository_id
+    Rerun({ previous, .. }) => previous.repository_id
+  }
+  guard @queries.lock_schedule_scope(tx, scope.0, wait=true) else {
+    raise @domain.NotFound(message="repository is no longer available")
+  }
   let (data, context) = match request {
     Initial(trigger, data) => {
       let saved = trigger.context(data.repository, data.sha)

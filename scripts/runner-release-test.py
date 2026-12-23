@@ -1009,7 +1009,8 @@ class RolloutTest(unittest.TestCase):
             if (result.status !== 0) throw new Error(result.stderr || String(result.error));
             return JSON.parse(result.stdout);
           }
-          db.query(`CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BOOLEAN,
+          db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84);
+            CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BOOLEAN,
             config_json TEXT, config_revision INTEGER, observed_revision INTEGER, applied_revision INTEGER,
             control_status TEXT, controller_until_ms BIGINT, revoked BOOLEAN, repository_scope TEXT);
             INSERT INTO pipeline_provider VALUES (1,'linux','asg',true,'{}',6,6,5,'pending',${Date.now() + 60000},false,'all');

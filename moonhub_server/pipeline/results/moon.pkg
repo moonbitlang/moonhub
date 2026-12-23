@@ -19,3 +19,7 @@ import {
 }
 
 supported_targets = "native"
+
+import {
+  "hackwaly/moonhub_server/database/test_support" @db_test,
+} for "wbtest"

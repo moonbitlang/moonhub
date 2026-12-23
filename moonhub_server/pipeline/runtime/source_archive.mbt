@@ -520,6 +520,7 @@ async fn Coordinator::archive_source(
   if row is Denied {
     // Recheck under the writer lock. Commit any cancellation before raising.
     self.pool.with_transaction(tx => {
+      @queries.lock_attempt(tx, id)
       ignore(load_live_attempt(tx, id, token, (self.clock)()))
     })
     raise Conflict("source requires a running, authorized attempt")

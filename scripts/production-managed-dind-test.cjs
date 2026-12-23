@@ -20,6 +20,7 @@ function fixture(run) {
   const command=(...args)=>{const result=execute(...args);assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
   try {
     initializeSchema(db);
+    db.query('CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84);');
     db.query(`INSERT INTO pipeline_provider(id,name,token_hash,mode,config_json,config_revision,environment_protocol,repository_scope) VALUES(1,'dind','private','docker','{"runner_image":"runner:old","memory_mib":"3584"}',2,2,'all'),(2,'unrelated','private2','docker','{}',1,1,'all');
       INSERT INTO pipeline_provider_label VALUES(1,'linux');`);
     const values=[definition('debian','debian-12'),definition('ubuntu22','ubuntu-22.04'),definition('ubuntu24','ubuntu-24.04'),definition('fixed','ubuntu-24.04','f')];
@@ -124,6 +125,7 @@ test('current profiles retain IDs and order while immutable history stays outsid
   const db=new PostgresFixture(createTestDatabase());
   try {
     initializeSchema(db);
+    db.query('CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84);');
     db.query(`INSERT INTO pipeline_provider(id,name,token_hash) VALUES(1,'retained','private');
       INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default,ordinal)
         VALUES (21,1,'first','{"name":"first","image":"old"}','[]',TRUE,0),
@@ -154,3 +156,51 @@ test('an explicit empty policy preserves every named binding and the legacy defa
     assert.deepEqual(db.query('SELECT * FROM pipeline_provider_environment WHERE provider_id=1 ORDER BY id').rows,before);
   }
 }));
+
+test('pause-all waits for an in-flight claim and checks attempts after locking providers', async () => {
+  const { spawn } = require('node:child_process');
+  const { once } = require('node:events');
+  const { setTimeout: delay } = require('node:timers/promises');
+  const config = createTestDatabase();
+  const db = new PostgresFixture(config);
+  const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: config };
+  const script = 'deploy/production-provider-state.cjs';
+  try {
+    db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
+      INSERT INTO moonhub_schema VALUES(84);
+      CREATE TABLE pipeline_provider(id bigint PRIMARY KEY, name text, paused boolean, revoked boolean, repository_scope text);
+      INSERT INTO pipeline_provider VALUES(1,'linux',false,false,'all');
+      CREATE TABLE pipeline_job_attempt(status text);`);
+    db.query('BEGIN; SELECT id FROM pipeline_provider WHERE id=1 FOR UPDATE');
+    const child = spawn(process.execPath, [script, 'pause-all', 'linux'], { env, timeout: 20000 });
+    const closed = once(child, 'close');
+    let journal = '', diagnostic = '';
+    child.stdout.on('data', chunk => { journal += chunk; });
+    child.stderr.on('data', chunk => { diagnostic += chunk; });
+    const deadline = Date.now() + 15000;
+    while (!db.query(`SELECT 1 FROM pg_locks
+        WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`).rowCount) {
+      assert.equal(child.exitCode, null, 'pause finished before the claim committed');
+      assert.ok(Date.now() < deadline, 'pause never waited on the provider row');
+      await delay(20);
+    }
+    db.query("INSERT INTO pipeline_job_attempt VALUES('leased'); COMMIT");
+    assert.notEqual((await closed)[0], 0);
+    assert.match(diagnostic, /active attempts/);
+    assert.equal(journal, '');
+    assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, false);
+
+    db.query('DELETE FROM pipeline_job_attempt');
+    db.query('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+    const pause = spawnSync(process.execPath, [script, 'pause-all', 'linux'], {env, timeout: 10000, encoding: 'utf8'});
+    assert.equal(pause.status, 0, pause.stderr);
+    assert.equal(JSON.parse(pause.stdout).providers.length, 1);
+    db.query('ROLLBACK');
+    db.query('UPDATE moonhub_schema SET version=82');
+    const rejected = spawnSync(process.execPath, [script, 'pause-all', 'linux'], {env, encoding: 'utf8'});
+    assert.notEqual(rejected.status, 0);
+    assert.equal(rejected.stdout, '');
+  } finally {
+    db.close();
+  }
+});

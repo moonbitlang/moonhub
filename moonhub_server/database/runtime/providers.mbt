@@ -224,7 +224,7 @@ pub async fn provider_by_id(
     // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
-    #|WHERE id = $1
+    #|WHERE id = $1 FOR UPDATE
   decode_provider(tx.query_one(sql, params=[id]))
 }
 
@@ -233,7 +233,11 @@ pub async fn configured_provider(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> ProviderRecord? {
-  tx.query_opt(select_pipeline_provider_sql, params=[id]).map(decode_provider)
+  let sql =
+    // language = SQL
+    $|\{select_pipeline_provider_sql}
+    #|FOR UPDATE
+  tx.query_opt(sql, params=[id]).map(decode_provider)
 }
 
 ///|
@@ -311,7 +315,7 @@ pub async fn provider_named(
     #|SELECT *
     #|FROM pipeline_provider
     #|WHERE name = $1
-    #|  AND revoked = FALSE
+    #|  AND revoked = FALSE FOR UPDATE
   tx.query_opt(sql, params=[name]).map(decode_provider)
 }
 

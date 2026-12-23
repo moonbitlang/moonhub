@@ -205,7 +205,7 @@ export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
 Web initializes an empty database on first start. Existing databases must use
-[schema 82](db/README.md).
+[schema 83 or 84](db/README.md).
 
 Use the tracked test fixture under `testdata/repos`:
 

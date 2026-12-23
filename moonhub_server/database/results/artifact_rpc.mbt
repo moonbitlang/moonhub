@@ -181,6 +181,7 @@ pub async fn find_upload(
     #|  AND name = $3
     #|  AND state IN ('uploaded', 'ready')
     #|  AND expires_ms > $4
+    #|FOR UPDATE
   tx
   .query_opt(sql, params=[run.0, attempt.0, name, now])
   .map(row => {

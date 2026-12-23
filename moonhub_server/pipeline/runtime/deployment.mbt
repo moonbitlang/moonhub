@@ -177,6 +177,7 @@ pub async fn Coordinator::review_deployment(
     _ => raise @domain.BadRequest(message="Choose approved or rejected.")
   }
   self.pool.with_transaction(tx => {
+    tx.lock(Schedule(run.repository_id.0))
     let row = @queries.deployment_for_review(
       tx,
       job_id,

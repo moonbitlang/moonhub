@@ -34,6 +34,7 @@ pub async fn Coordinator::write_report(
   }
   let digest = @identity.hash_token(raw)
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id)
     let now = (self.clock)()
     let live = live_attempt(tx.reader(), id, request.execution_id, now)
     guard live.job().reports else {

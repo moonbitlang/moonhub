@@ -27,12 +27,12 @@ try {
   assert.notEqual(probe(config).status, 0, 'missing version passed upgrade preflight');
   db.query('INSERT INTO moonhub_schema VALUES (80)');
   assert.notEqual(probe(config).status, 0, 'previous schema passed upgrade preflight');
-  db.query('UPDATE moonhub_schema SET version=81');
+  db.query('UPDATE moonhub_schema SET version=83');
   const baseline = probe(config);
   assert.equal(baseline.status, 0, baseline.stderr);
   assert.match(baseline.stdout, /^[a-f0-9]{64}\n$/);
   assert.equal(probe(config).stdout, baseline.stdout);
-  other.query(site + 'INSERT INTO moonhub_schema VALUES (81)');
+  other.query(site + 'INSERT INTO moonhub_schema VALUES (83)');
   const different = probe(otherConfig);
   assert.equal(different.status, 0, different.stderr);
   assert.notEqual(different.stdout, baseline.stdout, 'different schema matched');
@@ -46,13 +46,13 @@ try {
   }
   db.query('INSERT INTO moonhub_schema VALUES (77)');
   assert.notEqual(probe(config).status, 0, 'ambiguous version passed upgrade preflight');
-  db.query('DELETE FROM moonhub_schema WHERE version=77; UPDATE moonhub_schema SET version=82');
+  db.query('DELETE FROM moonhub_schema WHERE version=77; UPDATE moonhub_schema SET version=84');
   const upgradedSite = probe(config);
   assert.equal(upgradedSite.status, 0, upgradedSite.stderr);
   assert.notEqual(upgradedSite.stdout, baseline.stdout, 'schema version missing from identity');
-  db.query('UPDATE moonhub_schema SET version=84');
+  db.query('UPDATE moonhub_schema SET version=85');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
-  db.query(`CREATE TABLE pipeline_job_attempt(status TEXT);
+  db.query(`UPDATE moonhub_schema SET version=84; CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
     CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, repository_scope TEXT, revoked BOOLEAN, paused BOOLEAN, mode TEXT, config_revision BIGINT, applied_revision BIGINT);`);
   const check = (provider, idle = false) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-readiness.cjs', ...(provider ? [provider] : []), ...(idle ? ['--allow-idle-workers'] : [])], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
@@ -325,7 +325,7 @@ exit "$result"
   built=runBuild(false);assert.equal(built.status,0,built.stderr);
   const upgradeConfig=createTestDatabase();
   const upgradeDb=new PostgresFixture(upgradeConfig);
-  upgradeDb.query(`CREATE TABLE pipeline_job_attempt(status TEXT);
+  upgradeDb.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(83); CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT,provider_id BIGINT);
     CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,repository_scope TEXT,revoked BOOLEAN,paused BOOLEAN,mode TEXT,config_revision BIGINT,applied_revision BIGINT);
     INSERT INTO pipeline_provider VALUES(1,'asg','all',false,false,'asg',1,1),(2,'dind','all',false,false,'docker',1,1);

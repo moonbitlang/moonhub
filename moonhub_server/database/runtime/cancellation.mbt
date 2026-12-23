@@ -4,6 +4,9 @@ pub async fn cancel_run_jobs(
   run_id : RunId,
   now : Int64,
 ) -> Unit {
+  let scope =
+    // language = SQL
+    #|SELECT repository_id FROM pipeline_run WHERE id=$1
   let update_pipeline_current_run_sql =
     // language = SQL
     #|UPDATE pipeline_current_run
@@ -44,6 +47,9 @@ pub async fn cancel_run_jobs(
     #|    FROM pipeline_job
     #|    WHERE run_id = $2
     #|  )
+  if tx.query_opt(scope, params=[run_id.0]) is Some(row) {
+    tx.lock(Schedule(row.get_name("repository_id")))
+  }
   ignore(tx.execute(update_pipeline_current_run_sql, params=[run_id.0]))
   ignore(tx.execute(update_pipeline_call_expansion_sql, params=[run_id.0]))
   ignore(tx.execute(update_pipeline_job_sql, params=[run_id.0]))

@@ -5,6 +5,7 @@ async fn Coordinator::source_snapshot(
   token : String,
 ) -> (@domain.RepoId, String, Int64) {
   self.pool.with_transaction(tx => {
+    @queries.lock_attempt(tx, id)
     let row = load_live_attempt(tx, id, token, (self.clock)())
     guard (row.status : String) == "running" &&
       (row.cancel_at_ms : Int64?) is None else {

@@ -242,15 +242,19 @@ pub struct ReconciliationCursor {
 ///|
 pub async fn reconciliation_cursor(
   tx : @database.DbTransaction,
-) -> ReconciliationCursor {
+) -> ReconciliationCursor? {
   let sql =
     // language = SQL
     #|SELECT after_id, upper_id
     #|FROM pipeline_reconciliation
     #|WHERE singleton = 1
-    #|FOR UPDATE
-  let row = tx.query_one(sql)
-  { after_id: row.get_name("after_id"), upper_id: row.get_name("upper_id"), }
+    #|FOR UPDATE SKIP LOCKED
+  tx
+  .query_opt(sql)
+  .map(row => {
+    after_id: row.get_name("after_id"),
+    upper_id: row.get_name("upper_id"),
+  })
 }
 
 ///|
@@ -269,10 +273,10 @@ pub async fn active_runs(
   tx : @database.DbTransaction,
   after : Int64,
   upper : Int64,
-) -> Array[RunId] {
+) -> Array[(RunId, Int64)] {
   let sql =
     // language = SQL
-    #|SELECT id
+    #|SELECT id, repository_id
     #|FROM pipeline_current_run
     #|WHERE status IN ('queued', 'running')
     #|  AND id > $1
@@ -281,7 +285,7 @@ pub async fn active_runs(
     #|LIMIT 100
   tx
   .query_all(sql, params=[after, upper])
-  .map(row => @ids.Id::new(row.get_name("id")))
+  .map(row => (@ids.Id::new(row.get_name("id")), row.get_name("repository_id")))
 }
 
 ///|
@@ -304,6 +308,7 @@ pub async fn release_stale_deployment_slots(
   tx : @database.DbTransaction,
   after : Int64,
   last : Int64,
+  repo : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -313,7 +318,7 @@ pub async fn release_stale_deployment_slots(
     #|  FROM pipeline_job j
     #|  JOIN pipeline_job_deployment d ON d.job_id = j.id
     #|  WHERE j.run_id > $1
-    #|    AND j.run_id <= $2
+    #|    AND j.run_id <= $2 AND j.run_id IN (SELECT id FROM pipeline_run WHERE repository_id=$3)
     #|    AND j.status = 'queued'
     #|    AND NOT EXISTS (
     #|      SELECT 1
@@ -321,7 +326,7 @@ pub async fn release_stale_deployment_slots(
     #|      WHERE a.job_id = j.id
     #|    )
     #|)
-  tx.execute(sql, params=[after, last])
+  tx.execute(sql, params=[after, last, repo])
 }
 
 ///|
@@ -329,13 +334,14 @@ pub async fn recheck_queued_deployments(
   tx : @database.DbTransaction,
   after : Int64,
   last : Int64,
+  repo : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'waiting'
     #|WHERE run_id > $1
-    #|  AND run_id <= $2
+    #|  AND run_id <= $2 AND run_id IN (SELECT id FROM pipeline_run WHERE repository_id=$3)
     #|  AND status = 'queued'
     #|  AND EXISTS (
     #|    SELECT 1
@@ -347,7 +353,7 @@ pub async fn recheck_queued_deployments(
     #|    FROM pipeline_deployment_admission a
     #|    WHERE a.job_id = pipeline_job.id
     #|  )
-  tx.execute(sql, params=[after, last])
+  tx.execute(sql, params=[after, last, repo])
 }
 
 ///|
@@ -355,13 +361,14 @@ pub async fn admit_runs(
   tx : @database.DbTransaction,
   after : Int64,
   last : Int64,
+  repo : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
     $|\{admit_concurrency}
     #|  AND pending.run_id > $1
-    #|  AND pending.run_id <= $2
-  tx.execute(sql, params=[after, last])
+    #|  AND pending.run_id <= $2 AND pending.repository_id=$3
+  tx.execute(sql, params=[after, last, repo])
 }
 
 ///|
@@ -427,4 +434,44 @@ pub async fn fence_matrix_attempts(
     #|      AND id <> $4
     #|  )
   tx.execute(sql, params=[now, run_id.0, group, job_id.0])
+}
+
+///|
+/// The scan page is only a hint. A transfer or cancellation can win the gap
+/// between cursor commit and scheduling.
+pub async fn lock_schedule_scope(
+  tx : @database.DbTransaction,
+  repo : Int64,
+  wait~ : Bool,
+) -> Bool {
+  let suffix = if wait { "" } else { "SKIP LOCKED" }
+  let sql =
+    // language = SQL
+    #|SELECT id FROM repository WHERE id=$1 AND ready
+    $|FOR KEY SHARE \{suffix}
+  guard tx.query_opt(sql, params=[repo]) is Some(_) else { return false }
+  if wait {
+    tx.lock(Schedule(repo))
+    true
+  } else {
+    tx.try_lock(Schedule(repo))
+  }
+}
+
+///|
+pub async fn active_schedule_page(
+  tx : @database.DbTransaction,
+  repo : Int64,
+  after : Int64,
+  last : Int64,
+) -> Array[RunId] {
+  let sql =
+    // language = SQL
+    #|SELECT id FROM pipeline_current_run
+    #|WHERE repository_id=$1 AND id > $2 AND id <= $3
+    #|  AND status IN ('queued','running')
+    #|ORDER BY id FOR UPDATE
+  tx
+  .query_all(sql, params=[repo, after, last])
+  .map(row => @ids.Id::new(row.get_name("id")))
 }

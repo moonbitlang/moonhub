@@ -52,9 +52,10 @@ pub async fn run_sequence(
     #|  AND status = 'completed'
   let select_pipeline_run_sql =
     // language = SQL
-    #|SELECT MAX(run_attempt) + 1 AS attempt
-    #|FROM pipeline_run
-    #|WHERE COALESCE(public_run_id, id) = $1
+    #|INSERT INTO run_attempt_counter (scope_id, last_number)
+    #|VALUES ($1, 2)
+    #|ON CONFLICT (scope_id) DO UPDATE SET last_number = run_attempt_counter.last_number + 1
+    #|RETURNING last_number AS attempt
   let insert_pipeline_workflow_run_sequence_sql =
     // language = SQL
     #|INSERT INTO pipeline_workflow_run_sequence (repository_id, workflow_path, last_number)
@@ -95,9 +96,10 @@ pub async fn next_run_number(
 ) -> RunNumber {
   let sql =
     // language = SQL
-    #|SELECT COALESCE(MAX(number), 0) + 1 AS number
-    #|FROM pipeline_run
-    #|WHERE repository_id = $1
+    #|INSERT INTO pipeline_run_counter (scope_id, last_number)
+    #|VALUES ($1, 1)
+    #|ON CONFLICT (scope_id) DO UPDATE SET last_number = pipeline_run_counter.last_number + 1
+    #|RETURNING last_number AS number
   let number : RunNumber = @ids.Id::new(
     tx.query_one(sql, params=[repository_id.0]).get_name("number"),
   )

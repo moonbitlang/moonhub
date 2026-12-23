@@ -43,6 +43,7 @@ pub async fn Coordinator::save_deployment_environment(
     )
   }
   self.pool.with_transaction(tx => {
+    tx.lock(Schedule(scope.id.0))
     for reviewer in reviewers {
       guard @queries.valid_reviewer(tx, scope.id, reviewer) else {
         raise @domain.BadRequest(
@@ -82,9 +83,8 @@ pub async fn Coordinator::save_deployment_environment(
       "deployment_environment_saved",
       name,
     )
-
-    advance_all_runs(tx, (self.clock)())
   })
+  self.advance_all_runs()
 }
 
 ///|
@@ -98,6 +98,7 @@ pub async fn Coordinator::delete_deployment_environment(
 ) -> Unit {
   let scope = require_run_author(self.pool, actor, repo)
   self.pool.with_transaction(tx => {
+    tx.lock(Schedule(scope.id.0))
     let row = @queries.find_environment_version(tx, scope.id, name, version)
 
     guard row is Some(row) else {
@@ -117,9 +118,8 @@ pub async fn Coordinator::delete_deployment_environment(
       "deployment_environment_deleted",
       name,
     )
-
-    advance_all_runs(tx, (self.clock)())
   })
+  self.advance_all_runs()
 }
 
 ///|

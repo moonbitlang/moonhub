@@ -102,7 +102,18 @@ async function main() {
   const readOnly = ['state', 'attempt', 'release-targets'].includes(request.operation);
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
   try {
-    await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+    await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN ISOLATION LEVEL READ COMMITTED');
+    const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
+    if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
+    if (!readOnly) {
+      await db.query("SET LOCAL lock_timeout = '2min'");
+      if (schema[0].version === '83') {
+        await db.query('SELECT pg_advisory_xact_lock(6430126808)');
+      } else {
+        await db.query('SELECT id FROM pipeline_provider WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+          [request.providers.map(entry => BigInt(entry.id))]);
+      }
+    }
     const value = await runnerState(db, request);
     await db.query('COMMIT');
     console.log(JSON.stringify(value));

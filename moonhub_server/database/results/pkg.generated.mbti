@@ -40,13 +40,13 @@ pub async fn copy_cache_scope(@database.DbTransaction, @ids.Id[@ids.RunTag], @id
 
 pub async fn default_branch(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> String
 
-pub async fn defer_blob_cleanup(@database.DbTransaction, String, String, String, Int64) -> Unit
+pub async fn defer_blob_cleanup(@database.DbTransaction, String, String, String, Int64, Int64) -> Unit
 
 pub async fn delete_artifact(@database.DbTransaction, Int64) -> Unit
 
 pub async fn delete_expired_api_downloads(@database.DbTransaction, Int64) -> Unit
 
-pub async fn due_blob_cleanup(@database.Database, Int64) -> Array[(String, String, String)]
+pub async fn due_blob_cleanup(@database.Database, Int64) -> Array[(String, String, String, Int64)]
 
 pub async fn evict_cache(@database.DbTransaction, Int64) -> Unit
 
@@ -70,9 +70,9 @@ pub async fn find_upload(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[
 
 pub async fn finish_assembly(@database.DbTransaction, Int64, String, Int64, String) -> Bool
 
-pub async fn finish_blob_cleanup(@database.Database, String, String, String) -> Unit
+pub async fn finish_blob_cleanup(@database.Database, String, String, String, Int64) -> Unit
 
-pub async fn finish_namespace_cleanup(@database.DbTransaction, Int64, String, String) -> Unit
+pub async fn finish_namespace_cleanup(@database.DbTransaction, Int64, String, String, Int64) -> Unit
 
 pub async fn grant_api_download(@database.DbTransaction, String, String, Int64, Int64) -> Unit
 
@@ -92,6 +92,8 @@ pub async fn list_ready(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64) ->
 
 pub async fn list_run_artifacts(@database.Database, @ids.Id[@ids.RunTag], Int64, String, Int64, Int64) -> ArtifactPage
 
+pub async fn lock_upload(@database.DbTransaction, Int64) -> Unit
+
 pub async fn lookup_cache(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64, String) -> CacheHit?
 
 pub async fn merge_request(@database.DbTransaction, Int64) -> Int64
@@ -104,7 +106,7 @@ pub async fn parse_expiry(@database.DbTransaction, String) -> Int64?
 
 pub async fn pending_cache_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
 
-pub async fn release_blob(@database.DbTransaction, String, String) -> Unit
+pub async fn release_blob(@database.DbTransaction, String, String) -> Bool
 
 pub async fn remaining_grants(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> Int32
 
@@ -170,6 +172,7 @@ pub struct CacheUpload {
 }
 
 pub struct ExpiredArtifact {
+  token : Int64
   id : Int64
   storage_key : String
   location : String

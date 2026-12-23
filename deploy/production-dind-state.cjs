@@ -10,7 +10,17 @@ async function main() {
     const managedRead = ['inventory','preflight','verify-release','verify-recovery','recovery-check'].includes(operation);
     const readOnly = managedRead || operation === 'verify' || operation === 'current-image';
     db = await openPostgres(config);
-    await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
+    await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN ISOLATION LEVEL READ COMMITTED');
+    const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
+    if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
+    if (!readOnly) {
+      await db.query("SET LOCAL lock_timeout = '2min'");
+      if (schema[0].version === '83') {
+        await db.query('SELECT pg_advisory_xact_lock(6430126808)');
+      } else {
+        await db.query('SELECT id FROM pipeline_provider WHERE name=$1 AND NOT revoked FOR UPDATE', [name]);
+      }
+    }
     if (operation === 'pause-recovery') {
       const saved = JSON.parse(argument);
       if (saved?.format !== 2 || !/^[1-9][0-9]*$/.test(saved.before?.id || '')) throw new Error('Invalid recovery provider identity');
