@@ -247,11 +247,13 @@ per lock wait and 150 seconds per statement. The runner release process allows
 Preflight accepts [schema 83 or 84](../db/README.md) and checks that the
 running and candidate images see the same database and version. Before
 switching from 83, capture a consistent PostgreSQL backup alongside the stopped
-services' volumes. Web upgrades the database to schema 84 on startup. Rolling
-back to an older image after the migration commits requires restoring that
-database recovery point too. Web health checks have a 15-second start period.
-Deployment waits up to 300 seconds by default, configurable with
-`MOONHUB_DEPLOY_WAIT_TIMEOUT`.
+services' volumes. After backup, the wrapper runs `moonhub migrate` in a
+one-off container using the candidate Web image. The command has a separate
+600-second budget (`MOONHUB_MIGRATION_TIMEOUT`) and verifies schema 84.
+Only then does Compose start Web and SSH with its own 300-second wait
+(`MOONHUB_DEPLOY_WAIT_TIMEOUT`). A failed migration leaves services stopped.
+Check the actual schema version before recovery. Rolling back after commit
+requires restoring the matching database recovery point too.
 
 If the controller backup contains `web-switch-pending`, leave claims paused
 and controllers stopped. Preserve `provider-state.json`, DinD and runner

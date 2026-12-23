@@ -3,7 +3,7 @@
 Moonhub supports issues and merge requests within one repository. It uses the
 existing PostgreSQL database and bare Git repositories. The Web and SSH processes
 never execute submitted code; optional MR checks use the separately provisioned
-Pipeline provider and Runner. Web initializes an empty database at startup.
+Pipeline provider and Runner. Run [`moonhub migrate`](../db/README.md) before starting Web.
 Upgrade both Web and SSH to the same image.
 
 ## Modules

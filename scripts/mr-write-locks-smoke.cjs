@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 
 const root = path.resolve(__dirname, '..');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
@@ -169,6 +169,7 @@ set -eu
 "$MOONHUB_BIN" ssh-ref-transaction "$MOONHUB_KEY_ID" "$MOONHUB_REPOSITORY" "$MOONHUB_PUSH_ID" "$1"
 if test "$1" = committed; then date +%s%N >> ${quote(committed)}; fi
 `, { mode: 0o700 });
+  if (label === 'after') migrateTestDatabase(executable, env.MOONHUB_POSTGRES_CONFIG);
   const webArgs = [repos, '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port),
     '--root-user', 'root', '--root-password-file', passwordFile];
   const web = baseline ? launch('strace', [...traceArgs, '-o', traceWeb, executable, ...webArgs], env) :

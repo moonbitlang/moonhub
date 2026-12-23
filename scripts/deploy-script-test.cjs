@@ -52,7 +52,7 @@ try {
     MOONBIT_VERSION: '', DEBIAN_MIRROR: '', DEBIAN_SECURITY_MIRROR: '',
     MOONHUB_PROVIDER_SCOPE: '', MOONHUB_PROVIDER_REPOSITORIES: '',
     MOONHUB_SHARED_HOST: '0', MOONHUB_CGROUP_PARENT: '', MOONHUB_DIND_STORAGE_DIR: '',
-    MOONHUB_BACKUP_KEEP: '0', MOONHUB_DEPLOY_WAIT_TIMEOUT: '',
+    MOONHUB_BACKUP_KEEP: '0', MOONHUB_DEPLOY_WAIT_TIMEOUT: '', MOONHUB_MIGRATION_TIMEOUT: '',
     MOONHUB_OIDC_CONFIG_FILE: '', MOONHUB_STORAGE_CONFIG_FILE: '', MOONHUB_STORAGE_AWS_DIR: '',
   };
   function run(extra = {}, command = 'upgrade', answer) {
@@ -95,9 +95,14 @@ try {
   result = run({ TEST_FRESH: '1' }, 'check-upgrade');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /No existing deployment/);
-  result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0' });
+  result = run({ MOONHUB_MIGRATION_TIMEOUT: '0' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /MOONHUB_MIGRATION_TIMEOUT/);
+  assert.ok(!result.commands.some(line => / stop$/.test(line)));
+  result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0', MOONHUB_MIGRATION_TIMEOUT: '900' });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.commands.some(line => line.includes(' up ')));
+  assert.ok(commandIndex(result.commands, line => line.endsWith('web moonhub migrate --timeout-seconds 900')) <
+    commandIndex(result.commands, line => line.includes(' up ')));
   result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'build failure stopped services');
@@ -117,10 +122,21 @@ try {
   result = run({ TEST_FAIL: 'backup' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => line.includes(' up ')), 'backup failure started replacement services');
-  result = run();
+  assert.ok(!result.commands.some(line => line.includes(' moonhub migrate ')));
+  const switchMarker = path.join(root, 'bin/web-switch-pending');
+  result = run({ TEST_FAIL: 'migrate', MOONHUB_SWITCH_MARKER: switchMarker, MOONHUB_BACKUP_DIR: path.join(root, 'bin/migration-backup') });
+  assert.notEqual(result.status, 0);
+  assert.ok(result.commands.some(line => line.includes(' moonhub migrate ')));
+  assert.ok(fs.existsSync(switchMarker));
+  assert.ok(!result.commands.some(line => line.includes(' up ') || line.startsWith('start ')));
+  result = run({ MOONHUB_SWITCH_MARKER: switchMarker });
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(!fs.existsSync(switchMarker));
   const lines = result.commands;
   assert.ok(lines.some(line => line.endsWith('--wait-timeout 300')));
+  const migration = commandIndex(lines, line => line.endsWith('run --rm --no-deps --pull never -T web moonhub migrate --timeout-seconds 600'));
+  assert.ok(commandIndex(lines, line => line.startsWith('cp ssh-id:/var/lib/moonhub/ssh')) < migration);
+  assert.ok(migration < commandIndex(lines, line => line.includes(' up ')));
   const stop = commandIndex(lines, line => / stop$/.test(line));
   const builds = lines.map((line, i) => line.includes(' build ') || line.startsWith('build ') ? i : -1).filter(i => i >= 0);
   assert.equal(builds.length, 3);
@@ -332,6 +348,7 @@ try {
   assert.ok(commandIndex(result.commands, line => line.startsWith('run ')) < freshUp);
   const states = path.join(root, 'backups/recovered');
   const state = path.join(states, fs.readdirSync(states)[0]);
+  assert.ok(!result.commands.some(line => line.includes(' moonhub migrate ')), 'restore must use the matching database backup');
   const restored = JSON.parse(fs.readFileSync(path.join(state, 'compose.json')));
   assert.equal(restored.services.web.image, 'sha256:' + '9'.repeat(64), 'cross-storage restore did not pin the loaded local image ID');
   assert.equal(restored.services.web.ports[0].published, '19001');

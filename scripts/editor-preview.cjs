@@ -1,5 +1,5 @@
 // Local-only demo; account, database and Git repository are disposable.
-const { createTestDatabase } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,12 +17,12 @@ let started;
   if (fs.existsSync(stateFile)) {
     const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     if (process.argv.includes('--restart')) {
-      fs.cpSync(path.join(root, 'db'), path.join(directory, 'db'), { recursive: true });
       process.kill(state.pid, 'SIGTERM');
       for (let i = 0; i < 50; i++) {
         try { process.kill(state.pid, 0); } catch { break; }
         await new Promise(resolve => setTimeout(resolve, 100));
       }
+      migrateTestDatabase(binary, path.join(directory, 'postgres.json'));
       const log = fs.openSync(path.join(directory, 'server.log'), 'a', 0o600);
       const server = spawn(binary, [path.join(directory, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', new URL(state.base).port, '--root-user', state.username, '--root-password-file', path.join(directory, 'password')], { cwd: directory, env: { ...process.env, MOONHUB_POSTGRES_CONFIG: path.join(directory, 'postgres.json'), MAIL_OUTBOX_DIR: path.join(directory, 'mail') }, detached: true, stdio: ['ignore', log, log] });
       fs.closeSync(log); server.unref(); state.pid = server.pid;
@@ -35,7 +35,6 @@ let started;
   }
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   fs.mkdirSync(path.join(directory, 'repos'), { recursive: true });
-  fs.cpSync(path.join(root, 'db'), path.join(directory, 'db'), { recursive: true });
   const password = randomBytes(15).toString('base64url');
   const passwordFile = path.join(directory, 'password');
   fs.writeFileSync(passwordFile, password, { mode: 0o600 });
@@ -43,6 +42,7 @@ let started;
   const port = listener.address().port; await new Promise(resolve => listener.close(resolve));
   const base = 'http://127.0.0.1:' + port;
   const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: createTestDatabase({ previewDir: directory, keep: true }), MAIL_OUTBOX_DIR: path.join(directory, 'mail') };
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   const log = fs.openSync(path.join(directory, 'server.log'), 'a', 0o600);
   const server = spawn(binary, [path.join(directory, 'repos'), '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port), '--root-user', 'preview', '--root-password-file', passwordFile], { cwd: directory, env, detached: true, stdio: ['ignore', log, log] });
   started = server;

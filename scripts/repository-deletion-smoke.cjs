@@ -7,7 +7,7 @@ const path = require('node:path');
 const net = require('node:net');
 const { createHash, randomBytes } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
 
 const root = path.resolve(__dirname, '..');
 const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
@@ -76,6 +76,7 @@ async function main() {
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   base = `http://127.0.0.1:${port}`;
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   const web = child(binary, [repos, '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port),
     '--root-user', 'root', '--root-password-file', path.join(temp, 'password')]);
   await until(async () => {

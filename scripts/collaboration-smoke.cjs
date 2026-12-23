@@ -62,6 +62,8 @@ async function activate(page, base, username, initial, replacement) {
 }
 
 async function main() {
+  compose(['up', '-d', '--wait', '--wait-timeout', '180', 'postgres']);
+  compose(['run', '--rm', '--no-deps', '--pull', 'never', '-T', 'web', 'moonhub', 'migrate']);
   compose(['up', '-d', '--no-build', '--wait', '--wait-timeout', '180']);
   const base = 'http://' + compose(['port', 'web', '8080']);
   const sshPort = compose(['port', 'ssh', '2222']).split(':').at(-1);

@@ -96,3 +96,30 @@ async test "provider management CLI forwards explicit scope and preserves omitte
     })
   })
 }
+
+///|
+async test "migrate initializes an empty database and can be repeated without serving" {
+  @async.with_task_group(group => {
+    let db = @db_test.test_database_config(group)
+    let pool = @database.open_configured_database(group, postgres_config=db)
+    defer pool.close()
+    try @database.require_current_schema(pool) catch {
+      @domain.BadRequest(message~) =>
+        assert_true(message.contains("moonhub migrate"))
+      err => raise err
+    } noraise {
+      _ => fail("empty database passed the startup check")
+    }
+    for _ in 0..<2 {
+      assert_eq(
+        run_management_cli(["migrate", "--db", db, "--timeout-seconds", "60"]),
+        0,
+      )
+      @database.require_current_schema(pool)
+      assert_eq(
+        @db_test.schema_version(pool),
+        @database.database_schema_version,
+      )
+    }
+  })
+}

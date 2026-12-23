@@ -88,6 +88,7 @@ Build before local tests or startup:
 ```sh
 moon -C moonhub_server build --strip cmd/moonhub-diff-worker
 export MOONHUB_DIFF_WORKER="$PWD/_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe"
+moon run moonhub_server -- migrate
 moon run moonhub_server -- testdata/repos --assets ./assets
 ```
 
@@ -149,7 +150,7 @@ external requests remain available when the Web feature flag is off.
 the default is `diff/protocol.cache_limit` (33554432). The Web startup boundary
 reads `MOONHUB_DIFF_CACHE_BYTES` as a decimal Int64 byte count. Invalid, empty,
 overflowing or negative values fail before worker verification and database
-initialization, including when `MOONHUB_WEB_MOONDIFF=false`. Compose forwards the
+validation, including when `MOONHUB_WEB_MOONDIFF=false`. Compose forwards the
 setting to the Web service. A zero budget returns computed results normally but
 retains nothing. No disk persistence is used.
 

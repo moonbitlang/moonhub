@@ -19,13 +19,21 @@ async fn database_asset_path(path : String) -> String {
 ///|
 pub async fn require_current_schema(pool : Database) -> Unit {
   let version = {
-    guard pool.query_opt(select_moonhub_schema_sql) is Some(row) else {
-      raise @domain.BadRequest(message="cannot read database schema version")
+    let row = pool.query_opt(select_moonhub_schema_sql) catch {
+      @pgclient.Database(detail) if detail.code == Some("42P01") => None
+      err => raise err
+    }
+    guard row is Some(row) else {
+      raise @domain.BadRequest(
+        message="Missing database schema. Check the database configuration and run moonhub migrate before startup.",
+      )
     }
     row.get_name("version")
   }
   guard (version : Int64) == database_schema_version else {
-    raise @domain.BadRequest(message="unsupported database version")
+    raise @domain.BadRequest(
+      message="Unsupported database version. Check the upgrade path and run moonhub migrate with writers stopped.",
+    )
   }
   pool.with_read_snapshot(snapshot => require_namespace_policy(snapshot))
 }

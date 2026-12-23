@@ -76,7 +76,7 @@ recovery.
 
 ## Upgrade and Verification
 
-Web initializes the [supported database schema](../db/README.md) at startup.
+Web requires the [current database schema](../db/README.md) at startup.
 Upgrade Web and SSH together; restore complete matching database/repository
 backups when rolling back to an older executable. Review-request worker lifetime
 belongs to Web.

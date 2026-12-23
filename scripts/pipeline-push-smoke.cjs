@@ -1,4 +1,4 @@
-const { createTestDatabase } = require('./fixtures/postgres.cjs');
+const { createTestDatabase, migrateTestDatabase } = require('./fixtures/postgres.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -67,6 +67,7 @@ async function main() {
   port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   base = `http://127.0.0.1:${port}`;
+  migrateTestDatabase(binary, env.MOONHUB_POSTGRES_CONFIG);
   await start();
   assert.equal((await request('/-/login', { name_key: 'root', password })).status, 303);
   assert.equal((await request('/-/change-password', { new_password: password, confirm_password: password })).status, 303);

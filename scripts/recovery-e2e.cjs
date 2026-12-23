@@ -71,6 +71,7 @@ async function pipeline() {
 }
 async function main() {
   console.log(`Recovery drill artifacts: ${output}`);
+  compose(['run', '--rm', '--no-deps', '--pull', 'never', '-T', 'web', 'moonhub', 'migrate']);
   compose(['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'web', 'ssh', 'pipeline-docker']);
   await login();
   assert.equal((await http('/-/change-password', { new_password: password, confirm_password: password })).status, 303);

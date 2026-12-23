@@ -140,6 +140,7 @@ async function upgrade() {
 }
 async function main() {
   for (const image of [settings.MOONHUB_IMAGE, settings.MOONHUB_PROVIDER_IMAGE, settings.MOONHUB_RUNNER_IMAGE]) run('docker', ['image', 'inspect', image]);
+  compose(['run', '--rm', '--no-deps', '--pull', 'never', '-T', 'web', 'moonhub', 'migrate']);
   compose(['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'web', 'ssh']);
   web = compose(['ps', '-q', 'web']);
   assert.equal((await http('/-/login', { name_key: 'root', password })).code, 303);
