@@ -40,6 +40,32 @@ async function shot(page, name, width = 1440) {
   await page.evaluate(async () => { document.activeElement?.blur(); window.scrollTo(0, 0); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
   await page.screenshot({ path: path.join(output, name + '.png'), fullPage: true });
 }
+async function verifyPipelineEvent(page, initial) {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const eventDb = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
+  try {
+    eventDb.seedNumberedRows(() => {
+      const event = eventDb.query(`INSERT INTO repository_ref_event(
+          repository_id, actor_id, source_key, reference, old_sha, new_sha, state, last_error)
+        SELECT id, 1, 'fixture-event', 'refs/heads/main', '', $1, 'processed', 'other.yml: unsupported fixture syntax'
+        FROM repository WHERE name = 'demo' RETURNING id, repository_id`, [initial]).rows[0];
+      eventDb.query(`INSERT INTO pipeline_run(
+          repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch,
+          commit_sha, source_ref, definition_version, workflow_source, definition_json, trigger_event_id)
+        SELECT repository_id, 2, requested_by_user_id, workflow_path, workflow_name, source_branch,
+          commit_sha, 'refs/moonhub/pipelines/fixture-trigger', definition_version, workflow_source, definition_json, $1
+        FROM pipeline_run WHERE repository_id = $2 AND number = 1`, [event.id, event.repository_id]);
+    });
+    const { rows } = eventDb.query(`SELECT last_number FROM pipeline_run_counter
+      JOIN repository ON repository.id = scope_id WHERE repository.name = 'demo'`);
+    assert.deepEqual(rows, [{ last_number: '2' }]);
+  } finally { eventDb.close(); }
+  await page.goto(base + '/root/demo/pipelines?tab=events');
+  await page.getByRole('link', { name: '#2 · Verify collaboration', exact: true }).waitFor();
+  await shot(page, 'pipeline-events-desktop');
+  await shot(page, 'pipeline-events-mobile', 390);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
 async function main() {
   fs.mkdirSync(output, { recursive: true }); fs.mkdirSync(path.join(temp, 'repos'));
   fs.writeFileSync(path.join(temp, 'password'), password, { mode: 0o600 });
@@ -66,7 +92,7 @@ async function main() {
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   const rootContext = await context(rootCookie), page = await rootContext.newPage();
   await page.goto(base + '/root/demo/pipelines');
-  assert.deepEqual(await page.getByRole('navigation', { name: 'Actions views' }).getByRole('link').allTextContents(), ['Runs', 'Trigger events']);
+  assert.deepEqual(await page.getByRole('navigation', { name: 'Actions views' }).getByRole('link').allTextContents(), ['Runs', 'Trigger events', 'Variables']);
   assert.equal(await page.getByText('Automatic workflows', { exact: true }).count(), 0);
   await page.getByRole('navigation', { name: 'Repository navigation' }).getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('navigation', { name: 'Repository', exact: true }).getByRole('link', { name: 'Actions configuration', exact: true }).click();
@@ -78,6 +104,12 @@ async function main() {
   assert.equal(await page.getByLabel('Workflow', { exact: true }).inputValue(), '.github/workflows/verify.yml');
   await shot(page, 'pipeline-run-desktop'); await page.getByRole('button', { name: 'Run workflow', exact: true }).click(); await page.waitForURL(/\/pipelines\/\d+$/);
   const runRoute = new URL(page.url()).pathname;
+  if (process.argv.includes('--pipeline-events-only')) {
+    await verifyPipelineEvent(page, initial);
+    assert.deepEqual(errors, []);
+    console.log('Pipeline trigger event and run counter passed.');
+    return;
+  }
   const attemptToken = randomBytes(32).toString('hex'); const { assignment } = await runner('/claims', provider, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: attemptToken }); assert.ok(assignment);
   const endpoint = '/attempts/' + assignment.attempt_id;
   await runner(endpoint + '/start', attemptToken, { execution_id: randomBytes(16).toString('hex') }); await runner(endpoint + '/steps', attemptToken, { step_id: 'check', state: 'running', exit_code: 0 });
@@ -106,12 +138,7 @@ async function main() {
     return box.top >= 0 && box.bottom <= innerHeight;
   }), 'selected search match must remain visible after mobile resize');
   await page.screenshot({ path: path.join(output, 'pipeline-error-mobile.png') });
-  const eventDb = new PostgresFixture(env.MOONHUB_POSTGRES_CONFIG);
-  const event = eventDb.query("INSERT INTO repository_ref_event(repository_id,actor_id,source_key,reference,old_sha,new_sha,state,last_error) SELECT id,1,'fixture-event','refs/heads/main','',$1,'processed','other.yml: unsupported fixture syntax' FROM repository WHERE name='demo' RETURNING id", [initial]).rows[0];
-  eventDb.query("INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,trigger_event_id) SELECT repository_id,2,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,'refs/moonhub/pipelines/fixture-trigger',definition_version,workflow_source,definition_json,$1 FROM pipeline_run WHERE number=1", [event.id]); eventDb.close();
-  await page.goto(base + '/root/demo/pipelines?tab=events'); await page.getByRole('link', { name: '#2 · Verify collaboration', exact: true }).waitFor();
-  await shot(page, 'pipeline-events-desktop'); await shot(page, 'pipeline-events-mobile', 390); await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  await verifyPipelineEvent(page, initial);
   await page.goto(base + '/root/demo/merge-requests/new');
   assert.equal(await page.getByLabel('Base branch').inputValue(), 'main');
   assert.equal(await page.getByLabel('Compare branch').inputValue(), 'feature');

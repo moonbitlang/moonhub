@@ -1,6 +1,7 @@
 ///|
 // Read statement counters from the maintenance database so the probes never
 // contribute to the fixture's counts. No statement text leaves PostgreSQL.
+// The locks count includes shared and exclusive queries, even failed try-locks.
 async fn transfer_counters(
   admin : @database.Database,
   name : String,

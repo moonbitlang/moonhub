@@ -30,11 +30,13 @@ use separate schemas. See the [write lock audit](postgres-write-locks.md).
 Development Linux targets 25 minutes with its existing 60-minute job timeout.
 The disposable Linux, PostgreSQL 18 and release self-check clusters enable
 `pg_stat_statements` and sample lock waiters once per second. Job summaries
-show aggregate calls excluding utility statements, lock acquisitions, sampled
-waits and template timing. Check the eviction count before interpreting totals.
+show aggregate calls excluding utility statements, advisory lock queries, sampled
+waits and template timing. Advisory lock queries count shared and exclusive
+requests, including unsuccessful try-lock calls. Check the eviction count before
+interpreting totals.
 The full suite records transfer timings and counters for the 65 MiB archive and
 256-block upload. Archive checks include two setup reads. Upload counts include
-the block-list commit and lock counts include heartbeat renewals. Raw SQL,
+the block-list commit and lock query counts include heartbeat renewals. Raw SQL,
 parameters and credentials stay out of the report.
 
 Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend and

@@ -183,14 +183,15 @@ async function main() {
         const all = [...first.activity, ...second.activity];
         assert.equal(new Set(all.map(a => JSON.stringify(a))).size, 51);
       }
-      const run = cli(['ci', 'run', '--branch', 'main', '--workflow', '.github/workflows/build.yml'], execute);
+      const dispatch = ['ci', 'run', '--branch', 'main', '--workflow', '.github/workflows/build.yml'];
+      const run = cli(dispatch, execute);
       cli(['ci', 'cancel', run.number], execute);
-      fixture.query(`INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,
+      fixture.seedNumberedRows(() => fixture.query(`INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,
         source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,status,conclusion,context_json)
         SELECT repository_id,n,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,
         source_ref || '-' || n,definition_version,workflow_source,definition_json,status,conclusion,
         jsonb_set(context_json::jsonb,'{variables}',jsonb_build_object('A',repeat('x',45000),'B',repeat('y',45000)))::text
-        FROM pipeline_run CROSS JOIN generate_series(2,51) n WHERE number=1`);
+        FROM pipeline_run CROSS JOIN generate_series(2,51) n WHERE number=1`));
       const compact = cli(['ci', 'list']);
       const last = cli(['ci', 'list', '--page', '2']);
       assert.deepEqual(compact.items.map(item => item.number), Array.from({ length: 50 }, (_, i) => String(51 - i)));
@@ -205,6 +206,24 @@ async function main() {
         assert.ok(Buffer.byteLength(text) > 4194304);
         assert.equal(JSON.parse(text).items[49].context.variables.B.length, 45000);
       }
+      // Repeating the sync and removing the highest run must preserve 51.
+      fixture.seedNumberedRows(() => {});
+      assert.deepEqual(fixture.query('SELECT last_number FROM pipeline_run_counter').rows, [{ last_number: '51' }]);
+      fixture.seedNumberedRows(() => fixture.query('DELETE FROM pipeline_run WHERE number = 51'));
+
+      // Fail the attempt sync after the run counter has advanced. Both the
+      // fixture edit and the earlier counter update must roll back.
+      assert.throws(() => fixture.seedNumberedRows(() => {
+        fixture.query('ALTER TABLE run_attempt_counter ADD CONSTRAINT fixture_failure CHECK (last_number = 1)');
+        fixture.query(`INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,
+          source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,public_run_id,run_attempt)
+          SELECT repository_id,53,requested_by_user_id,workflow_path,workflow_name,source_branch,commit_sha,
+          source_ref || '-retry',definition_version,workflow_source,definition_json,id,2 FROM pipeline_run WHERE number=1`);
+      }), /fixture_failure/);
+      assert.deepEqual(fixture.query('SELECT MAX(number) AS n FROM pipeline_run').rows, [{ n: '50' }]);
+      const next = cli(dispatch, execute);
+      assert.equal(next.number, '52');
+      cli(['ci', 'cancel', next.number], execute);
       const escaped = path.join(temp, 'escaped.txt');
       fs.writeFileSync(escaped, '\x01'.repeat(16384));
       const secret = ['secret', 'set', 'FIXTURE', '--branch', 'main', '--workflow', '.github/workflows/build.yml'];
