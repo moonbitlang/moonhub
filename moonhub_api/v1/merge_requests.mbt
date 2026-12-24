@@ -85,6 +85,8 @@ pub(all) struct MergeRequestResponse {
   version : RevisionVersion
   edit_version : EditVersion
   merged_sha : Nullable[CommitId]
+  // Older servers omit this field. Current servers always send an object or null.
+  merged_by : Nullable[UserSummary]?
   merge_status : Nullable[MergeJobStatus]
   merge_error : Nullable[String]
   linked_issue_number : Nullable[ResourceNumber]

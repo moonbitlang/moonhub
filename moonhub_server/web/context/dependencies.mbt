@@ -1,11 +1,18 @@
 ///|
+pub(all) struct CommitPullRequest {
+  number : Int64
+  merged_by : @v1.UserSummary?
+}
+
+///|
 pub(all) struct BrowserAccess {
   repositories : async (@moonback.Request) -> Array[@domain.RepoId]
   personal_owner : async (@moonback.Request) -> String?
   clone_url : async (@domain.RepoId) -> String?
   manager : async (@moonback.Request, @domain.RepoId) -> Bool
-  commit_pull_requests : async (@repository.RepositoryScope, String) -> Array[
-    Int64,
+  commit_pull_requests : async (@repository.RepositoryScope, Array[String]) -> Map[
+    String,
+    Array[CommitPullRequest],
   ]
   repository_open_counts : async (@moonback.Request, @domain.RepoId) -> (
     Int64,

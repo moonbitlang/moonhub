@@ -30,7 +30,7 @@ pub async fn check_received_ref_rules(@database.Database, @repository.Repository
 
 pub fn closing_issue_numbers(String) -> Array[Int64]
 
-pub async fn commit_pull_requests(@database.Database, @repository.RepositoryScope, String) -> Array[Int64]
+pub async fn commit_pull_requests(@database.Database, @repository.RepositoryScope, Array[String]) -> Map[String, Array[@hackwaly/moonhub_server/database/collaboration.CommitMerge]]
 
 pub async fn create_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, String, @ids.Id[@ids.UserTag]?, delegated_token? : String) -> @ids.Id[@ids.IssueNumberTag]
 
@@ -342,6 +342,8 @@ pub struct ThreadSubscription {
 }
 
 // Type aliases
+pub using @hackwaly/moonhub_server/database/collaboration {type CommitMerge}
+
 pub type EditVersion = @ids.Version[@ids.IssueEditTag]
 
 pub using @hackwaly/moonhub_server/database/collaboration {type Issue}

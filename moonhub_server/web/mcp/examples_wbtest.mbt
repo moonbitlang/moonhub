@@ -106,14 +106,14 @@ fn Output::encoded_example(self : Output) -> Json raise {
     MergeRequestResponse =>
       encode_fixture(
         (
-          #|{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}
+          #|{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}
         ),
         value => (@json.from_json(value) : @v1.MergeRequestResponse),
       )
     MergeRequests =>
       encode_fixture(
         (
-          #|{"items":[{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}],"has_more":false}
+          #|{"items":[{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}],"has_more":false}
         ),
         value => {
           (@json.from_json(value) : @v1.PageResponse[@v1.MergeRequestResponse])
@@ -122,7 +122,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     CompactMergeRequest =>
       encode_fixture(
         (
-          #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null}],"checks":[{"workflow":"ci.yml","required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"has_more":false}
+          #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null}],"checks":[{"workflow":"ci.yml","required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"has_more":false}
         ),
         value => (@json.from_json(value) : @v1.CompactMergeRequest),
       )

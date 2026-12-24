@@ -250,7 +250,8 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       render_commits(
         git_dir~,
         asset_path_map~,
-        repo~,
+        access~,
+        scope~,
         revision~,
         current_user=@web_context.current_user_from_request(req),
         clone_url=clone_url(repo),

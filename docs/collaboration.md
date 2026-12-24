@@ -86,6 +86,23 @@ withdrawal. Authors cannot approve their own work unless the target branch
 explicitly permits self-approval; see [branch protection](#protection-and-concurrency).
 Only team owners/admins or site administrators can merge.
 
+MR responses from the API and MCP include `merged_by`, either an object with
+a stable decimal-string `id` and current `display_name`, or `null`. Merge completion
+records the authorized user in the same transaction that marks the MR merged.
+Readers check all `merged` activities for that MR, independently of pagination.
+Exactly one activity must identify a user and match the recorded `merged_sha`.
+A disabled account keeps its attribution. Missing or conflicting records leave
+the merger unknown. A source revision can link a commit to an MR, but only the
+exact merged SHA carries the MR's merger. Git signatures, messages and email
+addresses cannot establish who authorized a merge.
+
+Older servers omit `merged_by`. The MoonBit v1 client exposes
+`MergeRequestResponse.merged_by` as `Nullable[UserSummary]?` to distinguish
+omission from an explicit null. Code constructing this public struct directly
+must add the field. Use `None` for legacy data, `Some(Nullable(None))` for an
+unknown merger and `Some(Nullable(Some(user)))` for a known merger. Existing
+clients ignore the additional JSON key.
+
 Source and target commit IDs identify each comparison version. Branch updates
 schedule a background comparison for each affected open MR. The page keeps the
 saved comparison, discussion and checks available while the worker compares the

@@ -351,6 +351,7 @@ fn Output::schema(self : Output) -> JsonSchema {
         "version": s,
         "edit_version": s,
         "merged_sha": n,
+        "merged_by": nullable_schema(user_summary_schema()),
         "merge_status": n,
         "merge_error": n,
         "linked_issue_number": n,

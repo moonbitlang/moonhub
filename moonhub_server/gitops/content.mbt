@@ -114,6 +114,8 @@ pub async fn content_log(
       hash: fields[index * 4].to_owned(),
       subject: fields[index * 4 + 1].to_owned(),
       author: fields[index * 4 + 2].to_owned(),
+      // The content API only requests the Git author.
+      committer: None,
       date: fields[index * 4 + 3].to_owned(),
     })
   }

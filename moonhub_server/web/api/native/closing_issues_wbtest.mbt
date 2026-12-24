@@ -47,7 +47,9 @@ async test "MR API exposes closing declarations through create read edit list an
       prefix="/-/api/v1",
     )
     assert_eq(status, 200)
-    assert_true(mr is { "closing_issue_numbers": [String("1")], .. })
+    assert_true(
+      mr is { "closing_issue_numbers": [String("1")], "merged_by": Null, .. },
+    )
     let (_, data) = @web_testkit.api_request(
       port,
       "/repos/alice/demo/mrs/1",
@@ -124,10 +126,34 @@ async test "MR API exposes closing declarations through create read edit list an
         "mr": {
           "closing_issue_numbers": [String("2")],
           "status": String("merged"),
+          "merged_by": { "id": String(id), "display_name": String(name), .. },
           ..
         },
         ..
-      },
+      } &&
+      id == actor.id.0.to_string() &&
+      name == actor.display_name,
+    )
+    let (_, page) = @web_testkit.api_request(
+      port,
+      "/repos/alice/demo/mrs?status=merged",
+      token,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_true(
+      page
+      is {
+        "items": [
+          {
+            "merged_by": { "id": String(id), "display_name": String(name), .. },
+            ..
+          },
+        ],
+        ..
+      } &&
+      id == actor.id.0.to_string() &&
+      name == actor.display_name,
     )
     assert_eq(@collaboration.require_issue(pool, scope, first).status, "open")
     assert_eq(

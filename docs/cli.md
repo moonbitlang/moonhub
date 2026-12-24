@@ -668,6 +668,12 @@ MR state actions also include `draft`, `ready` and `reopen`, each requiring
 submits a review or merge against a version the user did not select. Reload the
 MR/Issue after a stale-version response before retrying.
 
+For merged requests, `moonhub mr view 4` and `moonhub mr list --status merged`
+show the merging user's display name and ID when the server can verify them.
+Read `mr.merged_by` in the JSON detail or `items[].merged_by` in the list.
+A null value or an omitted field on older servers means the merger is unknown.
+See [merge records](collaboration.md#merge-requests) for the evidence used.
+
 To close issues when an MR successfully merges, include `Closes #123`,
 `Fixes #123` or `Resolves #123` in the description passed via `--body-file` to
 `mr create` or `mr edit`. Example `description.md`:

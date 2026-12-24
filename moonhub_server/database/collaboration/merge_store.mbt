@@ -247,47 +247,79 @@ pub async fn activity(
 }
 
 ///|
-pub struct Number {
-  number : Int64
+// Count all merged activities before checking the SHA. Even one conflicting
+// activity makes the identity ambiguous. Disabled users retain their history.
+let merge_actor_join : String =
+  // language = SQL
+  #|LEFT JOIN LATERAL (
+  #|  SELECT COUNT(*) AS records, MAX(a.body) AS sha, MAX(a.actor_id) AS actor_id
+  #|  FROM merge_activity a
+  #|  WHERE m.status = 'merged'
+  #|    AND a.merge_request_id = m.id AND a.kind = 'merged'
+  #|) audit ON TRUE
+  #|LEFT JOIN "user" merger ON audit.records = 1
+  #|  AND audit.sha = m.merged_sha AND m.merged_sha <> ''
+  #|  AND merger.id = audit.actor_id
+
+///|
+fn decode_merge_actor(row : @pgclient.Row) -> @v1.UserSummary? raise {
+  guard (row.get_name("status") : String) == "merged" else { return None }
+  guard (row.get_name("merger_id") : Int64?) is Some(id) else {
+    let mr : Int64 = row.get_name("id")
+    let count : Int64 = row.get_name("records")
+    println("Cannot verify merger for MR id \{mr} (\{count} merged activities)")
+    return None
+  }
+  Some({ id: @ids.Id::new(id), display_name: row.get_name("merger_name"), })
 }
 
 ///|
-fn decode_number(row : @pgclient.Row) -> Number raise {
-  { number: row.get_name("number"), }
+pub struct CommitMerge {
+  sha : String
+  number : Int64
+  merged_by : @v1.UserSummary?
 }
 
 ///|
 pub async fn commit_merges(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
-  sha : String,
-) -> Array[Number] {
-  // Sort only the matching numbers after combining both sets of candidates.
-  let commit_pull_requests_sql =
+  shas : Array[String],
+) -> Array[CommitMerge] {
+  let sql =
     // language = SQL
-    #|SELECT number
+    #|SELECT matches.sha, m.number, m.id, m.status, m.merged_sha,
+    #|  audit.records, merger.id AS merger_id, merger.display_name AS merger_name
     #|FROM (
-    #|  SELECT m.number
+    #|  SELECT m.id, m.merged_sha AS sha
     #|  FROM merge_request m
     #|  WHERE m.repository_id = $1
-    #|    AND m.merged_sha = $2
+    #|    AND m.merged_sha = ANY($2::text[])
     #|  UNION
-    #|  SELECT m.number
+    #|  SELECT m.id, r.source_sha AS sha
     #|  FROM merge_revision r
     #|  JOIN merge_request m ON m.id = r.merge_request_id
     #|    AND m.current_version = r.version
-    #|  WHERE r.source_sha = $3
+    #|  WHERE r.source_sha = ANY($3::text[])
     #|    AND m.repository_id = $4
     #|) AS matches
-    #|ORDER BY number DESC
+    #|JOIN merge_request m ON m.id = matches.id
+    $|\{merge_actor_join}
+    #|ORDER BY m.number DESC
   client
-  .query_all(commit_pull_requests_sql, params=[
-    repository_id.0,
-    sha,
-    sha,
-    repository_id.0,
-  ])
-  .map(decode_number)
+  .query_all(sql, params=[repository_id.0, shas, shas, repository_id.0])
+  .map(row => {
+    let sha : String = row.get_name("sha")
+    {
+      sha,
+      number: row.get_name("number"),
+      merged_by: if (row.get_name("merged_sha") : String?) == Some(sha) {
+        decode_merge_actor(row)
+      } else {
+        None
+      },
+    }
+  })
 }
 
 ///|
@@ -307,6 +339,7 @@ pub(all) struct MergeRequest {
   status : String
   version : Int64
   merged_sha : String
+  merged_by : @v1.UserSummary?
   job_status : String
   job_error : String
   issue_number : Int64
@@ -322,6 +355,7 @@ let merge_request_select : String =
   // language = SQL
   #|SELECT
   #|  m.*,
+  #|  audit.records, merger.id AS merger_id, merger.display_name AS merger_name,
   #|  u.display_name AS author,
   #|  u.name_key AS author_name_key,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,
@@ -338,6 +372,7 @@ let merge_request_select : String =
   #|FROM merge_request AS m
   #|JOIN "user" AS u ON u.id = m.author_id
   #|LEFT JOIN merge_job AS j ON j.merge_request_id = m.id
+  $|\{merge_actor_join}
 
 ///|
 fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
@@ -357,6 +392,7 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     status: row.get_name("status"),
     version: row.get_name("current_version"),
     merged_sha: row.get_name("merged_commit"),
+    merged_by: decode_merge_actor(row),
     job_status: row.get_name("job_status"),
     job_error: row.get_name("job_error"),
     issue_number: row.get_name("issue_number"),

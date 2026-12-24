@@ -269,7 +269,7 @@ async fn render_tree(
       b <+ "<div class=\"commit-summary\">"
       if head is Some(commit) {
         b <+
-          "<strong>\{commit.author}</strong><div class=\"commit-message\"><a class=\"commit-subject\" href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\">\{commit.subject}</a>\{render_commit_actions(repo, actions)}</div><div class=\"commit-metadata\"><a href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\"><code>\{commit.hash[:12].to_owned()}</code></a><span class=\"muted\">\{@web_ui.timestamp(commit.date, relative=true)}</span></div>"
+          "<strong>\{commit.author}\{@web_ui.committer_credit(commit.committer)}</strong><div class=\"commit-message\"><a class=\"commit-subject\" href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\">\{commit.subject}</a>\{render_commit_actions(repo, actions)}</div><div class=\"commit-metadata\"><a href=\"\{@web_ui.repo_link(repo)}/commit/\{commit.hash}\"><code>\{commit.hash[:12].to_owned()}</code></a><span class=\"muted\">\{@web_ui.timestamp(commit.date, relative=true)}</span></div>"
       } else {
         b <+ "<span class=\"muted\">No commits yet.</span>"
       }
@@ -500,16 +500,31 @@ async fn render_blob(
 }
 
 ///|
+fn render_commit_merges(
+  base : String,
+  prs : Array[@web_context.CommitPullRequest],
+) -> @moonback.Html {
+  Html(b => {
+    for pr in prs {
+      b <+
+        "<span><a href=\"\{base}/merge-requests/\{pr.number.to_string()}\">!\{pr.number.to_string()}</a>\{@web_ui.merge_credit(pr.merged_by)}</span> "
+    }
+  })
+}
+
+///|
 async fn render_commits(
   git_dir~ : String,
   asset_path_map~ : Map[String, String],
-  repo~ : @domain.RepoId,
+  scope~ : @repository.RepositoryScope,
+  access~ : @web_context.BrowserAccess,
   revision~ : @gitops.BrowseRevision,
   clone_url~ : String? = None,
   https_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
   manager~ : Bool = false,
 ) -> @moonback.Html {
+  let repo = scope.repo
   let commits = if revision.sha is Some(sha) {
     @gitops.list_commits(git_dir, sha, object_mode=RawObjects) catch {
       @gitops.GitCommandFailed(_) =>
@@ -519,6 +534,7 @@ async fn render_commits(
   } else {
     []
   }
+  let prs = (access.commit_pull_requests)(scope, commits.map(c => c.hash))
   @web_ui.layout(
     "\{repo.path()} commits",
     asset_path_map,
@@ -526,15 +542,15 @@ async fn render_commits(
       b <+
         "\{@web_ui.render_repo_nav(repo, revision.rev, clone_url, https_url~)}"
       b <+
-        "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th></tr></thead><tbody>"
+        "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
       for commit in commits {
         let href = "\{@web_ui.repo_link(repo)}/commit/\{commit.hash}"
         let short_hash = commit.hash[:12].to_owned()
         b <+
-          "<tr><td><a class=\"path\" href=\"\{href}\">\{short_hash}</a></td><td>\{commit.subject}</td><td>\{commit.author}</td><td class=\"muted\">\{commit.date}</td></tr>"
+          "<tr><td><a class=\"path\" href=\"\{href}\">\{short_hash}</a></td><td>\{commit.subject}</td><td>\{commit.author}\{@web_ui.committer_credit(commit.committer)}</td><td class=\"muted\">\{commit.date}</td><td>\{render_commit_merges(@web_ui.repo_link(repo), prs.get(commit.hash).unwrap_or([]))}</td></tr>"
       }
       if commits.is_empty() {
-        b <+ "<tr><td colspan=\"4\" class=\"muted\">No commits.</td></tr>"
+        b <+ "<tr><td colspan=\"5\" class=\"muted\">No commits.</td></tr>"
       }
       b <+ "</tbody></table></div></div></div>"
     }),
@@ -567,7 +583,7 @@ async fn render_commit(
     .next()
     .map(ch => ch.to_string().to_upper())
     .unwrap_or("?")
-  let prs = (access.commit_pull_requests)(scope, sha)
+  let prs = (access.commit_pull_requests)(scope, [sha]).get(sha).unwrap_or([])
   let actions = if current_user is Some(actor) {
     @runtime.commit_workflow_runs(pool, actor, repo, sha~)
   } else {
@@ -580,7 +596,7 @@ async fn render_commit(
       b <+
         "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
       b <+
-        "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{detail.author}</strong><span class=\"muted\">authored \{@web_ui.timestamp(detail.date, relative=true)}</span>\{render_commit_actions(repo, actions)}</div>"
+        "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{detail.author}</strong><span class=\"muted\">authored \{@web_ui.timestamp(detail.date, relative=true)}</span>\{@web_ui.committer_credit(detail.committer)}\{render_commit_actions(repo, actions)}</div>"
       b <+
         "<div class=\"commit-card\"><div class=\"commit-text\">\{@web_ui.commit_message(repo, detail.message)}</div>"
       if detail.message_truncated {
@@ -594,10 +610,7 @@ async fn render_commit(
       if detail.branches_truncated {
         b <+ "<span class=\"muted\">Showing the first 100 branches.</span>"
       }
-      for number in prs {
-        b <+
-          "<a href=\"\{base}/merge-requests/\{number.to_string()}\">!\{number.to_string()}</a>"
-      }
+      b <+ "\{render_commit_merges(base, prs)}"
       b <+ "</div><div class=\"pr-commit-actions\">"
       if detail.parents.is_empty() {
         b <+ "Root commit"

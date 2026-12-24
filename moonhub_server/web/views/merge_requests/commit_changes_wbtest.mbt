@@ -301,10 +301,11 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
       } else {
         ""
       }
+      let committer = if index == 2 { "Alex Chen" } else { "Committer" }
       parent = @gitops.merge_git(
           dir,
           ["hash-object", "-t", "commit", "-w", "--stdin"],
-          input="tree \{tree}\nparent \{parent}\nauthor Alex Chen <alex@example.invalid> 946684800 +0900\ncommitter Committer <commit@example.invalid> \{date}\n\nSubject \{index}\n\n\{body}",
+          input="tree \{tree}\nparent \{parent}\nauthor Alex Chen <alex@example.invalid> 946684800 +0900\ncommitter \{committer} <commit@example.invalid> \{date}\n\nSubject \{index}\n\n\{body}",
         )
         .trim()
         .to_owned()
@@ -322,6 +323,25 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
       detail + "?tab=commits&version=1",
       cookie,
     )
+    assert_true(html.contains("Committed by Committer"))
+    for
+      route in [
+        "tree/ux",
+        "commits?rev=ux",
+        "commit/\{parent}",
+        "merge-requests/1?tab=commits",
+      ] {
+      let (status, page) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo/" + route,
+        cookie,
+      )
+      assert_eq(status.code, 200, msg=route)
+      assert_true(page.contains("Committed by Alex Chen"), msg=route)
+      assert_false(page.contains("alex@example.invalid"))
+      assert_false(page.contains("commit@example.invalid"))
+      assert_false(page.contains("data-merged-by="))
+    }
     assert_true(html.contains("Commits on Jan 1, 2024"))
     assert_true(html.contains("Commits on Jan 2, 2024"))
     assert_true(html.contains("Commits on Jan 1, 2021"))

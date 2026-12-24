@@ -163,7 +163,7 @@ async fn create_cli_merge_request(
   if options.flags.get("json").unwrap_or(false) {
     println(ToJson::to_json(CreatedMergeRequest::{ mr, url, }).stringify())
   } else {
-    render_mr(mr)
+    println(mr_line(mr))
     println(url)
   }
 }

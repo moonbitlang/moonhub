@@ -535,6 +535,21 @@ async function main() {
     await respond([command, 'view', '1', '--page', '2'], payload);
     assert.equal(requests.at(-1).url, repositoryPrefix + '/' + command + 's/1?page=2');
   }
+  const merged = { ...mr, status: 'merged', merged_sha: sha };
+  const merger = { id: '2', display_name: 'Bob' };
+  for (const fields of [{}, { merged_by: null }, { merged_by: merger }]) {
+    const item = { ...merged, ...fields };
+    const page = { items: [item], has_more: false };
+    for (const [args, payload] of [
+      [['mr', 'view', '1'], { ...detail, mr: item }],
+      [['mr', 'list', '--status', 'merged'], page],
+    ]) {
+      assert.deepEqual(JSON.parse((await respond(args, payload)).stdout), payload);
+      const text = (await respond(args, payload, false)).stdout;
+      assert.equal(text.includes('Merged by Bob (ID 2)'), !!fields.merged_by);
+    }
+  }
+  await rejectResponse(['mr', 'view', '1'], { ...detail, mr: { ...merged, merged_by: 'Bob' } });
   const compact = run('1', 'queued');
   delete compact.context;
   for (const json of [true, false]) {

@@ -4,6 +4,7 @@ pub struct CommitDetail {
   base_sha : String
   parents : Array[String]
   author : String
+  committer : String?
   date : String
   message : String
   message_truncated : Bool
@@ -50,7 +51,7 @@ pub async fn TreeHistory::commit_detail(
         "--no-notes",
         "--no-show-signature",
         "--encoding=UTF-8",
-        "--format=format:%H%x00%P%x00%an%x00%aI%x00%B%x00",
+        "--format=format:%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%aI%x00%B%x00",
         sha + "^{commit}",
         "--",
       ],
@@ -65,7 +66,19 @@ pub async fn TreeHistory::commit_detail(
   // A final NUL distinguishes an exact fit from a truncated message.
   let truncated = !raw.has_suffix(b"\x00")
   let fields = decode_git_preview(raw, truncated).split("\u{0}").collect()
-  guard fields is [hash, parents, author, date, message, ..] && hash == sha else {
+  guard fields
+    is [
+      hash,
+      parents,
+      author,
+      email,
+      committer,
+      committer_email,
+      date,
+      message,
+      ..,
+    ] &&
+    hash == sha else {
     raise missing
   }
   let parents = parents
@@ -89,9 +102,10 @@ pub async fn TreeHistory::commit_detail(
     base_sha: comparison_base(sha, parents.get(0)),
     parents,
     author: author.to_owned(),
+    committer: distinct_committer(author, email, committer, committer_email),
     date: date.to_owned(),
     message: message.to_owned(),
-    message_truncated: fields.length() == 5,
+    message_truncated: fields.length() == 8,
     branches,
     branches_truncated,
   }

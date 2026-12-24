@@ -850,9 +850,71 @@ async test "commit PRs match current revisions and merges once within the reposi
     })
     let sha = "a".repeat(40)
     @db_test.seed_versioned_merge(pool, sha)
-    assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 1L])
-    assert_eq(commit_pull_requests(pool, scope, "missing"), [])
+    let admin = @identity.active_user_by_name(pool, "admin")
+    pool.with_transaction(tx => {
+      ignore(@store.mark_merged(tx, sha, 3L))
+      ignore(@store.mark_merged(tx, sha, 4L))
+      ignore(@store.insert_activity(tx, 3L, actor.id.0, "merged", sha, 1L))
+      ignore(@store.insert_activity(tx, 4L, admin.id.0, "merged", sha, 1L))
+    })
+    ignore(@db_test.disable_site_admin(pool))
+    for _ in 0..<51 {
+      ignore(@db_test.seed_merge_comment(pool, 4L, actor.id, "Merged by Alice"))
+    }
+    let by_sha = commit_pull_requests(pool, scope, [sha, "other", "missing"])
+    assert_eq(by_sha[sha].map(row => row.number), [4L, 3L, 1L])
+    assert_eq(by_sha[sha][0].merged_by.unwrap().id, admin.id)
+    assert_eq(by_sha[sha][1].merged_by.unwrap().id, actor.id)
+    assert_true(by_sha[sha][2].merged_by is None)
+    assert_true(by_sha["other"].all(row => row.merged_by is None))
+    assert_false(by_sha.contains("missing"))
+    let merged = require_merge_request(pool, scope, 4L)
+    assert_eq(merged.merged_by.unwrap().display_name, admin.display_name)
+    assert_true(
+      list_merge_activity(pool, merged, 1L).all(a => a.kind == "comment"),
+    )
+    let rows = list_merge_requests(pool, scope, "merged", 1L)
+    assert_eq(rows.map(row => row.merged_by.unwrap().id), [admin.id, actor.id])
     @db_test.reset_merge_version(pool)
-    assert_eq(commit_pull_requests(pool, scope, sha), [4L, 3L, 2L, 1L])
+    assert_eq(
+      commit_pull_requests(pool, scope, [sha])[sha].map(row => row.number),
+      [4L, 3L, 2L, 1L],
+    )
+  })
+}
+
+///|
+async test "merged identity requires one exact activity and a known actor" {
+  @db_test.with_ssh_test_db(pool => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, {
+      owner: "alice",
+      name: "demo",
+    })
+    let sha = "a".repeat(40)
+    @db_test.seed_versioned_merge(pool, sha)
+    pool.with_transaction(tx => {
+      for id in [1L, 2L, 3L, 4L] {
+        ignore(@store.mark_merged(tx, sha, id))
+      }
+      ignore(@store.insert_activity(tx, 2L, 0L, "merged", sha, 1L))
+      ignore(
+        @store.insert_activity(tx, 3L, actor.id.0, "merged", "different", 1L),
+      )
+      ignore(@store.insert_activity(tx, 4L, actor.id.0, "merged", sha, 1L))
+      ignore(@store.insert_activity(tx, 4L, actor.id.0, "merged", sha, 1L))
+    })
+    assert_true(require_merge_request(pool, scope, 3L).merged_by is None)
+    pool.with_transaction(tx => {
+      ignore(@store.insert_activity(tx, 3L, actor.id.0, "merged", sha, 1L))
+    })
+    let rows = list_merge_requests(pool, scope, "merged", 1L)
+    assert_eq(rows.length(), 4)
+    assert_true(rows.all(row => row.merged_by is None))
+    assert_true(
+      commit_pull_requests(pool, scope, [sha])[sha].all(row => {
+        row.merged_by is None
+      }),
+    )
   })
 }
