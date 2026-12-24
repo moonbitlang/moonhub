@@ -31,42 +31,98 @@ async fn queue_candidate_commit(
 }
 
 ///|
+priv struct ReplayCommit {
+  parent : String
+  author : @gitops.GitIdentity
+  date : String
+  message : String
+}
+
+///|
+// Read the object itself: pretty formats can recode the author and message
+// or append a newline. Only UTF-8 and canonical single-parent headers can
+// round-trip through commit-tree. Never include commit data in diagnostics.
+async fn read_replay_commit(dir : String, sha : String) -> ReplayCommit {
+  let (status, raw) = @gitops.merge_git_command(
+    dir,
+    ["cat-file", "commit", sha],
+    stdout_only=true,
+    strict_utf8=true,
+  )
+  let invalid = @domain.BadRequest(
+    message="Rebase requires a single parent and lossless UTF-8 author, date and message.",
+  )
+  guard status == 0 &&
+    !raw.contains("\u0000") &&
+    raw.split_once("\n\n") is Some((headers, message)) else {
+    raise invalid
+  }
+  let mut parent = ""
+  let mut author = ""
+  for line in headers.split("\n") {
+    if line.strip_prefix("parent ") is Some(value) {
+      guard parent.is_empty() && @gitops.valid_commit_sha(value.to_owned()) else {
+        raise invalid
+      }
+      parent = value.to_owned()
+    } else if line.strip_prefix("author ") is Some(value) {
+      guard author.is_empty() && value.length() <= 32768 else { raise invalid }
+      author = value.to_owned()
+    } else if line.strip_prefix("encoding ") is Some(value) {
+      guard value.to_owned().to_lower() is ("utf-8" | "utf8") else {
+        raise invalid
+      }
+    }
+  }
+  guard !parent.is_empty() &&
+    author.split_once(" <") is Some((name, rest)) &&
+    rest.split_once("> ") is Some((email, date)) else {
+    raise invalid
+  }
+  {
+    parent,
+    author: { name: name.to_owned(), email: email.to_owned(), },
+    date: date.to_owned(),
+    message: message.to_owned(),
+  }
+}
+
+///|
 async fn rebase_queue_commits(
   dir : String,
   revision : MergeRevision,
   tree : String,
   committer : @gitops.GitIdentity,
 ) -> String {
-  let commits = @domain.split_lines(
-    @gitops.merge_git(dir, [
+  let (code, output) = @gitops.merge_git_command(
+    dir,
+    [
       "rev-list",
       "--reverse",
       "--topo-order",
       "--no-merges",
       "--max-count=101",
       revision.base_sha + ".." + revision.source_sha,
-    ]),
+    ],
+    stdout_only=true,
+    strict_utf8=true,
   )
-  guard !commits.is_empty() && commits.length() <= 100 else {
+  let commits = @domain.split_lines(output)
+  guard code == 0 &&
+    !commits.is_empty() &&
+    commits.length() <= 100 &&
+    commits.iter().all(@gitops.valid_commit_sha) else {
     raise @domain.BadRequest(
       message="Merge queue rebase requires 1 to 100 commits.",
     )
   }
   let mut parent = revision.target_sha
   for commit in commits {
-    let raw = @gitops.merge_git(dir, [
-      "show", "--no-patch", "--format=%P%x00%an%x00%ae%x00%aI%x00%B", commit,
-    ])
-    let fields = raw.split("\u0000").map(part => part.to_owned()).collect()
-    guard fields.length() == 5 && @gitops.valid_commit_sha(fields[0]) else {
-      raise @domain.BadRequest(
-        message="Could not read the original rebase commit.",
-      )
-    }
+    let original = read_replay_commit(dir, commit)
     let (status, output) = @gitops.merge_git_command(dir, [
       "merge-tree",
       "--write-tree",
-      "--merge-base=" + fields[0],
+      "--merge-base=" + original.parent,
       parent,
       commit,
     ])
@@ -80,12 +136,20 @@ async fn rebase_queue_commits(
       dir,
       tree=next_tree,
       parents=[parent],
-      message=fields[4],
-      author={ name: fields[1], email: fields[2], },
-      author_date=fields[3],
+      message=original.message,
+      author=original.author,
+      author_date="@" + original.date,
       committer~,
       failure_message="Could not write the rebased commit.",
     )
+    let replay = read_replay_commit(dir, parent)
+    guard replay.author == original.author &&
+      replay.date == original.date &&
+      replay.message == original.message else {
+      raise @domain.BadRequest(
+        message="Rebase would change the author, date or message.",
+      )
+    }
   }
   let actual = @gitops.merge_git(dir, ["rev-parse", parent + "^{tree}"])
   guard actual.trim() == tree else {

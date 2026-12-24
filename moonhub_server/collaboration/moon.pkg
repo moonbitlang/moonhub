@@ -14,6 +14,7 @@ import {
 }
 
 import {
+  "moonbitlang/async/fs",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"

@@ -10,6 +10,102 @@ test "noreply local part retains full numeric ID and Git author retains full acc
 }
 
 ///|
+async test "queue rebase preserves exact message bytes, authors and offsets across commits" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let base = @gitops.branch_sha(dir, "master")
+    let tree = @gitops.merge_git(dir, ["rev-parse", base + "^{tree}"])
+      .trim()
+      .to_owned()
+    let commits = [
+      ("José", "1700000000 -0330", ""),
+      ("张三", "1700000001 +0800", "subject\n\nno trailing newline"),
+      ("Three", "1700000002 +0545", "message\r\n\r\nbody\n\n\n"),
+    ]
+    let mut source = base
+    for i, (name, date, message) in commits {
+      source = @gitops.create_commit(
+        dir,
+        tree~,
+        parents=[source],
+        author={ name, email: "user\{i}@example.com", },
+        author_date="@" + date,
+        committer=@gitops.system_git_identity,
+        message~,
+        failure_message="source creation failed",
+      )
+    }
+    let revision = @gitops.compare_commits(dir, source, base, "master")
+    let actor = account_git_identity(@ids.Id::new(2L), "bob")
+    let tip = rebase_queue_commits(dir, revision, tree, actor)
+    let replay = @domain.split_lines(
+      @gitops.merge_git(dir, ["rev-list", "--reverse", base + ".." + tip]),
+    )
+    assert_eq(replay.length(), commits.length())
+    for i, sha in replay {
+      let (name, date, message) = commits[i]
+      let raw = @gitops.merge_git(dir, ["cat-file", "commit", sha])
+      let (headers, body) = raw.split_once("\n\n").unwrap()
+      assert_eq(body.to_owned(), message)
+      assert_true(
+        headers.contains("author \{name} <user\{i}@example.com> \{date}\n"),
+      )
+      assert_true(
+        headers.contains("committer bob <2+bob@users.noreply.moonhub.invalid> "),
+      )
+    }
+    let fresh = @gitops.merge_git(dir, ["commit-tree", tree]).trim().to_owned()
+    assert_eq(
+      @gitops.merge_git(dir, ["show", "-s", "--format=format:%an|%cn", fresh]),
+      "Moonhub|Moonhub",
+    )
+  })
+}
+
+///|
+async test "queue rebase rejects invalid raw bytes, unsupported encodings and lossy metadata" {
+  @test_support.with_git_test_repo((root, dir) => {
+    let base = @gitops.branch_sha(dir, "master")
+    let tree = @gitops.merge_git(dir, ["rev-parse", base + "^{tree}"])
+      .trim()
+      .to_owned()
+    let path = root + "/commit"
+    let ident = "User <user@example.com> 1700000000 +0000"
+    for
+      (name, encoding, bad_bytes) in [
+        ("User", "", true),
+        ("User", "encoding ISO-8859-1\n", false),
+        ("User ", "", false),
+      ] {
+      @fs.write_file(
+        path,
+        "tree \{tree}\nparent \{base}\nauthor \{name} <user@example.com> 1700000000 +0000\ncommitter \{ident}\n\{encoding}\nmessage",
+      )
+      if bad_bytes {
+        @fs.write_file(path, b"\xff", create_mode=OpenExisting, append=true)
+      }
+      let sha = @gitops.merge_git(dir, [
+          "hash-object", "-t", "commit", "-w", path,
+        ])
+        .trim()
+        .to_owned()
+      let revision = @gitops.compare_commits(dir, sha, base, "master")
+      try
+        rebase_queue_commits(dir, revision, tree, @gitops.system_git_identity)
+      catch {
+        @gitops.Failure(message~) =>
+          assert_true(bad_bytes && message.contains("UTF-8"))
+        @domain.BadRequest(message~) =>
+          assert_true(!bad_bytes && message.contains("Rebase"))
+        err => raise err
+      } noraise {
+        _ => fail("lossy replay succeeded")
+      }
+      assert_eq(@gitops.branch_sha(dir, "master"), base)
+    }
+  })
+}
+
+///|
 async test "disabled merger blocks publication and a new job uses its own actor even with an inactive MR author" {
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }

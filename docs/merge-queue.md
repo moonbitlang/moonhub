@@ -44,3 +44,20 @@ moonhub mr dequeue 12 --queue-entry 42
 ```
 
 `mr queue` returns the active entry IDs for `dequeue`. The `merge_queue` field in a `branch-protection set --rules-file` payload accepts `true`, `false`, or an object containing `merge_method`, `build_concurrency`, `timeout_minutes`, `minimum_batch`, `maximum_batch`, `batch_wait_minutes` and `only_passing`.
+
+## Commit identities and recovery
+
+Use `git show -s --format=fuller <sha>` to inspect the Git author and committer.
+The authorized operator is the committer for every new merge candidate and
+also the author of a two-parent merge. Squash uses the pull request author's
+account. MoonHub writes the account key as the Git name and uses
+`ID+key@users.noreply.moonhub.invalid`. Only the key in the email is shortened
+to keep the local part within 64 bytes. Independent check snapshots keep the
+system identity. A still-valid candidate from before an upgrade keeps its
+original metadata until invalidation. Recovery uses the exact receipt SHA.
+
+Rebase preserves each source author, timestamp, time zone and message bytes.
+Replay requires a single parent, a UTF-8 object up to 2 MiB without NULs and
+an author header value up to 32,768 UTF-16 code units. The worker reads back
+the object and rejects any change to those fields before publication. Rebuilt
+commits do not inherit signatures or verification status.
