@@ -828,6 +828,7 @@ pub(all) struct MergeRequestResponse {
   version : RevisionVersion
   edit_version : @ids.Version[@ids.MergeEditTag]
   merged_sha : Nullable[CommitId]
+  merged_by : Nullable[UserSummary]?
   merge_status : Nullable[MergeJobStatus]
   merge_error : Nullable[String]
   linked_issue_number : Nullable[@ids.Id[@ids.ResourceNumberTag]]

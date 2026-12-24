@@ -170,6 +170,19 @@ test "merge job, metadata and linked issue fields are independent" {
       (decode(Json::object(copy)) : @v1.MergeRequestResponse?) is None,
     )
   }
+  assert_true(mr.merged_by is None)
+  fields["merged_by"] = Json::null()
+  let unknown : @v1.MergeRequestResponse = @json.from_json(value)
+  assert_true(unknown.merged_by is Some(Nullable(None)))
+  assert_eq(ToJson::to_json(unknown), value)
+  for
+    invalid in (
+      [true, "Alice", 1, {}, { "id": "1" }, { "id": 1, "display_name": "Bob" }] :
+      Array[Json]) {
+    fields["merged_by"] = invalid
+    assert_true((decode(value) : @v1.MergeRequestResponse?) is None)
+  }
+  fields["merged_by"] = { "id": "2", "display_name": "Bob" }
   fields["version"] = Json("4")
   fields["merge_status"] = Json("pending")
   fields["future"] = Json::boolean(true)
@@ -178,7 +191,12 @@ test "merge job, metadata and linked issue fields are independent" {
   fields["merged_sha"] = Json::string("b".repeat(40))
   fields["status"] = Json("merged")
   fields["merge_status"] = Json("succeeded")
-  assert_true((decode(value) : @v1.MergeRequestResponse?) is Some(_))
+  let merged : @v1.MergeRequestResponse = @json.from_json(value)
+  guard merged.merged_by is Some(Nullable(Some(actor))) else {
+    fail("missing merger")
+  }
+  assert_eq(actor.id.0, 2L)
+  assert_eq(actor.display_name, "Bob")
   fields["merge_status"] = Json("")
   assert_true((decode(value) : @v1.MergeRequestResponse?) is None)
   assert_true((decode({ "version": "0" }) : @v1.MergeRequestAction?) is None)

@@ -41,7 +41,7 @@ pub let browser_app_module : @moonback.Module = Module(ctx => {
           personal_owner: _ => None,
           clone_url: _ => None,
           manager: (_, _) => false,
-          commit_pull_requests: (_, _) => [],
+          commit_pull_requests: (_, _) => Map([]),
           repository_open_counts: (_, _) => (0L, 0L),
         })
         ctx.add_middleware(@web_context.app_error_middleware(asset_path_map))

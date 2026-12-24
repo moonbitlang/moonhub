@@ -67,7 +67,7 @@ pub async fn comment(@database.DbTransaction, Int64, Int64) -> Comment?
 
 pub async fn comment_position(@database.Database, Int64, Int64, Int64) -> Position?
 
-pub async fn commit_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Array[Number]
+pub async fn commit_merges(@database.Database, @ids.Id[@ids.RepositoryTag], Array[String]) -> Array[CommitMerge]
 
 pub async fn comparison_scopes(@database.Database, Int64) -> Array[Scope]
 
@@ -440,6 +440,12 @@ pub struct Comment {
   body : String
 }
 
+pub struct CommitMerge {
+  sha : String
+  number : Int64
+  merged_by : @v1.UserSummary?
+}
+
 pub struct Counts {
   issues : Int64
   pull_requests : Int64
@@ -565,6 +571,7 @@ pub(all) struct MergeRequest {
   status : String
   version : Int64
   merged_sha : String
+  merged_by : @v1.UserSummary?
   job_status : String
   job_error : String
   issue_number : Int64
@@ -597,10 +604,6 @@ pub struct NextQueue {
   owner : String
   name : String
   target_branch : String
-}
-
-pub struct Number {
-  number : Int64
 }
 
 pub struct Person {

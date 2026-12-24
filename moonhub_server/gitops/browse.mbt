@@ -234,13 +234,23 @@ pub async fn TreeHistory::summary(
     let raw = browse_git(
       dir,
       [
-        ..path_log_args, "-1", "--format=%H%x00%T%x00%an%x00%ad%x00%s", "--date=short",
-        sha, "--",
+        ..path_log_args, "-1", "--format=%H%x00%T%x00%an%x00%ae%x00%cn%x00%ce%x00%ad%x00%s",
+        "--date=short", sha, "--",
       ],
       2097152,
     )
     guard @utf8.decode_lossy(raw).split("\u{0}").collect()
-      is [hash, tree, author, date, subject, ""] &&
+      is [
+        hash,
+        tree,
+        author,
+        email,
+        committer,
+        committer_email,
+        date,
+        subject,
+        "",
+      ] &&
       hash == sha &&
       valid_commit_sha(tree.to_owned()) else {
       raise InternalFailure(details="invalid Git commit summary")
@@ -249,6 +259,7 @@ pub async fn TreeHistory::summary(
       commit: {
         hash: sha,
         author: author.to_owned(),
+        committer: distinct_committer(author, email, committer, committer_email),
         subject: subject.to_owned(),
         date: date.to_owned(),
       },

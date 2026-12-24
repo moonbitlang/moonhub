@@ -367,17 +367,18 @@ pub async fn read_blob(git_dir : String, rev : String, path : String) -> String 
 }
 
 ///|
-pub fn parse_commit_line(line : String) -> CommitInfo? {
-  let parts = line.split("\u{1f}").map(v => v.to_owned()).collect()
-  if parts.length() >= 4 {
-    Some({
-      hash: parts[0],
-      subject: parts[1],
-      author: parts[2],
-      date: parts[3],
-    })
-  } else {
+// Git signatures are claims, independent of the server's merge actor.
+// Keep the addresses local to this comparison, including in cached summaries.
+fn distinct_committer(
+  author : StringView,
+  email : StringView,
+  committer : StringView,
+  committer_email : StringView,
+) -> String? {
+  if author == committer && email == committer_email {
     None
+  } else {
+    Some(committer.to_owned())
   }
 }
 
@@ -387,19 +388,42 @@ pub async fn list_commits(
   rev : String,
   object_mode~ : GitObjectMode = RespectReplacements,
 ) -> Array[CommitInfo] {
-  let out = run_git(
-    git_dir,
-    [
-      "log", "--date=short", "--pretty=format:%H%x1f%s%x1f%an%x1f%ad", "-n", "50",
-      rev, "--",
-    ],
-    object_mode~,
+  let (code, output, diagnostic) = @process.collect_output(
+    "git",
+    git_args(
+      git_dir,
+      [
+        ..path_log_args, "--date=short", "--format=%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%ad",
+        "-n", "50", rev, "--",
+      ],
+      object_mode~,
+    ),
   )
+  guard code == 0 else {
+    raise GitCommandFailed(code~, output=diagnostic.text())
+  }
+  let fields = @utf8.decode_lossy(output.binary()).split("\u{0}").collect()
+  guard fields.length() % 7 == 1 && fields.last() == Some("") else {
+    raise InternalFailure(details="invalid Git commit list")
+  }
   let commits : Array[CommitInfo] = []
-  for line in @domain.split_lines(out) {
-    if parse_commit_line(line) is Some(commit) {
-      commits.push(commit)
+  for i = 0; i + 6 < fields.length(); i = i + 7 {
+    let hash = fields[i].to_owned()
+    guard valid_commit_sha(hash) else {
+      raise InternalFailure(details="invalid Git commit hash")
     }
+    commits.push({
+      hash,
+      subject: fields[i + 1].to_owned(),
+      author: fields[i + 2].to_owned(),
+      committer: distinct_committer(
+        fields[i + 2],
+        fields[i + 3],
+        fields[i + 4],
+        fields[i + 5],
+      ),
+      date: fields[i + 6].to_owned(),
+    })
   }
   commits
 }

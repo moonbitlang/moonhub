@@ -216,7 +216,7 @@ fn render_merge_list(
         if i < 50 {
           let meta = metadata.get(mr.id)
           b <+
-            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span></div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span></p>"
+            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span></div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span>\{@web_ui.merge_credit(mr.merged_by)}</p>"
           if meta is Some(meta) {
             b <+
               "<div class=\"record-meta\"><span>\{meta.approvals.to_string()} approvals</span><span>\{meta.requested.to_string()} review requests pending</span>"
@@ -473,7 +473,7 @@ fn render_merge_detail(
           "<a class=\"mr-title-edit\" href=\"\{view_url}&amp;edit=header\" aria-label=\"Edit title\" title=\"Edit title\"><span class=\"ui-icon\" data-icon=\"pencil\" aria-hidden=\"true\"></span></a>"
       }
       b <+
-        "</div><div class=\"mr-branch-row\"><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span><p class=\"mr-branch-summary\">\{mr.author} wants to merge <code>\{mr.source}</code> into <code>\{target}</code></p></div>"
+        "</div><div class=\"mr-branch-row\"><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span><p class=\"mr-branch-summary\">\{mr.author} \{if mr.status == "merged" { "proposed merging" } else { "wants to merge" }} <code>\{mr.source}</code> into <code>\{target}</code>\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
       if editable && edit_mode == "header" {
         b <+
           "<form class=\"form-stack mr-form mr-header-editor\" data-no-draft method=\"post\" action=\"\{base}/edit-header?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{edit_values.get("title").unwrap_or(mr.title)}\"></label>"

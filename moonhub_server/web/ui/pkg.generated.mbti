@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_server/web/ui"
 
 import {
+  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database/identity",
@@ -12,11 +13,15 @@ import {
 // Values
 pub fn commit_message(@moonhub_domain.RepoId, String) -> @moonback.Html
 
+pub fn committer_credit(String?) -> @moonback.Html
+
 pub fn form_error(String) -> @moonback.Html
 
 pub fn layout(String, Map[String, String], @moonback.Html, head_end? : @moonback.Html, header_content? : @moonback.Html?, body_class? : String, sidebar_content? : @moonback.Html?, current_user? : @moonhub_domain.CurrentUser?, navigation? : PageNavigation) -> @moonback.Html
 
 pub fn markdown(String, repo? : @moonhub_domain.RepoId?) -> @moonback.Html
+
+pub fn merge_credit(@v1.UserSummary?) -> @moonback.Html
 
 pub fn merge_status(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> String
 

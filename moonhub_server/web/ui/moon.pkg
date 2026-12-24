@@ -3,6 +3,7 @@ import {
 } for "wbtest"
 
 import {
+  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/collaboration",

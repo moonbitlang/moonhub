@@ -66,6 +66,16 @@ test "MR output keeps flat public fields and drops credentials at every level" {
   )
   assert_false(output.stringify().contains("hidden"))
   assert_false(raw is { "url": _, .. })
+  assert_eq(mr_line(result.mr), "12\topen\tExample")
+  guard raw is Object(fields) else { fail("expected MR") }
+  fields["status"] = Json("merged")
+  fields["merged_by"] = Json::null()
+  assert_eq(mr_line(decode_response(raw)), "12\tmerged\tExample")
+  fields["merged_by"] = { "display_name": "Bob", "id": "2" }
+  assert_eq(
+    mr_line(decode_response(raw)),
+    "12\tmerged\tExample\tMerged by Bob (ID 2)",
+  )
   assert_eq(
     ToJson::to_json(CheckoutResult::{
       number: "12",

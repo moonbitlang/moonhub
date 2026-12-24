@@ -148,5 +148,6 @@ async test "disabled merger blocks publication and a new job uses its own actor 
       ]),
       "alice|alice",
     )
+    assert_eq(merged.merged_by.unwrap().id.0, alice.id.0)
   })
 }

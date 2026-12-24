@@ -162,7 +162,7 @@ test "response contract for Reviewer" {
 test "response contract for CompactMergeRequest" {
   check_response(
     (
-      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false}
+      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false}
     ),
     value => (decode(value) : @v1.CompactMergeRequest?),
   )
@@ -172,7 +172,7 @@ test "response contract for CompactMergeRequest" {
 test "response contract for MergeRequestDetail" {
   check_response(
     (
-      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false,"source_sha":null,"reviewers":[],"review_candidates":[],"unresolved_discussions":"0"}
+      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false,"source_sha":null,"reviewers":[],"review_candidates":[],"unresolved_discussions":"0"}
     ),
     value => (decode(value) : @v1.MergeRequestDetail?),
   )

@@ -730,7 +730,7 @@ async fn run_mr(
     "view" => {
       let detail : @v1.MergeRequestDetail = decode_response(result)
       if !json {
-        render_mr(detail.mr)
+        println(mr_line(detail.mr))
       }
     }
     "list" => {
@@ -739,7 +739,7 @@ async fn run_mr(
       )
       if !json {
         for mr in page.items {
-          render_mr(mr)
+          println(mr_line(mr))
         }
         return 0
       }
@@ -747,7 +747,7 @@ async fn run_mr(
     _ => {
       let mr : @v1.MergeRequestResponse = decode_response(result)
       if !json {
-        render_mr(mr)
+        println(mr_line(mr))
         return 0
       }
     }
@@ -757,11 +757,16 @@ async fn run_mr(
 }
 
 ///|
-fn render_mr(mr : @v1.MergeRequestResponse) -> Unit {
+fn mr_line(mr : @v1.MergeRequestResponse) -> String {
   let status = match mr.status {
     Open => "open"
     Closed => "closed"
     Merged => "merged"
   }
-  println("\{mr.number.0}\t\{status}\t\{terminal_text(mr.title)}")
+  let summary = "\{mr.number.0}\t\{status}\t\{terminal_text(mr.title)}"
+  match mr.merged_by {
+    Some(Nullable(Some(actor))) if mr.status is Merged =>
+      "\{summary}\tMerged by \{terminal_text(actor.display_name)} (ID \{actor.id.0})"
+    _ => summary
+  }
 }

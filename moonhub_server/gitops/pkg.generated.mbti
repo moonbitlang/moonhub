@@ -65,8 +65,6 @@ pub async fn merge_git_command(String, Array[String], input? : String, limit? : 
 
 pub async fn merged_tree(String, Revision) -> String
 
-pub fn parse_commit_line(String) -> CommitInfo?
-
 pub async fn read_blob(String, String, String) -> String
 
 pub async fn resolve_content_commit(String, String?) -> String?
@@ -141,6 +139,7 @@ pub struct CommitDetail {
   base_sha : String
   parents : Array[String]
   author : String
+  committer : String?
   date : String
   message : String
   message_truncated : Bool
@@ -152,6 +151,7 @@ pub struct CommitInfo {
   hash : String
   subject : String
   author : String
+  committer : String?
   date : String
 }
 
@@ -226,6 +226,7 @@ pub struct RevisionCommitInfo {
   hash : String
   subject : String
   author : String
+  committer : String?
   committed_at : String
 }
 

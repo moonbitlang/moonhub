@@ -160,10 +160,22 @@ pub async fn list_merge_activity(
 }
 
 ///|
+pub type CommitMerge = @store.CommitMerge
+
+///|
 pub async fn commit_pull_requests(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
-  sha : String,
-) -> Array[Int64] {
-  @store.commit_merges(pool, scope.id, sha).map(row => row.number)
+  shas : Array[String],
+) -> Map[String, Array[CommitMerge]] {
+  let result : Map[String, Array[CommitMerge]] = Map([])
+  if !shas.is_empty() {
+    for row in @store.commit_merges(pool, scope.id, shas) {
+      match result.get(row.sha) {
+        None => result[row.sha] = [row]
+        Some(rows) => rows.push(row)
+      }
+    }
+  }
+  result
 }

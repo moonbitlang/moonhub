@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_server/web/context"
 
 import {
+  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
@@ -152,8 +153,13 @@ pub(all) struct BrowserAccess {
   personal_owner : async (@moonback.Request) -> String?
   clone_url : async (@moonhub_domain.RepoId) -> String?
   manager : async (@moonback.Request, @moonhub_domain.RepoId) -> Bool
-  commit_pull_requests : async (@repository.RepositoryScope, String) -> Array[Int64]
+  commit_pull_requests : async (@repository.RepositoryScope, Array[String]) -> Map[String, Array[CommitPullRequest]]
   repository_open_counts : async (@moonback.Request, @moonhub_domain.RepoId) -> (Int64, Int64)
+}
+
+pub(all) struct CommitPullRequest {
+  number : Int64
+  merged_by : @v1.UserSummary?
 }
 
 // Type aliases

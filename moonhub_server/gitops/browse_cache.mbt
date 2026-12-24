@@ -93,6 +93,7 @@ fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
       64 +
       browse_string_bytes(item.commit.hash) +
       browse_string_bytes(item.commit.author) +
+      item.commit.committer.map(browse_string_bytes).unwrap_or(0) +
       browse_string_bytes(item.commit.subject) +
       browse_string_bytes(item.commit.date) +
       browse_string_bytes(item.tree)

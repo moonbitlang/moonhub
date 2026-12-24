@@ -269,6 +269,7 @@ async test "PR commits use UTC committer instants and graph order" {
     )
     assert_eq(commits.map(c => c.hash), shas)
     assert_eq(commits[0].author, "Author")
+    assert_eq(commits[0].committer, Some("Committer"))
     assert_eq(commits[0].committed_at, "2024-01-01T23:59:59Z")
     assert_eq(commits[1].committed_at, "2024-01-02T00:00:00Z")
     assert_eq(commits[2].committed_at, "2021-01-01T00:00:00Z")
