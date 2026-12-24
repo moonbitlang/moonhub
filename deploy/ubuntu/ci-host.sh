@@ -4,6 +4,9 @@
 set -Eeuo pipefail
 umask 077
 [ "$(id -u)" = 0 ]
+# Released Linux guest bundles support Ubuntu 24.04 AMD64.
+. /etc/os-release
+[ "$ID-$VERSION_ID" = ubuntu-24.04 ] && [ "$(uname -m)" = x86_64 ]
 if [ "${1:-}" = probe ]; then
   [ "$#" = 1 ] && [ -f /etc/moonhub/linux-vm ]
   docker_cgroups=$(/usr/sbin/runuser --user moonhub-job -- /usr/bin/env -i \
@@ -36,7 +39,7 @@ if [ "${1:-}" = execute ]; then
     --uid=moonhub-job --gid=moonhub-job --service-type=exec --slice=moonhub-job.slice \
     --property=KillMode=control-group --property=TimeoutStopSec=10s --property=LimitCORE=0 \
     /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$root/workspace" \
-      /usr/local/bin/moonhub-runner execute --linux-ci --workspace "$root/workspace" \
+    /usr/local/bin/moonhub-runner execute --linux-vm --workspace "$root/workspace" \
       --assignment "$root/assignment.json" --server "$4" "${@:7}"
 fi
 [ "$#" = 1 ] && [ "$1" = /run/moonhub-runner/bootstrap.json ]

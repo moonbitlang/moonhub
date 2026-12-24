@@ -40,7 +40,7 @@ where present.
 
 | Provider ID | Name and mode | Revoked / paused | Labels or runner groups | Worker and attempt state | AWS mapping and disposition |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `dind`, Docker | Yes / yes | `release-dind`; group had no repository grants or jobs | 150 historical workers, all failed/drained; 547 attempts, all completed | Production Web still runs `moonhub-dind-docker` and `moonhub-dind.service` is enabled. Removed the empty `release-dind` provider membership and group in a guarded transaction. Keep its live service, credentials and provider, worker and attempt history until the Docker/DinD cutover is complete. |
+| 1 | `dind`, Docker | Yes / yes | `release-dind`; group had no repository grants or jobs | 150 historical workers, all failed/drained; 547 attempts, all completed | The production `moonhub-dind.service` is inactive and masked. The provider is paused and revoked. The provider row, worker history and attempt history remain for auditability. No live DinD claims remain. |
 | 2 | `asg`, legacy Linux ASG | Yes / yes | `self-hosted, linux, x64, ubuntu-24.04, ubuntu-latest, moonhub-build` | 47 historical workers, all failed/drained; 25 attempts, all completed | `moonhub-runner-on-demand` and `moonhub-runner-spot`, launch template `lt-0299386785a8bfe70`. Both ASGs had zero capacity, no instances, scaling policies or lifecycle hooks. Deleted both ASGs, disabled controller unit and private controller token/state. Retained launch template and DB history. |
 | 3 | `windows-asg`, legacy Windows ASG | Yes / yes | `self-hosted, windows, x64, windows-2025, windows-asg` | 25 historical workers, all failed/drained; 12 attempts, all completed | `moonhub-runner-windows-on-demand`, launch template `lt-0df480b3c17c79253`. ASG had zero capacity, no instances, scaling policies or lifecycle hooks. Deleted the ASG, disabled controller unit and private controller/worker tokens/state. Retained launch template and DB history. |
 | 4 | `windows-vm-asg`, Windows VM ASG | No / no | `windows-vm`; runner group `release-windows` grants `runner-release/runner-checkout` | Final check: 1 busy worker, 104 drained and 16 failed; 1 active attempt | Active VM pool. ASG `moonhub-windows-vm-Group-cODuoGrTFrUy`, launch template `lt-040b2420c68342fce` numeric version 16. ASG had one running instance in the final cloud check. Kept. |
@@ -55,8 +55,8 @@ The GitHub production `RUNNER_RELEASE_POLICY` currently references only
 launch templates are not in that policy. No GitHub organization runner-group
 API data was available because the current GitHub token lacks `admin:org`.
 
-The three empty legacy ASGs for provider IDs 2 and 3 and the stale `release-dind`
-group membership for provider 1 were cleaned up after confirming no instances,
+The three empty legacy ASGs for provider IDs 2 and 3 and the stale retired-provider
+group memberships were cleaned up after confirming no instances,
 active attempts, repository grants, scaling policies, lifecycle hooks or group
 jobs. Six stale worker rows for revoked provider 5 were marked drained after
 confirming their EC2 instances, SSM parameters and attached volumes were absent.
@@ -66,13 +66,11 @@ credential were removed. Current Linux registration material, release image
 manifests and Windows operation backups were preserved. No provider row, worker
 history or attempt history was deleted. Final live checks showed the shared
 Linux VM pool at desired capacity 9 and the Windows VM pool at desired capacity
-1. Their active providers and jobs were left running. The production DinD daemon
-and release image integration remain installed pending the broader cutover.
+1. Their active providers and jobs were left running. The production Web/controller Docker deployment remains installed for application hosting.
 
 The remaining retired provider IDs 1, 5, 6 and 7 still need owner and workflow
 confirmation before any further release, controller, IAM, AMI, EBS, or provider
-history cleanup. In particular, provider 1 is revoked but the production DinD
-service and release image path remain installed. Provider 5 shares its cloud ASG
+history cleanup. Provider 1 is revoked and retains only historical records. Provider 5 shares its cloud ASG
 with active provider 8.
 
 ## Scan method and limitations

@@ -7,7 +7,7 @@ test "mixed OS plans retain conditional shells and cmd defaults" {
     #|    runs-on: ${{ matrix.os }}
     #|    strategy:
     #|      matrix:
-    #|        os: [ubuntu-24.04, macos-14, windows-2022, ubuntu-22.04-arm]
+    #|        os: [ubuntu-24.04, macos-14, windows-2022, macos-15]
     #|    steps:
     #|      - if: runner.os == 'Windows'
     #|        shell: pwsh
@@ -17,7 +17,7 @@ test "mixed OS plans retain conditional shells and cmd defaults" {
     #|        run: echo unix
   let jobs = parse(source).jobs
   assert_eq(jobs.length(), 4)
-  assert_eq(jobs[3].runs_on, ["self-hosted", "linux", "arm64", "ubuntu-22.04"])
+  assert_eq(jobs[3].runs_on, ["self-hosted", "macos", "arm64", "macos-15"])
   for job in jobs {
     assert_true(job.steps[0].kind is Run(script) && script.shell == "pwsh")
   }
@@ -81,4 +81,17 @@ test "runner groups combine with literal and matrix labels" {
     ),
     "-slim runner selectors were removed",
   )
+}
+
+///|
+test "retired Ubuntu 22.04 selectors point to Ubuntu 24.04" {
+  for
+    selector in [
+      "ubuntu-22.04", "ubuntu-22.04-arm", "[self-hosted, linux, ubuntu-22.04]", "{group: trusted, labels: [linux, ubuntu-22.04-arm]}",
+    ] {
+    expect_invalid(
+      basic_workflow.replace_all(old="[self-hosted, linux]", new=selector),
+      "Ubuntu 22.04 runner selectors were retired; use ubuntu-24.04",
+    )
+  }
 }

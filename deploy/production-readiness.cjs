@@ -5,8 +5,9 @@ const { openPostgres } = require(require('node:path').resolve(__dirname,
 async function main() {
   let db;
   try {
-    const providerName = process.argv[2];
-    const allowIdle = process.argv[3] === '--allow-idle-workers';
+    const argumentsList = process.argv.slice(2);
+    const allowIdle = argumentsList.includes('--allow-idle-workers');
+    const providerName = argumentsList.find(argument => argument !== '--allow-idle-workers');
     db = await openPostgres(config);
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const active = (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'")).rows[0].count;
@@ -17,8 +18,7 @@ async function main() {
       if (!provider || provider.mode !== 'asg' || !provider.paused) throw new Error('Production ASG provider must be paused before keeping idle workers');
       if (provider.config_revision !== provider.applied_revision) throw new Error('Production provider has unapplied configuration; drain workers before upgrading');
     }
-    // Every provider can claim tasks against this Web process, including a
-    // Docker provider running alongside the production ASG controller.
+    // Verify every provider has stopped accepting tasks before switching Web.
     const unpaused = (await db.query(`SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=FALSE AND paused=FALSE`)).rows[0].count;
     if (unpaused !== '0') throw new Error(`${unpaused} providers still accepting tasks`);
     const workers = (await db.query("SELECT w.state, w.provider_id, p.paused, p.revoked, p.config_revision, p.applied_revision FROM pipeline_worker w LEFT JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.state NOT IN ('drained','failed')")).rows;
@@ -26,10 +26,6 @@ async function main() {
       if (provider && worker.provider_id === provider.id) return !allowIdle || worker.state === 'busy';
       // Other controllers are unchanged. Only a paused, fully configured idle
       // worker has acknowledged cleanup and can safely survive the Web switch.
-      if (allowIdle && !providerName && worker.revoked) {
-        // A revoked worker cannot claim or refresh its historical row.
-        return worker.state === 'busy';
-      }
       return (!provider && !allowIdle) || worker.state !== 'ready' || !worker.paused || worker.revoked || worker.config_revision !== worker.applied_revision;
     }).length;
     if (unsafe) throw new Error(`${unsafe} workers still cleaning up or needing drain`);

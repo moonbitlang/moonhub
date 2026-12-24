@@ -50,6 +50,10 @@ let provider_job_candidates : String =
   #|LEFT JOIN team_member tm ON tm.user_id = u.id
   #|  AND tm.team_id = repo.team_id
   #|WHERE j.status = 'queued'
+  #|  AND NOT EXISTS (
+  #|    SELECT 1 FROM pipeline_job_label retired
+  #|    WHERE retired.job_id = j.id AND retired.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm')
+  #|  )
   #|  AND r.status IN ('queued', 'running')
   #|  AND r.cancel_requested = FALSE
   #|  AND repo.ready = TRUE
@@ -68,8 +72,14 @@ let provider_job_candidates : String =
   #|  AND (
   #|    j.requires_containers = FALSE
   #|    OR (
-  #|      provider.mode = 'asg'
-  #|      AND (provider.config_json::jsonb ->> 'execution_mode') = 'linux-ci'
+  #|      (provider.mode = 'vm' AND provider.config_json::jsonb ->> 'execution_mode' = 'linux-vm' AND EXISTS (
+  #|        SELECT 1 FROM pipeline_provider_label linux
+  #|        WHERE linux.provider_id = provider.id AND linux.label = 'linux'
+  #|      ) AND NOT EXISTS (
+  #|        SELECT 1 FROM pipeline_provider_label other_os
+  #|        WHERE other_os.provider_id = provider.id AND other_os.label IN ('windows', 'macos')
+  #|      ))
+  #|      OR (provider.mode = 'asg' AND (provider.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
   #|    )
   #|  )
   #|  AND r.definition_version = $2
@@ -147,6 +157,7 @@ let provider_job_route_select : String =
   #|FROM pipeline_provider_job_routing candidate
   #|WHERE candidate.job_id = j.id
   #|  AND candidate.provider_id = provider.id
+  #|  AND (candidate.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
 
 ///|
 let attempt_select : String =
@@ -212,7 +223,16 @@ let attempt_allowed : String =
   #|      )
   #|      AND (
   #|        j.requires_containers = FALSE
-  #|        OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
+  #|        OR (
+  #|          (p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm' AND EXISTS (
+  #|            SELECT 1 FROM pipeline_provider_label linux
+  #|            WHERE linux.provider_id = p.id AND linux.label = 'linux'
+  #|          ) AND NOT EXISTS (
+  #|            SELECT 1 FROM pipeline_provider_label other_os
+  #|            WHERE other_os.provider_id = p.id AND other_os.label IN ('windows', 'macos')
+  #|          ))
+  #|          OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
+  #|        )
   #|      )
   #|  )
   #|  AND EXISTS (
@@ -782,6 +802,7 @@ pub async fn pin_environment(
     #|FROM pipeline_provider_job_routing
     #|WHERE provider_id = $1
     #|  AND job_id = $2
+    #|  AND (environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
     #|  AND (
     #|    environment_id IS NULL
     #|    OR environment_id IN (

@@ -2,10 +2,9 @@
 
 The `Release` workflow compares runner inputs with the last successful release
 before requesting its existing `production` approval. Full release CI always
-tests runner code. After approval, the workflow publishes OCI images and builds
-AMIs for the selected Linux or Windows pools. It extracts the Linux runtime
-from the tested Ubuntu images in the verified release archive and uses the
-checksum-verified Windows bundle for Windows builds. Each selected pool gets
+tests runner code. After approval, the workflow publishes application images
+and builds AMIs for the selected Linux or Windows pools. Linux and Windows AMI
+builds use the checksum-verified native bundles produced by CI. Each selected pool gets
 a private, encrypted AMI that passes a test on a fresh EC2 instance.
 The Linux VM test probes the installed Runner as the job user on a fresh guest,
 including access to the local Docker Engine and job tools.
@@ -22,10 +21,9 @@ candidate, its normal deployment proceeds separately.
 
 The candidate job selects pools by platform based on tracked build inputs.
 Changes to the runner binary, shared dependencies, protocol, or shared
-toolchain select both platforms. Ubuntu image and Linux AMI inputs select
+toolchain select both platforms. Ubuntu bundle and Linux AMI inputs select
 Linux, and Windows bundle and install inputs select Windows. Application and
-cleanup-only changes keep existing runner AMIs. DinD images are updated through
-the standalone host procedure. If only the external `RUNNER_RELEASE_POLICY` or
+cleanup-only changes keep existing runner AMIs. VM bundles are updated through the independent runner AMI release procedure. If only the external `RUNNER_RELEASE_POLICY` or
 its base AMIs changed, dispatch Release with `refresh_runner_images=true` to
 rebuild all pools.
 
@@ -33,8 +31,7 @@ rebuild all pools.
 
 1. Inventory the production Linux and Windows disposable pools, including each
    ASG and its independently prepared base AMI. A Spot pool can use separate
-   On-Demand and Spot ASGs with the same launch template. Standalone providers,
-   DinD and macOS use their own lifecycle. Add every managed Linux and Windows
+   On-Demand and Spot ASGs with the same launch template. Persistent VM providers and macOS use their own lifecycle. Add every managed Linux and Windows
    pool to the release policy.
 2. Set up a private S3 bucket in the AWS release region with public access
    blocked. Use the `moonhub-runner-releases/` prefix. The release builder
@@ -53,10 +50,7 @@ rebuild all pools.
    `selector`. Prepare Docker with the systemd cgroup driver and cgroup v2, AWS
    CLI, SSM, sudo, Git, and the pool's workflow tools on the base. Image Builder
    installs the release runtime on that guest.
-   While a pool is still using its legacy task image, omit `execution` and retain
-   `base_task_image` and `base_task_id`. Check the task image ID on the Image
-   Builder host with `docker image inspect --format '{{.Id}}' IMAGE` and give its
-   builder role read access to the account's regional ECR repository.
+   Linux pools always use `execution: vm` and omit legacy image fields.
    A Windows base needs Windows Server 2025 x64, EC2Launch v2, SSM Agent,
    AWS CLI 2.38.6 and Visual Studio Build Tools 17.14.37906.3 with SDK 26100.
    The release build verifies those pinned versions and reuses them when present.

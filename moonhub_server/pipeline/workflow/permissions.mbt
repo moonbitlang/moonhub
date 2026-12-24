@@ -83,11 +83,7 @@ fn runner_labels(
   ctx : String,
 ) -> Array[String] raise InvalidWorkflow {
   let labels = yaml_as_string_list(value, ctx).map(label => label.to_lower())
-  if labels.any(label => label.has_suffix("-slim")) {
-    raise InvalidWorkflow(
-      "\{ctx}: -slim runner selectors were removed; use the matching regular Ubuntu or Debian VM label",
-    )
-  }
+  validate_runner_selectors(labels, ctx)
   if !labels.contains("self-hosted") && labels.length() == 1 {
     // Resolve hosted aliases once while creating the immutable job definition.
     // Existing snapshots and reruns retain the concrete environment label.
@@ -98,9 +94,6 @@ fn runner_labels(
     }
     if ["macos-latest", "macos-14", "macos-15"].contains(label) {
       return ["self-hosted", "macos", "arm64", label]
-    }
-    if label == "ubuntu-22.04-arm" {
-      return ["self-hosted", "linux", "arm64", "ubuntu-22.04"]
     }
     let os = match label {
       "ubuntu-latest" => "linux"
@@ -113,4 +106,21 @@ fn runner_labels(
     return ["self-hosted", os, "x64", label]
   }
   labels
+}
+
+///|
+fn validate_runner_selectors(
+  labels : Array[String],
+  ctx : String,
+) -> Unit raise InvalidWorkflow {
+  if labels.any(label => label.has_suffix("-slim")) {
+    raise InvalidWorkflow(
+      "\{ctx}: -slim runner selectors were removed; use the matching regular Ubuntu or Debian VM label",
+    )
+  }
+  if labels.any(label => ["ubuntu-22.04", "ubuntu-22.04-arm"].contains(label)) {
+    raise InvalidWorkflow(
+      "\{ctx}: Ubuntu 22.04 runner selectors were retired; use ubuntu-24.04",
+    )
+  }
 }

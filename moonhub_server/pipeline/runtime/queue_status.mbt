@@ -56,11 +56,6 @@ pub async fn Coordinator::queue_reasons(
       continue
     }
     let job_id : JobId = job.id
-    if (job.requires_containers : Bool) &&
-      @queries.has_provider(self.pool, run.repository_id) is None {
-      result[key] = ContainerIsolationUnavailable
-      continue
-    }
     if @queries.has_routing(self.pool, job_id) is Some(_) &&
       @queries.assigned_provider(self.pool, job_id) is None {
       result[key] = RunnerGroupUnavailable
@@ -72,13 +67,21 @@ pub async fn Coordinator::queue_reasons(
       job_id,
       run.repository_id,
     )
-    let matching = candidates.filter(row => (row.matches_labels : Bool))
+    let matching = candidates.filter(row => {
+      (row.matches_labels : Bool) && (row.supports_containers : Bool)
+    })
     let active = matching.filter(row => !(row.paused : Bool))
-    let idle = active.filter(row => !(row.busy : Bool))
+    let idle = active.filter(row => (row.idle : Bool))
     result[key] = if candidates.is_empty() {
-      NoAuthorizedProvider
+      if (job.requires_containers : Bool) {
+        ContainerIsolationUnavailable
+      } else {
+        NoAuthorizedProvider
+      }
     } else if matching.is_empty() {
-      if @queries.has_matching_provider(self.pool, job_id) is Some(_) {
+      if (job.requires_containers : Bool) {
+        ContainerIsolationUnavailable
+      } else if @queries.has_matching_provider(self.pool, job_id) is Some(_) {
         EnvironmentUnavailable
       } else {
         NoMatchingLabels

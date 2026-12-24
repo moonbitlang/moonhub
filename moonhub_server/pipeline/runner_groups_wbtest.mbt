@@ -112,14 +112,14 @@ async test "group-only selection binds the chosen Windows provider OS" {
 async test "Ubuntu ARM selector cannot match an x64 provider" {
   let source = @test_support.single_job_workflow.replace_all(
     old="[self-hosted, linux]",
-    new="ubuntu-22.04-arm",
+    new="[self-hosted, linux, arm64, ubuntu-24.04]",
   )
   with_protocol_fixture(
     (c, pool, _, run, provider, _) => {
       let admin = @identity.active_user_by_name(pool, "admin")
       let actor = @identity.active_user_by_name(pool, "alice")
       c.runtime.set_provider_labels(admin, provider.id, [
-        "self-hosted", "linux", "x64", "ubuntu-22.04",
+        "self-hosted", "linux", "x64", "ubuntu-24.04",
       ])
       assert_true(c.runtime.claim(provider_secret, claim_request()) is None)
       assert_true(
@@ -129,13 +129,13 @@ async test "Ubuntu ARM selector cannot match an x64 provider" {
         .any(reason => reason is @runtime.NoMatchingLabels),
       )
       c.runtime.set_provider_labels(admin, provider.id, [
-        "self-hosted", "linux", "arm64", "ubuntu-22.04",
+        "self-hosted", "linux", "arm64", "ubuntu-24.04",
       ])
       let assignment = c.runtime
         .claim(provider_secret, claim_request())
         .unwrap()
       assert_eq(assignment.job.runs_on, [
-        "self-hosted", "linux", "arm64", "ubuntu-22.04",
+        "self-hosted", "linux", "arm64", "ubuntu-24.04",
       ])
     },
     workflow=source,

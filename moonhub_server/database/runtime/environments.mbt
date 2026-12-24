@@ -40,6 +40,7 @@ pub async fn rerun_environment_change(
     #|    JOIN pipeline_provider_job_routing_by_policy route ON route.job_id = j.id
     #|    JOIN pipeline_provider p ON p.id = route.provider_id
     #|    WHERE p.revoked = FALSE
+    #|      AND (route.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
     #|      AND p.paused = FALSE
     #|      AND (
     #|        p.repository_scope = 'all'
@@ -52,7 +53,16 @@ pub async fn rerun_environment_change(
     #|      )
     #|      AND (
     #|        j.requires_containers = FALSE
-    #|        OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
+    #|        OR (
+    #|          (p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm' AND EXISTS (
+    #|            SELECT 1 FROM pipeline_provider_label linux
+    #|            WHERE linux.provider_id = p.id AND linux.label = 'linux'
+    #|          ) AND NOT EXISTS (
+    #|            SELECT 1 FROM pipeline_provider_label other_os
+    #|            WHERE other_os.provider_id = p.id AND other_os.label IN ('windows', 'macos')
+    #|          ))
+    #|          OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
+    #|        )
     #|      )
     #|      AND (
     #|        (

@@ -40,32 +40,17 @@ async test "production runner mount uses bearer auth never browser sessions and 
       attempt_token,
     }
     let body = ToJson::to_json(request).stringify()
-    // Exercise the real wire shape used by current workers, not just legacy
-    // clients that omit runner_os. Unknown fields must remain rejected below.
+    // Retired clients cannot claim with a bare provider credential.
     for os in ["linux", "windows", "macos"] {
-      let credential = if os == "linux" {
-        token
-      } else {
-        let credential = @identity.random_hex(32)
-        ignore(
-          coordinator.runtime.create_provider(
-            @identity.active_user_by_name(pool, "admin"),
-            "http-" + os,
-            credential,
-            ["self-hosted", os],
-            [],
-          ),
-        )
-        credential
-      }
-      let (status, result) = @web_testkit.runner_post_json(
-        port,
-        "/claims",
-        ToJson::to_json({ ..request, runner_os: Some(os), }).stringify(),
-        token=credential,
+      assert_eq(
+        @web_testkit.runner_post_json(
+          port,
+          "/claims",
+          ToJson::to_json({ ..request, runner_os: Some(os), }).stringify(),
+          token~,
+        ).0,
+        403,
       )
-      assert_eq(status, 200)
-      assert_eq(result, { "version": 1, "assignment": Json::null() })
     }
     assert_eq(@web_testkit.runner_post_json(port, "/claims", body).0, 401)
     assert_eq(
@@ -81,14 +66,6 @@ async test "production runner mount uses bearer auth never browser sessions and 
       @web_testkit.runner_post_json(port, "/claims", body, token=attempt_token).0,
       401,
     )
-    let (status, result) = @web_testkit.runner_post_json(
-      port,
-      "/claims",
-      body,
-      token~,
-    )
-    assert_eq(status, 200)
-    assert_eq(result, { "version": 1, "assignment": Json::null() })
     assert_eq(
       @web_testkit.runner_post_json(
         port,
@@ -151,18 +128,6 @@ async test "production runner mount uses bearer auth never browser sessions and 
         )
       }
     }
-    // Even unexpected database errors must stay on the JSON/redacted boundary.
-    @db_test.hide_provider_labels(pool)
-    let (status, result) = @web_testkit.runner_post_json(
-      port,
-      "/claims",
-      body,
-      token~,
-    )
-    assert_eq(status, 500)
-    assert_true(!result.stringify().contains("pipeline_provider_label"))
-    assert_true(!result.stringify().contains(token))
-    assert_true(!result.stringify().contains(attempt_token))
   })
 }
 
@@ -192,6 +157,58 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         ["self-hosted", "linux"],
         [repo],
       ),
+    )
+    let controller_token = @identity.random_hex(32)
+    let worker_token = @identity.random_hex(32)
+    ignore(
+      coordinator.runtime.register_runner(provider_token, {
+        version: 1,
+        name: "test",
+        mode: "vm",
+        provider_token: controller_token,
+        schema: [
+          {
+            name: "execution_mode",
+            title: "Execution mode",
+            help: "Linux VM.",
+            kind: "choice",
+            required: true,
+            choices: ["linux-vm"],
+            minimum: 0,
+            maximum: 0,
+          },
+        ],
+        defaults: { "execution_mode": "linux-vm" },
+      }),
+    )
+    ignore(
+      coordinator.runtime.sync_provider(controller_token, {
+        version: 1,
+        controller_id: "fixture",
+        observed_revision: "1",
+        applied_revision: "1",
+        status: "applied",
+        schema: None,
+        defaults: None,
+        environment_protocol: Some(2),
+      }),
+    )
+    ignore(
+      coordinator.runtime.register_worker(controller_token, {
+        version: 1,
+        key: "vm",
+        token: worker_token,
+      }),
+    )
+    ignore(
+      coordinator.runtime.sync_worker(worker_token, {
+        version: 1,
+        state: "ready",
+        applied_revision: "1",
+        environment_protocol: Some(2),
+        environments: Some([]),
+        historical_environment_after: None,
+      }),
     )
     let app = @moonback.App(
       Module(ctx => {
@@ -236,7 +253,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         port,
         "/claims",
         ToJson::to_json(claim).stringify(),
-        token=provider_token,
+        token=worker_token,
       )
       assert_eq(code, 200)
       let assignment : @protocol.Assignment = match json {
@@ -254,7 +271,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           port,
           "/claims",
           ToJson::to_json(claim).stringify(),
-          token=provider_token,
+          token=worker_token,
         ).1,
         json,
       )

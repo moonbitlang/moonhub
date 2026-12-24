@@ -174,7 +174,7 @@ fn management_commands() -> Array[@argparse.Command] {
     ),
     @argparse.Command(
       "pipeline-provider-create",
-      about="Register a Docker pipeline provider from a token file.",
+      about="Register a pipeline provider from a token file.",
       options=management_storage_options() +
         [
           OptionArg("name", long="name", required=true),
@@ -194,7 +194,7 @@ fn management_commands() -> Array[@argparse.Command] {
     ),
     @argparse.Command(
       "pipeline-provider-ensure",
-      about="Idempotently register a Docker pipeline provider from a token file.",
+      about="Idempotently register a pipeline provider from a token file.",
       flags=[
         FlagArg(
           "preserve-existing",

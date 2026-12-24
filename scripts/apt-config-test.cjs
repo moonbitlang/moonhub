@@ -44,7 +44,7 @@ try {
   assert.equal(fs.readFileSync(sources, 'utf8'), stanza('http://deb.debian.org/debian', 'bookworm bookworm-updates') + '\n' + stanza('https://deb.debian.org/debian-security', 'bookworm-security'));
   const dockerfile = fs.readFileSync(path.join(root, 'deploy/base.Dockerfile'), 'utf8');
   assert.ok(dockerfile.includes('ARG MOONHUB_USE_CN_MIRRORS=0'));
-  for (const compose of ['compose.yaml', 'deploy/compose.pipeline.yaml']) {
+  for (const compose of ['compose.yaml']) {
     assert.ok(fs.readFileSync(path.join(root, compose), 'utf8').includes('MOONHUB_BASE_IMAGE: ${MOONHUB_BASE_IMAGE:-moonhub-base:local}'));
   }
   for (const [key, value] of Object.entries(args)) assert.ok(dockerfile.includes(`ARG ${key}=${value}`));
@@ -54,7 +54,7 @@ try {
   assert.ok(runnerDockerfile.includes('rm -rf /var/lib/apt/lists/*; \\\n        sleep 5;'), 'Ubuntu runner apt retries must refresh indexes before retrying package downloads');
   const runnerDependencies = runnerDockerfile.indexOf('RUN moon update && node scripts/resolve-dependencies.cjs');
   const runnerBuild = runnerDockerfile.indexOf('RUN MOON_CC=clang moon -C moonhub_runner build');
-  assert.ok(runnerDependencies >= 0 && runnerDependencies < runnerBuild, 'standalone runner image must resolve workspace dependencies before building');
+  assert.ok(runnerDependencies >= 0 && runnerDependencies < runnerBuild, 'VM bundle must resolve workspace dependencies before building');
   assert.ok(dockerfile.includes('RUN npm ci --no-audit --no-fund'));
   const mainDockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   assert.ok(mainDockerfile.includes('ARG MOONHUB_BASE_IMAGE=moonhub-base:local'));
@@ -67,7 +67,6 @@ try {
     assert.ok(basePath.includes(directory), `shared application base PATH is missing ${directory}`);
   }
   assert.ok(sharedBase.includes('RUN --network=none command -v groupadd && command -v useradd && command -v usermod && command -v gosu'));
-  assert.ok(mainDockerfile.includes('ENV PATH="/opt/moon/bin:/usr/local/bin:/usr/bin:/bin"\nUSER 10001:10001'), 'job Runner must retain its narrower PATH');
   assert.ok(mainDockerfile.includes('RUN --network=none npm run build'));
   assert.ok(mainDockerfile.includes('COPY moonhub_server/web/client/ moonhub_server/web/client/'));
   const assetsStage = mainDockerfile.split('FROM base AS assets')[1].split('RUN --network=none npm run build')[0];
@@ -76,7 +75,6 @@ try {
   }
   assert.ok(mainDockerfile.includes('COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/'));
   assert.ok(mainDockerfile.includes('COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s3/node_modules'));
-  assert.ok(mainDockerfile.includes('RUN --network=none mkdir -p /out'));
   assert.ok(mainDockerfile.includes('moon -C moonhub_server build --target native --release --deny-warn'));
   assert.ok(!/\bmoon\s+test\b/.test(mainDockerfile), 'image assembly must not execute the test suite');
   assert.ok(dockerfile.includes('RUN sh /tmp/configure-apt.sh && rm /tmp/configure-apt.sh'));

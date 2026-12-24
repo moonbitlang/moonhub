@@ -97,7 +97,7 @@ export class ActionRuntime {
     this.state = Object.assign(state, { env: {}, path: [], steps: {}, posts: [], actions: {}, masks: [], ...state });
     this.adapters = { resolveCommit, downloadArchive, ...adapters };
     this.containerSession = config.container_isolation === true && config.container_id ? new ContainerSession(config, this.state, adapters) : null;
-    if (config.container_plan && !this.containerSession) throw new Error('Workflow containers require isolated Linux CI execution');
+    if (config.container_plan && !this.containerSession) throw new Error('Workflow containers require an isolated Linux VM');
     this.artifact = process.env.MOONHUB_ACTION_ARTIFACT_TOKEN ? { token: process.env.MOONHUB_ACTION_ARTIFACT_TOKEN, url: process.env.MOONHUB_ACTION_ARTIFACT_URL } : undefined;
     if (this.artifact && !this.state.masks.includes(this.artifact.token)) this.state.masks.push(this.artifact.token);
     this.dependency = process.env.MOONHUB_ACTION_DEPENDENCY_TOKEN ? new DependencyClient(config, process.env.MOONHUB_ACTION_DEPENDENCY_TOKEN, process.env.MOONHUB_ACTION_DEPENDENCY_URL, adapters.dependencyFetch) : null;

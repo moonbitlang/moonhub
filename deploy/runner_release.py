@@ -98,22 +98,12 @@ def build_policy(raw, account, region):
             raise ValueError(f'Invalid root volume size for {name}')
         if pool['platform'] == 'Linux':
             match(TEMPLATE, pool['template'], 'launch template ID')
-            if pool['selector'] not in ('ubuntu-22.04', 'ubuntu-24.04'):
+            if pool['selector'] != 'ubuntu-24.04':
                 raise ValueError(f'Unsupported Linux runtime for {name}')
-            if pool.get('execution', 'container') not in ('container', 'vm'):
-                raise ValueError(f'Unsupported Linux execution mode for {name}')
-            if pool.get('execution') == 'vm':
-                if 'base_task_image' in pool or 'base_task_id' in pool:
-                    raise ValueError(f'Linux VM pool {name} cannot specify a base task image')
-            else:
-                task_image = match(
-                    r'[a-z0-9./_-]+(?::[a-zA-Z0-9._-]+|@sha256:' + DIGEST + r')',
-                    pool['base_task_image'], 'preloaded Linux task image',
-                )
-                expected_registry = f'{account}.dkr.ecr.{region}.amazonaws.com/'
-                if not task_image.startswith(expected_registry):
-                    raise ValueError(f'Linux task image for {name} must use this account\'s regional ECR repository')
-                match(r'sha256:' + DIGEST, pool['base_task_id'], 'preloaded Linux image ID')
+            if pool.get('execution', 'vm') != 'vm':
+                raise ValueError(f'Linux pool {name} must use native VM execution')
+            if 'base_task_image' in pool or 'base_task_id' in pool:
+                raise ValueError(f'Linux VM pool {name} cannot specify a legacy task image')
             match(r'/dev/(sd|xvd)[a-z][0-9]?', pool['root_device'], 'Linux AMI root device')
         elif pool['platform'] == 'Windows':
             match(TEMPLATE, pool['template'], 'launch template ID')
@@ -141,58 +131,19 @@ def manifest_pool_set_matches(manifest, configured):
 
 def component(pool, revision, bundle_uri, bundle_sha, region):
     linux = pool['platform'] == 'Linux'
-    image = 'moonhub-linux-ci:current'
     if linux:
         archive = '/var/tmp/moonhub-release-runtime.tar'
         verify = f"printf '%s  %s\\n' {bundle_sha} {archive} | sha256sum --check --strict"
-        if pool.get('execution') == 'vm':
-            installer = base64.b64encode((ROOT / 'ubuntu/install-vm-runtime.sh').read_bytes()).decode()
-            install = f"printf '%s' {shlex.quote(installer)} | base64 -d | bash -s -- {shlex.join([archive, pool['selector']])}"
-            commands = ['set -Eeuo pipefail', verify, install, f'rm -- {archive}',
-                        'cloud-init clean --logs --machine-id']
-            test = ['set -Eeuo pipefail',
-                    'timeout --kill-after=5s 30s /usr/local/libexec/moonhub-ci-host probe | '
-                    """python3 -c 'import json,sys; probe=json.load(sys.stdin); sys.exit(0 if probe["assignment_version"] == 20 and set("scripts actions checkout moonbit oidc api dependencies secrets reports containers".split()).issubset(probe["capabilities"]) else 1)'""",
-                    '/usr/sbin/runuser --user moonhub-job -- bash -e -o pipefail -c '
-                    "'test \"$(printf 4d6f6f6e487562 | /usr/local/bin/xxd -r -p)\" = MoonHub; sudo -n true'",
-                    '/usr/local/bin/node --check /usr/local/lib/moonhub/actions/runtime.mjs']
-        else:
-            bake = base64.b64encode((ROOT / 'runner-release-linux.sh').read_bytes()).decode()
-            # AWSTOE reserves double braces for parameter interpolation. Decode
-            # the tracked shell script at runtime so its Dockerfile templates stay
-            # literal until Docker builds the image.
-            install = f"printf '%s' {shlex.quote(bake)} | base64 -d | bash -s -- {shlex.join([archive, pool['base_task_image'], image, revision])}"
-            registry = pool['base_task_image'].split('/', 1)[0]
-            authenticate_and_pull = '\n'.join([
-                'docker_config=$(mktemp -d)',
-                "trap 'rm -rf -- \"$docker_config\"' EXIT",
-                'export DOCKER_CONFIG=$docker_config',
-                f"aws ecr get-login-password --region {shlex.quote(region)} | "
-                f"docker login --username AWS --password-stdin {shlex.quote(registry)}",
-                f'docker pull {shlex.quote(pool["base_task_image"])}',
-                f'docker logout {shlex.quote(registry)}',
-            ])
-            base_ref = shlex.quote(pool['base_task_image'])
-            expected_id = shlex.quote(pool['base_task_id'])
-            check_id = (
-                f'actual_id=$(docker inspect --type image --format "$(printf \'%b\' \'\\173\\173.Id\\175\\175\')" {base_ref})\n'
-                f'if [ "$actual_id" != {expected_id} ]; then\n'
-                f'  printf "Base task image %s ID mismatch. Expected %s, got %s.\\n" {base_ref} {expected_id} "$actual_id" >&2\n'
-                '  exit 1\n'
-                'fi'
-            )
-            commands = ['set -Eeuo pipefail', verify, authenticate_and_pull, check_id,
-                        install, f'rm -- {archive}', 'cloud-init clean --logs --machine-id']
-            test = ['set -Eeuo pipefail', '/usr/local/bin/moonhub-runner --help >/dev/null',
-                    'printf "%s\\n" "Starting the Linux CI task container and its Docker daemon."',
-                    'timeout --kill-after=5s 55s docker run --rm --network none --privileged '
-                    '--cgroupns private --pids-limit 512 --memory 4096m --cpus 2 '
-                    '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g --volume /workspace '
-                    f'--volume /var/lib/docker {image} --linux-ci --probe-environment | '
-                    """python3 -c 'import json,sys; probe=json.load(sys.stdin); sys.exit(0 if probe["assignment_version"] == 20 and set("scripts actions checkout moonbit oidc api dependencies secrets reports containers".split()).issubset(probe["capabilities"]) else 1)'""",
-                    f'docker run --rm --network none --user 10001:10001 --entrypoint bash {image} '
-                    "-e -o pipefail -c 'test \"$(printf 4d6f6f6e487562 | xxd -r -p)\" = MoonHub'",
-                    f'docker run --rm --network none --entrypoint node {image} --check /usr/local/lib/moonhub/actions/runtime.mjs']
+        installer = base64.b64encode((ROOT / 'ubuntu/install-vm-runtime.sh').read_bytes()).decode()
+        install = f"printf '%s' {shlex.quote(installer)} | base64 -d | bash -s -- {shlex.quote(archive)} {shlex.quote(pool['selector'])}"
+        commands = ['set -Eeuo pipefail', verify, install, f'rm -- {archive}',
+                    'cloud-init clean --logs --machine-id']
+        test = ['set -Eeuo pipefail',
+                'timeout --kill-after=5s 30s /usr/local/libexec/moonhub-ci-host probe | '
+                """python3 -c 'import json,sys; probe=json.load(sys.stdin); sys.exit(0 if probe["assignment_version"] == 20 and set("scripts actions checkout moonbit oidc api dependencies secrets reports containers".split()).issubset(probe["capabilities"]) else 1)'""",
+                '/usr/sbin/runuser --user moonhub-job -- bash -e -o pipefail -c '
+                "'test \"$(printf 4d6f6f6e487562 | /usr/local/bin/xxd -r -p)\" = MoonHub; sudo -n true'",
+                '/usr/local/bin/node --check /usr/local/lib/moonhub/actions/runtime.mjs']
     else:
         archive = r'C:\Windows\Temp\moonhub-release-runtime.zip'
         commands = [

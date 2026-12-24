@@ -14,8 +14,6 @@ pub fn config_schema(ManagedOptions) -> Array[@protocol.ConfigField]
 
 pub async fn control_request(String, String, String, @json.Json, allow_http? : Bool) -> @json.Json
 
-pub async fn run(Options, String) -> Unit raise ProviderError
-
 pub async fn run_bootstrap_worker(String, Options, macos? : MacOptions) -> Unit
 
 pub async fn run_managed(ManagedOptions, macos? : MacOptions) -> Unit
@@ -27,7 +25,6 @@ pub(all) suberror ProviderError {
   InvalidConfiguration(String)
   TransportFailure
   Rejected(Int32)
-  DockerFailure(Int32)
   CleanupFailure
   Stopped
 }
@@ -35,12 +32,12 @@ pub(all) suberror ProviderError {
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum ExecutionMode {
-  Isolated
-  LinuxCI
+  LinuxVM
   WindowsVM
   MacOSVM
+  MacOSLocalVM
 }
-pub fn ExecutionMode::from_flags(linux_ci~ : Bool, windows_vm~ : Bool, macos_vm~ : Bool) -> Self raise ProviderError
+pub fn ExecutionMode::from_flags(linux_vm~ : Bool, windows_vm~ : Bool, macos_vm~ : Bool) -> Self raise ProviderError
 
 pub(all) struct MacOptions {
   tart : String
@@ -68,18 +65,13 @@ pub(all) struct Options {
   server : String
   runner_server : String
   runner_image : String
-  docker : String
-  docker_host : String
-  network : String
-  runner_host : String
-  runner_host_ip : String
   workspace_root : String
   poll_ms : Int32
   allow_http : Bool
   memory : String
   cpus : String
-  pids_limit : Int32
   mode : ExecutionMode
+  single_use : Bool
 }
 
 // Type aliases

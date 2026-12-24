@@ -70,11 +70,11 @@ for (const [containerMode, conclusion] of [
   ['cancel', 'cancelled'], ['timeout', 'timed_out'],
 ]) {
   test(`Linux CI container fixture preserves leases and cleanup (${containerMode})`, async t => {
-    const token = 'a'.repeat(64), execution = 'b'.repeat(32), name = 'fixture-worker';
+    const token = 'a'.repeat(64), execution = 'b'.repeat(32);
     let time = 1700000000000;
     const cleanup = [];
     const fixture = createRunnerFixture({
-      token, name, containerMode, cancel: containerMode === 'cancel', now: () => time++,
+      token, containerMode, cancel: containerMode === 'cancel', now: () => time++,
       runDocker: args => { cleanup.push(args); return ''; },
     });
     const {server} = fixture;
@@ -113,7 +113,7 @@ for (const [containerMode, conclusion] of [
       return state;
     }
     await post('start', {execution_id: execution});
-    await post('artifact-runtime', {execution_id: execution, origin: `http://host.docker.internal:${server.address().port}`});
+    await post('artifact-runtime', {execution_id: execution, origin: `http://127.0.0.1:${server.address().port}`});
     assert.equal((await post('heartbeat')).cancel_requested, false);
     if (containerMode !== 'startup') {
       await post('logs', {sequence: '1', text: 'CI_DOCKER_READY\n'});
@@ -129,13 +129,13 @@ for (const [containerMode, conclusion] of [
     assert.equal(fixture.conclusion, conclusion);
     assert.equal(fixture.cleanupVerified, true);
     assert.deepEqual(cleanup, [['ps', '-aq'], ['network', 'ls', '-q'], ['image', 'ls', '-q']].map(args =>
-      ['exec', '--user', '0', name, 'docker', ...args, '--filter', 'label=io.moonhub.workflow=' + execution]));
+      ['--host', 'unix:///var/run/docker.sock', ...args, '--filter', 'label=io.moonhub.workflow=' + execution]));
   });
 }
 
 test('Linux CI container fixture rejects resources left after completion', async t => {
   const token = 'a'.repeat(64);
-  const fixture = createRunnerFixture({token, cancel: false, containerMode: 'success', name: 'fixture-worker', runDocker: () => 'leftover-container\n'});
+  const fixture = createRunnerFixture({token, cancel: false, containerMode: 'success', runDocker: () => 'leftover-container\n'});
   const {server} = fixture;
   t.after(async () => {
     server.closeAllConnections();

@@ -11,9 +11,9 @@ pub(all) suberror RunnerError {
 ///|
 #derive(Eq, Debug)
 pub(all) enum ExecutionMode {
-  Isolated
+  MacOSLocalVM
   UnsafeLocal
-  LinuxCI
+  LinuxVM
   WindowsVM
   MacOSVM
 }
@@ -111,9 +111,9 @@ extern "C" fn release_step(retained : Int64) -> Unit = "moonhub_runner_release_s
 ///|
 fn ExecutionMode::native_code(self : ExecutionMode) -> Int32 {
   match self {
-    Isolated => 0
+    MacOSLocalVM => 0
     UnsafeLocal => 1
-    LinuxCI => 2
+    LinuxVM => 2
     WindowsVM => 3
     MacOSVM => 4
   }

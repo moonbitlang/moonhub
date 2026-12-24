@@ -33,12 +33,10 @@ COPY --from=assets /src/assets/ /src/assets/
 RUN --network=none MOON_CC=clang moon -C moonhub_server build --target native --release --deny-warn \
     . cmd/moonhub-diff-worker
 
-# Runner and controller images compile only their standalone entry point.
+# Build the ASG controller executable for the production deployment.
 FROM base AS runner-build
 COPY . .
-RUN --network=none mkdir -p /out \
-    && cc -std=c11 -O2 -Wall -Wextra -Werror moonhub_runner_runtime/runner/step-launcher.c -o /out/moonhub-runner-step \
-    && MOON_CC=clang moon -C moonhub_runner build --target native --release --deny-warn cmd/moonhub-runner
+RUN --network=none MOON_CC=clang moon -C moonhub_runner build --target native --release --deny-warn cmd/moonhub-runner
 
 # Offline Linux runtime checks use the same dependency base as the runner.
 FROM base AS action-runtime-check
@@ -46,42 +44,6 @@ WORKDIR /opt/moonhub-actions
 COPY moonhub_runner_runtime/runner/actions/*.mjs ./
 CMD ["node", "--test", "runtime.test.mjs"]
 
-FROM base AS runner-environment
-LABEL io.moonhub.runner.environment="debian-12"
-RUN groupadd --gid 10001 runner \
-    && useradd --uid 10001 --gid runner --create-home runner \
-    && mkdir /workspace && chown runner:runner /workspace
-ENV PATH="/opt/moon/bin:/usr/local/bin:/usr/bin:/bin"
-USER 10001:10001
-WORKDIR /workspace
-
-FROM runner-environment AS runner
-COPY --from=runner-build /src/_build/native/release/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
-COPY --from=runner-build /out/moonhub-runner-step /usr/local/bin/moonhub-runner-step
-COPY --from=base /opt/moonhub-actions/node_modules /usr/local/lib/moonhub/actions/node_modules
-COPY moonhub_runner_runtime/runner/actions/*.mjs /usr/local/lib/moonhub/actions/
-
-COPY LICENSE /usr/share/doc/moonhub/LICENSE
-COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
-ENTRYPOINT ["/usr/local/bin/moonhub-runner", "execute"]
-
-COPY scripts/managed-image-acceptance.cjs /usr/local/lib/moonhub/acceptance/managed-image.cjs
-
-FROM runner AS runner-selfhost
-
-FROM base AS provider
-RUN groupadd --gid 10001 provider \
-    && useradd --uid 10001 --gid provider --create-home provider \
-    && mkdir -p /var/lib/moonhub/provider \
-    && chown provider:provider /var/lib/moonhub/provider
-COPY --from=build /src/_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe /usr/local/bin/moonhub
-COPY LICENSE /usr/share/doc/moonhub/LICENSE
-COPY LICENSE /usr/share/doc/moonhub/rabbita-LICENSE
-COPY --chmod=755 deploy/provider-entrypoint.sh /usr/local/bin/moonhub-provider-entrypoint
-WORKDIR /var/lib/moonhub/provider
-ENTRYPOINT ["/usr/local/bin/moonhub-provider-entrypoint"]
-
-# Standalone Docker controller. ASG users additionally supply AWS CLI.
 FROM base AS runner-controller
 COPY --from=runner-build /src/_build/native/release/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe /usr/local/bin/moonhub-runner
 COPY LICENSE /usr/share/doc/moonhub/LICENSE

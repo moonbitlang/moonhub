@@ -149,21 +149,5 @@ They do not route to a generic Linux machine or assert an entire GitHub software
 inventory. Actual macOS execution depends on the separate prepared-VM backend
 and an explicitly configured matching image.
 
-The existing opt-in native HTTP smoke can also run the unchanged Linux matrix
-instance directly from the original Editor YAML:
-
-```sh
-docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
-  --target tools-sdk-check -t moonhub-scheduling:check .
-docker run --rm --platform linux/amd64 \
-  --mount type=bind,src="$PWD",dst=/work,readonly \
-  --mount type=bind,src=/tmp/openseek.git,dst=/source.git,readonly \
-  moonhub-scheduling:check /source.git editor-linux
-```
-
-Prepare `/tmp/openseek.git` at the fixed commit as described in
-[workflow-entry acceptance](workflow-entry.md#acceptance). This smoke uses an
-assignment with the Linux matrix and typed strategy context, while preserving
-all original step contents, scalar inputs and defaults. It complements the
-server's original-YAML expansion and transactional scheduling tests; it does not
-substitute for full Linux/macOS/Browser acceptance.
+The native workflow and scheduling tests exercise typed matrix context and
+transactional job admission. Run them in the server's pipeline package.

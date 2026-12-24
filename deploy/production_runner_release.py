@@ -375,16 +375,14 @@ def prepare(settings, manifest, manifest_sha, directory, rolling=False):
             raise RuntimeError(f'Runner release policy or manifest conflicts with {pending_path}')
         if pending.get('strategy', 'paused') != ('rolling' if rolling else 'paused'):
             raise RuntimeError(f'Runner release strategy conflicts with {pending_path}')
-        if not pending.get('rollback') and 'dind_manifest_sha' not in pending:
+        if not pending.get('rollback'):
             return
         recover(settings, manifest, manifest_sha, directory)
     else:
         receipts = verified_receipts(directory, manifest['revision'], manifest_sha, policy_sha)
         if receipts:
             saved = json.loads(private_file(receipts[0]).read_bytes())
-            if 'dind_manifest_sha' not in saved:
-                return
-            recover(settings, manifest, manifest_sha, directory)
+            return
     rows = state('state', providers=list(pools.values()), include_revoked=True)
     for row, pool in zip(rows, pools.values()):
         if row['name'] != pool['name'] or row['mode'] != 'asg':
@@ -418,8 +416,6 @@ def prepare(settings, manifest, manifest_sha, directory, rolling=False):
             continue
         root = verify_ami(key, image, manifest['revision'])
         config = dict(row['config'], template_version=stage_template(dict(pool, root=root), version, pool['ami'], manifest['revision']))
-        if platform == 'Linux':
-            config['runner_image'] = 'moonhub-linux-ci:release-' + manifest['revision']
         after.append(dict(row, config=config, revision=str(int(row['revision']) + int(config != row['config']))))
     journal = dict(revision=manifest['revision'], manifest=manifest_sha, deployment_policy=policy_sha,
          strategy='rolling' if rolling else 'paused', pools=images, before=before, after=after, runs=[])
@@ -442,8 +438,6 @@ def rollout(settings, manifest, manifest_sha, directory):
         raise RuntimeError(f'Runner release policy or manifest conflicts with {path}')
     if saved.get('rollback'):
         raise RuntimeError(f'Runner rollback remains pending: {path}')
-    if 'dind_manifest_sha' in saved:
-        raise RuntimeError(f'Prepare the runner release again before applying the legacy journal: {path}')
     before, after = saved['before'], saved['after']
     strategy = saved.get('strategy', 'paused')
     if strategy not in ('rolling', 'paused'):

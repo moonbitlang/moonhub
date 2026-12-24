@@ -334,7 +334,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let coordinator = @runtime.Coordinator::new(pool)
     let provider = coordinator.create_provider(
       @identity.active_user_by_name(pool, "admin"),
-      "docker",
+      "vm",
       "a".repeat(64),
       ["self-hosted", "linux"],
       [repo],

@@ -2,7 +2,7 @@
 
 For the current production deployment on `moonhub-web`, use
 [Git checkout + SSM + standalone ASG](production.md) and `deploy/production.sh`.
-The DinD/shared-host profiles below remain available for existing deployments.
+Production deployment uses the Web/controller Compose profile. Legacy deployment overlays were retired.
 
 The Compose deployment runs the same image in two services:
 
@@ -93,8 +93,6 @@ source-code upgrade therefore reuses the existing base and does not repeat the
 long network steps. The application build runs its compile and frontend build
 with networking disabled. Dependencies and toolchain binaries remain in this
 single shared base for all roles, so runtime images are intentionally larger.
-`runner-selfhost` is kept as a compatible target name; both runner targets now
-include Node/npm.
 
 The base is local to the production Docker daemon; it is not a registry and does
 not need to be published. `upgrade` and `build` create it automatically only if
@@ -115,7 +113,7 @@ An explicit base must match this checkout's dependencies and target architecture
 its source configuration is already baked in, so the CN switch cannot change it.
 
 `MOONHUB_PULL=1` applies to the base's parent only when creating or forcing the
-base, and still applies to the DinD/pre-published Runner images. Application
+base. Application
 builds never use `--pull` for the locally generated base. Use Docker's local
 daemon builder; a remote builder with a separate image store cannot see these
 local images. No registry is introduced by this workflow.
@@ -133,7 +131,7 @@ to switch both Debian packages and MoonBit toolchain downloads to domestic
 endpoints with one environment variable:
 
 ```sh
-env MOONHUB_USE_CN_MIRRORS=1 MOONHUB_ENABLE_PIPELINES=1 ./deploy/deploy.sh upgrade
+env MOONHUB_USE_CN_MIRRORS=1 ./deploy/deploy.sh upgrade
 ```
 
 | Setting | Debian packages and security updates | MoonBit installation | Mooncakes index/packages |
@@ -512,289 +510,9 @@ the candidate image’s initialization command.
 ./deploy/deploy.sh upgrade
 ```
 
-Pipeline services are included when `MOONHUB_ENABLE_PIPELINES=1`. The wrapper
-builds the Runner image locally and loads it into the new persistent DinD
-daemon, so no registry is required for this deployment mode:
+Pipeline execution uses Linux, Windows and macOS VM providers. Linux VM guests run the Runner directly and use their local Docker Engine for workflow containers, services and Docker actions. Configure VM providers through the pipeline administration UI or the native `moonhub-runner` executable. Legacy provider overlays and image release paths were retired.
 
-```sh
-MOONHUB_ENABLE_PIPELINES=1 ./deploy/deploy.sh upgrade
-```
-
-For repeat deployments, put operator settings such as
-`MOONHUB_ENABLE_PIPELINES=1`, `MOONHUB_BACKUP_DIR`, and secret paths in an
-operator-owned file and set `MOONHUB_DEPLOY_ENV_FILE` to that path. Use
-`./deploy/deploy.sh build` to build without downtime, `backup` to create a
-backup only, `status` to inspect services, and `config` to validate the
-resolved Compose configuration. For a provider shared by all current and future
-repositories, persist these settings in `deploy/deploy.env`:
-
-```sh
-MOONHUB_ENABLE_PIPELINES=1
-MOONHUB_PROVIDER_SCOPE=all
-MOONHUB_PROVIDER_REPOSITORIES=
-```
-
-Use `MOONHUB_PROVIDER_SCOPE=selected` with a comma-separated
-`MOONHUB_PROVIDER_REPOSITORIES` list for restricted access. If scope is unset,
-new providers default to selected and existing providers keep their saved scope,
-including changes made through Administration. Manage existing grants through **Edit access**; deployment does not re-add removed
-grants. Direct CLI ensure without `--preserve-existing` retains its explicit
-configuration behavior. Provider labels, scope and repository lists in the deployment file are bootstrap
-defaults used only when registering a new provider. Upgrades use
-`pipeline-provider-ensure --preserve-existing` and preserve existing labels,
-repository scope/grants, pause state and credentials from the database. Web
-administration is authoritative for existing providers; stale deploy-file settings
-never reset it. Credential mismatches and revoked providers still fail closed.
-All-repository scope with a nonempty repository list is rejected before building
-or stopping services. Labels and requester authorization still apply in both
-scopes.
-
-The wrapper idempotently registers the provider after Web
-is healthy and before starting the provider service. The wrapper refuses a
-dirty Git worktree and never stops services before a successful build.
-
-The default settings file is `deploy/deploy.env` (Git-ignored); once configured,
-subsequent updates need only `git pull` followed by `./deploy/deploy.sh upgrade`.
-Use this file to persist ports, project name, secret paths and the pipeline
-toggle, so manual Compose commands cannot accidentally select another image.
-Set `MOONHUB_BUILD_IMAGES=0` only with prebuilt Web/provider/Runner images; all
-must be present locally before the script stops services. `MOONHUB_PULL=0`
-skips forced base-image refresh but does not guarantee an offline Docker build.
-Registry-free deployments load the local Runner image into the private DinD
-daemon through its Unix socket. Runner images must match the production CPU
-architecture.
-
-The first installation still requires root activation. Selected repositories
-listed in `MOONHUB_PROVIDER_REPOSITORIES` must exist before provider ensure
-can succeed; all-repository scope does not require pre-creating repositories.
-Start with pipelines disabled for root bootstrap; do not relax
-the active-administrator or repository-grant checks. Upgrades preserve paused
-provider state. Drain active jobs before upgrading.
-
-After upgrading Web and SSH together, automatic push workflows can be enabled
-per repository on its Pipelines page with **Run push workflows**. The setting
-defaults off. The image installs executable `pre-receive` and
-`reference-transaction` hooks; custom/non-Docker SSH deployments must install
-both from `deploy/hooks` in the trusted hook directory. The automatic trigger
-worker runs in Web and resumes persisted events after restart. See
-`docs/pipelines.md` for supported push filters and the owner/admin-only policy.
-
-Recovery preserves saved provider scope in the database. The generated
-`upgrade.env` also preserves an explicitly configured scope for subsequent
-upgrades; older backups without this setting leave scope unchanged.
-
-The deployment wrapper additionally requires `jq` and `sha256sum` (or `shasum`).
-The `backup` command requires Web/SSH/provider to be stopped, but DinD must remain
-running so its deployed Runner image can be exported. Drain pipeline jobs first.
-Upgrades export existing images and configuration before stopping services; only
-the consistent volume copy takes place during downtime. The PostgreSQL database
-and its connection credentials are excluded from the archives. The archives
-include repositories and SSH host keys in ownership-preserving tar streams,
-actual image IDs and image archives, container configuration, bootstrap/provider
-secrets and SSH import credentials.
-`manifest.json` distinguishes the recovery-tool revision
-from the deployed image identities in `images.json`; it never presents the new
-checkout as the old application version. `SHA256SUMS` covers bundle files.
-Image archives are streamed through fast gzip compression. Their existing
-`images.tar` and `runner.tar` names are retained; Docker load and Runner archive
-validation accept compressed and older uncompressed files.
-Checksums cover the exact stored bytes of each bundle.
-
-The private `.image-cache` under the backup root stores one compressed archive
-per immutable image set/Runner ID. Repeated backups verify the cached checksum and
-hard-link those bytes into the bundle, avoiding another export or duplicate disk
-blocks. Copy a complete bundle normally for off-host recovery; neither the cache
-nor another bundle is needed to restore it. Treat linked archives as immutable:
-editing one in place also changes its other hard links. Corrupted cache entries
-are replaced, and bundle checksums still reject corruption before restore.
-
-`MOONHUB_BACKUP_KEEP` defaults to **2** complete bundles for the same Compose
-project (`0` disables automatic retention; maximum 1000). Pruning runs only after
-a successful upgrade/service switch or standalone backup. It retains the newly
-created bundle even when timestamps collide, skips other projects and incomplete
-directories, and removes cached archives after their last retained bundle is
-deleted. Retention verifies the file inventory and checksums before counting a
-bundle toward this limit. Damaged copies are reported and left for operator
-inspection; they never displace a verified recovery point. This integrity check
-reads the archives but does not export or duplicate them.
-Failed builds/backups/startups never prune previous complete backups.
-The deploy wrapper removes its own incomplete `.partial-` bundle on failure;
-interrupted/killed processes may still leave partial artifacts for manual cleanup.
-
-Protect the entire backup as a secret and retain an off-host copy. Image export
-can still need Docker temporary disk space before compression; compression and
-retention do not replace capacity monitoring.
-External reverse-proxy/TLS configuration is outside this Compose backup's scope.
-The wrapper does
-not provide a distributed atomic switch or automatic database rollback: a
-failure after stop returns nonzero and requires operator attention. Restore the matching backup before rolling back the application.
-Verify the deploy sequencing tests with `node scripts/deploy-script-test.cjs`.
-
-## Restore And Rollback
-
-### Shared Hosts
-
-`MOONHUB_SHARED_HOST=1` selects `compose.shared-host.yaml`. This opt-in profile
-uses a dedicated systemd cgroup v2
-slice (`MOONHUB_CGROUP_PARENT=moonhub.slice`) and bounded DinD storage
-(`MOONHUB_DIND_STORAGE_DIR=/srv/moonhub/dind/docker`). The tracked
-`moonhub.slice` caps all attached workloads
-at 4 CPUs, 10 GiB RAM, no swap and 1024 tasks. Services also have individual
-limits and rotated logs; the provider is a single instance. Verify the actual
-nested job cgroup before allowing work, not just the Compose configuration.
-
-Set `MOONHUB_BUILD_IMAGES=1` and remove explicit `MOONHUB_IMAGE`,
-`MOONHUB_PROVIDER_IMAGE`, `MOONHUB_RUNNER_IMAGE`, `MOONHUB_RELEASE_TAG` and
-`MOONHUB_BASE_IMAGE` overrides to build the checked-out commit. A dedicated
-BuildKit container is hard-limited to 2 CPUs, 4 GiB RAM (no swap), 512 tasks and
-the same resource slice. The worker executes one build step at a time. It has
-its own labeled cache volume, no published API port, no host Docker socket,
-no application volumes and no deployment credentials. It is privileged to
-support nested build workers and therefore remains part of the trusted host
-control plane, not an untrusted job sandbox. Pipeline jobs continue while images
-build; both workloads share the aggregate 4 CPU/10 GiB budget. The builder stops
-on success/failure; its cache remains for subsequent upgrades. Cache GC targets
-4 GiB, not a hard disk quota. Keep at least 12 GiB free for build/backup headroom. An operator can explicitly
-override the build preflight with `MOONHUB_BUILD_MIN_FREE_GIB` (default `12`);
-`0` disables only this capacity preflight. Build resource limits, committed
-snapshots and backup-before-switch requirements still apply.
-
-Bake links the dependency-base target directly into Web/provider/Runner builds;
-no registry or local-base image export/import is required. Build inputs come
-from `git archive HEAD`, excluding operator files. All output images are tagged
-with the commit and checked against `org.opencontainers.image.revision` before
-switching. `MOONHUB_BUILDKIT_IMAGE` can pin the trusted builder image by digest;
-the default is `moby/buildkit:buildx-stable-1`. Shared-host `build-base` remains
-disabled because the linked dependency base is managed by the application build.
-`MOONHUB_BUILD_IMAGES=0` still supports explicitly pinned prebuilt images.
-
-For this repository, configure server Git authentication with GitHub as `origin`.
-The current production deployment uses [GitHub CD](github-cd.md) and
-`production.sh`; existing shared-host installations can update a clean, tested
-checkout with:
-
-```sh
-git pull --ff-only
-./deploy/deploy.sh upgrade
-```
-
-Only after successful builds does upgrade briefly freeze provider claims and
-check both allocated attempts and job containers. Jobs themselves continue in
-DinD during the confirmation. Active jobs require a `y`/`yes` response; Enter,
-EOF or noninteractive execution refuse interruption and resume the provider.
-For unattended deployments, `upgrade --interrupt-jobs` explicitly authorizes
-interruption. Accepted interruption stops jobs with a 15-second grace period;
-unconfirmed completions may become `lost`, and snapshot reruns remain explicit.
-Backups and the Web/SSH switch happen afterwards. A backup failure restarts the
-old provider without stopping Web/SSH; a failure after switching requires
-operator recovery. No deployment path modifies other Compose projects.
-
-Existing shared-host installations with an 8 GiB slice must deliberately update
-their `moonhub.slice` to 10 GiB before enabling concurrent builds. Keep a GitHub
-or bundle recovery source because pulling from MoonHub requires its Git service
-to be available. Do not change the site's SSH host identity or disable host-key
-checking merely to make the deployment clone authenticate.
-
-On a compatible host, `sudo bash deploy/setup-shared-host.sh` provisions only
-MoonHub's own units and a preallocated 12 GiB ext4 loop filesystem. It requires
-34 GiB free before allocation and never formats an existing unexpected file.
-The inner Docker store and workspaces share this 12 GiB total, including images;
-it is not a 20 GiB per-job quota. The `docker` subdirectory exists only inside the
-mounted filesystem so a missing mount fails closed. This avoids changing the
-shared Docker daemon's data-root or restarting other services. Root filesystem
-capacity for outer images, backups and application data still needs monitoring.
-
-Backups preserve resource-limit metadata. Generic automated restore refuses
-shared-host snapshots because a fresh bounded storage area and resource slice
-must be provisioned before restoring them; do not restore them with an older
-recovery script that silently discards limits.
-
-Use complete deployment backups to preserve identities together with repository,
-collaboration and Pipeline data. See [database initialization and recovery](../db/README.md).
-
-### Standard Restores
-
-Restore PostgreSQL into a separate database at the recovery point matching the
-volume backup. Keep the previous database intact for rollback. The bundled
-recovery tool can then restore volumes and images without a source checkout,
-MoonBit, Node, registry or live MoonHub. Pass
-`--postgres-config-dir` with the recovered database's configuration directory.
-See [PostgreSQL recovery](../db/postgres/README.md). The host
-needs Bash, Docker/Compose, `jq` and `sha256sum`/`shasum`, on the same CPU
-architecture as the saved images. Use only trusted backups: checksums detect
-accidental corruption, not tampering by someone who can rewrite the bundle.
-Keep enough free host and Docker disk space for image archives and a second copy
-of the data. Protect backups and recovery state with private permissions, and
-copy completed bundles off-host. A backup on the failed disk is not recovery.
-
-From a checkout, restore with:
-
-```sh
-./deploy/deploy.sh restore /srv/backups/20260921-010000.ABCDEF \
-  --postgres-config-dir /private/recovered/postgres
-```
-
-Or, when MoonHub and the checkout are unavailable, use the bundled entry point:
-
-```sh
-bash /srv/backups/20260921-010000.ABCDEF/recovery.sh restore /srv/backups/20260921-010000.ABCDEF \
-  --postgres-config-dir /private/recovered/postgres
-```
-
-The original Compose project and ports are used by default. If it already has
-containers, the command refuses to proceed unless `--replace` is supplied.
-Replacement first exports the target's exact images/configuration, drains/stops
-its provider, stops writers, and creates a protection backup. Data is restored
-into **new volumes** before switching containers; old volumes are never deleted.
-This command is also the rollback command: restore both the old data and its
-matching image IDs, including the corresponding PostgreSQL recovery point.
-Do not use the same mutable image tag as a rollback identifier.
-Image archives carry content-derived `moonhub-recovery` transport tags so Docker
-classic and containerd stores can resolve their different ID representations;
-the restored Compose file is pinned to the loaded local IDs, not those tags.
-
-For an isolated rehearsal, specify another project and unused ports/subnet:
-
-```sh
-./deploy/deploy.sh restore /srv/backups/20260921-010000.ABCDEF \
-  --postgres-config-dir /private/rehearsal/postgres \
-  --project moonhub-rehearsal --http-port 18085 --ssh-port 12227 \
-  --pipeline-prefix 172.30.95
-```
-
-Explicit port overrides bind to loopback. `--pipeline-prefix` is required for a
-different project only when the backup includes pipelines. Choose a subnet that
-does not overlap another Docker network. Restored settings in PostgreSQL, including
-public URLs, email delivery and SSH display addresses, are preserved: isolate
-egress during a rehearsal and adjust those settings before treating the copy as
-a different public instance. Never expose two writable copies as the same site.
-
-Completed restore prints a durable recovery directory containing `compose.json`,
-copied credentials, and `upgrade.env`. Keep this directory outside `_build` and
-do not delete it while its services use the bind-mounted files. Use the printed
-Compose command for start/stop/status of the restored release. For subsequent
-normal upgrades, use the printed `MOONHUB_DEPLOY_ENV_FILE=.../upgrade.env` with
-`deploy.sh upgrade`: it contains the **new volume names**, port/network settings
-and secret paths. Review provider labels/repository grants and build policy before
-upgrading. Do not reuse an old settings file pointing at the pre-restore volumes.
-For `production.sh`, follow the [production rollback steps](production.md#rollback)
-to merge the database directory and both new volume names into `production.env`
-after restoring the controller settings.
-`MOONHUB_RECOVERY_STATE_DIR` overrides the default sibling `recovered/` directory.
-
-Recovery does not restore in-flight job containers, workspace volumes, Docker
-build caches or DinD storage. Drain jobs first; their durable records/logs remain
-in PostgreSQL and runner images are reloaded into a new DinD volume. Provider
-tokens, IDs, grants and paused state are restored without provider re-registration.
-The wrapper supports the tracked Web/SSH and optional provider/DinD topology;
-unknown services or mounts are rejected instead of silently omitted. Old
-directory-only backups lack images/configuration and require manual recovery.
-
-Restore errors are fail-closed, not automatic rollback. Extraction/preflight
-errors leave the running target alone; errors after the switch require operator
-attention. The printed protection backup and original volumes remain available.
-After verifying the restored instance and an off-host backup, operators can
-explicitly remove obsolete volumes; never run an indiscriminate volume prune.
+For production Web/controller upgrades use `deploy/production.sh` and the SSM workflow described in [production deployment](production.md). Preserve the Compose project, PostgreSQL configuration, repository volume and SSH host-key volume. Runner AMI updates use the independent VM bundle release path in [runner releases](runner-releases.md).
 
 ## Webhook destinations
 
@@ -823,7 +541,6 @@ node scripts/test-module.cjs moonhub_runner
 node scripts/test-module.cjs moonhub
 bash scripts/docker-smoke.sh
 node scripts/deploy-script-test.cjs
-node scripts/recovery-e2e.cjs
 ```
 
 Tests run separately from Docker image builds, through the commands above or
@@ -845,22 +562,4 @@ both new and existing SSH connections after web revocation. Its cleanup removes 
 containers and volumes. Set `MOONHUB_SMOKE_SKIP_BUILD=1` to test an already built
 `moonhub:local` image.
 
-The recovery drill uses existing `moonhub:acceptance`,
-`moonhub-provider:acceptance` and `moonhub-runner:acceptance` images (override with
-`MOONHUB_IMAGE`, `MOONHUB_PROVIDER_IMAGE`, `MOONHUB_RUNNER_IMAGE`). It uses ports
-18084/12226 for its source and 18085/12227 for the restored instance, and subnets
-172.30.94.0/24 and 172.30.95.0/24. `MOONHUB_RECOVERY_SOURCE_PORT`,
-`MOONHUB_RECOVERY_SOURCE_SSH`, `MOONHUB_RECOVERY_TARGET_PORT`,
-`MOONHUB_RECOVERY_TARGET_SSH`, `MOONHUB_RECOVERY_SOURCE_PREFIX` and
-`MOONHUB_RECOVERY_TARGET_PREFIX` override them. It validates login, repository
-files/commits, MR and pipeline records, a strict-host-key SSH clone, a new DinD
-job, corruption rejection, replacement rollback and subsequent upgrade volume
-names. The fixture runs PostgreSQL 16 on each project's private default
-network. It uses `pg_dump` with writers stopped and `pg_restore` into a fresh
-database for each restore. It retains the restored project and private
-receipt and credentials under
-`backups/moonhub-recovery-*` for inspection. The source application stays stopped.
-The independent database containers remain available for inspection under
-the project name followed by `-postgres-` and a random suffix. Stop and remove
-them with their disposable volumes when retiring the test projects.
-No existing preview is modified.
+Recovery drills restore Web/controller Compose images and PostgreSQL data. Runner VM state is recreated from the tested AMI and bundle release.

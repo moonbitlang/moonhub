@@ -17,12 +17,10 @@ REVISION = 'a' * 40
 MANIFEST = 'b' * 64
 ACCOUNT = '123456789012'
 REGION = 'us-west-2'
-LINUX = {'platform': 'Linux', 'base_ami': 'ami-' + '0' * 17,
+LINUX = {'platform': 'Linux', 'execution': 'vm', 'base_ami': 'ami-' + '0' * 17,
          'template': 'lt-' + '0' * 17,
          'infrastructure': f'arn:aws:imagebuilder:{REGION}:{ACCOUNT}:infrastructure-configuration/linux',
-         'base_task_image': f'{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/moonhub-release/runner-base:base',
-         'base_task_id': 'sha256:' + '0' * 64,
-         'disk_gib': 40, 'root_device': '/dev/sda1', 'selector': 'ubuntu-22.04'}
+         'disk_gib': 40, 'root_device': '/dev/sda1', 'selector': 'ubuntu-24.04'}
 WINDOWS = {'platform': 'Windows', 'base_ami': 'ami-' + '1' * 17,
            'template': 'lt-' + '1' * 17,
            'disk_gib': 120,
@@ -124,73 +122,24 @@ class ImageBuilderTest(unittest.TestCase):
         self.assertLess(last_stage, first_default)
         self.assertEqual(defaults, {'linux': '5', 'windows': '5'})
 
-    def test_linux_base_task_image_accepts_immutable_manifest_reference(self):
-        references = [
-            '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base:immutable-v2',
-            '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/runner-base@sha256:' + '2' * 64,
-        ]
-        config_id = 'sha256:' + '3' * 64
-        for reference in references:
-            with self.subTest(reference=reference):
-                image = dict(LINUX, base_task_image=reference, base_task_id=config_id)
-                _, pools = release.build_policy(
-                    dict(bucket='runner', pools={'linux': image, 'windows': WINDOWS}),
-                    ACCOUNT,
-                    REGION,
-                )
-
-                self.assertEqual(pools['linux']['base_task_image'], reference)
-                self.assertEqual(pools['linux']['base_task_id'], config_id)
-                self.assertNotEqual(config_id, reference.rsplit('@', 1)[-1])
-                document = release.component(image, REVISION, 's3://runner/bundle', MANIFEST, REGION)
-                build = document['phases'][0]
-                commands = build['steps'][1]['inputs']['commands']
-                self.assertIn('docker inspect --type image --format', json.dumps(build))
-                self.assertIn(config_id, json.dumps(build))
-                self.assertIn('ID mismatch. Expected %s, got %s.', commands[3])
-                self.assertIn('docker login --username AWS', commands[2])
-                self.assertIn('DOCKER_CONFIG=$docker_config', commands[2])
-                self.assertIn("trap 'rm -rf --", commands[2])
-                self.assertIn(f'docker pull {reference}', commands[2])
-                self.assertIn(f'docker logout {ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com', commands[2])
-
-    def test_linux_base_task_image_rejects_invalid_immutable_reference(self):
-        image = dict(LINUX, base_task_image='runner@sha256:' + 'z' * 64)
-
-        with self.assertRaisesRegex(ValueError, 'preloaded Linux task image'):
-            release.build_policy(
-                dict(bucket='runner', pools={'linux': image, 'windows': WINDOWS}),
-                ACCOUNT,
-                REGION,
-            )
-
-    def test_linux_base_task_image_must_use_account_ecr(self):
-        image = dict(LINUX, base_task_image='public.ecr.aws/moonhub/runner:base')
-
-        with self.assertRaisesRegex(ValueError, 'regional ECR repository'):
-            release.build_policy(
-                dict(bucket='runner', pools={'linux': image, 'windows': WINDOWS}),
-                ACCOUNT,
-                REGION,
-            )
-
     def test_linux_vm_policy_installs_and_probes_the_guest_without_a_task_image(self):
-        pool = {key: value for key, value in LINUX.items() if not key.startswith('base_task_')}
-        pool['execution'] = 'vm'
+        pool = dict(LINUX)
         policy = dict(bucket='runner', pools={'linux': pool, 'windows': WINDOWS})
         release.build_policy(policy, ACCOUNT, REGION)
         document = release.component(pool, REVISION, 's3://runner/bundle', MANIFEST, REGION)
         commands = json.dumps(document)
         self.assertIn(MANIFEST, commands)
-        self.assertIn('base64 -d | bash -s -- /var/tmp/moonhub-release-runtime.tar ubuntu-22.04', commands)
+        self.assertIn('base64 -d | bash -s -- /var/tmp/moonhub-release-runtime.tar ubuntu-24.04', commands)
         self.assertIn('moonhub-ci-host probe', commands)
         self.assertIn('sudo -n true', commands)
         for legacy in ('docker pull', '--privileged', '/var/lib/docker'):
             self.assertNotIn(legacy, commands)
-        for key in ('base_task_image', 'base_task_id'):
-            bad_pool = dict(pool, **{key: LINUX[key]})
-            with self.assertRaisesRegex(ValueError, 'cannot specify a base task image'):
-                release.build_policy(dict(bucket='runner', pools={'linux': bad_pool, 'windows': WINDOWS}), ACCOUNT, REGION)
+        retired_pool = dict(pool, selector='ubuntu-22.04')
+        with self.assertRaisesRegex(ValueError, 'Unsupported Linux runtime'):
+            release.build_policy(dict(bucket='runner', pools={'linux': retired_pool, 'windows': WINDOWS}), ACCOUNT, REGION)
+        bad_pool = dict(pool, execution='container')
+        with self.assertRaisesRegex(ValueError, 'native VM execution'):
+            release.build_policy(dict(bucket='runner', pools={'linux': bad_pool, 'windows': WINDOWS}), ACCOUNT, REGION)
 
     def test_exact_artifact_is_installed_and_tested_on_cold_boot(self):
         for pool in (LINUX, WINDOWS):
@@ -201,17 +150,14 @@ class ImageBuilderTest(unittest.TestCase):
             if pool['platform'] == 'Linux':
                 install = build['steps'][1]['inputs']['commands'][-3]
                 self.assertNotIn('{{', json.dumps(document))
-                self.assertIn('docker inspect --type image --format', json.dumps(document))
                 self.assertIn('base64 -d | bash -s --', install)
-                task_probe = next(command for command in test['steps'][0]['inputs']['commands']
-                                  if '--probe-environment' in command)
-                self.assertIn('55s docker run --rm --network none --privileged', task_probe)
-                self.assertIn('--volume /var/lib/docker', task_probe)
-                self.assertIn('moonhub-linux-ci:current --linux-ci --probe-environment', task_probe)
-                self.assertNotIn('--entrypoint', task_probe)
-                xxd_probe = next(command for command in test['steps'][0]['inputs']['commands']
-                                 if 'xxd -r -p' in command)
-                self.assertIn('--user 10001:10001 --entrypoint bash moonhub-linux-ci:current', xxd_probe)
+                task_probe = test['steps'][0]['inputs']['commands'][1]
+                self.assertIn('moonhub-ci-host probe', task_probe)
+                self.assertNotIn('--privileged', task_probe)
+                guest_probe = next(command for command in test['steps'][0]['inputs']['commands']
+                                   if 'xxd -r -p' in command)
+                self.assertIn("runuser --user moonhub-job", guest_probe)
+                self.assertIn('sudo -n true', guest_probe)
             else:
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('$awsCliReady = ($LASTEXITCODE -eq 0', json.dumps(build))
@@ -296,7 +242,7 @@ class ImageBuilderTest(unittest.TestCase):
             self.assertEqual(expected, release.checksum(source))
             objects[key] = source.read_bytes()
 
-        bundle = path / ('ubuntu-22.04.tar' if platform == 'linux' else 'runner.zip')
+        bundle = path / ('ubuntu-24.04.tar' if platform == 'linux' else 'runner.zip')
         bundle.write_bytes(b'tested runtime')
         artifact_args = (['--linux', str(path)] if platform == 'linux' else
                          ['--windows', str(bundle), '--checksum', release.checksum(bundle)])
@@ -935,8 +881,9 @@ class RolloutTest(unittest.TestCase):
             else:
                 production.rollout(settings, manifest, MANIFEST, path)
                 self.assertTrue(receipt.exists())
-                expected_image = 'linux:previous' if revoke_linux else 'moonhub-linux-ci:release-' + REVISION
-                self.assertEqual(providers['1']['config']['runner_image'], expected_image)
+                if not revoke_linux:
+                    self.assertEqual(providers['1']['config']['execution_mode'], 'linux-ci')
+                self.assertEqual(providers['1']['config']['runner_image'], 'linux:previous')
                 self.assertEqual([row['paused'] for row in providers.values()], list(initial_pause.values()))
                 if rolling:
                     self.assertIn('roll', operations)

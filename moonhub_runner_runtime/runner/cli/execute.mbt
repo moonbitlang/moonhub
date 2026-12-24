@@ -37,7 +37,7 @@ pub fn command() -> @argparse.Command {
       @argparse.FlagArg(
         "probe-environment",
         long="probe-environment",
-        about="Inspect a task image without an assignment or credentials.",
+        about="Inspect the guest environment without an assignment or credentials.",
       ),
       @argparse.FlagArg(
         "allow-http",
@@ -50,9 +50,9 @@ pub fn command() -> @argparse.Command {
         about="Run trusted tests outside a container; NOT a sandbox.",
       ),
       @argparse.FlagArg(
-        "linux-ci",
-        long="linux-ci",
-        about="Execute in a prepared single-use Linux CI environment.",
+        "linux-vm",
+        long="linux-vm",
+        about="Execute in a prepared single-use Linux VM.",
       ),
       @argparse.FlagArg(
         "windows-vm",
@@ -71,11 +71,11 @@ pub fn command() -> @argparse.Command {
 
 ///|
 pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
-  let mode = execution_mode(options)
   if options.flags.get("probe-environment").unwrap_or(false) {
     println(ToJson::to_json(@runner.environment_probe()).stringify())
     return 0
   }
+  let mode = execution_mode(options)
   guard options.values.get("server") is Some(_) &&
     options.values.get("assignment") is Some(_) else {
     raise @runner.InvalidConfiguration(
@@ -142,13 +142,15 @@ fn execution_mode(
   match
     (
       options.flags.get("unsafe-local").unwrap_or(false),
-      options.flags.get("linux-ci").unwrap_or(false),
+      options.flags.get("linux-vm").unwrap_or(false),
       options.flags.get("windows-vm").unwrap_or(false),
       options.flags.get("macos-vm").unwrap_or(false),
     ) {
-    (false, false, false, false) => Isolated
+    (false, false, false, false) if @platform.macos() => MacOSLocalVM
+    (false, false, false, false) =>
+      raise @runner.InvalidConfiguration("Select a VM execution mode.")
     (true, false, false, false) => UnsafeLocal
-    (false, true, false, false) => LinuxCI
+    (false, true, false, false) => LinuxVM
     (false, false, true, false) => WindowsVM
     (false, false, false, true) => MacOSVM
     _ =>

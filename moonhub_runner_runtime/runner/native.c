@@ -12,13 +12,9 @@ int32_t moonhub_runner_prepare(int32_t mode) {
   if (mode == 1) return 0;
   DWORD type = 0, size = sizeof(type);
   LONG container = RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control", L"ContainerType", RRF_RT_REG_DWORD, NULL, &type, &size);
-  if (mode == 0) {
-    if (container != ERROR_SUCCESS) return -1;
-  } else if (mode == 3) {
-    if (container != ERROR_FILE_NOT_FOUND) return -1;
-    DWORD marker = GetFileAttributesW(L"C:\\ProgramData\\MoonHub\\vm\\isolated");
-    if (marker == INVALID_FILE_ATTRIBUTES || (marker & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return -1;
-  } else return -1;
+  if (mode != 3 || container != ERROR_FILE_NOT_FOUND) return -1;
+  DWORD marker = GetFileAttributesW(L"C:\\ProgramData\\MoonHub\\vm\\isolated");
+  if (marker == INVALID_FILE_ATTRIBUTES || (marker & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return -1;
   BYTE sid[SECURITY_MAX_SID_SIZE]; DWORD sid_size = sizeof(sid); BOOL admin = TRUE;
   if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, sid, &sid_size) ||
       !CheckTokenMembership(NULL, sid, &admin) || (admin != (mode == 3))) return -1;
@@ -95,14 +91,11 @@ int32_t moonhub_runner_prepare(int32_t local) {
 #ifdef __linux__
   if (geteuid() == 0) return -1;
   if (local == 2) {
-    int profile = moonhub_ci_profile();
-    if (!((profile == 1 && getpid() == 1) || (profile == 2 && geteuid() == 10001))) return -1;
+    if (moonhub_ci_profile() != 2 || geteuid() != 10001) return -1;
     return prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 &&
            prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 0 ? 0 : -1;
   }
-  if (local != 0 || getpid() != 1 || prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) return -1;
-  if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return -1;
-  return 0;
+  return -1;
 #elif defined(__APPLE__)
   int guest = 0; size_t length = sizeof(guest); struct stat marker;
   if ((local != 0 && local != 4) || geteuid() == 0 ||

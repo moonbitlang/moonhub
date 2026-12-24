@@ -25,8 +25,8 @@ async fn configurable_environments(
   tx : @database.DbReadSnapshot,
   row : @queries.ProviderRecord,
 ) -> Bool {
-  (row.mode : String) == "docker" &&
-  row.settings.execution_mode().bind(disposable_runner_os) is None &&
+  (row.mode : String) == "vm" &&
+  row.settings.execution_mode() == Some("linux-vm") &&
   @queries.linux_provider(tx, (row.id : Int64))
 }
 
@@ -77,7 +77,7 @@ pub async fn Coordinator::save_provider_environments(
     }
     guard configurable_environments(tx.reader(), row) else {
       raise @domain.BadRequest(
-        message="Multiple environments require a Linux Docker provider.",
+        message="Multiple environments require a persistent Linux VM provider.",
       )
     }
     guard values.is_empty() || (row.environment_protocol : Int64) >= 1L else {

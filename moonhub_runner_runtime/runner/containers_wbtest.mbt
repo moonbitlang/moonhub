@@ -14,7 +14,7 @@ async test "container assignments cannot opt ordinary or unsafe-local runners in
           },
         },
       }
-      for mode in [ExecutionMode::UnsafeLocal, Isolated] {
+      for mode in [ExecutionMode::UnsafeLocal, MacOSLocalVM] {
         let server = fake_server()
         try
           ignore(

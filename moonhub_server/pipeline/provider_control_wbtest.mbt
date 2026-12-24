@@ -1,13 +1,29 @@
 ///|
 fn control_registration(
-  mode~ : String = "docker",
+  mode~ : String = "tart",
 ) -> @protocol.RegisterProviderRequest {
   {
     version: 1,
     name: "managed",
     mode,
     provider_token: "b".repeat(64),
-    schema: [
+    schema: (if mode == "vm" {
+      [
+        {
+          name: "execution_mode",
+          title: "Execution mode",
+          help: "Linux VM.",
+          kind: "choice",
+          required: true,
+          choices: ["linux-vm"],
+          minimum: 0,
+          maximum: 0,
+        },
+      ]
+    } else {
+      []
+    }) +
+    [
       {
         name: "image",
         title: "Runner image",
@@ -19,7 +35,11 @@ fn control_registration(
         help: "New tasks only.",
       },
     ],
-    defaults: { "image": "runner:v1" },
+    defaults: if mode == "vm" {
+      { "image": "runner:v1", "execution_mode": "linux-vm" }
+    } else {
+      { "image": "runner:v1" }
+    },
   }
 }
 
@@ -307,6 +327,9 @@ async test "worker identities share grants but claim independently and drain ato
       })
       is None,
     )
+    ignore(
+      c.runtime.sync_worker("c".repeat(64), { ..ready, state: "drained", }),
+    )
     let control = c.runtime.provider_control(admin, provider.id)
     let worker = control.snapshot.workers[0]
     assert_eq(worker.state, "drained")
@@ -527,7 +550,7 @@ async test "controller schema extension preserves configuration and requires the
 }
 
 ///|
-async test "ASG controller retires the database launch template version field" {
+async test "Linux VM ASG controller retires obsolete task image and launch template settings" {
   @test_support.with_repository_test_data((pool, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     let runtime = test_services(pool).runtime
@@ -551,6 +574,22 @@ async test "ASG controller retires the database launch template version field" {
       name: "runner_image",
       title: "Runner image",
     }
+    let cpus : @protocol.ConfigField = {
+      ..base.schema[0],
+      name: "cpus",
+      title: "CPU limit per task",
+      kind: "integer",
+      minimum: 1,
+      maximum: 256,
+    }
+    let memory : @protocol.ConfigField = {
+      ..base.schema[0],
+      name: "memory_mib",
+      title: "Memory limit per task (MiB)",
+      kind: "integer",
+      minimum: 256,
+      maximum: 1048576,
+    }
     let instance_type : @protocol.ConfigField = {
       ..base.schema[0],
       name: "instance_type",
@@ -566,26 +605,24 @@ async test "ASG controller retires the database launch template version field" {
       minimum: 1,
       maximum: 1000000,
     }
-    let registered = {
-      ..base,
-      schema: base.schema +
-      [runner_image, execution_mode, instance_type, template_version],
-      defaults: {
-        "image": "runner:v1",
-        "runner_image": "ci:previous",
-        "execution_mode": "linux-ci",
-        "instance_type": "m6a.large",
-        "template_version": "6",
-      },
-    }
-    ignore(runtime.register_runner("a".repeat(64), registered))
-    runtime.save_provider_config(admin, provider.id, 1L, {
-      "image": "runner:saved",
+    let legacy_config : Map[String, String] = {
       "runner_image": "ci:previous",
+      "cpus": "2",
+      "memory_mib": "4096",
       "execution_mode": "linux-ci",
       "instance_type": "m6a.large",
       "template_version": "6",
-    })
+    }
+    ignore(
+      runtime.register_runner("a".repeat(64), {
+        ..base,
+        schema: [
+          runner_image, cpus, memory, execution_mode, instance_type, template_version,
+        ],
+        defaults: legacy_config,
+      }),
+    )
+    runtime.save_provider_config(admin, provider.id, 1L, legacy_config)
     let sync : @protocol.ProviderSyncRequest = {
       environment_protocol: None,
       version: 1,
@@ -593,10 +630,11 @@ async test "ASG controller retires the database launch template version field" {
       observed_revision: "2",
       applied_revision: "2",
       status: "applied",
-      schema: Some(base.schema + [execution_mode, instance_type]),
+      schema: Some([cpus, memory, execution_mode, instance_type]),
       defaults: Some({
-        "image": "runner:v1",
         "execution_mode": "linux-ci",
+        "cpus": "2",
+        "memory_mib": "4096",
         "instance_type": "m6a.large",
       }),
     }
@@ -604,8 +642,8 @@ async test "ASG controller retires the database launch template version field" {
     assert_eq(upgraded.config_revision, "3")
     assert_eq(upgraded.config.get("template_version"), None)
     assert_eq(upgraded.config.get("runner_image"), None)
-    assert_eq(upgraded.config.get("image"), Some("runner:saved"))
-    assert_eq(upgraded.schema.length(), 3)
+    assert_eq(upgraded.config.get("execution_mode"), Some("linux-ci"))
+    assert_eq(upgraded.schema.length(), 4)
     assert_eq(runtime.provider_control(admin, provider.id).status, "pending")
   })
 }
@@ -624,8 +662,7 @@ async test "prepared VM workers acknowledge drain only after explicit cleanup" {
     )
     ignore(
       c.runtime.register_runner("a".repeat(64), {
-        ..control_registration(),
-        mode: "tart",
+        ..control_registration(mode="tart"),
       }),
     )
     let worker = c.runtime.register_worker("b".repeat(64), {

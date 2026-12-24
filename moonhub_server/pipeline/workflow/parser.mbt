@@ -404,10 +404,8 @@ fn parse_job(
     }
     labels
   }
-  if runs_on.any(label => label.has_suffix("-slim")) {
-    raise InvalidWorkflow(
-      "\{ctx}.runs-on: -slim runner selectors were removed; use the matching regular Ubuntu or Debian VM label",
-    )
+  if !runner_group.is_empty() {
+    validate_runner_selectors(runs_on, "\{ctx}.runs-on.labels")
   }
   guard runs_on.contains("self-hosted") &&
     runs_on.length() <= 8 &&
@@ -722,6 +720,7 @@ fn parse_job(
     containers: if containers is None &&
       (
         runs_on.contains("linux-ci") ||
+        runs_on.contains("linux-vm") ||
         steps.any(step => step.kind is Action({ reference: Docker(_), .. }))
       ) {
       Some({ job: None, services: Map([]), })

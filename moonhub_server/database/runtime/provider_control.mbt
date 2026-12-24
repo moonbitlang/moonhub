@@ -508,6 +508,7 @@ pub async fn queued_environment(
     #|  WHERE route.provider_id = e.provider_id
     #|    AND route.job_id = queued.id
     #|    AND route.environment_id = e.id
+    #|    AND (route.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
     #|  LIMIT 1
     #|  OFFSET 0
     #|)

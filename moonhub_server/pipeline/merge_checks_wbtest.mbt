@@ -1102,7 +1102,12 @@ async test "MR rerun with current runner configuration adopts the new image and 
       ["self-hosted", "linux", "x64"],
       [protocol_repo],
     )
-    ignore(c.runtime.register_runner(provider_secret, control_registration()))
+    ignore(
+      c.runtime.register_runner(
+        provider_secret,
+        control_registration(mode="vm"),
+      ),
+    )
     ignore(c.runtime.sync_provider("b".repeat(64), environment_sync(1L)))
     let original_image = fixture_environment("ubuntu", "ubuntu-24.04", "a")
     c.runtime.save_provider_environments(

@@ -22,10 +22,8 @@ import {
   "hackwaly/moonhub_server/web",
   "hackwaly/moonhub_runner_runtime/runner",
   "hackwaly/moonhub_runner_runtime/runner/cli" @runner_cli,
-  "hackwaly/moonhub_runner/provider",
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/storage",
-  "moonbitlang/async/signal",
 }
 
 import {

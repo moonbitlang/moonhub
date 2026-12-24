@@ -12,32 +12,11 @@ async fn run(args : ArrayView[String]) -> Int32 {
     @argparse.OptionArg("runner-server", long="runner-server", default_values=[
       "",
     ]),
-    @argparse.OptionArg("docker", long="docker", default_values=[
-      if @platform.windows() {
-        "docker.exe"
-      } else {
-        "/usr/bin/docker"
-      },
-    ]),
-    @argparse.OptionArg("docker-host", long="docker-host", env="DOCKER_HOST", default_values=[
-      if @platform.windows() {
-        "npipe:////./pipe/docker_engine"
-      } else {
-        "unix:///var/run/docker.sock"
-      },
-    ]),
     @argparse.OptionArg("workspace-root", long="workspace-root", default_values=[
       if @platform.windows() {
         "C:/ProgramData/MoonHub/workspace"
       } else {
         "/var/lib/moonhub-runner/workspace"
-      },
-    ]),
-    @argparse.OptionArg("network", long="network", default_values=[
-      if @platform.windows() {
-        "nat"
-      } else {
-        "bridge"
       },
     ]),
     @argparse.OptionArg("runner-image", long="runner-image", default_values=[
@@ -53,6 +32,9 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ]),
     @argparse.OptionArg("prepare-timeout", long="prepare-timeout", default_values=[
       "180",
+    ]),
+    @argparse.OptionArg("softnet-dir", long="softnet-dir", default_values=[
+      "/usr/local/lib/moonhub-macos-asg/bin",
     ]),
   ]
   let controller = common + mac_options
@@ -93,27 +75,27 @@ async fn run(args : ArrayView[String]) -> Int32 {
   ])
   let worker = common + mac_options
   worker.push(
-    @argparse.OptionArg("softnet-dir", long="softnet-dir", default_values=[
-      "/usr/local/lib/moonhub-macos-asg/bin",
-    ]),
-  )
-  worker.push(
     @argparse.OptionArg("bootstrap-file", long="bootstrap-file", required=true),
   )
   let command = @argparse.Command(
     "moonhub-runner",
-    about="Independent MoonHub CI controller and isolated task worker.",
+    about="MoonHub VM runner and AWS VM controller.",
     subcommands=[
       @argparse.Command(
         "run",
-        about="Register and run a docker, asg or local tart provider.",
+        about="Register and run an ASG or local Tart VM provider.",
         options=controller,
         flags=[
           @argparse.FlagArg("allow-http", long="allow-http"),
           @argparse.FlagArg(
+            "linux-vm",
+            long="linux-vm",
+            about="Enroll a dedicated single-use Linux VM ASG.",
+          ),
+          @argparse.FlagArg(
             "linux-ci",
             long="linux-ci",
-            about="Enroll a dedicated single-use Linux CI ASG.",
+            about="Compatibility alias for --linux-vm.",
           ),
           @argparse.FlagArg(
             "windows-vm",
@@ -154,22 +136,28 @@ async fn run(args : ArrayView[String]) -> Int32 {
       value(options, "runner-server")
     },
     runner_image: value(options, "runner-image"),
-    docker: value(options, "docker"),
-    docker_host: value(options, "docker-host"),
     workspace_root: value(options, "workspace-root"),
-    network: value(options, "network"),
-    runner_host: "",
-    runner_host_ip: "",
     poll_ms: 1000,
     allow_http: options.flags.get("allow-http").unwrap_or(false),
     cpus: "2",
     memory: "4096m",
-    pids_limit: 256,
-    mode: @provider.ExecutionMode::from_flags(
-      linux_ci=options.flags.get("linux-ci").unwrap_or(false),
-      windows_vm=options.flags.get("windows-vm").unwrap_or(false),
-      macos_vm=options.flags.get("macos-vm").unwrap_or(false),
-    ),
+    mode: if subcommand == "worker" {
+      // The trusted bootstrap selects a platform for worker commands.
+      LinuxVM
+    } else if value(options, "mode") == "tart" &&
+      !["linux-vm", "linux-ci", "windows-vm", "macos-vm"].any(flag => {
+        options.flags.get(flag).unwrap_or(false)
+      }) {
+      MacOSLocalVM
+    } else {
+      @provider.ExecutionMode::from_flags(
+        linux_vm=options.flags.get("linux-vm").unwrap_or(false) ||
+          options.flags.get("linux-ci").unwrap_or(false),
+        windows_vm=options.flags.get("windows-vm").unwrap_or(false),
+        macos_vm=options.flags.get("macos-vm").unwrap_or(false),
+      )
+    },
+    single_use: false,
   }
   let prepare_seconds = @protocol.parse_decimal(
     value(options, "prepare-timeout"),

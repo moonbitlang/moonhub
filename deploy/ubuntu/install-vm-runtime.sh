@@ -7,7 +7,7 @@ umask 022
 bundle=$1 selector=$2
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 . /etc/os-release
-case "$selector" in ubuntu-22.04|ubuntu-24.04) ;; *) fail 'Unsupported Ubuntu release selector.' ;; esac
+case "$selector" in ubuntu-24.04) ;; *) fail 'Unsupported Ubuntu release selector.' ;; esac
 [ "$ID-$VERSION_ID" = "$selector" ] && [ "$(uname -m)" = x86_64 ] || fail 'Linux VM base must match the release Ubuntu distribution and AMD64 architecture.'
 for path in /run/moonhub-runner/bootstrap.json /root/.docker/config.json \
   /root/.aws/credentials /var/lib/amazon/ssm/credentials; do

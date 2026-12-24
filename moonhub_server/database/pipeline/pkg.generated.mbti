@@ -101,6 +101,8 @@ pub async fn ref_event(@database.Database, Int64) -> RefEvent
 
 pub async fn rerun_check(@database.DbReadSnapshot, Int64, @ids.Id[@ids.RepositoryTag]) -> CheckRerun?
 
+pub async fn rerun_uses_retired_ubuntu(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
+
 pub async fn reset_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
 
 pub async fn save_retry(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, ScheduleSnapshot?) -> Int32

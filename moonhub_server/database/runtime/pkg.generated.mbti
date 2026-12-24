@@ -1113,8 +1113,9 @@ pub struct PreviousClaim {
 
 pub struct ProviderCandidate {
   matches_labels : Bool
+  supports_containers : Bool
   paused : Bool
-  busy : Bool
+  idle : Bool
   last_seen_ms : Int64?
 }
 

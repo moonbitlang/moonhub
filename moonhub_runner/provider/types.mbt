@@ -3,18 +3,22 @@ pub(all) suberror ProviderError {
   InvalidConfiguration(String)
   TransportFailure
   Rejected(Int32)
-  DockerFailure(Int32)
   CleanupFailure
   Stopped
 }
 
 ///|
+priv struct AssignmentResult {
+  reported : Bool
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum ExecutionMode {
-  Isolated
-  LinuxCI
+  LinuxVM
   WindowsVM
   MacOSVM
+  MacOSLocalVM
 }
 
 ///|
@@ -22,49 +26,42 @@ pub(all) struct Options {
   server : String
   runner_server : String
   runner_image : String
-  docker : String
-  docker_host : String
-  network : String
-  runner_host : String
-  runner_host_ip : String
   workspace_root : String
   poll_ms : Int32
   allow_http : Bool
   memory : String
   cpus : String
-  pids_limit : Int32
   mode : ExecutionMode
+  single_use : Bool
 }
 
 ///|
 fn Options::execution_mode(self : Options) -> String? {
   match self.mode {
-    Isolated => None
-    LinuxCI => Some("linux-ci")
+    // Existing boot images expect this protocol value for Linux VMs.
+    LinuxVM => Some("linux-ci")
     WindowsVM => Some("windows-vm")
     MacOSVM => Some("macos-vm")
+    MacOSLocalVM => None
   }
 }
 
 ///|
 pub fn ExecutionMode::from_flags(
-  linux_ci~ : Bool,
+  linux_vm~ : Bool,
   windows_vm~ : Bool,
   macos_vm~ : Bool,
 ) -> ExecutionMode raise ProviderError {
-  match (linux_ci, windows_vm, macos_vm) {
-    (false, false, false) => Isolated
-    (true, false, false) => LinuxCI
+  match (linux_vm, windows_vm, macos_vm) {
+    (false, false, false) =>
+      raise InvalidConfiguration(
+        "Choose an explicit Linux, Windows or macOS VM execution mode.",
+      )
+    (true, false, false) => LinuxVM
     (false, true, false) => WindowsVM
     (false, false, true) => MacOSVM
     _ => raise InvalidConfiguration("execution modes are mutually exclusive")
   }
-}
-
-///|
-priv struct AssignmentResult {
-  code : Int32
-  reported : Bool
 }
 
 ///|
@@ -106,10 +103,4 @@ priv struct WorkerBackend {
   health : async () -> Unit
   execute : async (Options, @protocol.Assignment, String) -> Unit
   cleanup : async () -> Unit
-}
-
-///|
-priv struct PreparedWorkspace {
-  volume : String
-  container : String
 }

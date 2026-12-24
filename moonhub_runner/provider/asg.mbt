@@ -100,7 +100,7 @@ priv struct WorkerBootstrap {
   server : String
   token : String
   allow_http : Bool
-  runner_image : String
+  runner_image : String?
   runner_os : String?
   linux_ci : Bool?
   windows_vm : Bool?
@@ -469,11 +469,12 @@ async fn provision_worker(
       server: options.base.server,
       token: worker_token,
       allow_http: options.base.allow_http,
-      runner_image: config
-      .get("runner_image")
-      .unwrap_or(options.base.runner_image),
+      // Retained on the wire while workers boot from earlier VM AMIs.
+      runner_image: Some(
+        config.get("runner_image").unwrap_or(options.base.runner_image),
+      ),
       runner_os: Some(runner_os),
-      linux_ci: Some(options.base.mode == LinuxCI),
+      linux_ci: Some(options.base.mode == LinuxVM),
       windows_vm: if options.base.mode == WindowsVM {
         Some(true)
       } else {
@@ -1106,7 +1107,7 @@ async fn run_asg(
         let actual = on_demand.instances.length() +
           spot.map(g => g.instances.length()).unwrap_or(0)
         let has_new_demand = desired > actual
-        let published_ami = options.base.mode == LinuxCI ||
+        let published_ami = options.base.mode == LinuxVM ||
           options.base.mode == WindowsVM
         if !has_new_demand {
           checked_demand.val = -1
@@ -1144,9 +1145,6 @@ async fn run_asg(
           effective_config["template_version"] = validate_numeric_template_version(
             effective_config.get("template_version").unwrap_or(""),
           )
-        }
-        if options.base.mode == LinuxCI {
-          effective_config["runner_image"] = "moonhub-linux-ci:current"
         }
         if applied.val != observed.val ||
           applied_template.val !=
@@ -1430,7 +1428,7 @@ async fn validate_cloud_configuration(
     raise InvalidConfiguration("Unsupported worker AMI architecture.")
   }
   if images[0].platform == Some("windows") {
-    guard options.base.mode != LinuxCI else {
+    guard options.base.mode != LinuxVM else {
       raise InvalidConfiguration(
         "Linux CI cannot use a Windows launch template.",
       )
@@ -1470,19 +1468,18 @@ pub async fn run_bootstrap_worker(
     server: bootstrap.server,
     runner_server: bootstrap.server,
     allow_http: bootstrap.allow_http,
-    runner_image: bootstrap.runner_image,
+    runner_image: bootstrap.runner_image.unwrap_or(base.runner_image),
+    single_use: true,
     mode: ExecutionMode::from_flags(
-      linux_ci=bootstrap.linux_ci.unwrap_or(false),
+      linux_vm=bootstrap.linux_ci.unwrap_or(false),
       windows_vm=bootstrap.windows_vm.unwrap_or(false),
       macos_vm=bootstrap.macos_vm.unwrap_or(false),
     ),
   }
-  if base.execution_mode() is Some(_) {
-    guard !@fs.exists(base.workspace_root + "/ci-consumed") else {
-      raise InvalidConfiguration("This CI instance has already executed a job.")
-    }
-    @fs.remove(path)
+  guard !@fs.exists(base.workspace_root + "/ci-consumed") else {
+    raise InvalidConfiguration("This VM has already executed a job.")
   }
+  @fs.remove(path)
   if base.mode == MacOSVM {
     guard macos is Some(settings) else {
       raise InvalidConfiguration(

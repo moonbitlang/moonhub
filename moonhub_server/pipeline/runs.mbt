@@ -379,6 +379,11 @@ pub async fn rerun_run(
       if merge_check_id is None {
         ignore(@queries.copy_environments(tx, rerun.id, previous.id))
       }
+      guard !@queries.rerun_uses_retired_ubuntu(tx, rerun.id) else {
+        raise @domain.BadRequest(
+          message="This rerun requires a retired Ubuntu 22.04 runner. Update the workflow to use ubuntu-24.04 and start a new run.",
+        )
+      }
       rerun
     })
     committed = true
