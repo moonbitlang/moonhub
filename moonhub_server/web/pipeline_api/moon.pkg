@@ -31,7 +31,6 @@ import {
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_shared_types/ids",
-  "hackwaly/moonhub_server/web/git_http",
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/database/test_support" @db_test,
