@@ -7,6 +7,13 @@ fn validate_runner_environment(
   guard !labels.any(label => label.has_suffix("-slim")) else {
     raise InvalidConfiguration("-slim runner labels have been retired")
   }
+  guard !labels.any(label => {
+    ["ubuntu-22.04", "ubuntu-22.04-arm"].contains(label)
+  }) else {
+    raise InvalidConfiguration(
+      "Ubuntu 22.04 runner labels were retired; use ubuntu-24.04",
+    )
+  }
   let architecture = match architecture.trim().to_owned() {
     "x86_64" | "amd64" => "x64"
     "aarch64" => "arm64"
@@ -121,21 +128,19 @@ fn validate_windows_runner_environment(
   build : Int32,
   architecture : String,
 ) -> Unit raise RunnerError {
+  guard !labels.contains("windows-2022") else {
+    raise InvalidConfiguration(
+      "Windows Server 2022 runner labels were retired; use windows-2025",
+    )
+  }
   guard architecture == "x64" && !labels.contains("arm64") else {
     raise InvalidConfiguration(
       "Windows hosted environments require an x64 executor",
     )
   }
-  for label in labels {
-    let expected = match label {
-      "windows-2022" => 20348
-      "windows-2025" => 26100
-      _ => continue
-    }
-    guard build == expected else {
-      raise InvalidConfiguration(
-        "runner image does not match the requested Windows environment",
-      )
-    }
+  guard build == 26100 else {
+    raise InvalidConfiguration(
+      "runner image does not match the requested Windows environment",
+    )
   }
 }

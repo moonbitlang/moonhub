@@ -189,6 +189,10 @@ pub async fn provider_candidates(
     #|    WHERE candidate.job_id = $1
     #|      AND candidate.provider_id = p.id
     #|      AND (candidate.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
+    #|      AND NOT EXISTS (
+    #|        SELECT 1 FROM pipeline_job_label retired
+    #|        WHERE retired.job_id = $1 AND retired.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm', 'windows-2022')
+    #|      )
     #|  ) AS matches_labels,
     #|  (
     #|    NOT EXISTS (

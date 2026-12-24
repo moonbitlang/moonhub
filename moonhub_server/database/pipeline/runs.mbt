@@ -151,24 +151,24 @@ pub async fn copy_environments(
 }
 
 ///|
-pub async fn rerun_uses_retired_ubuntu(
+pub async fn retired_rerun_label(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
-) -> Bool {
+) -> String? {
   let sql =
-    #|SELECT 1
+    #|SELECT COALESCE(l.label, 'ubuntu-22.04') AS label
     #|FROM pipeline_job j
+    #|LEFT JOIN pipeline_job_label l ON l.job_id = j.id
+    #|  AND l.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm', 'windows-2022')
     #|WHERE j.run_id = $1 AND j.status <> 'completed'
     #|  AND (
-    #|    EXISTS (
-    #|      SELECT 1 FROM pipeline_job_label l
-    #|      WHERE l.job_id = j.id AND l.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm')
-    #|    )
+    #|    l.label IS NOT NULL
     #|    OR EXISTS (
     #|      SELECT 1 FROM pipeline_job_saved_runner_image e
     #|      WHERE e.job_id = j.id AND e.environment_json::jsonb ->> 'selector' = 'ubuntu-22.04'
     #|    )
     #|  )
+    #|ORDER BY j.id, l.label
     #|LIMIT 1
-  tx.query_opt(sql, params=[run_id.0]) is Some(_)
+  tx.query_opt(sql, params=[run_id.0]).map(row => row.get_name("label"))
 }

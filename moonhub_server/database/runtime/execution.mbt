@@ -52,7 +52,7 @@ let provider_job_candidates : String =
   #|WHERE j.status = 'queued'
   #|  AND NOT EXISTS (
   #|    SELECT 1 FROM pipeline_job_label retired
-  #|    WHERE retired.job_id = j.id AND retired.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm')
+  #|    WHERE retired.job_id = j.id AND retired.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm', 'windows-2022')
   #|  )
   #|  AND r.status IN ('queued', 'running')
   #|  AND r.cancel_requested = FALSE

@@ -97,7 +97,7 @@ fn runner_labels(
     }
     let os = match label {
       "ubuntu-latest" => "linux"
-      "windows-2022" | "windows-2025" => "windows"
+      "windows-2025" => "windows"
       other if @environment.selectors.contains(other) => "linux"
       _ => raise InvalidWorkflow("\{ctx}: unsupported runner environment")
     }
@@ -121,6 +121,11 @@ fn validate_runner_selectors(
   if labels.any(label => ["ubuntu-22.04", "ubuntu-22.04-arm"].contains(label)) {
     raise InvalidWorkflow(
       "\{ctx}: Ubuntu 22.04 runner selectors were retired; use ubuntu-24.04",
+    )
+  }
+  if labels.contains("windows-2022") {
+    raise InvalidWorkflow(
+      "\{ctx}: Windows Server 2022 runner selectors were retired; use windows-2025",
     )
   }
 }

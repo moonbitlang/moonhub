@@ -147,12 +147,8 @@ jobs:
           retention-days: 7
 
   windows-runner:
-    name: Windows runner (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
+    name: Windows runner
+    runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -199,7 +195,6 @@ jobs:
           node scripts/windows-runner-cancellation-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Runner cancellation tests failed' }
       - name: Test Windows VM job accounts
-        if: matrix.os == 'windows-2025'
         run: node scripts/windows-vm-guest-test.cjs
       - name: Verify MoonBit core with restricted PATH on the Windows VM
         shell: pwsh
@@ -208,7 +203,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows VM MoonBit runtime regression failed' }
       - name: Package Windows VM runner
         id: pack-windows
-        if: matrix.os == 'windows-2025' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: pwsh
         run: |
           tar.exe -a -cf windows-vm-runner.zip -C .tmp windows-runner
@@ -217,7 +212,7 @@ jobs:
           [IO.File]::WriteAllText('windows-vm-runner.sha256', "$checksum  windows-vm-runner.zip`n", [Text.Encoding]::ASCII)
       - name: Upload Windows VM runner
         id: upload-windows
-        if: matrix.os == 'windows-2025' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-vm-runner-${{ github.sha }}

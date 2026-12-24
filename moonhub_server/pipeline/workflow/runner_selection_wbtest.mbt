@@ -7,7 +7,7 @@ test "mixed OS plans retain conditional shells and cmd defaults" {
     #|    runs-on: ${{ matrix.os }}
     #|    strategy:
     #|      matrix:
-    #|        os: [ubuntu-24.04, macos-14, windows-2022, macos-15]
+    #|        os: [ubuntu-24.04, macos-14, windows-2025, macos-15]
     #|    steps:
     #|      - if: runner.os == 'Windows'
     #|        shell: pwsh
@@ -27,7 +27,7 @@ test "mixed OS plans retain conditional shells and cmd defaults" {
   )
   let cmd = parse(
     "defaults: {run: {shell: cmd}}\n" +
-    basic_workflow.replace_all(old="[self-hosted, linux]", new="windows-2022"),
+    basic_workflow.replace_all(old="[self-hosted, linux]", new="windows-2025"),
   )
   assert_true(cmd.jobs[0].steps[0].kind is Run(script) && script.shell == "cmd")
 }
@@ -92,6 +92,19 @@ test "retired Ubuntu 22.04 selectors point to Ubuntu 24.04" {
     expect_invalid(
       basic_workflow.replace_all(old="[self-hosted, linux]", new=selector),
       "Ubuntu 22.04 runner selectors were retired; use ubuntu-24.04",
+    )
+  }
+}
+
+///|
+test "retired Windows Server 2022 selectors point to Server 2025" {
+  for
+    selector in [
+      "windows-2022", "[self-hosted, windows, windows-2022]", "{group: trusted, labels: [windows, windows-2022]}",
+    ] {
+    expect_invalid(
+      basic_workflow.replace_all(old="[self-hosted, linux]", new=selector),
+      "Windows Server 2022 runner selectors were retired; use windows-2025",
     )
   }
 }

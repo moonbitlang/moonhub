@@ -63,10 +63,10 @@ separate artifacts when the corresponding AMI rollout is selected.
 The tested archive goes to the approved publishing job after `CI required`
 passes. See [CI image batches](../deploy/github-cd.md#ci-image-batches).
 
-`Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
-the Windows VM worker and bundle and verify native shells, Actions and process
-cleanup. Both matrix instances must pass the Windows gate. A Windows AMI update
-also requires the checksum-verified Server 2025 bundle.
+`Windows runner` builds the Windows VM worker and bundle on Server 2025. It
+verifies native shells, Actions, process cleanup and the VM job account, then
+checks the pinned MoonBit toolchain with a restricted `PATH`. A Windows AMI
+update also requires the checksum-verified Server 2025 bundle.
 See [Windows runner setup](standalone-runner.md#windows-x64-workers) and the
 [Windows build environment](windows-build-environment.md).
 
