@@ -437,113 +437,53 @@ async test "environment edits do not alter leased tasks and new jobs use the new
 }
 
 ///|
-async test "slim Docker providers reserve standard Ubuntu labels for new VM jobs" {
-  let source =
-    #|on: workflow_dispatch
-    #|jobs:
-    #|  standard:
-    #|    runs-on: ubuntu-24.04
-    #|    steps: [{run: echo standard}]
-    #|  latest:
-    #|    runs-on: ubuntu-latest
-    #|    steps: [{run: echo latest}]
-    #|  older:
-    #|    runs-on: ubuntu-22.04
-    #|    steps: [{run: echo older}]
-    #|  slim:
-    #|    runs-on: ubuntu-slim
-    #|    steps: [{run: echo slim}]
-    #|  slim_version:
-    #|    runs-on: ubuntu-24.04-slim
-    #|    steps: [{run: echo slim version}]
-    #|  debian:
-    #|    runs-on: debian-12-slim
-    #|    steps: [{run: echo debian}]
-  with_environment_fixture(source, fixture => {
-    let { c, pool, root, repo, provider, admin, actor, } = fixture
-    let debian = {
-      ..fixture_environment("debian", "debian-12", "a"),
-      labels: ["debian-12-slim"],
-    }
-    let ubuntu = {
-      ..fixture_environment("ubuntu", "ubuntu-24.04", "b"),
-      labels: ["ubuntu-latest"],
-    }
-    let ubuntu_22 = fixture_environment("ubuntu22", "ubuntu-22.04", "d")
-    c.runtime.save_provider_environments(
-      admin,
-      provider.id,
-      1L,
-      [debian, ubuntu, ubuntu_22],
-      "debian",
-    )
-    let original = create_run(
-      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
-    )
-    let profiles = c.runtime.sync_provider("b".repeat(64), environment_sync(2L)).environments.unwrap()
-    ignore(
-      c.runtime.register_worker("b".repeat(64), {
-        version: 1,
-        key: "one",
-        token: "c".repeat(64),
-      }),
-    )
-    ignore(
-      c.runtime.sync_worker("c".repeat(64), environment_ready(2L, profiles)),
-    )
-    let claim = {
-      ..claim_request(secret="e".repeat(64)),
-      environments: Some(profiles.map(profile => profile.id)),
-    }
-    let assigned = c.runtime.claim("c".repeat(64), claim).unwrap()
-    assert_eq(assigned.job.id, "standard")
-    let attempt = @runtime.parse_attempt_id(assigned.attempt_id)
-    ignore(c.runtime.start(attempt, "e".repeat(64), 1))
-    ignore(c.runtime.complete(attempt, "e".repeat(64), completion()))
-
-    let slim = {
-      ..ubuntu,
-      labels: ["ubuntu-latest", "ubuntu-slim", "ubuntu-24.04-slim"],
-    }
-    c.runtime.save_provider_environments(
-      admin,
-      provider.id,
-      2L,
-      [debian, slim, ubuntu_22],
-      "debian",
-    )
-    let vm = c.runtime.create_provider(
-      admin,
-      "ubuntu-vm",
-      "9".repeat(64),
-      ["self-hosted", "linux", "ubuntu-24.04"],
-      [repo],
-    )
-    {
-      ignore(@db_test.configure_scaling_provider(pool, vm.id))
-      pool.with_transaction(tx => {
-        assert_true(
-          @runtime.rerun_environment_change(tx.reader(), original.id) is Changed,
-        )
-      })
-    }
-    let current = create_run(
-      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
-    )
-    for run in [original, current] {
-      let candidates = @db_test.scheduled_job_keys(pool, run.id, provider.id).map(row => {
-          (row.job_key : String)
-        },
-      )
-      if run.id == original.id {
-        assert_eq(candidates, [
-          "debian", "older", "slim", "slim_version", "standard",
-        ])
-      } else {
-        assert_eq(candidates, ["debian", "older", "slim", "slim_version"])
+test "retired slim selectors cannot create new workflow runs" {
+  for
+    selector in [
+      "ubuntu-slim", "ubuntu-22.04-slim", "ubuntu-24.04-slim", "debian-12-slim",
+    ] {
+    for runs_on in [selector, "[self-hosted, linux, " + selector + "]"] {
+      let source = "on: workflow_dispatch\njobs:\n  build:\n    runs-on: " +
+        runs_on +
+        "\n    steps: [{run: echo retired}]\n"
+      try @workflow.parse(source) catch {
+        @workflow.InvalidWorkflow(message) =>
+          assert_true(message.contains("-slim runner selectors were removed"))
+      } noraise {
+        _ => fail("accepted retired runner selector " + runs_on)
       }
     }
-  })
+  }
+}
+
+///|
+async test "retired slim labels no longer match queued jobs" {
+  with_environment_fixture(
+    "on: workflow_dispatch\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps: [{run: echo build}]\n",
+    fixture => {
+      let { c, pool, root, repo, provider, admin, actor, } = fixture
+      c.runtime.set_provider_labels(admin, provider.id, [
+        "self-hosted", "linux", "moonhub-build", "ubuntu-24.04", "x64",
+      ])
+      ignore(@db_test.configure_scaling_provider(pool, provider.id))
+      let run = create_run(
+        pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+      )
+      assert_eq(
+        @db_test.scheduled_job_keys(pool, run.id, provider.id).map(row => {
+          row.job_key
+        }),
+        ["build"],
+      )
+      let job_id = @db_test.job_id_for_key(pool, "build")
+      for label in ["ubuntu-24.04-slim", "custom-slim"] {
+        ignore(@db_test.add_job_label(pool, job_id, label))
+        assert_true(
+          @db_test.scheduled_job_keys(pool, run.id, provider.id).is_empty(),
+        )
+      }
+    },
+  )
 }
 
 ///|

@@ -19,8 +19,8 @@ pub async fn previous_report(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> ReportRecord? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT revision, payload_hash,
     #|  content_json
     #|FROM pipeline_attempt_report
@@ -34,8 +34,8 @@ pub async fn reported_step(
   id : @ids.AttemptId,
   step_id : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT step_id
     #|FROM pipeline_step
     #|WHERE attempt_id = $1
@@ -50,8 +50,8 @@ pub async fn report_size(
   run_id : @ids.RunId,
   id : @ids.AttemptId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COALESCE(SUM(octet_length(p.content_json)), 0) n
     #|FROM pipeline_attempt_report p
     #|JOIN pipeline_job_attempt a ON a.id = p.attempt_id
@@ -69,8 +69,8 @@ pub async fn save_report(
   digest : String,
   content : @protocol.JobReport,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_attempt_report (attempt_id, revision, payload_hash, content_json)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (attempt_id) DO UPDATE
@@ -92,8 +92,8 @@ pub async fn attempt_in_run(
   id : @ids.AttemptId,
   source_id : @ids.RunId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT a.id
     #|FROM pipeline_job_attempt a
     #|JOIN pipeline_job j ON j.id = a.job_id
@@ -112,8 +112,8 @@ pub async fn attempt_report(
   c : @database.Database,
   id : @ids.AttemptId,
 ) -> @protocol.JobReport? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT content_json
     #|FROM pipeline_attempt_report
     #|WHERE attempt_id = $1

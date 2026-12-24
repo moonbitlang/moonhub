@@ -4,8 +4,8 @@ pub async fn reviewers(
   repository_id : @domain.RepositoryId,
   author_id : @domain.UserId,
 ) -> Array[Person] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT u.id, u.display_name, u.name_key
     #|FROM "user" u
     #|JOIN collaboration_access a ON a.user_id = u.id
@@ -35,8 +35,8 @@ pub async fn requests(
   repository_id : @domain.RepositoryId,
   merge_id : Int64,
 ) -> Array[@v1.Reviewer] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT q.*, u.display_name
     #|FROM merge_review_request q
     #|JOIN "user" u ON u.id = q.user_id
@@ -55,8 +55,8 @@ pub async fn check_review_version(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT m.id
     #|FROM merge_request m
     #|WHERE m.id = $1
@@ -73,8 +73,8 @@ pub async fn can_review(
   reviewer : @domain.UserId,
   repository_id : @domain.RepositoryId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT user_id
     #|FROM collaboration_access
     #|WHERE user_id = $1
@@ -89,8 +89,8 @@ pub async fn review_count(
   merge_id : Int64,
   reviewer : @domain.UserId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM merge_review_request
     #|WHERE merge_request_id = $1
@@ -106,8 +106,8 @@ pub async fn request_review(
   actor_id : @domain.UserId,
   version : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, version)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (merge_request_id, user_id) DO UPDATE

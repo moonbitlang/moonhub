@@ -1,7 +1,7 @@
 ///|
 async test "baseline defaults MR checks and protects immutable pipeline snapshots" {
+  // language = SQL
   let insert_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'test', 'Test', 'hash');
     #|
@@ -56,20 +56,20 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     #|    'existing workflow',
     #|    '{}'
     #|  );
+  // language = SQL
   let select_branch_rule_sql =
-    // language = SQL
     #|SELECT required_approvals
     #|FROM branch_rule
+  // language = SQL
   let select_run_check_id_sql =
-    // language = SQL
     #|SELECT merge_check_id
     #|FROM pipeline_run
+  // language = SQL
   let select_merge_request_sql =
-    // language = SQL
     #|SELECT check_generation
     #|FROM merge_request
+  // language = SQL
   let insert_branch_required_check_sql =
-    // language = SQL
     #|INSERT INTO branch_required_check (repository_id, branch, workflow_path)
     #|VALUES (1, 'main', '.github/workflows/build.yml');
     #|
@@ -114,55 +114,55 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     #|UPDATE pipeline_run
     #|SET status = 'running'
     #|WHERE number = 2;
+  // language = SQL
   let select_check_state_sql =
-    // language = SQL
     #|SELECT state
     #|FROM merge_check
+  // language = SQL
   let fail_run_sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET status = 'completed',
     #|  conclusion = 'failure'
     #|WHERE number = 2
+  // language = SQL
   let select_check_conclusion_sql =
-    // language = SQL
     #|SELECT conclusion
     #|FROM merge_check
+  // language = SQL
   let change_check_version_sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET version = 2
+  // language = SQL
   let change_check_generation_sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET generation = 2
+  // language = SQL
   let change_check_workflow_sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET workflow_path = 'other'
+  // language = SQL
   let unlink_check_sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET merge_check_id = NULL
     #|WHERE number = 2
+  // language = SQL
   let change_workflow_source_sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET workflow_source = 'changed'
     #|WHERE number = 2
+  // language = SQL
   let insert_merge_check_sql =
-    // language = SQL
     #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path)
     #|VALUES (1, 1, 1, '.github/workflows/build.yml')
+  // language = SQL
   let delete_branch_rule_sql =
-    // language = SQL
     #|DELETE FROM branch_rule
+  // language = SQL
   let select_branch_required_check_sql =
-    // language = SQL
     #|SELECT *
     #|FROM branch_required_check
+  // language = SQL
   let select_merge_check_sql =
-    // language = SQL
     #|SELECT *
     #|FROM merge_check
   @async.with_task_group(group => {

@@ -3,8 +3,8 @@ pub async fn saved_job(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> @workflow.Job? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT definition_json
     #|FROM pipeline_job_definition
     #|WHERE job_id = $1
@@ -21,8 +21,8 @@ pub async fn save_job_definition(
   job_id : JobId,
   definition : @workflow.Job,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_job_definition (job_id, definition_json)
     #|VALUES ($1, $2)
     #|ON CONFLICT (job_id) DO NOTHING
@@ -44,8 +44,8 @@ pub async fn saved_matrix(
   run_id : RunId,
   key : String,
 ) -> Json? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT e.matrix_json
     #|FROM pipeline_run_reuse_source r
     #|JOIN pipeline_job previous ON previous.run_id = r.source_run_id
@@ -63,8 +63,8 @@ pub async fn insert_matrix(
   job_id : JobId,
   matrix : Json,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_matrix_expansion (job_id, matrix_json)
     #|VALUES ($1, $2)
   tx.execute(sql, params=[job_id.0, matrix.stringify()])
@@ -76,8 +76,8 @@ pub async fn matrix_conclusions(
   run_id : RunId,
   key : String,
 ) -> Array[Conclusion?] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT conclusion, actual_conclusion
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -93,8 +93,8 @@ pub async fn matrix_definition_bytes(
   run_id : RunId,
   key : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  COALESCE(SUM(octet_length(COALESCE(previous.definition_json, d.definition_json))), 0) AS bytes
     #|FROM pipeline_job j
@@ -115,8 +115,8 @@ pub async fn complete_barrier(
   conclusion : Conclusion,
   job_id : JobId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = $1
@@ -136,8 +136,8 @@ pub async fn expanded_jobs(
   tx : @database.DbTransaction,
   run : Run,
 ) -> Array[ExpandedJob] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  j.job_key,
     #|  COALESCE(previous.definition_json, d.definition_json) AS definition_json,
@@ -178,8 +178,8 @@ pub async fn next_ordinal(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COALESCE(MAX(ordinal), 0) + 1 AS ordinal
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -188,14 +188,14 @@ pub async fn next_ordinal(
 }
 
 ///|
+// language = SQL
 let insert_pipeline_job_label_sql : String =
-  // language = SQL
   #|INSERT INTO pipeline_job_label (job_id, label)
   #|VALUES ($1, $2)
 
 ///|
+// language = SQL
 let insert_pipeline_job_runner_group_sql : String =
-  // language = SQL
   #|INSERT INTO pipeline_job_runner_group (job_id, group_name)
   #|VALUES ($1, $2)
 
@@ -206,8 +206,8 @@ pub async fn insert_expanded_job(
   ordinal : Int64,
   child : @workflow.Job,
 ) -> JobId {
+  // language = SQL
   let insert_pipeline_job_sql =
-    // language = SQL
     #|INSERT INTO pipeline_job (
     #|  run_id,
     #|  job_key,
@@ -255,8 +255,8 @@ pub async fn insert_expanded_job(
 }
 
 ///|
+// language = SQL
 let insert_pipeline_job_need_sql : String =
-  // language = SQL
   #|INSERT INTO pipeline_job_need (run_id, job_key, needs_job_key)
   #|VALUES ($1, $2, $3)
 
@@ -275,8 +275,8 @@ pub async fn reuse_source(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> RunId? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT source_run_id
     #|FROM pipeline_run_reuse_source
     #|WHERE run_id = $1

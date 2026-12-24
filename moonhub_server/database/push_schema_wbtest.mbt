@@ -1,7 +1,7 @@
 ///|
 async test "baseline disables push workflows by default" {
+  // language = SQL
   let insert_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'test', 'Test', 'hash');
     #|
@@ -40,12 +40,12 @@ async test "baseline disables push workflows by default" {
     #|    'old source',
     #|    '{}'
     #|  );
+  // language = SQL
   let select_repository_sql =
-    // language = SQL
     #|SELECT pipeline_push_enabled
     #|FROM repository
+  // language = SQL
   let list_runs_sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_run
   @async.with_task_group(group => {

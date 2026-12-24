@@ -3,8 +3,8 @@ pub async fn cancel_merge_runs(
   tx : @database.DbTransaction,
   merge_request_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_current_run
     #|SET
     #|  cancel_requested = TRUE,
@@ -34,8 +34,8 @@ pub async fn obsolete_checks(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Array[CheckId] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT c.id
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
@@ -75,8 +75,8 @@ pub async fn active_check_runs(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Array[CheckRunId] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM pipeline_current_run
     #|WHERE merge_check_id = $1
@@ -90,8 +90,8 @@ pub async fn may_approve_check(
   check_id : Int64,
   id : @ids.UserId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM merge_check
     #|WHERE id = $1
@@ -107,8 +107,8 @@ pub async fn lock_check_approval(
   check_id : Int64,
   id : @ids.UserId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT c.id
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
@@ -134,8 +134,8 @@ pub async fn defer_check(
   requested : Int64,
   deadline : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  checks_poll_after = LEAST(checks_poll_after, floor(extract(epoch FROM clock_timestamp()))::bigint + 1)
@@ -171,8 +171,8 @@ fn decode_check_candidate(row : @pgclient.Row) -> CheckCandidate raise {
 
 ///|
 pub async fn next_check(client : @database.Database) -> CheckCandidate? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT m.id, m.number, r.id AS repository_id, r.team_id, r.name,
     #|  t.name_key AS owner
     #|FROM merge_request m
@@ -228,8 +228,8 @@ pub async fn claim_check(
   client : @database.Database,
   id : Int64,
 ) -> CheckClaim? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET checks_poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5
     #|WHERE id = $1
@@ -239,8 +239,8 @@ pub async fn claim_check(
 }
 
 ///|
+// language = SQL
 let pending_cancellations_sql : String =
-  // language = SQL
   #|SELECT p.id
   #|FROM merge_check c
   #|JOIN pipeline_current_run p ON p.merge_check_id = c.id
@@ -253,8 +253,8 @@ pub async fn has_cancellations(
   client : @database.Database,
   id : Int64,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{pending_cancellations_sql}
     #|LIMIT 1
   client.query_opt(sql, params=[id]).map(_ => ())
@@ -273,8 +273,8 @@ pub async fn merge_workflow_event(
   client : @database.Database,
   id : Int64,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT workflow_event
     #|FROM merge_request
     #|WHERE id = $1
@@ -304,8 +304,8 @@ pub async fn queued_checks(
   client : @database.Database,
   id : Int64,
 ) -> Array[PendingCheck] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT c.id, c.workflow_path, c.requested_by_user_id, u.name_key
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
@@ -354,8 +354,8 @@ pub async fn rerun_check(
   check_id : Int64,
   repository_id : @ids.RepositoryId,
 ) -> CheckRerun? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  m.number,
     #|  m.status,

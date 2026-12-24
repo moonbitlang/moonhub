@@ -3,8 +3,8 @@ pub async fn api_grant_count(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_api_runtime
     #|WHERE attempt_id = $1
@@ -19,16 +19,16 @@ pub async fn insert_api_grant(
   execution_id : String,
   deadline_ms : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_api_runtime (token_hash, attempt_id, execution_id, expires_ms)
     #|VALUES ($1, $2, $3, $4)
   tx.execute(sql, params=[digest, id.0, execution_id, deadline_ms])
 }
 
 ///|
+// language = SQL
 let insert_pipeline_secret_delivery_sql : String =
-  // language = SQL
   #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value)
   #|VALUES ($1, $2, $3, $4)
 
@@ -68,8 +68,8 @@ pub async fn api_grant(
   digest : String,
   now : Int64,
 ) -> ApiGrant? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_api_runtime
     #|WHERE token_hash = $1
@@ -94,8 +94,8 @@ fn decode_api_run(row : @pgclient.Row) -> ApiRun raise {
 }
 
 ///|
+// language = SQL
 let select_run_context_sql : String =
-  // language = SQL
   #|SELECT merge_check_id, context_json
   #|FROM pipeline_current_run
   #|WHERE id = $1
@@ -113,8 +113,8 @@ pub async fn api_actor(
   tx : @database.DbReadSnapshot,
   requested_by_user_id : @ids.UserId,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT name_key
     #|FROM "user"
     #|WHERE id = $1

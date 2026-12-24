@@ -6,8 +6,8 @@ pub async fn enqueue_invitation(
   subject : String,
   body : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template)
     #|VALUES ($1, $2, $3, $4, 'team_invitation')
   let email_params : Array[&@pgclient.ToSql] = [
@@ -22,8 +22,8 @@ pub async fn resend_invitation(
   invitation_id : Int64,
   team_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  status = 'pending',
@@ -59,8 +59,8 @@ pub async fn enqueue_verification(
   email : String,
   body : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO email_outbox (registration_verification_id, to_email, subject, body, template)
     #|VALUES ($1, $2, 'Verify your MoonHub email address', $3, 'registration_verification')
   tx.execute(sql, params=[id, email, body])
@@ -73,8 +73,8 @@ pub async fn enqueue_reset(
   email : String,
   body : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO email_outbox (password_reset_id, to_email, subject, body, template)
     #|VALUES ($1, $2, 'Reset your Moonhub password', $3, 'password_reset')
   tx.execute(sql, params=[reset_id, email, body])
@@ -85,8 +85,8 @@ pub async fn invalidate_resets(
   tx : @database.DbTransaction,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  body = 'Password reset code is no longer valid.',
@@ -107,8 +107,8 @@ pub async fn enqueue_password_changed(
   tx : @database.DbTransaction,
   email : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO email_outbox (to_email, subject, body, template)
     #|VALUES
     #|  (

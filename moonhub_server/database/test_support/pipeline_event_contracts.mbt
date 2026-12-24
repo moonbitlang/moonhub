@@ -1,7 +1,7 @@
 ///|
 pub async fn seed_event_webhook(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_webhook (repository_id, creator_id, url, secret, events)
     #|VALUES (1, 1, 'https://example.test/hook', 'secret', '[]');
     #|
@@ -117,8 +117,8 @@ pub struct WebhookEventsRow {
 pub async fn webhook_events(
   client : @database.Database,
 ) -> Array[WebhookEventsRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT kind, payload
     #|FROM webhook_event
     #|ORDER BY id
@@ -129,8 +129,8 @@ pub async fn webhook_events(
 
 ///|
 pub async fn workflow_event_payload(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT payload_json
     #|FROM pipeline_workflow_event
     #|WHERE event_name = 'workflow_run'
@@ -139,8 +139,8 @@ pub async fn workflow_event_payload(client : @database.Database) -> String {
 
 ///|
 pub async fn queued_event_payload(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT payload_json
     #|FROM pipeline_workflow_event
     #|WHERE event_name = 'pull_request'
@@ -149,8 +149,8 @@ pub async fn queued_event_payload(client : @database.Database) -> String {
 
 ///|
 pub async fn ready_ref_events(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_ref_event
     #|SET state = 'ready'
   client.execute(sql)
@@ -162,8 +162,8 @@ pub async fn revoke_membership(
   actor_id : @ids.UserId,
   scope_team_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM team_member
     #|WHERE user_id = $1
     #|  AND team_id = $2
@@ -172,8 +172,8 @@ pub async fn revoke_membership(
 
 ///|
 pub async fn restore_default_branch(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET default_branch = 'master'
     #|WHERE id = 1
@@ -182,8 +182,8 @@ pub async fn restore_default_branch(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn reset_workflow_events(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_workflow_event
     #|SET state = 'pending'
   client.execute(sql)
@@ -191,8 +191,8 @@ pub async fn reset_workflow_events(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn revert_workflow_event_schema(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE pipeline_workflow_event DROP CONSTRAINT pipeline_workflow_event_event_name_check;
     #|
     #|INSERT INTO pipeline_workflow_event (repository_id, actor_id, source_key, event_name, branch, payload_json)
@@ -210,8 +210,8 @@ pub struct WorkflowEventStateRow {
 pub async fn workflow_event_state(
   client : @database.Database,
 ) -> WorkflowEventStateRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT state, last_error
     #|FROM pipeline_workflow_event
     #|WHERE source_key = 'future'

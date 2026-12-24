@@ -3,8 +3,8 @@ pub async fn git_token(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> SecretValue? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT value
     #|FROM pipeline_secret_delivery
     #|WHERE attempt_id = $1
@@ -19,8 +19,8 @@ pub async fn insert_git_token(
   id : @ids.AttemptId,
   token : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value)
     #|VALUES ($1, '@source-git', 'token', $2)
   tx.execute(sql, params=[id.0, token])
@@ -41,8 +41,8 @@ pub async fn source_revision(
   tx : @database.DbReadSnapshot,
   run_id : @ids.RunId,
 ) -> SourceRevision? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT v.source_sha
     #|FROM pipeline_current_run r
     #|JOIN merge_check c ON c.id = r.merge_check_id
@@ -68,8 +68,8 @@ pub async fn git_execution(
   id : @ids.AttemptId,
   token : String,
 ) -> GitExecution? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT a.execution_id
     #|FROM pipeline_secret_delivery s
     #|JOIN pipeline_job_attempt a ON a.id = s.attempt_id
@@ -99,8 +99,8 @@ pub async fn git_context(
   tx : @database.DbReadSnapshot,
   run_id : @ids.RunId,
 ) -> GitContext {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT context_json
     #|FROM pipeline_current_run
     #|WHERE id = $1

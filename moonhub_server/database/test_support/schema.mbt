@@ -1,7 +1,7 @@
 ///|
 pub async fn foreign_keys_valid(client : @database.Database) -> Bool {
+  // language = SQL
   let unvalidated_foreign_keys =
-    // language = SQL
     #|SELECT conname::text
     #|FROM pg_constraint
     #|WHERE contype = 'f'
@@ -12,8 +12,8 @@ pub async fn foreign_keys_valid(client : @database.Database) -> Bool {
 
 ///|
 pub async fn schema_version(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT version
     #|FROM moonhub_schema
   client.query_one(sql).get_name("version")
@@ -28,8 +28,8 @@ pub struct LastUsedTablesRow {
 pub async fn last_used_tables(
   client : @database.Database,
 ) -> Array[LastUsedTablesRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT table_name::text AS name
     #|FROM information_schema.columns
     #|WHERE table_schema = current_schema()
@@ -41,8 +41,8 @@ pub async fn last_used_tables(
 
 ///|
 pub async fn advance_token_sequence(db : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT setval(pg_get_serial_sequence('access_token', 'id'), 40)
   db.batch_execute(sql)
 }

@@ -5,8 +5,8 @@ pub async fn finish_comparison(
   state : String,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  comparison_processed = $1,
@@ -30,8 +30,8 @@ pub async fn retry_comparison(
   merge_id : Int64,
   comparison_requested : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET comparison_poll_after = 0
     #|WHERE id = $1
@@ -42,8 +42,8 @@ pub async fn retry_comparison(
 
 ///|
 pub async fn delete_work(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM merge_comparison_work
     #|WHERE merge_request_id = $1
   tx.execute(sql, params=[id])
@@ -64,8 +64,8 @@ pub async fn comparison_work(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[Work] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT merge_request_id
     #|FROM merge_comparison_work
     #|WHERE repository_id = $1
@@ -77,8 +77,8 @@ pub async fn due_comparisons(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[MergeRequest] {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{merge_request_select}
     #|WHERE m.repository_id = $1
     #|  AND m.status = 'open'
@@ -95,8 +95,8 @@ pub async fn delay_comparison(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET comparison_poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5
     #|WHERE id = $1
@@ -109,8 +109,8 @@ pub async fn insert_work(
   id : Int64,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_comparison_work
     #|VALUES ($1, $2)
   tx.execute(sql, params=[id, repository_id.0])
@@ -121,8 +121,8 @@ pub async fn fail_checks(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET
     #|  state = 'error',
@@ -155,8 +155,8 @@ pub async fn comparison_scopes(
   client : @database.Database,
   after : Int64,
 ) -> Array[Scope] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|WITH due AS (
     #|  SELECT m.repository_id
     #|  FROM merge_request m

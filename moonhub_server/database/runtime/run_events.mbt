@@ -17,8 +17,8 @@ pub async fn merge_event(
   tx : @database.DbTransaction,
   merge_check_id : MergeCheckId,
 ) -> MergeEvent {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  m.number,
     #|  m.workflow_event,
@@ -55,8 +55,8 @@ pub async fn failed_job_keys(
   tx : @database.DbTransaction,
   source : RunId,
 ) -> Array[String] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT job_key
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -75,8 +75,8 @@ pub async fn job_edges(
   tx : @database.DbTransaction,
   source : RunId,
 ) -> Array[JobEdge] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT job_key, needs_job_key
     #|FROM pipeline_job_need
     #|WHERE run_id = $1
@@ -103,8 +103,8 @@ pub async fn reuse_candidates(
   run_id : RunId,
   source : RunId,
 ) -> Array[ReuseCandidate] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  current.id,
     #|  old.job_key,
@@ -140,8 +140,8 @@ pub async fn record_job_reuse(
   job_id : JobId,
   source : JobId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_job_reuse (job_id, source_job_id)
     #|VALUES ($1, $2)
   tx.execute(sql, params=[job_id.0, source.0])
@@ -154,8 +154,8 @@ pub async fn reuse_job_conclusion(
   actual_conclusion : Conclusion,
   job_id : JobId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = $1,

@@ -3,8 +3,8 @@ pub async fn delete_cache_scope(
   client : @database.Database,
   next_id : @ids.RunId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM pipeline_cache_scope
     #|WHERE run_id = $1
   client.execute(sql, params=[next_id.0])
@@ -18,8 +18,8 @@ pub async fn seed_cache_scope(
   base_scope : String,
   default_scope : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_cache_scope
     #|VALUES ($1, $2, $3, $4)
   client.execute(sql, params=[run_id.0, scope, base_scope, default_scope])
@@ -30,8 +30,8 @@ pub async fn cache_scope(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT scope
     #|FROM pipeline_cache_scope
     #|WHERE run_id = $1
@@ -40,8 +40,8 @@ pub async fn cache_scope(
 
 ///|
 pub async fn artifact_exists(client : @database.Database, old : Int64) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM pipeline_artifact
     #|WHERE id = $1
@@ -54,8 +54,8 @@ pub async fn expire_artifact(
   clock_val : Int64,
   recent : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET expires_ms = $1
     #|WHERE id = $2
@@ -68,8 +68,8 @@ pub async fn seed_cache_history(
   clock_val : Int64,
   old : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|WITH RECURSIVE n(i) AS (
     #|  VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 998
     #|)
@@ -106,8 +106,8 @@ pub async fn seed_cache_entry(
   clock_val_2 : Int64,
   old : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_cache (
     #|  artifact_id,
     #|  repository_id,
@@ -128,8 +128,8 @@ pub async fn seed_cache_entry(
 
 ///|
 pub async fn cache_state(client : @database.Database, old : Int64) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT state
     #|FROM pipeline_cache
     #|WHERE artifact_id = $1
@@ -138,8 +138,8 @@ pub async fn cache_state(client : @database.Database, old : Int64) -> String {
 
 ///|
 pub async fn live_cache_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_cache
     #|WHERE state <> 'deleted'
@@ -148,8 +148,8 @@ pub async fn live_cache_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn mark_caches_pending(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_cache
     #|SET state = 'pending'
     #|WHERE artifact_id IN (
@@ -163,8 +163,8 @@ pub async fn mark_caches_pending(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn deleted_cache_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_cache
     #|WHERE state = 'deleted'

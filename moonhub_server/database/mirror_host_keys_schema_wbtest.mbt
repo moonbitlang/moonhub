@@ -1,14 +1,14 @@
 ///|
 async test "baseline leaves mirror host trust empty and preserves SSH keys" {
+  // language = SQL
   let insert_repository_mirror_sql =
-    // language = SQL
     #|INSERT INTO repository_mirror (id, repository_id, creator_id, url, active, force_push, prune, status)
     #|VALUES (1, 1, 1, 'git@source.example:org/demo.git', FALSE, FALSE, FALSE, 'disabled');
     #|
     #|INSERT INTO mirror_ssh_key (mirror_id, private_key, public_key)
     #|VALUES (1, 'existing-private', 'existing-public');
+  // language = SQL
   let select_repository_mirror_sql =
-    // language = SQL
     #|SELECT m.host_keys, k.private_key, k.public_key
     #|FROM repository_mirror m
     #|JOIN mirror_ssh_key k ON k.mirror_id = m.id

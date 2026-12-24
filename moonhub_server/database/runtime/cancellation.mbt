@@ -4,19 +4,19 @@ pub async fn cancel_run_jobs(
   run_id : RunId,
   now : Int64,
 ) -> Unit {
+  // language = SQL
   let scope =
-    // language = SQL
     #|SELECT repository_id FROM pipeline_run WHERE id=$1
+  // language = SQL
   let update_pipeline_current_run_sql =
-    // language = SQL
     #|UPDATE pipeline_current_run
     #|SET
     #|  cancel_requested = TRUE,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
     #|  AND status <> 'completed'
+  // language = SQL
   let update_pipeline_call_expansion_sql =
-    // language = SQL
     #|UPDATE pipeline_call_expansion
     #|SET cancel_requested = TRUE
     #|WHERE job_id IN (
@@ -25,8 +25,8 @@ pub async fn cancel_run_jobs(
     #|  WHERE run_id = $1
     #|    AND status <> 'completed'
     #|)
+  // language = SQL
   let update_pipeline_job_sql =
-    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'cancelled'
@@ -37,8 +37,8 @@ pub async fn cancel_run_jobs(
     #|    FROM pipeline_call_expansion e
     #|    WHERE e.job_id = pipeline_job.id
     #|  )
+  // language = SQL
   let update_pipeline_job_attempt_sql =
-    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE status <> 'completed'

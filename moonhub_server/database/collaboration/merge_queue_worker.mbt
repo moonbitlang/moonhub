@@ -8,8 +8,8 @@ pub async fn insert_group(
   name : String,
   timeout : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline)
     #|VALUES (
     #|  $1,
@@ -34,8 +34,8 @@ fn decode_requirement(row : @pgclient.Row) -> @v1.RequiredCheck raise {
 }
 
 ///|
+// language = SQL
 let select_branch_required_check_sql : String =
-  // language = SQL
   #|SELECT workflow_path, '' AS kind, '' AS name
   #|FROM branch_required_check
   #|WHERE repository_id = $1
@@ -95,8 +95,8 @@ pub async fn candidate_run(
   sha : String,
   repository_id : @domain.RepositoryId,
 ) -> Run? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, commit_sha, status AS state,
     #|  conclusion, finished_at_ms
     #|FROM pipeline_current_run
@@ -135,8 +135,8 @@ pub async fn recovery_entries(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Array[Recovery] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT q.id, m.number, j.actor_id, j.result_sha, q.batch_base_sha,
     #|  q.batch_position
     #|FROM merge_queue_entry q
@@ -157,8 +157,8 @@ pub async fn reset_batch(tx : @database.DbTransaction, id : Int64) -> Int32 {
 
 ///|
 pub async fn reset_job(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_job
     #|SET status = 'pending',
     #|  result_sha = NULL
@@ -179,8 +179,8 @@ pub async fn start_batch(
   last : Bool,
   entry : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET batch_base_sha = $1,
     #|  batch_group_id = $2,
@@ -196,8 +196,8 @@ pub async fn start_job(
   sha : String,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_job
     #|SET
     #|  status = 'running',
@@ -232,8 +232,8 @@ pub async fn batch_entries(
   branch : String,
   limit : Int64,
 ) -> Array[BatchEntry] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT q.id, m.number, j.actor_id, j.version
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
@@ -277,8 +277,8 @@ pub async fn queue_group(
   client : @database.Database,
   id : Int64,
 ) -> QueueGroup? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *, deadline <= floor(extract(epoch FROM clock_timestamp()))::bigint AS expired
     #|FROM merge_queue_group
     #|WHERE entry_id = $1
@@ -292,8 +292,8 @@ pub async fn wait_done(
   group : Int64,
   wait_seconds : Int64,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_group
     #|SET
     #|  ready_since = COALESCE(ready_since, floor(extract(epoch FROM clock_timestamp()))::bigint)
@@ -325,8 +325,8 @@ fn decode_nextqueue(row : @pgclient.Row) -> NextQueue raise {
 
 ///|
 pub async fn next_queue(client : @database.Database) -> NextQueue? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner,
     #|  m.target_branch
     #|FROM merge_queue_entry q
@@ -347,8 +347,8 @@ pub async fn defer_queue(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET poll_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 2
     #|WHERE id IN (
@@ -384,8 +384,8 @@ fn decode_cleanup(row : @pgclient.Row) -> Cleanup raise {
 
 ///|
 pub async fn cleanup_group(client : @database.Database) -> Cleanup? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  g.id,
     #|  g.head_ref,
@@ -410,8 +410,8 @@ pub async fn cleanup_group(client : @database.Database) -> Cleanup? {
 
 ///|
 pub async fn delay_cleanup(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_group
     #|SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5
     #|WHERE id = $1
@@ -420,8 +420,8 @@ pub async fn delay_cleanup(client : @database.Database, id : Int64) -> Int32 {
 
 ///|
 pub async fn complete_cleanup(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_group
     #|SET ref_cleaned = TRUE
     #|WHERE id = $1

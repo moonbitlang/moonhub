@@ -17,8 +17,8 @@ pub async fn counts(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Counts {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  (
     #|    SELECT COUNT(*)

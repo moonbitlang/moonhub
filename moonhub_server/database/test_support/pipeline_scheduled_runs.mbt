@@ -1,7 +1,7 @@
 ///|
 pub async fn set_pipeline_branch(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET default_branch = 'pipeline'
     #|WHERE id = 1
@@ -10,8 +10,8 @@ pub async fn set_pipeline_branch(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn reset_schedule_poll(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_schedule_config
     #|SET polled_minute = -1
   client.execute(sql)
@@ -19,8 +19,8 @@ pub async fn reset_schedule_poll(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn set_all_pipeline_branches(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET default_branch = 'pipeline'
   client.execute(sql)
@@ -32,8 +32,8 @@ pub struct ScheduleTicksRow {
 }
 
 ///|
+// language = SQL
 let select_pipeline_schedule_tick_sql : String =
-  // language = SQL
   #|SELECT minute
   #|FROM pipeline_schedule_tick
 
@@ -55,8 +55,8 @@ pub struct OrderedTicksRow {
 pub async fn ordered_ticks(
   client : @database.Database,
 ) -> Array[OrderedTicksRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT minute
     #|FROM pipeline_schedule_tick
     #|ORDER BY minute
@@ -64,8 +64,8 @@ pub async fn ordered_ticks(
 }
 
 ///|
+// language = SQL
 let select_pipeline_schedule_retry_sql : String =
-  // language = SQL
   #|SELECT minute
   #|FROM pipeline_schedule_retry
 
@@ -76,8 +76,8 @@ pub async fn retry_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn schedule_tick_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_schedule_tick
   client.query_all(sql).length()
@@ -85,8 +85,8 @@ pub async fn schedule_tick_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn change_default_branch(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET default_branch = 'changed'
     #|WHERE id = 1
@@ -98,8 +98,8 @@ pub async fn reject_schedule_minute(
   client : @database.Database,
   minute : Int64,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     $|ALTER TABLE pipeline_schedule_tick ADD CONSTRAINT fail_one CHECK (minute <> \{minute})
   client.batch_execute(sql)
 }
@@ -116,8 +116,8 @@ pub async fn retry_minute(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn allow_schedule_minutes(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE pipeline_schedule_tick DROP CONSTRAINT fail_one
   client.batch_execute(sql)
 }
@@ -132,8 +132,8 @@ pub struct ScheduleProgressRow {
 pub async fn schedule_progress(
   client : @database.Database,
 ) -> ScheduleProgressRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT scan_revision, polled_minute
     #|FROM pipeline_schedule_config
   let row = client.query_one(sql)

@@ -1,7 +1,7 @@
 ///|
 pub async fn seed_registration_code(pool : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO registration_code (code)
     #|VALUES
     #|  (

@@ -14,15 +14,15 @@ pub async fn list_trigger_events(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[TriggerEvent] {
+  // language = SQL
   let select_repository_ref_event_sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_ref_event
     #|WHERE repository_id = $1
     #|ORDER BY id DESC
     #|LIMIT 10
+  // language = SQL
   let select_triggered_runs_sql =
-    // language = SQL
     #|SELECT p.*
     #|FROM pipeline_current_run p
     #|WHERE p.repository_id = $1

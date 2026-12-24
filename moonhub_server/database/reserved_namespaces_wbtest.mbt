@@ -1,7 +1,7 @@
 ///|
 async test "existing conflicting namespaces and pending identities stop upgrades without deleting data" {
+  // language = SQL
   let insert_team_sql =
-    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ('api', 'API', 'org'),
     #|  ('twirp', 'RPC', 'org');
@@ -25,22 +25,22 @@ async test "existing conflicting namespaces and pending identities stop upgrades
     #|SELECT id, 'github.actions.results.api.v1.CacheService'
     #|FROM team
     #|WHERE name_key = 'twirp';
+  // language = SQL
   let select_repository_sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM repository
+  // language = SQL
   let rename_api_team_sql =
-    // language = SQL
     #|UPDATE team
     #|SET name_key = 'rest'
     #|WHERE name_key = 'api'
+  // language = SQL
   let rename_twirp_team_sql =
-    // language = SQL
     #|UPDATE team
     #|SET name_key = 'rpc'
     #|WHERE name_key = 'twirp'
+  // language = SQL
   let insert_invitation_sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  kind,
     #|  email,
@@ -51,8 +51,8 @@ async test "existing conflicting namespaces and pending identities stop upgrades
     #|  expires_at
     #|)
     #|VALUES ('root', 'api@localhost', 'api', 'API', 'test', TRUE, '2999-01-01')
+  // language = SQL
   let update_invitation_sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET status = 'revoked'
   @async.with_task_group(group => {

@@ -74,4 +74,11 @@ test "runner groups combine with literal and matrix labels" {
       "",
     )
   }
+  expect_invalid(
+    basic_workflow.replace_all(
+      old="[self-hosted, linux]",
+      new="{group: trusted, labels: [self-hosted, linux, ubuntu-24.04-slim]}",
+    ),
+    "-slim runner selectors were removed",
+  )
 }

@@ -13,8 +13,8 @@ pub async fn list_managed_keys(
   client : @database.Database,
   user : String,
 ) -> Array[ManagedKey] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  ssh_key.id,
     #|  "user".name_key,
@@ -44,8 +44,8 @@ pub async fn admin_revoke_key(
   client : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE ssh_key
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1

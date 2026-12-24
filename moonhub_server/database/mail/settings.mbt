@@ -14,8 +14,8 @@ pub async fn save_settings(
   from : String,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO mail_settings (
     #|  id,
     #|  transport,

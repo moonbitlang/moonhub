@@ -5,8 +5,8 @@ pub async fn inbox(
   offset : Int64,
   filter : String,
 ) -> Array[Inbox] {
+  // language = SQL
   let select_merge_review_request_sql =
-    // language = SQL
     #|SELECT
     #|  0::bigint AS id,
     #|  t.id AS thread_id,
@@ -37,8 +37,8 @@ pub async fn inbox(
     #|ORDER BY m.updated_at DESC, m.id DESC
     #|LIMIT 51
     #|OFFSET $2
+  // language = SQL
   let select_issue_sql =
-    // language = SQL
     #|SELECT
     #|  0::bigint AS id,
     #|  t.id AS thread_id,
@@ -65,11 +65,11 @@ pub async fn inbox(
     #|ORDER BY i.updated_at DESC, i.id DESC
     #|LIMIT 51
     #|OFFSET $2
+  // language = SQL
   let unread_filter =
-    // language = SQL
     #|AND read_at IS NULL
+  // language = SQL
   let select_collaboration_notification_visible_sql =
-    // language = SQL
     #|SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read
     #|FROM collaboration_notification_visible
     #|WHERE user_id = $1
@@ -90,8 +90,8 @@ pub async fn unread(
   client : @database.Database,
   actor_id : @domain.UserId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM collaboration_notification_visible
     #|WHERE user_id = $1
@@ -105,8 +105,8 @@ pub async fn open_notification(
   id : Int64,
   actor_id : @domain.UserId,
 ) -> Inbox? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *, issue_id IS NOT NULL AS is_issue, read_at IS NOT NULL AS is_read
     #|FROM collaboration_notification_visible
     #|WHERE id = $1
@@ -119,8 +119,8 @@ pub async fn read_notification(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE collaboration_notification
     #|SET
     #|  read_at = COALESCE(
@@ -137,8 +137,8 @@ pub async fn mark_read(
   actor_id : @domain.UserId,
   through : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE collaboration_notification
     #|SET read_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE user_id = $1
@@ -171,8 +171,8 @@ pub async fn subscription(
   object_id : Int64,
   issue : Bool,
 ) -> Subscription? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT t.id, COALESCE(s.subscribed, FALSE) AS subscribed
     #|FROM collaboration_thread t
     #|LEFT JOIN notification_subscription s ON s.thread_id = t.id
@@ -208,8 +208,8 @@ pub async fn thread(
   actor_id : @domain.UserId,
   id : Int64,
 ) -> Thread? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  owner.name_key AS owner,
     #|  r.name AS repository_name,
@@ -233,8 +233,8 @@ pub async fn subscribe(
   actor_id : @domain.UserId,
   subscribed : Bool,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO notification_subscription (thread_id, user_id, subscribed)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT (thread_id, user_id) DO UPDATE
@@ -247,8 +247,8 @@ pub async fn email_enabled(
   client : @database.Database,
   actor_id : @domain.UserId,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  COALESCE(
     #|    (
@@ -266,8 +266,8 @@ pub async fn active_user(
   client : @database.Database,
   actor_id : @domain.UserId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM "user"
     #|WHERE id = $1
@@ -281,8 +281,8 @@ pub async fn set_email(
   actor_id : @domain.UserId,
   enabled : Bool,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO notification_preferences (user_id, email_enabled)
     #|VALUES ($1, $2)
     #|ON CONFLICT (user_id) DO UPDATE

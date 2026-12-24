@@ -43,8 +43,8 @@ pub async fn lock_rule(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Rule? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM branch_rule
     #|WHERE repository_id = $1
@@ -63,8 +63,8 @@ pub async fn put_rule(
   allow_self_approval : Bool,
   merge_queue : @v1.MergeQueuePolicy?,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO branch_rule (
     #|  repository_id,
     #|  branch,
@@ -115,8 +115,8 @@ pub async fn delete_rule(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM branch_rule
     #|WHERE repository_id = $1
     #|  AND branch = $2
@@ -129,8 +129,8 @@ pub async fn clear_checks(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM branch_required_check
     #|WHERE repository_id = $1
     #|  AND branch = $2
@@ -144,8 +144,8 @@ pub async fn put_check(
   branch : String,
   check : @v1.RequiredCheck,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO branch_required_check (repository_id, branch, workflow_path, whole_workflow)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (repository_id, branch, workflow_path) DO UPDATE
@@ -168,8 +168,8 @@ async fn put_result(
   kind : String,
   name : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO branch_required_result (repository_id, branch, workflow_path, kind, name)
     #|VALUES ($1, $2, $3, $4, $5)
   tx.execute(sql, params=[repository_id.0, branch, path, kind, name])
@@ -182,8 +182,8 @@ pub async fn refresh_checks(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET checks_poll_after = 0,
     #|  check_generation = check_generation + $1
@@ -199,8 +199,8 @@ pub async fn protected_branch(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT branch
     #|FROM branch_rule
     #|WHERE repository_id = $1
@@ -213,8 +213,8 @@ pub async fn list_rules(
   tx : @database.DbReadSnapshot,
   repository_id : @domain.RepositoryId,
 ) -> Array[Rule] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM branch_rule
     #|WHERE repository_id = $1

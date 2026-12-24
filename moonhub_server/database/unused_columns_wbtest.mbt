@@ -1,7 +1,7 @@
 ///|
 async test "fresh installs omit unused columns" {
+  // language = SQL
   let columns =
-    // language = SQL
     #|SELECT 1
     #|FROM information_schema.columns
     #|WHERE table_schema = current_schema()

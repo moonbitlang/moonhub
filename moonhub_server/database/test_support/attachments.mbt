@@ -1,7 +1,7 @@
 ///|
 pub async fn attachment_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM attachment
   client.query_all(sql).length()
@@ -9,8 +9,8 @@ pub async fn attachment_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn attachment_garbage_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM attachment_file_garbage
   client.query_all(sql).length()
@@ -26,8 +26,8 @@ pub struct AttachmentCleanupFailureRow {
 pub async fn attachment_cleanup_failure(
   client : @database.Database,
 ) -> AttachmentCleanupFailureRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT attempts, last_error
     #|FROM attachment_file_garbage
   let row = client.query_one(sql)
@@ -39,8 +39,8 @@ pub async fn attachment_cleanup_failure(
 
 ///|
 pub async fn retry_attachment_cleanup(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE attachment_file_garbage
     #|SET
     #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -52,8 +52,8 @@ pub async fn enqueue_attachment_cleanup(
   client : @database.Database,
   id : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO attachment_file_garbage (id)
     #|VALUES ($1),
     #|  ('../outside')
@@ -70,8 +70,8 @@ pub struct RemainingAttachmentGarbageRow {
 pub async fn remaining_attachment_garbage(
   client : @database.Database,
 ) -> Array[RemainingAttachmentGarbageRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, attempts
     #|FROM attachment_file_garbage
   client
@@ -81,8 +81,8 @@ pub async fn remaining_attachment_garbage(
 
 ///|
 pub async fn seed_attachment_targets(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO issue (id, repository_id, number, author_id, title)
     #|VALUES (1, 1, 1, 1, 'Attached issue');
     #|
@@ -104,8 +104,8 @@ pub async fn set_target_markdown(
   column : String,
   before : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     $|UPDATE \{table}
     $|SET \{column} = $1
     #|WHERE id = 1
@@ -126,8 +126,8 @@ pub async fn target_markdown(
   column : String,
   table : String,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     $|SELECT \{column} AS markdown
     $|FROM \{table}
     #|WHERE id = 1
@@ -144,8 +144,8 @@ pub async fn target_markdown(
 
 ///|
 pub async fn attachment_reference_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM attachment_reference
   client.query_all(sql).length()
@@ -156,8 +156,8 @@ pub async fn repository_attachment_count(
   client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM attachment
     #|WHERE repository_id = $1
@@ -170,16 +170,16 @@ pub async fn seed_attached_issue(
   scope_id : @ids.RepositoryId,
   alice_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO issue (id, repository_id, number, author_id, title)
     #|VALUES (99, $1, 99, $2, 'Files')
   client.execute(sql, params=[scope_id.0, alice_id.0])
 }
 
 ///|
+// language = SQL
 let select_attachment_reference_sql : String =
-  // language = SQL
   #|SELECT attachment_id
   #|FROM attachment_reference
 
@@ -196,8 +196,8 @@ pub async fn seed_attachment_activity(
   scope_id : @ids.RepositoryId,
   alice_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO issue (id, repository_id, number, author_id, title)
     #|VALUES (99, $1, 99, $2, 'Image')
   client.execute(sql, params=[scope_id.0, alice_id.0])
@@ -205,8 +205,8 @@ pub async fn seed_attachment_activity(
 
 ///|
 pub async fn age_attachments(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE attachment
     #|SET
     #|  created_at = to_char(
@@ -221,8 +221,8 @@ pub async fn age_attachment(
   client : @database.Database,
   pending_id : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE attachment
     #|SET
     #|  created_at = to_char(
@@ -238,8 +238,8 @@ pub async fn attachment_exists(
   client : @database.Database,
   pending_id : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM attachment
     #|WHERE id = $1

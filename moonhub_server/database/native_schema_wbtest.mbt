@@ -1,11 +1,11 @@
 ///|
-async test "schema 84 rejects other versions and preserves native flags on reopen" {
+async test "schema 85 rejects other versions and preserves native flags on reopen" {
+  // language = SQL
   let set_schema_version_sql =
-    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = $1
+  // language = SQL
   let update_moonhub_schema_sql =
-    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = 84;
     #|
@@ -33,13 +33,13 @@ async test "schema 84 rejects other versions and preserves native flags on reope
     #|  claimed
     #|)
     #|VALUES (repeat('a', 64), 1, 1, 'image.png', 'image/png', 42, 'digest', 2, true);
+  // language = SQL
   let select_admin_flag_sql =
-    // language = SQL
     #|SELECT is_site_admin
     #|FROM "user"
     #|WHERE id = 1
+  // language = SQL
   let select_repository_sql =
-    // language = SQL
     #|SELECT
     #|  r.id,
     #|  r.ready,
@@ -58,7 +58,7 @@ async test "schema 84 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 81L, 82L, 85L] {
+    for version in [80L, 81L, 82L, 86L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -71,7 +71,7 @@ async test "schema 84 rejects other versions and preserves native flags on reope
     db.batch_execute(update_moonhub_schema_sql)
     initialize_db(db)
     assert_true(db.query_one(select_admin_flag_sql).get_name("is_site_admin"))
-    assert_eq(@db_test.schema_version(db), 84L)
+    assert_eq(@db_test.schema_version(db), 85L)
     let flags = db.query_one(select_repository_sql)
     let repo_id : @domain.RepositoryId = @domain.RepositoryId::new(
       flags.get_name("id"),
@@ -88,18 +88,18 @@ async test "schema 84 rejects other versions and preserves native flags on reope
 
 ///|
 async test "UTC defaults and epoch boundaries survive a non-UTC session" {
+  // language = SQL
   let query_sql =
-    // language = SQL
     #|SET LOCAL TIME ZONE 'America/New_York'
+  // language = SQL
   let insert_invitation_sql =
-    // language = SQL
     #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, is_site_admin)
     #|VALUES ('root', 'root@example.com', 'root', 'Root', 'hash', TRUE)
     #|RETURNING
     #|  created_at::timestamp BETWEEN (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 second' AND (clock_timestamp() AT TIME ZONE 'UTC') AS utc,
     #|  expires_at::timestamp - created_at::timestamp BETWEEN interval '7 days' AND interval '7 days 1 second' AS lifetime
+  // language = SQL
   let select_timestamp_sql =
-    // language = SQL
     #|SELECT
     #|  floor(extract(epoch FROM timestamp '1969-12-31 23:59:59.999'))::bigint AS before_epoch,
     #|  to_char(
@@ -132,18 +132,18 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 
 ///|
 async test "schema 83 migration rolls back and retries in place" {
+  // language = SQL
   let downgrade =
-    // language = SQL
     #|DROP TABLE issue_counter, merge_request_counter, pipeline_run_counter, run_attempt_counter;
     #|DROP INDEX webhook_pending_due, webhook_sending_expiry;
     #|ALTER TABLE pipeline_blob_garbage DROP COLUMN claim_token;
     #|DROP SEQUENCE pipeline_cleanup_token;
     #|UPDATE moonhub_schema SET version = 83
+  // language = SQL
   let repair =
-    // language = SQL
     #|DROP TABLE job_attempt_counter
+  // language = SQL
   let seed =
-    // language = SQL
     #|INSERT INTO issue(repository_id, number, author_id, title) VALUES (1, 17, 1, 'Keep me');
     #|UPDATE merge_request SET number = 9;
     #|INSERT INTO pipeline_run(repository_id, number, requested_by_user_id, workflow_path,
@@ -155,8 +155,8 @@ async test "schema 83 migration rolls back and retries in place" {
     #|INSERT INTO pipeline_job(run_id, job_key, ordinal, status) VALUES (1, 'build', 0, 'queued');
     #|INSERT INTO pipeline_job_attempt(job_id, number, status, conclusion, finished_at)
     #|VALUES (1, 4, 'completed', 'success', '2026-01-01 00:00:00');
+  // language = SQL
   let restored =
-    // language = SQL
     #|SELECT EXISTS (SELECT 1 FROM issue WHERE number = 17 AND title = 'Keep me')
     #|  AND (SELECT last_number FROM issue_counter WHERE scope_id = 1) = 17
     #|  AND (SELECT last_number FROM merge_request_counter WHERE scope_id = 1) = 9
@@ -176,7 +176,7 @@ async test "schema 83 migration rolls back and retries in place" {
     assert_eq(@db_test.schema_version(db), 83L)
     db.batch_execute(repair)
     initialize_db(db)
-    assert_eq(@db_test.schema_version(db), 84L)
+    assert_eq(@db_test.schema_version(db), 85L)
     initialize_db(db)
     assert_true(db.query_one(restored).get_name("ok"))
   })

@@ -4,8 +4,8 @@ pub async fn saved_call_inputs(
   run_id : RunId,
   key : String,
 ) -> Map[String, Json]? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT e.inputs_json
     #|FROM pipeline_run_reuse_source r
     #|JOIN pipeline_job previous ON previous.run_id = r.source_run_id
@@ -25,8 +25,8 @@ pub async fn current_call_inputs(
   run_id : RunId,
   key : String,
 ) -> Map[String, Json]? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT e.inputs_json
     #|FROM pipeline_call_expansion e
     #|JOIN pipeline_job p ON p.id = e.job_id
@@ -45,8 +45,8 @@ pub async fn insert_call(
   job_id : JobId,
   inputs : Map[String, Json],
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_call_expansion (job_id, inputs_json)
     #|VALUES ($1, $2)
   tx.execute(sql, params=[job_id.0, ToJson::to_json(inputs).stringify()])
@@ -63,8 +63,8 @@ pub async fn call_expansion(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> CallExpansion {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT inputs_json, cancel_requested
     #|FROM pipeline_call_expansion
     #|WHERE job_id = $1
@@ -81,8 +81,8 @@ pub async fn insert_call_output(
   job_id : JobId,
   outputs : Map[String, String],
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_call_output (job_id, outputs_json)
     #|VALUES ($1, $2)
   tx.execute(sql, params=[job_id.0, ToJson::to_json(outputs).stringify()])
@@ -95,8 +95,8 @@ pub async fn cancel_call_tree(
   job_id : JobId,
   prefix : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_call_expansion
     #|SET cancel_requested = TRUE
     #|WHERE job_id IN (
@@ -115,8 +115,8 @@ pub async fn cancel_call_jobs(
   job_id : JobId,
   prefix : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job
     #|SET status = 'completed',
     #|  conclusion = 'cancelled'
@@ -139,8 +139,8 @@ pub async fn fence_call_attempts(
   job_id : JobId,
   prefix : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job_attempt
     #|SET cancel_at_ms = COALESCE(cancel_at_ms, $1)
     #|WHERE status <> 'completed'

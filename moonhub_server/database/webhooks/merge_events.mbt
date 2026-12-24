@@ -1,7 +1,7 @@
 ///|
 pub async fn group_timestamp(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS occurred_at
   client.query_one(sql).get_name("occurred_at")
@@ -14,8 +14,8 @@ pub async fn publish_group_event(
   event_key : String,
   payload : @database.MergeGroupEvent,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO webhook_event (repository_id, event_key, kind, payload)
     #|VALUES ($1, $2, 'merge_group', $3)
     #|ON CONFLICT DO NOTHING

@@ -1,6 +1,6 @@
 ///|
+// language = SQL
 let issue_by_number_sql : String =
-  // language = SQL
   $|\{issue_select}
   #|WHERE i.repository_id = $1
   #|  AND i.number = $2
@@ -37,8 +37,8 @@ pub async fn assignees(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[Person] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT u.id, u.display_name, u.name_key
     #|FROM "user" AS u
     #|JOIN team_member AS tm ON tm.user_id = u.id
@@ -58,8 +58,8 @@ pub async fn issues(
   query : String,
   offset : Int64,
 ) -> Array[Issue] {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{issue_select}
     #|WHERE i.repository_id = $1
     #|  AND i.status = $2
@@ -106,8 +106,8 @@ pub async fn issue_activity(
   include_opened : Bool,
   offset : Int64,
 ) -> Array[IssueActivity] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT a.*, u.display_name AS actor
     #|FROM issue_activity AS a
     #|JOIN "user" AS u ON u.id = a.actor_id
@@ -138,8 +138,8 @@ pub struct Issue {
 }
 
 ///|
+// language = SQL
 let issue_select : String =
-  // language = SQL
   #|SELECT
   #|  i.*,
   #|  author.display_name AS author,

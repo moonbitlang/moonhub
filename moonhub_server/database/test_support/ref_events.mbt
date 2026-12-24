@@ -11,8 +11,8 @@ pub async fn ref_events(
   pool : @database.Database,
   repository_id : @ids.RepositoryId,
 ) -> Array[RefEvent] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT reference, new_sha, state,
     #|  last_error
     #|FROM repository_ref_event

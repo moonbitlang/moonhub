@@ -22,8 +22,8 @@ pub async fn mask_api_download(
   hash : String,
   capability : String,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_secret_delivery (attempt_id, step_id, env_name, value)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT DO NOTHING

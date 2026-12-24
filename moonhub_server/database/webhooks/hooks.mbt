@@ -87,8 +87,8 @@ pub async fn list_hooks(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[Hook] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, url, events, active, version
     #|FROM repository_webhook
     #|WHERE repository_id = $1
@@ -101,8 +101,8 @@ pub async fn hook_count(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM repository_webhook
     #|WHERE repository_id = $1
@@ -119,8 +119,8 @@ pub async fn insert_hook(
   events : Array[Event],
   active : Bool,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_webhook (repository_id, creator_id, url, secret, events, active)
     #|VALUES ($1, $2, $3, $4, $5, $6)
     #|RETURNING id
@@ -149,8 +149,8 @@ pub async fn update_hook(
   id : Int64,
   expected : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_webhook
     #|SET
     #|  creator_id = $1,
@@ -180,8 +180,8 @@ pub async fn cancel_deliveries(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = 'cancelled',
@@ -201,8 +201,8 @@ pub async fn delete_hook(
   id : Int64,
   expected : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository_webhook
     #|WHERE id = $1
     #|  AND repository_id = $2
@@ -216,8 +216,8 @@ pub async fn redeliver(
   hook_id : Int64,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = 'pending',
@@ -238,8 +238,8 @@ pub async fn deliveries(
   page : Int64,
   lookahead : Bool,
 ) -> Array[Delivery] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT d.*, e.kind, e.created_at
     #|FROM webhook_delivery d
     #|JOIN webhook_event e ON e.id = d.event_id
@@ -276,15 +276,15 @@ pub async fn delivery_detail(
   hook_id : Int64,
   id : Int64,
 ) -> @v1.DeliveryDetail? {
+  // language = SQL
   let select_webhook_delivery_sql =
-    // language = SQL
     #|SELECT e.payload
     #|FROM webhook_delivery d
     #|JOIN webhook_event e ON e.id = d.event_id
     #|WHERE d.id = $1
     #|  AND d.webhook_id = $2
+  // language = SQL
   let select_webhook_attempt_sql =
-    // language = SQL
     #|SELECT
     #|  attempt,
     #|  response_code,
@@ -328,17 +328,17 @@ pub async fn insert_ping(
   key : String,
   payload : String,
 ) -> Unit {
+  // language = SQL
   let insert_webhook_event_sql =
-    // language = SQL
     #|INSERT INTO webhook_event (repository_id, event_key, kind, payload)
     #|VALUES ($1, $2, 'ping', $3)
     #|RETURNING id
+  // language = SQL
   let delete_webhook_delivery_sql =
-    // language = SQL
     #|DELETE FROM webhook_delivery
     #|WHERE event_id = $1
+  // language = SQL
   let insert_webhook_delivery_sql =
-    // language = SQL
     #|INSERT INTO webhook_delivery (webhook_id, event_id)
     #|VALUES ($1, $2)
   let event_id : Int64 = tx

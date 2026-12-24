@@ -4,8 +4,8 @@ pub async fn find_policy(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> @v1.MergeQueuePolicy? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM branch_rule
     #|WHERE repository_id = $1
@@ -21,8 +21,8 @@ pub async fn obsolete_groups(
   branch : String,
   from_entry : Int64,
 ) -> Int32 {
+  // language = SQL
   let entries =
-    // language = SQL
     #|SELECT q.id
     $|\{active_queue_entries}
     #|  AND (
@@ -34,8 +34,8 @@ pub async fn obsolete_groups(
     #|        AND (q.priority > a.priority OR (q.priority = a.priority AND q.id >= a.id))
     #|    )
     #|  )
+  // language = SQL
   let update_merge_queue_group_sql =
-    // language = SQL
     #|UPDATE merge_queue_group
     #|SET state = 'obsolete'
     #|WHERE state IN ('pending', 'checking')
@@ -51,8 +51,8 @@ pub async fn obsolete_groups(
 }
 
 ///|
+// language = SQL
 let wake_merge_queue_sql : String =
-  // language = SQL
   #|UPDATE merge_queue_entry
   #|SET poll_after = 0
   #|WHERE id IN (
@@ -91,8 +91,8 @@ async fn queue_entries(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Array[Entry] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT q.id, m.number, m.title
     $|\{active_queue_entries}
     #|ORDER BY q.priority, q.id
@@ -120,8 +120,8 @@ async fn active_group(
   tx : @database.DbReadSnapshot,
   entry_id : Int64,
 ) -> Candidate? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, state, head_sha
     #|FROM merge_queue_group
     #|WHERE entry_id = $1
@@ -144,8 +144,8 @@ async fn group_runs(
   tx : @database.DbReadSnapshot,
   group_id : Int64,
 ) -> Array[RunNumber] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT number
     #|FROM pipeline_current_run
     #|WHERE merge_group_id = $1
@@ -159,8 +159,8 @@ pub async fn fail_group(
   reason : String,
   entry : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_group
     #|SET state = 'failed',
     #|  last_error = $1
@@ -170,8 +170,8 @@ pub async fn fail_group(
 }
 
 ///|
+// language = SQL
 let clear_queue_batch_sql : String =
-  // language = SQL
   #|UPDATE merge_queue_entry
   #|SET
   #|  batch_base_sha = NULL,
@@ -187,8 +187,8 @@ pub async fn clear_batch(tx : @database.DbTransaction, entry : Int64) -> Int32 {
 
 ///|
 pub async fn deactivate(tx : @database.DbTransaction, entry : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET active = FALSE
     #|WHERE id = $1
@@ -202,8 +202,8 @@ pub async fn fail_queued_job(
   reason : String,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_job
     #|SET
     #|  status = 'failed',
@@ -219,8 +219,8 @@ pub async fn poll_merge(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET comparison_poll_after = 0,
     #|  checks_poll_after = 0
@@ -234,8 +234,8 @@ pub async fn active_entry(
   merge_id : Int64,
   entry : Int64,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM merge_queue_entry
     #|WHERE merge_request_id = $1
@@ -252,8 +252,8 @@ pub async fn approved_source(
   check_generation : Int64,
   source : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT a.user_id
     #|FROM merge_execution_approval a
     #|JOIN "user" u ON u.id = a.user_id
@@ -271,8 +271,8 @@ pub async fn approved_source(
 }
 
 ///|
+// language = SQL
 let active_queue_entries : String =
-  // language = SQL
   #|FROM merge_queue_entry q
   #|JOIN merge_request m ON m.id = q.merge_request_id
   #|WHERE m.repository_id = $1

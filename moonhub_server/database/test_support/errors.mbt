@@ -15,14 +15,14 @@ pub fn server_error_details(error : Error) -> ServerErrorDetails raise {
 
 ///|
 pub async fn simulate_database_error(kind : String, detail : String) -> Unit {
+  // language = SQL
   let check_connection_sql =
-    // language = SQL
     #|SELECT 1
+  // language = SQL
   let cast_to_bigint_sql =
-    // language = SQL
     #|SELECT $1::text::bigint
+  // language = SQL
   let select_text_sql =
-    // language = SQL
     #|SELECT $1::text AS value
   @async.with_task_group(group => {
     let db = @database.open_configured_database(

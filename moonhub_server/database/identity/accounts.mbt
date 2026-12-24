@@ -1,7 +1,7 @@
 ///|
 pub async fn has_site_admin(client : @database.Database) -> Bool {
+  // language = SQL
   let admin_sql =
-    // language = SQL
     #|SELECT id
     #|FROM "user"
     #|WHERE is_site_admin = TRUE
@@ -16,8 +16,8 @@ pub async fn insert_root_invitation(
   name_key : String,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  kind,
     #|  email,
@@ -47,8 +47,8 @@ pub async fn insert_root_invitation(
 ///|
 fn login_query(by_email : Bool) -> String {
   let column = if by_email { "email" } else { "name_key" }
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM (
     #|  SELECT id, password_hash, status, FALSE AS invitation
@@ -103,11 +103,11 @@ pub async fn recheck_login(
   identifier : String,
   by_email : Bool,
 ) -> LoginCredential? {
+  // language = SQL
   let lock_user =
-    // language = SQL
     #|SELECT id FROM "user" WHERE id = $1 FOR SHARE
+  // language = SQL
   let lock_invitation =
-    // language = SQL
     #|SELECT id FROM invitation WHERE id = $1 FOR SHARE
   let login_sql = login_query(by_email)
   let params : Array[&@pgclient.ToSql] = [identifier, identifier]
@@ -123,8 +123,8 @@ pub async fn session_user(
   client : @database.Database,
   token_hash : String,
 ) -> @domain.CurrentUser? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  "user".id,
     #|  "user".name_key,
@@ -157,8 +157,8 @@ pub async fn invitation_session(
   client : @database.Database,
   token_hash : String,
 ) -> InvitationSession? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  invitation_session.id,
     #|  invitation_session.invitation_id,
@@ -188,8 +188,8 @@ pub async fn revoke_session(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE session
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE token_hash = $1
@@ -202,8 +202,8 @@ pub async fn revoke_invitation_session(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation_session
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE token_hash = $1
@@ -216,8 +216,8 @@ pub async fn personal_namespace_exists(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM team
     #|WHERE name_key = $1
@@ -231,8 +231,8 @@ pub async fn insert_personal_namespace(
   name_key : String,
   display_name : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ($1, $2, 'personal')
     #|ON CONFLICT (name_key) DO NOTHING
@@ -246,8 +246,8 @@ pub async fn ensure_namespace_owner(
   name_key : String,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES (
     #|  (
@@ -280,8 +280,8 @@ pub async fn find_invitation(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Invitation? {
+  // language = SQL
   let invitation_sql =
-    // language = SQL
     #|SELECT
     #|  id,
     #|  kind AS kind,
@@ -319,8 +319,8 @@ pub async fn insert_invited_user(
   password_hash : String,
   is_site_admin : Bool,
 ) -> @domain.CurrentUser? {
+  // language = SQL
   let create_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (name_key, display_name, email, password_hash, is_site_admin, status)
     #|VALUES ($1, $2, $3, $4, $5, 'active')
     #|ON CONFLICT DO NOTHING
@@ -350,8 +350,8 @@ pub async fn upsert_member(
   user_id : @domain.UserId,
   role : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT (team_id, user_id) DO UPDATE
@@ -366,8 +366,8 @@ pub async fn accept_invitation(
   user_id : @domain.UserId,
   invitation_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  status = 'accepted',
@@ -383,8 +383,8 @@ pub async fn end_invitation_sessions(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation_session
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE invitation_id = $1
@@ -396,8 +396,8 @@ pub async fn namespace_reserved(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT 1
     #|FROM "user"
     #|WHERE name_key = $1
@@ -419,8 +419,8 @@ pub async fn insert_team(
   name_key : String,
   display_name : String,
 ) -> Int64? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ($1, $2, 'org')
     #|ON CONFLICT (name_key) DO NOTHING
@@ -436,8 +436,8 @@ pub async fn insert_team_owner(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES ($1, $2, 'owner')
   let params : Array[&@pgclient.ToSql] = [team_id, user_id.0]
@@ -460,8 +460,8 @@ pub async fn all_teams(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[TeamSummary] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  team.id,
     #|  team.name_key,
@@ -481,8 +481,8 @@ pub async fn member_teams(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[TeamSummary] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  team.id,
     #|  team.name_key,
@@ -502,8 +502,8 @@ pub async fn find_team(
   client : @database.Database,
   name_key : String,
 ) -> TeamSummary? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, name_key, display_name, kind AS kind
     #|FROM team
     #|WHERE name_key = $1
@@ -519,8 +519,8 @@ pub async fn find_team(
 }
 
 ///|
+// language = SQL
 let team_role_sql : String =
-  // language = SQL
   #|SELECT role
   #|FROM team_member
   #|WHERE team_id = $1
@@ -543,8 +543,8 @@ pub async fn team_role_tx(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> String? {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{team_role_sql}
     #|FOR SHARE
   tx
@@ -557,8 +557,8 @@ pub async fn team_members(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[TeamMemberSummary] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT "user".name_key, "user".display_name, "user".email, team_member.role AS role
     #|FROM team_member
     #|JOIN "user" ON "user".id = team_member.user_id
@@ -583,8 +583,8 @@ pub async fn invitations(
   client : @database.Database,
   team_id : Int64,
 ) -> Array[InvitationSummary] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  invitation.id,
     #|  NULLIF(invitation.email, '-') AS email,
@@ -649,8 +649,8 @@ pub async fn find_recipient(
   by_email : Bool,
 ) -> Recipient? {
   let column = if by_email { "email" } else { "name_key" }
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, name_key, email
     #|FROM "user"
     $|WHERE \{column} = $1
@@ -670,8 +670,8 @@ pub async fn is_member(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT 1
     #|FROM team_member
     #|WHERE team_id = $1
@@ -685,8 +685,8 @@ pub async fn expire_invitations(
   team_id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET status = 'expired'
     #|WHERE status = 'sent'
@@ -706,8 +706,8 @@ pub async fn invite_member(
   actor_id : @domain.UserId,
   user_id : @domain.UserId,
 ) -> Int64? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  kind,
     #|  email,
@@ -752,8 +752,8 @@ pub async fn invitation_team(
   invitation_id : Int64,
   team_id : Int64,
 ) -> Int64? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT team_id
     #|FROM invitation
     #|WHERE id = $1
@@ -769,8 +769,8 @@ pub async fn revoke_invitation(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  status = 'revoked',
@@ -785,8 +785,8 @@ pub async fn revoke_invitation_sessions(
   tx : @database.DbTransaction,
   invitation_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation_session
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE invitation_id = $1
@@ -800,8 +800,8 @@ pub async fn insert_session(
   user_id : @domain.UserId,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO session (user_id, token_hash, expires_at)
     #|VALUES
     #|  (
@@ -821,8 +821,8 @@ pub async fn insert_invitation_session(
   invitation_id : Int64,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation_session (invitation_id, token_hash, expires_at)
     #|VALUES
     #|  (
@@ -841,8 +841,8 @@ pub async fn active_user_by_name(
   client : @database.Database,
   name_key : String,
 ) -> @domain.CurrentUser? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, name_key, display_name, is_site_admin
     #|FROM "user"
     #|WHERE name_key = $1

@@ -4,8 +4,8 @@ pub async fn group_run(
   id : Int64,
   path : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM pipeline_run
     #|WHERE merge_group_id = $1
@@ -17,8 +17,8 @@ pub async fn group_run(
 pub async fn obsolete_group_runs(
   client : @database.Database,
 ) -> Array[CheckRunId] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT p.id
     #|FROM pipeline_current_run p
     #|JOIN merge_queue_group g ON g.id = p.merge_group_id
@@ -60,8 +60,8 @@ fn decode_group_candidate(row : @pgclient.Row) -> GroupCandidate raise {
 
 ///|
 pub async fn next_group(client : @database.Database) -> GroupCandidate? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  g.*,
     #|  m.target_branch,
@@ -86,8 +86,8 @@ pub async fn next_group(client : @database.Database) -> GroupCandidate? {
 
 ///|
 pub async fn defer_group(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_group
     #|SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 5
     #|WHERE id = $1
@@ -101,8 +101,8 @@ pub async fn group_current(
   id : Int64,
   source_id : @ids.RepositoryId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT g.id
     #|FROM merge_queue_group g
     #|JOIN merge_queue_entry q ON q.id = g.entry_id
@@ -115,8 +115,8 @@ pub async fn group_current(
 }
 
 ///|
+// language = SQL
 let update_merge_queue_group_sql : String =
-  // language = SQL
   #|UPDATE merge_queue_group
   #|SET state = 'checking',
   #|  last_error = $1
@@ -137,8 +137,8 @@ pub async fn wake_queue_entry(
   tx : @database.DbTransaction,
   entry_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_queue_entry
     #|SET poll_after = 0
     #|WHERE id = $1

@@ -6,8 +6,8 @@ pub async fn record_audit(
   kind : String,
   detail : String,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_audit (repository_id, actor_id, kind, detail)
     #|VALUES ($1, $2, $3, $4)
   ignore(tx.execute(sql, params=[repository_id.0, actor_id.0, kind, detail]))
@@ -29,8 +29,8 @@ pub async fn deleted_body(
   comment : Int64,
   merge_id : Int64,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT (detail::jsonb ->> 'body') AS body
     #|FROM repository_audit
     #|WHERE repository_id = $1

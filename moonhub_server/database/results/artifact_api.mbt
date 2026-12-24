@@ -24,8 +24,8 @@ pub async fn latest_run(
   repo : @domain.RepositoryId,
   public_run : @ids.PublicRunId,
 ) -> @ids.RunId? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
@@ -46,14 +46,14 @@ pub async fn list_run_artifacts(
   page : Int64,
   per_page : Int64,
 ) -> ArtifactPage {
+  // language = SQL
   let count_visible_artifacts_sql =
-    // language = SQL
     $|\{visible_run_artifacts_sql}
     #|SELECT count(*) n
     #|FROM visible_artifacts
     #|WHERE ($3 = '' OR name = $3)
+  // language = SQL
   let select_visible_artifacts_sql =
-    // language = SQL
     $|\{visible_run_artifacts_sql}
     #|SELECT
     #|  a.*,
@@ -105,8 +105,8 @@ pub async fn api_artifact_exists(
   repo : @domain.RepositoryId,
   now : Int64,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT a.id
     #|FROM pipeline_artifact a
     #|JOIN pipeline_current_run r ON r.id = a.run_id
@@ -124,8 +124,8 @@ pub async fn api_download_count(
   attempt : @ids.AttemptId,
   now : Int64,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_artifact_api_capability c
     #|JOIN pipeline_api_runtime g ON g.token_hash = c.api_hash
@@ -142,8 +142,8 @@ pub async fn grant_api_download(
   id : Int64,
   expires : Int64,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_artifact_api_capability (token_hash, api_hash, artifact_id, expires_ms)
     #|VALUES ($1, $2, $3, $4)
   ignore(tx.execute(sql, params=[hash, digest, id, expires]))
@@ -156,8 +156,8 @@ pub async fn api_download_grant(
   id : Int64,
   now : Int64,
 ) -> (String, @ids.RunId)? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT c.api_hash, a.run_id
     #|FROM pipeline_artifact_api_capability c
     #|JOIN pipeline_artifact a ON a.id = c.artifact_id

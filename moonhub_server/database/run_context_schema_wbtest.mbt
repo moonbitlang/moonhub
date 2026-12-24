@@ -1,7 +1,7 @@
 ///|
 async test "baseline keeps missing run context explicit and immutable" {
+  // language = SQL
   let insert_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'alice', 'Alice', 'hash');
     #|
@@ -40,8 +40,8 @@ async test "baseline keeps missing run context explicit and immutable" {
     #|    'original source',
     #|    '{"name":"Legacy","jobs":[]}'
     #|  );
+  // language = SQL
   let update_pipeline_run_sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET context_json = '{}'
     #|WHERE id = 1

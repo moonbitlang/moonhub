@@ -3,8 +3,8 @@ pub async fn requester(
   client : @database.Database,
   requester_id : Int64,
 ) -> Actor? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, name_key, display_name, is_site_admin
     #|FROM "user"
     #|WHERE id = $1
@@ -28,8 +28,8 @@ pub async fn running_job(
   name : String,
   stage_token : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT r.id
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -52,8 +52,8 @@ pub async fn publish(
   branch : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET
     #|  ready = TRUE,
@@ -65,8 +65,8 @@ pub async fn publish(
 
 ///|
 pub async fn finish_job(tx : @database.DbTransaction, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET
     #|  status = 'succeeded',
@@ -79,8 +79,8 @@ pub async fn finish_job(tx : @database.DbTransaction, id : Int64) -> Int32 {
 
 ///|
 pub async fn has_jobs(client : @database.Database) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT repository_id
     #|FROM repository_job
     #|WHERE status IN ('pending', 'running')
@@ -90,8 +90,8 @@ pub async fn has_jobs(client : @database.Database) -> Unit? {
 
 ///|
 pub async fn next_job(client : @database.Database) -> RepositoryJob? {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{repository_job_select}
     #|WHERE j.status IN ('pending', 'running')
     #|ORDER BY r.id
@@ -107,8 +107,8 @@ pub async fn claim_job(
   status : String,
   stage_token : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET
     #|  status = 'running',
@@ -130,8 +130,8 @@ pub async fn fail_job(
   status : String,
   stage_token : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET
     #|  status = 'failed',

@@ -1,30 +1,30 @@
 ///|
 async test "PostgreSQL bound parameters, row types and transaction rollback" {
+  // language = SQL
   let select_params_sql =
-    // language = SQL
     #|SELECT
     #|  $1::text AS text,
     #|  $2::bigint AS number,
     #|  $3::boolean AS yes,
     #|  NULL::text AS missing,
     #|  'literal ?' AS literal
+  // language = SQL
   let aggregate_values_sql =
-    // language = SQL
     #|SELECT
     #|  SUM(n)::bigint AS total,
     #|  max(n) AS high,
     #|  min(n) AS low,
     #|  ($4::text::jsonb ->> 'missing') IS NULL AS missing
     #|FROM (VALUES ($1::bigint), ($2), ($3)) AS numbers(n)
+  // language = SQL
   let create_moonhub_test_rollback_sql =
-    // language = SQL
     #|CREATE TABLE moonhub_test_rollback (id bigint PRIMARY KEY)
+  // language = SQL
   let insert_moonhub_test_rollback_sql =
-    // language = SQL
     #|INSERT INTO moonhub_test_rollback
     #|VALUES ($1)
+  // language = SQL
   let find_rollback_table_sql =
-    // language = SQL
     #|SELECT to_regclass('moonhub_test_rollback')::text AS name
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
     fail("MOONHUB_TEST_POSTGRES_CONFIG is required")
@@ -65,18 +65,18 @@ async test "PostgreSQL bound parameters, row types and transaction rollback" {
 
 ///|
 async test "PostgreSQL read snapshots bypass write coordination and retain one view" {
+  // language = SQL
   let update_user_sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET display_name = 'Updated'
     #|WHERE id = 1
+  // language = SQL
   let query_sql =
-    // language = SQL
     #|SELECT
     #|  current_setting('transaction_isolation') AS isolation,
     #|  current_setting('transaction_read_only') AS read_only
+  // language = SQL
   let select_display_name_sql =
-    // language = SQL
     #|SELECT display_name
     #|FROM "user"
     #|WHERE id = 1
@@ -135,17 +135,17 @@ async test "PostgreSQL read snapshots bypass write coordination and retain one v
 
 ///|
 async test "PostgreSQL read snapshot errors and cancellation return the only connection" {
+  // language = SQL
   let create_snapshot_write_is_forbidden_sql =
-    // language = SQL
     #|CREATE TABLE snapshot_write_is_forbidden (id bigint)
+  // language = SQL
   let select_one_sql =
-    // language = SQL
     #|SELECT 1::bigint AS n
+  // language = SQL
   let probe_sql =
-    // language = SQL
     #|SELECT 1
+  // language = SQL
   let select_two_sql =
-    // language = SQL
     #|SELECT 2::bigint AS n
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(config) else {
     fail("MOONHUB_TEST_POSTGRES_CONFIG is required")

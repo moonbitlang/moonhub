@@ -1,7 +1,7 @@
 ///|
 async test "baseline projects discussion targets and preserves notification read state" {
+  // language = SQL
   let insert_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash, email)
     #|VALUES
     #|  (1, 'alice', 'Alice', 'hash', 'alice@example.invalid'),
@@ -51,56 +51,56 @@ async test "baseline projects discussion targets and preserves notification read
     #|
     #|UPDATE collaboration_notification
     #|SET read_at = '2026-10-17 00:00:00';
+  // language = SQL
   let select_collaboration_notification_sql =
-    // language = SQL
     #|SELECT id, read_at
     #|FROM collaboration_notification
     #|ORDER BY id
+  // language = SQL
   let count_emails_sql =
-    // language = SQL
     #|SELECT COUNT(*) AS n
     #|FROM email_outbox
+  // language = SQL
   let select_activity_event_sql =
-    // language = SQL
     #|SELECT discussion_id, comment_id
     #|FROM collaboration_event
     #|WHERE event_key = 'merge-activity:11'
+  // language = SQL
   let select_discussion_event_sql =
-    // language = SQL
     #|SELECT discussion_id, comment_id
     #|FROM collaboration_event
     #|WHERE event_key = 'merge-discussion:10:2'
+  // language = SQL
   let insert_merge_activity_sql =
-    // language = SQL
     #|INSERT INTO merge_activity (id, merge_request_id, actor_id, kind, body, version, discussion_id)
     #|VALUES (13, 1, 2, 'comment', 'New reply', 1, 10)
+  // language = SQL
   let update_merge_discussion_sql =
-    // language = SQL
     #|UPDATE merge_discussion
     #|SET resolved = FALSE,
     #|  state_version = 3,
     #|  state_actor_id = 2
     #|WHERE id = 10
+  // language = SQL
   let select_email_outbox_sql =
-    // language = SQL
     #|SELECT body
     #|FROM email_outbox
     #|ORDER BY id DESC
     #|LIMIT 1
+  // language = SQL
   let delete_merge_request_sql =
-    // language = SQL
     #|DELETE FROM merge_request
     #|WHERE id = 1
+  // language = SQL
   let select_collaboration_event_sql =
-    // language = SQL
     #|SELECT *
     #|FROM collaboration_event
+  // language = SQL
   let select_merge_discussion_sql =
-    // language = SQL
     #|SELECT *
     #|FROM merge_discussion
+  // language = SQL
   let select_merge_activity_sql =
-    // language = SQL
     #|SELECT *
     #|FROM merge_activity
   @async.with_task_group(group => {

@@ -404,6 +404,11 @@ fn parse_job(
     }
     labels
   }
+  if runs_on.any(label => label.has_suffix("-slim")) {
+    raise InvalidWorkflow(
+      "\{ctx}.runs-on: -slim runner selectors were removed; use the matching regular Ubuntu or Debian VM label",
+    )
+  }
   guard runs_on.contains("self-hosted") &&
     runs_on.length() <= 8 &&
     runs_on.all(label => {

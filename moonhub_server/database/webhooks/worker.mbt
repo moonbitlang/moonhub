@@ -15,8 +15,8 @@ pub async fn claim_delivery(
   tx : @database.DbTransaction,
   lease : String,
 ) -> Assignment? {
+  // language = SQL
   let expire_deliveries_sql =
-    // language = SQL
     #|WITH expired AS (
     #|  SELECT id FROM webhook_delivery WHERE status = 'sending'
     #|    AND locked_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 minute','YYYY-MM-DD HH24:MI:SS')
@@ -41,8 +41,8 @@ pub async fn claim_delivery(
     #|SET completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
     #|    error = 'Delivery lease expired'
     #|FROM reclaimed d WHERE a.delivery_id = d.id AND a.attempt = d.attempts AND a.completed_at IS NULL
+  // language = SQL
   let cancel_deliveries_sql =
-    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = 'cancelled',
@@ -69,8 +69,8 @@ pub async fn claim_delivery(
     #|      AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
     #|  )
     #|ORDER BY id LIMIT 32 FOR UPDATE SKIP LOCKED)
+  // language = SQL
   let select_webhook_delivery_sql =
-    // language = SQL
     #|SELECT d.id, d.event_id, d.attempts, e.kind, e.payload, h.url,
     #|  h.secret
     #|FROM webhook_delivery d
@@ -89,8 +89,8 @@ pub async fn claim_delivery(
     #|  )
     #|ORDER BY d.next_attempt_at, d.id
     #|LIMIT 1 FOR UPDATE OF d SKIP LOCKED FOR SHARE OF h,u SKIP LOCKED FOR KEY SHARE OF r SKIP LOCKED
+  // language = SQL
   let update_webhook_delivery_sql =
-    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = 'sending',
@@ -107,8 +107,8 @@ pub async fn claim_delivery(
     #|      AND (u.is_site_admin OR EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=r.team_id
     #|        AND m.user_id=u.id AND m.role IN ('owner','admin') FOR SHARE))
     #|  ) RETURNING id
+  // language = SQL
   let insert_webhook_attempt_sql =
-    // language = SQL
     #|INSERT INTO webhook_attempt (delivery_id, attempt)
     #|VALUES ($1, $2)
   // Restarted/expired attempts remain visible, and can be retried at least once.
@@ -145,16 +145,16 @@ pub async fn finish_delivery(
   code : Int32,
   error : String,
 ) -> Unit {
+  // language = SQL
   let current =
-    // language = SQL
     #|WITH owned AS MATERIALIZED (
     #|  SELECT id,locked_at FROM webhook_delivery WHERE id=$1 AND status='sending'
     #|    AND lease=$2 AND attempts=$3 FOR UPDATE
     #|)
     #|SELECT id FROM owned WHERE locked_at >
     #|  to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 minute','YYYY-MM-DD HH24:MI:SS')
+  // language = SQL
   let update_webhook_attempt_sql =
-    // language = SQL
     #|UPDATE webhook_attempt
     #|SET
     #|  response_code = $1,
@@ -163,8 +163,8 @@ pub async fn finish_delivery(
     #|WHERE delivery_id = $3
     #|  AND attempt = $4
     #|  AND completed_at IS NULL
+  // language = SQL
   let update_webhook_delivery_sql =
-    // language = SQL
     #|UPDATE webhook_delivery
     #|SET
     #|  status = CASE
@@ -215,8 +215,8 @@ pub async fn finish_delivery(
 
 ///|
 pub async fn is_current(client : @database.Database, job : Assignment) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT d.id
     #|FROM webhook_delivery d
     #|JOIN repository_webhook h ON h.id = d.webhook_id

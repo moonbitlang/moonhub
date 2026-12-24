@@ -1,32 +1,32 @@
 ///|
 async test "baseline disables self approval and validates policy updates" {
+  // language = SQL
   let insert_branch_rule_sql =
-    // language = SQL
     #|INSERT INTO branch_rule (repository_id, branch, required_approvals)
     #|VALUES (1, 'main', 1);
     #|
     #|INSERT INTO branch_required_check (repository_id, branch, workflow_path)
     #|VALUES (1, 'main', '.github/workflows/check.yml');
+  // language = SQL
   let select_approval_settings_sql =
-    // language = SQL
     #|SELECT required_approvals, allow_self_approval
     #|FROM branch_rule
     #|WHERE repository_id = 1
     #|  AND branch = 'main'
+  // language = SQL
   let select_branch_required_check_sql =
-    // language = SQL
     #|SELECT workflow_path
     #|FROM branch_required_check
+  // language = SQL
   let set_invalid_self_approval_sql =
-    // language = SQL
     #|UPDATE branch_rule
     #|SET allow_self_approval = 2
+  // language = SQL
   let enable_self_approval_sql =
-    // language = SQL
     #|UPDATE branch_rule
     #|SET allow_self_approval = TRUE
+  // language = SQL
   let select_branch_rule_sql =
-    // language = SQL
     #|SELECT allow_self_approval
     #|FROM branch_rule
   @db_test.with_ssh_test_db(fresh=true, pool => {

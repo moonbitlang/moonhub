@@ -1,15 +1,15 @@
 ///|
 pub async fn reject_issue_closure(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE issue_activity ADD CONSTRAINT reject_issue_close CHECK (kind <> 'close')
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn allow_issue_closure(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE issue_activity DROP CONSTRAINT reject_issue_close
   client.batch_execute(sql)
 }
@@ -20,8 +20,8 @@ pub async fn grant_team_membership(
   scope_team_id : Int64,
   admin_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES ($1, $2, 'member')
   client.execute(sql, params=[scope_team_id, admin_id.0])
@@ -32,8 +32,8 @@ pub async fn linked_issue_id(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT issue_id
     #|FROM merge_request
     #|WHERE id = $1
@@ -45,8 +45,8 @@ pub async fn seed_issue_attachment(
   client : @database.Database,
   id : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO attachment (
     #|  id,
     #|  repository_id,
@@ -66,8 +66,8 @@ pub async fn reject_attachment_link(
   client : @database.Database,
   rejected : String,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     $|ALTER TABLE attachment_reference ADD CONSTRAINT reject_link CHECK (attachment_id <> '\{rejected}')
   client.batch_execute(sql)
 }
@@ -82,8 +82,8 @@ pub async fn issue_attachment_ids(
   client : @database.Database,
   before_id : @ids.IssueId,
 ) -> IssueAttachmentIdsRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT attachment_id
     #|FROM attachment_reference
     #|WHERE issue_id = $1
@@ -96,8 +96,8 @@ pub async fn comment_body(
   client : @database.Database,
   comment_id : Int64,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT body
     #|FROM merge_activity
     #|WHERE id = $1
@@ -106,8 +106,8 @@ pub async fn comment_body(
 
 ///|
 pub async fn comment_audit_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM repository_audit
     #|WHERE kind = 'mr_comment_deleted'
@@ -116,8 +116,8 @@ pub async fn comment_audit_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn remove_alice_membership(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM team_member
     #|WHERE team_id = 1
     #|  AND user_id = 1
@@ -126,16 +126,16 @@ pub async fn remove_alice_membership(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn restore_alice_membership(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES (1, 1, 'owner')
   client.execute(sql)
 }
 
 ///|
+// language = SQL
 let update_merge_job_sql : String =
-  // language = SQL
   #|UPDATE merge_job
   #|SET status = 'running',
   #|  result_sha = $1
@@ -155,8 +155,8 @@ pub async fn merge_activity_count(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM merge_activity
     #|WHERE merge_request_id = $1
@@ -170,8 +170,8 @@ pub async fn remove_team_member(
   scope_team_id : Int64,
   alice_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM team_member
     #|WHERE team_id = $1
     #|  AND user_id = $2
@@ -183,8 +183,8 @@ pub async fn seed_versioned_merge(
   client : @database.Database,
   sha : String,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_request (
     #|  id,
     #|  repository_id,
@@ -216,8 +216,8 @@ pub async fn seed_versioned_merge(
 
 ///|
 pub async fn reset_merge_version(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET current_version = 1
     #|WHERE id = 2
@@ -236,8 +236,8 @@ pub async fn merge_activity_rows(
   client : @database.Database,
   mr_id : Int64,
 ) -> MergeActivityRowsRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM merge_activity
     #|WHERE merge_request_id = $1
@@ -252,8 +252,8 @@ pub async fn merge_activity_rows(
 
 ///|
 pub async fn review_event_count(client : @database.Database) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM collaboration_event
     #|WHERE kind = 'retargeted'
@@ -263,8 +263,8 @@ pub async fn review_event_count(client : @database.Database) -> Bool {
 
 ///|
 pub async fn remove_bob_membership(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM team_member
     #|WHERE team_id = 1
     #|  AND user_id = 2
@@ -273,8 +273,8 @@ pub async fn remove_bob_membership(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn reject_notifications(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE collaboration_notification ADD CONSTRAINT reject_notifications CHECK (false) NOT VALID
   client.batch_execute(sql)
 }
@@ -284,8 +284,8 @@ pub async fn seed_merge_check(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path)
     #|VALUES ($1, 1, 1, '.github/workflows/check.yml')
   client.execute(sql, params=[mr_id])
@@ -293,8 +293,8 @@ pub async fn seed_merge_check(
 
 ///|
 pub async fn fail_merge_checks(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'failure'
@@ -303,8 +303,8 @@ pub async fn fail_merge_checks(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn time_out_merge_checks(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'timed_out'
@@ -313,8 +313,8 @@ pub async fn time_out_merge_checks(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn viewed_file_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COUNT(*) AS n
     #|FROM merge_viewed_file
   client.query_one(sql).get_name("n")
@@ -325,8 +325,8 @@ pub async fn publish_repository(
   client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'public'
     #|WHERE id = $1
@@ -338,8 +338,8 @@ pub async fn delete_merge_request(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM merge_request
     #|WHERE id = $1
   client.execute(sql, params=[mr_id])
@@ -351,8 +351,8 @@ pub async fn fail_workflow_check(
   mr_id : Int64,
   workflow_path : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'failure'
@@ -366,8 +366,8 @@ pub async fn succeed_workflow_checks(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'success'
@@ -377,8 +377,8 @@ pub async fn succeed_workflow_checks(
 
 ///|
 pub async fn poll_all_checks(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET checks_poll_after = 0
   client.execute(sql)
@@ -395,8 +395,8 @@ pub async fn workflow_event_status(
   client : @database.Database,
   reopened_id : Int64,
 ) -> WorkflowEventStatusRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT workflow_event, workflow_event_pending
     #|FROM merge_request
     #|WHERE id = $1
@@ -409,8 +409,8 @@ pub async fn workflow_event_status(
 
 ///|
 pub async fn execution_approval_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM merge_execution_approval
   client.query_all(sql).length()
@@ -423,8 +423,8 @@ pub async fn linked_attachment_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn issue_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM issue
   client.query_all(sql).length()
@@ -438,8 +438,8 @@ pub async fn seed_failed_merge(
   version : Int64,
   error : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_job (merge_request_id, actor_id, version, status, last_error)
     #|VALUES ($1, $2, $3, 'failed', $4)
   client.execute(sql, params=[mr_id, actor_id.0, version, error])
@@ -451,8 +451,8 @@ pub async fn block_revision(
   reason : String,
   mr_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_revision
     #|SET block_reason = $1
     #|WHERE merge_request_id = $2
@@ -467,8 +467,8 @@ pub async fn seed_error_activity(
   body : String,
   version : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version)
     #|VALUES ($1, $2, 'merge_failed', $3, $4)
   client.execute(sql, params=[mr_id, actor_id.0, body, version])
@@ -476,16 +476,16 @@ pub async fn seed_error_activity(
 
 ///|
 pub async fn reject_issue_write(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE issue ADD CONSTRAINT "private-secret-database-path" CHECK (false) NOT VALID
   client.execute(sql)
 }
 
 ///|
 pub async fn succeed_first_run(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET conclusion = 'success'
     #|WHERE number = 1
@@ -497,8 +497,8 @@ pub async fn seed_job_environment(
   client : @database.Database,
   environment_json : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_job_environment (job_id, environment_json)
     #|SELECT id, $1
     #|FROM pipeline_job
@@ -514,8 +514,8 @@ pub async fn seed_provider_environment(
   environment_json : String,
   default_image : Bool,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_provider_environment (provider_id, name, environment_json, labels_json, is_default)
     #|VALUES ($1, $2, $3, '[]', $4)
   client.execute(sql, params=[
@@ -530,8 +530,8 @@ pub async fn seed_merge_comment(
   actor_id : @ids.UserId,
   body : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, version, kind, body)
     #|VALUES ($1, $2, 1, 'comment', $3)
   client.execute(sql, params=[mr_id, actor_id.0, body])
@@ -542,8 +542,8 @@ pub async fn poll_comparison(
   client : @database.Database,
   mr_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET comparison_poll_after = 0
     #|WHERE id = $1
@@ -557,8 +557,8 @@ pub async fn seed_anchor_comment(
   actor_id : @ids.UserId,
   body : String,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version)
     #|VALUES ($1, $2, 'comment', $3, 1)
     #|RETURNING id
@@ -571,8 +571,8 @@ pub async fn change_discussion_anchor(
   anchor : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_discussion
     #|SET
     #|  anchor = jsonb_set($1::text::jsonb, '{new_path}', to_jsonb('missing.txt'::text))::text
@@ -586,8 +586,8 @@ pub async fn delete_issue_number(
   repo : @ids.RepositoryId,
   number : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM issue WHERE repository_id=$1 AND number=$2
   db.execute(sql, params=[repo.0, number])
 }

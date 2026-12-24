@@ -16,8 +16,8 @@ pub async fn invitation_credentials(
   invitation_id : Int64,
   team_id : Int64,
 ) -> InvitationCredentials? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  i.email,
     #|  i.name_key,

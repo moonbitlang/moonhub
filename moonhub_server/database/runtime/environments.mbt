@@ -11,8 +11,8 @@ pub async fn rerun_environment_change(
   tx : @database.DbReadSnapshot,
   run_id : RunId,
 ) -> RerunEnvironmentChange {
+  // language = SQL
   let query =
-    // language = SQL
     #|WITH pinned_jobs AS (
     #|  SELECT j.id, j.requires_containers, r.repository_id,
     #|    saved.environment_json
@@ -121,8 +121,8 @@ pub async fn rerun_environment_changes(
   repository_id : @domain.RepositoryId,
   numbers : Array[RunNumber],
 ) -> Map[RunNumber, RerunEnvironmentChange] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, number
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
@@ -151,8 +151,8 @@ pub async fn provider_environments(
   tx : @database.DbReadSnapshot,
   provider_id : Int64,
 ) -> Array[@environment.Profile] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, environment_json,
     #|  is_default
     #|FROM pipeline_provider_environment
@@ -175,8 +175,8 @@ pub async fn linux_provider(
   tx : @database.DbReadSnapshot,
   provider_id : Int64,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT 1
     #|FROM pipeline_provider_label
     #|WHERE provider_id = $1
@@ -190,8 +190,8 @@ pub async fn has_provider_label(
   provider_id : Int64,
   label : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT 1
     #|FROM pipeline_provider_label
     #|WHERE provider_id = $1
@@ -205,8 +205,8 @@ pub async fn delete_environment_profile(
   id : Int64,
   provider_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM pipeline_provider_environment
     #|WHERE id = $1
     #|  AND provider_id = $2
@@ -218,8 +218,8 @@ pub async fn clear_profile_defaults(
   tx : @database.DbTransaction,
   provider_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_provider_environment
     #|SET name = '__editing_' || id,
     #|  is_default = FALSE
@@ -234,8 +234,8 @@ pub async fn archive_profile(
   name : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_provider_environment (
     #|  provider_id,
     #|  name,
@@ -262,8 +262,8 @@ pub async fn update_profile(
   unchanged : Bool,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_provider_environment
     #|SET
     #|  name = $1,
@@ -292,8 +292,8 @@ pub async fn insert_profile(
   is_default : Bool,
   ordinal : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_provider_environment (provider_id, name, environment_json, labels_json, is_default, ordinal)
     #|VALUES ($1, $2, $3, $4, $5, $6)
   tx.execute(sql, params=[
@@ -311,8 +311,8 @@ pub async fn publish_profiles(
   tx : @database.DbTransaction,
   provider_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_provider
     #|SET config_revision = config_revision + 1,
     #|  control_status = 'pending'
@@ -325,8 +325,8 @@ pub async fn job_environments(
   client : @database.Database,
   run_id : RunId,
 ) -> Map[String, @environment.Definition] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT j.job_key, e.environment_json
     #|FROM pipeline_job j
     #|JOIN pipeline_job_saved_runner_image e ON e.job_id = j.id

@@ -39,8 +39,8 @@ pub async fn details(
   version : Int64,
   use_rules : Bool,
 ) -> Array[Details] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT c.*, r.id AS run_id, r.number AS linked_run_number, r.workflow_name,
     #|  r.commit_sha
     #|FROM merge_check c

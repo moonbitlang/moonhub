@@ -5,8 +5,8 @@ pub async fn set_revision(
   source_changed : Bool,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  current_version = $1,
@@ -33,8 +33,8 @@ pub async fn insert_revision(
   merge_tree : String,
   block_reason : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_revision (
     #|  merge_request_id,
     #|  version,
@@ -59,8 +59,8 @@ pub async fn existing_merge(
   source : String,
   target : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM merge_request
     #|WHERE repository_id = $1
@@ -85,8 +85,8 @@ pub async fn next_merge(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> NextMerge {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_request_counter (scope_id, last_number)
     #|VALUES ($1, 1)
     #|ON CONFLICT (scope_id) DO UPDATE SET last_number = merge_request_counter.last_number + 1
@@ -107,8 +107,8 @@ pub async fn insert_merge(
   draft : Bool,
   issue_id : @ids.IssueId?,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_request (
     #|  repository_id,
     #|  number,
@@ -143,8 +143,8 @@ pub async fn discard_merge(
   repository_id : @domain.RepositoryId,
   number : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM merge_request
     #|WHERE repository_id = $1
     #|  AND number = $2
@@ -153,8 +153,8 @@ pub async fn discard_merge(
 }
 
 ///|
+// language = SQL
 let select_merge_request_sql : String =
-  // language = SQL
   #|SELECT id
   #|FROM merge_request
   #|WHERE repository_id = $1
@@ -193,8 +193,8 @@ pub async fn retarget(
   expected : @ids.MergeEditVersion,
   source_version : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  target_branch = $1,
@@ -238,8 +238,8 @@ pub async fn queued(
   client : @database.Database,
   merge_id : Int64,
 ) -> Identifier? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT q.id
     #|FROM merge_queue_entry q
     #|JOIN merge_job j ON j.merge_request_id = q.merge_request_id
@@ -256,8 +256,8 @@ pub async fn edit_merge(
   description : String,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  title = $1,
@@ -273,8 +273,8 @@ pub async fn set_draft(
   draft : Bool,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  draft = $1,
@@ -307,8 +307,8 @@ pub async fn set_merge_status(
   status : String,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  status = $1,
@@ -322,8 +322,8 @@ pub async fn advance_edit(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET edit_version = edit_version + 1
     #|WHERE id = $1
@@ -335,8 +335,8 @@ pub async fn clear_reviews(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM merge_review
     #|WHERE merge_request_id = $1
     #|  AND decision = 'approved'
@@ -348,8 +348,8 @@ pub async fn advance_checks(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET check_generation = check_generation + 1,
     #|  checks_poll_after = 0
@@ -362,8 +362,8 @@ pub async fn request_review_event(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET workflow_event = 'reopened',
     #|  workflow_event_pending = TRUE
@@ -377,8 +377,8 @@ pub async fn review_access(
   repository_id : @domain.RepositoryId,
   actor_id : @domain.UserId,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT u.id
     #|FROM "user" AS u
     #|JOIN repository AS r ON r.id = $1
@@ -396,8 +396,8 @@ pub async fn lock_merge(
   repository_id : @domain.RepositoryId,
   merge_id : Int64,
 ) -> MergeRequest {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{merge_request_select}
     #|WHERE m.repository_id = $1
     #|  AND m.id = $2
@@ -406,8 +406,8 @@ pub async fn lock_merge(
 }
 
 ///|
+// language = SQL
 let select_branch_rule_sql : String =
-  // language = SQL
   #|SELECT branch
   #|FROM branch_rule
   #|WHERE repository_id = $1
@@ -433,8 +433,8 @@ pub async fn submit_review(
   version : Int64,
   decision : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_review (merge_request_id, user_id, version, decision)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT (merge_request_id, user_id) DO UPDATE
@@ -463,8 +463,8 @@ pub async fn decisions(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Array[Decision] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT r.decision
     #|FROM merge_review AS r
     #|JOIN "user" AS u ON u.id = r.user_id
@@ -526,8 +526,8 @@ pub async fn approvals(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> Approvals? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT required_approvals
     #|FROM branch_rule
     #|WHERE repository_id = $1
@@ -540,8 +540,8 @@ pub async fn request_comparison(
   client : @database.Database,
   merge_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE merge_request
     #|SET
     #|  comparison_requested = GREATEST(comparison_requested, comparison_processed + 1),
@@ -557,8 +557,8 @@ pub async fn queue_enabled(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT branch
     #|FROM branch_rule
     #|WHERE repository_id = $1
@@ -575,8 +575,8 @@ pub async fn enqueue_job(
   actor_id : @domain.UserId,
   version : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_job (merge_request_id, actor_id, version)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT (merge_request_id) DO UPDATE
@@ -597,8 +597,8 @@ pub async fn priority(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT COALESCE(MIN(q.priority), 0) AS priority
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
@@ -614,8 +614,8 @@ pub async fn enqueue_merge(
   merge_id : Int64,
   priority : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_queue_entry (merge_request_id, priority)
     #|VALUES ($1, $2)
   tx.execute(sql, params=[merge_id, priority])

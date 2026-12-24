@@ -1,13 +1,13 @@
 ///|
+// language = SQL
 let delete_repository_sql : String =
-  // language = SQL
   #|DELETE FROM repository
   #|WHERE id = 1
 
 ///|
 async test "baseline defaults deploy keys to read only and protects credential identities" {
+  // language = SQL
   let insert_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'test', 'Test', 'hash');
     #|
@@ -20,48 +20,48 @@ async test "baseline defaults deploy keys to read only and protects credential i
     #|
     #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
     #|VALUES (1, 'existing', 'user-key', 'user-fingerprint');
+  // language = SQL
   let select_ssh_key_sql =
-    // language = SQL
     #|SELECT *
     #|FROM ssh_key
+  // language = SQL
   let insert_deploy_key_sql =
-    // language = SQL
     #|INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, creator_id)
     #|VALUES (1, 'deploy', 'deploy-key', 'deploy-fingerprint', 1)
+  // language = SQL
   let select_write_access_sql =
-    // language = SQL
     #|SELECT write_access
     #|FROM repository_deploy_key
+  // language = SQL
   let insert_duplicate_key_sql =
-    // language = SQL
     #|INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, creator_id)
     #|VALUES (2, 'duplicate', 'deploy-key', 'deploy-fingerprint', 1)
+  // language = SQL
   let insert_colliding_key_sql =
-    // language = SQL
     #|INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, creator_id)
     #|VALUES (1, 'collision', 'user-key', 'user-fingerprint', 1)
+  // language = SQL
   let insert_ssh_key_sql =
-    // language = SQL
     #|INSERT INTO ssh_key (user_id, title, public_key, fingerprint)
     #|VALUES (1, 'collision', 'deploy-key', 'deploy-fingerprint')
+  // language = SQL
   let update_ssh_key_sql =
-    // language = SQL
     #|UPDATE ssh_key
     #|SET public_key = 'deploy-key'
+  // language = SQL
   let change_key_repository_sql =
-    // language = SQL
     #|UPDATE repository_deploy_key
     #|SET repository_id = 2
+  // language = SQL
   let change_fingerprint_sql =
-    // language = SQL
     #|UPDATE repository_deploy_key
     #|SET fingerprint = 'changed'
+  // language = SQL
   let change_public_key_sql =
-    // language = SQL
     #|UPDATE repository_deploy_key
     #|SET public_key = 'changed'
+  // language = SQL
   let select_repository_deploy_key_sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_deploy_key
   @async.with_task_group(group => {

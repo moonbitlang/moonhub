@@ -3,8 +3,8 @@ pub async fn push_enabled(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT pipeline_push_enabled
     #|FROM repository
     #|WHERE id = $1
@@ -19,8 +19,8 @@ pub async fn set_push(
   enabled : Bool,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET pipeline_push_enabled = $1
     #|WHERE id = $2
@@ -32,8 +32,8 @@ pub async fn requires_push(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  (
     #|    pipeline_push_enabled = TRUE
@@ -64,8 +64,8 @@ pub async fn prepare_ref(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_ref_event (repository_id, actor_id, source_key, reference, old_sha, new_sha, state)
     #|VALUES ($1, $2, $3, $4, $5, $6, 'prepared')
   tx.execute(sql, params=[
@@ -88,8 +88,8 @@ pub async fn finish_ref(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_ref_event
     #|SET state = $1
     #|WHERE repository_id = $2
@@ -119,8 +119,8 @@ pub async fn merged_ref(
   pin : String,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_ref_event (
     #|  repository_id,
     #|  actor_id,
@@ -174,8 +174,8 @@ pub async fn ref_events(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefEvent] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_ref_event
     #|WHERE repository_id = $1
@@ -194,8 +194,8 @@ pub async fn ref_events(
 
 ///|
 pub async fn abort_ref(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_ref_event
     #|SET state = 'aborted'
     #|WHERE id = $1
@@ -208,8 +208,8 @@ pub async fn pin_ref(
   pin : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_ref_event
     #|SET state = 'ready',
     #|  pin_ref = $1

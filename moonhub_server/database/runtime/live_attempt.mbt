@@ -52,8 +52,8 @@ pub async fn live_attempt(
   execution : String,
   now : Int64,
 ) -> RunningJob? {
+  // language = SQL
   let sql =
-    // language = SQL
     $|\{attempt_select}
     #|WHERE a.id = $1
     #|  AND a.execution_id = $2

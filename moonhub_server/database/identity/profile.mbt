@@ -11,8 +11,8 @@ pub async fn user_profile(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> UserProfile? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  name_key,
     #|  display_name,
@@ -40,8 +40,8 @@ pub async fn set_display_name(
   display_name : String,
   user_id : @domain.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET
     #|  display_name = $1,
@@ -56,8 +56,8 @@ pub async fn set_time_zone(
   user_id : @domain.UserId,
   time_zone : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO user_preferences (user_id, time_zone)
     #|VALUES ($1, NULLIF($2, ''))
     #|ON CONFLICT (user_id) DO UPDATE
@@ -71,8 +71,8 @@ pub async fn rename_personal_namespace(
   display_name : String,
   name_key : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE team
     #|SET
     #|  display_name = $1,

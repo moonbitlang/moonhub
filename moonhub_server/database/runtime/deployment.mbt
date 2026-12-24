@@ -35,8 +35,8 @@ pub fn encode_deployment_snapshot(
 }
 
 ///|
+// language = SQL
 let select_pipeline_run_deployment_snapshot_sql : String =
-  // language = SQL
   #|SELECT data_json
   #|FROM pipeline_run_deployment_snapshot
   #|WHERE run_id = $1
@@ -52,8 +52,8 @@ pub async fn historical_deployment_snapshot(
 }
 
 ///|
+// language = SQL
 let select_deployment_environment_variable_sql : String =
-  // language = SQL
   #|SELECT name, value
   #|FROM deployment_environment_variable
   #|WHERE environment_id = $1
@@ -63,8 +63,8 @@ pub async fn deployment_environments(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Array[DeploymentSnapshot] {
+  // language = SQL
   let select_repository_deployment_environment_sql =
-    // language = SQL
     #|SELECT id, name
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
@@ -94,8 +94,8 @@ pub async fn insert_deployment_snapshot(
   run_id : RunId,
   snapshot : EncodedDeploymentSnapshot,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_run_deployment_snapshot (run_id, data_json)
     #|VALUES ($1, $2)
   ignore(tx.execute(sql, params=[run_id.0, snapshot.data]))
@@ -106,8 +106,8 @@ pub async fn job_environment_id(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> @v1.ResourceId? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_job_deployment
     #|WHERE job_id = $1
@@ -136,8 +136,8 @@ pub async fn insert_deployment(
   url : String,
   variables : Map[String, String],
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_job_deployment (job_id, environment_id, name, url, policy_version, state, variables_json)
     #|VALUES ($1, $2, $3, $4, 0, 'pending', $5)
   tx.execute(sql, params=[
@@ -161,8 +161,8 @@ pub async fn deployment_policy(
   environment_id : @v1.ResourceId,
   repository_id : @domain.RepositoryId,
 ) -> DeploymentPolicy? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT version, reviewers_json
     #|FROM repository_deployment_environment
     #|WHERE id = $1
@@ -182,8 +182,8 @@ pub async fn apply_policy(
   state : @v1.DeploymentState,
   job_id : JobId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job_deployment
     #|SET policy_version = $1,
     #|  state = $2
@@ -197,8 +197,8 @@ pub async fn deployment_state(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> @v1.DeploymentState {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT state
     #|FROM pipeline_job_deployment
     #|WHERE job_id = $1
@@ -211,8 +211,8 @@ pub async fn deployment_admitted(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_deployment_admission
     #|WHERE job_id = $1
@@ -224,8 +224,8 @@ pub async fn reset_deployment(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job_deployment
     #|SET state = 'pending'
     #|WHERE job_id = $1
@@ -238,8 +238,8 @@ pub async fn deployment_variables(
   tx : @database.DbTransaction,
   job_id : JobId,
 ) -> Map[String, String]? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT variables_json
     #|FROM pipeline_job_deployment
     #|WHERE job_id = $1
@@ -273,8 +273,8 @@ pub async fn deployment_gates(
   actor_id : @domain.UserId,
   run_id : RunId,
 ) -> Array[DeploymentGate] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  d.*,
     #|  j.id AS current_job_id,
@@ -326,8 +326,8 @@ pub async fn deployment_reviews(
   client : @database.Database,
   job_id : JobId,
 ) -> Array[@v1.DeploymentReview] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT actor_id, decision,
     #|  policy_version, created_at
     #|FROM pipeline_deployment_review
@@ -365,8 +365,8 @@ pub async fn deployment_for_review(
   run_id : RunId,
   repository_id : @domain.RepositoryId,
 ) -> PendingReview? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT d.*, e.reviewers_json, e.version AS current_version,
     #|  j.status
     #|FROM pipeline_job_deployment d
@@ -388,8 +388,8 @@ pub async fn deployment_for_review(
 }
 
 ///|
+// language = SQL
 let select_user_sql : String =
-  // language = SQL
   #|SELECT u.id
   #|FROM "user" u
   #|JOIN repository r ON r.id = $1
@@ -416,8 +416,8 @@ pub async fn review_exists(
   actor_id : @domain.UserId,
   decision : @v1.DeploymentDecision,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM pipeline_deployment_review
     #|WHERE job_id = $1
@@ -443,8 +443,8 @@ pub async fn record_review(
   actor_id : @domain.UserId,
   decision : @v1.DeploymentDecision,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_deployment_review (job_id, environment_id, policy_version, actor_id, decision)
     #|VALUES ($1, $2, $3, $4, $5)
   tx.execute(sql, params=[
@@ -462,8 +462,8 @@ pub async fn apply_decision(
   decision : @v1.DeploymentDecision,
   job_id : JobId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_job_deployment
     #|SET state = $1
     #|WHERE job_id = $2

@@ -20,8 +20,8 @@ pub(all) struct MailSettings {
 
 ///|
 pub async fn settings(client : @database.Database) -> MailSettings? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  transport,
     #|  smtp_host,
@@ -69,8 +69,8 @@ pub async fn claim_next_email(
   tx : @database.DbTransaction,
   worker_id : String,
 ) -> ClaimedEmail? {
+  // language = SQL
   let invalidate_reset_mail_sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  body = 'Password reset code is no longer valid.',
@@ -89,8 +89,8 @@ pub async fn claim_next_email(
     #|      AND u.status = 'active'
     #|      AND u.email = r.email
     #|  )
+  // language = SQL
   let invalidate_verification_mail_sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  body = 'Registration verification code is no longer valid.',
@@ -110,8 +110,8 @@ pub async fn claim_next_email(
     #|      AND c.redeemed_at IS NULL
     #|      AND c.revoked_at IS NULL
     #|  )
+  // language = SQL
   let transferring_sql =
-    // language = SQL
     #|EXISTS (
     #|  SELECT 1
     #|  FROM collaboration_notification n
@@ -121,8 +121,8 @@ pub async fn claim_next_email(
     #|  WHERE n.id = email_outbox.notification_id
     #|)
   // Explicit assignments and review requests bypass a discussion mute.
+  // language = SQL
   let deliverable_sql =
-    // language = SQL
     #|EXISTS (
     #|  SELECT 1
     #|  FROM collaboration_notification_visible v
@@ -137,8 +137,8 @@ pub async fn claim_next_email(
     #|    AND u.email = email_outbox.to_email
     #|    AND (e.recipient_id = u.id OR s.subscribed = TRUE)
     #|)
+  // language = SQL
   let fail_notification_mail_sql =
-    // language = SQL
     $|UPDATE email_outbox
     $|SET
     $|  status = 'failed',
@@ -149,8 +149,8 @@ pub async fn claim_next_email(
     $|  AND status = 'pending'
     $|  AND NOT \{transferring_sql}
     $|  AND NOT \{deliverable_sql}
+  // language = SQL
   let select_email_outbox_sql =
-    // language = SQL
     $|SELECT id, to_email, subject, body
     $|FROM email_outbox
     $|WHERE status = 'pending'
@@ -195,8 +195,8 @@ pub async fn claim_next_email(
     $|  )
     $|ORDER BY next_attempt_at, id
     $|LIMIT 1 FOR UPDATE SKIP LOCKED
+  // language = SQL
   let lock_mail_sql =
-    // language = SQL
     $|UPDATE email_outbox
     $|SET
     $|  locked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
@@ -214,8 +214,8 @@ pub async fn claim_next_email(
     $|  AND (template <> 'collaboration_notification'
     $|       OR (NOT \{transferring_sql} AND \{deliverable_sql}))
     $|RETURNING locked_by
+  // language = SQL
   let fail_picked_notification_sql =
-    // language = SQL
     $|\{fail_notification_mail_sql} AND id = $1
   let _ = tx.execute(invalidate_reset_mail_sql)
   ignore(tx.execute(invalidate_verification_mail_sql))
@@ -250,8 +250,8 @@ pub async fn mark_delivered(
   id : Int64,
   claim : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  status = 'sent',
@@ -278,8 +278,8 @@ pub async fn mark_failed(
   id : Int64,
   claim : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET
     #|  status = CASE WHEN attempt_count >= 10 THEN 'failed' ELSE 'pending' END,

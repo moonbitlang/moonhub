@@ -3,8 +3,8 @@ pub async fn environment_names(
   client : @database.Database,
   repository_id : @ids.RepositoryId,
 ) -> Array[String] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT name
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1
@@ -20,8 +20,8 @@ pub async fn has_environment(
   repository_id : @ids.RepositoryId,
   name : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository_deployment_environment
     #|WHERE repository_id = $1

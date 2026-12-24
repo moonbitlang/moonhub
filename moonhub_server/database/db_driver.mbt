@@ -66,8 +66,8 @@ async fn[A] Database::write(
   f : async (DbTransaction) -> A,
   retry : Bool,
 ) -> A {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SET LOCAL lock_timeout = '5s'
   for attempt = 1; ; attempt = attempt + 1 {
     let record = @pgpool.TransactionRecord()
@@ -125,8 +125,8 @@ async fn DbTransaction::acquire(
   shared : Bool,
   wait : Bool,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|WITH resource AS (SELECT hashtextextended(current_schema() || ':' || $1::text, 0) AS k)
     #|SELECT CASE WHEN $2 THEN
     #|  CASE WHEN $3 THEN pg_advisory_xact_lock_shared(k) IS NOT NULL

@@ -1,7 +1,7 @@
 ///|
 pub async fn stored_secret(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT value
     #|FROM repository_secret
   client.query_one(sql).get_name("value")
@@ -12,8 +12,8 @@ pub async fn run_definition(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT definition_json
     #|FROM pipeline_run
     #|WHERE id = $1
@@ -27,8 +27,8 @@ pub struct SecretAuditRow {
 
 ///|
 pub async fn secret_audit(client : @database.Database) -> Array[SecretAuditRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT detail
     #|FROM repository_audit
     #|WHERE kind LIKE 'secret_%'
@@ -37,8 +37,8 @@ pub async fn secret_audit(client : @database.Database) -> Array[SecretAuditRow] 
 
 ///|
 pub async fn secret_delivery_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_secret_delivery
   client.query_all(sql).length()
@@ -51,8 +51,8 @@ pub struct LogChunksRow {
 
 ///|
 pub async fn log_chunks(client : @database.Database) -> Array[LogChunksRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT content
     #|FROM pipeline_log_chunk
   client.query_all(sql).map(row => { content: row.get_name("content"), })
@@ -63,8 +63,8 @@ pub async fn grant_run_membership(
   client : @database.Database,
   bob_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|SELECT team_id, $1, 'member'
     #|FROM repository

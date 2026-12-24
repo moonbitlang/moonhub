@@ -14,8 +14,8 @@ pub async fn details(
   owner : String,
   name : String,
 ) -> Details? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT r.id, r.team_id, r.visibility, r.ready, j.status,
     #|  x.repository_id AS transfer_id
     #|FROM repository AS r

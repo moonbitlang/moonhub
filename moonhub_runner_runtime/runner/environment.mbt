@@ -4,6 +4,9 @@ fn validate_runner_environment(
   os_release : String,
   architecture : String,
 ) -> Unit raise RunnerError {
+  guard !labels.any(label => label.has_suffix("-slim")) else {
+    raise InvalidConfiguration("-slim runner labels have been retired")
+  }
   let architecture = match architecture.trim().to_owned() {
     "x86_64" | "amd64" => "x64"
     "aarch64" => "arm64"
@@ -30,17 +33,8 @@ fn validate_runner_environment(
         "ubuntu"
       }
       let version = label.split_once("-").unwrap().1.to_owned()
-      let version = if @environment.slim_selectors.contains(label) {
-        version.strip_suffix("-slim").unwrap_or(version[:]).to_owned()
-      } else {
-        version
-      }
       guard fields.get("ID") == Some(distribution) &&
-        (
-          label == "ubuntu-latest" ||
-          label == "ubuntu-slim" ||
-          fields.get("VERSION_ID") == Some(version)
-        ) else {
+        (label == "ubuntu-latest" || fields.get("VERSION_ID") == Some(version)) else {
         raise InvalidConfiguration(
           "runner image does not match the requested Linux distribution",
         )

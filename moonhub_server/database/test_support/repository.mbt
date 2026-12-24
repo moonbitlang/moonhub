@@ -6,8 +6,8 @@ pub async fn enqueue_busy_repository(
   resource_id : Int64,
   path : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path, next_attempt_at)
     #|VALUES
     #|  (
@@ -27,8 +27,8 @@ pub async fn enqueue_busy_repository(
 
 ///|
 pub async fn seed_repository_garbage(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path, next_attempt_at)
     #|VALUES
     #|  (
@@ -60,8 +60,8 @@ pub async fn seed_repository_garbage(client : @database.Database) -> Unit {
 
 ///|
 pub async fn repository_garbage_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository_file_garbage
   client.query_all(sql).length()
@@ -69,8 +69,8 @@ pub async fn repository_garbage_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn retry_repository_cleanup(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_file_garbage
     #|SET
     #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -82,8 +82,8 @@ pub async fn retry_repository_cleanup(client : @database.Database) -> Int32 {
 pub async fn outstanding_repository_cleanup(
   client : @database.Database,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository_file_garbage
     #|WHERE repository_id = 998
@@ -92,8 +92,8 @@ pub async fn outstanding_repository_cleanup(
 
 ///|
 pub async fn failed_cleanup_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository_file_garbage
     #|WHERE attempts <> 0
@@ -103,8 +103,8 @@ pub async fn failed_cleanup_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn defer_repository_cleanup(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_file_garbage
     #|SET
     #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -121,8 +121,8 @@ pub struct RepositoryCleanupFailureRow {
 pub async fn repository_cleanup_failure(
   client : @database.Database,
 ) -> RepositoryCleanupFailureRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT attempts, last_error
     #|FROM repository_file_garbage
   let row = client.query_one(sql)
@@ -134,8 +134,8 @@ pub async fn repository_cleanup_failure(
 
 ///|
 pub async fn seed_invalid_cleanup(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path)
     #|VALUES (1, 'alice', 'demo', 'git', 1, 'alice/demo.git')
   client.execute(sql)
@@ -143,8 +143,8 @@ pub async fn seed_invalid_cleanup(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_cleanup_queue(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path)
     #|VALUES
     #|  (8, 'alice', 'demo', 'git', 8, 'alice/demo.git'),
@@ -163,8 +163,8 @@ pub struct RemainingCleanupRow {
 pub async fn remaining_cleanup(
   client : @database.Database,
 ) -> Array[RemainingCleanupRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT path, attempts
     #|FROM repository_file_garbage
   client
@@ -177,8 +177,8 @@ pub async fn remaining_cleanup(
 
 ///|
 pub async fn seed_mirror(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_mirror (id, repository_id, creator_id, url, active, force_push, prune, status)
     #|VALUES (45, 1, 1, 'git@example.test:repo', FALSE, FALSE, FALSE, 'disabled')
   client.execute(sql)
@@ -189,8 +189,8 @@ pub async fn seed_rebuilt_mirror(
   client : @database.Database,
   rebuilt_scope_id : @ids.RepositoryId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_mirror (id, repository_id, creator_id, url, active, force_push, prune, status)
     #|VALUES (46, $1, 1, 'git@example.test:repo', FALSE, FALSE, FALSE, 'disabled')
   client.execute(sql, params=[rebuilt_scope_id.0])
@@ -198,16 +198,16 @@ pub async fn seed_rebuilt_mirror(
 
 ///|
 pub async fn seed_mirror_cleanup(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path)
     #|VALUES (1, 'alice', 'demo', 'mirror', 46, '.mirrors/46')
   client.execute(sql)
 }
 
 ///|
+// language = SQL
 let delete_repository_sql : String =
-  // language = SQL
   #|DELETE FROM repository
   #|WHERE id = $1
 
@@ -220,8 +220,8 @@ pub async fn delete_repository_in_transaction(
 }
 
 ///|
+// language = SQL
 let insert_repository_sql : String =
-  // language = SQL
   #|INSERT INTO repository (team_id, name)
   #|VALUES (1, 'demo')
 
@@ -232,8 +232,8 @@ pub async fn recreate_demo(client : @database.DbTransaction) -> Int32 {
 
 ///|
 pub async fn mirror_attempt_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM mirror_attempt
   client.query_all(sql).length()
@@ -241,8 +241,8 @@ pub async fn mirror_attempt_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn fail_mirror(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET status = 'failed'
     #|WHERE id = $1
@@ -255,8 +255,8 @@ pub async fn set_job_stage_token(
   replacement : String,
   job_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET stage_token = $1
     #|WHERE repository_id = $2
@@ -273,8 +273,8 @@ pub async fn delete_repository(
 
 ///|
 pub async fn expire_host_check(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE mirror_host_check
     #|SET
     #|  created_at = to_char(
@@ -292,8 +292,8 @@ pub async fn configure_mirror_host(
   status : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET host_keys = $1,
     #|  active = $2,
@@ -304,8 +304,8 @@ pub async fn configure_mirror_host(
 
 ///|
 pub async fn retry_mirror(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  next_attempt_at = to_char(
@@ -321,8 +321,8 @@ pub async fn start_mirror_sync(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  status = 'syncing',
@@ -341,8 +341,8 @@ pub async fn seed_mirror_attempt(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO mirror_attempt (mirror_id, generation, status)
     #|VALUES ($1, 1, 'syncing')
   client.execute(sql, params=[id])
@@ -353,8 +353,8 @@ pub async fn mirror_key_exists(
   client : @database.Database,
   first : Int64,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT mirror_id
     #|FROM mirror_ssh_key
     #|WHERE mirror_id = $1
@@ -363,8 +363,8 @@ pub async fn mirror_key_exists(
 
 ///|
 pub async fn database_time(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS started
   client.query_one(sql).get_name("started")
 }
@@ -381,8 +381,8 @@ pub async fn deferred_cleanup(
   client : @database.Database,
   started : String,
 ) -> DeferredCleanupRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  attempts,
     #|  last_error,
@@ -398,8 +398,8 @@ pub async fn deferred_cleanup(
 
 ///|
 pub async fn enable_push_pipeline(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET pipeline_push_enabled = TRUE
     #|WHERE team_id = 1
@@ -419,8 +419,8 @@ pub async fn ref_events_for_source(
   client : @database.Database,
   key : String,
 ) -> Array[RefEventsForSourceRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT actor_id, new_sha, state
     #|FROM repository_ref_event
     #|WHERE source_key = $1
@@ -439,8 +439,8 @@ pub async fn seed_tag_release(
   sha : String,
   actor_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_release (repository_id, tag, commit_sha, source_ref, title, draft, author_id)
     #|VALUES (1, 'v1', $1, 'refs/moonhub/releases/test', 'Version', FALSE, $2)
   client.execute(sql, params=[sha, actor_id.0])
@@ -451,8 +451,8 @@ pub async fn comparison_intent_exists(
   client : @database.Database,
   key : String,
 ) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT 1
     #|FROM merge_comparison_ref_intent
     #|WHERE source_key = $1
@@ -461,8 +461,8 @@ pub async fn comparison_intent_exists(
 
 ///|
 pub async fn hide_public_repository(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET ready = FALSE
     #|WHERE name = 'public'
@@ -471,8 +471,8 @@ pub async fn hide_public_repository(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn make_public_repo_private(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET ready = TRUE,
     #|  visibility = 'private'
@@ -482,8 +482,8 @@ pub async fn make_public_repo_private(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn restore_public_visibility(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'public'
     #|WHERE name = 'public'
@@ -495,8 +495,8 @@ pub async fn start_repository_job(
   client : @database.Database,
   job_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET status = 'running'
     #|WHERE repository_id = $1
@@ -509,8 +509,8 @@ pub async fn claim_repository_job(
   token : String,
   job_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET status = 'running',
     #|  stage_token = $1
@@ -520,8 +520,8 @@ pub async fn claim_repository_job(
 
 ///|
 pub async fn set_bob_role(client : @database.Database, role : String) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES (1, 2, $1)
     #|ON CONFLICT (team_id, user_id) DO UPDATE
@@ -531,8 +531,8 @@ pub async fn set_bob_role(client : @database.Database, role : String) -> Int32 {
 
 ///|
 pub async fn replace_demo(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository
     #|WHERE id = 1;
     #|
@@ -543,8 +543,8 @@ pub async fn replace_demo(client : @database.Database) -> Unit {
 
 ///|
 pub async fn seed_blocking_run(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  repository_id,
     #|  number,
@@ -580,16 +580,16 @@ pub async fn advance_deletion_blocker(
   client : @database.Database,
   label : String,
 ) -> Unit {
+  // language = SQL
   let update_pipeline_run_sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET status = 'completed',
     #|  conclusion = 'cancelled';
     #|
     #|INSERT INTO repository_mirror (repository_id, creator_id, url, active, force_push, prune, status)
     #|VALUES (1, 1, 'git@example.test:demo', TRUE, FALSE, FALSE, 'syncing');
+  // language = SQL
   let update_repository_mirror_sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET status = 'succeeded';
     #|
@@ -609,8 +609,8 @@ pub async fn advance_deletion_blocker(
     #|  ),
     #|  'sending'
     #|);
+  // language = SQL
   let update_webhook_delivery_sql =
-    // language = SQL
     #|UPDATE webhook_delivery
     #|SET status = 'succeeded';
   client.batch_execute(
@@ -625,8 +625,8 @@ pub async fn advance_deletion_blocker(
 
 ///|
 pub async fn seed_repository_resources(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_job (id, run_id, job_key, ordinal, status, conclusion)
     #|VALUES (1, 1, 'build', 0, 'completed', 'cancelled');
     #|
@@ -710,8 +710,8 @@ pub async fn repository_child_count(
   client : @database.Database,
   table : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     $|FROM \{table}
   guard [
@@ -727,8 +727,8 @@ pub async fn repository_child_count(
 
 ///|
 pub async fn pipeline_garbage_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_blob_garbage
   client.query_all(sql).length()
@@ -736,8 +736,8 @@ pub async fn pipeline_garbage_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_transfer_resources(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO issue (repository_id, number, author_id, title)
     #|VALUES (1, 1, 1, 'Moved issue');
     #|
@@ -791,8 +791,8 @@ pub async fn transferred_repository(
   client : @database.Database,
   table : String,
 ) -> TransferredRepositoryRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT repository_id
     $|FROM \{table}
   guard ["issue", "merge_request", "repository_release", "pipeline_run"].contains(
@@ -812,8 +812,8 @@ pub struct TransferAuditRow {
 
 ///|
 pub async fn transfer_audit(client : @database.Database) -> TransferAuditRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT actor_id, detail
     #|FROM repository_audit
     #|WHERE repository_id = 1
@@ -824,8 +824,8 @@ pub async fn transfer_audit(client : @database.Database) -> TransferAuditRow {
 
 ///|
 pub async fn transfer_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_transfer
   client.query_all(sql).length()
@@ -833,8 +833,8 @@ pub async fn transfer_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_active_merge(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch)
     #|VALUES (1, 1, 1, 'Queued PR', 'feature', 'master');
     #|
@@ -845,8 +845,8 @@ pub async fn seed_active_merge(client : @database.Database) -> Unit {
 
 ///|
 pub async fn replace_merge_with_team(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM merge_job;
     #|
     #|INSERT INTO repository (team_id, name, ready)
@@ -856,8 +856,8 @@ pub async fn replace_merge_with_team(client : @database.Database) -> Unit {
 
 ///|
 pub async fn replace_transfer_target(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository
     #|WHERE team_id = 3;
     #|
@@ -868,24 +868,24 @@ pub async fn replace_transfer_target(client : @database.Database) -> Unit {
 
 ///|
 pub async fn clear_repository_garbage(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository_file_garbage
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn reject_transfer(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE repository ADD CONSTRAINT "injected transfer failure" CHECK (false) NOT VALID
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn repository_audit_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_audit
   client.query_all(sql).length()
@@ -902,8 +902,8 @@ pub async fn branch_rule_audit(
   client : @database.Database,
   scope_id : @ids.RepositoryId,
 ) -> Array[BranchRuleAuditRow] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT actor_id, kind
     #|FROM repository_audit
     #|WHERE repository_id = $1
@@ -922,8 +922,8 @@ pub async fn grant_token_membership(
   client : @database.Database,
   admin_id : @ids.UserId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES (1, $1, 'member')
   client.execute(sql, params=[admin_id.0])
@@ -931,8 +931,8 @@ pub async fn grant_token_membership(
 
 ///|
 pub async fn ref_event_total(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM repository_ref_event
   client.query_one(sql).get_name("n")
@@ -943,8 +943,8 @@ pub async fn seed_successful_mirror_attempt(
   client : @database.Database,
   mirror_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO mirror_attempt (mirror_id, generation, status, completed_at)
     #|VALUES
     #|  (
@@ -961,8 +961,8 @@ pub async fn check_generation(
   client : @database.Database,
   initial_id : Int64,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT check_generation
     #|FROM merge_request
     #|WHERE id = $1
@@ -971,8 +971,8 @@ pub async fn check_generation(
 
 ///|
 pub async fn start_repository_jobs(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET status = 'running'
   client.execute(sql)
@@ -980,8 +980,8 @@ pub async fn start_repository_jobs(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn fail_running_jobs(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET status = 'failed'
     #|WHERE status = 'pending'
@@ -993,8 +993,8 @@ pub async fn seed_named_repository(
   client : @database.Database,
   name : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository (team_id, name)
     #|VALUES (1, $1)
   client.execute(sql, params=[name])
@@ -1002,8 +1002,8 @@ pub async fn seed_named_repository(
 
 ///|
 pub async fn repository_secret_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_secret
   client.query_all(sql).length()
@@ -1011,8 +1011,8 @@ pub async fn repository_secret_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn secret_audit_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_audit
     #|WHERE kind = 'secret_saved'
@@ -1024,8 +1024,8 @@ pub async fn fail_import_job(
   client : @database.Database,
   error : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET status = 'failed',
     #|  last_error = $1
@@ -1034,8 +1034,8 @@ pub async fn fail_import_job(
 
 ///|
 pub async fn make_repository_public(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'public'
     #|WHERE id = 1
@@ -1044,8 +1044,8 @@ pub async fn make_repository_public(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn make_repository_private(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'private'
     #|WHERE id = 1
@@ -1054,8 +1054,8 @@ pub async fn make_repository_private(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn reserved_team_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM team
     #|WHERE name_key IN ('api', 'twirp', 'assets', '-')
@@ -1064,8 +1064,8 @@ pub async fn reserved_team_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn repository_job_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM repository_job
   client.query_one(sql).get_name("n")
@@ -1077,13 +1077,13 @@ pub async fn seed_browser_repository_entry(
   repo_owner : String,
   repo_name : String,
 ) -> Unit {
+  // language = SQL
   let insert_team_sql =
-    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ($1, $2, 'org')
     #|ON CONFLICT DO NOTHING
+  // language = SQL
   let insert_public_repository_sql =
-    // language = SQL
     #|INSERT INTO repository (team_id, name, visibility)
     #|SELECT id, $1, 'public'
     #|FROM team
@@ -1103,8 +1103,8 @@ pub struct BrowserInvitationMailRow {
 pub async fn browser_invitation_mail(
   client : @database.Database,
 ) -> BrowserInvitationMailRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM email_outbox
     #|WHERE to_email = 'invited-admin@example.com'
@@ -1116,8 +1116,8 @@ pub async fn browser_invitation_mail(
 
 ///|
 pub async fn set_bob_address(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'bob@example.com'
     #|WHERE id = 2
@@ -1126,8 +1126,8 @@ pub async fn set_bob_address(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_repository_issues(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO issue (repository_id, number, author_id, title, status)
     #|SELECT 1, n, 1, 'Fixture issue ' || n, CASE WHEN n = 53 THEN 'closed' ELSE 'open' END
     #|FROM generate_series(1, 53) AS n;
@@ -1169,8 +1169,8 @@ pub async fn fail_run(
   client : @database.Database,
   first_id : @ids.RunId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_run
     #|SET status = 'completed',
     #|  conclusion = 'failure'
@@ -1184,8 +1184,8 @@ pub async fn seed_commit_run(
   number : Int64,
   latest_id : @ids.RunId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  repository_id,
     #|  number,
@@ -1218,8 +1218,8 @@ pub async fn seed_commit_run(
 
 ///|
 pub async fn publish_demo(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'public'
     #|WHERE name = 'demo'
@@ -1228,8 +1228,8 @@ pub async fn publish_demo(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_deleted_repository_data(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO issue (repository_id, number, author_id, title)
     #|VALUES (1, 1, 1, 'Deleted issue');
     #|
@@ -1255,8 +1255,8 @@ pub async fn seed_deleted_repository_data(client : @database.Database) -> Unit {
 
 ///|
 pub async fn seed_busy_mirror(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository_mirror (repository_id, creator_id, url, active, force_push, prune, status)
     #|VALUES (1, 1, 'git@example.test:repo', TRUE, FALSE, FALSE, 'syncing');
   client.batch_execute(sql)
@@ -1264,8 +1264,8 @@ pub async fn seed_busy_mirror(client : @database.Database) -> Unit {
 
 ///|
 pub async fn grant_demo_access(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES (3, 2, 'member');
     #|
@@ -1276,8 +1276,8 @@ pub async fn grant_demo_access(client : @database.Database) -> Unit {
 
 ///|
 pub async fn make_demo_private(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'private'
     #|WHERE name = 'demo'
@@ -1289,8 +1289,8 @@ pub async fn trust_mirror_host(
   client : @database.Database,
   host_keys : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET host_keys = $1,
     #|  active = TRUE,
@@ -1303,8 +1303,8 @@ pub async fn finish_mirror_sync(
   client : @database.Database,
   mirror_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  status = 'succeeded',
@@ -1315,8 +1315,8 @@ pub async fn finish_mirror_sync(
 
 ///|
 pub async fn mark_pending_unready(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET ready = FALSE
     #|WHERE name = 'pending'
@@ -1327,8 +1327,8 @@ pub async fn mark_pending_unready(client : @database.Database) -> Int32 {
 pub async fn delete_unregistered_repository(
   client : @database.Database,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository
     #|WHERE name = 'unregistered'
   client.execute(sql)
@@ -1336,8 +1336,8 @@ pub async fn delete_unregistered_repository(
 
 ///|
 pub async fn seed_org_repositories(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository (team_id, name, visibility)
     #|VALUES (3, 'org-public', 'public'),
     #|  (3, 'org-private', 'private')
@@ -1346,8 +1346,8 @@ pub async fn seed_org_repositories(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn make_second_repo_private(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'private'
     #|WHERE id = 2
@@ -1359,8 +1359,8 @@ pub async fn mark_legacy_import(
   client : @database.Database,
   external_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_job
     #|SET source_kind = 'legacy'
     #|WHERE repository_id = $1
@@ -1372,8 +1372,8 @@ pub async fn seed_browser_user(
   client : @database.Database,
   key : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO "user" (name_key, display_name, password_hash)
     #|VALUES ('ssh_browser', 'Browser', $1)
   client.execute(sql, params=[key])
@@ -1381,8 +1381,8 @@ pub async fn seed_browser_user(
 
 ///|
 pub async fn seed_browser_team(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ('alice', 'Alice', 'personal')
   client.execute(sql)
@@ -1390,8 +1390,8 @@ pub async fn seed_browser_team(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_browser_repository(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository (team_id, name, visibility)
     #|SELECT id, 'demo', 'private'
     #|FROM team
@@ -1401,8 +1401,8 @@ pub async fn seed_browser_repository(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn publish_repositories(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository
     #|SET visibility = 'public'
   client.execute(sql)
@@ -1410,8 +1410,8 @@ pub async fn publish_repositories(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn delete_repositories(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository
   client.execute(sql)
 }

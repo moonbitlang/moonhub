@@ -71,8 +71,8 @@ pub async fn owned_check(
   repository_id : @domain.RepositoryId,
   attempt_id : AttemptId,
 ) -> CheckRun? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_check_run
     #|WHERE id = $1
@@ -96,8 +96,8 @@ pub async fn update_check(
   output : CheckOutput?,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_check_run
     #|SET
     #|  status = $1,
@@ -113,8 +113,8 @@ pub async fn check_count(
   tx : @database.DbTransaction,
   attempt_id : AttemptId,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_check_run
     #|WHERE attempt_id = $1
@@ -135,8 +135,8 @@ pub async fn insert_check(
   conclusion : String,
   output : CheckOutput?,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_check_run (
     #|  repository_id,
     #|  run_id,
@@ -166,8 +166,8 @@ pub async fn insert_check(
 
 ///|
 pub async fn find_check(tx : @database.DbTransaction, id : Int64) -> CheckRun {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_check_run
     #|WHERE id = $1
@@ -183,14 +183,14 @@ pub async fn check_runs(
   page : Int64,
   per_page : Int64,
 ) -> CheckRunPage {
+  // language = SQL
   let count_check_runs_sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_check_run
     #|WHERE repository_id = $1
     #|  AND head_sha = $2
+  // language = SQL
   let select_pipeline_check_run_sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_check_run
     #|WHERE repository_id = $1

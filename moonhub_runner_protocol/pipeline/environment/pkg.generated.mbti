@@ -1,4 +1,4 @@
-// Generated file, DON'T EDIT IT
+// Generated using `moon info`, DON'T EDIT IT
 package "hackwaly/moonhub_runner_protocol/pipeline/environment"
 
 import {
@@ -12,8 +12,6 @@ pub fn image_digest(String) -> String?
 pub fn is_environment_label(String) -> Bool
 
 pub let selectors : Array[String]
-
-pub let slim_selectors : Array[String]
 
 pub fn validate_definition(@hackwaly/moonhub_shared_types/environment.Definition) -> String?
 

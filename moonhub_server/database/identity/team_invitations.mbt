@@ -3,8 +3,8 @@ pub async fn pending_invitations(
   client : @database.Database,
   user_id : @domain.UserId,
 ) -> Array[PendingTeamInvitation] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT i.id, t.name_key, t.display_name, i.team_role
     #|FROM invitation AS i
     #|JOIN team AS t ON t.id = i.team_id
@@ -35,8 +35,8 @@ pub async fn accept_team_invitation(
   user_id : @domain.UserId,
   invitation_id : Int64,
 ) -> Membership? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  status = 'accepted',
@@ -68,8 +68,8 @@ pub async fn join_team(
   user_id : @domain.UserId,
   role : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT (team_id, user_id) DO NOTHING
@@ -78,8 +78,8 @@ pub async fn join_team(
 
 ///|
 pub async fn team_name(tx : @database.DbTransaction, team_id : Int64) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT name_key
     #|FROM team
     #|WHERE id = $1

@@ -1,7 +1,7 @@
 ///|
 async test "baseline defaults providers to selected scope and preserves grants" {
+  // language = SQL
   let insert_team_sql =
-    // language = SQL
     #|INSERT INTO team (id, name_key, display_name, kind)
     #|VALUES (1, 'team', 'Team', 'org');
     #|
@@ -18,21 +18,21 @@ async test "baseline defaults providers to selected scope and preserves grants" 
     #|INSERT INTO pipeline_provider_label
     #|VALUES (1, 'linux'),
     #|  (1, 'self-hosted');
+  // language = SQL
   let list_providers_sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
+  // language = SQL
   let select_pipeline_provider_sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
     #|WHERE id = 1
+  // language = SQL
   let select_pipeline_provider_repository_sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider_repository
+  // language = SQL
   let select_pipeline_provider_label_sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider_label
   @async.with_task_group(group => {

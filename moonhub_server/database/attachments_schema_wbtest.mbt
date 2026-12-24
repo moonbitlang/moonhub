@@ -1,7 +1,7 @@
 ///|
 async test "baseline stores image and file attachments and cascades references" {
+  // language = SQL
   let insert_user_sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'alice', 'Alice', 'hash');
     #|
@@ -13,8 +13,8 @@ async test "baseline stores image and file attachments and cascades references" 
     #|
     #|INSERT INTO issue (id, repository_id, number, author_id, title)
     #|VALUES (1, 1, 1, 1, 'Images');
+  // language = SQL
   let insert_image_sql =
-    // language = SQL
     #|INSERT INTO attachment (
     #|  id,
     #|  repository_id,
@@ -27,39 +27,39 @@ async test "baseline stores image and file attachments and cascades references" 
     #|  claimed
     #|)
     #|VALUES ($1, 1, 1, 'image.png', 'image/png', 42, 'digest', 1, $2)
+  // language = SQL
   let insert_attachment_reference_sql =
-    // language = SQL
     #|INSERT INTO attachment_reference (attachment_id, issue_id)
     #|VALUES ($1, 1)
+  // language = SQL
   let select_attachment_details_sql =
-    // language = SQL
     #|SELECT filename, byte_size, claimed
     #|FROM attachment
     #|WHERE id = $1
+  // language = SQL
   let select_issue_attachment_sql =
-    // language = SQL
     #|SELECT attachment_id
     #|FROM attachment_reference
     #|WHERE issue_id = 1
+  // language = SQL
   let select_claimed_sql =
-    // language = SQL
     #|SELECT claimed
     #|FROM attachment
     #|WHERE id = $1
+  // language = SQL
   let insert_attachment_sql =
-    // language = SQL
     #|INSERT INTO attachment (id, repository_id, uploader_id, filename, media_type, byte_size, sha256)
     #|VALUES ($1, 1, 1, 'archive.zip', 'application/octet-stream', 26214400, 'digest')
+  // language = SQL
   let delete_issue_sql =
-    // language = SQL
     #|DELETE FROM issue
     #|WHERE id = 1
+  // language = SQL
   let select_attachment_reference_sql =
-    // language = SQL
     #|SELECT *
     #|FROM attachment_reference
+  // language = SQL
   let select_attachment_sql =
-    // language = SQL
     #|SELECT id
     #|FROM attachment
   @async.with_task_group(group => {

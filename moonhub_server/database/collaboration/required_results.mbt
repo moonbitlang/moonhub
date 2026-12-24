@@ -43,8 +43,8 @@ pub async fn jobs(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> Array[ResultEntry] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  j.id AS job_id,
     #|  j.job_key,
@@ -99,8 +99,8 @@ pub async fn check_runs(
   run_id : @ids.RunId,
   candidate : String,
 ) -> Array[ResultEntry] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  a.job_id,
     #|  '' AS job_key,
@@ -134,8 +134,8 @@ pub async fn named_results(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Array[@v1.RequiredCheck] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM branch_required_result
     #|WHERE repository_id = $1
@@ -152,8 +152,8 @@ pub async fn current_run(
   merge_id : Int64,
   path : String,
 ) -> Run? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT r.id, r.commit_sha, c.state, c.conclusion, NULL::bigint AS finished_at_ms
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
@@ -173,8 +173,8 @@ pub async fn enabled(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT 1 AS enabled
     #|FROM branch_rule
     #|WHERE repository_id = $1

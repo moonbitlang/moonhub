@@ -3,8 +3,8 @@ pub async fn stored_token_hash(
   client : @database.Database,
   token_hash : String,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT token_hash
     #|FROM access_token
     #|WHERE token_hash = $1
@@ -16,8 +16,8 @@ pub async fn expire_access_token(
   client : @database.Database,
   stored : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE access_token
     #|SET
     #|  expires_at = to_char(
@@ -39,8 +39,8 @@ pub async fn token_permissions(
   client : @database.Database,
   token_hash : String,
 ) -> TokenPermissionsRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT permission, permission_set
     #|FROM access_token
     #|WHERE token_hash = $1
@@ -56,8 +56,8 @@ pub async fn clear_token_permissions(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE access_token
     #|SET permission_set = NULL
     #|WHERE token_hash = $1
@@ -69,8 +69,8 @@ pub async fn corrupt_token_permissions(
   client : @database.Database,
   child_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE access_token
     #|SET permission_set = 'unknown'
     #|WHERE id = $1
@@ -83,8 +83,8 @@ pub async fn set_token_permissions(
   malformed : String,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE access_token
     #|SET permission_set = $1
     #|WHERE token_hash = $2
@@ -96,8 +96,8 @@ pub async fn extend_token_expiry(
   client : @database.Database,
   parent_id : Int64,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE access_token
     #|SET
     #|  expires_at = to_char(
@@ -111,8 +111,8 @@ pub async fn extend_token_expiry(
 
 ///|
 pub async fn delete_team_demo(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository
     #|WHERE team_id = 1
     #|  AND name = 'demo'
@@ -121,8 +121,8 @@ pub async fn delete_team_demo(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_private_demo(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO repository (team_id, name, visibility)
     #|VALUES (1, 'demo', 'private')
   client.execute(sql)
@@ -140,8 +140,8 @@ pub async fn delegation_details(
   child_id : Int64,
   token_hash : String,
 ) -> DelegationDetailsRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT a.expires_at, p.permission_set, d.parent_token_id
     #|FROM access_token a
     #|JOIN delegated_access_token d ON d.token_id = a.id
@@ -157,8 +157,8 @@ pub async fn delegation_details(
 
 ///|
 pub async fn seed_invitations(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -206,8 +206,8 @@ pub struct AcceptedInvitationRow {
 pub async fn accepted_invitation(
   client : @database.Database,
 ) -> AcceptedInvitationRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT status, accepted_user_id
     #|FROM invitation
     #|WHERE id = 1
@@ -229,8 +229,8 @@ pub struct PendingInvitationRow {
 pub async fn pending_invitation(
   client : @database.Database,
 ) -> PendingInvitationRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT status, accepted_user_id, accepted_at
     #|FROM invitation
     #|WHERE id = 4
@@ -244,8 +244,8 @@ pub async fn pending_invitation(
 
 ///|
 pub async fn reject_invitation_acceptance(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -275,8 +275,8 @@ pub async fn reject_invitation_acceptance(client : @database.Database) -> Unit {
 
 ///|
 pub async fn guest_exists(client : @database.Database) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM "user"
     #|WHERE name_key = 'guest'
@@ -285,8 +285,8 @@ pub async fn guest_exists(client : @database.Database) -> Bool {
 
 ///|
 pub async fn guest_membership_exists(client : @database.Database) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT user_id
     #|FROM team_member
     #|WHERE user_id = 4
@@ -295,8 +295,8 @@ pub async fn guest_membership_exists(client : @database.Database) -> Bool {
 
 ///|
 pub async fn guest_session_exists(client : @database.Database) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM session
     #|WHERE user_id = 4
@@ -305,8 +305,8 @@ pub async fn guest_session_exists(client : @database.Database) -> Bool {
 
 ///|
 pub async fn allow_invitation_acceptance(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE invitation DROP CONSTRAINT reject_acceptance
   client.batch_execute(sql)
 }
@@ -316,8 +316,8 @@ pub async fn set_fixture_password(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET password_hash = $1
     #|WHERE id IN (1, 2)
@@ -326,8 +326,8 @@ pub async fn set_fixture_password(
 
 ///|
 pub async fn set_work_email(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'alice+work@example.com'
     #|WHERE id = 1
@@ -339,8 +339,8 @@ pub async fn seed_guest_invitation(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -372,23 +372,23 @@ pub async fn invalidate_invitation(
   client : @database.Database,
   mutation : String,
 ) -> Unit {
+  // language = SQL
   let revoke_invitation_sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET status = 'revoked'
     #|WHERE id = 41
+  // language = SQL
   let mark_invitation_expired_sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET status = 'expired'
     #|WHERE id = 41
+  // language = SQL
   let accept_invitation_sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET status = 'accepted'
     #|WHERE id = 41
+  // language = SQL
   let expire_invitation_sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  expires_at = to_char(
@@ -409,8 +409,8 @@ pub async fn invalidate_invitation(
 
 ///|
 pub async fn restore_invitation(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  status = 'sent',
@@ -427,8 +427,8 @@ pub async fn set_alice_credentials(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'alice@example.com',
     #|  password_hash = $1
@@ -441,8 +441,8 @@ pub async fn seed_alice_invitation(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  kind,
     #|  email,
@@ -459,8 +459,8 @@ pub async fn seed_alice_invitation(
 
 ///|
 pub async fn session_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM session
   client.query_all(sql).length()
@@ -468,8 +468,8 @@ pub async fn session_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn invitation_session_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM invitation_session
   client.query_all(sql).length()
@@ -480,8 +480,8 @@ pub async fn session_revision(
   client : @database.Database,
   token_hash : String,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT xmin::text AS revision
     #|FROM session
     #|WHERE token_hash = $1
@@ -493,8 +493,8 @@ pub async fn expire_session(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE session
     #|SET expires_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE token_hash = $1
@@ -510,8 +510,8 @@ pub struct LatestResetBodyRow {
 pub async fn latest_reset_body(
   client : @database.Database,
 ) -> LatestResetBodyRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT body
     #|FROM email_outbox
     #|WHERE template = 'password_reset'
@@ -531,8 +531,8 @@ pub struct PasswordResetStateRow {
 pub async fn password_reset_state(
   client : @database.Database,
 ) -> PasswordResetStateRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT token_hash, used_at
     #|FROM password_reset
   let row = client.query_one(sql)
@@ -541,8 +541,8 @@ pub async fn password_reset_state(
 
 ///|
 pub async fn age_reset(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE password_reset
     #|SET
     #|  created_at = to_char(
@@ -554,8 +554,8 @@ pub async fn age_reset(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn unused_reset_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM password_reset
     #|WHERE used_at IS NULL
@@ -569,8 +569,8 @@ pub struct ResetMessagesRow {
 }
 
 ///|
+// language = SQL
 let select_email_outbox_sql : String =
-  // language = SQL
   #|SELECT body, status
   #|FROM email_outbox
   #|WHERE template = 'password_reset'
@@ -593,8 +593,8 @@ pub struct PasswordChangeRecipientRow {
 pub async fn password_change_recipient(
   client : @database.Database,
 ) -> PasswordChangeRecipientRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT to_email
     #|FROM email_outbox
     #|WHERE template = 'password_changed'
@@ -604,8 +604,8 @@ pub async fn password_change_recipient(
 
 ///|
 pub async fn set_alice_email(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'alice@example.com'
     #|WHERE id = 1
@@ -613,8 +613,8 @@ pub async fn set_alice_email(client : @database.Database) -> Int32 {
 }
 
 ///|
+// language = SQL
 let update_password_reset_sql : String =
-  // language = SQL
   #|UPDATE password_reset
   #|SET
   #|  expires_at = to_char(
@@ -623,15 +623,15 @@ let update_password_reset_sql : String =
   #|  )
 
 ///|
+// language = SQL
 let disable_user_sql : String =
-  // language = SQL
   #|UPDATE "user"
   #|SET status = 'disabled'
   #|WHERE id = 1
 
 ///|
+// language = SQL
 let change_user_email_sql : String =
-  // language = SQL
   #|UPDATE "user"
   #|SET email = 'other@example.com'
   #|WHERE id = 1
@@ -653,8 +653,8 @@ pub async fn invalidate_reset(
 
 ///|
 pub async fn restore_reset(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE password_reset
     #|SET
     #|  expires_at = to_char(
@@ -678,8 +678,8 @@ pub struct AlicePasswordHashRow {
 pub async fn alice_password_hash(
   client : @database.Database,
 ) -> AlicePasswordHashRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT password_hash
     #|FROM "user"
     #|WHERE id = 1
@@ -688,8 +688,8 @@ pub async fn alice_password_hash(
 }
 
 ///|
+// language = SQL
 let delete_user_sql : String =
-  // language = SQL
   #|DELETE FROM "user"
   #|WHERE id = 1
 
@@ -700,8 +700,8 @@ pub async fn delete_alice(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn seed_reset_accounts(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'alice@example.com'
     #|WHERE id = 1;
@@ -718,8 +718,8 @@ pub async fn seed_reset_accounts(client : @database.Database) -> Unit {
 
 ///|
 pub async fn reset_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM password_reset
   client.query_all(sql).length()
@@ -727,8 +727,8 @@ pub async fn reset_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn outbox_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM email_outbox
   client.query_all(sql).length()
@@ -736,8 +736,8 @@ pub async fn outbox_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn age_reset_past_limit(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE password_reset
     #|SET
     #|  created_at = to_char(
@@ -749,8 +749,8 @@ pub async fn age_reset_past_limit(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn reject_reset_mail(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'alice@example.com'
     #|WHERE id = 1;
@@ -761,24 +761,24 @@ pub async fn reject_reset_mail(client : @database.Database) -> Unit {
 
 ///|
 pub async fn allow_reset_mail(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE email_outbox DROP CONSTRAINT reject_reset_mail
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn reject_reset_revocation(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE access_token ADD CONSTRAINT reject_reset CHECK (revoked_at IS NULL)
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn reset_used_at(client : @database.Database) -> String? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT used_at
     #|FROM password_reset
   client.query_one(sql).get_name("used_at")
@@ -786,16 +786,16 @@ pub async fn reset_used_at(client : @database.Database) -> String? {
 
 ///|
 pub async fn allow_reset_revocation(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE access_token DROP CONSTRAINT reject_reset
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn seed_reserved_names(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team (name_key, display_name, kind)
     #|VALUES ('acme', 'Acme', 'org');
     #|
@@ -835,8 +835,8 @@ pub async fn namespace_count(
   table : String,
   name : String,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     $|FROM \{table}
     #|WHERE name_key = $1
@@ -848,8 +848,8 @@ pub async fn namespace_count(
 
 ///|
 pub async fn seed_reserved_invitation(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -866,8 +866,8 @@ pub async fn seed_reserved_invitation(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn api_user_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM "user"
     #|WHERE name_key = 'api'
@@ -876,8 +876,8 @@ pub async fn api_user_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn api_team_count(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT count(*) n
     #|FROM team
     #|WHERE name_key = 'api'
@@ -886,8 +886,8 @@ pub async fn api_team_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn invited_user_id(client : @database.Database) -> Int64? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT invited_user_id
     #|FROM invitation
     #|WHERE id = 90
@@ -895,15 +895,15 @@ pub async fn invited_user_id(client : @database.Database) -> Int64? {
 }
 
 ///|
+// language = SQL
 let revoke_admin_sql : String =
-  // language = SQL
   #|UPDATE "user"
   #|SET is_site_admin = FALSE
   #|WHERE id = 3
 
 ///|
+// language = SQL
 let disable_admin_sql : String =
-  // language = SQL
   #|UPDATE "user"
   #|SET is_site_admin = TRUE,
   #|  status = 'disabled'
@@ -925,8 +925,8 @@ pub async fn invalidate_admin(
 
 ///|
 pub async fn seed_management_admin(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
     #|VALUES (1, 'admin', 'Admin', 'test', TRUE);
     #|
@@ -943,8 +943,8 @@ pub async fn corrupt_account_token(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE access_token
     #|SET permission_set = 'unknown-sentinel'
     #|WHERE id = $1
@@ -956,8 +956,8 @@ pub async fn seed_team_invitations(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -996,8 +996,8 @@ pub struct SecondInvitationRow {
 pub async fn second_invitation(
   client : @database.Database,
 ) -> SecondInvitationRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT status, accepted_user_id, accepted_at
     #|FROM invitation
     #|WHERE id = 5
@@ -1014,8 +1014,8 @@ pub async fn workshop_role(
   client : @database.Database,
   user_id : Int64,
 ) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT role
     #|FROM team_member
     #|WHERE team_id = 3
@@ -1028,8 +1028,8 @@ pub async fn accepted_user_id(
   client : @database.Database,
   invitation_id : Int64,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT accepted_user_id
     #|FROM invitation
     #|WHERE id = $1
@@ -1042,8 +1042,8 @@ pub async fn seed_admin_invitation(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin)
     #|VALUES (41, 'root', 'new-root@localhost', 'new-root', 'New root', $1, TRUE)
   client.execute(sql, params=[password_hash])
@@ -1060,8 +1060,8 @@ pub async fn invitation_acceptance(
   client : @database.Database,
   invitation_id : Int64,
 ) -> InvitationAcceptanceRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT status, accepted_user_id
     #|FROM invitation
     #|WHERE id = $1
@@ -1084,8 +1084,8 @@ pub async fn personal_team(
   client : @database.Database,
   user_id : @ids.UserId,
 ) -> PersonalTeamRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT t.name_key, t.kind, m.role
     #|FROM team_member AS m
     #|JOIN team AS t ON t.id = m.team_id
@@ -1100,8 +1100,8 @@ pub async fn personal_team(
 
 ///|
 pub async fn seed_conflicting_invitation(client : @database.Database) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  kind,
     #|  email,
@@ -1122,13 +1122,13 @@ pub async fn conflict_with_guest(
   client : @database.Database,
   field : String,
 ) -> Int32 {
+  // language = SQL
   let set_guest_email_sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'guest@example.com'
     #|WHERE id = 2
+  // language = SQL
   let set_guest_name_sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET name_key = 'guest'
     #|WHERE id = 2
@@ -1143,8 +1143,8 @@ pub async fn conflict_with_guest(
 
 ///|
 pub async fn user_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM "user"
   client.query_all(sql).length()
@@ -1152,8 +1152,8 @@ pub async fn user_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn bob_password_hash(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT password_hash
     #|FROM "user"
     #|WHERE id = 2
@@ -1162,8 +1162,8 @@ pub async fn bob_password_hash(client : @database.Database) -> String {
 
 ///|
 pub async fn bob_membership(client : @database.Database) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT user_id
     #|FROM team_member
     #|WHERE team_id = 3
@@ -1176,8 +1176,8 @@ pub async fn set_alice_work_credentials(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'alice+work@example.com',
     #|  password_hash = $1
@@ -1190,8 +1190,8 @@ pub async fn seed_login_invitation(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -1209,8 +1209,8 @@ pub async fn seed_login_invitation(
 
 ///|
 pub async fn message_body(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT body
     #|FROM email_outbox
   client.query_one(sql).get_name("body")
@@ -1218,8 +1218,8 @@ pub async fn message_body(client : @database.Database) -> String {
 
 ///|
 pub async fn seed_reset_invitation(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (id, kind, email, name_key, display_name, password_hash, is_site_admin)
     #|VALUES (44, 'root', 'pending@example.com', 'pending', 'Pending', 'test', TRUE)
   client.execute(sql)
@@ -1227,8 +1227,8 @@ pub async fn seed_reset_invitation(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn registered_guest_id(client : @database.Database) -> Bool {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM "user"
     #|WHERE email = 'guest@example.com'
@@ -1237,8 +1237,8 @@ pub async fn registered_guest_id(client : @database.Database) -> Bool {
 
 ///|
 pub async fn verification_message_body(client : @database.Database) -> String {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT body
     #|FROM email_outbox
     #|WHERE template = 'registration_verification'
@@ -1250,8 +1250,8 @@ pub async fn backdate_issue(
   client : @database.Database,
   issue_id : @ids.IssueId,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE issue
     #|SET created_at = '2020-01-02 03:04:05'
     #|WHERE id = $1
@@ -1263,8 +1263,8 @@ pub async fn seed_namespace_user(
   client : @database.Database,
   password_hash : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO "user" (name_key, display_name, email, password_hash)
     #|VALUES ('moonhub_invited_admin', 'Invited Admin', 'invited-admin@example.com', $1)
   client.execute(sql, params=[password_hash])
@@ -1282,8 +1282,8 @@ pub async fn invitation_delivery(
   client : @database.Database,
   outbox_id : Int64,
 ) -> InvitationDeliveryRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT invitation_id, status AS status, provider_message_id
     #|FROM email_outbox
     #|WHERE id = $1
@@ -1305,8 +1305,8 @@ pub struct AdminInvitationRow {
 pub async fn admin_invitation(
   client : @database.Database,
 ) -> AdminInvitationRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, status AS status
     #|FROM invitation
     #|WHERE email = 'invited-admin@example.com'
@@ -1321,8 +1321,8 @@ pub async fn fail_invitation_delivery(
   client : @database.Database,
   outbox_id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET status = 'failed',
     #|  attempt_count = 10,
@@ -1345,8 +1345,8 @@ pub async fn invitation_retry_state(
   client : @database.Database,
   outbox_id : Int64,
 ) -> InvitationRetryStateRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT
     #|  status AS status,
     #|  attempt_count,
@@ -1375,8 +1375,8 @@ pub async fn invitation_status(
   client : @database.Database,
   invitation_id : Int64,
 ) -> InvitationStatusRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT status AS status
     #|FROM invitation
     #|WHERE id = $1
@@ -1394,8 +1394,8 @@ pub async fn seed_invitation_credentials(
   client : @database.DbTransaction,
   password_hash : String,
 ) -> SeedInvitationCredentialsRow {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO invitation (
     #|  kind,
     #|  email,
@@ -1418,8 +1418,8 @@ pub async fn seed_invitation_mail(
   id : Int64,
   body : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO email_outbox (invitation_id, to_email, subject, body, template)
     #|VALUES ($1, 'guest@example.com', 'Invitation', $2, 'team_invitation')
   client.execute(sql, params=[id, body])
@@ -1431,8 +1431,8 @@ pub async fn set_invitation_delivery(
   status : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET status = $1
     #|WHERE invitation_id = $2
@@ -1451,8 +1451,8 @@ pub async fn set_invitation_expiry(
   offset : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  status = $1,
@@ -1469,8 +1469,8 @@ pub async fn delete_invitation_mail(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM email_outbox
     #|WHERE invitation_id = $1
   client.execute(sql, params=[id])
@@ -1482,8 +1482,8 @@ pub async fn seed_sent_invitation_mail(
   id : Int64,
   body : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO email_outbox (
     #|  invitation_id,
     #|  to_email,
@@ -1520,8 +1520,8 @@ pub async fn seed_sent_invitation_mail(
 
 ///|
 pub async fn invitation_count(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM invitation
   client.query_all(sql).length()
@@ -1529,8 +1529,8 @@ pub async fn invitation_count(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn set_private_member_email(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET email = 'private-member@example.com'
     #|WHERE id = 1
@@ -1542,8 +1542,8 @@ pub async fn expire_team_invitation(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET
     #|  expires_at = to_char(
@@ -1560,8 +1560,8 @@ pub async fn set_invitation_status(
   state : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE invitation
     #|SET status = $1
     #|WHERE id = $2
@@ -1573,8 +1573,8 @@ pub async fn set_previous_delivery_error(
   client : @database.Database,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE email_outbox
     #|SET last_error = 'prior failure'
     #|WHERE invitation_id = $1
@@ -1583,24 +1583,24 @@ pub async fn set_previous_delivery_error(
 
 ///|
 pub async fn reject_invitation_mail(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE email_outbox ADD CONSTRAINT "private-diagnostic-sentinel" CHECK (false) NOT VALID
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn allow_invitation_mail(client : @database.Database) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|ALTER TABLE email_outbox DROP CONSTRAINT "private-diagnostic-sentinel"
   client.batch_execute(sql)
 }
 
 ///|
 pub async fn grant_variable_access(client : @database.Database) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO team_member (team_id, user_id, role)
     #|SELECT team_id, 2, 'member'
     #|FROM repository
@@ -1610,20 +1610,20 @@ pub async fn grant_variable_access(client : @database.Database) -> Int32 {
 
 ///|
 pub async fn reset_auth_test_data(pool : @database.Database) -> Unit {
+  // language = SQL
   let delete_team_sql =
-    // language = SQL
     #|DELETE FROM team
     #|WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
+  // language = SQL
   let delete_test_users_sql =
-    // language = SQL
     #|DELETE FROM "user"
     #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
+  // language = SQL
   let delete_invitation_sql =
-    // language = SQL
     #|DELETE FROM invitation
     #|WHERE name_key IN ('moonhub_test_root', 'moonhub_invited_admin')
+  // language = SQL
   let delete_email_outbox_sql =
-    // language = SQL
     #|DELETE FROM email_outbox
     #|WHERE to_email IN ('invited-admin@example.com')
   let _ = pool.execute(delete_team_sql)
@@ -1653,8 +1653,8 @@ pub async fn set_user_status(
   user_id : @ids.UserId,
   status : String,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET status = $1
     #|WHERE id = $2
@@ -1667,8 +1667,8 @@ pub async fn set_site_admin(
   user_id : @ids.UserId,
   enabled : Bool,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE "user"
     #|SET is_site_admin = $1
     #|WHERE id = $2
@@ -1682,8 +1682,8 @@ pub async fn set_team_role(
   user_id : @ids.UserId,
   role : String,
 ) -> Unit {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE team_member
     #|SET role = $1
     #|WHERE team_id = $2

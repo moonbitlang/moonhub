@@ -15,8 +15,8 @@ pub async fn existing_event(
   id : @ids.RepositoryId,
   key : String,
 ) -> ExistingEvent? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id, payload_json
     #|FROM pipeline_workflow_event
     #|WHERE repository_id = $1
@@ -34,8 +34,8 @@ pub async fn insert_event(
   sha : String,
   payload : @database.DispatchEvent,
 ) -> Int64 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO pipeline_workflow_event (
     #|  repository_id,
     #|  actor_id,
@@ -79,8 +79,8 @@ fn decode_event_candidate(row : @pgclient.Row) -> EventCandidate raise {
 
 ///|
 pub async fn next_event(c : @database.Database) -> EventCandidate? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT e.*, t.name_key AS owner, r.name AS repo, u.name_key AS actor
     #|FROM pipeline_workflow_event e
     #|JOIN repository r ON r.id = e.repository_id
@@ -95,8 +95,8 @@ pub async fn next_event(c : @database.Database) -> EventCandidate? {
 
 ///|
 pub async fn defer_event(c : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_workflow_event
     #|SET
     #|  retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 30,
@@ -128,8 +128,8 @@ fn decode_workflow_event(row : @pgclient.Row) -> WorkflowEvent raise {
 
 ///|
 pub async fn load_event(c : @database.Database, id : Int64) -> WorkflowEvent {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM pipeline_workflow_event
     #|WHERE id = $1
@@ -142,8 +142,8 @@ pub async fn pin_event(
   sha : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_workflow_event
     #|SET commit_sha = $1
     #|WHERE id = $2
@@ -157,8 +157,8 @@ pub async fn event_run(
   id : Int64,
   path : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM pipeline_run
     #|WHERE workflow_event_id = $1
@@ -172,8 +172,8 @@ pub async fn finish_event(
   diagnostic : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE pipeline_workflow_event
     #|SET state = 'processed',
     #|  last_error = $1

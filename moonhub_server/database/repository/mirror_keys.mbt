@@ -5,8 +5,8 @@ pub async fn mirror_version(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository_mirror
     #|WHERE id = $1
@@ -23,8 +23,8 @@ pub async fn rotate_mirror_key(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  creator_id = $1,
@@ -52,8 +52,8 @@ pub async fn insert_key(
   private_key : String,
   public_key : String,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|INSERT INTO mirror_ssh_key (mirror_id, private_key, public_key)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT (mirror_id) DO UPDATE

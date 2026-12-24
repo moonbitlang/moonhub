@@ -11,8 +11,8 @@ pub struct Garbage {
 
 ///|
 pub async fn list_garbage(client : @database.Database) -> Array[Garbage] {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT *
     #|FROM repository_file_garbage
     #|WHERE next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -42,8 +42,8 @@ pub async fn find_garbage(
   owner : String,
   name : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository_file_garbage
     #|WHERE id = $1
@@ -73,8 +73,8 @@ pub async fn find_git_owner(
   owner : String,
   name : String,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT r.id
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -90,8 +90,8 @@ pub async fn find_resource_owner(
   repository_id : @domain.RepositoryId,
   resource_id : Int64,
 ) -> Unit? {
+  // language = SQL
   let sql =
-    // language = SQL
     #|SELECT id
     #|FROM repository
     #|WHERE id = $1
@@ -105,8 +105,8 @@ pub async fn find_resource_owner(
 
 ///|
 pub async fn delete_garbage(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|DELETE FROM repository_file_garbage
     #|WHERE id = $1
   client.execute(sql, params=[id])
@@ -118,8 +118,8 @@ pub async fn retry_garbage(
   message : String,
   id : Int64,
 ) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_file_garbage
     #|SET
     #|  attempts = attempts + 1,
@@ -134,8 +134,8 @@ pub async fn retry_garbage(
 
 ///|
 pub async fn defer_garbage(client : @database.Database, id : Int64) -> Int32 {
+  // language = SQL
   let sql =
-    // language = SQL
     #|UPDATE repository_file_garbage
     #|SET
     #|  next_attempt_at = to_char(

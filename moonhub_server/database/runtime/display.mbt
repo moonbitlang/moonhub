@@ -40,8 +40,8 @@ pub async fn load_display_rows(
   number : RunNumber,
   calls? : Ref[Int32],
 ) -> (DisplayRun, Array[DisplayJob], Array[DisplayStep], Array[DisplayEdge])? {
+  // language = SQL
   let select_pipeline_job_attempt_sql =
-    // language = SQL
     #|SELECT
     #|  r.*,
     #|  u.name_key AS actor_name,
@@ -55,8 +55,8 @@ pub async fn load_display_rows(
     #|JOIN "user" u ON u.id = r.requested_by_user_id
     #|WHERE r.repository_id = $1
     #|  AND r.number = $2
+  // language = SQL
   let select_pipeline_job_sql =
-    // language = SQL
     #|SELECT
     #|  j.id,
     #|  j.job_key,
@@ -78,8 +78,8 @@ pub async fn load_display_rows(
     #|LEFT JOIN pipeline_job_definition previous ON previous.job_id = reuse.source_job_id
     #|WHERE j.run_id = $1
     #|ORDER BY j.ordinal
+  // language = SQL
   let select_pipeline_step_sql =
-    // language = SQL
     #|SELECT s.*
     #|FROM pipeline_step s
     #|JOIN pipeline_job_attempt a ON a.id = s.attempt_id
@@ -93,8 +93,8 @@ pub async fn load_display_rows(
     #|    LIMIT 1
     #|  )
     #|ORDER BY j.ordinal, s.ordinal
+  // language = SQL
   let select_pipeline_job_need_sql =
-    // language = SQL
     #|SELECT n.job_key, j.id AS needs_id
     #|FROM pipeline_job_need n
     #|JOIN pipeline_job j ON j.run_id = n.run_id
