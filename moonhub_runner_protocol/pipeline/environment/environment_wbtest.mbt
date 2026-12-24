@@ -50,6 +50,12 @@ test "one provider supports separate environments with one default and architect
   assert_true(
     validate_definition({ ..debian, labels: ["windows-2025"], }) is Some(_),
   )
+  assert_true(
+    validate_definition({ ..debian, labels: ["ubuntu-24.04-slim"], }) is Some(_),
+  )
+  assert_true(
+    validate_definition({ ..debian, name: "custom-slim", }) is Some(_),
+  )
   assert_true(validate_definition({ ..debian, name: "macos-15", }) is Some(_))
   assert_eq(validate_definition({ ..ubuntu, labels: ["ubuntu-latest"], }), None)
   assert_eq(debian.effective_labels(), ["debian-12", "x64", "debian"])

@@ -83,6 +83,11 @@ fn runner_labels(
   ctx : String,
 ) -> Array[String] raise InvalidWorkflow {
   let labels = yaml_as_string_list(value, ctx).map(label => label.to_lower())
+  if labels.any(label => label.has_suffix("-slim")) {
+    raise InvalidWorkflow(
+      "\{ctx}: -slim runner selectors were removed; use the matching regular Ubuntu or Debian VM label",
+    )
+  }
   if !labels.contains("self-hosted") && labels.length() == 1 {
     // Resolve hosted aliases once while creating the immutable job definition.
     // Existing snapshots and reruns retain the concrete environment label.
@@ -100,8 +105,7 @@ fn runner_labels(
     let os = match label {
       "ubuntu-latest" => "linux"
       "windows-2022" | "windows-2025" => "windows"
-      other if @environment.selectors.contains(other) ||
-        @environment.slim_selectors.contains(other) => "linux"
+      other if @environment.selectors.contains(other) => "linux"
       _ => raise InvalidWorkflow("\{ctx}: unsupported runner environment")
     }
     // The exact environment remains a required provider capability; it is not

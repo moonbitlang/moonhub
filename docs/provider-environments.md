@@ -1,16 +1,15 @@
-# Multiple Linux environments in one provider
+# Linux VM worker environments
 
-A Linux Docker provider can offer up to eight execution
-environments. Each environment declares one distribution, architecture,
+A Linux VM ASG provider can offer up to eight execution environments. Each environment declares one distribution, architecture,
 immutable task image and optional capability labels. Provider authorization,
 worker count, task CPU/memory limits, pause and revocation remain shared.
 Configuring another distribution does not create another worker or ASG.
 
 Supported distributions are Debian 12, Ubuntu 22.04 and Ubuntu 24.04. Every
 environment in one provider must use the same architecture (`x64` or `arm64`).
-Windows, Tart/macOS and privileged single-use Linux CI retain their existing
-single-image configuration. These environments describe container userspace;
-they do not select a different host kernel.
+Windows, Tart/macOS and single-use Linux VM profiles retain their existing
+single-image configuration. A named Linux environment requires a VM running the
+matching Ubuntu or Debian release and architecture.
 
 ## Configure environments
 
@@ -33,31 +32,22 @@ can declare tools such as `clang-18`. `ubuntu-latest` is an explicit alias that
 an administrator may add to one Ubuntu environment. It is never updated
 automatically.
 
-A Docker provider can advertise `ubuntu-slim` on a selected Ubuntu
-environment. Version-specific labels such as `ubuntu-24.04-slim` and
-`ubuntu-22.04-slim` select the corresponding distribution. A slim label
-reserves the corresponding unsuffixed label for other providers.
-`ubuntu-slim` reserves both `ubuntu-latest` and the selected Ubuntu version.
-Before enabling the slim route, update the named runner image and check that
-another provider covers the regular labels. Jobs with a pinned image can
-still use that image while available. `debian-12-slim` is
-also available as an optional label for an existing Debian 12 environment.
+The historical `ubuntu-slim`, `ubuntu-22.04-slim`, `ubuntu-24.04-slim` and
+`debian-12-slim` runner labels have been retired. Update workflows to the matching
+regular VM label, such as `ubuntu-24.04` or `debian-12`. MoonHub reports an
+actionable workflow error when a new run requests a retired label. Existing
+queued jobs that use those labels no longer match a provider.
 
 Each image is prepared and inspected on the worker before readiness. The
 controller/worker must acknowledge the new configuration revision before new
-claims. A probe runs the actual runner in a non-root, read-only, networkless
-container, reports environment protocol support, and checks `/etc/os-release`
-and executable architecture. A failed current image or mismatched declaration
+claims. The VM worker probes its actual environment and checks `/etc/os-release` and
+executable architecture. A failed current image or mismatched declaration
 prevents that worker from accepting jobs. A prepared task independently verifies the
 selected distribution and architecture before executing repository code.
 
-For ASG workers, keep the host worker executable and bootstrap image compatible
-with the launch template's AMI, host libraries and architecture. Named task
-images do not replace that host executable. Use registries reachable with the
-existing worker identity and normal Docker credentials; no registry credential
-is accepted in an environment field. Environment pulls count against the
-worker's ordinary readiness/startup budget. Provision cache and disk capacity
-for all selected images.
+The native host Runner, Node runtimes and action runtime remain part of the
+release bundle. Keep immutable VM task images reachable from the guest with its
+normal job credentials.
 
 ## Select an environment
 

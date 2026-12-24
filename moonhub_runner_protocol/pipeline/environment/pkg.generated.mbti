@@ -13,8 +13,6 @@ pub fn is_environment_label(String) -> Bool
 
 pub let selectors : Array[String]
 
-pub let slim_selectors : Array[String]
-
 pub fn validate_definition(@hackwaly/moonhub_shared_types/environment.Definition) -> String?
 
 pub fn validate_set(Array[@hackwaly/moonhub_shared_types/environment.Definition], String) -> String?

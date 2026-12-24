@@ -70,11 +70,6 @@ pub let selectors : Array[String] = [
 ]
 
 ///|
-pub let slim_selectors : Array[String] = [
-  "ubuntu-slim", "ubuntu-22.04-slim", "ubuntu-24.04-slim", "debian-12-slim",
-]
-
-///|
 pub fn is_environment_label(label : String) -> Bool {
   label.has_prefix("ubuntu-") ||
   label.has_prefix("debian-") ||
@@ -112,6 +107,7 @@ pub fn image_digest(image : String) -> String? {
 pub fn validate_definition(value : Definition) -> String? {
   if value.name.is_empty() ||
     value.name.length() > 64 ||
+    value.name.has_suffix("-slim") ||
     !(value.name.iter().next() is Some(first) &&
     (first.is_ascii_digit() || (first >= 'a' && first <= 'z'))) ||
     !value.name
@@ -160,6 +156,7 @@ pub fn validate_definition(value : Definition) -> String? {
         c == '.'
       }) ||
       seen.contains(label) ||
+      label.has_suffix("-slim") ||
       label.has_prefix("windows-") ||
       label.has_prefix("macos-") ||
       ["self-hosted", "linux", "windows", "macos"].contains(label) ||
@@ -167,9 +164,7 @@ pub fn validate_definition(value : Definition) -> String? {
         is_environment_label(label) &&
         label != value.selector &&
         label != value.architecture &&
-        label != value.selector + "-slim" &&
-        !((label == "ubuntu-latest" || label == "ubuntu-slim") &&
-        value.selector.has_prefix("ubuntu-"))
+        !(label == "ubuntu-latest" && value.selector.has_prefix("ubuntu-"))
       ) {
       return Some(
         "Environment labels must be unique lowercase capability labels and cannot contradict the distribution or architecture.",
