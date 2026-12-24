@@ -60,6 +60,33 @@ try {
   assert.ok(mainDockerfile.includes('ARG MOONHUB_BASE_IMAGE=moonhub-base:local'));
   assert.ok(mainDockerfile.includes('COPY --from=build /src/_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe /usr/local/bin/moonhub'));
   assert.ok(mainDockerfile.includes('FROM ${MOONHUB_BASE_IMAGE} AS base'));
+  const installer = path.join(root, 'deploy/install-server-git.sh');
+  const git = fs.readFileSync(installer, 'utf8');
+  assert.match(git, /^version=2\.55\.1$/m);
+  assert.match(git, /^sha256=7bc345dba23c9089fa71bcf4e793d13d204fdc99b96abc118b3a29c18159eb16$/m);
+  assert.ok(git.includes('https://www.kernel.org/pub/software/scm/git/$archive'));
+  assert.ok(git.includes('make -j2 ') && git.includes('USE_LIBPCRE2=1'));
+  assert.ok(git.includes('merge-tree --write-tree --merge-base=HEAD'));
+  const gitBuild = mainDockerfile.split('FROM base AS server-git\n');
+  assert.equal(gitBuild.length, 2);
+  assert.doesNotMatch(gitBuild[0] + dockerfile, /moonhub-git|server-git/);
+  const [builder, runtime] = gitBuild[1].split('FROM base AS runtime\n');
+  assert.ok(builder.includes('RUN sh install-server-git.sh download\nRUN --network=none sh install-server-git.sh install'));
+  assert.doesNotMatch(builder + runtime, /^FROM /m);
+  assert.ok(runtime.includes('COPY --from=server-git /opt/moonhub-git /opt/moonhub-git'));
+  assert.ok(runtime.includes('sh /tmp/install-server-git.sh activate'));
+
+  // A successful HTTP transfer with the wrong content must fail before extraction.
+  const fakeCurl = path.join(temporary, 'curl');
+  fs.writeFileSync(fakeCurl, '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho corrupt > "$2"\n', { mode: 0o755 });
+  for (const action of ['download', 'install']) {
+    const check = spawnSync('sh', [installer, action], {
+      cwd: temporary, encoding: 'utf8', timeout: 5000,
+      env: { PATH: temporary + ':/usr/bin:/bin', LC_ALL: 'C' },
+    });
+    assert.equal(check.status, 1, check.stderr);
+    assert.match(check.stdout, /git-2\.55\.1\.tar\.xz: FAILED/);
+  }
   const sharedBase = mainDockerfile.split('FROM base AS assets')[0];
   const basePath = sharedBase.match(/^ENV PATH="([^"]+)"$/m)?.[1].split(':');
   assert.ok(basePath, 'shared application base must restore administrative PATH');

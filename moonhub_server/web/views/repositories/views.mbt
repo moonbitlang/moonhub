@@ -514,6 +514,7 @@ fn render_commit_merges(
 
 ///|
 async fn render_commits(
+  tree_history~ : @gitops.TreeHistory,
   git_dir~ : String,
   asset_path_map~ : Map[String, String],
   scope~ : @repository.RepositoryScope,
@@ -526,7 +527,7 @@ async fn render_commits(
 ) -> @moonback.Html {
   let repo = scope.repo
   let commits = if revision.sha is Some(sha) {
-    @gitops.list_commits(git_dir, sha, object_mode=RawObjects) catch {
+    tree_history.list_commits(git_dir, sha) catch {
       @gitops.GitCommandFailed(_) =>
         raise @domain.NotFound(message="commit not found")
       err => raise err

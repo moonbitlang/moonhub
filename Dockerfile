@@ -50,7 +50,19 @@ COPY LICENSE /usr/share/doc/moonhub/LICENSE
 WORKDIR /var/lib/moonhub-runner
 ENTRYPOINT ["/usr/local/bin/moonhub-runner", "run"]
 
+# Only the Web and SSH runtime needs merge-tree with an explicit merge base.
+FROM base AS server-git
+WORKDIR /build/git
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    libcurl4-openssl-dev libexpat1-dev libpcre2-dev
+COPY deploy/install-server-git.sh /build/git/
+RUN sh install-server-git.sh download
+RUN --network=none sh install-server-git.sh install
+
 FROM base AS runtime
+COPY --from=server-git /opt/moonhub-git /opt/moonhub-git
+RUN --network=none --mount=type=bind,source=deploy/install-server-git.sh,target=/tmp/install-server-git.sh \
+    sh /tmp/install-server-git.sh activate
 RUN groupadd --gid 10001 git \
     && useradd --uid 10001 --gid git --create-home --shell /bin/sh git \
     && usermod --password '*' git \

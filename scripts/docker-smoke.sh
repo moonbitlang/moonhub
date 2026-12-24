@@ -66,10 +66,14 @@ from html.parser import HTMLParser
 
 class SettingsParser(HTMLParser):
     value = None
+    action = None
     capturing = False
     def handle_starttag(self, tag, attributes):
         attributes = dict(attributes)
-        if sys.argv[1] == "csrf" and tag == "input" and attributes.get("name") == "csrf_token":
+        if tag == "form":
+            self.action = attributes.get("action")
+        if (sys.argv[1] == "csrf" and tag == "input" and attributes.get("name") == "csrf_token"
+                and (len(sys.argv) == 2 or self.action == sys.argv[2])):
             self.value = attributes.get("value")
         if sys.argv[1] == "revoke" and tag == "a":
             href = attributes.get("href", "")
@@ -80,6 +84,8 @@ class SettingsParser(HTMLParser):
         if sys.argv[1] == "first-push" and tag == "code":
             self.capturing = True
     def handle_endtag(self, tag):
+        if tag == "form":
+            self.action = None
         if tag in ("p", "code"):
             self.capturing = False
     def handle_data(self, data):
@@ -130,6 +136,23 @@ fi
 "${compose[@]}" run --rm --no-deps --pull never -T web moonhub migrate
 "${compose[@]}" up --no-build -d --wait --wait-timeout 180
 refresh_endpoints
+
+for service in web ssh; do
+  "${compose[@]}" exec -T --user git "$service" sh -eu <<'SH'
+test "$(git --version)" = 'git version 2.55.1'
+test "$(PATH=/usr/bin:/bin git --version)" = 'git version 2.55.1'
+test "$(/usr/bin/git --version)" = 'git version 2.55.1'
+test "$(git --exec-path)" = /opt/moonhub-git/libexec/git-core
+test -x "$(git --exec-path)/git-remote-https"
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+git init -q -b main "$dir"
+cd "$dir"
+git lfs install --local
+test "$(git config --local filter.lfs.process)" = 'git-lfs filter-process'
+git lfs env | grep -F 'git version 2.55.1'
+SH
+done
 
 "${compose[@]}" exec -T --user git web moonhub oidc-check /run/moonhub/workflow-oidc.json
 "${compose[@]}" exec -T --user git web node -e 'const fs=require("node:fs");const s=fs.statSync("/run/moonhub/workflow-oidc.json");if((s.mode&511)!==384||s.uid!==process.getuid())process.exit(1)'
@@ -346,6 +369,51 @@ cp "$tmp/known_hosts_after" "$tmp/known_hosts"
 git ls-remote "$url" > "$tmp/refs"
 grep -q refs/heads/main "$tmp/refs"
 curl --fail --silent --show-error -b "$tmp/cookies" "$http/root/demo" > /dev/null
+
+# Exercise the queue worker through the same Web forms and SSH refs as a user.
+queue_form() {
+  local page=$1 action=$2 fields=$3 token code
+  curl -fsS -b "$tmp/cookies" "$http/root/demo/$page" > "$tmp/form"
+  token=$(settings_value csrf "/root/demo/$action" < "$tmp/form")
+  code=$(curl -sS -b "$tmp/cookies" -o "$tmp/result" -w '%{http_code}' \
+    --data-urlencode "csrf_token=$token" -d "$fields" "$http/root/demo/$action")
+  test "$code" = 303
+}
+
+(
+  cd "$tmp/source"
+  git switch -qc queue-topic HEAD^
+  for n in 1 2; do
+    echo "$n" > "topic-$n"
+    git add "topic-$n"
+    git commit -qm "Replay $n" --author="Author $n <author$n@example.invalid>"
+  done
+  git push origin queue-topic
+  git fetch -q origin main
+  target=$(git rev-parse origin/main)
+  # Build the expected tree independently from the target and the two new files.
+  git read-tree "$target"
+  git add topic-1 topic-2
+  expected=$(git write-tree)
+  queue_form settings/branches settings/branches \
+    'branch=main&approvals=0&merge_queue=on&queue_merge_method=rebase&queue_only_passing=on'
+  queue_form merge-requests/new merge-requests 'title=Replay&source=queue-topic&target=main'
+  queue_form merge-requests/1 merge-requests/1/merge 'version=1&edit_version=1'
+  for _ in $(seq 1 90); do
+    curl -fsS -b "$tmp/cookies" "$http/root/demo/merge-requests/1" > "$tmp/detail"
+    if grep -Fq 'data-state="merged"' "$tmp/detail"; then break; fi
+    sleep 1
+  done
+  grep -Fq 'data-state="merged"' "$tmp/detail"
+  git fetch -q origin main
+  test "$(git rev-parse 'origin/main^{tree}')" = "$expected"
+  test "$(git show -s --format=%P origin/main)" = "$(git rev-parse origin/main^)"
+  test "$(git show -s --format=%P origin/main^)" = "$target"
+  for suffix in '' '^'; do
+    test "$(git show -s --format='%an <%ae> %aI %s' "origin/main$suffix")" = \
+      "$(git show -s --format='%an <%ae> %aI %s' "queue-topic$suffix")"
+  done
+)
 
 # Verify trusted limits in real SSH sessions, including attempted client overrides.
 for limit in idle maximum; do

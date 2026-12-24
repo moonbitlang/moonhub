@@ -347,115 +347,38 @@ pub struct RevisionComparison {
 }
 
 ///|
-// Retain bounded UTF-8 previews while draining the complete Git stream. Truncating
-// after collecting stdout would still let valid long subjects exhaust its budget.
 async fn revision_commit_metadata(
   git_dir : String,
   selection : Array[String],
 ) -> Array[RevisionCommitInfo] {
-  @async.with_timeout(
+  let args = git_args(
+    git_dir,
+    [
+      "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", ..path_log_args,
+      "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--pretty=tformat:%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%cd",
+      ..selection, "--",
+    ],
+  )
+  let rows = @async.with_timeout(
     60000,
-    () => {
-      @async.with_task_group(group => {
-        let (reader, output) = @process.read_from_process()
-        defer reader.close()
-        let process = @process.spawn(
-          group,
-          "git",
-          git_args(
-            git_dir,
-            [
-              "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", "log",
-              "-z", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--date=format-local:%Y-%m-%dT%H:%M:%SZ",
-              "--pretty=tformat:%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%cd", ..selection,
-              "--",
-            ],
-          ),
-          inherit_env=false,
-          extra_env={
-            "PATH": "/usr/bin:/bin",
-            "LANG": "C.UTF-8",
-            "TZ": "UTC",
-            "HOME": "/nonexistent",
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_TERMINAL_PROMPT": "0",
-          },
-          stdout=output,
-          stderr=@process.redirect_to_file("/dev/null"),
-        )
-        let rows : Array[RevisionCommitInfo] = []
-        let fields : Array[String] = []
-        let bytes : Array[Byte] = []
-        let mut discarded = false
-        let mut incomplete_identity = false
-        while reader.read_some(max_len=8192) is Some(chunk) {
-          for byte in chunk {
-            if byte == 0 {
-              if discarded && fields.length() >= 2 && fields.length() <= 5 {
-                incomplete_identity = true
-              }
-              let value = decode_git_preview(
-                Bytes::from_array(bytes),
-                discarded,
-              )
-              fields.push(if discarded { value + "…" } else { value })
-              bytes.clear()
-              discarded = false
-              if fields.length() == 7 {
-                guard rows.length() < 101 && valid_commit_sha(fields[0]) else {
-                  raise InternalFailure(
-                    details="unexpected merge request commit metadata",
-                  )
-                }
-                rows.push({
-                  hash: fields[0],
-                  subject: fields[1],
-                  author: fields[2],
-                  // Matching prefixes alone cannot prove equal identities.
-                  committer: if incomplete_identity {
-                    Some(fields[4])
-                  } else {
-                    distinct_committer(
-                      fields[2][:],
-                      fields[3][:],
-                      fields[4][:],
-                      fields[5][:],
-                    )
-                  },
-                  committed_at: fields[6],
-                })
-                fields.clear()
-                incomplete_identity = false
-              }
-            } else {
-              let limit = match fields.length() {
-                1 => 2048
-                2 | 3 | 4 | 5 => 512
-                _ => 128
-              }
-              if bytes.length() < limit {
-                bytes.push(byte)
-              } else {
-                discarded = true
-              }
-            }
-          }
-        }
-        let code = process.wait()
-        @async.pause()
-        guard code == 0 && fields.is_empty() && bytes.is_empty() && !discarded else {
-          raise InternalFailure(
-            details="could not read merge request commit metadata",
-          )
-        }
-        rows
-      })
-    },
+    () => stream_commit_metadata("git", args, max_rows=101, byte_limit=None),
     error=Failure(
       message="Git operation timed out; try again or inspect the branches locally",
     ),
-  )
+  ) catch {
+    GitCommandFailed(_) =>
+      raise InternalFailure(
+        details="could not read merge request commit metadata",
+      )
+    err => raise err
+  }
+  rows.map(row => {
+    hash: row.hash,
+    subject: row.subject,
+    author: row.author,
+    committer: row.committer,
+    committed_at: row.date,
+  })
 }
 
 ///|

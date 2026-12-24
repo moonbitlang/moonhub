@@ -135,11 +135,14 @@ async fn rebase_queue_commits(
       parent,
       commit,
     ])
-    let next_tree = output.trim().to_owned()
-    guard status == 0 && @gitops.valid_commit_sha(next_tree) else {
+    if status == 1 {
       raise @domain.BadRequest(
         message="Could not replay a commit without conflicts.",
       )
+    }
+    let next_tree = output.trim().to_owned()
+    guard status == 0 && @gitops.valid_commit_sha(next_tree) else {
+      raise @domain.BadRequest(message="Git failed to replay a commit.")
     }
     parent = @gitops.create_commit(
       dir,
