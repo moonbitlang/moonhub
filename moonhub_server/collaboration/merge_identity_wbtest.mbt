@@ -127,7 +127,13 @@ async test "disabled merger blocks publication and a new job uses its own actor 
     assert_eq(failed.author_name_key, "admin")
     let source = @gitops.branch_sha(dir, "feature")
     let squash = queue_candidate_commit(
-      dir, failed, source, base, alice, "squash",
+      dir,
+      failed,
+      source,
+      base,
+      alice,
+      "squash",
+      Some([]),
     )
     assert_eq(
       @gitops.merge_git(dir, [

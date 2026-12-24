@@ -61,3 +61,35 @@ Replay requires a single parent, a UTF-8 object up to 2 MiB without NULs and
 an author header value up to 32,768 UTF-16 code units. The worker reads back
 the object and rejects any change to those fields before publication. Rebuilt
 commits do not inherit signatures or verification status.
+
+## Squash contributions
+
+MoonHub builds the contribution list once, when it creates a squash candidate.
+Reuse and crash recovery preserve the tested commit. A rebuild starts with the
+queued revision's source and excludes the candidate parent and each earlier
+entry's validated original source. This excludes shared commits even if a
+squash or rebase changed their IDs. Reordering and removal change that prefix.
+
+After part of the queue publishes, the worker follows the selected merged
+groups from the current target back to the revision's saved target. Each link
+must match the repository, branch, successful job result and MR merged SHA.
+The job version identifies the original source even if its branch moved.
+A gap, ambiguity, unavailable Git object or more than 100 predecessors disables
+automatic attribution for that candidate and logs a diagnostic without email.
+An ordinary target push can cause such a gap. No schema migration is required.
+
+The worker scans up to 100 commits in reverse topological order and limits
+Git output to 512 KiB including messages. An oversized or undecodable result
+skips automatic attribution. Within each commit the author precedes Git's
+parsed Co-authored-by trailers. Only addresses in the form
+`<positive decimal ID>+<account key>@users.noreply.moonhub.invalid` qualify.
+These are unverified Git claims. The worker never searches accounts by email
+or copies registration addresses. Names containing email addresses, control
+characters or angle brackets are skipped. The first occurrence of each
+case-insensitive address wins, excluding the main author's address. Up to 32
+complete trailers fit within 4096 UTF-8 bytes. Lines that do not fit are skipped.
+
+The generated message quotes description lines that could supply a co-author
+and protects the final trailer block from Git patch dividers. The MR description
+itself stays intact. The worker checks the final list with
+`git interpret-trailers --parse` before creating the commit.

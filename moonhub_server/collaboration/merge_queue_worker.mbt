@@ -6,6 +6,7 @@ async fn queue_candidate_commit(
   parent : String,
   actor : @domain.CurrentUser,
   merge_method : String,
+  excluded_sources : Array[String]?,
 ) -> String {
   let revision = @gitops.compare_commits(dir, source, parent, mr.target)
   let tree = @gitops.merged_tree(dir, revision)
@@ -18,7 +19,15 @@ async fn queue_candidate_commit(
     return rebase_queue_commits(dir, revision, tree, committer)
   }
   let author = account_git_identity(mr.author_id, mr.author_name_key)
-  let message = "\{mr.title} (!\{mr.number})\n\n\{mr.description}\n"
+  let message = squash_message(
+    dir,
+    "\{mr.title} (!\{mr.number})",
+    mr.description,
+    author.email,
+    source,
+    parent,
+    excluded_sources,
+  )
   @gitops.create_commit(
     dir,
     tree~,
@@ -168,17 +177,31 @@ async fn prepare_queue_group(
   entry : Int64,
   base : String,
   parent : String,
-  source : String,
+  revision : MergeRevision,
+  predecessors : Array[String],
   actor : @domain.CurrentUser,
   policy : MergeQueuePolicy,
 ) -> Unit {
+  let exclusions = if policy.merge_method == "squash" &&
+    base != revision.target_sha {
+    @store.published_queue_sources(
+      pool,
+      mr.repository_id,
+      mr.target,
+      base,
+      revision.target_sha,
+    ).map(published => [..published, ..predecessors])
+  } else {
+    Some(predecessors)
+  }
   let sha = queue_candidate_commit(
     dir,
     mr,
-    source,
+    revision.source_sha,
     parent,
     actor,
     policy.merge_method,
+    exclusions,
   )
   let name = "refs/heads/gh-readonly-queue/\{mr.target}/pr-\{mr.number}-\{sha}-" +
     @identity.random_hex(8)
@@ -493,6 +516,7 @@ async fn process_merge_queue(
   let base = heads.get(branch).unwrap_or("")
   let mut parent = base
   let batch : Array[QueueMerge] = []
+  let predecessors : Array[String] = []
   let mut passing = 0
   let mut batch_open = true
   let mut building = 0L
@@ -563,6 +587,7 @@ async fn process_merge_queue(
         } else {
           batch_open = false
         }
+        predecessors.push(revision.source_sha)
         parent = sha
       } else {
         if building >= policy.build_concurrency.0 {
@@ -574,15 +599,7 @@ async fn process_merge_queue(
           })
         }
         prepare_queue_group(
-          pool,
-          dir,
-          mr,
-          id,
-          base,
-          parent,
-          revision.source_sha,
-          actor,
-          policy,
+          pool, dir, mr, id, base, parent, revision, predecessors, actor, policy,
         )
         if passing == 0 {
           return

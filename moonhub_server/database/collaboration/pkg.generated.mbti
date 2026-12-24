@@ -247,6 +247,8 @@ pub async fn priority(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Stri
 
 pub async fn protected_branch(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
+pub async fn published_queue_sources(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, String) -> Array[String]?
+
 pub async fn put_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @v1.RequiredCheck) -> Unit
 
 pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?) -> Int32

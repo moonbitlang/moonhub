@@ -427,3 +427,48 @@ pub async fn complete_cleanup(client : @database.Database, id : Int64) -> Int32 
     #|WHERE id = $1
   client.execute(sql, params=[id])
 }
+
+///|
+/// Follow only the selected, published groups on this branch. A missing link
+/// (including an ordinary target push) cannot establish a complete range.
+pub async fn published_queue_sources(
+  client : @database.Database,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+  tip : String,
+  original : String,
+) -> Array[String]? {
+  let sql =
+    // language = SQL
+    #|WITH RECURSIVE published AS (
+    #|  SELECT g.head_sha, g.parent_sha, r.source_sha,
+    #|         count(*) OVER (PARTITION BY g.head_sha) AS matches
+    #|  FROM merge_request m
+    #|  JOIN merge_job j ON j.merge_request_id = m.id AND j.status = 'succeeded'
+    #|  JOIN merge_queue_entry q ON q.merge_request_id = m.id AND NOT q.active
+    #|  JOIN merge_queue_group g ON g.id = q.batch_group_id AND g.entry_id = q.id
+    #|  JOIN merge_revision r ON r.merge_request_id = m.id AND r.version = j.version
+    #|  WHERE m.repository_id = $1 AND m.target_branch = $2
+    #|    AND m.status = 'merged' AND g.state = 'merged'
+    #|    AND g.head_sha = m.merged_sha AND g.head_sha = j.result_sha
+    #|), chain(parent_sha, source_sha, depth) AS (
+    #|  SELECT parent_sha, source_sha, 1 FROM published
+    #|  WHERE head_sha = $3 AND matches = 1
+    #|  UNION ALL
+    #|  SELECT p.parent_sha, p.source_sha, c.depth + 1
+    #|  FROM chain c JOIN published p ON p.head_sha = c.parent_sha
+    #|  WHERE c.parent_sha <> $4 AND p.matches = 1 AND c.depth < 100
+    #|)
+    #|SELECT parent_sha, source_sha FROM chain ORDER BY depth
+  let rows = client.query_all(sql, params=[
+    repository_id.0,
+    branch,
+    tip,
+    original,
+  ])
+  guard rows.last() is Some(row) &&
+    (row.get_name("parent_sha") : String) == original else {
+    return None
+  }
+  Some(rows.map(row => row.get_name("source_sha")))
+}
