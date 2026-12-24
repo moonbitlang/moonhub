@@ -26,9 +26,16 @@ function fixture(t, options = {}) {
     MOON_HOOK_FAIL_MODULE: options.failModule || '',
     MOON_HOOK_MUTATE: options.mutate || '',
   });
+  const version = '1.0.0-rc3+fixture';
+  fs.mkdirSync(path.join(repo, 'deploy'));
+  fs.writeFileSync(path.join(repo, 'deploy/base.Dockerfile'), `ARG MOONBIT_VERSION=${version}\n`);
   fs.writeFileSync(path.join(bin, 'moon'), `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
+if (args.join(' ') === 'version --all') {
+  console.log('moonc v${options.compilerVersion ?? version} (fixture)');
+  process.exit(0);
+}
 const command = args.includes('check') ? 'check' : args.at(-1);
 fs.appendFileSync(process.env.MOON_HOOK_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
 if (command === process.env.MOON_HOOK_FAIL &&
@@ -108,6 +115,16 @@ for (const mutate of ['fmt', 'info']) {
     }
   });
 }
+
+test('the hook rejects an older compiler before checking, formatting or updating interfaces', t => {
+  const f = fixture(t, { compilerVersion: '1.0.0-rc2+fixture' });
+  const staged = f.git('diff', '--cached', '--binary');
+  const result = f.commit();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /expected MoonBit v1\.0\.0-rc3\+fixture; found v1\.0\.0-rc2\+fixture/);
+  assert.deepEqual(f.commands(), []);
+  assert.equal(f.git('diff', '--cached', '--binary'), staged);
+});
 
 test('unstaged tracked edits are rejected before formatting or checking another version', t => {
   const f = fixture(t);

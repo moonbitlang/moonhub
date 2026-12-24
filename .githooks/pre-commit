@@ -28,6 +28,16 @@ if ! command -v moon >/dev/null 2>&1; then
   exit 1
 fi
 
+# The production and CI pin also governs formatting and interface generation.
+pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+toolchain=$(moon version --all)
+actual=$(printf '%s\n' "$toolchain" | awk '$1 == "moonc" {print $2; exit}')
+if [ -z "$pin" ] || [ "$actual" != "v$pin" ]; then
+  printf 'pre-commit: expected MoonBit v%s; found %s. Select the toolchain pinned in deploy/base.Dockerfile.\n' \
+    "$pin" "${actual:-no compiler on PATH}" >&2
+  exit 1
+fi
+
 printf '%s\n' 'pre-commit: checking all workspace modules'
 for module in moonhub_server moonhub moonhub_shared_types moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
   moon -C "$module" check --deny-warn
