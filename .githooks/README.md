@@ -3,7 +3,8 @@
 ## Pre-commit Hook
 
 The tracked pre-commit hook checks every workspace module, formats the workspace,
-then updates each module's interface files. It stops on the first command failure.
+then updates each module's interface files. Before running any of them, it
+checks `moonc` against the version pinned in `deploy/base.Dockerfile`.
 
 ```sh
 for module in moonhub_server moonhub moonhub_shared_types moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
@@ -30,7 +31,8 @@ To use this pre-commit hook:
    ```
 
 3. The hook automatically runs when you execute `git commit`, including from a
-   subdirectory. `moon` must be available on Git's `PATH`.
+   subdirectory. Put `moon` and `moonc` from the pinned installation on Git's
+   `PATH`.
 
 ### Index Safety
 
@@ -56,6 +58,6 @@ Run the isolated Git fixture tests without modifying the current index:
 node --test scripts/pre-commit-hook-test.cjs
 ```
 
-The tests use a mock `moon` executable to check ordering, fail-fast behavior,
-format/interface changes, and index preservation. They do not replace running
+The tests use a mock MoonBit toolchain to check ordering, fail-fast behavior,
+version mismatch rejection, format and interface changes, and index preservation. They do not replace running
 the actual MoonBit checks before a real commit.
