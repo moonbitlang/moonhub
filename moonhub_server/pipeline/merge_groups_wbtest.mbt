@@ -24,6 +24,7 @@ async fn queue_test_commit(
   base : String,
   file : String,
   content : String,
+  author~ : @gitops.GitIdentity = @gitops.system_git_identity,
 ) -> String {
   let entries = @gitops.merge_git(dir, ["ls-tree", base])
   let blob = @gitops.merge_git(
@@ -40,16 +41,15 @@ async fn queue_test_commit(
     )
     .trim()
     .to_owned()
-  let sha = @gitops.merge_git(dir, [
-      "commit-tree",
-      tree,
-      "-p",
-      base,
-      "-m",
-      "Add " + file,
-    ])
-    .trim()
-    .to_owned()
+  let sha = @gitops.create_commit(
+    dir,
+    tree~,
+    parents=[base],
+    message="Add " + file + "\n",
+    author~,
+    committer=@gitops.system_git_identity,
+    failure_message="fixture",
+  )
   ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/" + branch, sha]))
   sha
 }
@@ -67,6 +67,7 @@ async fn poll_queue_fixture(pool : @database.Database, root : String) -> Unit {
 ///|
 async fn with_queue_fixture(
   policy : @collaboration.MergeQueuePolicy,
+  dependent~ : Bool = false,
   verify : async (
     @database.Database,
     String,
@@ -83,8 +84,28 @@ async fn with_queue_fixture(
     let dir = protocol_repo.git_dir(root)
     let base = @test_support.workflow_commit(dir, merge_group_workflow)
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
-    ignore(queue_test_commit(dir, "first", base, "first.txt", "first\n"))
-    ignore(queue_test_commit(dir, "second", base, "second.txt", "second\n"))
+    let first_sha = queue_test_commit(
+      dir,
+      "first",
+      base,
+      "first.txt",
+      "first\n",
+      author={ name: "Ann", email: "7+ann@users.noreply.moonhub.invalid", },
+    )
+    ignore(
+      queue_test_commit(
+        dir,
+        "second",
+        if dependent {
+          first_sha
+        } else {
+          base
+        },
+        "second.txt",
+        "second\n",
+        author={ name: "Bo", email: "8+bo@users.noreply.moonhub.invalid", },
+      ),
+    )
     @collaboration.save_branch_rule(
       pool,
       scope,
@@ -131,7 +152,8 @@ async fn with_queue_fixture(
     }
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 0)
     @collaboration.enqueue_merge(pool, scope, actor, first, first.version)
-    @collaboration.enqueue_merge(pool, scope, actor, second, second.version)
+    let admin = @identity.active_user_by_name(pool, "admin")
+    @collaboration.enqueue_merge(pool, scope, admin, second, second.version)
     verify(pool, root, scope, actor, first, second, base)
   }) catch {
     @domain.BadRequest(message~) => fail(message)
@@ -335,6 +357,24 @@ async test "merge queue publishes passing batches at their tested tip" {
       Some(actor),
       "master",
     )
+    assert_eq(
+      @gitops.merge_git(dir, [
+        "show",
+        "-s",
+        "--format=format:%an|%ae|%cn|%ce",
+        groups[1].candidate_sha,
+      ]),
+      "alice|1+alice@users.noreply.moonhub.invalid|admin|3+admin@users.noreply.moonhub.invalid",
+    )
+    assert_eq(
+      @gitops.merge_git(dir, [
+        "show",
+        "-s",
+        "--format=format:%cn",
+        groups[0].candidate_sha,
+      ]),
+      "alice",
+    )
     let coordinator = merge_check_provider(pool)
     finish_merge_check(coordinator)
     poll_queue_fixture(pool, root)
@@ -498,6 +538,24 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
       "master",
     )
     assert_false(active[0].candidate_sha.is_empty())
+    assert_eq(
+      @gitops.merge_git(dir, [
+        "show",
+        "-s",
+        "--format=format:%an|%cn",
+        groups[1].candidate_sha,
+      ]),
+      "admin|admin",
+    )
+    assert_eq(
+      @gitops.merge_git(dir, [
+        "show",
+        "-s",
+        "--format=format:%an|%cn",
+        active[0].candidate_sha,
+      ]),
+      "alice|alice",
+    )
     ignore(@db_test.expire_queue_group(pool, active[0].id))
     finish_merge_check(merge_check_provider(pool))
     poll_queue_fixture(pool, root)
@@ -570,6 +628,16 @@ async test "merge queue recovers a published batch once after an interrupted dat
       @collaboration.require_merge_request(pool, scope, second.number).merged_sha,
       tip,
     )
+    for (mr, id) in [(first, 1L), (second, 3L)] {
+      let merged = @collaboration.require_merge_request(pool, scope, mr.number)
+      assert_eq(merged.merged_by.unwrap().id.0, id)
+      assert_eq(
+        @gitops.merge_git(dir, ["rev-parse", "refs/moonhub/merges/\{mr.id}"])
+        .trim()
+        .to_owned(),
+        merged.merged_sha,
+      )
+    }
     let events = @db_test.merge_push_payloads(pool)
     assert_eq(events.length(), 1)
     assert_true(
@@ -633,4 +701,81 @@ async test "a changed queued source drops its old checks before rebuild" {
     assert_eq(@gitops.branch_sha(dir, "master"), base)
     assert_true(after[0].candidate_sha != before[1].candidate_sha)
   })
+}
+
+///|
+async test "dependent squash uses fixed sources before and after a partial queue publication" {
+  for speculative in [false, true] {
+    let policy = {
+      ..@collaboration.MergeQueuePolicy::default(),
+      merge_method: "squash",
+    }
+    with_queue_fixture(policy, dependent=true, (
+      pool,
+      root,
+      scope,
+      actor,
+      first,
+      second,
+      _,
+    ) => {
+      let dir = protocol_repo.git_dir(root)
+      poll_queue_fixture(pool, root)
+      if speculative {
+        poll_queue_fixture(pool, root)
+      }
+      let before = @collaboration.merge_queue_items(
+        pool,
+        scope,
+        Some(actor),
+        "master",
+      )
+      let coordinator = merge_check_provider(pool)
+      finish_merge_check(coordinator)
+      poll_queue_fixture(pool, root)
+      let first_sha = @collaboration.require_merge_request(
+          pool,
+          scope,
+          first.number,
+        ).merged_sha
+      assert_eq(@gitops.branch_sha(dir, "master"), first_sha)
+      ignore(
+        @gitops.merge_git(dir, [
+          "update-ref",
+          "refs/heads/first",
+          @gitops.branch_sha(dir, "second"),
+        ]),
+      )
+      poll_queue_fixture(pool, root)
+      let after = @collaboration.merge_queue_items(
+        pool,
+        scope,
+        Some(actor),
+        "master",
+      )
+      assert_eq(after.length(), 1)
+      let sha = after[0].candidate_sha
+      if speculative {
+        assert_eq(sha, before[1].candidate_sha)
+      }
+      assert_eq(
+        @gitops.merge_git(dir, [
+          "show", "-s", "--format=format:%(trailers)", first_sha,
+        ]),
+        "Co-authored-by: Ann <7+ann@users.noreply.moonhub.invalid>\n",
+      )
+      assert_eq(
+        @gitops.merge_git(dir, [
+          "show", "-s", "--format=format:%(trailers)", sha,
+        ]),
+        "Co-authored-by: Bo <8+bo@users.noreply.moonhub.invalid>\n",
+      )
+      finish_merge_check(coordinator)
+      poll_queue_fixture(pool, root)
+      assert_eq(
+        @collaboration.require_merge_request(pool, scope, second.number).merged_sha,
+        sha,
+      )
+    })
+  }
 }

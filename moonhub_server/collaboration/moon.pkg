@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/encoding/utf8",
   "hackwaly/moonhub_server/database/collaboration" @store,
   "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_shared_types/ids",
