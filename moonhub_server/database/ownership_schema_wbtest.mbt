@@ -44,11 +44,11 @@ async test "job outputs and latest releases enforce ownership on fresh and upgra
     // language = SQL
     #|SELECT (SELECT count(*) FROM pipeline_job_output) AS outputs,
     #|       (SELECT count(*) FROM repository_release_latest) AS latest
-  for upgrade in [false, true] {
+  for version in [86L, 85L, 84L] {
     @db_test.with_ssh_test_db(fresh=true, pool => {
       pool.batch_execute(parents)
-      if upgrade {
-        migrate_ownership_fixture(pool, wrong_job, wrong_repo)
+      if version != 86L {
+        migrate_ownership_fixture(pool, version, wrong_job, wrong_repo)
       }
       for sql in [wrong_job, wrong_repo] {
         try pool.execute(sql) catch {
@@ -77,16 +77,16 @@ async test "job outputs and latest releases enforce ownership on fresh and upgra
 }
 
 ///|
-/// Recreate the changed portion of schema 85. Include an orphan predating
+/// Recreate the changed portion of schemas 84 and 85. Include an orphan predating
 /// validation of the old release FK, without requiring superuser privileges.
 async fn migrate_ownership_fixture(
   pool : Database,
+  version : Int64,
   wrong_job : String,
   wrong_repo : String,
 ) -> Unit {
   let legacy =
     // language = SQL
-    #|UPDATE moonhub_schema SET version = 85;
     #|ALTER TABLE pipeline_job_output
     #|  DROP CONSTRAINT pipeline_job_output_job_id_attempt_id_fkey,
     #|  ADD FOREIGN KEY (job_id) REFERENCES pipeline_job(id) ON DELETE CASCADE,
@@ -98,6 +98,10 @@ async fn migrate_ownership_fixture(
     #|ALTER TABLE repository_release_latest
     #|  ADD FOREIGN KEY (repository_id) REFERENCES repository(id) ON DELETE CASCADE,
     #|  ADD FOREIGN KEY (release_id) REFERENCES repository_release(id) ON DELETE CASCADE NOT VALID;
+  let set_version =
+    #|UPDATE moonhub_schema SET version = $1
+  let routing_view =
+    #|SELECT pg_get_viewdef('pipeline_provider_job_routing_by_policy'::regclass) AS definition
   let create_index =
     // language = SQL
     #|CREATE INDEX pipeline_run_repository ON pipeline_run(repository_id, number)
@@ -131,6 +135,19 @@ async fn migrate_ownership_fixture(
     .map(row => (row.get_name("name"), row.get_name("definition")))
   }
   let fresh = snapshot()
+  let current_routing : String = pool
+    .query_one(routing_view)
+    .get_name("definition")
+  if version == 84L {
+    let legacy_routing =
+      #|CREATE OR REPLACE VIEW pipeline_provider_job_routing_by_policy AS
+      #|SELECT candidate.* FROM pipeline_provider_job_environment_by_policy candidate
+    pool.batch_execute(legacy_routing)
+  }
+  let previous_routing : String = pool
+    .query_one(routing_view)
+    .get_name("definition")
+  ignore(pool.execute(set_version, params=[version]))
   pool.batch_execute(legacy)
   pool.batch_execute(create_index)
   pool.batch_execute(wrong_job)
@@ -144,7 +161,7 @@ async fn migrate_ownership_fixture(
   } noraise {
     _ => fail("migration accepted inconsistent ownership")
   }
-  assert_eq(@db_test.schema_version(pool), 85L)
+  assert_eq(@db_test.schema_version(pool), version)
   let original = pool.query_one(contents)
   assert_eq((original.get_name("attempts") : String), "{2}")
   assert_eq((original.get_name("releases") : String), "{2,404}")
@@ -157,8 +174,12 @@ async fn migrate_ownership_fixture(
   } noraise {
     _ => fail("missing schema 85 index should abort migration")
   }
-  assert_eq(@db_test.schema_version(pool), 85L)
+  assert_eq(@db_test.schema_version(pool), version)
   assert_eq(snapshot(), before)
+  assert_eq(
+    (pool.query_one(routing_view).get_name("definition") : String),
+    previous_routing,
+  )
   pool.batch_execute(create_index)
   @async.with_task_group(group => {
     let ready : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
@@ -175,5 +196,9 @@ async fn migrate_ownership_fixture(
   assert_eq((migrated.get_name("attempts") : String), "{1}")
   assert_eq((migrated.get_name("releases") : String), "{1}")
   assert_eq(snapshot(), fresh)
+  assert_eq(
+    (pool.query_one(routing_view).get_name("definition") : String),
+    current_routing,
+  )
   pool.batch_execute(clear)
 }
