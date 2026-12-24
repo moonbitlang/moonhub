@@ -30,25 +30,57 @@ actual provider assignment for each label before changing grants or labels.
 | `gitea` (archived) | Three release workflows | `namespace-profile-gitea-release-docker` | Archived repository. Confirm that its workflow and namespace profile are inactive before considering removal. |
 | `llvm-project` | `.github/workflows/libcxx-build-and-test.yaml` | `libcxx-self-hosted-linux` | LLVM-owned infrastructure label under the fork's upstream workflow. No MoonHub provider migration is inferred from the selector alone. |
 
-## Required live inventory
+## Live production inventory
 
-The workflow scan cannot identify provider IDs, repository grants, provider
-mode, active jobs, worker state, ASG names, launch-template versions, regions,
-or rollback AMIs. Add one row per configured production provider after reading
-the live MoonHub provider list and AWS inventory.
+Read-only inventory was collected on 2026-12-24 from the production MoonHub
+database through SSM and from AWS in `us-west-2`. Provider tokens and database
+configuration values were not read. All providers use `repository_scope=all`
+and have no individual repository bindings. Runner-group grants are listed
+where present.
 
-| Provider ID and name | Current mode | Repository grants | Matching workflows and labels | Active attempts/workers | ASG, region and launch-template version | Target VM provider | Owner and cutover status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Pending live provider and AWS inventory | Unknown | Unknown | `cloud-agents-ci-04`, `seekmoon-production`, `seekmoon-production-cn` | Unknown | Unknown | Linux VM ASG | Unknown |
+| Provider ID | Name and mode | Revoked / paused | Labels or runner groups | Worker and attempt state | AWS mapping and disposition |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `dind`, Docker | Yes / yes | `release-dind`; group had no repository grants or jobs | 150 historical workers, all failed/drained; 547 attempts, all completed | Production Web still runs `moonhub-dind-docker` and `moonhub-dind.service` is enabled. Removed the empty `release-dind` provider membership and group in a guarded transaction. Disabled controller credentials were removed. Keep provider, worker and attempt history until the Docker/DinD cutover is complete. |
+| 2 | `asg`, legacy Linux ASG | Yes / yes | `self-hosted, linux, x64, ubuntu-24.04, ubuntu-latest, moonhub-build` | 47 historical workers, all failed/drained; 25 attempts, all completed | `moonhub-runner-on-demand` and `moonhub-runner-spot`, launch template `lt-0299386785a8bfe70`. Both ASGs had zero capacity, no instances, scaling policies or lifecycle hooks. Deleted both ASGs, disabled controller unit and private controller token/state. Retained launch template and DB history. |
+| 3 | `windows-asg`, legacy Windows ASG | Yes / yes | `self-hosted, windows, x64, windows-2025, windows-asg` | 25 historical workers, all failed/drained; 12 attempts, all completed | `moonhub-runner-windows-on-demand`, launch template `lt-0df480b3c17c79253`. ASG had zero capacity, no instances, scaling policies or lifecycle hooks. Deleted the ASG, disabled controller unit and private controller/worker tokens/state. Retained launch template and DB history. |
+| 4 | `windows-vm-asg`, Windows VM ASG | No / no | `windows-vm`; runner group `release-windows` grants `runner-release/runner-checkout` | Final check: 1 busy worker, 104 drained and 16 failed; 1 active attempt | Active VM pool. ASG `moonhub-windows-vm-Group-cODuoGrTFrUy`, launch template `lt-040b2420c68342fce` numeric version 16. ASG had one running instance in the final cloud check. Kept. |
+| 5 | `linux-vm-asg`, Linux VM ASG | Yes / no | `linux-vm`, `ubuntu-24.04`, `ubuntu-latest` | 334 historical workers, 46 failed and 288 drained; 260 attempts, all completed | Shares `moonhub-linux-vm-Group-E48CYYBEIIyT` and launch template `lt-0efa78086af1b889a` with active provider 8. Six stale worker keys mapped to absent EC2 instances, no bootstrap parameters or attached volumes, and zero attempts. Marked them drained in a guarded transaction. Removed the disabled legacy controller unit and its state files while preserving release manifests. Kept the shared ASG and DB history. |
+| 6 | `openseek-linux-4cpu-asg`, legacy/replay Linux VM ASG | Yes / yes | Includes `openseek-replay-20261202` | 590 historical workers, all failed/drained; 343 attempts, all completed | No separate live ASG mapping in the provider config or current ASG inventory. Kept provider and worker history pending workflow-owner confirmation. |
+| 7 | `linux-ubuntu22-vm-asg`, legacy Linux VM ASG | Yes / yes | `self-hosted, linux, x64, ubuntu-22.04` | 11 drained workers; one completed attempt | No separate live ASG mapping in provider config or current ASG inventory. Kept provider and worker history pending workflow-owner confirmation. |
+| 8 | `linux-vm-asg`, active Linux VM ASG | No / no | Runner groups `openseek-linux-ci` grants `compiler/openseek`; `release-openseek` grants `runner-release/runner-checkout`; `release-linux24` has no repository grant | Final check: 1 busy, 2 ready, 1 starting, 6 drained and 21 failed; 1 active attempt | Shared ASG `moonhub-linux-vm-Group-E48CYYBEIIyT`, launch template `lt-0efa78086af1b889a` version 18. ASG had 9 running instances in the final cloud check. Kept active. |
 
-Production provider retirement, grant movement, release-policy changes and
-DinD removal remain blocked on confirming this table against live control-plane
-and AWS state. The local AWS CLI session was expired during this inventory pass.
+The GitHub production `RUNNER_RELEASE_POLICY` currently references only
+`lt-0efa78086af1b889a` for Ubuntu 24.04 and
+`lt-040b2420c68342fce` for Windows. The Linux on-demand/spot and legacy Windows
+launch templates are not in that policy. No GitHub organization runner-group
+API data was available because the current GitHub token lacks `admin:org`.
+
+The three empty legacy ASGs for provider IDs 2 and 3 and the stale `release-dind`
+group membership for provider 1 were cleaned up after confirming no instances,
+active attempts, repository grants, scaling policies, lifecycle hooks or group
+jobs. Six stale worker rows for revoked provider 5 were marked drained after
+confirming their EC2 instances, SSM parameters and attached volumes were absent.
+Four disabled revoked-provider controller units and 31 cloud-verified worker
+token/state files were removed. The old Windows provider registration state and
+credential were removed. Current Linux registration material, release image
+manifests and Windows operation backups were preserved. No provider row, worker
+history or attempt history was deleted. Final live checks showed the shared
+Linux VM pool at desired capacity 9 and the Windows VM pool at desired capacity
+1. Their active providers and jobs were left running. The production DinD daemon
+and release image integration remain installed pending the broader cutover.
+
+The remaining retired provider IDs 1, 5, 6 and 7 still need owner and workflow
+confirmation before any further release, controller, IAM, AMI, EBS, or provider
+history cleanup. In particular, provider 1 is revoked but the production DinD
+service and release image path remain installed. Provider 5 shares its cloud ASG
+with active provider 8.
 
 ## Scan method and limitations
 
 - The scan used the repository default branch only. It did not enumerate
-  workflow files on non-default branches or inspect GitHub runner-group grants.
+  workflow files on non-default branches. Live runner-group memberships and
+  repository grants were read from the MoonHub database. GitHub organization
+  runner-group visibility remains unavailable without `admin:org`.
 - `runs-on` values were collected from YAML workflow source. Reusable workflows,
   dynamically generated labels and organization runner-group configuration may
   add further dependencies.
