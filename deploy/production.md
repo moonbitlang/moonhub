@@ -243,16 +243,15 @@ The provider, DinD and runner state scripts allow 5 seconds to connect and
 per lock wait and 150 seconds per statement. The runner release process allows
 45 seconds for a read-only subprocess and 180 seconds for a write subprocess.
 
-Preflight accepts [schema 83 or 84](../db/README.md) and checks that the
-running and candidate images see the same database and version. Before
-switching from 83, capture a consistent PostgreSQL backup alongside the stopped
-services' volumes. After backup, the wrapper runs `moonhub migrate` in a
-one-off container using the candidate Web image. The command has a separate
-600-second budget (`MOONHUB_MIGRATION_TIMEOUT`) and verifies schema 84.
-Only then does Compose start Web and SSH with its own 300-second wait
-(`MOONHUB_DEPLOY_WAIT_TIMEOUT`). A failed migration leaves services stopped.
-Check the actual schema version before recovery. Rolling back after commit
-requires restoring the matching database recovery point too.
+Preflight requires [schema 85](../db/README.md) and checks that the
+running and candidate images see the same database and version. Capture a
+consistent PostgreSQL backup alongside the stopped services' volumes.
+After backup, the wrapper runs `moonhub migrate` in a one-off container
+using the candidate Web image. Schema verification has a separate
+600-second budget (`MOONHUB_MIGRATION_TIMEOUT`). Compose starts Web and SSH
+only after verification succeeds, with its own 300-second wait
+(`MOONHUB_DEPLOY_WAIT_TIMEOUT`). A failed check leaves services stopped.
+Check database identity and version before recovery.
 
 If the controller backup contains `web-switch-pending`, leave claims paused
 and controllers stopped. Preserve `provider-state.json`, DinD and runner

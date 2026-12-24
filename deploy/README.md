@@ -487,8 +487,8 @@ PostgreSQL and both named volumes at the same recovery point. The wrapper
 archives volumes and images. Arrange PostgreSQL backup independently, or use
 tested point-in-time recovery covering the interval with writers stopped.
 For manual upgrades run `docker compose run --rm --no-deps web moonhub migrate`
-with the new image after backup. Once [migration](../db/README.md) succeeds,
-run `docker compose up -d --no-build --wait`. Restore the
+with the new image after backup. Once [schema verification](../db/README.md)
+succeeds, run `docker compose up -d --no-build --wait`. Restore the
 pre-upgrade PostgreSQL backup when reverting to an older image.
 Preserve the SSH host-key volume on restore to keep the server identity. **`docker compose down -v`
 deletes the repositories, local files and SSH host keys**.
@@ -503,9 +503,10 @@ these checks without switching. A new project with no containers can still
 bootstrap through `upgrade`. After successful checks the wrapper stops the
 target services, creates a consistent volume backup, runs `moonhub migrate` in
 a one-off Web container and starts the new release only on success. Set
-`MOONHUB_MIGRATION_TIMEOUT` in seconds (default 600) to adjust the migration
-budget independently of service health checks. Restore uses the archived image
-and its matching database backup. It does not run the candidate migration.
+`MOONHUB_MIGRATION_TIMEOUT` in seconds (default 600) to adjust the budget for
+initialization and verification independently of service health checks.
+Restore uses the archived image and its matching database backup. It skips
+the candidate image’s initialization command.
 
 ```sh
 ./deploy/deploy.sh upgrade

@@ -32,7 +32,7 @@ pub async fn require_current_schema(pool : Database) -> Unit {
   }
   guard (version : Int64) == database_schema_version else {
     raise @domain.BadRequest(
-      message="Unsupported database version. Check the upgrade path and run moonhub migrate with writers stopped.",
+      message="Unsupported database version. Expected schema \{database_schema_version}. Check the database configuration and server release.",
     )
   }
   pool.with_read_snapshot(snapshot => require_namespace_policy(snapshot))

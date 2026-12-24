@@ -12,13 +12,9 @@ async function main() {
     await db.query("SET LOCAL lock_timeout = '2min'");
     await db.query("SET LOCAL statement_timeout = '150s'");
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
-    if (schema[0].version === '83') {
-      await db.query('SELECT pg_advisory_xact_lock(6430126808)');
-    } else {
-      await db.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':provider-set', 0))");
-      await db.query('SELECT id FROM pipeline_provider WHERE NOT revoked ORDER BY id FOR UPDATE');
-    }
+    if (schema.length !== 1 || schema[0].version !== '85') throw new Error('Unsupported database version');
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':provider-set', 0))");
+    await db.query('SELECT id FROM pipeline_provider WHERE NOT revoked ORDER BY id FOR UPDATE');
     if (operation === 'pause' || operation === 'pause-all') {
       if (operation === 'pause-all' && (dockerName !== undefined || dockerId !== undefined)) {
         const docker = (await db.query(

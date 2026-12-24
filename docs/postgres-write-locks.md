@@ -1,6 +1,6 @@
 # PostgreSQL write coordination
 
-Schema 84 uses Read Committed writes with a five-second lock timeout.
+Schema 85 uses Read Committed writes with a five-second lock timeout.
 Read-only snapshots retain Repeatable Read. Initialization uses two minutes.
 Only pure database callbacks may opt into `with_retryable_transaction`. A
 confirmed rollback on 40001 or 40P01 permits up to two further attempts.
@@ -23,8 +23,8 @@ propagate to the caller.
    Reserve new credentials with `RunnerCredential(hash)` before locking a
    provider and then its worker. Enrollment reserves both hashes in sorted
    order. Worker registration and claims reserve only the new token hash.
-   Deployment scripts coordinate with
-   old writers only on 83 and reject unknown versions.
+   Deployment scripts require schema 85 and lock affected provider rows
+   before updating them.
 4. Schedule by repository, then lock runs, jobs and attempts. A short cursor
    transaction selects up to 100 runs within a frozen upper bound. A busy
    repository is revisited on the next pass. Claims recheck candidates after
@@ -84,7 +84,7 @@ own attempt. The artifact cleanup worker selects expired capabilities in
 4,096 per table per pass. Foreign key cascades can remove additional rows.
 Capability cleanup leaves masking records for completion to remove.
 
-Schema 84 indexes API capability expiry but lacks an index on `api_hash`.
+Schema 85 indexes API capability expiry but lacks an index on `api_hash`.
 In a local PostgreSQL 16.12 `EXPLAIN ANALYZE` with 1,000 runtime grants and
 100,000 downloads (20,000 expired), the old global delete took 9.0 ms and
 the subsequent count took 19.6 ms. The filtered count took 21.6 ms. Its

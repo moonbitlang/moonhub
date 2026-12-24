@@ -20,7 +20,7 @@ function fixture(run) {
   const command=(...args)=>{const result=execute(...args);assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
   try {
     initializeSchema(db);
-    db.query('CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84);');
+    db.query('CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(85);');
     db.query(`INSERT INTO pipeline_provider(id,name,token_hash,mode,config_json,config_revision,environment_protocol,repository_scope) VALUES(1,'dind','private','docker','{"runner_image":"runner:old","memory_mib":"3584"}',2,2,'all'),(2,'unrelated','private2','docker','{}',1,1,'all');
       INSERT INTO pipeline_provider_label VALUES(1,'linux');`);
     const values=[definition('debian','debian-12'),definition('ubuntu22','ubuntu-22.04'),definition('ubuntu24','ubuntu-24.04'),definition('fixed','ubuntu-24.04','f')];
@@ -125,7 +125,7 @@ test('current profiles retain IDs and order while immutable history stays outsid
   const db=new PostgresFixture(createTestDatabase());
   try {
     initializeSchema(db);
-    db.query('CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84);');
+    db.query('CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(85);');
     db.query(`INSERT INTO pipeline_provider(id,name,token_hash) VALUES(1,'retained','private');
       INSERT INTO pipeline_provider_environment(id,provider_id,name,environment_json,labels_json,is_default,ordinal)
         VALUES (21,1,'first','{"name":"first","image":"old"}','[]',TRUE,0),
@@ -186,7 +186,7 @@ test('pause-all waits for an in-flight claim and checks attempts after locking p
   const script = 'deploy/production-provider-state.cjs';
   try {
     db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
-      INSERT INTO moonhub_schema VALUES(84);
+      INSERT INTO moonhub_schema VALUES(85);
       CREATE TABLE pipeline_provider(id bigint PRIMARY KEY, name text, paused boolean, revoked boolean, repository_scope text);
       INSERT INTO pipeline_provider VALUES(1,'linux',false,false,'all');
       CREATE TABLE pipeline_job_attempt(status text);`);
@@ -204,7 +204,7 @@ test('pause-all waits for an in-flight claim and checks attempts after locking p
     assert.equal(pause.status, 0, pause.stderr);
     assert.equal(JSON.parse(pause.stdout).providers.length, 1);
     db.query('ROLLBACK');
-    db.query('UPDATE moonhub_schema SET version=82');
+    db.query('UPDATE moonhub_schema SET version=84');
     const rejected = spawnSync(process.execPath, [script, 'pause-all', 'linux'], {env, encoding: 'utf8'});
     assert.notEqual(rejected.status, 0);
     assert.equal(rejected.stdout, '');
@@ -222,7 +222,7 @@ test('retirement cannot follow a name to a replacement committed during the row 
   try {
     initializeSchema(db);
     db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
-      INSERT INTO moonhub_schema VALUES(84);
+      INSERT INTO moonhub_schema VALUES(85);
       INSERT INTO pipeline_provider(id,name,token_hash,mode,paused,config_json)
         VALUES(1,'dind','old','docker',true,'{}')`);
     const preflight = spawnSync(process.execPath,[script,'preflight','dind','null'],{env,encoding:'utf8'});
@@ -271,7 +271,7 @@ test('deployment writes use local 120s lock and 150s SQL budgets and survive a 1
   try {
     initializeSchema(db);
     db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY);
-      INSERT INTO moonhub_schema VALUES(84);
+      INSERT INTO moonhub_schema VALUES(85);
       INSERT INTO pipeline_provider(id,name,mode,token_hash,config_json,config_revision)
         VALUES(1,'dind','docker','docker','{}',1),(2,'linux','asg','asg','{}',1);
       CREATE FUNCTION check_budget() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -287,11 +287,6 @@ test('deployment writes use local 120s lock and 150s SQL budgets and survive a 1
     db.query('BEGIN; SELECT id FROM pipeline_provider WHERE id=1 FOR UPDATE');
     const waited = await blockedWrite(db,env,['deploy/production-dind-state.cjs','pause','dind','1'],'COMMIT',16000);
     assert.equal(waited.status,0,waited.stderr);
-    db.query('UPDATE moonhub_schema SET version=83');
-    db.query('BEGIN; SELECT pg_advisory_xact_lock(6430126808)');
-    const legacy = await blockedWrite(db,env,['deploy/production-dind-state.cjs','retire','dind','1'],'COMMIT');
-    assert.equal(legacy.status,0,legacy.stderr);
-    db.query('UPDATE moonhub_schema SET version=84');
     const request = {operation:'pause',providers:[{id:'2',name:'linux',revision:'1',paused:0,config:{}}]};
     for (const [script,...args] of [
       ['runner',JSON.stringify(request)], ['provider','pause-all','','dind','1'],

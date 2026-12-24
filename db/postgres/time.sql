@@ -1,4 +1,3 @@
--- Shared by fresh installs and the schema 81 upgrade.
 -- Persist UTC text even when the database session uses another time zone.
 ALTER TABLE "user"
   ALTER COLUMN created_at SET DEFAULT (to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')),
