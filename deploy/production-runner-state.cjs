@@ -108,7 +108,7 @@ async function main() {
       await db.query("SET LOCAL statement_timeout = '150s'");
     }
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || schema[0].version !== '85') throw new Error('Unsupported database version');
+    if (schema.length !== 1 || !['85', '86'].includes(schema[0].version)) throw new Error('Unsupported database version');
     if (!readOnly) {
       await db.query('SELECT id FROM pipeline_provider WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [request.providers.map(entry => BigInt(entry.id))]);

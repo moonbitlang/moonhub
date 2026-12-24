@@ -684,7 +684,7 @@ pub async fn expire_invitations(
   tx : @database.DbTransaction,
   team_id : Int64,
   user_id : @domain.UserId,
-) -> Int32 {
+) -> Array[Int64] {
   let sql =
     // language = SQL
     #|UPDATE invitation
@@ -693,7 +693,8 @@ pub async fn expire_invitations(
     #|  AND expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|  AND team_id = $1
     #|  AND invited_user_id = $2
-  tx.execute(sql, params=[team_id, user_id.0])
+    #|RETURNING id
+  tx.query_all(sql, params=[team_id, user_id.0]).map(row => row.get_name("id"))
 }
 
 ///|

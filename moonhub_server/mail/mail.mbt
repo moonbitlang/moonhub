@@ -220,6 +220,8 @@ pub async fn claim_next_email(
   pool : @database.Database,
   worker_id : String,
 ) -> EmailOutboxMessage? {
+  // Release cleanup locks before competing with other workers for a claim.
+  ignore(pool.with_transaction(tx => @queries.sweep_invalid_invitations(tx)))
   pool.with_transaction(tx => {
     @queries.claim_next_email(tx, worker_id).map(message => {
       id: message.id,

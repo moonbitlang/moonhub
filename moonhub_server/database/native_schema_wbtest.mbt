@@ -1,5 +1,5 @@
 ///|
-async test "schema 85 rejects other versions and preserves native flags on reopen" {
+async test "schema 86 rejects other versions and preserves native flags on reopen" {
   // language = SQL
   let set_schema_version_sql =
     #|UPDATE moonhub_schema
@@ -7,7 +7,7 @@ async test "schema 85 rejects other versions and preserves native flags on reope
   // language = SQL
   let update_moonhub_schema_sql =
     #|UPDATE moonhub_schema
-    #|SET version = 85;
+    #|SET version = 86;
     #|
     #|INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin)
     #|VALUES ('alice', 'Alice', 'hash', true);
@@ -58,7 +58,7 @@ async test "schema 85 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 81L, 82L, 83L, 84L, 86L] {
+    for version in [80L, 81L, 82L, 83L, 84L, 87L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -68,10 +68,17 @@ async test "schema 85 rejects other versions and preserves native flags on reope
       }
       assert_eq(@db_test.schema_version(db), version)
     }
+    ignore(db.execute(set_schema_version_sql, params=[85L]))
+    try require_current_schema(db) catch {
+      @domain.BadRequest(message=_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted schema 85 before migration")
+    }
     db.batch_execute(update_moonhub_schema_sql)
     initialize_db(db)
     assert_true(db.query_one(select_admin_flag_sql).get_name("is_site_admin"))
-    assert_eq(@db_test.schema_version(db), 85L)
+    assert_eq(@db_test.schema_version(db), 86L)
     let flags = db.query_one(select_repository_sql)
     let repo_id : @domain.RepositoryId = @domain.RepositoryId::new(
       flags.get_name("id"),

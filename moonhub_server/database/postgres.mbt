@@ -101,6 +101,9 @@ pub async fn initialize_db(pool : Database) -> Unit {
   let insert_moonhub_schema_sql =
     #|INSERT INTO moonhub_schema
     #|VALUES ($1)
+  // language = SQL
+  let upgrade_sql =
+    #|UPDATE moonhub_schema SET version = $1 WHERE version = 85
   pool.with_transaction(tx => {
     tx.batch_execute(budget)
     tx.lock(SchemaInit)
@@ -108,7 +111,30 @@ pub async fn initialize_db(pool : Database) -> Unit {
     match tx.query_opt(select_moonhub_schema_sql) {
       Some(row) => {
         let version : Int64 = row.get_name("version")
-        if version != database_schema_version {
+        if version == 85L {
+          let counts = tx.query_one(
+            @fs.read_file(
+              database_asset_path("db/postgres/preflight-85-to-86.sql"),
+            ).text(),
+          )
+          let outputs : Int64 = counts.get_name("pipeline_job_output")
+          let latest : Int64 = counts.get_name("repository_release_latest")
+          guard outputs == 0L && latest == 0L else {
+            raise @domain.BadRequest(
+              message="Schema 85 ownership errors: pipeline_job_output=\{outputs}, repository_release_latest=\{latest}",
+            )
+          }
+          tx.batch_execute(
+            @fs.read_file(
+              database_asset_path("db/postgres/migrate-85-to-86.sql"),
+            ).text(),
+          )
+          guard tx.execute(upgrade_sql, params=[database_schema_version]) == 1 else {
+            raise @domain.BadRequest(
+              message="schema version changed during migration",
+            )
+          }
+        } else if version != database_schema_version {
           raise @domain.BadRequest(message="unsupported database version")
         }
       }

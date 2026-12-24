@@ -16,7 +16,7 @@ async function main() {
       await db.query("SET LOCAL statement_timeout = '150s'");
     }
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || schema[0].version !== '85') throw new Error('Unsupported database version');
+    if (schema.length !== 1 || !['85', '86'].includes(schema[0].version)) throw new Error('Unsupported database version');
     const query = 'SELECT * FROM pipeline_provider WHERE name=$1 AND NOT revoked';
     const provider = (await db.query(readOnly ? query : query + ' FOR UPDATE', [name])).rows[0];
     if (!provider || provider.mode !== 'docker' || provider.revoked) throw new Error('Expected the existing active Docker provider');

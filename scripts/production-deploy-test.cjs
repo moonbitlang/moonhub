@@ -49,6 +49,8 @@ try {
   db.query('DELETE FROM moonhub_schema WHERE version=77; UPDATE moonhub_schema SET version=84');
   assert.notEqual(probe(config).status, 0, 'schema 84 passed upgrade preflight');
   db.query('UPDATE moonhub_schema SET version=86');
+  assert.equal(probe(config).status, 0, 'schema 86 failed upgrade preflight');
+  db.query('UPDATE moonhub_schema SET version=87');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.query(`UPDATE moonhub_schema SET version=85; CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
@@ -87,6 +89,7 @@ try {
   const allPaused = providerState('pause-all','asg');
   assert.equal(allPaused.status,0,allPaused.stderr);
   const allJournal = JSON.parse(allPaused.stdout);
+  db.query('UPDATE moonhub_schema SET version=86');
   assert.deepEqual(allJournal.providers,[{id:'1',name:'asg',paused:1},{id:'2',name:'dind',paused:0}]);
   assert.equal(check('asg',true).status,0,'paused idle Docker worker blocked the Web switch');
   for (const state of ['busy','starting']) {

@@ -470,3 +470,44 @@ pub async fn hold_notification_selection(
     ignore(tx.execute(hide))
   }
 }
+
+///|
+pub struct InvitationMailRow {
+  status : String
+  body : String
+  last_error : String?
+  locked_at : String?
+  locked_by : String?
+}
+
+///|
+pub async fn invitation_mail(
+  client : @database.Database,
+  id : Int64?,
+) -> InvitationMailRow {
+  let sql =
+    // language = SQL
+    #|SELECT status, body, last_error, locked_at, locked_by
+    #|FROM email_outbox
+    #|WHERE template = 'team_invitation'
+    #|  AND invitation_id IS NOT DISTINCT FROM $1
+  let row = client.query_one(sql, params=[id])
+  {
+    status: row.get_name("status"),
+    body: row.get_name("body"),
+    last_error: row.get_name("last_error"),
+    locked_at: row.get_name("locked_at"),
+    locked_by: row.get_name("locked_by"),
+  }
+}
+
+///|
+pub async fn revoke_invitation_in_progress(
+  tx : @database.DbTransaction,
+  id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE invitation SET status = 'revoked' WHERE id = $1
+  tx.execute(sql, params=[id])
+}

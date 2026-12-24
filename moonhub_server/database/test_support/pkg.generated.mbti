@@ -154,6 +154,8 @@ pub async fn cancellation_requested(@database.Database, @ids.Id[@ids.RunTag]) ->
 
 pub async fn cancellation_time(@database.Database, @ids.Id[@ids.AttemptTag]) -> CancellationTimeRow
 
+pub async fn cancelled_webhook_attempts(@database.Database, Int64) -> Int64
+
 pub async fn change_config_access(@database.DbTransaction, String) -> Unit
 
 pub async fn change_default_branch(@database.Database) -> Int32
@@ -429,6 +431,8 @@ pub async fn invitation_acceptance(@database.Database, Int64) -> InvitationAccep
 pub async fn invitation_count(@database.Database) -> Int32
 
 pub async fn invitation_delivery(@database.Database, Int64) -> InvitationDeliveryRow
+
+pub async fn invitation_mail(@database.Database, Int64?) -> InvitationMailRow
 
 pub async fn invitation_retry_state(@database.Database, Int64) -> InvitationRetryStateRow
 
@@ -760,6 +764,8 @@ pub async fn revert_workflow_event_schema(@database.Database) -> Unit
 
 pub async fn review_event_count(@database.Database) -> Bool
 
+pub async fn revoke_invitation_in_progress(@database.DbTransaction, Int64) -> Int32
+
 pub async fn revoke_membership(@database.Database, @ids.Id[@ids.UserTag], Int64) -> Int32
 
 pub async fn revoke_notification_access(@database.Database, String) -> Int32
@@ -1038,6 +1044,8 @@ pub async fn set_work_email(@database.Database) -> Int32
 
 pub async fn simulate_database_error(String, String) -> Unit
 
+pub async fn simulate_legacy_cancellation(@database.Database, Int64) -> Int32
+
 pub async fn start_merge_in_transaction(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn start_mirror_sync(@database.Database, Int64) -> Int32
@@ -1214,6 +1222,14 @@ pub struct InvitationDeliveryRow {
   invitation_id : Int64
   status : String
   provider_message_id : String
+}
+
+pub struct InvitationMailRow {
+  status : String
+  body : String
+  last_error : String?
+  locked_at : String?
+  locked_by : String?
 }
 
 pub struct InvitationRetryStateRow {

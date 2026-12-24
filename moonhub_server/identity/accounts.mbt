@@ -161,6 +161,7 @@ pub async fn accept_invitation(
         raise @domain.BadRequest(message="Invitation expired.")
       }
 
+      @outbox.invalidate_invitations(tx, [invitation_session.id])
       let _ = @queries.end_invitation_sessions(tx, invitation_session.id)
 
       let token = create_session_token(tx, user.id)
@@ -322,7 +323,8 @@ pub async fn invite_team_member(
         message="This user is already a member of the team.",
       )
     }
-    ignore(@queries.expire_invitations(tx, team.id, user_id))
+    let expired = @queries.expire_invitations(tx, team.id, user_id)
+    @outbox.invalidate_invitations(tx, expired)
     // Username invitations leave the account's email out of the team history.
     let submitted_email = if by_email { recipient } else { "-" }
 
@@ -376,6 +378,7 @@ pub async fn revoke_invitation(
   pool.with_transaction(tx => {
     let changed = @queries.revoke_invitation(tx, invitation_id) == 1
     if changed {
+      @outbox.invalidate_invitations(tx, [invitation_id])
       let _ = @queries.revoke_invitation_sessions(tx, invitation_id)
     }
     changed

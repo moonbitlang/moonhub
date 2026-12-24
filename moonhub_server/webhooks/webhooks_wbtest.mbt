@@ -626,3 +626,105 @@ async test "a busy delivery does not block the next delivery on its hook" {
     )
   })
 }
+
+///|
+async test "hook edits close only outstanding attempts and fence late receipts across redelivery" {
+  @db_test.with_ssh_test_db(pool => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let policy = Policy::new()
+    let id = save_hook(
+      pool,
+      actor,
+      repo,
+      0L,
+      0L,
+      "https://example.com/hook",
+      "0123456789abcdef",
+      [Issue],
+      true,
+      policy,
+    )
+    ping(pool, actor, repo, id)
+    let first = claim(pool).unwrap()
+    pool.with_transaction(tx => {
+      @queries.finish_delivery(tx, first, false, 503, "unavailable")
+    })
+    ignore(@db_test.retry_delivery(pool, first.id))
+    let retry = claim(pool).unwrap()
+    ping(pool, actor, repo, id)
+    let other = claim(pool).unwrap()
+    ping(pool, actor, repo, id)
+    try
+      pool.with_transaction(async fn(tx) -> Unit {
+        @queries.cancel_deliveries(tx, id)
+        raise @domain.BadRequest(message="rollback")
+      })
+    catch {
+      @domain.BadRequest(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("cancellation committed")
+    }
+    assert_true(@queries.is_current(pool, retry))
+    assert_true(@queries.is_current(pool, other))
+    assert_true(
+      delivery_detail(pool, actor, repo, id, retry.id).attempts[1].completed_at.0
+      is None,
+    )
+    ignore(
+      save_hook(
+        pool,
+        actor,
+        repo,
+        id,
+        1L,
+        "https://example.com/changed",
+        "",
+        [Issue],
+        true,
+        policy,
+      ),
+    )
+    pool.with_transaction(tx => {
+      @queries.finish_delivery(tx, other, true, 200, "")
+    })
+    let rows = deliveries(pool, actor, repo, id)
+    assert_eq(rows.length(), 3)
+    assert_true(rows.all(d => d.status == "cancelled"))
+    assert_eq(rows[0].attempts, 0L)
+    assert_true(
+      delivery_detail(pool, actor, repo, id, rows[0].id).attempts.is_empty(),
+    )
+    assert_eq(rows[2].attempts, 2L)
+    assert_eq(rows[2].response_code, 503L)
+    assert_eq(@db_test.cancelled_webhook_attempts(pool, id), 2L)
+    redeliver(pool, actor, repo, id, retry.id)
+    let fresh = claim(pool).unwrap()
+    assert_eq(fresh.attempt, 3L)
+    pool.with_transaction(tx => {
+      @queries.finish_delivery(tx, retry, true, 200, "")
+    })
+    assert_true(@queries.is_current(pool, fresh))
+    pool.with_transaction(tx => {
+      @queries.finish_delivery(tx, fresh, true, 204, "")
+    })
+    let history = delivery_detail(pool, actor, repo, id, first.id).attempts
+    assert_eq(history.length(), 3)
+    assert_eq(history[0].error, "unavailable")
+    assert_true(history[0].response_code.0 is Some(code) && code.0 == 503L)
+    assert_eq(history[1].error, "Webhook configuration changed")
+    assert_true(history[1].response_code.0 is None)
+    assert_true(history[2].response_code.0 is Some(code) && code.0 == 204L)
+    assert_true(history.all(a => a.completed_at.0 is Some(_)))
+    // A second edit before a manual redelivery starts must leave any
+    // pre-upgrade gap in attempt history unchanged.
+    assert_eq(@db_test.simulate_legacy_cancellation(pool, other.id), 1)
+    redeliver(pool, actor, repo, id, other.id)
+    pool.with_transaction(tx => @queries.cancel_deliveries(tx, id))
+    assert_true(
+      delivery_detail(pool, actor, repo, id, other.id).attempts[0].completed_at.0
+      is None,
+    )
+  })
+}

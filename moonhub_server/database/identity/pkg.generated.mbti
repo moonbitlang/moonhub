@@ -39,7 +39,7 @@ pub async fn end_invitation_sessions(@database.DbTransaction, Int64) -> Int32
 
 pub async fn ensure_namespace_owner(@database.DbTransaction, String, @ids.Id[@ids.UserTag]) -> Int32
 
-pub async fn expire_invitations(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+pub async fn expire_invitations(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Array[Int64]
 
 pub async fn find_code(@database.Database, Int64) -> RegistrationCode?
 

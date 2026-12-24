@@ -17,6 +17,8 @@ pub async fn enqueue_reset(@database.DbTransaction, Int64, String, String) -> In
 
 pub async fn enqueue_verification(@database.DbTransaction, Int64, String, String) -> Int32
 
+pub async fn invalidate_invitations(@database.DbTransaction, Array[Int64]) -> Unit
+
 pub async fn invalidate_resets(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn mark_delivered(@database.Database, String, Int64, String) -> Int32
@@ -28,6 +30,8 @@ pub async fn resend_invitation(@database.Database, Int64, Int64) -> Int32
 pub async fn save_settings(@database.Database, String, String, Int64, String, String, String, String, String, String, String, String, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn settings(@database.Database) -> MailSettings?
+
+pub async fn sweep_invalid_invitations(@database.DbTransaction) -> Int32
 
 // Errors
 

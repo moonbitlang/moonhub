@@ -30,7 +30,7 @@ test('stopped worker retirement requires paused claims and no active attempt', (
   db.query("UPDATE pipeline_provider SET paused=true;INSERT INTO pipeline_job_attempt VALUES(1,'running')");
   assert.notEqual(command('retire','dind','1').status,0);
   assert.equal(db.query('SELECT state FROM pipeline_worker').rows[0].state,'ready');
-  db.query('DELETE FROM pipeline_job_attempt');
+  db.query('UPDATE moonhub_schema SET version=86; DELETE FROM pipeline_job_attempt');
   const result=command('retire','dind','1');assert.equal(result.status,0,result.stderr);
   assert.equal(result.stdout.trim(),'old');
   assert.deepEqual({...db.query('SELECT state,draining FROM pipeline_worker').rows[0]},{state:'drained',draining:true});

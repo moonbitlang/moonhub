@@ -180,17 +180,29 @@ pub async fn cancel_deliveries(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Unit {
+  // A pending manual redelivery can still point at an unfinished historical
+  // attempt. Only a sending delivery owns an attempt we can close now.
   let sql =
     // language = SQL
-    #|UPDATE webhook_delivery
-    #|SET
-    #|  status = 'cancelled',
-    #|  lease = NULL,
-    #|  locked_at = NULL,
-    #|  last_error = 'Webhook configuration changed',
-    #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE webhook_id = $1
-    #|  AND status IN ('pending', 'sending')
+    #|WITH targets AS (
+    #|  SELECT id, status FROM webhook_delivery
+    #|  WHERE webhook_id = $1 AND status IN ('pending', 'sending')
+    #|  FOR UPDATE
+    #|), cancelled AS (
+    #|  UPDATE webhook_delivery d
+    #|  SET status = 'cancelled',
+    #|      lease = NULL,
+    #|      locked_at = NULL,
+    #|      last_error = 'Webhook configuration changed',
+    #|      completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  FROM targets t WHERE d.id = t.id
+    #|  RETURNING d.id, d.attempts, d.completed_at, d.last_error, t.status AS prior_status
+    #|)
+    #|UPDATE webhook_attempt a
+    #|SET completed_at = d.completed_at, error = d.last_error
+    #|FROM cancelled d
+    #|WHERE d.prior_status = 'sending' AND a.delivery_id = d.id
+    #|  AND a.attempt = d.attempts AND a.completed_at IS NULL
   ignore(tx.execute(sql, params=[id]))
 }
 
