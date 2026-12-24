@@ -68,6 +68,25 @@ history or attempt history was deleted. Final live checks showed the shared
 Linux VM pool at desired capacity 9 and the Windows VM pool at desired capacity
 1. Their active providers and jobs were left running. The production Web/controller Docker deployment remains installed for application hosting.
 
+## External repository verification
+
+On 2026-12-25, a repeatable read-only query against production schema 86 found no
+MoonHub repository rows for `moonbitlang/cloud-agents` or
+`moonbitlang/openseek-api`. The only repository row whose name is
+`cloud-agents` is `leizhengyu/cloud-agents`, and it has no runner-group grant.
+The active MoonHub Linux provider instead has the `openseek-linux-ci` grant for
+`compiler/openseek` and the `release-openseek` grant for
+`runner-release/runner-checkout`. The active Windows provider has the
+`release-windows` grant for `runner-release/runner-checkout`.
+
+The GitHub runner API still reports `cloud-agents-ci-04`,
+`seekmoon-production`, and `seekmoon-production-cn` runners for the two
+`moonbitlang` repositories. Since those repositories are absent from the
+MoonHub repository and runner-group tables, these labels are externally owned
+GitHub runner configuration and are outside this provider migration. The
+organization runner-group API remains unavailable to the current token because
+it lacks `admin:org` permission.
+
 The remaining retired provider IDs 1, 5, 6 and 7 still need owner and workflow
 confirmation before any further release, controller, IAM, AMI, EBS, or provider
 history cleanup. Provider 1 is revoked and retains only historical records. Provider 5 shares its cloud ASG
