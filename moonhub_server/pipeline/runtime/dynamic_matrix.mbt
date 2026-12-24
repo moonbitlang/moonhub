@@ -46,20 +46,22 @@ async fn expand_run_matrix(
     remaining_bytes=1048576 - bytes,
     saved_matrix~,
   )
-  let ids = persist_expanded_jobs(tx, run, job, children)
+  let ids = @queries.insert_jobs(tx, run.id, children, parent=job)
   ignore(@queries.insert_matrix(tx, job_id, matrix))
   reuse_expanded_jobs(tx, run.id)
   if children.any(child => child.scheduled_fields is Some(_)) {
     let pending : Array[(JobId, @workflow.Job, Int32)] = []
+    let waiting = Set(@queries.waiting_jobs(tx, run.id).map(row => row.id.0))
     let mut bytes = bytes + @queries.matrix_definition_bytes(tx, run.id, job.id)
     for index, child in children {
       let id = ids[index]
-      if child.scheduled_fields is Some(_) && @queries.still_waiting(tx, id) {
+      if child.scheduled_fields is Some(_) && waiting.contains(id.0) {
         let template_bytes = @utf8.encode(ToJson::to_json(child).stringify()).length()
         bytes += template_bytes
         pending.push((id, child, template_bytes))
       }
     }
+    let definitions : Array[(JobId, @workflow.Job)] = []
     for (id, child, template_bytes) in pending {
       let context = context.copy()
       context["matrix"] = ToJson::to_json(child.matrix)
@@ -70,17 +72,18 @@ async fn expand_run_matrix(
         guard bytes - template_bytes + resolved_bytes <= 1048576 else {
           raise @domain.BadRequest(message="resolved workflow exceeds 1 MiB")
         }
-        @queries.save_job_definition(tx, id, resolved)
+        definitions.push((id, resolved))
         bytes += resolved_bytes - template_bytes
       } catch {
         @workflow.InvalidWorkflow(message) | @domain.BadRequest(message~) => {
-          @queries.save_job_definition(tx, id, child)
+          definitions.push((id, child))
           ignore(@queries.record_scheduling_error(tx, message, id))
           ignore(@queries.resolve_waiting_job(tx, id, None))
         }
         err => raise err
       }
     }
+    @queries.save_job_definitions(tx, definitions)
   }
 }
 
@@ -138,40 +141,6 @@ async fn expansion_budget(
     bytes += row.bytes
   }
   (count, steps, bytes)
-}
-
-///|
-async fn persist_expanded_jobs(
-  tx : @database.DbTransaction,
-  run : Run,
-  job : @workflow.Job,
-  children : Array[@workflow.Job],
-) -> Array[JobId] {
-  let ordinal : Int64 = @queries.next_ordinal(tx, run.id)
-  let inserted : Array[JobId] = []
-  for index, child in children {
-    inserted.push(
-      @queries.insert_expanded_job(
-        tx,
-        run.id,
-        ordinal + index.to_int64(),
-        child,
-      ),
-    )
-  }
-  for child in children {
-    let needs = child.needs.copy()
-    for need in job.needs {
-      if !needs.contains(need) {
-        needs.push(need)
-      }
-    }
-    for need in needs {
-      ignore(@queries.insert_need(tx, run.id, child.id, need))
-    }
-    ignore(@queries.insert_need(tx, run.id, job.id, child.id))
-  }
-  inserted
 }
 
 ///|

@@ -352,7 +352,7 @@ pub async fn insert_run_snapshot(
   if merge_check_id is Some(id) {
     @check_db.queue_merge_check(tx, number, actor_id, id)
   }
-  @queries.insert_jobs(tx, run.id, definition)
+  ignore(@queries.insert_jobs(tx, run.id, definition.jobs))
   if request is Rerun({ selection: FailedJobs, previous, .. }) {
     @queries.save_reuse_source(tx, run.id, previous.id)
     reuse_successful_jobs(tx, run.id, previous.id)

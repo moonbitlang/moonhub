@@ -118,6 +118,8 @@ pub async fn audit_entries(@database.Database, @ids.Id[@ids.RepositoryTag]) -> A
 
 pub async fn backdate_issue(@database.Database, @ids.Id[@ids.IssueTag]) -> Int32
 
+pub async fn batch_jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[BatchJob]
+
 pub async fn begin_demo_transfer(@database.Database) -> Unit
 
 pub async fn binary_artifact_id(@database.Database) -> Int64
@@ -638,6 +640,8 @@ pub async fn reject_issue_closure(@database.Database) -> Unit
 
 pub async fn reject_issue_write(@database.Database) -> Int32
 
+pub async fn reject_multiple_job_needs(@database.DbTransaction) -> Unit
+
 pub async fn reject_notifications(@database.Database) -> Unit
 
 pub async fn reject_reset_mail(@database.Database) -> Unit
@@ -856,6 +860,8 @@ pub async fn seed_cleanup_queue(@database.Database) -> Unit
 
 pub async fn seed_commit_run(@database.Database, Int64, @ids.Id[@ids.RunTag]) -> Int32
 
+pub async fn seed_completed_merge_run(@database.Database, Int64, Int64) -> Int32
+
 pub async fn seed_conflicting_invitation(@database.Database) -> Int64
 
 pub async fn seed_deleted_repository_data(@database.Database) -> Unit
@@ -933,6 +939,8 @@ pub async fn seed_push_webhook(@database.DbTransaction, @ids.Id[@ids.RepositoryT
 pub async fn seed_rebuilt_mirror(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int32
 
 pub async fn seed_registration_code(@database.Database) -> String
+
+pub async fn seed_release_pages(@database.Database) -> Unit
 
 pub async fn seed_release_webhook(@database.Database, @ids.Id[@ids.UserTag]) -> Int32
 
@@ -1161,6 +1169,15 @@ pub struct AttemptTokenHashRow {
 pub struct AuditEntriesRow {
   kind : String
   actor_id : Int64
+}
+
+pub struct BatchJob {
+  id : @ids.Id[@ids.JobTag]
+  key : String
+  ordinal : Int64
+  labels : Array[String]
+  group_name : String?
+  definition_key : String?
 }
 
 pub struct BranchRuleAuditRow {

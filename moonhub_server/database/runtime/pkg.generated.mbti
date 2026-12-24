@@ -362,23 +362,19 @@ pub async fn insert_deployment_snapshot(@database.DbTransaction, @ids.Id[@ids.Ru
 
 pub async fn insert_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Array[Int64]) -> Int32
 
-pub async fn insert_expanded_job(@database.DbTransaction, @ids.Id[@ids.RunTag], Int64, @workflow.Job) -> @ids.Id[@ids.JobTag]
-
 pub async fn insert_git_token(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Int32
 
 pub async fn insert_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.RepositoryTag]?, String?) -> Int64?
 
 pub async fn insert_group(@database.DbTransaction, String) -> Int64
 
-pub async fn insert_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag], @workflow.Workflow) -> Unit
+pub async fn insert_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag], Array[@workflow.Job], parent? : @workflow.Job) -> Array[@ids.Id[@ids.JobTag]]
 
 pub async fn insert_lease(@database.DbTransaction, @ids.Id[@ids.JobTag], Int64, String, String, Int64) -> @ids.Id[@ids.AttemptTag]
 
 pub async fn insert_mask(@database.DbTransaction, @ids.Id[@ids.PublicRunTag], String, Int64) -> Int32
 
 pub async fn insert_matrix(@database.DbTransaction, @ids.Id[@ids.JobTag], @json.Json) -> Int32
-
-pub async fn insert_need(@database.DbTransaction, @ids.Id[@ids.RunTag], String, String) -> Int32
 
 pub async fn insert_outputs(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.Id[@ids.AttemptTag], Map[String, String]) -> Int32
 
@@ -469,8 +465,6 @@ pub async fn merge_check_context(@database.Database, @ids.Id[@ids.RunTag]) -> Me
 pub async fn merge_event(@database.DbTransaction, @ids.Id[@ids.MergeCheckTag]) -> MergeEvent
 
 pub async fn next_candidate(@database.DbTransaction, Int64, Array[String], Int64) -> Candidate?
-
-pub async fn next_ordinal(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
 
 pub async fn next_run_number(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> @ids.Id[@ids.RunNumberTag]
 
@@ -608,7 +602,7 @@ pub async fn running_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int
 
 pub async fn save_environment_value(@database.DbTransaction, Int64, String, String, Bool, Int64) -> Int32
 
-pub async fn save_job_definition(@database.DbTransaction, @ids.Id[@ids.JobTag], @workflow.Job) -> Unit
+pub async fn save_job_definitions(@database.DbTransaction, Array[(@ids.Id[@ids.JobTag], @workflow.Job)]) -> Unit
 
 pub async fn save_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, String, @protocol.JobReport) -> Int32
 

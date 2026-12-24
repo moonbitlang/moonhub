@@ -49,3 +49,25 @@ pub async fn release_garbage_total(client : @database.Database) -> Int64 {
     #|FROM release_blob_garbage
   client.query_one(sql).get_name("n")
 }
+
+///|
+pub async fn seed_release_pages(client : @database.Database) -> Unit {
+  let sql =
+    // language = SQL
+    #|WITH releases AS (
+    #|  INSERT INTO repository_release
+    #|    (id, repository_id, tag, commit_sha, source_ref, title, draft, deleted, author_id)
+    #|  SELECT 9007199254740992 + n, 2, 'v' || n, repeat('a', 40), 'main', 'Release ' || n,
+    #|         n = 103, n = 104, 1
+    #|  FROM generate_series(1, 104) n
+    #|  RETURNING id, tag, commit_sha
+    #|)
+    #|INSERT INTO release_asset
+    #|  (release_id, name, media_type, state, commit_sha, storage_key, location, expires_ms)
+    #|SELECT r.id, a.name, 'text/plain', a.state, r.commit_sha, r.tag || '/' || a.name, 'local', 0
+    #|FROM releases r
+    #|CROSS JOIN (VALUES ('z', 'ready'), ('w', 'pending'), ('x', 'deleted'), ('a', 'ready')) a(name, state)
+    #|WHERE r.tag IN ('v2', 'v102', 'v103', 'v104')
+    #|ORDER BY a.name DESC, r.id
+  ignore(client.execute(sql))
+}

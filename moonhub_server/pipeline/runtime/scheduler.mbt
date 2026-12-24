@@ -134,7 +134,7 @@ async fn advance_run_jobs(
                 message="resolved workflow exceeds 1 MiB",
               )
             }
-            @queries.save_job_definition(tx, job_id, resolved)
+            @queries.save_job_definitions(tx, [(job_id, resolved)])
             resolved
           } else {
             job

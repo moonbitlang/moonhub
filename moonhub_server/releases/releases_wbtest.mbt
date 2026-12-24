@@ -362,3 +362,36 @@ async test "configured filesystem release namespaces are excluded from legacy CI
     assert_true(a.storage_key.has_prefix("release_"))
   })
 }
+
+///|
+async test "release pages group ready assets in ID order and include the lookahead release" {
+  @db_test.with_ssh_test_db(pool => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "public", }
+    let writer = access(repo, Some(actor))
+    let reader = access(repo, None)
+    let service = Service::new(pool, "")
+    @db_test.seed_release_pages(pool)
+    let page = service.list(reader, per_page=100, lookahead=true)
+    assert_eq(page.length(), 101)
+    for index, release in page {
+      assert_eq(release.tag, "v\{102 - index}")
+      if index == 0 || index == 100 {
+        assert_eq(release.assets.map(a => a.name), ["z", "a"])
+        assert_true(release.assets.all(a => a.release_id == release.id))
+      } else {
+        assert_true(release.assets.is_empty())
+      }
+    }
+    let second = service.list(reader, page=2, per_page=100)
+    assert_eq(second.map(r => r.tag), ["v2", "v1"])
+    assert_eq(second[0].assets.map(a => a.id), page[100].assets.map(a => a.id))
+    assert_true(service.list(reader, page=3, per_page=100).is_empty())
+    let drafts = service.list(writer, per_page=1)
+    assert_eq(drafts.length(), 1)
+    assert_eq(drafts[0].tag, "v103")
+    assert_eq(drafts[0].assets.map(a => a.name), ["z", "a"])
+    let detail = service.get(writer, drafts[0].id)
+    assert_eq(detail.assets.map(a => a.id), drafts[0].assets.map(a => a.id))
+  })
+}

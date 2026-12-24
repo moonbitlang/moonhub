@@ -46,19 +46,17 @@ pub async fn viewed(
   merge_id : Int64,
   files : Array[String],
 ) -> Array[File] {
-  let placeholders = files.mapi((i, _) => "$" + (i + 3).to_string()).join(",")
   let sql =
     // language = SQL
     #|SELECT file_id
     #|FROM merge_viewed_file
     #|WHERE user_id = $1
     #|  AND merge_request_id = $2
-    $|  AND file_id IN (\{placeholders})
-  let params : Array[&@pgclient.ToSql] = [actor_id.0, merge_id]
-  for id in files {
-    params.push(id)
+    #|  AND file_id = ANY($3::text[])
+  if files.is_empty() {
+    return []
   }
-  client.query_all(sql, params~).map(decode_file)
+  client.query_all(sql, params=[actor_id.0, merge_id, files]).map(decode_file)
 }
 
 ///|

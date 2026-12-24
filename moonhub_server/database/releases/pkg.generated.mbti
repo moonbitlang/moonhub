@@ -50,7 +50,7 @@ pub async fn is_draft(@database.DbTransaction, Int64) -> Bool
 
 pub async fn latest_id(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int64?
 
-pub async fn list_releases(@database.Database, @ids.Id[@ids.RepositoryTag], Bool, Int32, Int32, Bool) -> Array[Release]
+pub async fn list_releases(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], Bool, Int32, Int32, Bool) -> Array[Release]
 
 pub async fn pin_latest(@database.DbTransaction, Int64) -> Unit
 

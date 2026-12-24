@@ -543,7 +543,7 @@ pub async fn expired_attempts(
     #|JOIN pipeline_job j ON j.id = a.job_id
     #|JOIN pipeline_run r ON r.id=j.run_id
     $|WHERE \{expired_attempt_condition}
-    #| AND r.repository_id IN (SELECT value::bigint FROM jsonb_array_elements_text($5::text::jsonb))
+    #| AND r.repository_id = ANY($5::bigint[])
     #|ORDER BY a.lease_until_ms, a.id
     #|LIMIT 100 FOR UPDATE OF a SKIP LOCKED
   let repos : Array[Int64] = []
@@ -557,13 +557,7 @@ pub async fn expired_attempts(
     return []
   }
   tx
-  .query_all(sql, params=[
-    now,
-    now,
-    grace,
-    now,
-    ToJson::to_json(repos).stringify(),
-  ])
+  .query_all(sql, params=[now, now, grace, now, repos])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     job_id: @ids.Id::new(row.get_name("job_id")),
