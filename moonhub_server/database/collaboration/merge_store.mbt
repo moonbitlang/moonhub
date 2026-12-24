@@ -297,6 +297,7 @@ pub(all) struct MergeRequest {
   number : Int64
   author_id : @domain.UserId
   author : String
+  author_name_key : String
   title : String
   description : String
   created_at : String
@@ -322,6 +323,7 @@ let merge_request_select : String =
   #|SELECT
   #|  m.*,
   #|  u.display_name AS author,
+  #|  u.name_key AS author_name_key,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,
   #|  COALESCE(j.status, '') AS job_status,
   #|  COALESCE(j.last_error, '') AS job_error,
@@ -345,6 +347,7 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     number: row.get_name("number"),
     author_id: @ids.Id::new(row.get_name("author_id")),
     author: row.get_name("author"),
+    author_name_key: row.get_name("author_name_key"),
     title: row.get_name("title"),
     description: row.get_name("description"),
     created_at: row.get_name("created_at"),

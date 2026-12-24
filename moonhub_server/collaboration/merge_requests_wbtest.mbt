@@ -73,12 +73,12 @@ async test "merge requests require version-bound approval and publish a two-pare
       @gitops.merge_git(git_dir, [
         "show",
         "-s",
-        "--format=%P",
+        "--format=%P|%an|%ae|%cn|%ce",
         merged.merged_sha,
       ])
       .trim()
       .to_owned(),
-      "\{original} \{source}",
+      "\{original} \{source}|alice|\{alice.id.0}+alice@users.noreply.moonhub.invalid|alice|\{alice.id.0}+alice@users.noreply.moonhub.invalid",
     )
     assert_eq(@gitops.branch_sha(git_dir, "feature/one"), source)
     assert_true(!run_next_merge_job(pool, root))

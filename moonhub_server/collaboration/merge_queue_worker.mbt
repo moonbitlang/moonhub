@@ -13,20 +13,21 @@ async fn queue_candidate_commit(
   if merge_method == "merge" {
     return prepare_merge_commit(dir, mr, revision, actor)
   }
+  let committer = account_git_identity(actor.id, actor.name_key)
   if merge_method == "rebase" {
-    return rebase_queue_commits(dir, revision, tree)
+    return rebase_queue_commits(dir, revision, tree, committer)
   }
-  let sha = @gitops.merge_git(
-      dir,
-      ["commit-tree", tree, "-p", parent],
-      input="\{mr.title} (!\{mr.number})\n\n\{mr.description}\n",
-    )
-    .trim()
-    .to_owned()
-  guard @gitops.valid_commit_sha(sha) else {
-    raise @domain.BadRequest(message="Could not create a squash candidate.")
-  }
-  sha
+  let author = account_git_identity(mr.author_id, mr.author_name_key)
+  let message = "\{mr.title} (!\{mr.number})\n\n\{mr.description}\n"
+  @gitops.create_commit(
+    dir,
+    tree~,
+    parents=[parent],
+    message~,
+    author~,
+    committer~,
+    failure_message="Could not create a squash candidate.",
+  )
 }
 
 ///|
@@ -34,6 +35,7 @@ async fn rebase_queue_commits(
   dir : String,
   revision : MergeRevision,
   tree : String,
+  committer : @gitops.GitIdentity,
 ) -> String {
   let commits = @domain.split_lines(
     @gitops.merge_git(dir, [
@@ -74,16 +76,16 @@ async fn rebase_queue_commits(
         message="Could not replay a commit without conflicts.",
       )
     }
-    let sha = @gitops.merge_git_command(
+    parent = @gitops.create_commit(
       dir,
-      ["commit-tree", next_tree, "-p", parent],
-      input=fields[4],
-      author=(fields[1], fields[2], fields[3]),
+      tree=next_tree,
+      parents=[parent],
+      message=fields[4],
+      author={ name: fields[1], email: fields[2], },
+      author_date=fields[3],
+      committer~,
+      failure_message="Could not write the rebased commit.",
     )
-    parent = sha.1.trim().to_owned()
-    guard sha.0 == 0 && @gitops.valid_commit_sha(parent) else {
-      raise @domain.BadRequest(message="Could not write the rebased commit.")
-    }
   }
   let actual = @gitops.merge_git(dir, ["rev-parse", parent + "^{tree}"])
   guard actual.trim() == tree else {

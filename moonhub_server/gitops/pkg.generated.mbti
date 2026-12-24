@@ -31,6 +31,8 @@ pub async fn content_log(String, String, Int64, Int32) -> Array[CommitInfo]
 
 pub async fn content_tree(String, String, String) -> Array[TreeEntry]?
 
+pub async fn create_commit(String, tree~ : String, parents~ : Array[String], message~ : String, author~ : GitIdentity, committer~ : GitIdentity, author_date? : String, failure_message~ : String) -> String
+
 pub async fn default_ref(String) -> String
 
 pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String, context_lines? : Int32) -> @moonhub_diff_protocol.Options raise
@@ -59,7 +61,7 @@ pub async fn lookup_blob(String, String, String) -> Blob?
 
 pub async fn merge_git(String, Array[String], input? : String) -> String
 
-pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, identity? : String, author? : (String, String, String), strict_utf8? : Bool) -> (Int32, String)
+pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, author? : GitIdentity, committer? : GitIdentity, author_date? : String, stdout_only? : Bool, strict_utf8? : Bool) -> (Int32, String)
 
 pub async fn merged_tree(String, Revision) -> String
 
@@ -82,6 +84,8 @@ pub async fn revision_comparison(String, Revision, String?) -> RevisionCompariso
 pub async fn run_git(String, Array[String], object_mode? : GitObjectMode) -> String
 
 pub async fn saved_merge_tree(String, Revision) -> String
+
+pub let system_git_identity : GitIdentity
 
 pub async fn try_file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock?
 
@@ -183,6 +187,12 @@ pub(all) struct DiffSelection {
   hunk_id : String
   page : Int32
   options : @moonhub_diff_protocol.Options
+}
+
+#derive(Eq)
+pub(all) struct GitIdentity {
+  name : String
+  email : String
 }
 
 pub(all) enum GitObjectMode {

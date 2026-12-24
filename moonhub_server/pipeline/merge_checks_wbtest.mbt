@@ -1863,6 +1863,12 @@ async test "proposed workflow shell and setup changes are pinned before approval
         @collaboration.merge_revision(pool, mr),
       )
       assert_eq(
+        @gitops.merge_git(dir, [
+          "show", "-s", "--format=format:%an|%ae|%cn|%ce", candidate,
+        ]),
+        "Moonhub|merge@moonhub.invalid|Moonhub|merge@moonhub.invalid",
+      )
+      assert_eq(
         read_workflow_source(dir, candidate, ".github/workflows/build.yml"),
         proposed,
       )
