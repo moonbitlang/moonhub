@@ -59,7 +59,7 @@ can move between separate jobs or attempts for public actions. Private GitHub
 references use [administrator grants and server-side downloads](source-access.md)
 and retain their resolved SHA across the run family. Implicit refs and arbitrary
 download hosts remain unsupported. [Workflow containers](workflow-containers.md)
-cover Docker actions and services on explicitly isolated Linux CI providers.
+cover Docker actions and services on Linux VM providers.
 
 ## Source transport
 

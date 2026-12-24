@@ -1,5 +1,5 @@
 ///|
-async test "managed provider HTTP registration and runtime settings enforce separate credentials and revisions" {
+async test "VM provider HTTP registration and runtime settings enforce separate credentials and revisions" {
   @web_testkit.with_ssh_settings_app((port, pool, alice, _, cookie) => {
     let coordinator = @runtime.Coordinator::new(pool)
     let admin = @identity.active_user_by_name(pool, "admin")
@@ -16,12 +16,12 @@ async test "managed provider HTTP registration and runtime settings enforce sepa
     let request : @protocol.RegisterProviderRequest = {
       version: 1,
       name: "runtime",
-      mode: "docker",
+      mode: "tart",
       provider_token: token,
       schema: [
         {
           name: "runner_image",
-          title: "Runner image",
+          title: "Guest template",
           kind: "text",
           required: true,
           minimum: 0,

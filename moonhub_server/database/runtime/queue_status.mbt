@@ -108,8 +108,9 @@ pub async fn has_provider(
     #|SELECT p.id
     #|FROM pipeline_provider p
     #|WHERE p.revoked = FALSE
-    #|  AND p.mode = 'asg'
-    #|  AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci'
+    #|  AND p.mode IN ('', 'asg', 'tart', 'vm')
+    #|  AND ((p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm')
+    #|    OR (p.mode = 'asg' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-ci'))
     #|  AND (
     #|    p.repository_scope = 'all'
     #|    OR EXISTS (
@@ -151,8 +152,9 @@ pub async fn assigned_provider(
 ///|
 pub struct ProviderCandidate {
   matches_labels : Bool
+  supports_containers : Bool
   paused : Bool
-  busy : Bool
+  idle : Bool
   last_seen_ms : Int64?
 }
 
@@ -160,8 +162,9 @@ pub struct ProviderCandidate {
 fn decode_candidate(row : @pgclient.Row) -> ProviderCandidate raise {
   {
     matches_labels: row.get_name("matches_labels"),
+    supports_containers: row.get_name("supports_containers"),
     paused: row.get_name("paused"),
-    busy: row.get_name("busy"),
+    idle: row.get_name("idle"),
     last_seen_ms: row.get_name("last_seen_ms"),
   }
 }
@@ -177,32 +180,33 @@ pub async fn provider_candidates(
     #|SELECT
     #|  p.paused,
     #|  p.last_seen_ms,
+    #|  NOT EXISTS (SELECT 1 FROM pipeline_job j WHERE j.id = $1 AND j.requires_containers)
+    #|    OR (p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm')
+    #|    OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci') AS supports_containers,
     #|  EXISTS (
     #|    SELECT 1
     #|    FROM pipeline_provider_job_routing candidate
     #|    WHERE candidate.job_id = $1
     #|      AND candidate.provider_id = p.id
+    #|      AND (candidate.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
     #|  ) AS matches_labels,
-    #|  EXISTS (
-    #|    SELECT 1
-    #|    FROM pipeline_job_attempt a
-    #|    WHERE a.provider_id = p.id
-    #|      AND a.status <> 'completed'
-    #|  )
-    #|  AND (
-    #|    p.mode = ''
-    #|    OR NOT EXISTS (
+    #|  (
+    #|    NOT EXISTS (
+    #|      SELECT 1
+    #|      FROM pipeline_job_attempt a
+    #|      WHERE a.provider_id = p.id AND a.status <> 'completed'
+    #|    )
+    #|    OR EXISTS (
     #|      SELECT 1
     #|      FROM pipeline_worker w
-    #|      WHERE w.provider_id = p.id
-    #|        AND w.state = 'ready'
-    #|        AND w.draining = FALSE
+    #|      WHERE w.provider_id = p.id AND w.state = 'ready' AND w.draining = FALSE
     #|        AND w.applied_revision = p.config_revision
     #|        AND w.last_seen_ms > floor(extract(epoch FROM clock_timestamp()))::bigint * 1000 -180000
     #|    )
-    #|  ) AS busy
+    #|  ) AS idle
     #|FROM pipeline_provider p
     #|WHERE p.revoked = FALSE
+    #|  AND p.mode IN ('', 'asg', 'tart', 'vm')
     #|  AND (
     #|    p.repository_scope = 'all'
     #|    OR EXISTS (

@@ -15,7 +15,6 @@ static int moonhub_ci_profile(void) {
   size_t size = fread(value, 1, 12, input);
   fclose(input);
   if (size != 12) return 0;
-  if (memcmp(value, "linux-ci-v1\n", 12) == 0) return 1;
   if (memcmp(value, "linux-vm-v1\n", 12) == 0) return 2;
   return 0;
 }

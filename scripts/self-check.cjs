@@ -164,9 +164,9 @@ async function main() {
   await run('Script tests', process.execPath, ['--test',
     'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs', 'scripts/id-types-test.cjs',
     'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs', 'scripts/setup-github-mirror-test.cjs',
-    'scripts/development-ci-changes-test.cjs', 'scripts/linux-ci-smoke-test.cjs',
+    'scripts/development-ci-changes-test.cjs',
     'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);
-  await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/production-dind-test.cjs', 'scripts/production-managed-dind-test.cjs', 'scripts/github-deploy-test.cjs'], 600000);
+  await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/github-deploy-test.cjs'], 600000);
   await run('Storage SDK dependencies', 'npm', ['ci', '--prefix', 'moonhub_server/storage/s3', '--ignore-scripts', '--no-audit', '--no-fund']);
   await run('Storage SDK tests', process.execPath, ['--test', 'moonhub_server/storage/s3/backend.test.mjs']);
   await run('Action runtime dependencies', 'npm', ['ci', '--prefix', 'moonhub_runner_runtime/runner/actions', '--ignore-scripts', '--no-audit', '--no-fund']);
@@ -184,8 +184,7 @@ async function main() {
   await run('Merge comparison concurrency', process.execPath, ['scripts/mr-write-locks-smoke.cjs'], 120000);
   await run('S3 storage integration', process.execPath, ['scripts/storage-s3-smoke.mjs'], 300000);
   await run('Native runner build', 'moon', ['-C', 'moonhub_runner', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub-runner']);
-  await run('Managed runner lifecycle', process.execPath, ['scripts/managed-runner-smoke.cjs'], 240000);
-  await run('Single-use Linux CI lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs'], 180000);
+  await run('Disposable Linux VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--linux-vm'], 180000);
   await run('Disposable Windows VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--windows-vm'], 120000);
   console.log('MOONHUB_SELF_CHECK_OK:' + (process.env.GITHUB_SHA || 'local'));
 }

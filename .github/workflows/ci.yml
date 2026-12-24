@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       update-runners:
-        description: Build and package production OCI runner images for a runner rollout
+        description: Build and package tested VM runner bundles for an AMI rollout
         required: true
         type: boolean
       update-windows-ami:
@@ -102,60 +102,23 @@ jobs:
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
-          MOONHUB_BUILD_RUNNER_IMAGE="${{ inputs.update-runners && '1' || '0' }}" \
-            MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder"
-      - name: Read runner MoonBit build pin
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const match = fs.readFileSync('deploy/base.Dockerfile', 'utf8').match(/^ARG MOONBIT_VERSION=(\S+)$/m);
-          if (!match) throw new Error('Missing production MoonBit pin');
-          fs.appendFileSync(process.env.GITHUB_ENV, `MOONBIT_VERSION=${match[1]}\n`);
-          NODE
+          MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder"
       - name: Exercise the production Web and SSH image
         run: |
           export MOONHUB_IMAGE="moonhub:${GITHUB_SHA:0:12}"
           revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MOONHUB_IMAGE")
           test "$revision" = "$GITHUB_SHA"
           MOONHUB_SMOKE_SKIP_BUILD=1 bash scripts/docker-smoke.sh
-      - name: Build single-use Linux CI image
-        run: docker build -f deploy/ubuntu/Dockerfile --target ci-runner -t moonhub-runner:linux-ci-dev .
-      - name: Exercise sudo and job-local Docker
-        run: node scripts/linux-ci-smoke.cjs
-      - name: Accept managed DinD images
-        run: |
-          MOONHUB_MANAGED_REUSE_DEBIAN="${{ inputs.update-runners && '1' || '0' }}" \
-            MOONHUB_USE_CN_MIRRORS=0 bash scripts/managed-images-ci.sh
-      - name: Verify Ubuntu and Debian runner tools
-        run: |
-          export MOONHUB_USE_CN_MIRRORS=0
-          docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
-            --target environment -t moonhub-runner-tools:ubuntu .
-          docker build --platform linux/amd64 -f deploy/ubuntu/Dockerfile \
-            --build-arg UBUNTU_VERSION=22.04 --target runner -t moonhub-runner-tools:ubuntu-22.04 .
-          probe=$(docker run --rm --network none moonhub-runner-tools:ubuntu-22.04 --probe-environment)
-          jq -e '.assignment_version == 20 and (.capabilities | contains(["scripts", "actions", "checkout"])) and
-            .architecture == "x64" and (.os_release | split("\n") |
-            index("ID=ubuntu") != null and index("VERSION_ID=\"22.04\"") != null)' <<< "$probe"
-          images=(moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22.04)
-          if [[ "${{ inputs.update-runners }}" == true ]]; then
-            images+=("moonhub-runner:${GITHUB_SHA:0:12}")
-          fi
-          bash scripts/linux-runner-tools-smoke.sh "${images[@]}"
-      - name: Exercise the native Linux VM runner
-        run: bash scripts/linux-vm-ci.sh
-      - name: Validate the tested Ubuntu runner bundles
-        if: inputs.update-linux-amis
+      - name: Build native Ubuntu runner bundles
         run: bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
+      - name: Exercise the native Linux VM runner
+        run: bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
       - name: Package tested release images
         id: pack-images
         run: |
           set -o pipefail
           release=${GITHUB_SHA:0:12}
-          images=("moonhub:$release")
-          if [[ "${{ inputs.update-runners }}" == true ]]; then
-            images+=("moonhub-controller:$release" "moonhub-runner:$release" "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04")
-          fi
+          images=("moonhub:$release" "moonhub-controller:$release")
           docker save "${images[@]}" | gzip -1 > "$RUNNER_TEMP/release-images.tar.gz"
           if [[ "${{ inputs.update-linux-amis }}" == true ]]; then
             tar -czf "$RUNNER_TEMP/linux-runner-bundles.tar.gz" -C "$RUNNER_TEMP/linux-runner-bundles" .
@@ -235,35 +198,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Process cleanup tests failed' }
           node scripts/windows-runner-cancellation-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Runner cancellation tests failed' }
-          node scripts/windows-provider-preflight-test.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows 11 preflight regression failed' }
       - name: Test Windows VM job accounts
         if: matrix.os == 'windows-2025'
         run: node scripts/windows-vm-guest-test.cjs
-      - name: Build Windows Server 2022 task image
-        shell: pwsh
-        run: |
-          node --test scripts/prepare-windows-docker-test.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows Docker readiness regressions failed' }
-          node scripts/prepare-windows-docker.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows Docker daemon is not ready' }
-          docker build --isolation=process -f deploy/windows/Dockerfile -t moonhub:runner-windows .tmp/windows-runner
-          if ($LASTEXITCODE -ne 0) { throw 'Windows task image build failed' }
       - name: Verify MoonBit core with restricted PATH in Windows 2022
         shell: pwsh
         run: |
           node scripts/windows-moonbit-runtime-smoke.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows 2022 MoonBit runtime regression failed' }
-      - name: Exercise reusable Windows worker with real containers
-        shell: pwsh
-        run: |
-          node scripts/windows-runner-smoke.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows container smoke failed' }
-      - name: Install and exercise a standalone Windows provider
-        shell: pwsh
-        run: |
-          node scripts/windows-runner-smoke.cjs --standalone
-          if ($LASTEXITCODE -ne 0) { throw 'Standalone Windows provider smoke failed' }
       - name: Package Windows VM runner
         id: pack-windows
         if: matrix.os == 'windows-2025' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -396,14 +338,8 @@ jobs:
             scripts/deploy-script-test.cjs \
             scripts/github-deploy-test.cjs \
             scripts/moonbit-install-test.cjs \
-            scripts/production-deploy-test.cjs \
-            scripts/production-dind-test.cjs \
-            scripts/production-managed-dind-test.cjs \
-            scripts/shared-build-test.cjs \
-            scripts/shared-host-test.cjs
+            scripts/production-deploy-test.cjs
           python3 scripts/runner-release-test.py
-      - name: Test pipeline Compose configuration
-        run: node scripts/pipeline-deployment-smoke.cjs
 
   mooncakes-version:
     name: Mooncakes version

@@ -15,8 +15,9 @@ try {
   fs.copyFileSync(path.join(__dirname, 'workspace-modules.cjs'), path.join(root, 'scripts/workspace-modules.cjs'));
   fs.mkdirSync(path.join(root, 'bin'));
   fs.copyFileSync(path.join(__dirname, '../deploy/deploy.sh'), path.join(root, 'deploy/deploy.sh'));
+  fs.copyFileSync(path.join(__dirname, '../compose.yaml'), path.join(root, 'compose.yaml'));
   fs.copyFileSync(path.join(__dirname, '../deploy/upgrade-identity.cjs'), path.join(root, 'deploy/upgrade-identity.cjs'));
-  for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'shared-build.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));
+  for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));
   for (const file of ['moon.work', '.dockerignore']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
   for (const moduleDirectory of ['moonhub', 'moonhub_server', 'moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
     fs.mkdirSync(path.join(root, moduleDirectory), { recursive: true });
@@ -27,12 +28,11 @@ try {
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../moonhub_runner_runtime/runner/actions', file), path.join(root, 'moonhub_runner_runtime/runner/actions', file));
   fs.mkdirSync(path.join(root, 'moonhub_server/storage/s3'), { recursive: true });
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(__dirname, '../moonhub_server/storage/s3', file), path.join(root, 'moonhub_server/storage/s3', file));
-  fs.writeFileSync(path.join(root, '.gitignore'), 'bin/\nbackups/\n*.log\ndeploy/deploy.env\nsecret\n');
+  fs.writeFileSync(path.join(root, '.gitignore'), 'bin/\nbackups/\n*.log\ndeploy/deploy.env\ndeploy/secrets/root_password\nsecret\n');
   const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   git(['init', '-q']);
   git(['add', '.']);
   git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fixture']);
-  fs.writeFileSync(path.join(root, 'secret'), 'a'.repeat(64), { mode: 0o600 });
   const pgDir = path.join(root, 'bin/postgres');
   fs.mkdirSync(pgDir);
   fs.writeFileSync(path.join(pgDir, 'postgres.json'), JSON.stringify({host:'fixture', user:'moonhub', database:'moonhub'}));
@@ -41,17 +41,16 @@ try {
   fs.chmodSync(path.join(root, 'bin/docker'), 0o755);
   fs.copyFileSync(path.join(__dirname, 'fixtures/deploy-docker.cjs'), path.join(root, 'bin/moonhub'));
   fs.chmodSync(path.join(root, 'bin/moonhub'), 0o755);
+  fs.mkdirSync(path.join(root, 'deploy/secrets'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'deploy/secrets/root_password'), 'root password');
   const env = {
     ...process.env, PATH: path.join(root, 'bin') + ':' + process.env.PATH,
-    TEST_LOG: log, MOONHUB_ROOT_PASSWORD_FILE: path.join(root, 'secret'),
+    TEST_LOG: log, MOONHUB_ROOT_PASSWORD_FILE: path.join(root, 'deploy/secrets/root_password'),
     MOONHUB_POSTGRES_CONFIG_DIR: pgDir,
-    MOONHUB_PROVIDER_TOKEN_FILE: path.join(root, 'secret'),
     MOONHUB_DEPLOY_LOCK_DIR: path.join(root, 'lock'),
-    MOONHUB_ENABLE_PIPELINES: '1', MOONHUB_PULL: '0', MOONHUB_USE_CN_MIRRORS: '',
+    MOONHUB_PULL: '0', MOONHUB_USE_CN_MIRRORS: '',
     MOONHUB_BASE_IMAGE: '', MOONHUB_BASE_REBUILD: '0', DOCKER_DEFAULT_PLATFORM: '',
     MOONBIT_VERSION: '', DEBIAN_MIRROR: '', DEBIAN_SECURITY_MIRROR: '',
-    MOONHUB_PROVIDER_SCOPE: '', MOONHUB_PROVIDER_REPOSITORIES: '',
-    MOONHUB_SHARED_HOST: '0', MOONHUB_CGROUP_PARENT: '', MOONHUB_DIND_STORAGE_DIR: '',
     MOONHUB_BACKUP_KEEP: '0', MOONHUB_DEPLOY_WAIT_TIMEOUT: '', MOONHUB_MIGRATION_TIMEOUT: '',
     MOONHUB_OIDC_CONFIG_FILE: '', MOONHUB_STORAGE_CONFIG_FILE: '', MOONHUB_STORAGE_AWS_DIR: '',
   };
@@ -64,11 +63,6 @@ try {
     const args = terminal ? [path.join(__dirname, 'fixtures/pty-run.py'), answer, 'bash', 'deploy/deploy.sh', command] : ['deploy/deploy.sh', ...[command].flat()];
     const result = spawnSync(executable, args, { cwd: root, env: { ...env, ...extra }, encoding: 'utf8', input: answer, timeout: 30000 });
     return { ...result, commands: fs.readFileSync(log, 'utf8').split('\n') };
-  }
-  function ensureArgs(result) {
-    const line = result.commands.find(line => line.startsWith('provider-ensure-argv '));
-    assert.ok(line, 'provider ensure was not invoked');
-    return JSON.parse(line.slice('provider-ensure-argv '.length));
   }
   let result = run({ MOONHUB_POSTGRES_CONFIG_DIR: '' });
   assert.notEqual(result.status, 0);
@@ -99,23 +93,13 @@ try {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /MOONHUB_MIGRATION_TIMEOUT/);
   assert.ok(!result.commands.some(line => / stop$/.test(line)));
-  result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0', MOONHUB_MIGRATION_TIMEOUT: '900' });
+  result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_MIGRATION_TIMEOUT: '900' });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(commandIndex(result.commands, line => line.endsWith('web moonhub migrate --timeout-seconds 900')) <
     commandIndex(result.commands, line => line.includes(' up ')));
   result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'build failure stopped services');
-  result = run({ MOONHUB_SHARED_HOST: '1' });
-  assert.notEqual(result.status, 0);
-  assert.ok(!result.commands.some(line => line.includes(' build ')), 'shared-host profile permitted unrestricted builds');
-  result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.commands.some(line => line.endsWith('--wait-timeout 300')));
-  assert.ok(result.commands.some(line => line.includes('compose.shared-host.yaml')));
-  result = run({ MOONHUB_SHARED_HOST: '1', MOONHUB_BUILD_IMAGES: '0', MOONHUB_CGROUP_PARENT: 'moonhub.slice', MOONHUB_DIND_STORAGE_DIR: root }, 'build-base');
-  assert.notEqual(result.status, 0);
-  assert.equal(result.commands.length, 1, 'shared-host build-base bypassed build isolation');
   result = run({ MOONHUB_BUILD_IMAGES: '0', TEST_FAIL: 'image' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'missing image stopped services');
@@ -126,7 +110,7 @@ try {
   const switchMarker = path.join(root, 'bin/web-switch-pending');
   result = run({ TEST_FAIL: 'migrate', MOONHUB_SWITCH_MARKER: switchMarker, MOONHUB_BACKUP_DIR: path.join(root, 'bin/migration-backup') });
   assert.notEqual(result.status, 0);
-  assert.ok(result.commands.some(line => line.includes(' moonhub migrate ')));
+  assert.ok(result.commands.some(line => line.includes(' moonhub migrate ')), `${result.stderr}\n${result.commands.join('\n')}`);
   assert.ok(fs.existsSync(switchMarker));
   assert.ok(!result.commands.some(line => line.includes(' up ') || line.startsWith('start ')));
   result = run({ MOONHUB_SWITCH_MARKER: switchMarker });
@@ -139,24 +123,14 @@ try {
   assert.ok(migration < commandIndex(lines, line => line.includes(' up ')));
   const stop = commandIndex(lines, line => / stop$/.test(line));
   const builds = lines.map((line, i) => line.includes(' build ') || line.startsWith('build ') ? i : -1).filter(i => i >= 0);
-  assert.equal(builds.length, 3);
-  const runnerBuild = lines.find(line => line.startsWith('build '));
-  assert.ok(runnerBuild.includes('--build-arg MOONHUB_BASE_IMAGE=moonhub-base:'));
-  const baseImage = runnerBuild.match(/MOONHUB_BASE_IMAGE=(\S+)/)[1];
-  assert.deepEqual(lines.filter(line => line.startsWith('compose-base ')), [`compose-base ${baseImage}`, `compose-base ${baseImage}`]);
+  assert.equal(builds.length, 1);
   assert.ok(builds.every(i => i < stop), 'build happened during downtime');
   assert.ok(commandIndex(lines, line => line.startsWith('cp web-id:/data')) > stop);
   const save = lines.findIndex(line => line.startsWith('save moonhub-recovery:'));
   if (save === -1) assert.ok(result.stdout.includes('Reusing compressed image archive: images-'), 'missing image export or reuse');
   else assert.ok(save < stop, 'image export happened during downtime');
   assert.ok(lines.some(line => line.startsWith('info --format')));
-  assert.ok(!lines.some(line => line.includes('base.Dockerfile')), 'existing dependency base was rebuilt');
-  const ensure = commandIndex(lines, line => line.includes('pipeline-provider-ensure'));
-  assert.ok(ensure > commandIndex(lines, line => line.includes('up ') && line.includes('web ssh')));
-  assert.ok(commandIndex(lines, line => line.includes('--no-deps') && line.includes('pipeline-provider')) > ensure);
-  assert.ok(!lines.join('\n').includes('a'.repeat(64)), 'token leaked into argv');
-  assert.ok(ensureArgs(result).includes('--preserve-existing'));
-  assert.ok(!ensureArgs(result).includes('--scope'), 'default upgrade overwrote saved provider scope');
+  assert.ok(!lines.join('\n').includes('pipeline-provider'));
   const backup = fs.readdirSync(path.join(root, 'backups')).find(dir => !dir.startsWith('.'));
   const bundle = path.join(root, 'backups', backup);
   assert.ok(fs.existsSync(path.join(bundle, 'data.tar')));
@@ -164,9 +138,9 @@ try {
   assert.equal(recovered.services.web.image, 'sha256:' + '1'.repeat(64));
   assert.ok(!recovered.services.web.image.includes('new-tag'));
   assert.ok(recovered.services.web.environment.includes('LITERAL=$$not_an_env'));
-  assert.ok(recovered.services['pipeline-provider'].environment.some(value => /^MOONHUB_RUNNER_IMAGE=sha256:[a-f0-9]{64}$/.test(value)));
+  assert.deepEqual(Object.keys(recovered.services).sort(), ['ssh', 'web']);
   const oidcRoot = path.join(root, 'backups/oidc');
-  result = run({ MOONHUB_OIDC_CONFIG_FILE: path.join(root, 'secret'), TEST_OIDC: '1', MOONHUB_BACKUP_DIR: oidcRoot });
+  result = run({ MOONHUB_OIDC_CONFIG_FILE: path.join(root, 'deploy/secrets/root_password'), TEST_OIDC: '1', MOONHUB_BACKUP_DIR: oidcRoot });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.commands.some(line => line.includes('compose.oidc.yaml')));
   const validation = commandIndex(result.commands, line => line.includes('oidc-check'));
@@ -176,7 +150,7 @@ try {
   const oidcBundle = path.join(oidcRoot, fs.readdirSync(oidcRoot).find(name => !name.startsWith('.')));
   const oidcSaved = JSON.parse(fs.readFileSync(path.join(oidcBundle, 'compose.json')));
   assert.ok(oidcSaved.services.web.volumes.some(v => v.target === '/run/secrets/workflow_oidc' && v.read_only));
-  result = run({ TEST_FRESH: '1' }, ['restore', oidcBundle, '--postgres-config-dir', pgDir, '--project', 'oidc-restored', '--http-port', '19015', '--ssh-port', '19016', '--pipeline-prefix', '172.30.96']);
+  result = run({ TEST_FRESH: '1' }, ['restore', oidcBundle, '--postgres-config-dir', pgDir, '--project', 'oidc-restored', '--http-port', '19015', '--ssh-port', '19016']);
   assert.equal(result.status, 0, result.stderr);
   const oidcStateRoot = path.join(oidcRoot, 'recovered');
   const oidcState = path.join(oidcStateRoot, fs.readdirSync(oidcStateRoot).find(name => fs.existsSync(path.join(oidcStateRoot, name, 'upgrade.env'))));
@@ -184,7 +158,7 @@ try {
   const storageAwsDir = path.join(root, 'bin/storage-aws');
   fs.mkdirSync(storageAwsDir);fs.writeFileSync(path.join(storageAwsDir, 'config'), '[default]');
   const storageRoot = path.join(root, 'backups/storage');
-  result = run({ MOONHUB_STORAGE_CONFIG_FILE: path.join(root, 'secret'), MOONHUB_STORAGE_AWS_DIR: storageAwsDir, TEST_STORAGE_CONFIG: '1', TEST_STORAGE_AWS: '1', MOONHUB_BACKUP_DIR: storageRoot });
+  result = run({ MOONHUB_STORAGE_CONFIG_FILE: path.join(root, 'deploy/secrets/root_password'), MOONHUB_STORAGE_AWS_DIR: storageAwsDir, TEST_STORAGE_CONFIG: '1', TEST_STORAGE_AWS: '1', MOONHUB_BACKUP_DIR: storageRoot });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.commands.some(line => line.includes('compose.storage.yaml')));
   const storageValidation = commandIndex(result.commands, line => line.includes('storage-check'));
@@ -195,18 +169,18 @@ try {
   const storageSaved = JSON.parse(fs.readFileSync(path.join(storageBundle, 'compose.json')));
   assert.ok(storageSaved.services.web.volumes.some(v => v.target === '/run/secrets/blob_storage' && v.read_only));
   assert.ok(storageSaved.services.web.volumes.some(v => v.target === '/run/secrets/storage_aws' && v.read_only));
-  result = run({ TEST_FRESH: '1' }, ['restore', storageBundle, '--postgres-config-dir', pgDir, '--project', 'storage-restored', '--http-port', '19017', '--ssh-port', '19018', '--pipeline-prefix', '172.30.97']);
+  result = run({ TEST_FRESH: '1' }, ['restore', storageBundle, '--postgres-config-dir', pgDir, '--project', 'storage-restored', '--http-port', '19017', '--ssh-port', '19018']);
   assert.equal(result.status, 0, result.stderr);
   const storageStateRoot = path.join(storageRoot, 'recovered');
   const storageState = path.join(storageStateRoot, fs.readdirSync(storageStateRoot).find(name => fs.existsSync(path.join(storageStateRoot, name, 'upgrade.env'))));
   assert.match(fs.readFileSync(path.join(storageState, 'upgrade.env'), 'utf8'), /MOONHUB_STORAGE_CONFIG_FILE=.*bindings\/web-/);
   assert.match(fs.readFileSync(path.join(storageState, 'upgrade.env'), 'utf8'), /MOONHUB_STORAGE_AWS_DIR=.*bindings\/web-/);
   for (const directory of ['relative', path.join(root, 'missing')]) {
-    result = run({ MOONHUB_STORAGE_CONFIG_FILE: path.join(root, 'secret'), MOONHUB_STORAGE_AWS_DIR: directory });
+    result = run({ MOONHUB_STORAGE_CONFIG_FILE: path.join(root, 'deploy/secrets/root_password'), MOONHUB_STORAGE_AWS_DIR: directory });
     assert.notEqual(result.status, 0);
     assert.ok(!result.commands.some(line => / stop$/.test(line)));
   }
-  result = run({ MOONHUB_STORAGE_CONFIG_FILE: path.join(root, 'secret'), TEST_FAIL: 'storage-config' });
+  result = run({ MOONHUB_STORAGE_CONFIG_FILE: path.join(root, 'deploy/secrets/root_password'), TEST_FAIL: 'storage-config' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'invalid storage configuration stopped services');
   for (const file of ['relative.json', path.join(root, 'missing')]) {
@@ -214,7 +188,7 @@ try {
     assert.notEqual(result.status, 0);
     assert.ok(!result.commands.some(line => / stop$/.test(line)));
   }
-  result = run({ MOONHUB_OIDC_CONFIG_FILE: path.join(root, 'secret'), TEST_FAIL: 'oidc-config' });
+  result = run({ MOONHUB_OIDC_CONFIG_FILE: path.join(root, 'deploy/secrets/root_password'), TEST_FAIL: 'oidc-config' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'invalid OIDC configuration stopped services');
   for (const file of ['relative.json', path.join(root, 'missing')]) {
@@ -222,83 +196,21 @@ try {
     assert.notEqual(result.status, 0);
     assert.ok(!result.commands.some(line => / stop$/.test(line)));
   }
-  result = run({ MOONHUB_OIDC_CONFIG_FILE: path.join(root, 'secret'), TEST_FAIL: 'oidc-health' });
+  result = run({ MOONHUB_OIDC_CONFIG_FILE: path.join(root, 'deploy/secrets/root_password'), TEST_FAIL: 'oidc-health' });
   assert.notEqual(result.status, 0, 'OIDC verification failure reported a successful deployment');
   execFileSync('shasum', ['-a', '256', '-c', 'SHA256SUMS'], { cwd: bundle, stdio: 'pipe' });
   // Exercise recovery of older backups that did not record a scope setting.
-  const manifestPath = path.join(bundle, 'manifest.json');
-  const legacyManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  assert.equal(legacyManifest.provider_scope, '');
-  delete legacyManifest.provider_scope;
-  fs.writeFileSync(manifestPath, JSON.stringify(legacyManifest));
-  const manifestHash = createHash('sha256').update(fs.readFileSync(manifestPath)).digest('hex');
-  const checksumPath = path.join(bundle, 'SHA256SUMS');
-  fs.writeFileSync(checksumPath, fs.readFileSync(checksumPath, 'utf8').split('\n').map(line =>
-    line.endsWith('  ./manifest.json') ? `${manifestHash}  ./manifest.json` : line).join('\n'));
-  result = run({ MOONHUB_PROVIDER_SCOPE: 'selected', MOONHUB_PROVIDER_REPOSITORIES: 'alice/demo,bob/service' });
-  assert.equal(result.status, 0, result.stderr);
-  const selectedArgs = ensureArgs(result);
-  assert.ok(selectedArgs.includes('--preserve-existing'));
-  assert.equal(selectedArgs[selectedArgs.indexOf('--scope') + 1], 'selected');
-  assert.equal(selectedArgs[selectedArgs.indexOf('--repositories') + 1], 'alice/demo,bob/service');
-  const sharedRoot = path.join(root, 'backups/shared');
-  result = run({ MOONHUB_PROVIDER_SCOPE: 'all', MOONHUB_BACKUP_DIR: sharedRoot });
-  assert.equal(result.status, 0, result.stderr);
-  const sharedArgs = ensureArgs(result);
-  assert.equal(sharedArgs[sharedArgs.indexOf('--scope') + 1], 'all');
-  assert.equal(sharedArgs[sharedArgs.indexOf('--repositories') + 1], '');
-  const sharedBundle = path.join(sharedRoot, fs.readdirSync(sharedRoot).find(name => !name.startsWith('.')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(sharedBundle, 'manifest.json'))).provider_scope, 'all');
-  result = run({ TEST_FRESH: '1' }, ['restore', sharedBundle, '--postgres-config-dir', pgDir, '--project', 'shared', '--http-port', '19005', '--ssh-port', '19006', '--pipeline-prefix', '172.30.97']);
-  assert.equal(result.status, 0, result.stderr);
-  const sharedStates = path.join(sharedRoot, 'recovered');
-  const sharedState = fs.readdirSync(sharedStates).find(entry => fs.existsSync(path.join(sharedStates, entry, 'upgrade.env')));
-  assert.ok(fs.readFileSync(path.join(sharedStates, sharedState, 'upgrade.env'), 'utf8').includes("MOONHUB_PROVIDER_SCOPE='all'"));
-  for (const invalid of [
-    { MOONHUB_PROVIDER_SCOPE: 'invalid' },
-    { MOONHUB_PROVIDER_SCOPE: 'all', MOONHUB_PROVIDER_REPOSITORIES: 'alice/demo' },
-  ]) {
-    result = run(invalid);
-    assert.notEqual(result.status, 0);
-    assert.equal(result.commands.length, 1, 'invalid provider scope reached Docker');
-  }
-  result = run({ TEST_FAIL: 'active-job' });
-  assert.notEqual(result.status, 0);
-  assert.ok(!result.commands.some(line => / stop$/.test(line)), 'active jobs stopped services');
-  assert.ok(!result.commands.some(line => line.startsWith('stop ')), 'unconfirmed interruption stopped a provider');
-  assert.ok(result.commands.some(line => line.startsWith('unpause ')), 'declined noninteractive upgrade left claims frozen');
-  result = run({ TEST_ACTIVE: '1' }, 'upgrade', 'n\n');
-  assert.notEqual(result.status, 0);
-  assert.match(result.stdout, /Continue upgrade\? \[y\/N\]/, result.stderr + (result.error?.message || ''));
-  assert.ok(!result.commands.some(line => line.startsWith('stop ') || / stop$/.test(line)), 'negative answer interrupted work');
-  assert.ok(result.commands.some(line => line.startsWith('unpause ')));
-  result = run({ TEST_ACTIVE: '1' }, 'upgrade', 'yes\n');
-  assert.equal(result.status, 0, result.stderr + result.stdout);
-  assert.ok(result.commands.some(line => line.includes('docker.sock stop -t 15')));
-  result = run({ TEST_LEASED: '1' });
-  assert.notEqual(result.status, 0, 'leased attempt without a container bypassed confirmation');
-  assert.ok(!result.commands.some(line => line.startsWith('stop ')));
-  result = run({ TEST_ACTIVE: '1' }, ['upgrade', '--interrupt-jobs']);
-  assert.equal(result.status, 0, result.stderr);
-  const interrupt = commandIndex(result.commands, line => line.includes('docker.sock stop -t 15'));
-  assert.ok(interrupt > commandIndex(result.commands, line => line.startsWith('build ')), 'job was interrupted before builds finished');
-  assert.ok(interrupt < commandIndex(result.commands, line => line.startsWith('cp web-id:/data')), 'job was not interrupted before data backup');
   result = run({ TEST_FAIL: 'backup' });
   assert.notEqual(result.status, 0);
-  assert.ok(result.commands.some(line => line === 'start pipeline-provider-id'), 'backup failure did not restore original provider');
+  assert.ok(!result.commands.some(line => line.startsWith(' up ')), 'backup failure started replacement services');
   result = run({ TEST_BAD_MOUNT: '1' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => / stop$/.test(line)), 'unsupported mount stopped services');
-  fs.writeFileSync(path.join(root, 'deploy/deploy.env'), 'MOONHUB_ROOT_USER=custom-admin\nMOONHUB_HTTP_PORT=18999\nMOONHUB_PROVIDER_SCOPE=all\n');
+  fs.writeFileSync(path.join(root, 'deploy/deploy.env'), 'MOONHUB_ROOT_USER=custom-admin\nMOONHUB_HTTP_PORT=18999\n');
   result = run({ MOONHUB_BUILD_IMAGES: '0' });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.commands.join('\n').includes('custom-admin'));
-  const configuredArgs = ensureArgs(result);
-  assert.equal(configuredArgs[configuredArgs.indexOf('--scope') + 1], 'all');
   assert.ok(!result.commands.some(line => line.includes(' build ')));
-  result = run({ MOONHUB_RUNNER_BUILD_TARGET: 'runner-selfhost', MOONBIT_VERSION: '0.10.14+7d59c7ec9' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.commands.some(line => line.startsWith('build --target runner-selfhost --platform linux/amd64 --build-arg MOONHUB_BASE_IMAGE=moonhub-base:')));
   fs.appendFileSync(path.join(root, 'deploy/deploy.env'), 'DEBIAN_MIRROR=http://deb.debian.org/debian\nDEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security\n');
   for (const pull of ['0', '1']) {
     for (const mirrors of ['0', '1']) {
@@ -319,9 +231,6 @@ try {
   result = run({ TEST_BASE_MISSING: '1' }, 'build');
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.commands.some(line => line.startsWith('build ') && line.includes('--build-arg MOONHUB_USE_CN_MIRRORS=1 ')));
-  result = run({ MOONHUB_RUNNER_BUILD_TARGET: 'runtime' });
-  assert.notEqual(result.status, 0);
-  assert.ok(!result.commands.some(line => / stop$/.test(line)));
   result = run({ TEST_BASE_MISSING: '1' }, 'build');
   assert.equal(result.status, 0, result.stderr);
   const baseBuild = result.commands.find(line => line.includes('base.Dockerfile'));
@@ -340,9 +249,9 @@ try {
   result = run({}, ['restore', bundle, '--postgres-config-dir', pgDir]);
   assert.notEqual(result.status, 0, 'restore replaced an existing deployment without confirmation');
   assert.ok(!result.commands.some(line => line.startsWith('stop ') || line.includes(' up ')));
-  result = run({ TEST_FRESH: '1', TEST_STORAGE_CHANGE: '1' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--project', 'recovered', '--http-port', '19001', '--ssh-port', '19002', '--pipeline-prefix', '172.30.98']);
+  result = run({ TEST_FRESH: '1', TEST_STORAGE_CHANGE: '1' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--project', 'recovered', '--http-port', '19001', '--ssh-port', '19002']);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(!result.commands.some(line => line.includes(' build ') || line.includes(' pull ') || line.includes('pipeline-provider-ensure')));
+  assert.ok(!result.commands.some(line => line.includes(' build ') || line.includes(' pull ')));
   const freshUp = commandIndex(result.commands, line => line.includes(' up '));
   assert.equal(result.commands.filter(line => line.startsWith('run ')).length, 2);
   assert.ok(commandIndex(result.commands, line => line.startsWith('run ')) < freshUp);
@@ -353,10 +262,9 @@ try {
   assert.equal(restored.services.web.image, 'sha256:' + '9'.repeat(64), 'cross-storage restore did not pin the loaded local image ID');
   assert.equal(restored.services.web.ports[0].published, '19001');
   assert.equal(restored.services.web.ports[0].host_ip, '127.0.0.1');
-  assert.equal(restored.services.web.networks.pipeline.ipv4_address, '172.30.98.10');
+  assert.deepEqual(Object.keys(restored.services).sort(), ['ssh', 'web']);
   assert.ok(restored.volumes.data.name.startsWith('recovered-'));
   assert.ok(fs.readFileSync(path.join(state, 'upgrade.env'), 'utf8').includes('MOONHUB_DATA_VOLUME='));
-  assert.ok(!fs.readFileSync(path.join(state, 'upgrade.env'), 'utf8').includes('MOONHUB_PROVIDER_SCOPE='), 'recovery introduced an explicit scope');
   result = run({ TEST_FAIL: 'extract' }, ['restore', bundle, '--postgres-config-dir', pgDir, '--replace']);
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => line.startsWith('stop ') || line.includes(' up ')), 'failed extraction touched current services');
@@ -372,15 +280,15 @@ try {
   assert.ok(commandIndex(result.commands, line => line.startsWith('cp web-id:/data')) < commandIndex(result.commands, line => line.includes(' up ')));
   assert.ok(!result.commands.some(line => line.startsWith('volume rm')), 'startup failure deleted original volumes');
   const basicRoot = path.join(root, 'backups/basic');
-  result = run({ TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0', MOONHUB_BACKUP_DIR: basicRoot });
+  result = run({ TEST_BASIC: '1', MOONHUB_BACKUP_DIR: basicRoot });
   assert.equal(result.status, 0, result.stderr);
   const basic = path.join(basicRoot, fs.readdirSync(basicRoot).find(name => !name.startsWith('.')));
   result = run({ TEST_FRESH: '1' }, ['restore', basic, '--postgres-config-dir', pgDir, '--project', 'basic', '--http-port', '19003', '--ssh-port', '19004']);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(!result.commands.join('\n').includes('pipeline-docker'), 'basic restore started DinD');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(basic, 'compose.json'))).services).sort(), ['ssh', 'web']);
   const postgresBackupRoot = path.join(root, 'backups/postgres');
   result = run({
-    TEST_BASIC: '1', MOONHUB_ENABLE_PIPELINES: '0',
+    TEST_BASIC: '1',
     MOONHUB_BACKUP_DIR: postgresBackupRoot,
   });
   assert.equal(result.status, 0, result.stderr);
@@ -425,8 +333,12 @@ try {
   assert.equal(limited.services.web.mem_limit, 536870912);
   assert.equal(limited.services.web.logging.options['max-size'], '10m');
   result = run({ TEST_FRESH: '1' }, ['restore', limitedBundle, '--postgres-config-dir', pgDir]);
-  assert.notEqual(result.status, 0, 'generic restore silently discarded bounded storage');
-  assert.equal(result.commands.length, 1, 'limited restore reached Docker without a provisioned resource profile');
+  assert.equal(result.status, 0, result.stderr);
+  const limitedStateRoot = path.join(root, 'backups/limited/recovered');
+  const limitedState = path.join(limitedStateRoot, fs.readdirSync(limitedStateRoot)[0]);
+  const restoredLimited = JSON.parse(fs.readFileSync(path.join(limitedState, 'compose.json')));
+  assert.equal(restoredLimited.services.web.cgroup_parent, 'moonhub.slice');
+  assert.equal(restoredLimited.services.web.mem_limit, 536870912);
   // Real gzip/tar/checksum/hard-link operations, with only Docker responses mocked.
   const efficientRoot = path.join(root, 'backups/efficient');
   const efficientEnv = { MOONHUB_BACKUP_DIR: efficientRoot };
@@ -435,7 +347,7 @@ try {
   const completeBundles = () => fs.readdirSync(efficientRoot).filter(name => /^20\d{6}-\d{6}\./.test(name));
   const firstEfficient = path.join(efficientRoot, completeBundles()[0]);
   const firstArchive = fs.statSync(path.join(firstEfficient, 'images.tar'));
-  for (const file of ['images.tar', 'runner.tar']) {
+  for (const file of ['images.tar']) {
     assert.deepEqual([...fs.readFileSync(path.join(firstEfficient, file)).subarray(0, 2)], [0x1f, 0x8b]);
     execFileSync('gzip', ['-t', path.join(firstEfficient, file)]);
   }
@@ -447,17 +359,17 @@ try {
   // A copied bundle is sufficient; the source cache and source bundle are optional.
   const standalone = path.join(root, 'backups/standalone');
   fs.cpSync(secondEfficient, standalone, { recursive: true });
-  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--postgres-config-dir', pgDir, '--project', 'standalone', '--http-port', '19007', '--ssh-port', '19008', '--pipeline-prefix', '172.30.96']);
+  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--postgres-config-dir', pgDir, '--project', 'standalone', '--http-port', '19007', '--ssh-port', '19008']);
   assert.equal(result.status, 0, result.stderr);
   // Existing uncompressed bundles remain valid with the updated recovery tool.
-  for (const file of ['images.tar', 'runner.tar']) {
+  for (const file of ['images.tar']) {
     const archive = path.join(standalone, file);
     fs.writeFileSync(archive, require('node:zlib').gunzipSync(fs.readFileSync(archive)));
     const hash = createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
     const sums = path.join(standalone, 'SHA256SUMS');
     fs.writeFileSync(sums, fs.readFileSync(sums, 'utf8').split('\n').map(line => line.endsWith(`  ./${file}`) ? `${hash}  ./${file}` : line).join('\n'));
   }
-  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--postgres-config-dir', pgDir, '--project', 'legacy', '--http-port', '19007', '--ssh-port', '19008', '--pipeline-prefix', '172.30.96']);
+  result = run({ TEST_FRESH: '1' }, ['restore', standalone, '--postgres-config-dir', pgDir, '--project', 'legacy', '--http-port', '19007', '--ssh-port', '19008']);
   assert.equal(result.status, 0, result.stderr);
   const orphanArchive = path.join(efficientRoot, '.image-cache/unreferenced.tar.gz');
   fs.writeFileSync(orphanArchive, require('node:zlib').gzipSync('unused'));
@@ -540,7 +452,7 @@ try {
   result = run({ TEST_FRESH: '1' }, ['restore', bundle, '--postgres-config-dir', pgDir]);
   assert.notEqual(result.status, 0);
   assert.equal(result.commands.length, 1, 'corrupt backup reached Docker');
-  console.log('Deployment script tests passed: compressed/legacy standalone restore, checksum-verified image reuse and hard links, safe retention/cache GC, failed export cleanup, provider scopes, build-before-stop, corruption rejection and protected replacement.');
+  console.log('Deployment script tests passed: Web/SSH backup, checksum-verified image reuse, safe retention/cache GC, failed export cleanup, build-before-stop, corruption rejection and protected replacement.');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

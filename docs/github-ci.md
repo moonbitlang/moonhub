@@ -39,8 +39,8 @@ The full suite records transfer timings and counters for the 65 MiB archive and
 the block-list commit and lock query counts include heartbeat renewals. Raw SQL,
 parameters and credentials stay out of the report.
 
-Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend and
-managed-image jobs run only when their source areas changed. A `moon.mod` version-only
+Development CI starts with `Detect changed areas`. Linux, PostgreSQL and frontend
+jobs run when their source areas changed. A `moon.mod` version-only
 bump skips those expensive jobs while `Development required` still reports a required
 check. Dependency changes in `moon.mod` run every affected job. The frontend asset
 build remains in Linux CI because Web route tests consume the generated assets.
@@ -56,27 +56,17 @@ manual dispatch on `development`.
 with `--strip`, followed by storage, Docker and runner lifecycle integration
 tests. `Docker SSH` builds the Linux AMD64 Web/SSH image from the candidate's
 Git archive with the same Bake recipe as production and tests HTTP and Git SSH.
-It also tests the Ubuntu runner environments, including job-local Docker.
-Managed-image acceptance tests all three distributions on every release. When a
-runner update is selected, the release archive includes the Web/SSH image, the
-controller and the three tested runner images. Application-only releases archive
-only Web/SSH and build the runner images for acceptance tests.
+It also builds the native Linux VM bundle and exercises workflow containers,
+services and Docker actions on the Ubuntu guest. The release archive includes
+Web/SSH and controller images. Linux and Windows VM bundles are published as
+separate artifacts when the corresponding AMI rollout is selected.
 The tested archive goes to the approved publishing job after `CI required`
 passes. See [CI image batches](../deploy/github-cd.md#ci-image-batches).
 
 `Windows runner` uses a Server 2022 / Server 2025 matrix. Both instances build
-the Windows worker and task image and verify shells, Actions, process
-cleanup and reusable container workers. Both matrix instances must pass the
-single Windows result in the aggregate gate. A runner update also requires the
-checksum-verified Server 2025 bundle for AMI builds. Application workflows such as
-openseek TUI and Desktop run in their own MoonHub repository; the MoonHub
-required checks do not fetch or execute openseek source or build its C++ task
-environment. The generic build image and opt-in acceptance tools remain available
-for dedicated Windows environment validation.
-Before building an image, CI probes the pinned local Windows Docker API, starts
-the installed Docker service if necessary and waits up to two minutes for API
-readiness. Missing services, unsupported daemon platforms and readiness timeouts
-fail the job; a Docker CLI on PATH alone does not establish readiness.
+the Windows VM worker and bundle and verify native shells, Actions and process
+cleanup. Both matrix instances must pass the Windows gate. A Windows AMI update
+also requires the checksum-verified Server 2025 bundle.
 See [Windows runner setup](standalone-runner.md#windows-x64-workers) and the
 [Windows build environment](windows-build-environment.md).
 
@@ -98,8 +88,7 @@ Self-check or sharing its build outputs:
   test results for seven days.
 - `Build and deployment regressions` in `ci.yml` runs the eight build/deployment
   script regressions (`apt-config`, `base-image`, `deploy-script`, `github-deploy`,
-  `moonbit-install`, `production-deploy`, `shared-build`, `shared-host`) and the
-  pipeline Compose configuration smoke. The same job runs the Python identity
+  `moonbit-install` and `production-deploy`). The same job runs the Python identity
   transfer test, including its Node interoperability checks. These use disposable
   local fixtures and do not deploy to production.
 
@@ -107,8 +96,6 @@ The frontend workflow has only a `workflow_call` trigger, so it inherits the
 caller's commit, PR cancellation and deployment gate without creating duplicate
 push/PR runs. Browser tests and build/deployment regressions have independent
 runners; Self-check runs its checks in order.
-Standalone browser smoke scripts and the full Docker pipeline/recovery
-end-to-end scripts remain opt-in; these jobs do not invoke them.
 
 ## Release from development
 
@@ -151,23 +138,11 @@ For the job dependency and reusable-workflow semantics, see
 [GitHub workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
 and [reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
 
-The Windows job also installs a standalone PC provider as a real SYSTEM startup
-task and verifies enrollment, task execution, cleanup and identity-preserving
-reinstallation without AWS. Windows 11/Hyper-V policy and fail-closed readiness
-are covered by deterministic tests; physical Windows 11 acceptance remains a
-separate deployment check documented in `windows-runner.md`.
-
 The Development required gate includes the structured-diff and Files changed
 workspace Playwright suites (including the 3,000-file fixture), and native
 schema, Viewed, Git index and pure diff regressions. The diff worker is built
 before the native suites that exercise its protocol and context capabilities.
 
-Managed DinD image changes also run `managed-dind-images.yml` on PRs. Its path
-check covers Dockerfiles, deployment scripts, Runner/Provider/Pipeline sources,
-standalone runner inputs and workflow configuration. The job succeeds without a
-container build when none of those paths changed; otherwise it builds and runs
-real Debian 12, Ubuntu 22.04 and Ubuntu 24.04 task acceptance, and its result gates
-`Development required`. Deployment regressions run in the Linux PR job. Release
-CI runs the same `scripts/managed-images-ci.sh` tool inside the existing Docker
-SSH check, preserving all six aggregate checks and exact development SHA
-verification. These tests never operate on production tasks or deploy a PR.
+The Linux PR job builds the native Linux VM bundle and tests workflow container
+execution in the guest. Release CI runs the Windows native runner matrix and
+macOS runner checks. These jobs use disposable test fixtures.

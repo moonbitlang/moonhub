@@ -6,7 +6,7 @@ const { openPostgres } = require(require('node:path').resolve(__dirname,
 async function main() {
   let db;
   try {
-    const [operation, argument, dockerName, dockerId] = process.argv.slice(2);
+    const [operation, argument] = process.argv.slice(2);
     db = await openPostgres(config);
     await db.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     await db.query("SET LOCAL lock_timeout = '2min'");
@@ -16,14 +16,6 @@ async function main() {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':provider-set', 0))");
     await db.query('SELECT id FROM pipeline_provider WHERE NOT revoked ORDER BY id FOR UPDATE');
     if (operation === 'pause' || operation === 'pause-all') {
-      if (operation === 'pause-all' && (dockerName !== undefined || dockerId !== undefined)) {
-        const docker = (await db.query(
-          "SELECT id FROM pipeline_provider WHERE name=$1 AND mode='docker' AND NOT revoked FOR UPDATE", [dockerName]
-        )).rows[0];
-        if (!docker || !dockerName || String(docker.id) !== dockerId) {
-          throw new Error('Docker provider identity changed after preflight; refusing pause-all');
-        }
-      }
       const query = 'SELECT id, name, paused, revoked, repository_scope FROM pipeline_provider WHERE name=$1 AND revoked=FALSE';
       const row = argument && (await db.query(query, [argument])).rows[0];
       if (row && (row.revoked || row.repository_scope !== 'all')) throw new Error('Production provider needs active all-repository authorization');
@@ -52,7 +44,7 @@ async function main() {
         await db.query('UPDATE pipeline_provider SET paused=$1 WHERE id=$2', [saved.paused === 1, BigInt(saved.id)]);
       }
     } else {
-      throw new Error('Expected pause NAME, pause-all NAME or restore STATE');
+      throw new Error('Expected pause-all or restore STATE');
     }
     await db.query('COMMIT');
   } catch (error) {

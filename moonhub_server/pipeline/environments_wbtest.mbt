@@ -27,7 +27,9 @@ async fn with_environment_fixture(
       ["self-hosted", "linux", "moonhub-build", "ubuntu-24.04", "x64"],
       [repo],
     )
-    ignore(c.runtime.register_runner("a".repeat(64), control_registration()))
+    ignore(
+      c.runtime.register_runner("a".repeat(64), control_registration(mode="vm")),
+    )
     ignore(c.runtime.sync_provider("b".repeat(64), environment_sync(1L)))
     f({ c, pool, root, repo, provider, admin, actor, })
   })
@@ -867,6 +869,83 @@ async test "historical cursors rotate by environment ID while claims retain queu
         environments: ready.environments,
       })
       is None,
+    )
+  })
+}
+
+///|
+async test "a stored Ubuntu 22.04 default does not route generic Linux jobs" {
+  with_environment_fixture(@test_support.single_job_workflow, fixture => {
+    let { c, pool, root, repo, provider, admin, actor, } = fixture
+    let ubuntu = fixture_environment("ubuntu", "ubuntu-24.04", "a")
+    c.runtime.save_provider_environments(
+      admin,
+      provider.id,
+      1L,
+      [ubuntu],
+      "ubuntu",
+    )
+    let retired = { ..ubuntu, selector: "ubuntu-22.04", }
+    ignore(
+      @db_test.change_provider_environment(
+        pool,
+        ToJson::to_json(retired).stringify(),
+        provider.id,
+        "ubuntu",
+      ),
+    )
+    let profiles = c.runtime.sync_provider("b".repeat(64), environment_sync(2L)).environments.unwrap()
+    ignore(
+      c.runtime.register_worker("b".repeat(64), {
+        version: 1,
+        key: "one",
+        token: "c".repeat(64),
+      }),
+    )
+    ignore(
+      c.runtime.sync_worker("c".repeat(64), environment_ready(2L, profiles)),
+    )
+    ignore(
+      create_run(
+        pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+      ),
+    )
+    assert_true(
+      c.runtime.claim("c".repeat(64), {
+        ..claim_request(secret="e".repeat(64)),
+        environments: Some(profiles.map(profile => profile.id)),
+      })
+      is None,
+    )
+  })
+}
+
+///|
+async test "reruns report retired saved Ubuntu 22.04 environments while preserving history" {
+  with_protocol_fixture((c, pool, root, run, _, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let token = "e".repeat(64)
+    let assignment = c.runtime
+      .claim(provider_secret, claim_request(secret=token))
+      .unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
+    ignore(c.runtime.start(attempt, token, 1))
+    ignore(c.runtime.complete(attempt, token, completion()))
+    let retired = fixture_environment("ubuntu", "ubuntu-22.04", "a")
+    assert_eq(
+      @db_test.seed_job_environment(pool, ToJson::to_json(retired).stringify()),
+      1,
+    )
+    try ignore(rerun_run(pool, root, actor, protocol_repo, run.number)) catch {
+      @domain.BadRequest(message~) =>
+        assert_true(message.contains("ubuntu-24.04"))
+      err => raise err
+    } noraise {
+      _ => fail("rerun accepted a retired Ubuntu 22.04 environment")
+    }
+    assert_eq(
+      c.runtime.job_environments(actor, protocol_repo, run.number)["build"],
+      retired,
     )
   })
 }

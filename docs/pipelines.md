@@ -1,11 +1,9 @@
 # Pipelines
 
 MoonHub validates a bounded workflow subset, saves immutable run snapshots,
-schedules DAG jobs and exposes authenticated runner and browser APIs. Docker
-and ASG providers execute each assignment in a fresh task container. The server
-does not execute repository code; only explicitly provisioned providers can
-claim work. Job containers must never receive privileged mode, the Docker
-control socket/certificates, provider credentials or the application's data volume.
+schedules DAG jobs and exposes authenticated runner and browser APIs. VM providers
+execute each assignment inside a dedicated guest. The server schedules work for
+explicitly provisioned providers.
 
 This document owns workflow, scheduling and runner contracts. See
 [GitHub Action execution](github-actions.md) for downloaded actions, runtime
@@ -14,8 +12,8 @@ for candidate selection, execution approval and merge gates.
 
 ## Standalone runner
 
-The independent `moonhub-runner` supports Docker and AWS ASG providers with runtime
-configuration in the administration UI. See [standalone runner](standalone-runner.md).
+The independent `moonhub-runner` supports disposable AWS VM pools and local macOS
+Tart guests, with runtime configuration in the administration UI. See [standalone runner](standalone-runner.md).
 
 ## Current Workflow Contract
 
@@ -408,8 +406,7 @@ headers or claim request bodies in a reverse proxy.
 Site administrators create, pause/revoke and edit provider access at
 `/-/admin/pipelines/providers`. Providers use selected-repository grants or an
 explicit all-repository scope and normalized labels including `self-hosted` and
-exactly one of `linux` or `windows`. No eligible grant means no work. The Docker provider also supports
-the `pipeline-provider-create` operator command and Compose service below.
+exactly one of `linux`, `windows` or `macos`. No eligible grant means no work.
 Standalone controllers enroll through the authenticated registration API using
 the one-time token from the UI; see [standalone runner](standalone-runner.md).
 Controllers do not claim jobs; their workers claim one attempt at a time.
@@ -430,8 +427,7 @@ after that attempt ends/expires, returns 409 rather than allocating another job.
 Empty polls return `assignment: null` and are not persisted as reservations;
 poll again with backoff. An assignment includes its current `state`: replaying
 one already `running` is reconciliation, never permission to start a second
-process. The Docker provider names its container by attempt ID and does not
-retry a script after the container result is uncertain.
+process. VM workers do not retry a script after the execution result is uncertain.
 
 ### Endpoints
 
@@ -695,14 +691,9 @@ the run page exposes persisted per-step state.
 - A small POSIX launcher creates a new session/process group before `exec` of the
   shell. Cancellation kills that group, not just its leader. Successful background
   processes may survive between steps but are cleaned up at job end.
-- Production mode requires **non-root PID 1 in an isolated Linux PID namespace**.
-  It disables dumps/ptrace access to controller secrets and enables no-new-privileges.
-  At job end it kills and reaps all other processes in that namespace, including
-  descendants that detached into another session. Do not wrap this image in
-  `--init`, use host PID mode, give it a Docker socket, or mount application data.
-- `--unsafe-local` deliberately bypasses the container requirement for trusted
-  development fixtures. It cannot contain malicious scripts, detached processes,
-  or access to the host filesystem and must not be used for repository workloads.
+- A prepared VM provides the job isolation boundary. The Linux host launcher
+  runs each job in its own systemd service and retires the guest after the attempt.
+- `--unsafe-local` is available for trusted development fixtures.
 
 The Runner outputs a JSON report. Exit 0 means server-confirmed success; exit 1
 means a confirmed non-success result; exit 2 means configuration failure or an
@@ -711,35 +702,11 @@ after process cleanup. A local result is not authoritative unless `reported` is
 true. Container/host crashes still require provider supervision and server lease
 expiry; external side effects remain outside exactly-once guarantees.
 
-### Image and Acceptance
+### VM acceptance
 
-The `runner` Dockerfile target shares the locally cached dependency base with
-Web/SSH and provider. It contains Bash, Git, a C toolchain, Node/npm and the real
-MoonBit distribution.
-It runs as UID/GID 10001 and enters the Runner directly as PID 1. The provider
-must still apply mount, network, CPU, memory and PID limits when creating it.
-The workspace mount must allow execution of build outputs. The job is non-root,
-with all capabilities dropped and `no-new-privileges`; `/tmp` remains a bounded
-`exec,nosuid,nodev` tmpfs so build tools and tests can execute temporary scripts
-and binaries. The provider uses a disposable disk volume for
-`/workspace` (the standalone Runner smoke still uses a small tmpfs fixture).
-
-```sh
-./deploy/deploy.sh build-base
-docker build --target runner -t moonhub:runner-step3 .
-node scripts/runner-container-smoke.cjs
-```
-
-The smoke test uses an isolated mock control server and temporary manifest, not
-the deployed application or real repositories. It runs a read-only container
-with all capabilities dropped, no-new-privileges, bounded memory/CPU/PIDs, and
-temporary writable workspace/tmp mounts. It verifies non-root execution,
-controller credential isolation, absence of the Docker socket/application data,
-real native `moon run`, cancellation, and removal of detached descendants before
-completion. It cleans up only its own containers and temporary files.
-
-Native execution and real HTTP integration tests need the system C compiler but
-no Docker daemon:
+See the [Linux VM smoke](linux-ci-runner.md#build-and-test-the-native-bundle)
+for workflow container, service, Docker action and cancellation coverage.
+Run native execution and HTTP integration tests after building browser assets.
 
 ```sh
 moon -C moonhub_runner_runtime test --strip --deny-warn runner
@@ -771,7 +738,7 @@ The coordinator evaluates each job’s condition. Eligible roots enter
 `queued`; dependent jobs enter `waiting` until every dependency finishes. See
 [job dataflow](job-dataflow.md) for status guards and cleanup branches.
 Claims can continue from a Run whose status is already `running`. Each
-Docker provider or standalone worker has one active attempt; parallelism comes
+Each VM worker has one active attempt; parallelism comes
 from multiple eligible workers/providers with matching labels and repository grants.
 
 `rerun_run` accepts a completed Run under the normal repository-manager
@@ -799,187 +766,20 @@ recovery remain explicit operations.
 The Run detail page offers snapshot rerun. Per-repository concurrency policy is
 not yet implemented.
 
-## Docker Provider
+## VM Runner providers
 
-This section describes the supported Compose/DinD deployment. For new
-Docker or ASG controllers with runtime configuration, see
-[standalone runner](standalone-runner.md).
+Linux, Windows and macOS VM providers execute jobs directly on their guests. Linux VM guests use the local Docker Engine for workflow containers, services and Docker actions. Configure providers through the pipeline administration UI or `moonhub-runner`, then scope labels and repository grants to the intended workloads.
 
-The provider is a separate `moonhub:provider` service. It reads its long-lived
-provider credential from `/run/secrets/provider_token`, claims at most one live
-attempt, writes the assignment to a private shared control volume, and invokes
-the configured Runner image through the DinD daemon. The attempt credential is
-written only to the Runner process stdin. It is never a Docker argument,
-environment variable, volume, or job file.
+A disposable Linux ASG provider consumes one job per instance and retires the guest after completion. Windows and macOS jobs use their native VM executors.
 
-The Compose overlay is intentionally separate from the default Web/SSH stack:
-
-```sh
-mkdir -p deploy/secrets
-(umask 077; openssl rand -hex 32 > deploy/secrets/provider_token)
-docker compose -f compose.yaml -f deploy/compose.pipeline.yaml \
-  config --quiet
-```
-
-Register the provider once, using the same token file. This command uses the
-Web container's database but does not put the token in argv:
-
-```sh
-docker compose exec -T web sh -eu -c '
-  umask 077
-  cat > /tmp/moonhub-provider-token
-  moonhub pipeline-provider-create \
-    --name dind --token-file /tmp/moonhub-provider-token \
-    --labels self-hosted,linux --repositories alice/demo
-  rm -f /tmp/moonhub-provider-token
-' < deploy/secrets/provider_token
-```
-
-Site administrators can also manage providers at
-`/-/admin/pipelines/providers`: create a provider, edit its labels or repository
-access, pause/resume it, or revoke it. Provider names are unique among active
-providers, and a replacement can reuse the name after the previous provider is
-revoked. **Edit access** offers two scopes:
-
-- **Selected repositories**: only the listed repositories may use this provider.
-  An empty list allows no jobs. This is the default.
-- **All repositories**: all current and future repositories may use this
-  provider, without individual grants. Labels still have to match, and the
-  workflow requester must still be authorized to run jobs in the repository.
-
-Saving access atomically replaces the scope and selected repository list. Newly
-eligible queued jobs can be claimed without rerunning them. Assigned jobs outside
-the new scope are marked for cancellation; unassigned jobs remain queued. Tokens,
-labels and paused state are preserved. Only site administrators may change scope.
-Do not share a provider across repositories whose job code you do not trust with
-its execution environment.
-
-Provider state and connectivity are shown separately: active/paused/revoked is
-administrative state, while recent contact means a claim or lease renewal within
-the last minute. Run detail pages explain queue blockers, including authorization,
-labels, paused/busy providers and missing recent contact, without exposing
-provider identities or other repositories' grants.
-
-**Edit labels** replaces the provider's label set atomically;
-`self-hosted` and exactly one of `linux` or `windows` are required (up to 8 labels, each 1-64 ASCII letters,
-digits, underscores or hyphens; case is normalized). Token, repository grants,
-name and paused state are unchanged. Revoked providers cannot be edited.
-
-The next provider claim uses the updated labels, so newly matching queued jobs
-do not need to be rerun or re-registered. Existing leased/running attempts that
-no longer match are marked for cancellation in the same transaction. Runner
-heartbeats observe this and stop execution; still-matching work is untouched.
-Cancellation must finish (or its lease/cancellation grace expire) before that
-provider claims its next job. Re-adding a removed label does not undo an issued
-cancellation. If the Runner cannot confirm completion before the grace period,
-the attempt is `lost`, not falsely reported as successfully cancelled.
-
-Deployment `pipeline-provider-ensure` remains additive: labels configured in
-`MOONHUB_PROVIDER_LABELS` will be added again on a later upgrade. Update that
-operator setting too when permanently removing a provisioned label.
-Both provider CLI commands accept `--scope selected|all`. Create defaults to
-selected; ensure without `--scope` preserves existing scope (or uses selected
-for a new provider). Selected repository grants are also additive in ensure;
-use **Edit access** for replacement or removal. Explicit `--scope all` requires
-an empty repository list and clears selected grants. Set
-`MOONHUB_PROVIDER_SCOPE=all` and clear `MOONHUB_PROVIDER_REPOSITORIES` in
-`deploy/deploy.env` to provision a shared provider through `deploy.sh upgrade`.
-Omitting the scope environment variable preserves edits made in Administration.
-The browser shows a newly generated provider token only in the creation
-response; store it in the provider secret immediately. Existing deployments
-may continue using the CLI flow above for non-interactive provisioning.
-
-`node scripts/provider-labels-browser-smoke.cjs` verifies label and access editing against
-an isolated local server (build the native executable and frontend assets first).
-It covers selected/all scopes, validation round-trips, save/cancel, paused state and desktop/mobile
-layouts. `MOONHUB_KEEP_PREVIEW=1` retains its local preview and writes connection
-details to `_build/provider-labels-browser/preview.json` without touching an
-existing deployment.
-
-Start the provider and DinD services with a pinned Runner image available from
-the configured registry. A digest is preferred over a mutable tag:
-
-```sh
-MOONHUB_RUNNER_IMAGE=registry.example/moonhub-runner@sha256:<digest> \
-docker compose -f compose.yaml -f deploy/compose.pipeline.yaml \
-  up -d --build --wait
-```
-
-Only `pipeline-docker` is privileged. Docker has no TCP listener; a dedicated
-Unix socket volume is mounted only in DinD and the provider, never Web or jobs.
-Jobs use their own bridge network namespace to reach the internal Runner API.
-Job containers are
-created with dropped capabilities, no-new-privileges, read-only rootfs,
-resource limits, a bounded `/tmp` tmpfs, a private disposable `/workspace` disk
-volume, and no application volumes. The
-provider and DinD share the socket and assignment control volumes. DinD image
-storage is persisted separately. The default pipeline subnet is `172.30.90.0/24`;
-set `MOONHUB_PIPELINE_PREFIX` and `MOONHUB_PIPELINE_NETWORK` when another isolated
-deployment already uses it. Provider initialization copies its file secret to a
-private runtime directory and then drops to UID/GID 10001.
-
-Retain the official DinD entrypoint and pass `dockerd` explicitly as the first
-command argument. This runs its cgroup nesting initialization without adding
-default TCP listeners. Do not bypass initialization or disable job resource
-limits to work around nested cgroup failures. `node scripts/dind-smoke.cjs`
-verifies enforced CPU, memory and PID limits on cgroup v2 before and after a
-daemon restart, using a disposable Compose project and locally cached DinD image.
-
-The provider smoke test uses a real provider binary and mock HTTP/Docker
-adapters:
-
-```sh
-moon -C moonhub_server build --strip --deny-warn
-node scripts/provider-smoke.cjs
-```
-
-On startup the provider removes only containers named `moonhub-pipeline-*` in
-its configured Docker daemon. This makes a provider restart recover stale DinD
-containers without touching unrelated workloads. The attempt lease remains the
-source of truth: stale containers are not retried as successful work, and an
-expired attempt is reconciled as lost by the Web service.
-
-Each assignment allocates a fresh `moonhub-workspace-<attempt>-<random>` volume
-with the `io.moonhub.pipeline.workspace=1` label. Docker initializes its empty
-mount from the Runner image's `/workspace` ownership so UID 10001 can write it.
-Successful, failed and cancelled runs remove the container and then its volume;
-cleanup failure stops the provider before more claims. Startup removes stale
-job containers first, then only labeled workspace volumes. A provider must have
-its own Docker daemon. No blanket volume prune is used, and workspaces are never
-reused across attempts.
-
-The volume uses the DinD data disk, not tmpfs. Standard Docker local volumes do
-not provide a portable per-volume size quota. There is currently no hard disk
-capacity limit per job; 20 GiB is the intended default when a quota-capable
-backend is added, not an enforced setting today. Use dedicated DinD storage and
-monitor free space; an untrusted job can otherwise exhaust that disk. Process
-memory, CPU and PID limits remain in force (filesystem page cache can still
-count toward memory usage).
-
-The deployment smoke validates the Compose topology without starting services:
-
-```sh
-MOONHUB_PROVIDER_TOKEN_FILE=/dev/null \
-node scripts/pipeline-deployment-smoke.cjs
-```
-
-It checks the privileged boundary, private Unix socket, bridge network and Web's
-normal SSH network. `node scripts/pipeline-e2e.cjs` exercises a separate real
-Compose project using prebuilt `moonhub:acceptance`, `moonhub-provider:acceptance`
-and `moonhub-runner:acceptance` images (overridable with the usual image variables).
-It initializes an account/repository, runs the upgrade script, force-pushes after
-dispatch, verifies source bytes and a native MoonBit build, cancels another run,
-and repeats upgrade/ensure while checking backups and persisted results. It
-retains only its named acceptance project and writes connection settings and
-test results under `_build/moonhub-acceptance-*` for inspection. No registry is
-needed when local Runner images are loaded into DinD by the deploy script.
+Retired provider rows receive actionable migration guidance when their controller reports an unsupported mode.
 
 ## Repository self-check
 
 This repository's CI runs on GitHub-hosted Ubuntu 24.04 runners; see
 [GitHub CI](github-ci.md). Product pipeline,
 runner, provider and ASG functionality remains covered by its existing package
-tests and dedicated acceptance scripts, including `scripts/pipeline-e2e.cjs`.
+tests and dedicated VM runner acceptance scripts.
 Those tests do not read this repository's GitHub CI workflows.
 
 Run `node scripts/self-check.cjs` locally for the complete source checks.

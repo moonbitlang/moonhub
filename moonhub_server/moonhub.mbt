@@ -149,7 +149,6 @@ fn moonhub_command() -> @argparse.Command {
       management_commands() +
       [
         @runner_cli.command(),
-        provider_command(),
         config_check_command(
           "storage-check", "Validate a blob storage configuration.",
         ),
@@ -204,17 +203,6 @@ async fn run_native_command(
         }
         _ => {
           @stdio.stderr.write("runner: execution failed or was interrupted\n")
-          2
-        }
-      }
-    "provider" =>
-      run_provider(options) catch {
-        @provider.InvalidConfiguration(message) => {
-          @stdio.stderr.write("provider: \{message}\n")
-          2
-        }
-        _ => {
-          @stdio.stderr.write("provider: execution failed or was interrupted\n")
           2
         }
       }

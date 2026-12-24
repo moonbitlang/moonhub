@@ -14,9 +14,19 @@ async test "environment forms preserve authorization revisions defaults and inva
       c.register_runner("a".repeat(64), {
         version: 1,
         name: "environments",
-        mode: "docker",
+        mode: "vm",
         provider_token: "b".repeat(64),
         schema: [
+          {
+            name: "execution_mode",
+            title: "Execution mode",
+            kind: "choice",
+            required: true,
+            choices: ["linux-vm"],
+            minimum: 0,
+            maximum: 0,
+            help: "Linux VM.",
+          },
           {
             name: "runner_image",
             title: "Runner image",
@@ -25,10 +35,13 @@ async test "environment forms preserve authorization revisions defaults and inva
             choices: [],
             minimum: 0,
             maximum: 0,
-            help: "Default task image.",
+            help: "Default VM environment image.",
           },
         ],
-        defaults: { "runner_image": "runner:legacy" },
+        defaults: {
+          "runner_image": "runner:legacy",
+          "execution_mode": "linux-vm",
+        },
       }),
     )
     let sync : @protocol.ProviderSyncRequest = {

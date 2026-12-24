@@ -13,7 +13,7 @@ labels, including the `windows-latest` alias for `windows-2025`.
 
 ## Image and AWS resources
 
-Build a bundle with [the pinned Windows runner build](windows-runner.md#prepare-the-bundle-and-task-image)
+Build a bundle with [the pinned Windows runner build](windows-runner.md#guest-bundle)
 or take the Windows Server 2025 bundle artifact from the successful GitHub CI
 run for the deployed revision. Stage it on a clean Server 2025 x64 EC2 builder
 with AWS CLI, SSM Agent and EC2Launch v2. Run `install-vm-image.ps1` from the

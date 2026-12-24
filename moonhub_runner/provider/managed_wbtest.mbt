@@ -18,7 +18,7 @@ fn managed_test_options() -> ManagedOptions {
 
 ///|
 test "backend schema exposes only locally allowed instance types and purchase policy" {
-  let base = { ..test_options(), mode: LinuxCI, }
+  let base = { ..test_options(), mode: LinuxVM, }
   let options = { ..managed_test_options(), base, }
   let defaults = config_defaults(options)
   assert_eq(@protocol.validate_config(config_schema(options), defaults), None)
@@ -46,10 +46,14 @@ test "backend schema exposes only locally allowed instance types and purchase po
   assert_true(
     @protocol.validate_config(config_schema(options), defaults) is Some(_),
   )
-  let docker = { ..options, mode: "docker", }
-  assert_eq(config_schema(docker).length(), 3)
+  let vm = {
+    ..options,
+    mode: "tart",
+    base: { ..options.base, mode: MacOSLocalVM, },
+  }
+  assert_eq(config_schema(vm).length(), 4)
   assert_eq(
-    @protocol.validate_config(config_schema(docker), config_defaults(docker)),
+    @protocol.validate_config(config_schema(vm), config_defaults(vm)),
     None,
   )
   let on_demand = { ..options, spot_asg: "", }
@@ -222,5 +226,21 @@ test "EC2 startup timestamps accept only valid UTC instants" {
     } noraise {
       _ => fail("accepted invalid EC2 launch timestamp")
     }
+  }
+}
+
+///|
+fn test_options() -> Options {
+  {
+    server: "https://moonhub.example",
+    runner_server: "https://moonhub.example",
+    runner_image: "registry.example/moonhub-runner:dev",
+    workspace_root: "/tmp/moonhub-provider",
+    poll_ms: 1000,
+    allow_http: false,
+    memory: "512m",
+    cpus: "1",
+    mode: LinuxVM,
+    single_use: false,
   }
 }

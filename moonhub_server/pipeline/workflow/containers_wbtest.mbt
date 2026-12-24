@@ -67,8 +67,8 @@ test "empty volume lists are equivalent to no mounts" {
 }
 
 ///|
-test "explicit linux-ci selection and image actions request isolation while old definitions stay unchanged" {
-  for selector in ["[self-hosted, linux, linux-ci]", "self-hosted"] {
+test "explicit Linux VM selection and image actions request isolation while old definitions stay unchanged" {
+  for selector in ["[self-hosted, linux, linux-vm]", "self-hosted"] {
     let workflow = parse(
       "on: workflow_dispatch\njobs:\n  build:\n    runs-on: " +
       selector +

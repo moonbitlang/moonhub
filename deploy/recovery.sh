@@ -87,9 +87,6 @@ verify_backup_bundle() {
   [ "$listed" = "$actual" ] || { printf 'Backup checksum inventory is incomplete or contains extra files\n' >&2; return 1; }
   (cd "$source" && "${checksum[@]}" -c SHA256SUMS >/dev/null) || return 1
   jq -e '.format == 1 and (.project | type == "string")' "$source/manifest.json" >/dev/null || return 1
-  if jq -e '.services | has("pipeline-docker")' "$source/compose.json" >/dev/null; then
-    [ -f "$source/runner.tar" ] && [ ! -L "$source/runner.tar" ] || { printf 'Missing pinned Runner image\n' >&2; return 1; }
-  fi
 }
 
 require_postgres_bundle() {
@@ -103,7 +100,7 @@ require_postgres_bundle() {
 
 prepare_backup() {
   recovery_requirements
-  local ids id service destination index image dind runner='' network
+  local ids id service destination index image network
   BACKUP_DIR=''
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")
   if [ -z "$ids" ]; then
@@ -120,22 +117,7 @@ prepare_backup() {
   while IFS= read -r network; do networks+=("$network"); done < <(
     jq -r '[.[].NetworkSettings.Networks | keys[]] | unique[]' "$BACKUP_DIR/containers.json")
   docker network inspect "${networks[@]}" > "$BACKUP_DIR/networks.json"
-  dind=$(jq -r '.[] | select(.Config.Labels["com.docker.compose.service"] == "pipeline-docker") | .Id' "$BACKUP_DIR/containers.json")
-  if [ -n "$dind" ]; then
-    if [ "$(docker inspect -f '{{.State.Running}}' "$dind")" != true ]; then
-      printf 'Keep DinD running while backing up; stop Web, SSH and provider only.\n' >&2; return 1
-    fi
-    [ -z "$(docker exec "$dind" docker -H unix:///run/moonhub-docker/docker.sock ps -aq)" ] || {
-      printf 'Drain pipeline jobs before backup or upgrade.\n' >&2; return 1;
-    }
-    image=$(jq -r '.[] | select(.Config.Labels["com.docker.compose.service"] == "pipeline-provider") |
-      .Config.Env[] | select(startswith("MOONHUB_RUNNER_IMAGE=")) | ltrimstr("MOONHUB_RUNNER_IMAGE=")' "$BACKUP_DIR/containers.json")
-    runner=$(docker exec "$dind" docker -H unix:///run/moonhub-docker/docker.sock image inspect -f '{{.Id}}' "$image")
-    [[ "$runner" =~ ^sha256:[a-f0-9]{64}$ ]] || { printf 'Cannot resolve deployed Runner image\n' >&2; return 1; }
-    backup_image_archive "$BACKUP_DIR/runner.tar" "runner-${runner#sha256:}" \
-      docker exec "$dind" docker -H unix:///run/moonhub-docker/docker.sock save "$runner"
-  fi
-  jq --arg runner "$runner" --slurpfile networks "$BACKUP_DIR/networks.json" \
+  jq --slurpfile networks "$BACKUP_DIR/networks.json" \
     -f "$RECOVERY_TOOLS/recovery.jq" "$BACKUP_DIR/containers.json" > "$BACKUP_DIR/compose.json"
   require_postgres_bundle "$BACKUP_DIR"
   printf 'Back up PostgreSQL separately at the same recovery point as the Web and SSH volumes.\n'
@@ -167,14 +149,8 @@ prepare_backup() {
   cp "$RECOVERY_TOOLS/recovery.sh" "$RECOVERY_TOOLS/recovery.jq" "$BACKUP_DIR/"
   if [ -f "${DEPLOY_ENV:-}" ]; then cp "$DEPLOY_ENV" "$BACKUP_DIR/operator.env.reference"; fi
   jq -n --arg project "$PROJECT" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    --arg revision "${RECOVERY_TOOL_REVISION:-unknown}" --arg runner "$runner" \
-    --arg provider_name "${PROVIDER_NAME:-dind}" --arg provider_labels "${PROVIDER_LABELS:-self-hosted,linux}" \
-    --arg provider_scope "${PROVIDER_SCOPE:-}" \
-    --arg provider_repositories "${PROVIDER_REPOSITORIES:-}" --arg runner_target "${RUNNER_BUILD_TARGET:-runner}" \
-    '{format: 1, project: $project, created_at: $created, recovery_tool_revision: $revision,
-      runner_image: $runner, provider_name: $provider_name, provider_labels: $provider_labels,
-      provider_scope: $provider_scope,
-      provider_repositories: $provider_repositories, runner_build_target: $runner_target}' > "$BACKUP_DIR/manifest.json"
+    --arg revision "${RECOVERY_TOOL_REVISION:-unknown}" \
+    '{format: 1, project: $project, created_at: $created, recovery_tool_revision: $revision}' > "$BACKUP_DIR/manifest.json"
   printf 'Recovery images/configuration prepared: %s\n' "$BACKUP_DIR"
 }
 
@@ -182,9 +158,8 @@ finish_backup() {
   [ -n "$BACKUP_DIR" ] || return 0
   local id service running final file
   while IFS=$'\t' read -r id service; do
-    [ "$service" = pipeline-docker ] && continue
     running=$(docker inspect -f '{{.State.Running}}' "$id")
-    [ "$running" = false ] || { printf 'Stop Web/SSH/provider before a consistent backup.\n' >&2; return 1; }
+    [ "$running" = false ] || { printf 'Stop Web and SSH before a consistent backup.\n' >&2; return 1; }
   done < <(jq -r '.[] | [.Id, .Config.Labels["com.docker.compose.service"]] | @tsv' "$BACKUP_DIR/containers.json")
   id=$(jq -r '.[] | select(.Config.Labels["com.docker.compose.service"] == "web") | .Id' "$BACKUP_DIR/containers.json")
   docker cp "$id:/data/." - > "$BACKUP_DIR/data.tar"
@@ -201,36 +176,22 @@ finish_backup() {
   printf 'Backup created: %s\n' "$BACKUP_DIR"
 }
 
-quiesce_provider() {
-  [ -n "$BACKUP_DIR" ] || return 0
-  local provider dind
-  provider=$(jq -r '.[] | select(.Config.Labels["com.docker.compose.service"] == "pipeline-provider") | .Id' "$BACKUP_DIR/containers.json")
-  [ -n "$provider" ] || return 0
-  docker stop "$provider" >/dev/null
-  dind=$(jq -r '.[] | select(.Config.Labels["com.docker.compose.service"] == "pipeline-docker") | .Id' "$BACKUP_DIR/containers.json")
-  [ -z "$(docker exec "$dind" docker -H unix:///run/moonhub-docker/docker.sock ps -aq)" ] || {
-    printf 'A job appeared during image export; provider stopped, Web/SSH unchanged. Drain jobs and retry.\n' >&2
-    return 1
-  }
-}
-
 restore_backup() {
   recovery_requirements
-  local source=${1:?Usage: recovery.sh restore BACKUP [--replace] [--project NAME --http-port PORT --ssh-port PORT --pipeline-prefix A.B.C] --postgres-config-dir DIR}
+  local source=${1:?Usage: recovery.sh restore BACKUP [--replace] [--project NAME --http-port PORT --ssh-port PORT] --postgres-config-dir DIR}
   shift
   source=$(CDPATH='' cd -- "$source" && pwd)
-  local replace=0 project='' http='' ssh='' prefix='' postgres='' option
+  local replace=0 project='' http='' ssh='' postgres='' option
   while [ "$#" -gt 0 ]; do
     option=$1; shift
     case "$option" in
       --replace) replace=1 ;;
-      --project|--http-port|--ssh-port|--pipeline-prefix|--postgres-config-dir)
+      --project|--http-port|--ssh-port|--postgres-config-dir)
         [ "$#" -gt 0 ] || { printf 'Missing value for %s\n' "$option" >&2; return 1; }
         case "$option" in
           --project) project=$1 ;;
           --http-port) http=$1 ;;
           --ssh-port) ssh=$1 ;;
-          --pipeline-prefix) prefix=$1 ;;
           --postgres-config-dir) postgres=$1 ;;
         esac
         shift ;;
@@ -247,30 +208,18 @@ restore_backup() {
     return 1
   }
   postgres=$(CDPATH='' cd -- "$postgres" && pwd)
-  if jq -e '[.services[].cgroup_parent // ""] | any(. != "")' "$source/compose.json" >/dev/null; then
-    printf 'This shared-host backup needs a provisioned resource slice and fresh bounded DinD storage; automatic generic restore is refused.\n' >&2
-    return 1
-  fi
-  local original pipelines runner
+  local original
   original=$(jq -r .project "$source/manifest.json")
   project=${project:-$original}
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { printf 'Invalid target project\n' >&2; return 1; }
-  pipelines=$(jq -r '.services | has("pipeline-docker")' "$source/compose.json")
-  runner=$(jq -r .runner_image "$source/manifest.json")
   if [ "$project" != "$original" ]; then
-    [ -n "$http" ] && [ -n "$ssh" ] && { [ "$pipelines" = false ] || [ -n "$prefix" ]; } || {
-      printf 'A separate project requires explicit HTTP/SSH ports and pipeline prefix when enabled.\n' >&2; return 1;
+    [ -n "$http" ] && [ -n "$ssh" ] || {
+      printf 'A separate project requires explicit HTTP and SSH ports.\n' >&2; return 1;
     }
   fi
   for option in "$http" "$ssh"; do
     [ -z "$option" ] || { [[ "$option" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$option" -le 65535 ]; } || { printf 'Invalid restore port\n' >&2; return 1; }
   done
-  if [ -n "$prefix" ]; then
-    [[ "$prefix" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] &&
-      jq -en --arg prefix "$prefix" '$prefix | split(".") | all(.[]; tonumber <= 255)' >/dev/null || {
-        printf 'Invalid pipeline IPv4 prefix\n' >&2; return 1;
-      }
-  fi
   RECOVERY_LOCK=${MOONHUB_DEPLOY_LOCK_DIR:-/tmp/moonhub-deploy.lock}
   mkdir "$RECOVERY_LOCK" 2>/dev/null || { printf 'Another deployment is running: %s\n' "$RECOVERY_LOCK" >&2; return 1; }
   trap 'rmdir "$RECOVERY_LOCK" 2>/dev/null || true' EXIT
@@ -291,19 +240,6 @@ restore_backup() {
     [[ "$resolved" =~ ^sha256:[a-f0-9]{64}$ ]] || { printf 'Cannot resolve restored image ID\n' >&2; return 1; }
     resolved_images=$(jq -cn --argjson images "$resolved_images" --arg original "$image" --arg resolved "$resolved" '$images + {($original): $resolved}')
   done < <(jq -r '[.services[].image] | unique[]' "$source/compose.json")
-  if [ "$pipelines" = true ]; then
-    [[ "$runner" =~ ^sha256:[a-f0-9]{64}$ ]] && [ -f "$source/runner.tar" ] || { printf 'Missing pinned Runner image\n' >&2; return 1; }
-    # The outer daemon may use containerd image IDs while DinD uses config IDs.
-    # Validate the archived config here; load and inspect it only in DinD.
-    local runner_config
-    runner_config=$(tar -xOf "$source/runner.tar" manifest.json | jq -er 'if length == 1 then .[0].Config else error("Expected one Runner image") end')
-    [[ "$runner_config" = "blobs/sha256/${runner#sha256:}" || "$runner_config" = "${runner#sha256:}.json" ]] || {
-      printf 'Runner archive does not match its pinned config ID\n' >&2; return 1;
-    }
-    [ "$(tar -xOf "$source/runner.tar" "$runner_config" | "${checksum[@]}" | cut -d ' ' -f 1)" = "${runner#sha256:}" ] || {
-      printf 'Runner config checksum mismatch\n' >&2; return 1;
-    }
-  fi
   local state_root=${MOONHUB_RECOVERY_STATE_DIR:-$(dirname "$source")/recovered}
   mkdir -p "$state_root"
   local state suffix
@@ -316,52 +252,26 @@ restore_backup() {
   mkdir "$state/postgres"
   cp "$postgres/postgres.json" "$state/postgres/postgres.json"
   if [ -f "$postgres/root.crt" ]; then cp "$postgres/root.crt" "$state/postgres/root.crt"; fi
-  jq --arg project "$project" --arg original "$original" --arg http "$http" --arg ssh "$ssh" \
-    --arg prefix "$prefix" --arg suffix "$suffix" --argjson images "$resolved_images" '
+  jq --arg project "$project" --arg http "$http" --arg ssh "$ssh" \
+    --arg suffix "$suffix" --argjson images "$resolved_images" '
     .services |= with_entries(.value.image = $images[.value.image]) |
     (.services.web.volumes[], .services.ssh.volumes[] |
       select(.target == "/run/secrets/moonhub-postgres") | .source) = "./postgres" |
     .volumes |= with_entries(.value = {name: ($suffix + "_" + .key)}) |
     if $http != "" then .services.web.ports = [{target: 8080, published: $http, host_ip: "127.0.0.1", protocol: "tcp"}] else . end |
     if $ssh != "" then .services.ssh.ports = [{target: 2222, published: $ssh, host_ip: "127.0.0.1", protocol: "tcp"}] else . end |
-    if .networks.pipeline then
-      if $project != $original then .networks.pipeline.name = ($project + "_pipeline") else . end |
-      if $prefix != "" then
-        .networks.pipeline.ipam.config = [{subnet: ($prefix + ".0/24")}] |
-        .services.web.networks.pipeline.ipv4_address = ($prefix + ".10") |
-        .services["pipeline-docker"].networks.pipeline.ipv4_address = ($prefix + ".11") |
-        .services["pipeline-provider"].networks.pipeline.ipv4_address = ($prefix + ".12") |
-        .services["pipeline-provider"].environment |= map(if startswith("MOONHUB_RUNNER_SERVER=") then
-          "MOONHUB_RUNNER_SERVER=http://" + $prefix + ".10:8080" else . end)
-      else . end
-    else . end' "$source/compose.json" > "$state/compose.json"
+    if $project != .networks.default.name then .networks.default.name = ($project + "_default") else . end' "$source/compose.json" > "$state/compose.json"
   local restore_compose=(docker compose --env-file /dev/null --project-name "$project" -f "$state/compose.json")
   "${restore_compose[@]}" config --quiet
-  if [ "$pipelines" = true ]; then
-    local network existing_network
-    network=$(jq -r .networks.pipeline.name "$state/compose.json")
-    existing_network=$(docker network ls -q --filter "name=^${network}$")
-    if [ -n "$existing_network" ]; then
-      docker network inspect "$existing_network" > "$state/existing-network.json"
-      jq -e --arg project "$project" --slurpfile config "$state/compose.json" '
-        length == 1 and .[0].Labels["com.docker.compose.project"] == $project and
-        (.[0].IPAM.Config | map(.Subnet) | sort) == ($config[0].networks.pipeline.ipam.config | map(.subnet) | sort)
-      ' "$state/existing-network.json" >/dev/null || {
-        printf 'Target pipeline network belongs to another project or has a different subnet; restore to a separate project.\n' >&2; return 1;
-      }
-    fi
-  fi
   # Persist the new volume names for future normal upgrades. Original config is
   # retained only as a reference and is never sourced during recovery.
-  jq -r --arg project "$project" --arg state "$state" --arg runner "$runner" \
-    --slurpfile manifest "$source/manifest.json" '
+  jq -r --arg project "$project" --arg state "$state" '
     def env($service; $key):
       [.services[$service].environment[]? | select(startswith($key + "=")) | ltrimstr($key + "=")][0] // "";
     def binding($service; $target):
       [.services[$service].volumes[] | select(.target == $target) | .source | ltrimstr("./")][0] | $state + "/" + .;
     def port($service): .services[$service].ports[0].published;
     {MOONHUB_COMPOSE_PROJECT_NAME: $project, MOONHUB_BUILD_IMAGES: "1", MOONHUB_PULL: "0",
-     MOONHUB_ENABLE_PIPELINES: (if .services["pipeline-docker"] then "1" else "0" end),
      MOONHUB_HTTP_PORT: port("web"), MOONHUB_HTTP_BIND: .services.web.ports[0].host_ip,
      MOONHUB_SSH_PORT: port("ssh"), MOONHUB_SSH_BIND: .services.ssh.ports[0].host_ip,
      MOONHUB_ROOT_USER: env("web"; "MOONHUB_ROOT_USER"),
@@ -384,21 +294,7 @@ restore_backup() {
     + (if any(.services.web.volumes[]; .target == "/run/secrets/storage_aws") then {
        MOONHUB_STORAGE_AWS_DIR: binding("web"; "/run/secrets/storage_aws")}
       else {} end)
-    + (if .services["pipeline-provider"] then {
-       MOONHUB_PROVIDER_TOKEN_FILE: binding("pipeline-provider"; "/run/secrets/provider_token"),
-       MOONHUB_PROVIDER_NAME: $manifest[0].provider_name, MOONHUB_PROVIDER_LABELS: $manifest[0].provider_labels,
-       MOONHUB_PROVIDER_SCOPE: ($manifest[0].provider_scope // ""),
-       MOONHUB_PROVIDER_REPOSITORIES: $manifest[0].provider_repositories,
-       MOONHUB_RUNNER_BUILD_TARGET: $manifest[0].runner_build_target,
-       MOONHUB_RUNNER_MEMORY: env("pipeline-provider"; "MOONHUB_RUNNER_MEMORY"),
-       MOONHUB_RUNNER_CPUS: env("pipeline-provider"; "MOONHUB_RUNNER_CPUS"),
-       MOONHUB_RUNNER_PIDS_LIMIT: env("pipeline-provider"; "MOONHUB_RUNNER_PIDS_LIMIT"),
-       MOONHUB_PIPELINE_PREFIX: (.services.web.networks.pipeline.ipv4_address | split(".")[0:3] | join(".")),
-       MOONHUB_PIPELINE_NETWORK: .networks.pipeline.name,
-       MOONHUB_PIPELINE_SOCKET_VOLUME: .volumes["pipeline-socket"].name,
-       MOONHUB_PIPELINE_CONTROL_VOLUME: .volumes["pipeline-control"].name,
-       MOONHUB_PIPELINE_DOCKER_VOLUME: .volumes["pipeline-docker-data"].name}
-      else {} end) | to_entries[] | select(.value != null and .value != "") |
+    | to_entries[] | select(.value != null and .value != "") |
       .key + "=" + (.value | gsub("\\$\\$"; "$") | @sh)' "$state/compose.json" > "$state/upgrade.env"
   # Stage into NEW volumes; neither failed extraction nor failed startup destroys
   # the original volumes. The service switch is the only destructive boundary.
@@ -415,7 +311,6 @@ restore_backup() {
     PROJECT=$project BACKUP_ROOT=${MOONHUB_BACKUP_DIR:-$(dirname "$source")}
     prepare_backup
     [ -n "$BACKUP_DIR" ] || { printf 'Target disappeared during recovery\n' >&2; return 1; }
-    quiesce_provider
     # shellcheck disable=SC2086
     docker stop $ids >/dev/null
     finish_backup
@@ -423,26 +318,11 @@ restore_backup() {
   fi
   local wait=${MOONHUB_DEPLOY_WAIT_TIMEOUT:-300}
   printf 'Starting restored deployment. Recovery state retained at %s\n' "$state"
-  if [ "$pipelines" = true ]; then
-    "${restore_compose[@]}" up -d --no-build --pull never --force-recreate --remove-orphans web ssh pipeline-docker --wait --wait-timeout "$wait"
-    local dind
-    dind=$("${restore_compose[@]}" ps -q pipeline-docker)
-    docker exec -i "$dind" docker -H unix:///run/moonhub-docker/docker.sock load < "$source/runner.tar"
-    docker exec "$dind" docker -H unix:///run/moonhub-docker/docker.sock image inspect "$runner" >/dev/null
-    # Provider identities/grants are restored from PostgreSQL, never re-registered.
-    "${restore_compose[@]}" up -d --no-deps --no-build --pull never --force-recreate pipeline-provider
-    local provider
-    provider=$("${restore_compose[@]}" ps -q pipeline-provider)
-    [ -n "$provider" ] && [ "$(docker inspect -f '{{.State.Status}}' "$provider")" = running ] || {
-      printf 'Restored provider failed to start\n' >&2; return 1;
-    }
-  else
-    "${restore_compose[@]}" up -d --no-build --pull never --force-recreate --remove-orphans web ssh --wait --wait-timeout "$wait"
-  fi
+  "${restore_compose[@]}" up -d --no-build --pull never --force-recreate --remove-orphans web ssh --wait --wait-timeout "$wait"
   "${restore_compose[@]}" ps
   printf 'Restored project %s. Start/status with: docker compose --env-file /dev/null -p %q -f %q\n' "$project" "$project" "$state/compose.json"
   printf 'For subsequent deploy.sh upgrades, use MOONHUB_DEPLOY_ENV_FILE=%q\n' "$state/upgrade.env"
-  printf 'For production.sh, restore controller settings first, then copy MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME from that file into production.env.\n'
+  printf 'For production.sh, copy MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME from that file into production.env.\n'
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

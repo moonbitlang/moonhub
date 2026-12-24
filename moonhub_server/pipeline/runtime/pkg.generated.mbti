@@ -110,7 +110,7 @@ pub async fn Coordinator::authenticate_attempt(Self, @ids.Id[@ids.AttemptTag], S
 pub async fn Coordinator::authenticate_job_api(Self, String, @moonhub_domain.RepoId, JobApiOperation) -> @moonhub_domain.CurrentUser
 pub async fn Coordinator::authorize_job_api(Self, @database.DbReadSnapshot, String, @moonhub_domain.RepoId, JobApiOperation) -> LiveAttempt
 pub async fn Coordinator::cancel_run(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Unit
-pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest) -> @protocol.Assignment?
+pub async fn Coordinator::claim(Self, String, @protocol.ClaimRequest, require_worker? : Bool) -> @protocol.Assignment?
 pub async fn Coordinator::complete(Self, @ids.Id[@ids.AttemptTag], String, @protocol.CompleteRequest) -> @protocol.LeaseState
 pub async fn Coordinator::create_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope) -> Provider
 pub async fn Coordinator::delete_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit

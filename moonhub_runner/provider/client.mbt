@@ -20,8 +20,8 @@ fn validate_options(options : Options) -> Unit raise ProviderError {
   guard options.mode != WindowsVM || @platform.windows() else {
     raise InvalidConfiguration("Windows VM requires a Windows worker.")
   }
-  guard options.mode != LinuxCI || @platform.os() == "linux" else {
-    raise InvalidConfiguration("Linux CI is only available on Linux.")
+  guard options.mode != LinuxVM || @platform.os() == "linux" else {
+    raise InvalidConfiguration("Linux VM execution is only available on Linux.")
   }
   guard options.mode != MacOSVM ||
     (@platform.macos() && @platform.architecture() == "arm64") else {
@@ -31,9 +31,6 @@ fn validate_options(options : Options) -> Unit raise ProviderError {
   validate_origin(options.runner_server, options.allow_http)
   if options.mode == WindowsVM {
     return
-  }
-  guard options.network != "host" && !options.network.has_prefix("container:") else {
-    raise InvalidConfiguration("runner requires its own network namespace")
   }
   guard !options.runner_image.is_empty() &&
     options.runner_image.length() <= 256 &&
@@ -49,41 +46,11 @@ fn validate_options(options : Options) -> Unit raise ProviderError {
     }) else {
     raise InvalidConfiguration("invalid runner image")
   }
-  guard !options.docker.is_empty() &&
-    !options.docker_host.contains("\n") &&
-    !options.network.contains("\n") &&
-    options.poll_ms >= 100 &&
+  guard options.poll_ms >= 100 &&
     options.poll_ms <= 60000 &&
-    options.pids_limit >= 16 &&
-    options.pids_limit <= 4096 &&
     !options.memory.is_empty() &&
     !options.cpus.is_empty() else {
     raise InvalidConfiguration("invalid provider limits or polling interval")
-  }
-  if !options.runner_host.is_empty() || !options.runner_host_ip.is_empty() {
-    guard !options.runner_host.is_empty() && !options.runner_host_ip.is_empty() else {
-      raise InvalidConfiguration(
-        "runner host and address must be provided together",
-      )
-    }
-    guard options.runner_host
-      .iter()
-      .all(ch => {
-        ch.is_ascii_alphabetic() ||
-        ch.is_ascii_digit() ||
-        ch == '-' ||
-        ch == '.'
-      }) &&
-      options.runner_host_ip
-      .iter()
-      .all(ch => {
-        ch.is_ascii_alphabetic() ||
-        ch.is_ascii_digit() ||
-        ch == '.' ||
-        ch == ':'
-      }) else {
-      raise InvalidConfiguration("invalid runner host mapping")
-    }
   }
 }
 

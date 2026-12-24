@@ -149,3 +149,26 @@ pub async fn copy_environments(
     #|  AND old.run_id = $2
   tx.execute(sql, params=[id.0, source_id.0])
 }
+
+///|
+pub async fn rerun_uses_retired_ubuntu(
+  tx : @database.DbTransaction,
+  run_id : @ids.RunId,
+) -> Bool {
+  let sql =
+    #|SELECT 1
+    #|FROM pipeline_job j
+    #|WHERE j.run_id = $1 AND j.status <> 'completed'
+    #|  AND (
+    #|    EXISTS (
+    #|      SELECT 1 FROM pipeline_job_label l
+    #|      WHERE l.job_id = j.id AND l.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm')
+    #|    )
+    #|    OR EXISTS (
+    #|      SELECT 1 FROM pipeline_job_saved_runner_image e
+    #|      WHERE e.job_id = j.id AND e.environment_json::jsonb ->> 'selector' = 'ubuntu-22.04'
+    #|    )
+    #|  )
+    #|LIMIT 1
+  tx.query_opt(sql, params=[run_id.0]) is Some(_)
+}

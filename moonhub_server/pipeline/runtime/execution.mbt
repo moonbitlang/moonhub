@@ -228,6 +228,7 @@ pub async fn Coordinator::claim(
   self : Coordinator,
   token : String,
   request : @protocol.ClaimRequest,
+  require_worker~ : Bool = false,
 ) -> @protocol.Assignment? {
   check_version(request.version)
   guard request.valid_capabilities() else {
@@ -251,7 +252,12 @@ pub async fn Coordinator::claim(
   }
   check_token(token)
   match @queries.runner_role(self.pool, @identity.hash_token(token)) {
-    Some(Worker | Standalone) => ()
+    Some(Worker) => ()
+    Some(Standalone) if !require_worker => ()
+    Some(Standalone) =>
+      raise @domain.Forbidden(
+        message="Enroll a VM provider and claim with a worker credential.",
+      )
     Some(Controller) =>
       raise @domain.Forbidden(message="Managed controllers cannot claim tasks.")
     None => raise @domain.Unauthorized(message="invalid runner credentials")
@@ -269,7 +275,7 @@ pub async fn Coordinator::claim(
       @queries.provider_by_id(tx, w.provider_id)
     } else {
       let p = authenticate_provider(tx.reader(), token)
-      guard p.mode.is_empty() else {
+      guard !require_worker && p.mode.is_empty() else {
         raise @domain.Forbidden(
           message="Managed controllers cannot claim tasks.",
         )
@@ -277,18 +283,28 @@ pub async fn Coordinator::claim(
       p
     }
     let provider_id : Int64 = provider.id
-    let execution_os = provider.settings
-      .execution_mode()
-      .bind(disposable_runner_os)
+    guard ["", "asg", "tart", "vm"].contains(provider.mode) else {
+      raise @domain.Forbidden(
+        message="This provider mode has retired. Enroll a VM provider.",
+      )
+    }
+    let execution_os = if provider.mode == "vm" &&
+      provider.settings.execution_mode() == Some("linux-vm") {
+      Some("linux")
+    } else {
+      provider.settings.execution_mode().bind(disposable_runner_os)
+    }
     let single_use = provider.mode == "asg" && execution_os is Some(_)
+    let persistent_linux_vm = provider.mode == "vm" &&
+      execution_os == Some("linux")
     let runner_os = request.runner_os.unwrap_or("linux")
     guard ["linux", "windows", "macos"].contains(runner_os) else {
       raise @domain.BadRequest(message="Unsupported runner operating system.")
     }
     guard execution_os is None ||
-      (single_use && execution_os == Some(runner_os)) else {
+      (execution_os == Some(runner_os) && (single_use || persistent_linux_vm)) else {
       raise @domain.Forbidden(
-        message="Runner operating system does not match the disposable ASG profile.",
+        message="Runner operating system does not match the provider VM profile.",
       )
     }
     guard @queries.provider_label(tx, provider_id, runner_os) else {

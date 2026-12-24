@@ -14,79 +14,79 @@ test('a version-only moon.mod change skips every expensive development job', () 
   };
   assert.equal(moonModOnlyChanges('base', 'head', run), true);
   assert.deepEqual(classifyDiff('base', 'head', run), {
-    linux: false, postgres: false, frontend: false, managedImages: false,
+    linux: false, postgres: false, frontend: false,
   });
 });
 
 test('source areas select only their related jobs', () => {
   assert.deepEqual(classifyChangedFiles(['js/src/app.ts']), {
-    linux: false, postgres: false, frontend: true, managedImages: false,
+    linux: false, postgres: false, frontend: true,
   });
   assert.deepEqual(classifyChangedFiles(['database/postgres.mbt']), {
-    linux: true, postgres: true, frontend: false, managedImages: false,
+    linux: true, postgres: true, frontend: false,
   });
   assert.deepEqual(classifyChangedFiles(['deploy/production.sh']), {
-    linux: true, postgres: false, frontend: false, managedImages: true,
+    linux: true, postgres: false, frontend: false,
   });
   assert.deepEqual(classifyChangedFiles(['docs/github-ci.md']), {
-    linux: false, postgres: false, frontend: false, managedImages: false,
+    linux: false, postgres: false, frontend: false,
   });
   assert.deepEqual(classifyChangedFiles(['web/views/repositories/list.mbt']), {
-    linux: true, postgres: false, frontend: true, managedImages: false,
+    linux: true, postgres: false, frontend: true,
   });
   assert.deepEqual(classifyChangedFiles(['scripts/development-ci-changes-test.cjs']), {
-    linux: true, postgres: false, frontend: false, managedImages: false,
+    linux: true, postgres: false, frontend: false,
   });
   assert.deepEqual(classifyChangedFiles(['.github/workflows/development.yml']), {
-    linux: true, postgres: false, frontend: false, managedImages: false,
+    linux: true, postgres: false, frontend: false,
   });
   assert.deepEqual(classifyChangedFiles(['.github/workflows/frontend-checks.yml']), {
-    linux: true, postgres: false, frontend: true, managedImages: false,
+    linux: true, postgres: false, frontend: true,
   });
   assert.deepEqual(classifyChangedFiles(['.github/workflows/ci.yml']), {
-    linux: true, postgres: false, frontend: false, managedImages: true,
+    linux: true, postgres: false, frontend: false,
   });
 });
 
 test('PostgreSQL fixture changes exercise the jobs that use them', () => {
   assert.deepEqual(classifyChangedFiles(['scripts/start-test-postgres.sh']), {
-    linux: true, postgres: true, frontend: true, managedImages: false,
+    linux: true, postgres: true, frontend: true,
   });
   assert.deepEqual(classifyChangedFiles(['scripts/fixtures/postgres.cjs']), {
-    linux: true, postgres: false, frontend: true, managedImages: false,
+    linux: true, postgres: false, frontend: true,
   });
 });
 
 test('server database changes run Linux and PostgreSQL', () => {
   assert.deepEqual(classifyChangedFiles(['moonhub_server/database/postgres.mbt']), {
-    linux: true, postgres: true, frontend: false, managedImages: false,
+    linux: true, postgres: true, frontend: false,
   });
 });
 
 test('server Web changes run Linux and frontend checks without matching webhooks', () => {
   assert.deepEqual(classifyChangedFiles(['moonhub_server/web/views/repositories/browser.mbt']), {
-    linux: true, postgres: false, frontend: true, managedImages: false,
+    linux: true, postgres: false, frontend: true,
   });
   assert.deepEqual(classifyChangedFiles(['moonhub_server/webhooks/moon.pkg']), {
-    linux: true, postgres: false, frontend: false, managedImages: false,
+    linux: true, postgres: false, frontend: false,
   });
 });
 
 test('dependency changes in moon.mod run all consumers', () => {
   assert.deepEqual(classifyChangedFiles(['moon.mod'], { moonModDependencyChange: true }), {
-    linux: true, postgres: true, frontend: true, managedImages: true,
+    linux: true, postgres: true, frontend: true,
   });
 });
 
 test('workspace module dependency changes run every consumer while version-only module bumps are skipped', () => {
   assert.deepEqual(classifyChangedFiles(['moonhub/moon.mod'], { moonModDependencyChange: true }), {
-    linux: true, postgres: true, frontend: true, managedImages: true,
+    linux: true, postgres: true, frontend: true,
   });
   assert.deepEqual(classifyChangedFiles(['moonhub_shared_types/moon.mod'], { moonModDependencyChange: false }), {
-    linux: false, postgres: false, frontend: false, managedImages: false,
+    linux: false, postgres: false, frontend: false,
   });
   assert.deepEqual(classifyChangedFiles(['moon.work'], { moonModDependencyChange: true }), {
-    linux: true, postgres: true, frontend: true, managedImages: true,
+    linux: true, postgres: true, frontend: true,
   });
 });
 
@@ -109,34 +109,34 @@ test('the classifier handles a merge-commit PR head and writes outputs for a ver
     const head = git('rev-parse', 'HEAD');
     const run = (command, args, options) => execFileSync(command, args, { ...options, cwd: fixture });
     const versionBump = {
-      linux: false, postgres: false, frontend: false, managedImages: false,
+      linux: false, postgres: false, frontend: false,
     };
     assert.deepEqual(classifyDiff(base, head, run), versionBump);
     const cliOutput = execFileSync(process.execPath, [
       path.resolve(__dirname, 'development-ci-changes.cjs'), base, head,
     ], { cwd: fixture, encoding: 'utf8' });
-    assert.equal(cliOutput, 'linux=false\npostgres=false\nfrontend=false\nmanagedImages=false\n');
+    assert.equal(cliOutput, 'linux=false\npostgres=false\nfrontend=false\n');
     fs.writeFileSync(path.join(fixture, 'moon.mod'), 'name = "hackwaly/moonhub"\nversion = "0.1.3"\n');
     git('commit', '-qam', 'another package version');
     fs.writeFileSync(path.join(fixture, 'README.md'), 'also changed\n');
     git('add', 'README.md');
     git('commit', '-qm', 'document the release');
     assert.deepEqual(classifyDiff(base, git('rev-parse', 'HEAD'), run), {
-      linux: false, postgres: false, frontend: false, managedImages: false,
+      linux: false, postgres: false, frontend: false,
     });
     fs.mkdirSync(path.join(fixture, 'scripts'));
     fs.writeFileSync(path.join(fixture, 'scripts', 'ci-test.cjs'), 'test\n');
     git('add', 'scripts/ci-test.cjs');
     git('commit', '-qm', 'update CI test');
     assert.deepEqual(classifyDiff(base, git('rev-parse', 'HEAD'), run), {
-      linux: true, postgres: false, frontend: false, managedImages: false,
+      linux: true, postgres: false, frontend: false,
     });
     const manifest = fs.readFileSync(path.join(fixture, 'moon.mod'), 'utf8');
     fs.writeFileSync(path.join(fixture, 'moon.mod'), manifest + 'import = { "moonbitlang/x@0.5.9" }\n');
     git('add', 'moon.mod');
     git('commit', '-qm', 'change package dependencies');
     assert.deepEqual(classifyDiff(base, git('rev-parse', 'HEAD'), run), {
-      linux: true, postgres: true, frontend: true, managedImages: true,
+      linux: true, postgres: true, frontend: true,
     });
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });

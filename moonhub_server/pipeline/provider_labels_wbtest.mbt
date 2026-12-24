@@ -234,7 +234,7 @@ async test "Ubuntu environment selectors require exact provider image and archit
       )
       let admin = @identity.active_user_by_name(pool, "admin")
       coordinator.runtime.set_provider_labels(admin, provider.id, [
-        "self-hosted", "linux", "x64", "ubuntu-22.04",
+        "self-hosted", "linux", "x64", "debian-12",
       ])
       assert_true(
         coordinator.runtime.claim(provider_secret, claim_request()) is None,

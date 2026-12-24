@@ -60,7 +60,7 @@ async function isolated(config, adapters) {
       throw new Error('Job-local Docker isolation is unavailable');
     }
     const value = await fs.readFile(profile, 'utf8');
-    if (value !== 'linux-ci-v1\n' && (value !== 'linux-vm-v1\n' || process.geteuid() !== 10001)) {
+    if (value !== 'linux-vm-v1\n' || process.geteuid() !== 10001) {
       throw new Error('Job-local Docker isolation is unavailable');
     }
   }

@@ -1,12 +1,16 @@
 ///|
 async fn run_linux_vm_worker(base : Options, token : String) -> Unit {
   validate_options(base)
-  guard @platform.architecture() == "x64" &&
-    base.docker_host == "unix:///var/run/docker.sock" &&
+  guard @platform.architecture() == "x64" else {
+    raise InvalidConfiguration(
+      "Linux VM requires an isolated AMD64 guest with its local Docker Engine.",
+    )
+  }
+  guard base.single_use &&
     @fs.kind("/run/moonhub-ci/profile", follow_symlink=false) is Regular &&
     @fs.read_file("/run/moonhub-ci/profile").text() == "linux-vm-v1\n" else {
     raise InvalidConfiguration(
-      "Linux VM requires an isolated AMD64 guest with its local Docker Engine.",
+      "Linux VM worker is missing its prepared guest profile.",
     )
   }
   let capabilities = Ref([])

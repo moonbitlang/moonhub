@@ -22,7 +22,6 @@ async fn run_assignment_process(
   environment : Map[String, String],
   timeout : Int32,
   attempt_token : String,
-  docker_diagnostics~ : Bool = false,
 ) -> AssignmentResult {
   @async.with_timeout(
     timeout,
@@ -53,14 +52,9 @@ async fn run_assignment_process(
           stdin_writer.write(attempt_token + "\n")
           stdin_writer.close()
         })
-        let code = process.wait()
+        ignore(process.wait())
         let output = output.wait()
-        let diagnostic_text = diagnostic.wait()
-        if docker_diagnostics && code != 0 && !diagnostic_text.trim().is_empty() {
-          println(
-            "pipeline provider: docker: \{diagnostic_text.replace_all(old=attempt_token, new="[REDACTED]").trim()}",
-          )
-        }
+        ignore(diagnostic.wait())
         let report : @protocol.RunnerCompletion = @json.from_json(
           @json.parse(output.trim()),
         ) catch {
@@ -71,10 +65,10 @@ async fn run_assignment_process(
         }
         let reported = report.reported
         if !reported {
-          // Keep provider logs generic: Docker diagnostics can contain user output.
+          // Keep provider logs generic: Guest diagnostics can contain user output.
           println("pipeline provider: runner returned an unconfirmed result")
         }
-        { code, reported, }
+        { reported, }
       })
     },
     error=Stopped,

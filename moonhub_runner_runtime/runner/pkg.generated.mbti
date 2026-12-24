@@ -25,9 +25,9 @@ pub(all) suberror RunnerError {
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum ExecutionMode {
-  Isolated
+  MacOSLocalVM
   UnsafeLocal
-  LinuxCI
+  LinuxVM
   WindowsVM
   MacOSVM
 }

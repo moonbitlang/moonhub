@@ -1,3 +1,4 @@
+const { enrollVmWorker } = require('./fixtures/vm-worker.cjs');
 const { fillMarkdown } = require('./markdown-browser-helpers.cjs');
 // Disposable service/actors/repository. Exercises actual forms, authorization and UI.
 const assert = require('node:assert/strict');
@@ -110,7 +111,8 @@ async function main() {
     console.log('Pipeline trigger event and run counter passed.');
     return;
   }
-  const attemptToken = randomBytes(32).toString('hex'); const { assignment } = await runner('/claims', provider, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: attemptToken }); assert.ok(assignment);
+  const worker = await enrollVmWorker(runner, 'fixture', provider);
+  const attemptToken = randomBytes(32).toString('hex'); const { assignment } = await runner('/claims', worker, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: attemptToken }); assert.ok(assignment);
   const endpoint = '/attempts/' + assignment.attempt_id;
   await runner(endpoint + '/start', attemptToken, { execution_id: randomBytes(16).toString('hex') }); await runner(endpoint + '/steps', attemptToken, { step_id: 'check', state: 'running', exit_code: 0 });
   await runner(endpoint + '/logs', attemptToken, { sequence: '1', step_id: 'check', stream: 'stdout', text: Array.from({ length: 240 }, (_, i) => `setup line ${i}\n`).join('') });

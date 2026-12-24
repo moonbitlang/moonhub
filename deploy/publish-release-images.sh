@@ -9,24 +9,14 @@ prefix=${RELEASE_ECR_PREFIX:?Set the release ECR prefix in the publishing enviro
   printf 'Invalid release CI identity.\n' >&2
   exit 1
 }
-publish_runners=${PUBLISH_RUNNER_IMAGES:-true}
-[[ "$publish_runners" = true || "$publish_runners" = false ]] || {
-  printf 'PUBLISH_RUNNER_IMAGES must be true or false.\n' >&2
-  exit 1
-}
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 tag=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
 release=${GITHUB_SHA:0:12}
-sources=("moonhub:$release")
-repositories=(web)
-destinations=(web)
-suffixes=('')
-if [ "$publish_runners" = true ]; then
-  sources+=("moonhub-controller:$release" "moonhub-runner:$release" "moonhub-runner:$release-ubuntu-22.04" "moonhub-runner:$release-ubuntu-24.04")
-  repositories+=(controller runner)
-  destinations+=(controller runner runner runner)
-  suffixes+=('' '' -ubuntu-22.04 -ubuntu-24.04)
-fi
+sources=("moonhub:$release" "moonhub-controller:$release")
+repositories=(web controller)
+destinations=(web controller)
+suffixes=('' '')
+
 format='{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 for image in "${sources[@]}"; do
   test "$(docker image inspect -f "$format" "$image")" = "linux/amd64 $GITHUB_SHA"

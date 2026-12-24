@@ -109,9 +109,27 @@ pub async fn Coordinator::register_runner(
         message="A disposable Linux, Windows or macOS VM profile is required at ASG enrollment.",
       )
     }
-  } else if execution_os is Some(_) {
+  } else if request.mode == "tart" {
+    guard execution_mode is None else {
+      raise @domain.BadRequest(
+        message="Local Tart providers use their local VM profile.",
+      )
+    }
+  } else if request.mode == "vm" {
+    guard execution_mode == Some("linux-vm") &&
+      request.schema.any(field => {
+        field.name == "execution_mode" &&
+        field.kind == "choice" &&
+        field.required &&
+        field.choices == ["linux-vm"]
+      }) else {
+      raise @domain.BadRequest(
+        message="Persistent VM providers require the Linux VM execution profile.",
+      )
+    }
+  } else {
     raise @domain.BadRequest(
-      message="Disposable EC2 profiles require ASG enrollment.",
+      message="Unsupported provider mode. Enroll persistent Linux VM providers with vm or disposable EC2 profiles with ASG.",
     )
   }
   self.pool.with_transaction(tx => {
@@ -218,7 +236,7 @@ pub async fn Coordinator::save_provider_config(
     if @protocol.validate_config(schema, config) is Some(message) {
       raise @domain.BadRequest(message~)
     }
-    if (row.mode : String) == "asg" {
+    if ["asg", "vm"].contains((row.mode : String)) {
       let old : Map[String, String] = row.settings.values()
       guard config.get("execution_mode") == old.get("execution_mode") else {
         raise Conflict(
@@ -297,9 +315,11 @@ pub async fn Coordinator::sync_provider(
           old_schema.any(field => field.name == "template_version") &&
           !schema.any(field => field.name == "template_version")
         let retired_linux_runner_image_field = (row.mode : String) == "asg" &&
-          defaults.get("execution_mode") == Some("linux-ci") &&
+          defaults.get("execution_mode").bind(disposable_runner_os) ==
+          Some("linux") &&
           old_schema.any(field => field.name == "runner_image") &&
           !schema.any(field => field.name == "runner_image")
+        let saved_config : Map[String, String] = row.settings.values()
         let retired_fields = if retired_launch_template_field {
           if retired_linux_runner_image_field {
             ["template_version", "runner_image"]
@@ -329,7 +349,7 @@ pub async fn Coordinator::sync_provider(
         }
         if compatible_old_schema.length() < schema.length() ||
           !retired_fields.is_empty() {
-          let config : Map[String, String] = row.settings.values()
+          let config : Map[String, String] = saved_config
           for field in retired_fields {
             config.remove(field)
           }
@@ -532,11 +552,14 @@ pub async fn Coordinator::sync_worker(
     // Prepared VMs and Windows workspace volumes remain owned while idle.
     // Wait for their workers to explicitly acknowledge resource cleanup.
     // Linux Docker/ASG workers retain the legacy ready acknowledgement.
+    let persistent_linux_vm = (row.provider_mode : String) == "vm" &&
+      row.settings.execution_mode() == Some("linux-vm")
     let state = if draining &&
       request.state == "ready" &&
       (row.provider_mode : String) != "tart" &&
       row.settings.execution_mode().bind(disposable_runner_os) != Some("macos") &&
-      !(row.windows_provider : Bool) {
+      !(row.windows_provider : Bool) &&
+      !persistent_linux_vm {
       "drained"
     } else {
       request.state

@@ -74,7 +74,7 @@ fn render_provider_config(
       } else {
         if !snapshot.environments.unwrap_or([]).is_empty() {
           b <+
-            "<p class=\"muted\">Linux environments below select task images. Runner image is used only when no environments are configured.</p>"
+            "<p class=\"muted\">Linux environments below declare VM environment images.</p>"
         }
         b <+
           "<form class=\"form-stack\" method=\"post\" action=\"/-/admin/pipelines/providers/\{snapshot.id}/configuration\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"revision\" value=\"\{snapshot.config_revision}\">"

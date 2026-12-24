@@ -118,7 +118,7 @@ does not import MoonDiff's computation packages.
 
 Compose forwards all five environment settings to the Web container. For the
 production deployment, set overrides in the operator-owned
-`deploy/production.env`; shared-host deployments use `deploy/deploy.env`.
+`deploy/production.env`; production deployments use `deploy/production.env`.
 Omitted settings retain the defaults above. Any worker override must identify
 an executable inside the container, not a host path. Recreate the Web container
 through the deployment upgrade flow to apply changes; restarting the existing

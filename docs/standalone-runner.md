@@ -14,23 +14,18 @@ moon -C moonhub_runner build --strip cmd/moonhub-runner
 _build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe --help
 ```
 
-Install the executable as `/usr/local/bin/moonhub-runner`. Build the Docker
-`runner` target for task execution; its entry point invokes `moonhub-runner execute`
-and includes the toolchain, step launcher and Node 20/24 Action runtime. Use matching
-server/controller/task versions and rebuild the dependency base.
-See [GitHub Action execution](github-actions.md) for supported metadata and source limits.
-
-In **Pipeline providers**, create a provider with the intended labels and repository
-grants. Save its one-time registration token in a 0600 file. The CLI name must
-match this authorization record.
+Install the executable as `/usr/local/bin/moonhub-runner` on the controller.
+Prepare a matching guest bundle using the platform guide below. In **Pipeline
+providers**, create a provider with the intended labels and repository grants.
+Save its one-time registration token in a `0600` file. The CLI name must match
+this authorization record.
 
 ```sh
-moonhub-runner run \
-  --server https://moonhub.example --name local-ci --mode docker \
+moonhub-runner run --mode asg --linux-vm \
+  --server https://moonhub.example --name linux-vm \
   --registration-token-file /etc/moonhub-runner/registration-token \
   --state-dir /var/lib/moonhub-runner/controller \
-  --workspace-root /var/lib/moonhub-runner/workspace \
-  --runner-image registry.example/moonhub:runner
+  --region us-west-2 --asg linux-vm-pool --launch-template lt-example
 ```
 
 The initial connection publishes the schema/defaults and exchanges the registration
@@ -41,21 +36,14 @@ registration file can be removed after enrollment. Never pass secrets as argumen
 HTTPS is required; `--allow-http` is only for trusted development networks.
 
 One controller holds a 60-second server lease. A restart may wait for that lease.
-Use systemd `Restart=on-failure` and an appropriate `RestartSec`. Docker mode drains
-previous workers before starting its single worker and reconciling stale containers.
-Use one provider per dedicated Docker daemon: cleanup owns `moonhub-pipeline-`
-containers and labeled MoonHub workspace volumes.
+Use systemd `Restart=on-failure` and an appropriate `RestartSec`.
 
 ## Runtime configuration
-
-Linux Docker providers can offer several distribution-specific task
-images with shared capacity; see [provider environments](provider-environments.md).
-Without named environments, the existing runner-image setting remains authoritative.
 
 Open **Execution settings** beside the provider. The server renders its bounded
 schema using generic text, integer and choice fields. No AWS credentials are stored.
 
-- Docker and Linux CI: runner image, CPU and memory limits per job.
+- Linux VM: CPU and memory limits per job.
 - ASG: instance type from the local allowlist, total worker limit, standby worker
   count, idle timeout, purchase policy and Spot
   wait timeout. Standby workers are kept idle in addition to active and queued
@@ -89,7 +77,7 @@ a new provider enrollment. The UI cannot select arbitrary cloud resources.
 
 Each ASG instance runs one job. Enroll an ASG with the profile for its guest OS.
 
-- [Linux CI](linux-ci-runner.md) runs Ubuntu jobs with passwordless sudo on a
+- [Linux VM](linux-ci-runner.md) runs Ubuntu jobs with passwordless sudo on a
   single-use EC2 VM. Workflow containers use the guest Docker Engine.
 - [Windows VM](windows-vm-runner.md) runs native jobs as a local administrator
   on Windows Server 2025.
@@ -134,59 +122,18 @@ node scripts/test-module.cjs moonhub_runner_runtime
 node scripts/test-module.cjs moonhub_runner
 node scripts/test-module.cjs moonhub_server
 node scripts/check-package-boundaries.cjs
-node scripts/managed-runner-smoke.cjs
-node scripts/provider-config-browser-smoke.cjs
+node scripts/linux-ci-lifecycle.cjs --linux-vm
 ```
 
-The lifecycle smoke test uses local Docker/AWS adapters. The browser acceptance
-starts the actual MoonHub server and `moonhub-runner` CLI, verifies all nine ASG
-fields, saves a new configuration and waits for observed/applied acknowledgement.
-Only AWS is simulated in that test. It also checks desktop and mobile layouts,
-CSRF/CAS failures, escaped input and one page shell after refresh/navigation.
-Set `CHROMIUM_EXECUTABLE` if Chromium is installed outside Playwright's cache.
-These tests create no cloud resources. Actual Docker image execution, IAM, AMI
-boot and Spot availability need separate deployment acceptance.
+On a disposable Ubuntu AMD64 VM, validate the Linux runtime with the same bundle
+and smoke test as release CI. See [Linux VM runner](linux-ci-runner.md).
 
 ## Windows x64 workers
 
-Use [disposable Windows Server 2025 VMs](windows-vm-runner.md) for Windows
-ASG capacity. A dedicated Windows PC can separately run a
-[standalone Docker provider](windows-runner.md), with supported Windows 11 and
-Server 2022/2025 host and image combinations. Register Windows capacity with
-`self-hosted,windows,x64`. Jobs without an OS label retain Linux semantics.
+Use [disposable Windows Server 2025 VMs](windows-vm-runner.md). Register Windows
+capacity with `self-hosted,windows,x64` and the VM labels documented there.
 
-```yaml
-name: Windows
-on: workflow_dispatch
-jobs:
-  test:
-    runs-on: [self-hosted, windows, x64]
-    steps:
-      - uses: moonhub/setup-moonbit@v1
-        with:
-          version: latest
-      - run: moon test --target js
-      - shell: bash
-        run: git --version
-```
+## macOS VM workers
 
-Windows `run` defaults to `pwsh`; explicit `pwsh`, Git Bash `bash`, and `sh` are
-supported. JavaScript Node20/Node24 and composite actions use the shared Actions
-runtime; composites may select `pwsh`. PowerShell errors and native command exit
-codes fail the step. Paths added through `GITHUB_PATH` use Windows separators.
-The existing Action/source/secret/checkout restrictions still apply. Actual
-Windows 11 Hyper-V operation requires acceptance on a compatible dedicated PC.
-
-`Windows runner` in GitHub CI builds the native Windows worker and task image on
-`windows-2022` and `windows-2025`. It exercises real shells, JavaScript/composite actions, escaping
-junctions and detached-child cleanup. Its container acceptance runs three attempts
-on one worker, verifies fresh volumes and cleanup before ready, checks cancellation,
-and drains the worker. The 2025 instance also builds the generic C++ environment
-and runs the pinned original openseek TUI job. This is separate from booting an EC2 AMI and validating
-operator-specific IAM/network/registry access, which require deployment acceptance.
-
-## macOS local VM workers
-
-See [macOS VM runner](macos-runner.md) for the Apple Silicon Tart backend,
-guest-image preparation, true standby readiness and real HTTP acceptance.
-For EC2 Mac and Dedicated Hosts, see [macOS ASG runner](macos-asg-runner.md).
+See [macOS VM runner](macos-runner.md) for the local Tart backend and
+[macOS ASG runner](macos-asg-runner.md) for EC2 Mac and Dedicated Hosts.

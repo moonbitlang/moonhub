@@ -30,7 +30,7 @@ async fn validate_assignment(
     raise InvalidConfiguration("runner requires a fresh leased assignment")
   }
   guard assignment.job.supported_by(
-    @protocol.capabilities(containers=options.mode == LinuxCI),
+    @protocol.capabilities(containers=options.mode == LinuxVM),
   ) else {
     raise InvalidConfiguration(
       "invalid permissions or unavailable assignment capabilities",
@@ -43,17 +43,15 @@ async fn validate_assignment(
     raise InvalidConfiguration("invalid job timeout or heartbeat interval")
   }
   if assignment.job.context.container_plan is Some(plan) {
-    guard options.mode == LinuxCI && @platform.os() == "linux" else {
-      raise InvalidConfiguration(
-        "workflow containers require explicit isolated Linux CI mode",
-      )
+    guard options.mode == LinuxVM && @platform.os() == "linux" else {
+      raise InvalidConfiguration("Workflow containers require a Linux VM.")
     }
     let encoded = ToJson::to_json(plan).stringify()
     guard @utf8.encode(encoded).length() <= 65536 else {
       raise InvalidConfiguration("container plan exceeds 64 KiB")
     }
   }
-  guard options.mode != LinuxCI || @platform.os() == "linux" else {
+  guard options.mode != LinuxVM || @platform.os() == "linux" else {
     raise InvalidConfiguration("Linux CI requires Linux.")
   }
   guard (
@@ -94,10 +92,10 @@ async fn validate_assignment(
         "Windows VM executor requires an isolated guest and an elevated local job account."
       } else if options.mode == MacOSVM {
         "macOS VM executor requires a virtualized macOS guest and its dedicated administrator account."
-      } else if options.mode == LinuxCI {
-        "Linux CI requires a prepared single-use execution environment."
+      } else if options.mode == LinuxVM {
+        "Linux VM execution requires a prepared single-use guest."
       } else {
-        "runner requires an isolated non-administrator container; --unsafe-local is for trusted tests only"
+        "Local macOS VM execution requires the dedicated non-administrator guest account."
       },
     )
   }
@@ -332,7 +330,7 @@ async fn Runtime::execute_script(
     },
     "RUNNER_TEMP": self.action_temp,
   }
-  if @platform.macos() || self.options.mode == LinuxCI {
+  if @platform.macos() || self.options.mode == LinuxVM {
     job_env["PATH"] = "/opt/moon/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   }
   if @platform.windows() {
@@ -407,8 +405,8 @@ async fn Runtime::execute_script(
           self.options.launcher,
           if @platform.windows() {
             [shell, script, "--wait-for-agent"]
-          } else if self.options.mode == LinuxCI {
-            [shell, script, "--linux-ci"]
+          } else if self.options.mode == LinuxVM {
+            [shell, script, "--linux-vm"]
           } else {
             [shell, script]
           },
@@ -724,7 +722,7 @@ async fn Runtime::cleanup_processes(self : Runtime) -> Unit {
     kill_namespace()
     // Privileged job descendants can change UID. The ASG controller retires
     // the entire guest after the job reaches a terminal state.
-    if self.options.mode == LinuxCI {
+    if self.options.mode == LinuxVM {
       guard containers_clean else { raise Stopped("lost") }
       return
     }

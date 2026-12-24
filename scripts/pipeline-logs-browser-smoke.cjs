@@ -27,6 +27,8 @@ async function form(route, fields) {
   assert.equal(response.status, 303);
 }
 
+const { enrollVmWorker, readyVmWorker } = require('./fixtures/vm-worker.cjs');
+
 async function api(route, token, fields = {}) {
   const response = await fetch(base + '/-/runner-api/v1' + route, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -93,13 +95,13 @@ async function main() {
   const tree = git(['mktree'], `040000 tree ${github}\t.github\n`);
   const commit = git(['commit-tree', tree, '-m', 'Log refresh preview']);
   git(['update-ref', 'refs/heads/main', commit]);
-  const providers = ['build', 'lint'].map(name => {
+  const providers = await Promise.all(['build', 'lint'].map(async name => {
     const token = randomBytes(32).toString('hex');
     const file = path.join(temp, name + '-token');
     fs.writeFileSync(file, token, { mode: 0o600 });
     cli(['pipeline-provider-create', '--name', name, '--token-file', file, '--repositories', 'root/demo']);
-    return token;
-  });
+    return enrollVmWorker(api, name, token);
+  }));
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   const setup = await context();
   const setupPage = await setup.newPage();
@@ -335,6 +337,7 @@ async function main() {
   const matrixPage = await matrixContext.newPage();
   const matrixRoute = await dispatch(matrixPage);
   async function claim(provider) {
+    await readyVmWorker(api, provider);
     const token = randomBytes(32).toString('hex');
     const {assignment} = await api('/claims', provider, {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id:randomBytes(16).toString('hex'),attempt_token:token});
     assert.ok(assignment);

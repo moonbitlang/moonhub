@@ -21,7 +21,6 @@ jobs:
       linux: ${{ steps.changes.outputs.linux }}
       postgres: ${{ steps.changes.outputs.postgres }}
       frontend: ${{ steps.changes.outputs.frontend }}
-      managed-images: ${{ steps.changes.outputs.managedImages }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -96,6 +95,10 @@ jobs:
         run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
       - name: Build server executable for process-backed Web tests
         run: moon -C moonhub_server build --target native --strip --deny-warn .
+      - name: Test native Linux VM bundle
+        run: |
+          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
+          bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
       - name: Start PostgreSQL for isolated test databases
         run: |
           npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
@@ -107,16 +110,17 @@ jobs:
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs scripts/id-types-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/development-ci-changes-test.cjs \
-            scripts/github-deploy-test.cjs scripts/production-deploy-test.cjs scripts/production-dind-test.cjs scripts/production-managed-dind-test.cjs \
-            scripts/linux-ci-smoke-test.cjs scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
+            scripts/github-deploy-test.cjs scripts/production-deploy-test.cjs \
+            scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
           python3 scripts/runner-release-test.py
       - name: Install action runtime test dependencies
         run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
-      - name: Test managed runner environments
+      - name: Test VM runner lifecycle
         run: |
           moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
           moon -C moonhub_runner build --target native --strip --deny-warn cmd/moonhub-runner
-          node scripts/managed-runner-smoke.cjs --environments
+          moon -C moonhub_runner test --target native --strip --deny-warn provider cmd/moonhub-runner
+          node scripts/linux-ci-lifecycle.cjs --linux-vm
       - name: Test implicit checkout
         run: moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
       - name: Test action dependencies
@@ -178,17 +182,10 @@ jobs:
     with:
       repository-navigation-only: true
 
-  managed-images:
-    needs: changes
-    if: needs.changes.outputs.managed-images == 'true'
-    uses: ./.github/workflows/managed-dind-images.yml
-    with:
-      changed-only: true
-
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [changes, linux, postgres, frontend, managed-images]
+    needs: [changes, linux, postgres, frontend]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -198,11 +195,9 @@ jobs:
           LINUX_ENABLED: ${{ needs.changes.outputs.linux }}
           POSTGRES_ENABLED: ${{ needs.changes.outputs.postgres }}
           FRONTEND_ENABLED: ${{ needs.changes.outputs.frontend }}
-          MANAGED_IMAGES_ENABLED: ${{ needs.changes.outputs.managed-images }}
           LINUX_RESULT: ${{ needs.linux.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
-          MANAGED_IMAGES_RESULT: ${{ needs.managed-images.result }}
         run: |
           test "$CHANGES_RESULT" = success
           check_result() {
@@ -217,4 +212,3 @@ jobs:
           check_result "$LINUX_ENABLED" "$LINUX_RESULT"
           check_result "$POSTGRES_ENABLED" "$POSTGRES_RESULT"
           check_result "$FRONTEND_ENABLED" "$FRONTEND_RESULT"
-          check_result "$MANAGED_IMAGES_ENABLED" "$MANAGED_IMAGES_RESULT"

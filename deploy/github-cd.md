@@ -32,7 +32,7 @@ repo=moonbitlang/moonhub
 gh workflow run release.yml --repo "$repo" --ref development
 ```
 
-Use the runner refresh input when the production AMI, base-task-image or other
+Use the runner refresh input when the production AMI, VM bundle or other
 runner policy changed without a corresponding tracked source change:
 
 ```sh
@@ -168,12 +168,7 @@ the baseline for version checks. Verify the setting with
 
 ## CI image batches
 
-The approved job loads the checksum-verified archive from Docker SSH and pushes
-the application image to `moonhub-release/web` with an immutable
-`SHA-RUN_ID-RUN_ATTEMPT` tag. A runner update adds the controller and three
-runner images in `moonhub-release/controller` and `moonhub-release/runner`.
-Ubuntu runner variants append `-ubuntu-22.04` or `-ubuntu-24.04`. Keep the
-scoped ECR permissions, immutable tags and digests needed for rollback.
+The approved job loads the checksum-verified application archive from Docker SSH and pushes Web and controller images to their immutable ECR tags. VM runner bundles are uploaded as workflow artifacts and become AMIs through the independent runner release step.
 
 `PRODUCTION_IMAGE_SOURCE=ci` (the default) passes the published application batch to SSM.
 The host uses `MOONHUB_RELEASE_ECR_PREFIX` from `production.env`, resolves each
@@ -223,7 +218,7 @@ Application releases run a separate SSM drain command, which waits up to
 95 minutes for active pipeline attempts across repositories. It verifies
 `MOONHUB_DRAIN_OK:<SHA>` before starting deployment. The deployment also checks
 for newly active attempts with a short deadline and pauses every provider,
-including any Docker/DinD provider, waits for cleanup, and restores each original
+including managed VM providers, waits for cleanup, and restores each original
 pause state on success or failure. Ready workers in unchanged secondary providers
 can remain paused through the Web update; they do not have to be destroyed.
 Runner-only releases do not invoke this drain operation or SSM. The ASG
@@ -233,8 +228,7 @@ timeout or refusal, let tasks finish and rerun the original release.
 
 Application GitHub Releases deploy Web and SSH. The runner image role publishes
 ASG AMIs and Launch Template defaults in its independent release step. The
-standalone DinD controller and its task images have a separate upgrade and
-recovery procedure in [production.md](production.md).
+VM controllers and AMI bundles use the independent runner release step.
 
 ## CI checkout transport
 
@@ -301,7 +295,7 @@ Local clones use GitHub as their development remote. The production checkout
 fetches GitHub with its host-only read key. Keep that key read-only.
 
 Validate changes with `node --test scripts/github-deploy-test.cjs` and
-`node --test scripts/production-deploy-test.cjs scripts/production-dind-test.cjs`.
+`node --test scripts/production-deploy-test.cjs`.
 These deployment regressions also run in release CI. Every release produces
 `MOONHUB_DEPLOY_OK:SHA`. A release with runner input changes also produces
 `MOONHUB_RUNNERS_OK:SHA:MANIFEST`.

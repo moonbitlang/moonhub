@@ -119,7 +119,7 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
     )
   }
   if options.mode == "asg" {
-    if options.base.mode == LinuxCI {
+    if options.base.mode == LinuxVM {
       schema.push(
         config_field(
           "execution_mode",
@@ -205,7 +205,7 @@ pub fn config_schema(options : ManagedOptions) -> Array[@protocol.ConfigField] {
       ),
     )
   }
-  if options.mode == "asg" && options.base.mode == LinuxCI {
+  if options.mode == "asg" && options.base.mode == LinuxVM {
     schema.filter(field => field.name != "runner_image")
   } else {
     schema
@@ -234,7 +234,7 @@ pub fn config_defaults(options : ManagedOptions) -> Map[String, String] {
     defaults["standby_workers"] = "1"
   }
   if options.mode == "asg" {
-    if options.base.mode == LinuxCI {
+    if options.base.mode == LinuxVM {
       defaults["execution_mode"] = "linux-ci"
     }
     defaults["instance_type"] = options.instance_types[0]
@@ -244,7 +244,7 @@ pub fn config_defaults(options : ManagedOptions) -> Map[String, String] {
     if options.base.mode == MacOSVM {
       defaults["template_version"] = "1"
     }
-    if options.base.mode == LinuxCI {
+    if options.base.mode == LinuxVM {
       defaults.remove("runner_image")
     }
     defaults["purchase_policy"] = "on-demand"
@@ -279,15 +279,13 @@ priv struct RegistrationBinding {
 
 ///|
 pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit {
+  guard options.mode == "tart" || options.base.mode != MacOSLocalVM else {
+    raise InvalidConfiguration("Local macOS VMs require Tart mode.")
+  }
   guard options.base.mode != WindowsVM ||
     (options.mode == "asg" && options.spot_asg.is_empty()) else {
     raise InvalidConfiguration(
       "Windows VM requires a dedicated On-Demand ASG controller.",
-    )
-  }
-  guard options.base.mode != LinuxCI || options.mode == "asg" else {
-    raise InvalidConfiguration(
-      "Linux CI requires a dedicated Linux ASG controller.",
     )
   }
   guard options.base.mode != MacOSVM ||
@@ -301,18 +299,13 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
       "macOS VM requires a dedicated On-Demand ASG and a baked local:template.",
     )
   }
-  guard options.mode != "asg" || options.base.execution_mode() is Some(_) else {
+  guard ["asg", "tart"].contains(options.mode) && !options.name.is_empty() else {
     raise InvalidConfiguration(
-      "ASG requires --linux-ci, --windows-vm or --macos-vm.",
+      "Choose asg for disposable EC2 VMs or tart for local macOS VMs. Docker provider mode is retired.",
     )
   }
-  guard ["docker", "asg", "tart"].contains(options.mode) &&
-    !options.name.is_empty() else {
-    raise InvalidConfiguration(
-      "Choose docker, asg or tart and a provider name.",
-    )
-  }
-  guard options.mode != "tart" || (@platform.macos() && macos is Some(_)) else {
+  guard options.mode != "tart" ||
+    (options.base.mode == MacOSLocalVM && @platform.macos() && macos is Some(_)) else {
     raise InvalidConfiguration(
       "Tart mode requires macOS and local VM settings.",
     )

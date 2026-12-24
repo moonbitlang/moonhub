@@ -17,25 +17,24 @@ const sharedRunnerPaths = [
 ];
 const linuxRunnerPaths = [
   /^Dockerfile$/,
-  /^deploy\/production-dind-release\.py$/,
   /^deploy\/build-production-images\.sh$/,
   /^deploy\/(?:configure-apt\.sh|install-moonbit\.sh)$/,
-  /^deploy\/(?:package-linux-runner-release\.sh|runner-release-linux\.sh)$/,
+  /^deploy\/package-linux-runner-release\.sh$/,
   /^deploy\/(?:package\.json|package-lock\.json)$/,
   /^deploy\/ubuntu\//,
   /^js\/package(?:-lock)?\.json$/,
   /^moonhub_server\/storage\/s3\/package(?:-lock)?\.json$/,
   /^\.dockerignore$/,
-  /^scripts\/managed-images-ci\.sh$/,
+,
 ];
 const windowsRunnerPaths = [/^deploy\/windows\//, /^scripts\/build-windows-runner\.ps1$/];
 const runnerImageOnlyPaths = [
   /^deploy\/(?:ubuntu|windows)\//,
-  /^deploy\/(?:package-linux-runner-release|runner-release-linux|runner_release|production_runner_release|runner_release_cleanup)\.py$/,
+  /^deploy\/(?:runner_release|production_runner_release|runner_release_cleanup)\.py$/,
   /^deploy\/runner_release\.py$/,
   /^deploy\/production-runner-state\.cjs$/,
   /^deploy\/package-linux-runner-release\.sh$/,
-  /^deploy\/runner-release-linux\.sh$/,
+  /^deploy\/package-linux-runner-release\.sh$/,
   /^scripts\/build-windows-runner\.ps1$/,
 ];
 
@@ -114,7 +113,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.ok(['true', 'false'].includes(refreshRunnerImages), 'Invalid runner image refresh input');
   const skipRunnerImages = env.SKIP_RUNNER_IMAGES || 'false';
   assert.ok(['true', 'false'].includes(skipRunnerImages), 'Invalid runner image skip input');
-  assert.ok(skipRunnerImages !== 'true' || refreshRunnerImages !== 'true', 'Choose either skip or refresh runner images');
+  assert.ok(skipRunnerImages !== 'true' || refreshRunnerImages !== 'true', 'Choose either skip or refresh VM runners');
   const requiresApproval = mode === 'check' || mode === 'begin';
   if (mode !== 'finish') {
     const environmentId = releaseEnvironment(repo, api);
@@ -172,7 +171,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
     assert.equal(published[0]?.tag_name, tag, 'Only the latest published release can be refreshed');
     if (mode === 'check') {
       output('refresh-only', true);
-      log(`Refreshing runner images for completed release ${tag}`);
+      log(`Refreshing VM runners for completed release ${tag}`);
     }
     return;
   }

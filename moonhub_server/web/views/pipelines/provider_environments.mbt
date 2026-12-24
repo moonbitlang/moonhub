@@ -35,7 +35,6 @@ fn render_environment_form(
     for
       (selector, title) in [
         ("debian-12", "Debian 12"),
-        ("ubuntu-22.04", "Ubuntu 22.04"),
         ("ubuntu-24.04", "Ubuntu 24.04"),
       ] {
       b <+ "<option value=\"\{selector}\""

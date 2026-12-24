@@ -130,7 +130,7 @@ that require it. The fixture template has its own maintenance database lock.
 | Repository jobs, mirrors and merge workers | Preserve staging tokens, mirror generation, merge versions and Git publication intents. | Import claim compares status and stage token. Mirror claims lock the mirror and take key share on the repository. Ordered work retains its existing file locks. |
 | Attachments and releases | Claim references before deleting unclaimed uploads. Serialize draft changes and publication on the release. | Cleanup advances the due time under a row lock. Acknowledgments include the exact claimed deadline. |
 | SSH and deploy keys | A fingerprint covers both key tables, including revoked entries. | Reserve the fingerprint before checking either table. Lock the same fingerprint on access changes and revocation. |
-| Production provider and DinD state scripts | Prevent new claims between the active-attempt check and pause or replacement. Validate identity before restoring. | Provider and environment scans, history updates and synchronous recovery journal output. Read-only DinD inventory uses a plain transaction. |
+| Production VM provider state | Prevent new claims between the active-attempt check and pause or replacement. Validate identity before restoring. | Provider and environment scans, history updates and synchronous recovery journal output. Read-only VM provider inventory uses a plain transaction. |
 
 Collaboration mail claims take key share on the ready repository and lock
 the outbox row for update, skipping locked candidates. The claim update

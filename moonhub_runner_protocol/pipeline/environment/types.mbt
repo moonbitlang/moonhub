@@ -65,9 +65,7 @@ pub extend Profile with ToJson::{to_json}
 pub extend Profile with @json.FromJson::{from_json}
 
 ///|
-pub let selectors : Array[String] = [
-  "debian-12", "ubuntu-22.04", "ubuntu-24.04",
-]
+pub let selectors : Array[String] = ["debian-12", "ubuntu-24.04"]
 
 ///|
 pub fn is_environment_label(label : String) -> Bool {

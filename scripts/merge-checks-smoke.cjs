@@ -17,7 +17,9 @@ const binary = process.env.MOONHUB_BINARY || path.join(root, '_build/native/debu
 const database = createTestDatabase();
 const env = { ...process.env, MOONHUB_POSTGRES_CONFIG: database, MAIL_OUTBOX_DIR: path.join(temp, 'mail') };
 const password = randomBytes(24).toString('hex');
+const { enrollVmWorker, readyVmWorker } = require('./fixtures/vm-worker.cjs');
 const provider = randomBytes(32).toString('hex');
+let vmWorker;
 const moonbitVersion = process.env.MOONHUB_SMOKE_MOONBIT_VERSION || '';
 let server, browser, base, cookie, port;
 const pageErrors = [];
@@ -79,8 +81,9 @@ async function api(route, token, fields) {
 }
 
 async function executeCheck(expected, expectedWorkflow, setup = false) {
+  await readyVmWorker(api, vmWorker);
   const token = randomBytes(32).toString('hex');
-  const { assignment } = await api('/claims', provider, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token });
+  const { assignment } = await api('/claims', vmWorker, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token });
   assert.ok(assignment, 'no queued check');
   const directory = path.join(temp, 'attempt-' + assignment.attempt_id);
   fs.mkdirSync(directory);
@@ -193,6 +196,7 @@ async function main() {
   const tokenFile = path.join(temp, 'provider');
   fs.writeFileSync(tokenFile, provider, { mode: 0o600 });
   cli(['pipeline-provider-create', '--name', 'mr-checks', '--token-file', tokenFile, '--repositories', 'root/demo']);
+  vmWorker = await enrollVmWorker(api, 'mr-checks', provider);
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const split = cookie.indexOf('=');

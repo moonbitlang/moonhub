@@ -407,10 +407,8 @@ test('runner publication uses AMI and numeric launch template releases independe
   assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development/);
   assert.doesNotMatch(ci + development, /secrets\.(MOONCAKES_CREDENTIALS|RELEASE_APP_PRIVATE_KEY)|id-token: write/);
   assert.match(ci, /workflow_call:[\s\S]*jobs\.docker-ssh\.outputs\.image-artifact/);
-  assert.match(ci, /linux-bundle-checksum:[\s\S]*linux-bundle-artifact:[\s\S]*upload-linux-bundles[\s\S]*if: inputs\.update-linux-amis[\s\S]*sha256sum.*linux-runner-bundles\.tar\.gz/);
-  assert.match(ci, /Validate the tested Ubuntu runner bundles[\s\S]*package-linux-runner-release\.sh[\s\S]*Package tested release images[\s\S]*docker save[\s\S]*actions\/upload-artifact@[\s\S]*if-no-files-found: error/);
-  assert.match(ci, /MOONHUB_BUILD_RUNNER_IMAGE=\"\$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}\"/);
-  assert.match(ci, /images=\(moonhub-runner-tools:ubuntu moonhub-runner-tools:ubuntu-22\.04\)[\s\S]*if \[\[ "\$\{\{ inputs\.update-runners \}\}" == true \]\][\s\S]*images\+=\("moonhub-runner:\$\{GITHUB_SHA:0:12\}"\)[\s\S]*linux-runner-tools-smoke\.sh "\$\{images\[@\]\}"/);
+  assert.match(ci, /linux-bundle-checksum:[\s\S]*linux-bundle-artifact:[\s\S]*sha256sum.*linux-runner-bundles\.tar\.gz[\s\S]*id: upload-linux-bundles[\s\S]*if: inputs\.update-linux-amis/);
+  assert.match(ci, /Build native Ubuntu runner bundles[\s\S]*package-linux-runner-release\.sh[\s\S]*linux-vm-ci\.sh[\s\S]*Package tested release images[\s\S]*images=\("moonhub:\$release" "moonhub-controller:\$release"\)[\s\S]*docker save/);
   assert.doesNotMatch(ci, /runner-images\.tar\.gz/);
   for (const platform of ['windows', 'macos']) {
     assert.ok(ci.includes(`name: ${platform}-vm-runner-\${{ github.sha }}\n          overwrite: true`));
@@ -429,8 +427,7 @@ test('runner AMI builds follow shared and platform-specific inputs', () => {
     'scripts/resolve-dependencies.cjs', '.github/workflows/ci.yml',
   ]) assert.deepEqual(runDiff(file), { linux: true, windows: true }, file);
   for (const file of [
-    'Dockerfile', 'deploy/ubuntu/Dockerfile', 'deploy/runner-release-linux.sh',
-    'deploy/production-dind-release.py', 'deploy/build-production-images.sh',
+    'deploy/build-production-images.sh',
     'deploy/package-linux-runner-release.sh', 'deploy/package-lock.json', '.dockerignore',
   ]) assert.deepEqual(runDiff(file), { linux: true, windows: false }, file);
   for (const file of ['deploy/production_runner_release.py', 'deploy/production-runner-state.cjs']) {
@@ -452,7 +449,6 @@ test('runner AMI builds follow shared and platform-specific inputs', () => {
   assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), true, () => 'moonhub_runner_runtime/runtime.mbt'), true);
   for (const file of [
     'deploy/runner_release.py',
-    'deploy/runner-release-linux.sh', 'deploy/production_runner_release.py',
     'deploy/production-runner-state.cjs', 'deploy/runner_release_cleanup.py',
   ]) {
     assert.equal(releaseRequiresApplicationDeployment('a'.repeat(40), 'b'.repeat(40), true, () => file), false, file);
@@ -655,11 +651,11 @@ esac
       fs.writeFileSync(log, '');
       return spawnSync('bash', ['deploy/publish-release-images.sh'], { cwd: root, encoding: 'utf8', env: {
         ...process.env, PATH: `${fixture}:${process.env.PATH}`, TEST_LOG: log, RELEASE_ECR_PREFIX: prefix,
-        GITHUB_SHA: sha, CHECKED_OUT_SHA: sha, BUILT_SHA: sha, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', IMMUTABLE_REPOS: '3', ...extra,
+        GITHUB_SHA: sha, CHECKED_OUT_SHA: sha, BUILT_SHA: sha, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', IMMUTABLE_REPOS: '2', ...extra,
       } });
     };
     for (const extra of [{ CHECKED_OUT_SHA: 'wrong' }, { BUILT_SHA: 'wrong' }, { RELEASE_ECR_PREFIX: 'other-registry.invalid' },
-      { GITHUB_RUN_ATTEMPT: 'bad' }, { IMMUTABLE_REPOS: '2' }]) {
+      { GITHUB_RUN_ATTEMPT: 'bad' }, { IMMUTABLE_REPOS: '1' }]) {
       const rejected = publish(extra);
       assert.notEqual(rejected.status, 0, JSON.stringify(extra));
       assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /(?:login|push) /);
@@ -667,15 +663,9 @@ esac
     const result = publish();
     assert.equal(result.status, 0, result.stderr);
     const commands = fs.readFileSync(log, 'utf8').trimEnd().split('\n');
-    assert.equal(commands.filter(line => line.startsWith('image inspect ')).length, 5);
-    assert.deepEqual(commands.filter(line => line.startsWith('push ')), ['web', 'controller', 'runner']
-      .map(role => `push ${prefix}/${role}:${sha}-123-2`).concat(['22.04','24.04'].map(version=>`push ${prefix}/runner:${sha}-123-2-ubuntu-${version}`)));
-    const applicationOnly = publish({ PUBLISH_RUNNER_IMAGES: 'false', IMMUTABLE_REPOS: '1' });
-    assert.equal(applicationOnly.status, 0, applicationOnly.stderr);
-    const applicationCommands = fs.readFileSync(log, 'utf8').trimEnd().split('\n');
-    assert.equal(applicationCommands.filter(line => line.startsWith('image inspect ')).length, 1);
-    assert.deepEqual(applicationCommands.filter(line => line.startsWith('push ')),
-      [`push ${prefix}/web:${sha}-123-2`]);
+    assert.equal(commands.filter(line => line.startsWith('image inspect ')).length, 2);
+    assert.deepEqual(commands.filter(line => line.startsWith('push ')), ['web', 'controller']
+      .map(role => `push ${prefix}/${role}:${sha}-123-2`));
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
@@ -791,7 +781,7 @@ test('Shared domain and protocol suites run on all four backends', () => {
 
 test('runner action dependencies are installed before runtime tests', () => {
   const install = development.indexOf('      - name: Install action runtime test dependencies');
-  const runtimeTests = development.indexOf('      - name: Test managed runner environments');
+  const runtimeTests = development.indexOf('      - name: Test VM runner lifecycle');
   assert.ok(install >= 0 && install < runtimeTests);
   assert.equal(
     development.split('npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund').length - 1,
@@ -848,49 +838,11 @@ test('Development CI tests PostgreSQL 18 once and keeps deployment recovery in t
   assert.match(postgres, /MOONHUB_TEST_POSTGRES_VERSION: '18'/);
   assert.match(postgres, /run: bash scripts\/postgres-backend-test\.sh[\s\S]*name: Test deployment recovery\n\s+run: node --test scripts\/deploy-script-test\.cjs/);
   assert.doesNotMatch(postgres, /strategy:|matrix:|postgres-version:|postgres:16/);
-  assert.match(development, /needs: \[changes, linux, postgres, frontend, managed-images\]/);
 });
 
 // Application acceptance belongs to its own repository, not the product gate.
 test('required MoonHub CI does not execute openseek application workflows', () => {
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);
-  assert.match(ci, /node scripts[\/]windows-runner-smoke[.]cjs/);
   assert.match(ci, /scripts[\/]acceptance-http-proxy-test[.]mjs/);
   assert.match(ci, /scripts[\/]run-native-test-test[.]cjs/);
-});
-
-test('managed-image acceptance is path-triggered on PRs and included in the existing release checks',()=>{
-  assert.match(development,/moon -C moonhub_runner build --target native --strip --deny-warn cmd\/moonhub-runner\n\s+node scripts\/managed-runner-smoke.cjs --environments/);
-  assert.match(development,/changes:\n    name: Detect changed areas[\s\S]*development-ci-changes\.cjs/);
-  assert.match(development,/managed-images:\n    needs: changes\n    if: needs\.changes\.outputs\.managed-images == 'true'[\s\S]*uses: \.\/\.github\/workflows\/managed-dind-images.yml\n    with:\n      changed-only: true/);
-  assert.match(development,/needs: \[changes, linux, postgres, frontend, managed-images\]/);
-  assert.match(development,/LINUX_ENABLED: \$\{\{ needs\.changes\.outputs\.linux \}\}/);
-  assert.match(development,/POSTGRES_RESULT: \$\{\{ needs\.postgres\.result \}\}/);
-  assert.match(development,/check_result "\$POSTGRES_ENABLED" "\$POSTGRES_RESULT"/);
-  assert.match(development,/check_result "\$MANAGED_IMAGES_ENABLED" "\$MANAGED_IMAGES_RESULT"/);
-  const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
-  assert.match(workflow,/git diff --name-only "\$BASE_SHA" HEAD/);
-  assert.match(workflow,/Dockerfile deploy\/ scripts\/ moonhub_runner\/ moonhub_runner_runtime\/ moonhub_runner_protocol\/ moonhub_shared_types\/ moonhub_domain\/ moonhub_api\/ moonhub_diff_protocol\/ moonhub_io\//);
-  assert.match(workflow,/run: bash scripts\/managed-images-ci.sh/);
-  assert.match(ci,/name: Accept managed DinD images\n        run: \|\n          MOONHUB_MANAGED_REUSE_DEBIAN=\"\$\{\{ inputs\.update-runners && '1' \|\| '0' \}\}\"[\s\S]*?bash scripts\/managed-images-ci\.sh/);
-  for(const test of ['production-deploy-test.cjs','production-dind-test.cjs','production-managed-dind-test.cjs']) {
-    assert.ok(development.includes('scripts/'+test));assert.ok(ci.includes('scripts/'+test));
-  }
-});
-
-test('managed-image path selection runs without ripgrep and rejects failed Git queries',()=>{
-  const workflow=fs.readFileSync(path.join(root,'.github/workflows/managed-dind-images.yml'),'utf8');
-  const block=workflow.match(/      - name: Check image-related paths[\s\S]*?        run: \|\n((?:          .*\n)+)/)?.[1];
-  assert.ok(block);const script=block.replace(/^          /gm,'');
-  const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'moonhub-image-paths-'));
-  try{
-    // This PATH deliberately contains no rg, matching the GitHub runner.
-    fs.writeFileSync(path.join(fixture,'git'),'#!/bin/sh\n[ "$TEST_DIFF" != error ] || exit 2\n[ "$TEST_DIFF" != changed ] || printf "Dockerfile\\n"\nexit 0\n',{mode:0o755});
-    for(const [changedOnly,diff,expected] of [['true','changed','true'],['true','empty','false'],['false','error','true'],['true','error',null]]){
-      const output=path.join(fixture,'output');fs.writeFileSync(output,'');
-      const result=spawnSync('/bin/bash',['-e','-o','pipefail','-c',script],{encoding:'utf8',env:{...process.env,PATH:fixture,BASE_SHA:'a'.repeat(40),CHANGED_ONLY:changedOnly,TEST_DIFF:diff,GITHUB_OUTPUT:output}});
-      if(expected===null)assert.notEqual(result.status,0,'a failed path query silently skipped image acceptance');
-      else{assert.equal(result.status,0,result.stderr);assert.equal(fs.readFileSync(output,'utf8').trim(),'run='+expected);}
-    }
-  }finally{fs.rmSync(fixture,{recursive:true,force:true});}
 });

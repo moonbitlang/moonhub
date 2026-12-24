@@ -58,9 +58,6 @@ set -a
 . deploy/production.env
 set +a
 export MOONHUB_RUNNER_RELEASE_STATE=${MOONHUB_RUNNER_RELEASE_STATE:-/var/lib/moonhub-runner/releases}
-if $release; then
-  export MOONHUB_SKIP_DIND_UPDATE=1
-fi
 apply_runner_release() {
   if [ -n "$runner_manifest" ]; then
     python3 deploy/production_runner_release.py apply "$revision" "$runner_manifest" || return 1
@@ -101,9 +98,7 @@ verify_deployment() {
     fi
     [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
   done
-  if ! $release; then
-    [ "$(systemctl is-active moonhub-runner-controller.service)" = active ] || return 1
-  fi
+  systemctl is-active --quiet moonhub-runner-controller.service || return 1
   curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
 }
 
@@ -131,7 +126,6 @@ fi
 
 pending=$MOONHUB_RUNNER_RELEASE_STATE/pending.json
 if ! $runner_only && [ -f "$pending" ] && { [ -z "$runner_manifest" ] || [ "$(jq -er .revision "$pending")" != "$revision" ]; }; then
-  ./deploy/production.sh recover-dind
   if [ -f "$pending" ]; then
     printf 'Resume the pending runner release before changing the production checkout: %s\n' "$pending" >&2
     exit 1
@@ -242,9 +236,6 @@ if $runner_only; then
   printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
   exit 0
 fi
-
-# Recover an interrupted DinD transaction before preparing runner or Web state.
-./deploy/production.sh recover-dind
 
 prepare_deploy_runner_release() {
   if [ -n "$runner_manifest" ]; then

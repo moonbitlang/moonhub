@@ -38,15 +38,6 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
   const postgresDirectories = ['moonhub_server/database/', 'database/', 'db/'];
   const frontendDirectories = ['moonhub_shared_types/', 'moonhub_domain/', 'moonhub_diff_protocol/', 'moonhub_server/web/', 'js/', 'web/', 'assets/'];
   const frontendWorkflow = ['.github/workflows/frontend-checks.yml', 'scripts/fixtures/postgres.cjs', 'scripts/start-test-postgres.sh'];
-  const managedImageDirectories = [
-    'deploy/', 'moonhub_runner/', 'moonhub_runner_runtime/', 'moonhub_runner_protocol/', 'moonhub_shared_types/', 'moonhub_domain/', 'moonhub_api/', 'moonhub_diff_protocol/', 'moonhub_io/',
-  ];
-  const managedImageFiles = [
-    'Dockerfile', '.github/workflows/ci.yml', '.github/workflows/managed-dind-images.yml',
-    'scripts/managed-images-ci.sh', 'scripts/managed-runner-smoke.cjs', 'moonhub_runner/', 'moonhub_runner_runtime/',
-    'scripts/build-production-images.sh', 'scripts/docker-smoke.sh',
-    'scripts/production-dind-test.cjs', 'scripts/production-managed-dind-test.cjs',
-  ];
   const documentationOnly = /^(?:docs\/|README(?:\.[^/]+)?$|LICENSE(?:\.[^/]+)?$|CHANGELOG(?:\.[^/]+)?$|\.github\/[^/]+$)/;
 
   const hasMoonBitSource = source.some(file => moonBitSource.test(file));
@@ -60,8 +51,6 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
       matchesPath(file, postgresDirectories, ['scripts/postgres-backend-test.sh', 'scripts/start-test-postgres.sh'])),
     frontend: moonModDependencyChange || source.some(file =>
       matchesPath(file, frontendDirectories, frontendWorkflow)),
-    managedImages: moonModDependencyChange || source.some(file =>
-      matchesPath(file, managedImageDirectories, managedImageFiles)),
   };
 }
 

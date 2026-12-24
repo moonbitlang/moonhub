@@ -457,7 +457,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       let request : @protocol.ClaimRequest = @json.from_json(json) catch {
         _ => raise @domain.BadRequest(message="invalid claim request")
       }
-      let assignment = coordinator.claim(token, request)
+      let assignment = coordinator.claim(token, request, require_worker=true)
       ToJson::to_json(@protocol.ClaimResponse::{ version: 1, assignment, })
     }),
   )
