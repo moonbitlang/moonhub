@@ -97,6 +97,9 @@ async fn validate_merging_actor(
     row.name_key
   }
   let actor = @identity.active_user_by_name(pool, actor_name)
+  guard actor.id == actor_id else {
+    raise @domain.Forbidden(message="the merging account changed")
+  }
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="merge permission was revoked")
@@ -127,6 +130,17 @@ async fn validate_merge_job(
 }
 
 ///|
+// Valid name keys are ASCII. Only the email local part has a 64-byte limit.
+fn account_git_identity(
+  id : @domain.UserId,
+  name_key : String,
+) -> @gitops.GitIdentity {
+  let prefix = "\{id.0}+"
+  let suffix = name_key[:(64 - prefix.length()).min(name_key.length())]
+  { name: name_key, email: "\{prefix}\{suffix}@users.noreply.moonhub.invalid", }
+}
+
+///|
 async fn prepare_merge_commit(
   git_dir : String,
   mr : MergeRequest,
@@ -134,16 +148,16 @@ async fn prepare_merge_commit(
   actor : @domain.CurrentUser,
 ) -> String {
   let tree = @gitops.saved_merge_tree(git_dir, revision)
-  let (code, output) = @gitops.merge_git_command(
+  let identity = account_git_identity(actor.id, actor.name_key)
+  @gitops.create_commit(
     git_dir,
-    ["commit-tree", tree, "-p", revision.target_sha, "-p", revision.source_sha],
-    input="Merge request !\{mr.number}: \{mr.title}\n\nMerged by \{actor.name_key}.\n",
+    tree~,
+    parents=[revision.target_sha, revision.source_sha],
+    message="Merge request !\{mr.number}: \{mr.title}\n\nMerged by \{actor.name_key}.\n",
+    author=identity,
+    committer=identity,
+    failure_message="could not create merge commit",
   )
-  let result = output.trim().to_owned()
-  guard code == 0 && @gitops.valid_commit_sha(result) else {
-    raise @domain.BadRequest(message="could not create merge commit")
-  }
-  result
 }
 
 ///|

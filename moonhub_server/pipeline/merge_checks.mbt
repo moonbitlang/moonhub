@@ -49,26 +49,15 @@ async fn merge_check_snapshot(
     return sha
   }
   let tree = @gitops.saved_merge_tree(git_dir, revision)
-  let sha = @gitops.merge_git(
-      git_dir,
-      [
-        "commit-tree",
-        tree,
-        "-p",
-        revision.target_sha,
-        "-p",
-        revision.source_sha,
-      ],
-      input="Check merge request !\{mr.number}, version \{mr.version}\n",
-    )
-    .trim()
-    .to_owned()
-  guard @gitops.valid_commit_sha(sha) else {
-    raise @domain.BadRequest(
-      message="Could not create the merge check snapshot.",
-    )
-  }
-  sha
+  @gitops.create_commit(
+    git_dir,
+    tree~,
+    parents=[revision.target_sha, revision.source_sha],
+    message="Check merge request !\{mr.number}, version \{mr.version}\n",
+    author=@gitops.system_git_identity,
+    committer=@gitops.system_git_identity,
+    failure_message="Could not create the merge check snapshot.",
+  )
 }
 
 ///|

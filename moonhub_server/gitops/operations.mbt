@@ -23,13 +23,61 @@ fn split_lines(value : String) -> Array[String] {
 }
 
 ///|
+#derive(Eq)
+pub(all) struct GitIdentity {
+  name : String
+  email : String
+}
+
+///|
+pub let system_git_identity : GitIdentity = {
+  name: "Moonhub",
+  email: "merge@moonhub.invalid",
+}
+
+///|
+pub async fn create_commit(
+  git_dir : String,
+  tree~ : String,
+  parents~ : Array[String],
+  message~ : String,
+  author~ : GitIdentity,
+  committer~ : GitIdentity,
+  author_date? : String,
+  failure_message~ : String,
+) -> String {
+  let args = ["-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree]
+  for parent in parents {
+    args.push("-p")
+    args.push(parent)
+  }
+  let (code, output) = merge_git_command(
+    git_dir,
+    args,
+    input=message,
+    author~,
+    committer~,
+    author_date?,
+    stdout_only=true,
+    strict_utf8=true,
+  )
+  let sha = output.trim().to_owned()
+  guard code == 0 && valid_commit_sha(sha) else {
+    raise @domain.BadRequest(message=failure_message)
+  }
+  sha
+}
+
+///|
 pub async fn merge_git_command(
   git_dir : String,
   args : Array[String],
   input~ : String = "",
   limit~ : Int32 = 2097152,
-  identity~ : String = "Moonhub",
-  author? : (String, String, String),
+  author~ : GitIdentity = system_git_identity,
+  committer~ : GitIdentity = system_git_identity,
+  author_date? : String,
+  stdout_only~ : Bool = false,
   strict_utf8~ : Bool = false,
 ) -> (Int32, String) {
   @async.with_timeout(
@@ -47,14 +95,12 @@ pub async fn merge_git_command(
           "GIT_CONFIG_NOSYSTEM": "1",
           "GIT_CONFIG_GLOBAL": "/dev/null",
           "GIT_TERMINAL_PROMPT": "0",
-          "GIT_AUTHOR_NAME": identity,
-          "GIT_AUTHOR_EMAIL": "merge@moonhub.invalid",
-          "GIT_COMMITTER_NAME": identity,
-          "GIT_COMMITTER_EMAIL": "merge@moonhub.invalid",
+          "GIT_AUTHOR_NAME": author.name,
+          "GIT_AUTHOR_EMAIL": author.email,
+          "GIT_COMMITTER_NAME": committer.name,
+          "GIT_COMMITTER_EMAIL": committer.email,
         }
-        if author is Some((name, email, date)) {
-          environment["GIT_AUTHOR_NAME"] = name
-          environment["GIT_AUTHOR_EMAIL"] = email
+        if author_date is Some(date) {
           environment["GIT_AUTHOR_DATE"] = date
         }
         let process = @process.spawn(
@@ -70,7 +116,11 @@ pub async fn merge_git_command(
           extra_env=environment,
           stdin~,
           stdout=output,
-          stderr=output,
+          stderr=if stdout_only {
+            @process.redirect_to_file("/dev/null")
+          } else {
+            output
+          },
         )
         group.spawn_bg(() => {
           writer.write(input)

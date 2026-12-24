@@ -555,6 +555,7 @@ pub(all) struct MergeRequest {
   number : Int64
   author_id : @ids.Id[@ids.UserTag]
   author : String
+  author_name_key : String
   title : String
   description : String
   created_at : String
