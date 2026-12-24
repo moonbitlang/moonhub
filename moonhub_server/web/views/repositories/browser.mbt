@@ -248,6 +248,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       let repo = scope.repo
       let revision = tree_history.revision(git_dir, @web_context.query_rev(req))
       render_commits(
+        tree_history~,
         git_dir~,
         asset_path_map~,
         access~,

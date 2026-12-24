@@ -171,7 +171,9 @@ conflicts stop startup with a recovery diagnostic; see the
 
 ## Manual Testing
 
-Use a Git version that supports `git merge-tree --write-tree` for the full suite.
+The full local test suite requires Git 2.40 or newer for
+`git merge-tree --write-tree --merge-base` and Git LFS with
+`git lfs ls-files --json` support (tested with Git LFS 3.3.0).
 
 ### Native Development
 

@@ -162,6 +162,10 @@ async test "revision commit pagination keeps commits beyond the first hundred se
       }
     }
     ignore(merge_git(git_dir, ["update-ref", "refs/heads/many", head]))
+    let recent = list_commits(git_dir, head)
+    assert_eq(recent.length(), 50)
+    assert_eq(recent[0].hash, head)
+    assert_eq(recent[49].subject, "Commit 52")
     let revision = compare_branches(git_dir, "many", "master")
     let first = revision_commits(git_dir, revision, 1L)
     let second = revision_commits(git_dir, revision, 2L)

@@ -19,6 +19,28 @@ The `data` volume contains repositories, attachment files and file-transport
 invitation emails. The separate `ssh-host-keys` volume contains
 the SSH server identity. Neither volume is replaced by an image rebuild.
 
+## Server Git
+
+Web and SSH use Git 2.55.1 from `/opt/moonhub-git` through the standard
+`/usr/bin/git` and pack command paths. Queue rebase needs an explicit
+`git merge-tree --write-tree --merge-base`. The shared base, runner, controller
+and provider keep distribution Git. Debian continues to supply Git LFS.
+
+On a cold build the `server-git` stage needs Debian package mirrors and
+[Git release archives](https://www.kernel.org/pub/software/scm/git/).
+The SHA-256 of `git-2.55.1.tar.xz` is
+`7bc345dba23c9089fa71bcf4e793d13d204fdc99b96abc118b3a29c18159eb16`.
+Git compilation runs offline and its cache is independent of application sources.
+
+Release maintainers must monitor upstream Git security advisories and update
+this installation explicitly. Debian Git package updates do not patch it.
+Verify the new archive against the [signed checksums](https://www.kernel.org/pub/software/scm/git/sha256sums.asc),
+then update the version and digest in `deploy/install-server-git.sh`,
+`scripts/apt-config-test.cjs`, the version checks in `scripts/docker-smoke.sh`
+and this section. Run the APT regression tests and Docker smoke suite before
+releasing the rebuilt Web and SSH image through the normal deployment process.
+This change needs no database migration or runner rollout.
+
 ## Prepared Local Preview
 
 The local preview uses `deploy/compose.preview.yaml`, project `moonhub-preview`,
