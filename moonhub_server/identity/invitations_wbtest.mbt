@@ -2,6 +2,9 @@
 async test "accepting an invitation cannot mark another invitation accepted for an existing user" {
   @db_test.with_ssh_test_db(pool => {
     @db_test.seed_invitations(pool)
+    pool.with_transaction(tx => {
+      ignore(@db_test.seed_invitation_mail(tx, 1L, "secret"))
+    })
     let login = accept_invitation(
       pool,
       {
@@ -13,6 +16,9 @@ async test "accepting an invitation cannot mark another invitation accepted for 
       "AcceptedPassword123",
       registration_code=@db_test.seed_registration_code(pool),
     ).unwrap()
+    let mail = @db_test.invitation_mail(pool, Some(1L))
+    assert_eq(mail.status, "failed")
+    assert_eq(mail.body, "Invitation is no longer valid.")
     let guest = lookup_session_user(pool, login.token).unwrap()
     assert_eq(guest.id, @domain.UserId::new(4L))
     assert_eq(guest.name_key, "guest")

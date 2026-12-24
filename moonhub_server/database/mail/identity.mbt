@@ -48,6 +48,8 @@ pub async fn resend_invitation(
     #|    AND email_outbox.locked_at IS NULL
     #|  ORDER BY email_outbox.id DESC
     #|  LIMIT 1
+    #|  FOR SHARE OF invitation SKIP LOCKED
+    #|  FOR UPDATE OF email_outbox SKIP LOCKED
     #|)
   client.execute(sql, params=[invitation_id, team_id])
 }
@@ -118,4 +120,48 @@ pub async fn enqueue_password_changed(
     #|    'password_changed'
     #|  )
   tx.execute(sql, params=[email])
+}
+
+///|
+let invalid_invitation_update_sql =
+  // language = SQL
+  #|UPDATE email_outbox
+  #|SET status = 'failed',
+  #|    body = 'Invitation is no longer valid.',
+  #|    last_error = 'Invitation is no longer valid.',
+  #|    locked_at = NULL,
+  #|    locked_by = NULL
+
+///|
+pub async fn invalidate_invitations(
+  tx : @database.DbTransaction,
+  invitation_ids : Array[Int64],
+) -> Unit {
+  let sql =
+    // language = SQL
+    $|\{invalid_invitation_update_sql}
+    $|WHERE invitation_id = ANY($1::bigint[])
+    $|  AND \{unleased_pending_sql}
+  if !invitation_ids.is_empty() {
+    ignore(tx.execute(sql, params=[invitation_ids]))
+  }
+}
+
+///|
+pub async fn sweep_invalid_invitations(tx : @database.DbTransaction) -> Int32 {
+  let sql =
+    // language = SQL
+    $|WITH invalid AS (
+    $|  SELECT id FROM email_outbox
+    $|  WHERE \{unleased_pending_sql}
+    $|    AND (template = 'team_invitation' OR invitation_id IS NOT NULL)
+    $|    AND NOT EXISTS (
+    $|      SELECT 1 FROM invitation WHERE \{active_invitation_sql}
+    $|    )
+    $|  ORDER BY next_attempt_at, id
+    $|  LIMIT 32 FOR UPDATE SKIP LOCKED
+    $|)
+    $|\{invalid_invitation_update_sql}
+    $|FROM invalid WHERE email_outbox.id = invalid.id
+  tx.execute(sql)
 }

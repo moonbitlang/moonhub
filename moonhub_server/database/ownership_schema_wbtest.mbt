@@ -1,0 +1,179 @@
+///|
+async test "job outputs and latest releases enforce ownership on fresh and upgraded databases" {
+  let parents =
+    // language = SQL
+    #|INSERT INTO pipeline_run (
+    #|  id, repository_id, number, requested_by_user_id, workflow_path, workflow_name,
+    #|  source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json
+    #|) VALUES (1, 1, 1, 1, 'ci.yml', 'CI', 'main', repeat('a', 40), 'refs/ci/1', 10, '', '{}');
+    #|INSERT INTO pipeline_job (id, run_id, job_key, ordinal, status)
+    #|VALUES (1, 1, 'build', 0, 'waiting'), (2, 1, 'test', 1, 'waiting');
+    #|INSERT INTO pipeline_job_attempt (id, job_id, number, status, conclusion, finished_at)
+    #|VALUES (1, 1, 1, 'completed', 'success', '2026-01-01'),
+    #|       (2, 2, 1, 'completed', 'success', '2026-01-01'),
+    #|       (3, 1, 2, 'completed', 'success', '2026-01-02');
+    #|INSERT INTO repository_release (id, repository_id, tag, commit_sha, source_ref, title, author_id)
+    #|VALUES (1, 1, 'v1', repeat('a', 40), 'refs/tags/v1', 'First', 1),
+    #|       (2, 2, 'other', repeat('b', 40), 'refs/tags/other', 'Other', 1),
+    #|       (3, 1, 'v2', repeat('c', 40), 'refs/tags/v2', 'Second', 1);
+  let wrong_job =
+    // language = SQL
+    #|INSERT INTO pipeline_job_output (job_id, attempt_id, outputs_json) VALUES (1, 2, '{}')
+  let wrong_repo =
+    // language = SQL
+    #|INSERT INTO repository_release_latest (repository_id, release_id) VALUES (1, 2)
+  let valid =
+    // language = SQL
+    #|INSERT INTO pipeline_job_output (job_id, attempt_id, outputs_json) VALUES (1, 1, '{}');
+    #|INSERT INTO repository_release_latest (repository_id, release_id) VALUES (1, 1);
+  let duplicate =
+    // language = SQL
+    #|INSERT INTO pipeline_job_output (job_id, attempt_id, outputs_json) VALUES (1, 3, '{}')
+  let upsert =
+    // language = SQL
+    #|INSERT INTO repository_release_latest (repository_id, release_id) VALUES (1, 3)
+    #|ON CONFLICT (repository_id) DO UPDATE SET release_id = excluded.release_id
+    #|RETURNING release_id
+  let remove_job =
+    // language = SQL
+    #|DELETE FROM pipeline_job WHERE id = 1;
+  let remove_repo =
+    // language = SQL
+    #|DELETE FROM repository WHERE id = 1;
+  let children =
+    // language = SQL
+    #|SELECT (SELECT count(*) FROM pipeline_job_output) AS outputs,
+    #|       (SELECT count(*) FROM repository_release_latest) AS latest
+  for upgrade in [false, true] {
+    @db_test.with_ssh_test_db(fresh=true, pool => {
+      pool.batch_execute(parents)
+      if upgrade {
+        migrate_ownership_fixture(pool, wrong_job, wrong_repo)
+      }
+      for sql in [wrong_job, wrong_repo] {
+        try pool.execute(sql) catch {
+          @pgclient.Database(detail) => assert_eq(detail.code, Some("23503"))
+          err => raise err
+        } noraise {
+          _ => fail("accepted a mismatched owner")
+        }
+      }
+      pool.batch_execute(valid)
+      try pool.execute(duplicate) catch {
+        @pgclient.Database(detail) => assert_eq(detail.code, Some("23505"))
+        err => raise err
+      } noraise {
+        _ => fail("accepted duplicate output for a job")
+      }
+      assert_eq((pool.query_one(upsert).get_name("release_id") : Int64), 3L)
+      pool.batch_execute(remove_job)
+      let counts = pool.query_one(children)
+      assert_eq((counts.get_name("outputs") : Int64), 0L)
+      assert_eq((counts.get_name("latest") : Int64), 1L)
+      pool.batch_execute(remove_repo)
+      assert_eq((pool.query_one(children).get_name("latest") : Int64), 0L)
+    })
+  }
+}
+
+///|
+/// Recreate the changed portion of schema 85. Include an orphan predating
+/// validation of the old release FK, without requiring superuser privileges.
+async fn migrate_ownership_fixture(
+  pool : Database,
+  wrong_job : String,
+  wrong_repo : String,
+) -> Unit {
+  let legacy =
+    // language = SQL
+    #|UPDATE moonhub_schema SET version = 85;
+    #|ALTER TABLE pipeline_job_output
+    #|  DROP CONSTRAINT pipeline_job_output_job_id_attempt_id_fkey,
+    #|  ADD FOREIGN KEY (job_id) REFERENCES pipeline_job(id) ON DELETE CASCADE,
+    #|  ADD FOREIGN KEY (attempt_id) REFERENCES pipeline_job_attempt(id) ON DELETE CASCADE;
+    #|ALTER TABLE pipeline_job_attempt DROP CONSTRAINT pipeline_job_attempt_job_id_id_key;
+    #|ALTER TABLE repository_release_latest DROP CONSTRAINT repository_release_latest_repository_id_release_id_fkey;
+    #|ALTER TABLE repository_release DROP CONSTRAINT repository_release_repository_id_id_key;
+    #|INSERT INTO repository_release_latest (repository_id, release_id) VALUES (2, 404);
+    #|ALTER TABLE repository_release_latest
+    #|  ADD FOREIGN KEY (repository_id) REFERENCES repository(id) ON DELETE CASCADE,
+    #|  ADD FOREIGN KEY (release_id) REFERENCES repository_release(id) ON DELETE CASCADE NOT VALID;
+  let create_index =
+    // language = SQL
+    #|CREATE INDEX pipeline_run_repository ON pipeline_run(repository_id, number)
+  let catalog =
+    // language = SQL
+    #|SELECT conname::text AS name, pg_get_constraintdef(oid) AS definition
+    #|FROM pg_constraint WHERE connamespace = current_schema()::regnamespace
+    #|UNION ALL
+    #|SELECT indexname::text, indexdef FROM pg_indexes WHERE schemaname = current_schema()
+    #|ORDER BY 1, 2
+  let contents =
+    // language = SQL
+    #|SELECT (SELECT array_agg(attempt_id ORDER BY job_id)::text FROM pipeline_job_output) AS attempts,
+    #|       (SELECT array_agg(release_id ORDER BY repository_id)::text FROM repository_release_latest) AS releases
+  let repair =
+    // language = SQL
+    #|DELETE FROM repository_release_latest WHERE release_id = 404;
+    #|ALTER TABLE repository_release_latest VALIDATE CONSTRAINT repository_release_latest_release_id_fkey;
+    #|UPDATE repository_release_latest SET release_id = 1;
+    #|UPDATE pipeline_job_output SET attempt_id = 1;
+  let break_ddl =
+    // language = SQL
+    #|DROP INDEX pipeline_run_repository
+  let clear =
+    // language = SQL
+    #|DELETE FROM pipeline_job_output;
+    #|DELETE FROM repository_release_latest;
+  let snapshot : async () -> Array[(String, String)] = () => {
+    pool
+    .query_all(catalog)
+    .map(row => (row.get_name("name"), row.get_name("definition")))
+  }
+  let fresh = snapshot()
+  pool.batch_execute(legacy)
+  pool.batch_execute(create_index)
+  pool.batch_execute(wrong_job)
+  pool.batch_execute(wrong_repo)
+  try initialize_db(pool) catch {
+    @domain.BadRequest(message~) => {
+      assert_true(message.contains("pipeline_job_output=1"))
+      assert_true(message.contains("repository_release_latest=2"))
+    }
+    err => raise err
+  } noraise {
+    _ => fail("migration accepted inconsistent ownership")
+  }
+  assert_eq(@db_test.schema_version(pool), 85L)
+  let original = pool.query_one(contents)
+  assert_eq((original.get_name("attempts") : String), "{2}")
+  assert_eq((original.get_name("releases") : String), "{2,404}")
+  pool.batch_execute(repair)
+  pool.batch_execute(break_ddl)
+  let before = snapshot()
+  try initialize_db(pool) catch {
+    @pgclient.Database(detail) => assert_eq(detail.code, Some("42704"))
+    err => raise err
+  } noraise {
+    _ => fail("missing schema 85 index should abort migration")
+  }
+  assert_eq(@db_test.schema_version(pool), 85L)
+  assert_eq(snapshot(), before)
+  pool.batch_execute(create_index)
+  @async.with_task_group(group => {
+    let ready : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
+    let first = group.spawn(() => {
+      ready.put(())
+      initialize_db(pool)
+    })
+    ready.get()
+    initialize_db(pool)
+    first.wait()
+  })
+  assert_eq(@db_test.schema_version(pool), 86L)
+  let migrated = pool.query_one(contents)
+  assert_eq((migrated.get_name("attempts") : String), "{1}")
+  assert_eq((migrated.get_name("releases") : String), "{1}")
+  assert_eq(snapshot(), fresh)
+  pool.batch_execute(clear)
+}

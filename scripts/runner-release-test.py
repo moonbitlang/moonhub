@@ -1074,6 +1074,7 @@ class RolloutTest(unittest.TestCase):
             await assert.rejects(runnerState(resume), /configuration changed/);
             assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, true);
             db.query("UPDATE pipeline_provider SET applied_revision=6,control_status='applied'");
+            db.query('UPDATE moonhub_schema SET version=86');
             await runnerState(resume);
             assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, false);
             const targets = {operation:'release-targets', owner:'ops', repo:'checkout', providers, targets:[{id:'1',group:'linux'}]};

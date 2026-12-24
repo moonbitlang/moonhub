@@ -391,7 +391,8 @@ CREATE TABLE pipeline_job_attempt (
   worker_id BIGINT,
   CHECK ((status = 'completed' AND conclusion IS NOT NULL AND finished_at IS NOT NULL)
     OR (status <> 'completed' AND conclusion IS NULL AND finished_at IS NULL)),
-  UNIQUE (job_id, number)
+  UNIQUE (job_id, number),
+  UNIQUE (job_id, id)
 );
 
 CREATE TABLE pipeline_provider (
@@ -902,7 +903,8 @@ CREATE TABLE repository_release (
   revision BIGINT NOT NULL DEFAULT 1,
   author_id BIGINT NOT NULL,
   created_at TEXT NOT NULL,
-  published_at TEXT
+  published_at TEXT,
+  UNIQUE (repository_id, id)
 );
 
 CREATE TABLE repository_release_latest (
@@ -1589,9 +1591,8 @@ ALTER TABLE "pipeline_cache" ADD FOREIGN KEY (artifact_id) REFERENCES pipeline_a
 
 ALTER TABLE "pipeline_cache" ADD FOREIGN KEY (repository_id) REFERENCES repository(id) ON DELETE CASCADE;
 
-ALTER TABLE "pipeline_job_output" ADD FOREIGN KEY (job_id) REFERENCES pipeline_job(id) ON DELETE CASCADE;
-
-ALTER TABLE "pipeline_job_output" ADD FOREIGN KEY (attempt_id) REFERENCES pipeline_job_attempt(id) ON DELETE CASCADE;
+ALTER TABLE "pipeline_job_output" ADD FOREIGN KEY (job_id, attempt_id)
+  REFERENCES pipeline_job_attempt(job_id, id) ON DELETE CASCADE;
 
 ALTER TABLE "repository_variable" ADD FOREIGN KEY (repository_id) REFERENCES repository(id) ON DELETE CASCADE;
 
@@ -1605,9 +1606,8 @@ ALTER TABLE "repository_release" ADD FOREIGN KEY (repository_id) REFERENCES repo
 
 ALTER TABLE "repository_release" ADD FOREIGN KEY (author_id) REFERENCES "user"(id);
 
-ALTER TABLE "repository_release_latest" ADD FOREIGN KEY (repository_id) REFERENCES repository(id) ON DELETE CASCADE;
-
-ALTER TABLE "repository_release_latest" ADD FOREIGN KEY (release_id) REFERENCES repository_release(id) ON DELETE CASCADE;
+ALTER TABLE "repository_release_latest" ADD FOREIGN KEY (repository_id, release_id)
+  REFERENCES repository_release(repository_id, id) ON DELETE CASCADE;
 
 ALTER TABLE "release_asset" ADD FOREIGN KEY (release_id) REFERENCES repository_release(id) ON DELETE CASCADE;
 
@@ -1770,8 +1770,6 @@ CREATE INDEX merge_job_status ON merge_job(status, merge_request_id);
 CREATE INDEX issue_repository_status ON issue(repository_id, status, number);
 
 CREATE INDEX issue_activity_issue ON issue_activity(issue_id, id);
-
-CREATE INDEX pipeline_run_repository ON pipeline_run(repository_id, number);
 
 CREATE INDEX pipeline_job_status ON pipeline_job(status, id);
 

@@ -262,3 +262,32 @@ pub async fn add_webhook_comment(client : @database.DbTransaction) -> Int32 {
     #|VALUES (1, 1, 'comment', 'Never commit')
   client.execute(sql)
 }
+
+///|
+pub async fn cancelled_webhook_attempts(
+  client : @database.Database,
+  hook : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT count(*) AS count
+    #|FROM webhook_delivery d
+    #|JOIN webhook_attempt a ON a.delivery_id = d.id AND a.attempt = d.attempts
+    #|WHERE d.webhook_id = $1 AND d.status = 'cancelled'
+    #|  AND d.lease IS NULL AND d.locked_at IS NULL
+    #|  AND a.completed_at = d.completed_at AND a.error = d.last_error
+    #|  AND a.error = 'Webhook configuration changed' AND a.response_code = 0
+  client.query_one(sql, params=[hook]).get_name("count")
+}
+
+///|
+pub async fn simulate_legacy_cancellation(
+  client : @database.Database,
+  delivery : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE webhook_attempt SET completed_at = NULL, error = ''
+    #|WHERE delivery_id = $1 AND attempt = 1
+  client.execute(sql, params=[delivery])
+}

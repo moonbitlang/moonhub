@@ -65,6 +65,24 @@ pub struct ClaimedEmail {
 }
 
 ///|
+let unleased_pending_sql =
+  // language = SQL
+  #|status = 'pending' AND (
+  #|  locked_at IS NULL
+  #|  OR locked_at <= to_char(
+  #|    clock_timestamp() AT TIME ZONE 'UTC' - interval '5 minutes',
+  #|    'YYYY-MM-DD HH24:MI:SS'
+  #|  )
+  #|)
+
+///|
+let active_invitation_sql =
+  // language = SQL
+  #|invitation.id = email_outbox.invitation_id
+  #|AND invitation.status = 'sent'
+  #|AND invitation.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+
+///|
 pub async fn claim_next_email(
   tx : @database.DbTransaction,
   worker_id : String,
@@ -153,15 +171,8 @@ pub async fn claim_next_email(
     // language = SQL
     $|SELECT id, to_email, subject, body
     $|FROM email_outbox
-    $|WHERE status = 'pending'
+    $|WHERE \{unleased_pending_sql}
     $|  AND next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    $|  AND (
-    $|    locked_at IS NULL
-    $|    OR locked_at <= to_char(
-    $|      clock_timestamp() AT TIME ZONE 'UTC' + interval '-5 minutes',
-    $|      'YYYY-MM-DD HH24:MI:SS'
-    $|    )
-    $|  )
     $|  AND (notification_id IS NULL OR EXISTS (
     $|    SELECT 1 FROM collaboration_notification n
     $|    JOIN collaboration_event e ON e.id=n.event_id
@@ -175,9 +186,7 @@ pub async fn claim_next_email(
     $|    OR EXISTS (
     $|      SELECT 1
     $|      FROM invitation
-    $|      WHERE invitation.id = email_outbox.invitation_id
-    $|        AND invitation.status = 'sent'
-    $|        AND invitation.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    $|      WHERE \{active_invitation_sql}
     $|    )
     $|  )
     $|  AND (
@@ -195,6 +204,8 @@ pub async fn claim_next_email(
     $|  )
     $|ORDER BY next_attempt_at, id
     $|LIMIT 1 FOR UPDATE SKIP LOCKED
+  // Identity updates lock the invitation first. Never wait for it with
+  // an outbox row locked, and hold its status stable through claim commit.
   let lock_mail_sql =
     // language = SQL
     $|UPDATE email_outbox
@@ -203,12 +214,12 @@ pub async fn claim_next_email(
     $|  locked_by = $1 || ':' || gen_random_uuid()::text,
     $|  attempt_count = attempt_count + 1
     $|WHERE id = $2
-    $|  AND status = 'pending'
+    $|  AND \{unleased_pending_sql}
     $|  AND (
-    $|    locked_at IS NULL
-    $|    OR locked_at <= to_char(
-    $|      clock_timestamp() AT TIME ZONE 'UTC' + interval '-5 minutes',
-    $|      'YYYY-MM-DD HH24:MI:SS'
+    $|    (invitation_id IS NULL AND template <> 'team_invitation')
+    $|    OR EXISTS (
+    $|      SELECT 1 FROM invitation WHERE \{active_invitation_sql}
+    $|      FOR SHARE SKIP LOCKED
     $|    )
     $|  )
     $|  AND (template <> 'collaboration_notification'
