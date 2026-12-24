@@ -679,7 +679,7 @@ test('CI pin readers accept archived prereleases and reject unpinned versions', 
     return read;
   });
   const windows = fs.readFileSync(path.join(root, 'scripts/windows-moonbit-runtime-smoke.cjs'), 'utf8');
-  const windowsRead = windows.match(/const version = [\s\S]*?(?=const name =)/)?.[0];
+  const windowsRead = windows.match(/const version = [\s\S]*?(?=const script =)/)?.[0];
   assert.ok(windowsRead);
   for (const pin of ['0.10.21+06da1ed44', '0.10.21+06da1ed44-nightly', '1.0.0-rc1+3c0520448', '1.0.0-rc2+ca74ebe6d', '1.0.0-rc3+c5cfbd2c0', '1.0.0-rc.1+testpin']) {
     const dockerfile = `ARG MOONBIT_VERSION=${pin}\n`;

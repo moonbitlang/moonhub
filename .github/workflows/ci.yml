@@ -201,11 +201,11 @@ jobs:
       - name: Test Windows VM job accounts
         if: matrix.os == 'windows-2025'
         run: node scripts/windows-vm-guest-test.cjs
-      - name: Verify MoonBit core with restricted PATH in Windows 2022
+      - name: Verify MoonBit core with restricted PATH on the Windows VM
         shell: pwsh
         run: |
           node scripts/windows-moonbit-runtime-smoke.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Windows 2022 MoonBit runtime regression failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Windows VM MoonBit runtime regression failed' }
       - name: Package Windows VM runner
         id: pack-windows
         if: matrix.os == 'windows-2025' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
