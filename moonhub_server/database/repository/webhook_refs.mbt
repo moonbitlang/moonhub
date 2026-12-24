@@ -9,8 +9,8 @@ pub async fn prepare_webhook(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO webhook_ref_intent (
     #|  repository_id,
     #|  actor_id,
@@ -52,8 +52,8 @@ pub async fn finish_webhook(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE webhook_ref_intent
     #|SET state = $1
     #|WHERE repository_id = $2
@@ -77,8 +77,8 @@ pub async fn webhook_refs(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefIntent] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, reference, old_sha, new_sha
     #|FROM webhook_ref_intent
     #|WHERE repository_id = $1
@@ -100,8 +100,8 @@ pub async fn recover_webhook(
   state : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE webhook_ref_intent
     #|SET state = $1
     #|WHERE id = $2
@@ -115,8 +115,8 @@ pub async fn deploy_key(
   key_id : Int64,
   repository_id : @domain.RepositoryId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_deploy_key
     #|WHERE id = $1

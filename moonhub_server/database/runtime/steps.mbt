@@ -5,8 +5,8 @@ pub async fn cancel_steps(
   now : Int64,
   id : @ids.AttemptId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_step
     #|SET
     #|  state = CASE WHEN state = 'running' THEN $1 ELSE 'skipped' END,
@@ -41,8 +41,8 @@ pub async fn current_step(
   id : @ids.AttemptId,
   step_id : String,
 ) -> StepRecord? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_step
     #|WHERE attempt_id = $1
@@ -57,8 +57,8 @@ pub async fn earlier_step(
   id : @ids.AttemptId,
   ordinal : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT step_id
     #|FROM pipeline_step
     #|WHERE attempt_id = $1
@@ -74,8 +74,8 @@ pub async fn running_step(
   id : @ids.AttemptId,
   ordinal : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT step_id
     #|FROM pipeline_step
     #|WHERE attempt_id = $1
@@ -95,8 +95,8 @@ pub async fn update_step(
   id : @ids.AttemptId,
   step_id : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_step
     #|SET
     #|  state = $1,
@@ -128,8 +128,8 @@ pub async fn attempt_steps(
   client : @database.Database,
   id : @ids.AttemptId,
 ) -> Array[StepRecord] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_step
     #|WHERE attempt_id = $1

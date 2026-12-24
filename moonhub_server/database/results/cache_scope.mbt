@@ -4,8 +4,8 @@ pub async fn copy_cache_scope(
   run_id : @ids.RunId,
   source : @ids.RunId,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_cache_scope (run_id, scope, base_scope, default_scope)
     #|SELECT $1, scope, base_scope, default_scope
     #|FROM pipeline_cache_scope
@@ -18,8 +18,8 @@ pub async fn default_branch(
   tx : @database.DbTransaction,
   repo : @domain.RepositoryId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT default_branch
     #|FROM repository
     #|WHERE id = $1
@@ -31,8 +31,8 @@ pub async fn merge_request(
   tx : @database.DbTransaction,
   check : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT merge_request_id
     #|FROM merge_check
     #|WHERE id = $1
@@ -48,8 +48,8 @@ pub async fn insert_cache_scope(
   base : String,
   default_scope : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_cache_scope (run_id, scope, base_scope, default_scope)
     #|VALUES ($1, $2, $3, $4)
   ignore(
@@ -75,8 +75,8 @@ pub async fn cache_scopes(
   tx : @database.DbReadSnapshot,
   run_id : @ids.RunId,
 ) -> Array[String]? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_cache_scope
     #|WHERE run_id = $1
@@ -95,8 +95,8 @@ pub async fn cache_victims(
   repository : @domain.RepositoryId,
   id : Int64,
 ) -> Array[(Int64, Int64)] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT c.artifact_id, COALESCE(SUM(b.size)::bigint, 0) AS size
     #|FROM pipeline_cache c
     #|JOIN pipeline_artifact a ON a.id = c.artifact_id

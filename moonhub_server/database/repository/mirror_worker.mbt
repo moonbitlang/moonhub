@@ -11,8 +11,8 @@ pub async fn mirror_actor(
   client : @database.DbReadSnapshot,
   creator_id : @domain.UserId,
 ) -> Actor? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM "user"
     #|WHERE id = $1
@@ -29,8 +29,8 @@ pub async fn mirror_actor(
 
 ///|
 pub async fn expire_attempt(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE mirror_attempt
     #|SET
     #|  status = 'failed',
@@ -53,8 +53,8 @@ pub async fn expire_attempt(tx : @database.DbTransaction, id : Int64) -> Int32 {
 
 ///|
 pub async fn expire_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,
@@ -88,8 +88,8 @@ pub async fn pending_mirror(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> PendingMirror? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT m.*, r.name, r.team_id, t.name_key AS owner
     #|FROM repository_mirror m
     #|JOIN repository r ON r.id = m.repository_id
@@ -121,8 +121,8 @@ pub async fn start_mirror(
   lease : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  status = 'syncing',
@@ -139,8 +139,8 @@ pub async fn insert_attempt(
   id : Int64,
   generation : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO mirror_attempt (mirror_id, generation, status)
     #|VALUES ($1, $2, 'syncing')
     #|RETURNING id
@@ -154,8 +154,8 @@ pub struct Key {
 
 ///|
 pub async fn private_key(client : @database.Database, id : Int64) -> Key? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT private_key
     #|FROM mirror_ssh_key
     #|WHERE mirror_id = $1
@@ -166,8 +166,8 @@ pub async fn private_key(client : @database.Database, id : Int64) -> Key? {
 
 ///|
 pub async fn next_mirror(client : @database.Database) -> Identifier? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_mirror
     #|WHERE active = TRUE
@@ -191,8 +191,8 @@ pub async fn next_mirror(client : @database.Database) -> Identifier? {
 
 ///|
 pub async fn fail_mirror(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  status = 'failed',
@@ -208,8 +208,8 @@ pub async fn finish_attempt(
   error : String,
   attempt_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE mirror_attempt
     #|SET
     #|  status = $1,
@@ -229,8 +229,8 @@ pub async fn finish_mirror(
   id : Int64,
   lease : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  status = CASE
@@ -263,8 +263,8 @@ pub async fn finish_mirror(
 
 ///|
 pub async fn prune_attempts(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM mirror_attempt
     #|WHERE mirror_id = $1
     #|  AND id NOT IN (
@@ -290,8 +290,8 @@ pub async fn mirror_scopes(
   client : @database.Database,
   after : Int64,
 ) -> Array[Scope] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT DISTINCT r.id, r.name, r.team_id, t.name_key AS owner
     #|FROM mirror_ref_intent e
     #|JOIN repository r ON r.id = e.repository_id

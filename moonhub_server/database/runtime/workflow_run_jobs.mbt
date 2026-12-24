@@ -14,21 +14,21 @@ pub async fn workflow_run_jobs(
   page : Int32,
   per_page : Int32,
 ) -> (Int64, Array[WorkflowRunJob])? {
-  // language = SQL
   let select_run_definition_sql =
+    // language = SQL
     #|SELECT id, definition_json
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
     #|  AND COALESCE(public_run_id, id) = $2
     #|ORDER BY run_attempt DESC
     #|LIMIT 1
-  // language = SQL
   let select_pipeline_job_sql =
+    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_job
     #|WHERE run_id = $1
-  // language = SQL
   let list_jobs =
+    // language = SQL
     #|SELECT
     #|  j.id,
     #|  j.job_key,

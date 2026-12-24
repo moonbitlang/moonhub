@@ -1,19 +1,19 @@
 ///|
 async test "baseline defaults workflow scheduling columns" {
-  // language = SQL
   let select_upper_id_sql =
+    // language = SQL
     #|SELECT upper_id
     #|FROM pipeline_reconciliation
-  // language = SQL
   let select_pipeline_schedule_config_sql =
+    // language = SQL
     #|SELECT rule_snapshot::text
     #|FROM pipeline_schedule_config
-  // language = SQL
   let select_pipeline_schedule_retry_sql =
+    // language = SQL
     #|SELECT allowed_rules::text
     #|FROM pipeline_schedule_retry
-  // language = SQL
   let insert_user_sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'legacy', 'Legacy', 'hash');
     #|
@@ -58,16 +58,16 @@ async test "baseline defaults workflow scheduling columns" {
     #|
     #|INSERT INTO pipeline_job (id, run_id, job_key, ordinal, status)
     #|VALUES (1, 1, 'build', 0, 'queued');
-  // language = SQL
   let update_pipeline_reconciliation_sql =
+    // language = SQL
     #|UPDATE pipeline_reconciliation
     #|SET after_id = 3,
     #|  upper_id = 8;
     #|
     #|INSERT INTO pipeline_schedule_retry (repository_id, minute)
     #|VALUES (1, 42)
-  // language = SQL
   let select_pipeline_reconciliation_sql =
+    // language = SQL
     #|SELECT
     #|  after_id,
     #|  upper_id,
@@ -80,17 +80,17 @@ async test "baseline defaults workflow scheduling columns" {
     #|FROM pipeline_reconciliation
     #|CROSS JOIN pipeline_schedule_config
     #|JOIN pipeline_schedule_retry USING (repository_id)
-  // language = SQL
   let select_pipeline_job_sql =
+    // language = SQL
     #|SELECT matrix_group, max_parallel, matrix_fail_fast
     #|FROM pipeline_job
     #|WHERE id = 1
-  // language = SQL
   let select_pipeline_run_schedule_sql =
+    // language = SQL
     #|SELECT run_id
     #|FROM pipeline_run_schedule
-  // language = SQL
   let select_workflow_source_sql =
+    // language = SQL
     #|SELECT workflow_source
     #|FROM pipeline_run
     #|WHERE id = 1

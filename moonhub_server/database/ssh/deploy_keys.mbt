@@ -15,8 +15,8 @@ pub async fn list_deploy_keys(
   client : @database.Database,
   repo : @domain.RepositoryId,
 ) -> Array[DeployKey] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT k.*, u.name_key AS creator
     #|FROM repository_deploy_key k
     #|JOIN "user" u ON u.id = k.creator_id
@@ -46,8 +46,8 @@ pub async fn insert_deploy_key(
   write_access : Bool,
   actor : @domain.UserId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_deploy_key (repository_id, title, public_key, fingerprint, write_access, creator_id)
     #|VALUES ($1, $2, $3, $4, $5, $6)
     #|RETURNING id
@@ -69,8 +69,8 @@ pub async fn deploy_key_access(
   key_id : Int64,
   repo : @domain.RepositoryId,
 ) -> Bool? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT write_access
     #|FROM repository_deploy_key
     #|WHERE id = $1
@@ -89,8 +89,8 @@ pub async fn update_access(
   key_id : Int64,
   write_access : Bool,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_deploy_key
     #|SET write_access = $1
     #|WHERE id = $2
@@ -103,8 +103,8 @@ pub async fn revoke_deploy_key(
   key_id : Int64,
   repo : @domain.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_deploy_key
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
@@ -120,8 +120,8 @@ pub async fn key_exists(
   fingerprint : String,
   public_key : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1
     #|FROM ssh_key
     #|WHERE fingerprint = $1
@@ -145,11 +145,11 @@ async fn lock_key(
   id : Int64,
   deploy~ : Bool,
 ) -> Unit {
-  // language = SQL
   let user_sql =
+    // language = SQL
     #|SELECT fingerprint FROM ssh_key WHERE id=$1
-  // language = SQL
   let deploy_sql =
+    // language = SQL
     #|SELECT fingerprint FROM repository_deploy_key WHERE id=$1
   let sql = if deploy { deploy_sql } else { user_sql }
   if tx.query_opt(sql, params=[id]) is Some(row) {

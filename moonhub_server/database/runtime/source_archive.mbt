@@ -1,7 +1,7 @@
 ///|
 pub async fn has_source_ref(client : @database.Database, pin : String) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_run
     #|WHERE source_ref = $1
@@ -33,8 +33,8 @@ pub async fn archive_access(
   now : Int64,
   pinned : ArchiveSource?,
 ) -> ArchiveAccess? {
-  // language = SQL
   let check_archive_chunk_sql =
+    // language = SQL
     #|SELECT live.authorized AS archive_chunk_allowed
     #|FROM (
     $|  \{running_attempt_sql}
@@ -45,8 +45,8 @@ pub async fn archive_access(
     #|  AND live.run_id = $5
     #|  AND live.job_id = $6
     #|  AND live.commit_sha = $7
-  // language = SQL
   let load_archive_source_sql =
+    // language = SQL
     #|SELECT
     #|  live.authorized AS archive_chunk_allowed,
     #|  live.repo_name,

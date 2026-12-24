@@ -25,8 +25,8 @@ pub async fn comment(
   comment_id : Int64,
   merge_id : Int64,
 ) -> Comment? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT actor_id, kind, version, body
     #|FROM merge_activity
     #|WHERE id = $1
@@ -42,8 +42,8 @@ pub async fn replace_comment(
   comment_id : Int64,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_activity
     #|SET kind = $1,
     #|  body = $2

@@ -23,8 +23,8 @@ pub async fn list_mirrors(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[Mirror] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  m.id,
     #|  m.url,
@@ -89,8 +89,8 @@ pub async fn mirror_history(
   repository_id : @domain.RepositoryId,
   id : Int64,
 ) -> Array[Attempt] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*
     #|FROM mirror_attempt a
     #|JOIN repository_mirror m ON m.id = a.mirror_id
@@ -121,8 +121,8 @@ pub async fn mirror_host(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> MirrorHost? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT url, host_keys
     #|FROM repository_mirror
     #|WHERE id = $1
@@ -138,8 +138,8 @@ pub async fn mirror_host(
 
 ///|
 pub async fn find_key(client : @database.Database, id : Int64?) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT mirror_id
     #|FROM mirror_ssh_key
     #|WHERE mirror_id = $1
@@ -153,8 +153,8 @@ pub async fn duplicate_destination(
   url : String,
   id : Int64?,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_mirror
     #|WHERE repository_id = $1
@@ -169,8 +169,8 @@ pub async fn mirror_ids(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Array[Identifier] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_mirror
     #|WHERE repository_id = $1
@@ -192,8 +192,8 @@ pub async fn create_mirror(
   status : String,
   host_keys : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_mirror (
     #|  repository_id,
     #|  creator_id,
@@ -237,8 +237,8 @@ pub async fn update_mirror(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Identifier? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  creator_id = $1,
@@ -289,8 +289,8 @@ pub async fn mirror_active(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Active? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT active
     #|FROM repository_mirror
     #|WHERE id = $1
@@ -303,8 +303,8 @@ pub async fn mirror_active(
 
 ///|
 pub async fn delete_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository_mirror
     #|WHERE id = $1
   tx.execute(sql, params=[id])
@@ -312,8 +312,8 @@ pub async fn delete_mirror(tx : @database.DbTransaction, id : Int64) -> Int32 {
 
 ///|
 pub async fn request_sync(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_mirror
     #|SET
     #|  generation = generation + 1,

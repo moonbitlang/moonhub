@@ -29,8 +29,8 @@ pub async fn merge_checks(
   merge_id : Int64,
   version : Int64,
 ) -> Array[Check] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT c.*
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
@@ -67,8 +67,8 @@ pub async fn ref_actor(
   reference : String,
   source_sha : String,
 ) -> RefActor? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.actor_id
     #|FROM repository_ref_event e
     #|JOIN "user" u ON u.id = e.actor_id
@@ -92,8 +92,8 @@ pub async fn check_generation(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT check_generation
     #|FROM merge_request
     #|WHERE id = $1
@@ -108,8 +108,8 @@ pub async fn approve_execution(
   source_sha : String,
   approved_by : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_execution_approval (merge_request_id, generation, source_sha, user_id)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT DO NOTHING
@@ -134,8 +134,8 @@ pub async fn approved_execution(
   generation : Int64,
   source_sha : String,
 ) -> Approval? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.user_id AS requested_by_user_id
     #|FROM merge_execution_approval a
     #|JOIN "user" u ON u.id = a.user_id
@@ -169,8 +169,8 @@ pub async fn required_paths(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Array[Workflow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT workflow_path
     #|FROM branch_required_check
     #|WHERE repository_id = $1
@@ -185,8 +185,8 @@ pub async fn check_paths(
   version : Int64,
   generation : Int64,
 ) -> Array[Workflow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT workflow_path
     #|FROM merge_check
     #|WHERE merge_request_id = $1
@@ -204,8 +204,8 @@ pub async fn insert_check(
   path : String,
   automatic : Bool,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, automatic)
     #|VALUES ($1, $2, $3, $4, $5)
     #|ON CONFLICT DO NOTHING
@@ -222,8 +222,8 @@ pub async fn request_check(
   path : String,
   explicit : Bool,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_check
     #|SET requested_by_user_id = $1,
     #|  state = 'pending',
@@ -249,8 +249,8 @@ pub async fn poll_checks(
   tx : @database.DbTransaction,
   merge_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_request
     #|SET checks_poll_after = 0
     #|WHERE id = $1
@@ -264,8 +264,8 @@ pub async fn find_version(
   repository_id : @domain.RepositoryId,
   version : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM merge_request
     #|WHERE id = $1
@@ -297,8 +297,8 @@ pub async fn incomplete_check(
   repository_id : @domain.RepositoryId,
   target : String,
 ) -> Incomplete? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT b.workflow_path, COALESCE(c.state, '') AS state
     #|FROM branch_required_check b
     #|JOIN merge_request m ON m.id = $1
@@ -344,8 +344,8 @@ pub async fn queue_merge_check(
   actor_id : @domain.UserId,
   merge_check_id : @ids.MergeCheckId,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_check
     #|SET
     #|  run_number = $1,
@@ -359,8 +359,8 @@ pub async fn queue_merge_check(
 
 ///|
 pub async fn retire_check(tx : @database.DbTransaction, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'cancelled'
@@ -376,8 +376,8 @@ pub async fn skip_queue_check(
   id : @ids.RepositoryId,
   target : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'completed',
     #|  conclusion = 'skipped',
@@ -402,8 +402,8 @@ pub async fn fail_check(
   check_id : Int64,
   requested_by_user_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE merge_check
     #|SET state = 'error',
     #|  last_error = $1

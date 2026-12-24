@@ -10,8 +10,8 @@ pub struct ArtifactRecord {
 
 ///|
 // Bind the consuming run and timestamp first in both Results and REST queries.
-// language = SQL
 let visible_run_artifacts_sql : String =
+  // language = SQL
   #|WITH visible_artifacts AS (
   #|  SELECT a.*
   #|  FROM pipeline_artifact a
@@ -41,8 +41,8 @@ pub async fn parse_expiry(
   tx : @database.DbTransaction,
   text : String,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  CASE
     #|    WHEN value ~ '^[0-9]{4}-' AND pg_input_is_valid(value, 'timestamptz') THEN floor(extract(epoch FROM value::timestamptz))::bigint * 1000
@@ -57,8 +57,8 @@ pub async fn expire_run_artifacts(
   run : @ids.RunId,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'deleted'
     #|WHERE run_id = $1
@@ -72,8 +72,8 @@ pub async fn artifact_exists(
   run : @ids.RunId,
   name : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_artifact
     #|WHERE kind = 'artifact'
@@ -88,8 +88,8 @@ pub async fn artifact_count(
   tx : @database.DbTransaction,
   run : @ids.RunId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_artifact
     #|WHERE kind = 'artifact'
@@ -108,8 +108,8 @@ pub async fn insert_artifact(
   now : Int64,
   expires : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_artifact (
     #|  repository_id,
     #|  run_id,
@@ -133,8 +133,8 @@ pub async fn list_ready(
   run : @ids.RunId,
   now : Int64,
 ) -> Array[ArtifactRecord] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{visible_run_artifacts_sql}
     #|SELECT
     #|  a.*,
@@ -171,8 +171,8 @@ pub async fn find_upload(
   name : String,
   now : Int64,
 ) -> Upload? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_artifact
     #|WHERE kind = 'artifact'
@@ -193,8 +193,8 @@ pub async fn find_upload(
 
 ///|
 pub async fn finalize_upload(tx : @database.DbTransaction, id : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'ready'
     #|WHERE id = $1
@@ -216,8 +216,8 @@ pub async fn find_producer(
   name : String,
   now : Int64,
 ) -> Producer? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{visible_run_artifacts_sql}
     #|SELECT id, run_id
     #|FROM visible_artifacts
@@ -233,8 +233,8 @@ pub async fn find_producer(
 
 ///|
 pub async fn delete_artifact(tx : @database.DbTransaction, id : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_artifact
     #|SET state = 'deleted'
     #|WHERE id = $1

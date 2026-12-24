@@ -11,8 +11,8 @@ pub async fn deploy_key_binding(
   client : @database.Database,
   key_id : Int64,
 ) -> DeployBinding? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id, r.team_id, t.name_key AS owner, r.name,
     #|  k.write_access
     #|FROM repository_deploy_key k

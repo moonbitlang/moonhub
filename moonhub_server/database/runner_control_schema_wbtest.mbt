@@ -1,29 +1,29 @@
 ///|
 async test "baseline defaults provider control configuration" {
-  // language = SQL
   let insert_pipeline_provider_sql =
+    // language = SQL
     #|INSERT INTO pipeline_provider (name, token_hash)
     #|VALUES ('legacy', 'preserved-hash');
-  // language = SQL
   let select_pipeline_provider_sql =
+    // language = SQL
     #|SELECT token_hash, mode, config_revision,
     #|  repository_scope
     #|FROM pipeline_provider
     #|WHERE name = 'legacy'
-  // language = SQL
   let select_pipeline_worker_sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_worker
-  // language = SQL
   let select_repository_mirror_sql =
+    // language = SQL
     #|SELECT *
     #|FROM repository_mirror
-  // language = SQL
   let select_mirror_ref_intent_sql =
+    // language = SQL
     #|SELECT *
     #|FROM mirror_ref_intent
-  // language = SQL
   let select_mirror_attempt_sql =
+    // language = SQL
     #|SELECT *
     #|FROM mirror_attempt
   @async.with_task_group(group => {

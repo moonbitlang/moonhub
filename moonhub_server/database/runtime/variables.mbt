@@ -3,8 +3,8 @@ pub async fn list_variables(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[@v1.Variable] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name, value, version, created_at,
     #|  updated_at
     #|FROM repository_variable
@@ -21,8 +21,8 @@ pub async fn snapshot_variables(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Map[String, String] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name, value
     #|FROM repository_variable
     #|WHERE repository_id = $1
@@ -40,8 +40,8 @@ pub async fn variable_version(
   repository_id : @domain.RepositoryId,
   name : String,
 ) -> @v1.Version? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT version
     #|FROM repository_variable
     #|WHERE repository_id = $1
@@ -59,14 +59,14 @@ pub async fn save_variable(
   value : String,
   version : Int64,
 ) -> @v1.Variable? {
-  // language = SQL
   let create =
+    // language = SQL
     #|INSERT INTO repository_variable (repository_id, name, value)
     #|VALUES ($1, $2, $3)
     #|ON CONFLICT DO NOTHING
     #|RETURNING name, value, version, created_at, updated_at
-  // language = SQL
   let update =
+    // language = SQL
     #|UPDATE repository_variable
     #|SET value = $3, version = DEFAULT,
     #|    updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
@@ -87,8 +87,8 @@ pub async fn delete_variable(
   name : String,
   version : @v1.Version,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository_variable
     #|WHERE repository_id = $1
     #|  AND name = $2

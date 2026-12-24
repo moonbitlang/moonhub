@@ -4,8 +4,8 @@ pub async fn queue_eligible(
   requested_by_user_id : @ids.UserId,
   repository_id : @ids.RepositoryId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT repo.id
     #|FROM repository repo
     #|JOIN "user" u ON u.id = $1
@@ -43,8 +43,8 @@ pub async fn queue_jobs(
   client : @database.Database,
   id : @ids.RunId,
 ) -> Array[QueueJob] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id, job_key, status, requires_containers
     #|FROM pipeline_job
     #|WHERE run_id = $1
@@ -55,8 +55,8 @@ pub async fn queue_jobs(
 
 ///|
 pub async fn job_waiting(client : @database.Database, id : Int64) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_job_deployment
     #|WHERE job_id = $1
@@ -70,8 +70,8 @@ pub async fn concurrency_wait(
   id : @ids.RunId,
   source_id : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_concurrency_slot
     #|WHERE run_id = $1
@@ -82,8 +82,8 @@ pub async fn concurrency_wait(
 
 ///|
 pub async fn blocked_job(client : @database.Database, id : Int64) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT j.id
     #|FROM pipeline_job j
     #|WHERE j.id = $1
@@ -103,8 +103,8 @@ pub async fn has_provider(
   client : @database.Database,
   repository_id : @ids.RepositoryId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT p.id
     #|FROM pipeline_provider p
     #|WHERE p.revoked = FALSE
@@ -127,8 +127,8 @@ pub async fn has_routing(
   client : @database.Database,
   job_id : @ids.JobId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_job_runner_group
     #|WHERE job_id = $1
@@ -140,8 +140,8 @@ pub async fn assigned_provider(
   client : @database.Database,
   job_id : @ids.JobId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_provider_job_group
     #|WHERE job_id = $1
@@ -172,8 +172,8 @@ pub async fn provider_candidates(
   job_id : @ids.JobId,
   repository_id : @ids.RepositoryId,
 ) -> Array[ProviderCandidate] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  p.paused,
     #|  p.last_seen_ms,
@@ -222,8 +222,8 @@ pub async fn has_matching_provider(
   client : @database.Database,
   job_id : @ids.JobId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT job_id
     #|FROM pipeline_job_environment
     #|WHERE job_id = $1
@@ -237,8 +237,8 @@ pub async fn online_provider(
   repository_id : @ids.RepositoryId,
   cutoff : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1
     #|FROM pipeline_provider_job_routing route
     #|JOIN pipeline_provider_environment e ON e.id = route.environment_id

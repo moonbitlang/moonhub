@@ -1,20 +1,20 @@
 ///|
 async test "baseline preserves display preferences and account timestamps" {
-  // language = SQL
   let update_user_sql =
+    // language = SQL
     #|UPDATE "user"
     #|SET created_at = '2024-01-02 03:04:05'
     #|WHERE id = 1;
-  // language = SQL
   let list_preferences_sql =
+    // language = SQL
     #|SELECT *
     #|FROM user_preferences
-  // language = SQL
   let insert_user_preferences_sql =
+    // language = SQL
     #|INSERT INTO user_preferences (user_id, time_zone)
     #|VALUES (1, 'Asia/Shanghai')
-  // language = SQL
   let select_user_preferences_sql =
+    // language = SQL
     #|SELECT time_zone
     #|FROM user_preferences
     #|WHERE user_id = 1

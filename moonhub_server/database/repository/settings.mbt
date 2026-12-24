@@ -8,8 +8,8 @@ pub struct Access {
 }
 
 ///|
-// language = SQL
 let select_repository_access_sql : String =
+  // language = SQL
   #|SELECT r.id, r.team_id, r.visibility, u.is_site_admin, m.role
   #|FROM repository r
   #|JOIN team t ON t.id = r.team_id
@@ -45,8 +45,8 @@ pub async fn set_visibility(
   target : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository
     #|SET
     #|  visibility = $1,
@@ -57,8 +57,8 @@ pub async fn set_visibility(
 
 ///|
 pub async fn active_run(client : @database.DbReadSnapshot, id : Int64) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_current_run
     #|WHERE repository_id = $1
@@ -72,8 +72,8 @@ pub async fn syncing_mirror(
   client : @database.DbReadSnapshot,
   id : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_mirror
     #|WHERE repository_id = $1
@@ -87,8 +87,8 @@ pub async fn sending_webhook(
   client : @database.DbReadSnapshot,
   id : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT d.id
     #|FROM webhook_delivery d
     #|JOIN repository_webhook h ON h.id = d.webhook_id
@@ -103,8 +103,8 @@ pub async fn sending_email(
   client : @database.DbReadSnapshot,
   id : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.id
     #|FROM email_outbox e
     #|JOIN collaboration_notification n ON n.id = e.notification_id
@@ -130,8 +130,8 @@ pub async fn queue_git_cleanup(
   name : String,
   path : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path)
     #|VALUES ($1, $2, $3, 'git', $4, $5)
   tx.execute(sql, params=[id, owner, name, id, path])
@@ -144,8 +144,8 @@ pub async fn queue_mirror_cleanup(
   name : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path)
     #|SELECT repository_id, $1, $2, 'mirror', id,
     #|  '.mirrors/' || id
@@ -159,8 +159,8 @@ pub async fn delete_repository(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository
     #|WHERE id = $1
   tx.execute(sql, params=[id])
@@ -172,8 +172,8 @@ pub async fn pending_cleanup(
   owner : String,
   name : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_file_garbage
     #|WHERE owner = $1
@@ -188,8 +188,8 @@ pub async fn incoming_transfer(
   owner : String,
   name : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT x.repository_id
     #|FROM repository_transfer x
     #|JOIN team t ON t.id = x.target_team_id
@@ -206,13 +206,13 @@ pub async fn access_tx(
   name : String,
   exclusive~ : Bool = false,
 ) -> Access? {
-  // language = SQL
   let membership =
+    // language = SQL
     #|SELECT m.role FROM team_member m JOIN team t ON t.id=m.team_id
     #|WHERE t.name_key=$1 AND m.user_id=$2 FOR SHARE OF m
   let mode = if exclusive { "UPDATE" } else { "KEY SHARE" }
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{select_repository_access_sql}
     $|FOR \{mode} OF r FOR SHARE OF u, t
   if exclusive {

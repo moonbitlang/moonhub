@@ -1,14 +1,14 @@
 ///|
-// language = SQL
 let select_pipeline_run_sql : String =
+  // language = SQL
   #|SELECT *
   #|FROM pipeline_run
   #|WHERE id = 1
 
 ///|
 async test "baseline cascades job outputs when deleting runs" {
-  // language = SQL
   let insert_user_sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'legacy', 'Legacy', 'hash');
     #|
@@ -57,21 +57,21 @@ async test "baseline cascades job outputs when deleting runs" {
     #|
     #|INSERT INTO pipeline_job_attempt (id, job_id, number, status, conclusion, result_hash, finished_at)
     #|VALUES (1, 1, 1, 'completed', 'success', 'old-hash', '2026-11-06');
-  // language = SQL
   let select_pipeline_job_attempt_sql =
+    // language = SQL
     #|SELECT result_hash
     #|FROM pipeline_job_attempt
     #|WHERE id = 1
-  // language = SQL
   let insert_pipeline_job_output_sql =
+    // language = SQL
     #|INSERT INTO pipeline_job_output (job_id, attempt_id, outputs_json)
     #|VALUES (1, 1, '{}')
-  // language = SQL
   let delete_pipeline_run_sql =
+    // language = SQL
     #|DELETE FROM pipeline_run
     #|WHERE id = 1
-  // language = SQL
   let select_pipeline_job_output_sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_job_output
   @async.with_task_group(group => {

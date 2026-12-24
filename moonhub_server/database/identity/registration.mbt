@@ -10,8 +10,8 @@ pub(all) struct RegistrationCode {
 }
 
 ///|
-// language = SQL
 let registration_code_rows : String =
+  // language = SQL
   #|SELECT
   #|  c.id,
   #|  c.code,
@@ -41,8 +41,8 @@ fn registration_code_from_row(row : @pgclient.Row) -> RegistrationCode raise {
 }
 
 ///|
-// language = SQL
 let filtered : String =
+  // language = SQL
   $|WITH codes AS (\{registration_code_rows}),
   #|  filtered AS (
   #|    SELECT *
@@ -60,8 +60,8 @@ pub async fn count_codes(
   status : String,
   query : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{filtered}
     #|SELECT count(*) AS total
     #|FROM filtered
@@ -77,8 +77,8 @@ pub async fn list_codes(
   page_size : Int64,
   offset : Int64,
 ) -> Array[RegistrationCode] {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{filtered}
     #|SELECT *
     #|FROM filtered
@@ -95,8 +95,8 @@ pub async fn find_code(
   client : @database.Database,
   id : Int64,
 ) -> RegistrationCode? {
-  // language = SQL
   let sql =
+    // language = SQL
     $|\{registration_code_rows}
     #|WHERE c.id = $1
   client.query_opt(sql, params=[id]).map(row => registration_code_from_row(row))
@@ -109,8 +109,8 @@ pub async fn insert_code(
   mnemonic : String,
   user_id : @domain.UserId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO registration_code (code, mnemonic, created_by_user_id)
     #|VALUES ($1, $2, $3)
   tx.execute(sql, params=[code, mnemonic, user_id.0])
@@ -122,8 +122,8 @@ pub async fn set_mnemonic(
   mnemonic : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET mnemonic = $1
     #|WHERE id = $2
@@ -132,8 +132,8 @@ pub async fn set_mnemonic(
 
 ///|
 pub async fn revoke_code(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET revoked_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
@@ -149,8 +149,8 @@ pub async fn redeem_code(
   user_id : @domain.UserId,
   code_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE registration_code
     #|SET
     #|  redeemed_by_user_id = $1,
@@ -167,8 +167,8 @@ pub async fn available_code(
   tx : @database.DbTransaction,
   code : String,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM registration_code
     #|WHERE code = $1
@@ -190,8 +190,8 @@ pub async fn recent_verifications(
   tx : @database.DbTransaction,
   code_id : Int64,
 ) -> RecentRequests {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  COUNT(*) AS count,
     #|  COALESCE(
@@ -219,8 +219,8 @@ pub async fn insert_verification(
   email : String,
   token_hash : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO registration_email_verification (registration_code_id, browser_hash, email, token_hash)
     #|VALUES ($1, $2, $3, $4)
     #|RETURNING id
@@ -233,8 +233,8 @@ pub async fn registration_email(
   client : @database.Database,
   browser_hash : String,
 ) -> String? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT v.email
     #|FROM registration_email_verification v
     #|JOIN registration_code c ON c.id = v.registration_code_id
@@ -260,8 +260,8 @@ pub async fn find_verification(
   tx : @database.DbTransaction,
   browser_hash : String,
 ) -> Verification? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT v.email, v.registration_code_id,
     #|  v.token_hash
     #|FROM registration_email_verification v
@@ -287,8 +287,8 @@ pub async fn username_reserved(
   tx : @database.DbTransaction,
   name_key : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1
     #|FROM team
     #|WHERE name_key = $1
@@ -312,8 +312,8 @@ pub async fn register_user(
   email : String,
   password_hash : String,
 ) -> @domain.UserId? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO "user" (name_key, display_name, email, password_hash)
     #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT DO NOTHING

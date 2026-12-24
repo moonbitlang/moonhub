@@ -6,8 +6,8 @@ pub struct Name {
 
 ///|
 pub async fn local_name(client : @database.Database, id : Int64) -> Name? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT t.name_key AS owner, r.name
     #|FROM repository AS r
     #|JOIN team AS t ON t.id = r.team_id
@@ -32,8 +32,8 @@ pub async fn local_id(
   owner : String,
   name : String,
 ) -> Identifier? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository AS r
     #|JOIN team AS t ON t.id = r.team_id
@@ -51,8 +51,8 @@ pub async fn pin_local(
   id : Int64,
   source_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_job
     #|SET source_kind = 'local',
     #|  source_repository_id = $1
@@ -62,8 +62,8 @@ pub async fn pin_local(
 
 ///|
 pub async fn pin_external(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_job
     #|SET source_kind = 'external'
     #|WHERE repository_id = $1

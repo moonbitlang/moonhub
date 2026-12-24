@@ -29,8 +29,8 @@ pub async fn workers(
   tx : @database.DbReadSnapshot,
   provider_id : Int64,
 ) -> Array[WorkerViewRecord] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  w.*,
     #|  (
@@ -69,8 +69,8 @@ pub async fn queued_job_count(
   id : Int64,
   version : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS count
     #|FROM (
     $|  \{provider_job_candidates}
@@ -89,8 +89,8 @@ pub async fn registration_provider(
   name : String,
   hash : String,
 ) -> ProviderRecord? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_provider
     #|WHERE name = $1
@@ -114,8 +114,8 @@ pub async fn provider_labels(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Array[ProviderLabel] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT label
     #|FROM pipeline_provider_label
     #|WHERE provider_id = $1
@@ -124,8 +124,8 @@ pub async fn provider_labels(
 
 ///|
 pub async fn active_attempt(tx : @database.DbTransaction, id : Int64) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job_attempt
     #|WHERE provider_id = $1
@@ -143,8 +143,8 @@ pub async fn register_controller(
   config : Map[String, String],
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET
     #|  mode = $1,
@@ -166,8 +166,8 @@ pub async fn register_controller(
 }
 
 ///|
-// language = SQL
 let select_pipeline_provider_sql : String =
+  // language = SQL
   #|SELECT *
   #|FROM pipeline_provider
   #|WHERE id = $1
@@ -187,8 +187,8 @@ pub async fn update_configuration(
   config : Map[String, String],
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET config_json = $1,
     #|  config_revision = config_revision + 1,
@@ -204,8 +204,8 @@ pub async fn publish_configuration(
   config : Map[String, String],
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET
     #|  config_schema = $1,
@@ -222,8 +222,8 @@ pub async fn publish_configuration(
 
 ///|
 pub async fn config_revision(tx : @database.DbTransaction, id : Int64) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT config_revision
     #|FROM pipeline_provider
     #|WHERE id = $1
@@ -236,8 +236,8 @@ pub async fn drain_stale_workers(
   id : Int64,
   cutoff : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_worker
     #|SET draining = TRUE,
     #|  state = 'failed'
@@ -265,8 +265,8 @@ pub async fn sync_controller(
   protocol : Int64,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_provider
     #|SET
     #|  controller_id = $1,
@@ -298,8 +298,8 @@ pub async fn worker_key(
   id : Int64,
   key : String,
 ) -> WorkerKey? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT token_hash
     #|FROM pipeline_worker
     #|WHERE provider_id = $1
@@ -315,8 +315,8 @@ pub async fn register_worker(
   hash : String,
   now : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_worker (provider_id, worker_key, token_hash, last_seen_ms, idle_since_ms)
     #|VALUES ($1, $2, $3, $4, $5)
   tx.execute(sql, params=[id, key, hash, now, now])
@@ -328,8 +328,8 @@ pub async fn worker_view(
   id : Int64,
   key : String,
 ) -> WorkerViewRecord {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  w.*,
     #|  (
@@ -349,8 +349,8 @@ pub async fn worker_by_token(
   tx : @database.DbTransaction,
   hash : String,
 ) -> WorkerRecord? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  w.*,
     #|  p.paused,
@@ -377,8 +377,8 @@ pub async fn has_environment(
   environment_id : Int64,
   provider_id : Int64,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT 1
     #|FROM pipeline_provider_environment
     #|WHERE id = $1
@@ -389,8 +389,8 @@ pub async fn has_environment(
 
 ///|
 pub async fn worker_busy(tx : @database.DbTransaction, id : Int64) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job_attempt
     #|WHERE worker_id = $1
@@ -409,8 +409,8 @@ pub async fn sync_worker(
   prepared : Array[String],
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_worker
     #|SET
     #|  state = $1,
@@ -437,8 +437,8 @@ pub async fn drain_worker(
   worker_id : Int64,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_worker
     #|SET draining = TRUE
     #|WHERE id = $1
@@ -453,8 +453,8 @@ pub async fn isolate_worker(
   worker_id : Int64,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_worker
     #|SET isolation_revision = $1
     #|WHERE id = $2
@@ -494,8 +494,8 @@ pub async fn queued_environment(
   version : Int64,
   cursor : Int64,
 ) -> HistoricalEnvironment? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.id, e.environment_json
     #|FROM (
     $|  \{provider_job_candidates}

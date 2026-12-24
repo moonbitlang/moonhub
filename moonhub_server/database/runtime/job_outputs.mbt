@@ -3,8 +3,8 @@ pub async fn output_merge_number(
   tx : @database.DbTransaction,
   id : @ids.RunId,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT m.number
     #|FROM pipeline_current_run r
     #|LEFT JOIN merge_check c ON c.id = r.merge_check_id
@@ -41,8 +41,8 @@ pub async fn job_needs(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> Array[JobNeed] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT
     #|  j.job_key,
     #|  j.matrix_group,
@@ -75,8 +75,8 @@ pub async fn insert_outputs(
   id : @ids.AttemptId,
   outputs : Map[String, String],
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_job_output (job_id, attempt_id, outputs_json)
     #|VALUES ($1, $2, $3)
   tx.execute(sql, params=[job_id.0, id.0, ToJson::to_json(outputs).stringify()])
@@ -87,8 +87,8 @@ pub async fn output_bytes(
   tx : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(SUM(octet_length(COALESCE(o.outputs_json, c.outputs_json))), 0) AS bytes
     #|FROM pipeline_job j
     #|LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id = j.id

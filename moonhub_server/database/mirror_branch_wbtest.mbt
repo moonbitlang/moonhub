@@ -1,15 +1,15 @@
 ///|
 async test "PostgreSQL current mirrors preserve full mirrors and schedule exact branch changes" {
-  // language = SQL
   let insert_full_mirror_sql =
+    // language = SQL
     #|INSERT INTO repository_mirror (repository_id, creator_id, url, active, force_push, prune, status)
     #|VALUES (1, 1, 'git@source.example:org/full.git', TRUE, TRUE, TRUE, 'succeeded');
-  // language = SQL
   let select_mirror_options_sql =
+    // language = SQL
     #|SELECT branch, force_push, prune
     #|FROM repository_mirror
-  // language = SQL
   let insert_repository_mirror_sql =
+    // language = SQL
     #|INSERT INTO repository_mirror (repository_id, creator_id, url, active, force_push, prune, status, branch)
     #|VALUES
     #|  (
@@ -61,13 +61,13 @@ async test "PostgreSQL current mirrors preserve full mirrors and schedule exact 
     #|
     #|UPDATE mirror_ref_intent
     #|SET state = 'ready';
-  // language = SQL
   let select_generations_sql =
+    // language = SQL
     #|SELECT generation
     #|FROM repository_mirror
     #|ORDER BY id
-  // language = SQL
   let insert_merge_request_sql =
+    // language = SQL
     #|INSERT INTO merge_request (id, repository_id, number, author_id, title, source_branch, target_branch)
     #|VALUES
     #|  (1, 1, 1, 1, 'First', 'topic', 'feature/next'),
@@ -76,12 +76,12 @@ async test "PostgreSQL current mirrors preserve full mirrors and schedule exact 
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind)
     #|VALUES (1, 1, 'merged'),
     #|  (2, 1, 'opened');
-  // language = SQL
   let insert_merge_activity_sql =
+    // language = SQL
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind)
     #|VALUES (2, 1, 'merged')
-  // language = SQL
   let select_statuses_sql =
+    // language = SQL
     #|SELECT status
     #|FROM repository_mirror
     #|ORDER BY id
@@ -112,8 +112,8 @@ async test "PostgreSQL current mirrors preserve full mirrors and schedule exact 
       "pending", "syncing", "pending", "disabled", "succeeded",
     ])
     for change in ["branch=''", "force_push=TRUE", "prune=TRUE"] {
-      // language = SQL
       let update_repository_mirror_sql =
+        // language = SQL
         #|UPDATE repository_mirror
         $|SET \{change}
         #|WHERE branch = 'main'

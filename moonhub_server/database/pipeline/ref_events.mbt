@@ -22,8 +22,8 @@ fn decode_ref_candidate(row : @pgclient.Row) -> RefCandidate raise {
 
 ///|
 pub async fn next_ref(client : @database.Database) -> RefCandidate? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner
     #|FROM repository_ref_event e
     #|JOIN repository r ON r.id = e.repository_id
@@ -38,8 +38,8 @@ pub async fn next_ref(client : @database.Database) -> RefCandidate? {
 
 ///|
 pub async fn defer_ref(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_ref_event
     #|SET
     #|  retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 30,
@@ -77,8 +77,8 @@ fn decode_ref_event(row : @pgclient.Row) -> RefEvent raise {
 
 ///|
 pub async fn ref_event(client : @database.Database, id : Int64) -> RefEvent {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.*, u.name_key AS actor_name,
     #|  r.pipeline_push_enabled
     #|FROM repository_ref_event e
@@ -94,8 +94,8 @@ pub async fn triggered_run(
   id : Int64,
   path : String,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_run
     #|WHERE trigger_event_id = $1
@@ -109,8 +109,8 @@ pub async fn fail_ref(
   error : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_ref_event
     #|SET state = 'processed',
     #|  last_error = $1
@@ -121,8 +121,8 @@ pub async fn fail_ref(
 
 ///|
 pub async fn complete_ref(client : @database.Database, id : Int64) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE repository_ref_event
     #|SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 1
     #|WHERE id = $1
@@ -136,8 +136,8 @@ pub async fn current_ref(
   id : Int64,
   repository_id : @ids.RepositoryId,
 ) -> Unit? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT e.id
     #|FROM repository_ref_event e
     #|JOIN repository r ON r.id = e.repository_id

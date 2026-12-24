@@ -17,26 +17,26 @@ async fn ensure_template(
   config : Map[String, Json],
   dir : String,
 ) -> Unit {
-  // language = SQL
   let budget =
+    // language = SQL
     #|SET LOCAL lock_timeout='2min'
-  // language = SQL
   let ready =
+    // language = SQL
     #|SELECT datallowconn
     #|FROM pg_database
     #|WHERE datname = 'moonhub_fixture'
-  // language = SQL
   let create_moonhub_fixture_sql =
+    // language = SQL
     #|CREATE DATABASE moonhub_fixture TEMPLATE template0
-  // language = SQL
   let drop_moonhub_fixture_sql =
+    // language = SQL
     #|DROP DATABASE moonhub_fixture
     #|WITH (FORCE)
-  // language = SQL
   let alter_moonhub_fixture_sql =
+    // language = SQL
     #|ALTER DATABASE moonhub_fixture ALLOW_CONNECTIONS false
-  // language = SQL
   let insert_fixture_times_sql =
+    // language = SQL
     #|INSERT INTO fixture_times (scenario, elapsed_ms)
     #|VALUES ('Template initialization', $1)
   if admin.query_opt(ready) is Some(row) &&
@@ -87,8 +87,8 @@ pub async fn[G] test_database_config(
   group : @async.TaskGroup[G],
   initialized~ : Bool = false,
 ) -> String {
-  // language = SQL
   let generate_name_sql =
+    // language = SQL
     #|SELECT 'test_' || replace(gen_random_uuid()::text, '-', '') AS name
   guard @env.get_env_var("MOONHUB_TEST_POSTGRES_CONFIG") is Some(path) &&
     !path.is_empty() else {
@@ -117,13 +117,13 @@ pub async fn[G] test_database_config(
         } else {
           "template0"
         }
-        // language = SQL
         let create_database_sql =
+          // language = SQL
           $|CREATE DATABASE \{name} TEMPLATE \{template}
         admin.batch_execute(create_database_sql)
       } else {
-        // language = SQL
         let create_schema_sql =
+          // language = SQL
           $|CREATE SCHEMA \{name}
         admin.batch_execute(create_schema_sql)
       }
@@ -137,14 +137,14 @@ pub async fn[G] test_database_config(
             )
             defer db.close()
             if clone_databases {
-              // language = SQL
               let drop_database_sql =
+                // language = SQL
                 $|DROP DATABASE \{name}
                 #|WITH (FORCE)
               db.batch_execute(drop_database_sql)
             } else {
-              // language = SQL
               let drop_schema_sql =
+                // language = SQL
                 $|DROP SCHEMA \{name} CASCADE
               db.batch_execute(drop_schema_sql)
             }
@@ -186,8 +186,8 @@ pub async fn with_ssh_test_db(
   fresh~ : Bool = false,
   connections~ : Int32 = 8,
 ) -> Unit {
-  // language = SQL
   let insert_user_sql =
+    // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
     #|VALUES
     #|  (1, 'alice', 'Alice', 'test', FALSE),
@@ -210,8 +210,8 @@ pub async fn with_ssh_test_db(
     #|INSERT INTO repository (team_id, name, visibility)
     #|VALUES (1, 'demo', 'private'),
     #|  (1, 'public', 'public');
-  // language = SQL
   let reset_sequences_sql =
+    // language = SQL
     #|SELECT setval(pg_get_serial_sequence('"user"', 'id'), 3);
     #|
     #|SELECT setval(pg_get_serial_sequence('team', 'id'), 4);

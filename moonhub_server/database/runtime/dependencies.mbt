@@ -6,8 +6,8 @@ pub async fn grant_version(
   target : String,
   reference : String,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT version
     #|FROM pipeline_dependency_grant
     #|WHERE repository_id = $1
@@ -24,8 +24,8 @@ pub async fn grant_count(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_dependency_grant
     #|WHERE repository_id = $1
@@ -42,8 +42,8 @@ pub async fn delete_grant(
   reference : String,
   version : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_dependency_grant
     #|WHERE repository_id = $1
     #|  AND kind = $2
@@ -62,8 +62,8 @@ pub async fn insert_grant(
   source : @domain.RepositoryId?,
   credential : String?,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_dependency_grant (
     #|  repository_id,
     #|  kind,
@@ -92,8 +92,8 @@ pub async fn set_grant_revision(
   tx : @database.DbTransaction,
   revision : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_dependency_grant
     #|SET version = id
     #|WHERE id = $1
@@ -105,8 +105,8 @@ pub async fn grants(
   c : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[@v1.DependencyGrant] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT kind, target, reference,
     #|  version
     #|FROM pipeline_dependency_grant
@@ -127,8 +127,8 @@ pub async fn dependency_runtime_count(
   tx : @database.DbTransaction,
   attempt_id : AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_dependency_runtime
     #|WHERE attempt_id = $1
@@ -144,8 +144,8 @@ pub async fn insert_dependency_runtime(
   execution_id : String,
   deadline : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_dependency_runtime (token_hash, attempt_id, execution_id, expires_ms)
     #|VALUES ($1, $2, $3, $4)
   tx.execute(sql, params=[token_hash, attempt_id.0, execution_id, deadline])
@@ -179,8 +179,8 @@ pub async fn active_dependency(
   token_hash : String,
   now : Int64,
 ) -> DependencyCredential? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_dependency_runtime
     #|WHERE token_hash = $1
@@ -198,8 +198,8 @@ pub async fn dependency_requests(
   tx : @database.DbTransaction,
   attempt_id : AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(SUM(requests)::bigint, 0) n
     #|FROM pipeline_dependency_runtime
     #|WHERE attempt_id = $1
@@ -212,8 +212,8 @@ pub async fn count_dependency_request(
   tx : @database.DbTransaction,
   token_hash : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_dependency_runtime
     #|SET requests = requests + 1
     #|WHERE token_hash = $1
@@ -225,8 +225,8 @@ pub async fn dependency_run(
   tx : @database.DbTransaction,
   run_id : RunId,
 ) -> @ids.PublicRunId {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(public_run_id, id) id
     #|FROM pipeline_current_run
     #|WHERE id = $1
@@ -269,8 +269,8 @@ pub async fn find_dependency_grant(
   target : String,
   reference : String,
 ) -> DependencyGrant? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM pipeline_dependency_grant
     #|WHERE repository_id = $1
@@ -297,8 +297,8 @@ pub async fn source_repo_matches(
   name : String,
   owner : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT r.id
     #|FROM repository r
     #|JOIN team t ON t.id = r.team_id
@@ -310,8 +310,8 @@ pub async fn source_repo_matches(
 }
 
 ///|
-// language = SQL
 let select_pipeline_dependency_snapshot_sql : String =
+  // language = SQL
   #|SELECT sha
   #|FROM pipeline_dependency_snapshot
   #|WHERE public_run_id = $1
@@ -342,8 +342,8 @@ pub async fn dependency_snapshot_count(
   tx : @database.DbTransaction,
   public_id : @ids.PublicRunId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) n
     #|FROM pipeline_dependency_snapshot
     #|WHERE public_run_id = $1
@@ -360,8 +360,8 @@ pub async fn pin_dependency(
   reference : String,
   sha : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_dependency_snapshot
     #|VALUES ($1, $2, $3, $4, $5)
     #|ON CONFLICT DO NOTHING

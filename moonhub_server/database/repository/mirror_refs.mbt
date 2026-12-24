@@ -7,8 +7,8 @@ pub async fn prepare_mirror_ref(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO mirror_ref_intent (repository_id, source_key, reference, old_sha, new_sha, state)
     #|SELECT $1, $2, $3, $4, $5, 'prepared'
     #|WHERE EXISTS (
@@ -40,8 +40,8 @@ pub async fn finish_mirror_ref(
   old_sha : String,
   new_sha : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE mirror_ref_intent
     #|SET state = $1
     #|WHERE repository_id = $2
@@ -73,8 +73,8 @@ pub async fn mirror_refs(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Array[RefIntent] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT *
     #|FROM mirror_ref_intent
     #|WHERE repository_id = $1
@@ -96,8 +96,8 @@ pub async fn recover_mirror_ref(
   state : String,
   id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE mirror_ref_intent
     #|SET state = $1
     #|WHERE id = $2
@@ -110,8 +110,8 @@ pub async fn cleanup_mirror_refs(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM mirror_ref_intent
     #|WHERE repository_id = $1
     #|  AND state <> 'prepared'

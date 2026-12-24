@@ -3,8 +3,8 @@ pub async fn deployment_snapshot(
   client : @database.Database,
   run_id : @ids.RunId,
 ) -> String {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT data_json
     #|FROM pipeline_run_deployment_snapshot
     #|WHERE run_id = $1
@@ -13,8 +13,8 @@ pub async fn deployment_snapshot(
 
 ///|
 pub async fn seed_environment(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_deployment_environment (id, repository_id, name, reviewers_json)
     #|VALUES (1, 1, 'one', '[]');
     #|
@@ -29,8 +29,8 @@ pub async fn seed_environment_variable(
   client : @database.Database,
   value : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO deployment_environment_variable (environment_id, name, value)
     #|VALUES (1, 'F', $1)
   client.execute(sql, params=[value])
@@ -38,8 +38,8 @@ pub async fn seed_environment_variable(
 
 ///|
 pub async fn extend_environment_value(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE deployment_environment_variable
     #|SET value = value || 'x'
     #|WHERE name = 'F'
@@ -51,8 +51,8 @@ pub async fn delete_deployment_snapshot(
   client : @database.Database,
   first_id : @ids.RunId,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM pipeline_run_deployment_snapshot
     #|WHERE run_id = $1
   client.execute(sql, params=[first_id.0])
@@ -60,8 +60,8 @@ pub async fn delete_deployment_snapshot(
 
 ///|
 pub async fn reset_environment_data(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE deployment_environment_variable
     #|SET value = ''
     #|WHERE name = 'F';
@@ -85,8 +85,8 @@ pub async fn set_environment_value(
   value : String,
   environment_id : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE deployment_environment_variable
     #|SET value = $1
     #|WHERE name = 'F'
@@ -96,8 +96,8 @@ pub async fn set_environment_value(
 
 ///|
 pub async fn grow_environment_values(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE deployment_environment_variable
     #|SET value = value || 'x'
     #|WHERE name = 'F'
@@ -110,8 +110,8 @@ pub async fn run_finish_time(
   client : @database.DbTransaction,
   run_id : @ids.RunId,
 ) -> Int64? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT finished_at_ms
     #|FROM pipeline_run
     #|WHERE id = $1
@@ -123,8 +123,8 @@ pub async fn seed_display_runs(
   client : @database.Database,
   sha : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO merge_request (
     #|  id,
     #|  repository_id,
@@ -174,8 +174,8 @@ pub async fn seed_display_run(
   sha : String,
   source_ref : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  repository_id,
     #|  number,
@@ -202,8 +202,8 @@ pub struct VariableAuditRow {
 pub async fn variable_audit(
   client : @database.Database,
 ) -> Array[VariableAuditRow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT kind, detail
     #|FROM repository_audit
     #|WHERE kind LIKE 'variable_%'
@@ -219,8 +219,8 @@ pub struct PublicRepositoryRow {
 pub async fn public_repository(
   client : @database.Database,
 ) -> PublicRepositoryRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository
     #|WHERE name = 'public'
@@ -230,8 +230,8 @@ pub async fn public_repository(
 
 ///|
 pub async fn delete_variables(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM repository_variable
     #|WHERE repository_id = 1
   client.execute(sql)
@@ -246,8 +246,8 @@ pub struct ReadyArtifactCountRow {
 pub async fn ready_artifact_count(
   client : @database.Database,
 ) -> ReadyArtifactCountRow {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_artifact
     #|WHERE state = 'ready'
@@ -266,8 +266,8 @@ pub async fn seed_windows_run(
   definition_json : String,
   context_json : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_run (
     #|  repository_id,
     #|  number,
@@ -305,8 +305,8 @@ pub async fn seed_windows_run(
 
 ///|
 pub async fn seed_windows_cache(client : @database.Database) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_cache_scope (run_id, scope, base_scope, default_scope)
     #|VALUES (1, 'v10:refs/pull/1/merge', 'v10:refs/heads/main', 'v10:refs/heads/main')
   client.execute(sql)
@@ -318,8 +318,8 @@ pub async fn seed_windows_job(
   job_key : String,
   ordinal : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_job (run_id, job_key, ordinal, status)
     #|VALUES (1, $1, $2, 'queued')
   client.execute(sql, params=[job_key, ordinal])
@@ -330,8 +330,8 @@ pub async fn job_id_for_key(
   client : @database.Database,
   job_id : String,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM pipeline_job
     #|WHERE job_key = $1
@@ -344,8 +344,8 @@ pub async fn add_job_label(
   id : Int64,
   label : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_job_label (job_id, label)
     #|VALUES ($1, $2)
   client.execute(sql, params=[id, label])
@@ -353,8 +353,8 @@ pub async fn add_job_label(
 
 ///|
 pub async fn successful_job_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_job
     #|WHERE status = 'completed'
@@ -364,8 +364,8 @@ pub async fn successful_job_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn ready_file_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_artifact
     #|WHERE kind = 'artifact'
@@ -376,8 +376,8 @@ pub async fn ready_file_count(client : @database.Database) -> Int64 {
 
 ///|
 pub async fn ready_cache_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COUNT(*) AS count
     #|FROM pipeline_cache
     #|WHERE state = 'ready'
@@ -394,8 +394,8 @@ pub async fn attempt_logs(
   client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Array[AttemptLogsRow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT content
     #|FROM pipeline_log_chunk
     #|WHERE attempt_id = $1
@@ -414,8 +414,8 @@ pub async fn job_outputs(
   client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Array[JobOutputsRow] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT outputs_json
     #|FROM pipeline_job_output
     #|WHERE attempt_id = $1
@@ -429,8 +429,8 @@ pub async fn run_repository(
   client : @database.Database,
   run_id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT repository_id
     #|FROM pipeline_run
     #|WHERE id = $1
@@ -439,8 +439,8 @@ pub async fn run_repository(
 
 ///|
 pub async fn hide_provider_labels(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|ALTER TABLE pipeline_provider_label RENAME TO unavailable_provider_label
   client.batch_execute(sql)
 }
@@ -450,8 +450,8 @@ pub async fn exhaust_dependency_requests(
   client : @database.Database,
   token_hash : String,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_dependency_runtime
     #|SET requests = 4095
     #|WHERE token_hash = $1
@@ -460,8 +460,8 @@ pub async fn exhaust_dependency_requests(
 
 ///|
 pub async fn blocked_writers(tx : @database.DbTransaction) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH RECURSIVE blocked(pid) AS (
     #|  SELECT pg_backend_pid()
     #|  UNION
@@ -477,16 +477,16 @@ pub async fn hold_runner_group(
   tx : @database.DbTransaction,
   name : String,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id FROM pipeline_runner_group WHERE name = $1 FOR UPDATE
   ignore(tx.query_one(sql, params=[name]))
 }
 
 ///|
 pub async fn fill_variable_quota(pool : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO repository_variable(repository_id, name, value)
     #|SELECT 1, 'KEY_' || i, '' FROM generate_series(1,499) i
   ignore(pool.execute(sql))
@@ -494,8 +494,8 @@ pub async fn fill_variable_quota(pool : @database.Database) -> Unit {
 
 ///|
 pub async fn mark_reconciliation_page(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_reconciliation SET after_id = 1, upper_id = 1
   client.batch_execute(sql)
 }
@@ -504,8 +504,8 @@ pub async fn mark_reconciliation_page(client : @database.Database) -> Unit {
 pub async fn scheduling_state(
   client : @database.Database,
 ) -> (Int64, Int64, Int64) {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT after_id,
     #| (SELECT count(*) FROM pipeline_job WHERE status = 'waiting') AS waiting,
     #| (SELECT count(*) FROM pipeline_job_attempt WHERE status = 'leased') AS leased
@@ -516,8 +516,8 @@ pub async fn scheduling_state(
 
 ///|
 pub async fn block_policy_reconciliation(client : @database.Database) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|ALTER TABLE pipeline_reconciliation ADD CONSTRAINT block_page CHECK (after_id <> 0)
   client.batch_execute(sql)
 }
@@ -526,8 +526,8 @@ pub async fn block_policy_reconciliation(client : @database.Database) -> Unit {
 pub async fn restore_reconciliation_and_block_audit(
   client : @database.Database,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|ALTER TABLE pipeline_reconciliation DROP CONSTRAINT block_page;
     #|ALTER TABLE repository_audit ADD CONSTRAINT block_audit CHECK (kind <> 'deployment_environment_saved') NOT VALID
   client.batch_execute(sql)
@@ -540,20 +540,20 @@ pub async fn change_config_access(
   tx : @database.DbTransaction,
   change : String,
 ) -> Unit {
-  // language = SQL
   let demote =
+    // language = SQL
     #|UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1
-  // language = SQL
   let disable =
+    // language = SQL
     #|UPDATE "user" SET status = 'disabled' WHERE id = 1
-  // language = SQL
   let hold_member =
+    // language = SQL
     #|SELECT role FROM team_member WHERE team_id = 1 AND user_id = 1 FOR UPDATE
-  // language = SQL
   let transfer =
+    // language = SQL
     #|UPDATE repository SET team_id = 3 WHERE id = $1
-  // language = SQL
   let replace =
+    // language = SQL
     #|INSERT INTO repository (team_id, name) VALUES (1, 'demo')
   match change {
     "demote" => ignore(tx.execute(demote))
@@ -574,8 +574,8 @@ pub async fn change_config_access(
 
 ///|
 pub async fn demo_variable(client : @database.Database) -> (String, Int64) {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT value, version FROM repository_variable WHERE repository_id = 1
   let row = client.query_one(sql)
   (row.get_name("value"), row.get_name("version"))
@@ -583,8 +583,8 @@ pub async fn demo_variable(client : @database.Database) -> (String, Int64) {
 
 ///|
 pub async fn dependency_grant_count(client : @database.Database) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n FROM pipeline_dependency_grant
   client.query_one(sql).get_name("n")
 }
@@ -594,16 +594,16 @@ pub async fn hold_attempt(
   tx : @database.DbTransaction,
   id : @ids.AttemptId,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id FROM pipeline_job_attempt WHERE id = $1 FOR UPDATE
   ignore(tx.query_one(sql, params=[id.0]))
 }
 
 ///|
 pub async fn hold_check_run(tx : @database.DbTransaction, id : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id FROM pipeline_check_run WHERE id = $1 FOR UPDATE
   ignore(tx.query_one(sql, params=[id]))
 }
@@ -616,8 +616,8 @@ pub async fn seed_api_grants(
   expires_ms : Int64,
   count : Int32,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_api_runtime (token_hash, attempt_id, execution_id, expires_ms)
     #|SELECT 'seed-api-' || ($1::bigint)::text || '-' || i::text, $1, $2, $3
     #|FROM generate_series(1, $4) AS i
@@ -631,8 +631,8 @@ pub async fn api_grant_count(
   client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_api_runtime
     #|WHERE attempt_id = $1
@@ -647,8 +647,8 @@ pub async fn seed_dependency_grants(
   expires_ms : Int64,
   count : Int32,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO pipeline_dependency_runtime (token_hash, attempt_id, execution_id, expires_ms)
     #|SELECT 'seed-dep-' || ($1::bigint)::text || '-' || i::text, $1, $2, $3
     #|FROM generate_series(1, $4) AS i
@@ -662,8 +662,8 @@ pub async fn dependency_runtime_count(
   client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) AS n
     #|FROM pipeline_dependency_runtime
     #|WHERE attempt_id = $1
@@ -676,8 +676,8 @@ pub async fn set_dependency_requests(
   token_hash : String,
   count : Int64,
 ) -> Int32 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE pipeline_dependency_runtime
     #|SET requests = $2
     #|WHERE token_hash = $1
@@ -689,8 +689,8 @@ pub async fn dependency_request_sum(
   client : @database.Database,
   attempt_id : @ids.AttemptId,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT COALESCE(SUM(requests)::bigint, 0) AS n
     #|FROM pipeline_dependency_runtime
     #|WHERE attempt_id = $1

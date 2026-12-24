@@ -4,8 +4,8 @@ pub async fn draft_matches(
   release_id : Int64,
   revision : Int64,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_release
     #|WHERE id = $1
@@ -22,8 +22,8 @@ pub async fn asset_exists(
   release_id : Int64,
   name : String,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM release_asset
     #|WHERE release_id = $1
@@ -37,8 +37,8 @@ pub async fn asset_count(
   tx : @database.DbTransaction,
   release_id : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT count(*) n
     #|FROM release_asset
     #|WHERE release_id = $1
@@ -58,8 +58,8 @@ pub async fn reserve_asset(
   location : String,
   expires : Int64,
 ) -> Int64 {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO release_asset (
     #|  release_id,
     #|  name,
@@ -87,8 +87,8 @@ pub async fn abort_upload(
   id : Int64,
   expires : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE release_asset
     #|SET state = 'deleted',
     #|  expires_ms = $1
@@ -105,8 +105,8 @@ pub async fn complete_upload(
   digest : String,
   now : Int64,
 ) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE release_asset
     #|SET state = 'ready',
     #|  size = $1,
@@ -124,8 +124,8 @@ pub async fn enqueue_part_cleanup(
   key : String,
   now : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|INSERT INTO release_blob_garbage (location, storage_key, kind, due_ms)
     #|VALUES ($1, $2, 'object', $3)
     #|ON CONFLICT DO NOTHING
@@ -139,8 +139,8 @@ pub async fn find_asset(
   id : Int64,
   drafts : Bool,
 ) -> Asset? {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT a.*
     #|FROM release_asset a
     #|JOIN repository_release r ON r.id = a.release_id
@@ -156,8 +156,8 @@ pub async fn find_asset(
 
 ///|
 pub async fn is_draft(tx : @database.DbTransaction, release_id : Int64) -> Bool {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT id
     #|FROM repository_release
     #|WHERE id = $1
@@ -173,8 +173,8 @@ pub async fn delete_asset(
   id : Int64,
   expires : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE release_asset
     #|SET state = 'deleted',
     #|  expires_ms = $1
@@ -185,8 +185,8 @@ pub async fn delete_asset(
 
 ///|
 pub async fn expire_pending_assets(c : @database.Database, now : Int64) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM release_asset
     #|WHERE (state = 'deleted' OR state = 'pending')
     #|  AND expires_ms <= $1
@@ -207,8 +207,8 @@ pub async fn due_cleanup_tasks(
   c : @database.Database,
   now : Int64,
 ) -> Array[CleanupTask] {
-  // language = SQL
   let sql =
+    // language = SQL
     #|WITH due AS (SELECT id
     #|FROM release_blob_garbage
     #|WHERE due_ms <= $1
@@ -233,8 +233,8 @@ pub async fn finish_cleanup(
   id : Int64,
   lease : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|DELETE FROM release_blob_garbage
     #|WHERE id = $1 AND due_ms=$2
   ignore(c.execute(sql, params=[id, lease]))
@@ -247,8 +247,8 @@ pub async fn retry_cleanup(
   expires : Int64,
   lease : Int64,
 ) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|UPDATE release_blob_garbage
     #|SET due_ms = $1
     #|WHERE id = $2 AND due_ms=$3
