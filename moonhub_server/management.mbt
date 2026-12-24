@@ -26,7 +26,7 @@ fn management_commands() -> Array[@argparse.Command] {
   [
     @argparse.Command(
       "migrate",
-      about="Initialize or upgrade PostgreSQL with all writers stopped, then verify the schema and exit.",
+      about="Initialize empty PostgreSQL databases or verify the current schema with all writers stopped.",
       options=[
         database_option,
         OptionArg(

@@ -205,8 +205,8 @@ export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
 Before first startup, initialize the empty database from the checkout root.
-Web requires schema 84. For an existing site, follow the [offline upgrade
-instructions](db/README.md) before starting the new version.
+Web requires [schema 85](db/README.md). On an existing site, stop writers
+before running the same command to verify the database.
 
 ```sh
 moon run moonhub_server -- migrate

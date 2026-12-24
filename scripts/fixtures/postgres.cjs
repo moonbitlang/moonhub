@@ -58,7 +58,7 @@ class PostgresFixture {
   #id = randomUUID();
   constructor(config) { request({ id: this.#id, method: 'open', config }); }
   query(sql, args) { return request({ id: this.#id, method: 'query', sql, args }); }
-  // Direct inserts bypass the allocators. Mirror migrate-83-to-84.sql without
+  // Direct inserts bypass the allocators. Advance counters without
   // reusing numbers that have since been deleted from the fixture.
   seedNumberedRows(write) {
     this.query('BEGIN');
@@ -122,7 +122,7 @@ function createTestDatabase({ previewDir, testContext, keep = process.env.MOONHU
   return file;
 }
 
-// Run from the checkout so the candidate binary sees its migration SQL even
+// Run from the checkout so the candidate binary sees its initialization SQL even
 // when the web fixture uses a disposable working directory.
 function migrateTestDatabase(binary, config) {
   execFileSync(path.resolve(binary), ['migrate', '--db', path.resolve(config)], {

@@ -95,12 +95,6 @@ pub async fn initialize_db(pool : Database) -> Unit {
   let create_schema_version_sql =
     #|CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)
   // language = SQL
-  let upgrade_sql =
-    #|UPDATE moonhub_schema SET version = 84 WHERE version = 83
-  // language = SQL
-  let upgrade_sql_85 =
-    #|UPDATE moonhub_schema SET version = 85 WHERE version = 84
-  // language = SQL
   let budget =
     #|SET LOCAL lock_timeout = '2min'
   // language = SQL
@@ -114,27 +108,7 @@ pub async fn initialize_db(pool : Database) -> Unit {
     match tx.query_opt(select_moonhub_schema_sql) {
       Some(row) => {
         let version : Int64 = row.get_name("version")
-        if version == 83L {
-          tx.batch_execute(
-            @fs.read_file(
-              database_asset_path("db/postgres/migrate-83-to-84.sql"),
-            ).text(),
-          )
-          ignore(tx.execute(upgrade_sql))
-          tx.batch_execute(
-            @fs.read_file(
-              database_asset_path("db/postgres/migrate-84-to-85.sql"),
-            ).text(),
-          )
-          ignore(tx.execute(upgrade_sql_85))
-        } else if version == 84L {
-          tx.batch_execute(
-            @fs.read_file(
-              database_asset_path("db/postgres/migrate-84-to-85.sql"),
-            ).text(),
-          )
-          ignore(tx.execute(upgrade_sql_85))
-        } else if version != database_schema_version {
+        if version != database_schema_version {
           raise @domain.BadRequest(message="unsupported database version")
         }
       }

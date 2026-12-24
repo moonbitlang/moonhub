@@ -108,14 +108,10 @@ async function main() {
       await db.query("SET LOCAL statement_timeout = '150s'");
     }
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || !['83', '84'].includes(schema[0].version)) throw new Error('Unsupported database version');
+    if (schema.length !== 1 || schema[0].version !== '85') throw new Error('Unsupported database version');
     if (!readOnly) {
-      if (schema[0].version === '83') {
-        await db.query('SELECT pg_advisory_xact_lock(6430126808)');
-      } else {
-        await db.query('SELECT id FROM pipeline_provider WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
-          [request.providers.map(entry => BigInt(entry.id))]);
-      }
+      await db.query('SELECT id FROM pipeline_provider WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
+        [request.providers.map(entry => BigInt(entry.id))]);
     }
     const value = await runnerState(db, request);
     await db.query('COMMIT');
