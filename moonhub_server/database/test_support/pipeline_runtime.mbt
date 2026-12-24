@@ -304,15 +304,6 @@ pub async fn seed_windows_run(
 }
 
 ///|
-pub async fn seed_windows_cache(client : @database.Database) -> Int32 {
-  let sql =
-    // language = SQL
-    #|INSERT INTO pipeline_cache_scope (run_id, scope, base_scope, default_scope)
-    #|VALUES (1, 'v10:refs/pull/1/merge', 'v10:refs/heads/main', 'v10:refs/heads/main')
-  client.execute(sql)
-}
-
-///|
 pub async fn seed_windows_job(
   client : @database.Database,
   job_key : String,
@@ -359,28 +350,6 @@ pub async fn successful_job_count(client : @database.Database) -> Int64 {
     #|FROM pipeline_job
     #|WHERE status = 'completed'
     #|  AND conclusion = 'success'
-  client.query_one(sql).get_name("count")
-}
-
-///|
-pub async fn ready_file_count(client : @database.Database) -> Int64 {
-  let sql =
-    // language = SQL
-    #|SELECT COUNT(*) AS count
-    #|FROM pipeline_artifact
-    #|WHERE kind = 'artifact'
-    #|  AND state = 'ready'
-    #|  AND name = 'SeekMoon-windows-x64'
-  client.query_one(sql).get_name("count")
-}
-
-///|
-pub async fn ready_cache_count(client : @database.Database) -> Int64 {
-  let sql =
-    // language = SQL
-    #|SELECT COUNT(*) AS count
-    #|FROM pipeline_cache
-    #|WHERE state = 'ready'
   client.query_one(sql).get_name("count")
 }
 

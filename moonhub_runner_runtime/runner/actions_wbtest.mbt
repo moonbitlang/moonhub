@@ -398,17 +398,23 @@ test "runner environment checks prevent mislabeled distro versions and architect
   } noraise {
     _ => fail("accepted Ubuntu for a Debian environment")
   }
-  try
-    validate_runner_environment(
-      ["self-hosted", "linux", "x64", "ubuntu-24.04-slim"],
-      "ID=ubuntu\nVERSION_ID=24.04",
-      "x86_64",
-    )
-  catch {
-    InvalidConfiguration(_) => ()
-    err => raise err
-  } noraise {
-    _ => fail("accepted a retired VM runner label")
+  for
+    (label, version) in [
+      ("ubuntu-24.04-slim", "24.04"),
+      ("ubuntu-22.04", "22.04"),
+    ] {
+    try
+      validate_runner_environment(
+        ["self-hosted", "linux", "x64", label],
+        "ID=ubuntu\nVERSION_ID=" + version,
+        "x86_64",
+      )
+    catch {
+      InvalidConfiguration(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted a retired VM runner label")
+    }
   }
   let labels = ["self-hosted", "linux", "x64", "ubuntu-24.04"]
   for

@@ -379,9 +379,14 @@ pub async fn rerun_run(
       if merge_check_id is None {
         ignore(@queries.copy_environments(tx, rerun.id, previous.id))
       }
-      guard !@queries.rerun_uses_retired_ubuntu(tx, rerun.id) else {
+      if @queries.retired_rerun_label(tx, rerun.id) is Some(label) {
+        let (retired, replacement) = if label == "windows-2022" {
+          ("Windows Server 2022", "windows-2025")
+        } else {
+          ("Ubuntu 22.04", "ubuntu-24.04")
+        }
         raise @domain.BadRequest(
-          message="This rerun requires a retired Ubuntu 22.04 runner. Update the workflow to use ubuntu-24.04 and start a new run.",
+          message="This rerun requires a retired \{retired} runner. Update the workflow to use \{replacement} and start a new run.",
         )
       }
       rerun

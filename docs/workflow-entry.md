@@ -6,7 +6,8 @@ Workflow YAML supports anchors and aliases for shared mappings, sequences and sc
 
 Linux selectors resolve to native VM capabilities. `debian-12`, `ubuntu-24.04` and `ubuntu-latest` require a matching Linux VM provider and architecture. `windows-2025` and `windows-latest` require a matching Windows VM provider. macOS selectors require the prepared Apple Silicon VM executor.
 
-Use `ubuntu-24.04` when updating workflows that used Ubuntu 22.04. Existing
+Use `ubuntu-24.04` when updating workflows that used Ubuntu 22.04 and
+`windows-2025` when updating workflows that used Windows Server 2022. Existing
 run history keeps its original selector.
 
 A provider must match every requested label and repository grant. Workflow containers, services and Docker actions require a Linux VM provider with the guest Docker Engine capability.

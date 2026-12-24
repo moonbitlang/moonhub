@@ -150,16 +150,17 @@ async test "CI required selects release checks, the Windows bundle, and the pinn
     .iter()
     .find_first(job => job.id == "required")
     .unwrap()
-  assert_eq(required.needs.length(), 9)
-  for
-    name in [
-      "self-check", "docker-ssh", "windows-runner", "macos-runner", "frontend", "build-deploy-regressions",
-      "mooncakes-version", "windows-runner-bundle",
-    ] {
-    assert_true(
-      workflow.jobs.any(job => job.id == name || job.matrix_group == name),
-    )
-  }
+  let release_checks = [
+    "self-check", "docker-ssh", "windows-runner", "windows-runner-bundle", "macos-runner",
+    "frontend", "build-deploy-regressions", "mooncakes-version",
+  ]
+  assert_eq(required.needs.length(), release_checks.length())
+  assert_true(release_checks.all(name => required.needs.contains(name)))
+  let windows = workflow.jobs
+    .iter()
+    .find_first(job => job.id == "windows-runner")
+    .unwrap()
+  assert_eq(windows.runs_on, ["self-hosted", "windows", "x64", "windows-2025"])
   let frontend = workflow.jobs
   .iter()
   .find_first(job => job.id == "frontend")

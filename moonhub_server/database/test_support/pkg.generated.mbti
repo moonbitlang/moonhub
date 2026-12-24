@@ -604,10 +604,6 @@ pub async fn queued_event_payload(@database.Database) -> String
 
 pub async fn ready_artifact_count(@database.Database) -> ReadyArtifactCountRow
 
-pub async fn ready_cache_count(@database.Database) -> Int64
-
-pub async fn ready_file_count(@database.Database) -> Int64
-
 pub async fn ready_ref_events(@database.Database) -> Int32
 
 pub async fn reassign_demo_name(@database.Database) -> Int32
@@ -979,8 +975,6 @@ pub async fn seed_webhook_intent(@database.Database, Int64, String, String, Stri
 pub async fn seed_webhook_issue(@database.Database) -> Int32
 
 pub async fn seed_webhook_membership(@database.Database) -> Unit
-
-pub async fn seed_windows_cache(@database.Database) -> Int32
 
 pub async fn seed_windows_job(@database.Database, String, Int64) -> Int32
 
