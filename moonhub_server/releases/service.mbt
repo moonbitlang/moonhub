@@ -86,7 +86,9 @@ pub async fn Service::list(
     raise @domain.BadRequest(message="invalid release pagination")
   }
   let drafts = self.writer(access)
-  @queries.list_releases(self.pool, repo, drafts, page, per_page, lookahead)
+  self.pool.with_read_snapshot(reader => {
+    @queries.list_releases(reader, repo, drafts, page, per_page, lookahead)
+  })
 }
 
 ///|

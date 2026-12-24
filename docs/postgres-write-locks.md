@@ -75,6 +75,17 @@ propagate to the caller.
    fence stale completion and failure updates. Webhook rows can proceed
    independently even on the same hook. Delivery remains at least once.
 
+Cancelling a webhook delivery locks it before closing the current sending
+attempt. A pending redelivery can point at an older unfinished attempt.
+Leave that attempt untouched because the original end time is unknown.
+
+Accepting, revoking or expiring an invitation updates the invitation first,
+then fails its pending mail in the same transaction. A valid five-minute
+lease remains with the worker. A separate transaction before each claim
+sweeps up to 32 invalid messages with `FOR UPDATE SKIP LOCKED`. Claim and
+resend recheck invitation validity under a shared row lock, skipping busy
+rows to avoid waiting on an identity writer holding the invitation lock.
+
 Artifact and cache issuance counts capabilities across the attempt's runtime
 grants with `expires_ms > now`. API downloads use the same rule with a
 separate budget across the attempt's Job API grants. Neither count deletes
@@ -189,3 +200,31 @@ pg_stat_statements deltas excluding the observer. Polls sample pg_stat_activity
 at roughly 10 ms intervals. Waiter samples count blocked sessions across
 polls and include the advisory subset. They are neither durations nor
 counts of distinct sessions.
+
+## Schema 86 SQL measurements
+
+The figures compare schema 85 at `6aa34c1f` with 86 on PostgreSQL 18.7.
+Both used separate databases on one disposable loopback cluster with
+`fsync=off`. Each case used one warm Node pg connection, five warmups and
+50 measured transactions. Other test processes shared the host. Timings
+are indicative and include round trips from BEGIN through COMMIT for
+reads or ROLLBACK for writes. Rolling back kept the fixture size fixed.
+
+| Workload | SQL calls | Mean (ms) | P95 (ms) | Lock waits / samples |
+| --- | ---: | ---: | ---: | ---: |
+| 100 releases | 101 → 2 | 46.43 → 2.62 | 78.10 → 3.89 | 0/1155 → 0/69 |
+| Empty page | 1 → 1 | 1.51 → 1.01 | 2.26 → 1.32 | 0/33 → 0/30 |
+| 100 static jobs | 650 → 4 | 337.00 → 51.90 | 487.27 → 91.71 | 0/7297 → 0/812 |
+| 100 expanded jobs | 651 → 5 | 329.61 → 28.68 | 664.02 → 37.47 | 0/6690 → 0/458 |
+
+Each release had one ready asset. Both versions used Repeatable Read
+for the comparison. The empty page skipped asset lookup. The job workloads
+had 200 labels, 100 runner groups and 150 edges. Expansion included 100
+parent edges in that total and wrote 100 minimal definition records. The
+new insert computes the starting ordinal in the same statement.
+
+Calls are per-transaction deltas from `pg_stat_statements` for top-level
+business queries. A separate connection sampled the client in
+`pg_stat_activity` for lock waits with a 1 ms delay between polls.
+Sampling can miss short waits. These SQL measurements exclude authorization,
+workflow evaluation, scheduling and HTTP processing.

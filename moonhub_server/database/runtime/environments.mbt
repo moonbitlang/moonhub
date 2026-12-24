@@ -128,16 +128,10 @@ pub async fn rerun_environment_changes(
     #|WHERE repository_id = $1
     #|  AND merge_check_id IS NOT NULL
     #|  AND status = 'completed'
-    #|  AND number IN (
-    #|    SELECT CAST(value AS BIGINT)
-    #|    FROM jsonb_array_elements_text($2::text::jsonb)
-    #|  )
+    #|  AND number = ANY($2::bigint[])
   let changes : Map[RunNumber, RerunEnvironmentChange] = Map([])
-  for
-    row in tx.query_all(sql, params=[
-      repository_id.0,
-      ToJson::to_json(numbers).stringify(),
-    ]) {
+  let values = numbers.map(number => number.0)
+  for row in tx.query_all(sql, params=[repository_id.0, values]) {
     changes[@ids.Id::new(row.get_name("number"))] = rerun_environment_change(
       tx,
       @ids.Id::new(row.get_name("id")),

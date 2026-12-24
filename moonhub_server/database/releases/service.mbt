@@ -45,17 +45,17 @@ fn asset(row : @pgclient.Row) -> Asset raise {
 }
 
 ///|
-async fn decode_release(c : @database.Database, row : @pgclient.Row) -> Release {
-  let sql =
-    // language = SQL
-    #|SELECT *
-    #|FROM release_asset
-    #|WHERE release_id = $1
-    #|  AND state = 'ready'
-    #|ORDER BY id
-  let id : Int64 = row.get_name("id")
+let ready_assets_sql : String =
+  // language = SQL
+  #|SELECT *
+  #|FROM release_asset
+  #|WHERE release_id = ANY($1::bigint[]) AND state = 'ready'
+  #|ORDER BY release_id, id
+
+///|
+fn decode_release(row : @pgclient.Row, assets : Array[Asset]) -> Release raise {
   {
-    id,
+    id: row.get_name("id"),
     tag: row.get_name("tag"),
     commit_sha: row.get_name("commit_sha"),
     title: row.get_name("title"),
@@ -66,7 +66,7 @@ async fn decode_release(c : @database.Database, row : @pgclient.Row) -> Release 
     author: row.get_name("author"),
     created_at: row.get_name("created_at"),
     published_at: row.get_name("published_at"),
-    assets: c.query_all(sql, params=[id]).map(asset),
+    assets,
   }
 }
 
@@ -95,7 +95,7 @@ pub async fn ready_repository_id(
 
 ///|
 pub async fn list_releases(
-  c : @database.Database,
+  c : @database.DbReadSnapshot,
   repo : @domain.RepositoryId,
   drafts : Bool,
   page : Int32,
@@ -117,9 +117,19 @@ pub async fn list_releases(
     (if lookahead { per_page + 1 } else { per_page }).to_int64(),
     ((page - 1) * per_page).to_int64(),
   ])
-  [
-    for row in rows => decode_release(c, row)
-  ]
+  guard !rows.is_empty() else { return [] }
+  let assets : Map[Int64, Array[Asset]] = Map([])
+  let releases = rows.map(row => {
+    let release = decode_release(row, [])
+    assets[release.id] = release.assets
+    release
+  })
+  let ids = releases.map(r => r.id)
+  for row in c.query_all(ready_assets_sql, params=[ids]) {
+    let item = asset(row)
+    assets[item.release_id].push(item)
+  }
+  releases
 }
 
 ///|
@@ -138,7 +148,8 @@ pub async fn find_release(
     #|  AND (r.draft = FALSE OR $3)
   let row = c.query_opt(sql, params=[repo.0, id, drafts])
   guard row is Some(row) else { return None }
-  Some(decode_release(c, row))
+  let assets = c.query_all(ready_assets_sql, params=[[id]]).map(asset)
+  Some(decode_release(row, assets))
 }
 
 ///|
