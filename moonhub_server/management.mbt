@@ -26,7 +26,7 @@ fn management_commands() -> Array[@argparse.Command] {
   [
     @argparse.Command(
       "migrate",
-      about="Initialize PostgreSQL, upgrade schema 85 or verify schema 86 with all writers stopped.",
+      about="Initialize PostgreSQL, upgrade schema 84 or 85, or verify schema 86 with all writers stopped.",
       options=[
         database_option,
         OptionArg(

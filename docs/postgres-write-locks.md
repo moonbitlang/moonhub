@@ -23,7 +23,7 @@ propagate to the caller.
    Reserve new credentials with `RunnerCredential(hash)` before locking a
    provider and then its worker. Enrollment reserves both hashes in sorted
    order. Worker registration and claims reserve only the new token hash.
-   Deployment scripts accept schema 85 or 86 and lock affected provider rows
+   Web upgrade and provider pause scripts accept schema 84, 85 or 86 and lock affected provider rows
    before updating them.
 4. Schedule by repository, then lock runs, jobs and attempts. A short cursor
    transaction selects up to 100 runs within a frozen upper bound. A busy

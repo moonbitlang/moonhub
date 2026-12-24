@@ -58,7 +58,7 @@ async test "schema 86 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 81L, 82L, 83L, 84L, 87L] {
+    for version in [80L, 81L, 82L, 83L, 87L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
