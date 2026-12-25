@@ -134,7 +134,7 @@ through SSM. See [CI and release operations](docs/github-ci.md).
 
 ## MoonBit toolchain
 
-Use `moonc v1.0.0-rc3+c5cfbd2c0` (December 21, 2026), the exact version
+Use `moonc v1.0.0-rc3+59b6157b9` (December 22, 2026), the exact version
 pinned in `deploy/base.Dockerfile`. Local self-checks install it into a
 project-local directory when necessary. GitHub CI installs and verifies the
 same version. Run `moon version --all` to check your local installation.

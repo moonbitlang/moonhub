@@ -131,7 +131,7 @@ class ImageBuilderTest(unittest.TestCase):
         self.assertIn(MANIFEST, commands)
         self.assertIn('base64 -d | bash -s -- /var/tmp/moonhub-release-runtime.tar ubuntu-24.04', commands)
         self.assertIn('moonhub-ci-host probe', commands)
-        self.assertIn('sudo -n true', commands)
+        self.assertIn('/usr/local/libexec/moonhub-job-tools', commands)
         for legacy in ('docker pull', '--privileged', '/var/lib/docker'):
             self.assertNotIn(legacy, commands)
         retired_pool = dict(pool, selector='ubuntu-22.04')
@@ -148,6 +148,20 @@ class ImageBuilderTest(unittest.TestCase):
             self.assertEqual(build['steps'][0]['inputs'][0]['source'], 's3://runner/bundle')
             self.assertIn(MANIFEST, json.dumps(build))
             if pool['platform'] == 'Linux':
+                installer = (release.ROOT / 'ubuntu/install-vm-runtime.sh').read_text()
+                for package in (
+                    'build-essential', 'clang-format', 'python3-venv', 'libnspr4',
+                    'libasound2-dev', 'libgtk-3-dev', 'libx11-dev', 'openssh-server', 'tini',
+                ):
+                    self.assertIn(package, installer)
+                self.assertNotIn('libssl3 ', installer)
+                probe = (release.ROOT / 'ubuntu/job-tools.sh').read_text()
+                for command in (
+                    'gcc', 'clang', 'cmake', 'ninja', 'gtk+-3.0 x11', 'npm test',
+                    'npx --no-install', 'git lfs', 'ssh-keygen', 'sshd', 'tini',
+                ):
+                    self.assertIn(command, probe)
+                self.assertIn('export HOME="$work/home" npm_config_cache="$work/npm-cache"', probe)
                 install = build['steps'][1]['inputs']['commands'][-3]
                 self.assertNotIn('{{', json.dumps(document))
                 self.assertIn('base64 -d | bash -s --', install)
@@ -155,10 +169,31 @@ class ImageBuilderTest(unittest.TestCase):
                 self.assertIn('moonhub-ci-host probe', task_probe)
                 self.assertNotIn('--privileged', task_probe)
                 guest_probe = next(command for command in test['steps'][0]['inputs']['commands']
-                                   if 'xxd -r -p' in command)
+                                   if 'moonhub-job-tools' in command)
                 self.assertIn("runuser --user moonhub-job", guest_probe)
-                self.assertIn('sudo -n true', guest_probe)
+                self.assertIn('/usr/bin/env -i PATH=', guest_probe)
             else:
+                source = json.loads((release.ROOT / 'windows/runtime.json').read_text())
+                for name in ('chocolatey', 'nsis', 'nsis_install'):
+                    self.assertRegex(source[name]['sha256'], r'^[0-9a-f]{64}$')
+                self.assertEqual(source['cmake']['version'], '3.31.6')
+                self.assertEqual(source['ninja']['version'], '1.13.2')
+                windows_installer = (release.ROOT / 'windows/install-vm-image.ps1').read_text()
+                self.assertIn('& $choco install nsis --version $runtime.nsis.version', windows_installer)
+                self.assertIn("$name.Replace('_', '.') + '.nuspec'", windows_installer)
+                builder = (release.ROOT.parent / 'scripts/build-windows-runner.ps1').read_text()
+                self.assertIn("$name.Replace('_', '.') + '.nuspec'", builder)
+                self.assertIn('nsis/3.12.0', source['nsis']['url'])
+                job_probe = (release.ROOT / 'windows/ci-host.ps1').read_text()
+                for tool in (
+                    'choco.exe', 'makensis.exe', 'git.exe lfs version',
+                    "'git.exe', 'bash.exe', 'tar.exe'", 'cmake.exe', 'ninja.exe',
+                ):
+                    self.assertIn(tool, job_probe)
+                self.assertIn('$runtime.cmake.version', job_probe)
+                self.assertIn('$runtime.ninja.version', job_probe)
+                self.assertIn('VsDevCmd.bat', job_probe)
+                self.assertIn('MSVC could not compile a Windows executable', job_probe)
                 self.assertIn('AWS CLI MSI checksum mismatch', json.dumps(build))
                 self.assertIn('$awsCliReady = ($LASTEXITCODE -eq 0', json.dumps(build))
                 self.assertIn('Get-Command aws.exe -ErrorAction SilentlyContinue', json.dumps(build))

@@ -56,6 +56,9 @@ refresh_endpoints() {
   url="ssh://git@127.0.0.1:$ssh_port/root/demo.git"
   ssh_opts=(-F /dev/null -i "$tmp/key" -p "$ssh_port" -o IdentitiesOnly=yes
     -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$tmp/known_hosts")
+  if [ -d "$tmp/source/.git" ]; then
+    git -C "$tmp/source" remote set-url origin "$url"
+  fi
 }
 
 settings_value() {

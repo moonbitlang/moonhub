@@ -141,8 +141,9 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
         test = ['set -Eeuo pipefail',
                 'timeout --kill-after=5s 30s /usr/local/libexec/moonhub-ci-host probe | '
                 """python3 -c 'import json,sys; probe=json.load(sys.stdin); sys.exit(0 if probe["assignment_version"] == 20 and set("scripts actions checkout moonbit oidc api dependencies secrets reports containers".split()).issubset(probe["capabilities"]) else 1)'""",
-                '/usr/sbin/runuser --user moonhub-job -- bash -e -o pipefail -c '
-                "'test \"$(printf 4d6f6f6e487562 | /usr/local/bin/xxd -r -p)\" = MoonHub; sudo -n true'",
+                'timeout --kill-after=5s 120s /usr/sbin/runuser --user moonhub-job -- /usr/bin/env -i '
+                'PATH=/opt/moon/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin '
+                '/usr/local/libexec/moonhub-job-tools',
                 '/usr/local/bin/node --check /usr/local/lib/moonhub/actions/runtime.mjs']
     else:
         archive = r'C:\Windows\Temp\moonhub-release-runtime.zip'

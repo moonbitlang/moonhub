@@ -6,6 +6,17 @@ Enroll a disposable provider with `moonhub-runner run --mode asg --linux-vm`. Th
 
 The VM account has passwordless sudo and access to the guest Docker socket. The disposable EC2 instance, its VPC policy, metadata disablement and external controller claim gate form the isolation boundary. Record the previous launch-template version before rollout, validate a canary workflow, and drain the pool before rollback.
 
+The Linux VM AMI installs the former Ubuntu task image's native development and
+deployment baseline on the guest. It includes GCC/G++, Make, Clang,
+clang-format, clang-tidy, LLVM/lld, CMake/Ninja, Meson, pkg-config, Autotools,
+Libtool, Bison/Flex, ccache, Python 3 with pip/venv and development headers,
+OpenSSL/zlib, GTK 3 and X11 development headers, Node 20/24 and npm/npx, Git/Git
+LFS, GitHub CLI, OpenSSH client/server, rsync, jq, compression/archive
+utilities and the desktop browser shared libraries. GitHub CI's Linux VM
+lifecycle runs this probe as the job account and
+compiles small C/C++ and CMake projects, links a GTK/X11 probe, creates a Python
+venv, generates an SSH key and runs offline npm/npx projects.
+
 ## Build and test the native bundle
 
 Run the following on a disposable Ubuntu 24.04 AMD64 VM with Docker, Buildx

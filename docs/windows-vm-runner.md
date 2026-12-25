@@ -26,6 +26,14 @@ The managed production pool uses the [GitHub runner release](../deploy/runner-re
 to create AMIs and promote verified numeric template versions. Use the manual
 build instructions for a separate pool or for preparing a trusted baseline.
 
+The prepared guest includes Node.js 20/24 and npm, Git with Git LFS and Bash,
+PowerShell 7, Windows tar, Visual Studio Build Tools 2022 with MSVC and Windows
+SDK 26100, plus CMake/Ninja. It also includes pinned Chocolatey 2.8.0 and NSIS
+3.12.0 because the upstream Desktop Windows release workflow installs NSIS
+through Chocolatey. The release cold-boot test checks the actual job PATH,
+toolchain versions and ability to run Git, Git LFS, Bash, tar, Node, npm, CMake,
+Ninja, Chocolatey and `makensis.exe` from the disposable VM job account.
+
 Deploy `deploy/asg-vm-pool.yml` with the approved AMI and the required
 instance capacity. It creates a separate VPC without connections to production
 private networks, an HTTP and HTTPS egress security group with no inbound rules,

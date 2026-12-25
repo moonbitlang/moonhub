@@ -433,9 +433,11 @@ test('runner AMI builds follow shared and platform-specific inputs', () => {
   for (const file of ['deploy/production_runner_release.py', 'deploy/production-runner-state.cjs']) {
     assert.deepEqual(runDiff(file), { linux: true, windows: true }, file);
   }
-  for (const file of ['deploy/windows/install-vm-image.ps1', 'scripts/build-windows-runner.ps1']) {
+  for (const file of ['deploy/windows/install-vm-image.ps1', 'deploy/windows/install-build-tools.ps1',
+    'deploy/windows/build-tools.json', 'deploy/windows/runtime.json', 'scripts/build-windows-runner.ps1']) {
     assert.deepEqual(runDiff(file), { linux: false, windows: true }, file);
   }
+  assert.deepEqual(runDiff('deploy/ubuntu/job-tools.sh'), { linux: true, windows: false });
   for (const file of [
     'moonhub_server/web/views/issues/issues.mbt', 'moonhub_server/database/schema.mbt', 'moonhub_domain/types.mbt',
     'moonhub_api/v1/types.mbt', 'moonhub_diff_protocol/types.mbt',
