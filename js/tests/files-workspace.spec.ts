@@ -529,6 +529,107 @@ test('390px file navigation closes the drawer and aligns the chosen file', async
   await expectFilePosition(page, 'a-180.txt');
 });
 
+async function blockFileQueue(page: Page) {
+  await login(page);
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  const starts: { id: string; release: () => void }[] = [];
+  await page.route('**/commit/*/diff?*', async route => {
+    const id = new URL(route.request().url()).searchParams.get('file_id');
+    if (id) await new Promise<void>(release => starts.push({ id, release }));
+    await route.continue();
+  });
+  await commit(page, 'moondiff-paged', 'Paged browser changes');
+  await expect.poll(() => starts.length).toBe(2);
+  await expect(file(page, 'a-102.txt').locator('.structured-file-body')).toBeAttached();
+  return starts;
+}
+
+for (const destination of ['queued', 'distant']) test(`file jump promotes a ${destination} file into the next available slot`, async ({ page }) => {
+  const starts = await blockFileQueue(page);
+  const target = file(page, destination === 'queued' ? 'a-102.txt' : 'a-145.txt');
+  const id = await target.getAttribute('data-file-id');
+  expect(starts.map(start => start.id)).not.toContain(id);
+  await page.locator(`#diff-link-${id}`).click();
+  await expect(target.locator('.structured-file-body')).toBeAttached();
+  expect(starts).toHaveLength(2);
+  starts[0].release();
+  await expect.poll(() => starts[2]?.id).toBe(id);
+  starts[2].release();
+  await expect(page.locator(`#diff-file-${id} [data-source-line]`).first()).toBeFocused();
+  expect(starts.filter(start => start.id === id)).toHaveLength(1);
+});
+
+test('scrolling drops stale queued files and reuses requests within the cancellation window', async ({ page }) => {
+  await page.clock.install();
+  const starts = await blockFileQueue(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  const first = page.locator(`#diff-file-${starts[0].id} .structured-file-body`);
+  const top = await page.evaluate(() => scrollY);
+  // Keep placeholder replacement from shifting the scroll target.
+  await page.addStyleTag({ content: '.structured-file { height: 420px }' });
+  const middle = file(page, 'a-145.txt');
+  await middle.evaluate(node => node.scrollIntoView());
+  await expect(first).toHaveCount(0);
+  await expect(middle.locator('.structured-file-body')).toBeAttached();
+  const skipped = await page.locator('.structured-file:has(.structured-file-body)').evaluateAll(nodes => nodes.map(node => node.id));
+  await page.clock.fastForward(199);
+  await page.evaluate(y => scrollTo(0, y), top);
+  await expect(first).toBeAttached();
+  await expect(middle.locator('.structured-file-body')).toHaveCount(0);
+  await page.clock.fastForward(201);
+  expect(starts).toHaveLength(2);
+  starts[0].release();
+  await expect(first.locator('[data-source-line]').first()).toBeAttached();
+  await expect.poll(() => starts.length).toBe(3);
+  expect(skipped).not.toContain(`diff-file-${starts[2].id}`);
+  expect(starts.filter(start => start.id === starts[0].id)).toHaveLength(1);
+});
+
+test('cancelling change navigation leaves the mounted file subscribed', async ({ page }) => {
+  await page.clock.install();
+  const starts = await blockFileQueue(page);
+  const next = page.getByRole('button', { name: 'Next change', exact: true });
+  const shared = starts[0];
+  await page.locator(`#diff-link-${shared.id}`).click();
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(next).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 })));
+  await expect(next).toBeEnabled();
+  await page.clock.fastForward(201);
+  shared.release();
+  await expect(page.locator(`#diff-file-${shared.id} [data-source-line]`).first()).toBeAttached();
+  expect(starts.filter(start => start.id === shared.id)).toHaveLength(1);
+});
+
+test('a jump can immediately reclaim an abandoned slot during the cancellation window', async ({ page }) => {
+  await page.clock.install();
+  const starts = await blockFileQueue(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  await file(page, 'a-145.txt').evaluate(node => node.scrollIntoView());
+  await expect(page.locator(`#diff-file-${starts[0].id} .structured-file-body`)).toHaveCount(0);
+  const id = await file(page, 'a-180.txt').getAttribute('data-file-id');
+  await page.locator(`#diff-link-${id}`).evaluate(node => (node as HTMLElement).click());
+  await expect.poll(() => starts[2]?.id).toBe(id);
+});
+
+test('file timeouts free both slots and queued files get their own deadline', async ({ page }) => {
+  await page.clock.install();
+  const starts = await blockFileQueue(page);
+  await page.clock.fastForward(15000);
+  await expect(page.getByText(/File loading timed out/)).toHaveCount(2);
+  await expect.poll(() => starts.length).toBe(4);
+  starts[2].release();
+  await expect(page.locator(`#diff-file-${starts[2].id} [data-source-line]`).first()).toBeAttached();
+  const failed = page.locator(`#diff-file-${starts[0].id}`);
+  await failed.getByRole('button', { name: 'Retry file' }).click();
+  starts[3].release();
+  const retry = () => starts.slice(2).find(start => start.id === starts[0].id);
+  await expect.poll(retry).toBeDefined();
+  retry()!.release();
+  await expect(failed.locator('[data-source-line]').first()).toBeAttached();
+});
+
 test('complete directory searches later pages, restores links and limits bodies for 3000 files', async ({ page }) => {
   test.setTimeout(90000);
   await login(page);

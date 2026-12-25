@@ -1,3 +1,4 @@
+import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler";
 import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
@@ -57,8 +58,7 @@ function optionsURL(base: string, options: Options) {
 class Loader {
   controller = new AbortController();
   worker = new HighlightWorker();
-  active = 0;
-  queue: (() => void)[] = [];
+  scheduler = new DiffScheduler<FileResult>();
   highlightId = 0;
   pending = new Map<number, (tokens: Token[][]) => void>();
   constructor(public endpoint: string, public manifest: Manifest, public options: Options) {
@@ -67,7 +67,7 @@ class Loader {
     };
   }
   dispose() {
-    this.controller.abort(); this.queue.splice(0).forEach(next => next());
+    this.controller.abort(); this.scheduler.dispose();
     this.cache.clear(); this.bytes = 0;
     this.worker.terminate(); this.pending.forEach(resolve => resolve([])); this.pending.clear();
   }
@@ -76,15 +76,17 @@ class Loader {
   scrollOffsets = new Map<string, [number, number]>();
   cache = new Map<string, { value: FileResult; bytes: number }>();
   bytes = 0;
-  inflight = new Map<string, Promise<FileResult>>();
-  async file(id: string, page = this.manifest.page, context = this.options.context_lines ?? defaultContextLines()): Promise<FileResult> {
+  subscribe(id: string, page: number, context: number, priority: Priority): DiffSubscription<FileResult> {
     const key = `${page}:${id}:${context}`;
     const cached = this.cache.get(key);
-    if (cached) { this.cache.delete(key); this.cache.set(key, cached); return cached.value; }
-    const running = this.inflight.get(key);
-    if (running) return running;
-    const request = this.fetchFile(id, page, context).then(value => {
+    if (cached) {
+      this.cache.delete(key); this.cache.set(key, cached);
+      return { promise: Promise.resolve(cached.value), setPriority() {}, release() {} };
+    }
+    return this.scheduler.subscribe(key, priority, async signal => {
       this.controller.signal.throwIfAborted();
+      const value = await this.fetchFile(id, page, context, signal);
+      signal.throwIfAborted();
       // A conservative retained-memory estimate includes parsed strings and
       // arrays, rather than treating UTF-8 transfer size as heap usage.
       const bytes = JSON.stringify(value).length * 4 + 1024;
@@ -96,26 +98,19 @@ class Loader {
         this.cache.set(key, { value, bytes }); this.bytes += bytes;
       }
       return value;
-    }).finally(() => this.inflight.delete(key));
-    this.inflight.set(key, request);
-    return request;
+    });
   }
-  async fetchFile(id: string, page: number, context: number): Promise<FileResult> {
-    if (this.active >= 2) await new Promise<void>(resolve => this.queue.push(resolve));
-    this.controller.signal.throwIfAborted();
-    this.active++;
-    try {
-      const url = new URL(this.endpoint, location.href);
-      url.searchParams.set("file_id", id); url.searchParams.set("page", String(page));
-      url.searchParams.set("context_lines", String(context));
-      for (const [key, value] of Object.entries(this.options).filter(([key]) => key !== "context_lines")) { if (value != null) url.searchParams.set(key, String(value)); }
-      const response = await fetch(url, { signal: this.controller.signal, cache: "no-store", headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error("Unable to load this file. Retry or select Line mode.");
-      const result: FileResult & { comparison_id: string; protocol: string } = await response.json();
-      if (result.protocol !== diffProtocolVersion() || result.comparison_id !== this.manifest.comparison_id || result.file.id !== id) throw new Error("Comparison changed. Refresh this page.");
-      if (result.error || !result.document) throw new Error(result.error || "Unable to load this file. Retry or select Line mode.");
-      return result;
-    } finally { this.active--; this.queue.shift()?.(); }
+  async fetchFile(id: string, page: number, context: number, signal: AbortSignal): Promise<FileResult> {
+    const url = new URL(this.endpoint, location.href);
+    url.searchParams.set("file_id", id); url.searchParams.set("page", String(page));
+    url.searchParams.set("context_lines", String(context));
+    for (const [key, value] of Object.entries(this.options).filter(([key]) => key !== "context_lines")) { if (value != null) url.searchParams.set(key, String(value)); }
+    const response = await fetch(url, { signal, cache: "no-store", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("Unable to load this file. Retry or select Line mode.");
+    const result: FileResult & { comparison_id: string; protocol: string } = await response.json();
+    if (result.protocol !== diffProtocolVersion() || result.comparison_id !== this.manifest.comparison_id || result.file.id !== id) throw new Error("Comparison changed. Refresh this page.");
+    if (result.error || !result.document) throw new Error(result.error || "Unable to load this file. Retry or select Line mode.");
+    return result;
   }
   highlight(text: string, path: string): Promise<Token[][]> {
     if (this.controller.signal.aborted) return Promise.resolve([]);
@@ -353,8 +348,8 @@ function visibleSections(sections: Section[], hidden?: Set<number>) {
   }) }));
 }
 
-function FileView({ file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onSettled }: { page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
-  const visible = true; // VirtualFile owns viewport admission and unloading.
+function FileView({ navigation, file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onSettled }: { navigation?: AbortSignal; page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
+  const [manual, setManual] = useState<Loader>();
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   // Keep the previous document readable, but only navigate to the result of
@@ -372,18 +367,37 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
   const details = useRef<HTMLDetailsElement>(null);
   const focusedSource = useRef<string | null>(null);
   const followingSource = useRef(false);
-  useEffect(() => {
-    if (file.path_error || !visible || !open) return;
-    let current = true;
-    request.loader.file(request.id, request.page, request.context).then(result => {
-      if (current) setCompleted({ request, result });
-    }).catch(error => {
-      if (current && !request.loader.controller.signal.aborted) {
+  const subscription = useRef<DiffSubscription<FileResult> | undefined>(undefined);
+  const priority = () => {
+    if (manual === loader || navigation && !navigation.aborted) return Priority.Action;
+    const bounds = details.current!.closest("article")!.getBoundingClientRect();
+    return bounds.bottom > 0 && bounds.top < innerHeight ? Priority.Visible : Priority.Preload;
+  };
+  useLayoutEffect(() => {
+    if (file.path_error || !open) return;
+    const active = loader.subscribe(file.id, page, context, priority());
+    subscription.current = active;
+    active.promise.then(result => {
+      if (subscription.current === active) setCompleted({ request, result });
+    }, error => {
+      if (subscription.current === active && !loader.controller.signal.aborted && error.name !== "AbortError") {
         setCompleted(previous => ({ request, result: previous?.result?.document ? previous.result : undefined, error: String(error.message) }));
       }
     });
-    return () => { current = false; };
-  }, [visible, open, file.path_error, request]);
+    return () => {
+      subscription.current = undefined;
+      active.release();
+    };
+  }, [open, file.path_error, request]);
+  useLayoutEffect(() => {
+    if (!subscription.current) return;
+    const update = () => subscription.current?.setPriority(priority());
+    update();
+    const observer = new IntersectionObserver(update);
+    observer.observe(details.current!.closest("article")!);
+    navigation?.addEventListener("abort", update);
+    return () => { observer.disconnect(); navigation?.removeEventListener("abort", update); };
+  }, [navigation, open, file.path_error, request]);
   useEffect(() => {
     if (!result?.document) return;
     let current = true;
@@ -450,11 +464,11 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
     ...result.document, sections: visibleSections(result.document.sections, hidden),
   }, [result, hidden]);
   const fileSide = file.status === "A" ? "new" : file.status === "D" ? "old" : undefined;
-  const retry = () => setAttempt(a => a + 1);
+  const retry = () => { setManual(loader); setAttempt(a => a + 1); };
   return <details ref={details} open={open} onToggle={event => setOpen(event.currentTarget.open)} className="structured-file-body"
     data-ready={ready || undefined} data-mode={result?.options.mode} data-document-id={result?.document_id}>
     <summary className="sr-only">{fileSide ? file.new_path || file.old_path : <>{file.status} · {file.old_path !== file.new_path ? `${file.old_path || "∅"} → ${file.new_path || "∅"}` : file.new_path}{file.old_mode !== file.new_mode && <small> · Mode: {file.old_mode || "∅"} → {file.new_mode || "∅"}</small>}</>}</summary>
-    {!file.path_error && !result && !error && <p role="status">{visible && open ? "Loading changes…" : "Expand to load changes"}</p>}
+    {!file.path_error && !result && !error && <p role="status">{open ? "Loading changes…" : "Expand to load changes"}</p>}
     {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
     {(file.path_error || error) && <p role="alert" tabIndex={-1}>{file.path_error || error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
@@ -488,6 +502,7 @@ function FileView({ file, loader, initial, unified, wrap, select, threads, selec
               loader.expandedDocuments.add(result.document_id);
               loader.hiddenLines.set(file.id, hidden);
               anchor.current = { line: up ? to : from, top: event.currentTarget.getBoundingClientRect().top };
+              setManual(loader);
               if (context === maxContextLines()) setAttempt(a => a + 1);
               else setContext(Math.min(maxContextLines(), context + 20));
             }}>{up ? "↑" : direction === "down" ? "↓" : "↕"}</button>;
@@ -891,7 +906,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
+      {mounted && <FileView navigation={request && viewport.request?.id === file.id ? viewport.request.signal : undefined} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
     </div>}
   </article>;
 }
@@ -1219,16 +1234,16 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         while (!request.signal.aborted) {
           const context = contextFor(item.file.id);
           const current = () => context === contextFor(item.file.id) && !request.signal.aborted;
-          const result = item.file.path_error ? Promise.resolve(undefined) : loader.file(item.file.id, item.page, context);
+          const subscription = item.file.path_error ? undefined : loader.subscribe(item.file.id, item.page, context, Priority.Action);
           try {
-            if (await waitForFile(host, item.file.id, result, request.signal, current) && current()) break;
+            if (await waitForFile(host, item.file.id, subscription?.promise ?? Promise.resolve(undefined), request.signal, current) && current()) break;
           } catch {
             if (!request.signal.aborted) {
               setNotice("Unable to load the target file. Use Retry file to try again.");
               navigate(item.file.id, "file");
             }
             return;
-          }
+          } finally { subscription?.release(); }
         }
         if (request.signal.aborted || loader.controller.signal.aborted) return;
         const targets = [...(viewport.nodes.get(item.file.id)?.querySelectorAll<HTMLElement>("[data-change]") ?? [])];
