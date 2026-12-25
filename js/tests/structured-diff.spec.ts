@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { commitLink } from './commit-link';
 
 const deletion = ['rgb(255, 215, 213)', 'rgb(255, 235, 233)'];
 const addition = ['rgb(184, 243, 197)', 'rgb(218, 251, 225)'];
@@ -21,7 +22,7 @@ async function login(page: Page) {
 
 async function commitPage(page: Page) {
   await page.goto('/alice/demo/commits?rev=moondiff-feature');
-  await page.getByRole('row').filter({ hasText: 'MoonDiff reordered declarations' }).getByRole('link').click();
+  await commitLink(page, 'MoonDiff reordered declarations').click();
   await expect(page.locator('.structured-diff')).toBeVisible();
 }
 
@@ -175,7 +176,7 @@ test('MR inline drafts keep their document and source coordinates across mode ch
 
 async function singlePage(page: Page) {
   await page.goto('/alice/demo/commits?rev=moondiff-single');
-  await page.getByRole('row').filter({ hasText: 'MoonDiff single-sided files and declarations' }).getByRole('link').click();
+  await commitLink(page, 'MoonDiff single-sided files and declarations').click();
   await expect(page.locator('.structured-diff')).toBeVisible();
 }
 
@@ -336,7 +337,7 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical']) test(`s
   await page.setViewportSize({ width, height: 1000 });
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
-  const href = await page.getByRole('row').filter({ hasText: 'MoonDiff two-sided long lines' }).getByRole('link').getAttribute('href');
+  const href = await commitLink(page, 'MoonDiff two-sided long lines').getAttribute('href');
   await page.goto(`${href}?mode=${mode}`);
   await page.getByRole('button', { name: 'Split', exact: true }).click();
   const file = diffFile(page, 'long-lines.mbt');
@@ -412,7 +413,7 @@ async function blockScrollPage(page: Page, kind: 'commit' | 'MR' = 'commit') {
     await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
   } else {
     await page.goto('/alice/demo/commits?rev=moondiff-scroll');
-    await page.getByRole('row').filter({ hasText: 'MoonDiff block scrolling' }).getByRole('link').click();
+    await commitLink(page, 'MoonDiff block scrolling').click();
   }
   await page.getByRole('button', { name: 'Split', exact: true }).click();
   await page.getByLabel('Wrap lines', { exact: true }).uncheck();
@@ -675,7 +676,7 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical', 'ast']) 
   await page.setViewportSize({ width, height: 1000 });
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
-  const href = await page.getByRole('row').filter({ hasText: 'MoonDiff two-sided long lines' }).getByRole('link').getAttribute('href');
+  const href = await commitLink(page, 'MoonDiff two-sided long lines').getAttribute('href');
   await page.goto(`${href}?mode=${mode}`);
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   const file = diffFile(page, 'long-lines.mbt');
@@ -706,7 +707,7 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical', 'ast']) 
 test('unified replacements group deletions before additions within each block', async ({ page }) => {
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
-  const href = await page.getByRole('row').filter({ hasText: 'MoonDiff two-sided long lines' }).getByRole('link').getAttribute('href');
+  const href = await commitLink(page, 'MoonDiff two-sided long lines').getAttribute('href');
   await page.goto(href + '?mode=line');
   const file = diffFile(page, 'settings.txt');
   const table = file.locator('table.unified');
@@ -733,7 +734,7 @@ test('unified replacements group deletions before additions within each block', 
 test('unified context retains shifted old and new line numbers after insertions', async ({ page }) => {
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
-  await page.getByRole('row').filter({ hasText: 'MoonDiff two-sided long lines' }).getByRole('link').click();
+  await commitLink(page, 'MoonDiff two-sided long lines').click();
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   const file = diffFile(page, 'shifted.txt');
   await file.scrollIntoViewIfNeeded();
@@ -750,7 +751,7 @@ test('unified context retains shifted old and new line numbers after insertions'
 for (const mode of ['lexical', 'ast']) test(`unified ignored comments merge identical text and preserve differences in ${mode} mode`, async ({ page }) => {
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-long-lines');
-  const href = await page.getByRole('row').filter({ hasText: 'MoonDiff two-sided long lines' }).getByRole('link').getAttribute('href');
+  const href = await commitLink(page, 'MoonDiff two-sided long lines').getAttribute('href');
   await page.goto(`${href}?mode=${mode}`);
   await page.getByRole('button', { name: 'Unified', exact: true }).click();
   const file = diffFile(page, 'ignored.mbt');
@@ -765,7 +766,7 @@ for (const mode of ['lexical', 'ast']) test(`unified ignored comments merge iden
 
 async function syntaxPage(page: Page) {
   await page.goto('/alice/demo/commits?rev=moondiff-syntax');
-  const href = await page.getByRole('row').filter({ hasText: 'Syntax highlighting languages' }).getByRole('link').getAttribute('href');
+  const href = await commitLink(page, 'Syntax highlighting languages').getAttribute('href');
   await page.goto(`${href}?mode=line`);
   await expect(page.locator('.structured-diff')).toBeVisible();
 }
@@ -1025,7 +1026,7 @@ test('one-sided files and declarations remain clean without JavaScript', async (
 test('deleted empty files have only a filename with and without JavaScript', async ({ page, browser }) => {
   await login(page);
   await page.goto('/alice/demo/commits?rev=moondiff-empty-delete');
-  await page.getByRole('row').filter({ hasText: 'MoonDiff deleted empty file' }).getByRole('link').click();
+  await commitLink(page, 'MoonDiff deleted empty file').click();
   const file = diffFile(page, 'empty-added.txt');
   await file.scrollIntoViewIfNeeded();
   await expect(file.locator('.workspace-file-path')).toHaveText('empty-added.txt');
@@ -1242,7 +1243,7 @@ async function pagedPage(page: Page, kind: 'commit' | 'MR') {
   await login(page);
   if (kind === 'commit') {
     await page.goto('/alice/demo/commits?rev=moondiff-paged');
-    await page.getByRole('row').filter({ hasText: 'Paged browser changes' }).getByRole('link').click();
+    await commitLink(page, 'Paged browser changes').click();
   } else {
     await page.goto('/alice/demo/merge-requests');
     const existing = page.getByRole('link', { name: /^(Paged byte paths|Paged navigation state)$/, exact: true }).first();

@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { join } from 'node:path';
+import { commitLink } from './commit-link';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
@@ -12,7 +13,7 @@ async function login(page: Page) {
 }
 async function commit(page: Page, branch = 'moondiff-feature', subject = 'MoonDiff reordered declarations') {
   await page.goto(`/alice/demo/commits?rev=${branch}`);
-  await page.getByRole('row').filter({ hasText: subject }).getByRole('link').click();
+  await commitLink(page, subject).click();
   await expect(page.locator('.workspace-toolbar')).toBeVisible();
 }
 async function createPR(page: Page, branch = 'workspace-feature', base = 'workspace-base') {
