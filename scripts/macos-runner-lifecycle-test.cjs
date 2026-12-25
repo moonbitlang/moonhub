@@ -130,7 +130,7 @@ else process.exit(2);
           };
         } else if (route === 'diagnostics') {
           assert.equal(body.version, 1);
-          assert.equal(body.execution_id, null);
+          assert.equal(body.execution_id, undefined);
           assert.ok(body.event && body.event.source === 'Worker');
           assert.equal(body.event.phase, 'dispatch');
           assert.equal(body.event.kind, 'HostFailure');
