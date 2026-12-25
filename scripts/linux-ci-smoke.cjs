@@ -20,6 +20,19 @@ function createRunnerFixture({token, cancel, containerMode = '', now = Date.now,
       const time = now();
       const event = {operation, state: body.state, sequence: body.sequence};
       events.push(event);
+      if (operation === 'diagnostics') {
+        assert.equal(body.version, 1);
+        assert.ok(execution && !conclusion);
+        assert.equal(body.execution_id, execution);
+        assert.equal(body.event.source, 'Executor');
+        assert.ok(!source.includes(token));
+        const {kind, step_id, exit_code} = body.event;
+        event.diagnostic = {kind, step_id, exit_code};
+        // Diagnostics acknowledge receipt without returning or renewing a lease.
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end('{}');
+        return;
+      }
       if (operation === 'artifact-runtime') {
         assert.equal(body.version, 1); assert.equal(body.execution_id, execution);
         assert.equal(body.origin, runnerOrigin(server));
@@ -146,6 +159,11 @@ async function scenario(cancel, containerMode = '') {
     assert.equal(code, expected === 'success' ? 0 : 1, diagnostic + '\n' + output + '\n' + JSON.stringify(events) + '\n' + logs.join(''));
     const report = JSON.parse(output.trim()); assert.equal(report.reported, true);
     assert.equal(report.conclusion, expected); assert.equal(fixture.conclusion, report.conclusion);
+    if (containerMode === 'failure') {
+      assert.ok(events.some(({diagnostic}) => diagnostic?.kind === 'ProcessExit' &&
+        diagnostic.step_id === 'verify' && diagnostic.exit_code === 17),
+        'missing exit 17 diagnostic for the verify step');
+    }
     if (containerMode !== 'startup') assert.ok(logs.join('').includes('CI_DOCKER_READY'));
     if (containerMode) assert.ok(fixture.cleanupVerified);
     console.log('LINUX_VM_' + (containerMode || 'native') + '_' + expected + '_OK');
