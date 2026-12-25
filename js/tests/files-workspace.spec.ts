@@ -1082,45 +1082,54 @@ test('inline cards align with each source side and retain editor, menu and nativ
   await nativeThread.getByRole('button', { name: 'Send reply', exact: true }).click();
   await expect(native.locator('.inline-thread')).toContainText(['Native reply']);
   await context.close();
-  await page.goto(base + '?tab=discussion');
-  await expect(page.locator('.inline-thread, .inline-comment')).toHaveCount(0);
-  const timeline = page.locator('.pr-conversation-timeline');
-  await expect(timeline).toContainText('Comment on line R3');
-  await timeline.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 120));
-  await capture(page, 'timeline-code.png');
-  await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
-  await main.getByRole('button', { name: 'old line 4', exact: true }).click();
-  await expect(form.locator('.CodeMirror-focused')).toBeVisible();
-  await page.keyboard.insertText('Should this value change as well?');
-  await page.locator('.structured-inline-composer').evaluate(node => node.scrollIntoView({ block: 'center' }));
-  await capture(page, 'new-inline-comment.png');
-  await page.getByRole('button', { name: 'Unified', exact: true }).click();
+  // The rejected reply stays protected on this page. Use a fresh page for the
+  // independent Files changed composer scenario so its navigation is not
+  // blocked by that intentionally retained draft.
+  const filesContext = await browser.newContext({ storageState: await page.context().storageState() });
+  const filesPage = await filesContext.newPage();
+  await filesPage.goto(base + '?tab=changes');
+  const filesMain = file(filesPage, 'main.mbt');
+  await filesPage.getByRole('button', { name: 'old line 4', exact: true }).click();
+  const filesForm = filesPage.locator('[data-inline-form]');
+  await expect(filesForm.locator('.CodeMirror-focused')).toBeVisible();
+  await filesPage.keyboard.insertText('Should this value change as well?');
+  await filesPage.locator('.structured-inline-composer').evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await capture(filesPage, 'new-inline-comment.png');
+  await filesPage.getByRole('button', { name: 'Unified', exact: true }).click();
   for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.locator('.structured-inline-composer').evaluate(node => {
+    await filesPage.setViewportSize({ width, height: 1000 });
+    await filesPage.locator('.structured-inline-composer').evaluate(node => {
       const toolbar = document.querySelector('.workspace-toolbar')!;
       window.scrollBy(0, node.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom - 90);
     });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await capture(page, 'composer-unified-' + width + '.png');
+    expect(await filesPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await capture(filesPage, 'composer-unified-' + width + '.png');
   }
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await form.getByRole('button', { name: 'Discard draft', exact: true }).click();
+  await filesPage.setViewportSize({ width: 1440, height: 1000 });
+  await filesForm.getByRole('button', { name: 'Discard draft', exact: true }).click();
+  await filesPage.goto(base + '?tab=discussion');
+  await expect(filesPage.locator('.inline-thread, .inline-comment')).toHaveCount(0);
+  const timeline = filesPage.locator('.pr-conversation-timeline');
+  await expect(timeline).toContainText('Comment on line R3');
+  await timeline.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 120));
+  await capture(filesPage, 'timeline-code.png');
+  await filesPage.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
   // Filtered code keeps the saved path and context visible outside the table.
-  await page.route('**/merge-requests/*/diff?*', async route => {
+  await filesPage.route('**/merge-requests/*/diff?*', async route => {
     const response = await route.fetch();
     const result = await response.json();
     if (result.file?.new_path === 'main.mbt') for (const section of result.document.sections) for (const hunk of section.hunks) hunk.rows = hunk.rows.filter((row: { old?: { number: number }; new?: { number: number } }) => row.old?.number !== 3 && row.new?.number !== 3);
     await route.fulfill({ json: result });
   });
-  await page.getByRole('button', { name: 'Line', exact: true }).click();
-  const detached = main.locator('.structured-detached-thread');
+  await filesPage.getByRole('button', { name: 'Line', exact: true }).click();
+  const detached = filesMain.locator('.structured-detached-thread');
   await expect(detached).toHaveCount(2);
   for (const thread of await detached.all()) {
     await expect(thread.locator('.discussion-anchor')).toBeVisible();
     await expect(thread.locator('.anchor-context')).toBeVisible();
   }
-  await page.unrouteAll({ behavior: 'wait' });
+  await filesPage.unrouteAll({ behavior: 'wait' });
+  await filesContext.close();
 });
 
 test('commit card preserves messages, links and local context on desktop and mobile', async ({ page, context }) => {
