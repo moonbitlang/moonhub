@@ -44,10 +44,10 @@ async test "job outputs and latest releases enforce ownership on fresh and upgra
     // language = SQL
     #|SELECT (SELECT count(*) FROM pipeline_job_output) AS outputs,
     #|       (SELECT count(*) FROM repository_release_latest) AS latest
-  for version in [86L, 85L, 84L] {
+  for version in [87L, 85L, 84L] {
     @db_test.with_ssh_test_db(fresh=true, pool => {
       pool.batch_execute(parents)
-      if version != 86L {
+      if version != 87L {
         migrate_ownership_fixture(pool, version, wrong_job, wrong_repo)
       }
       for sql in [wrong_job, wrong_repo] {
@@ -87,6 +87,7 @@ async fn migrate_ownership_fixture(
 ) -> Unit {
   let legacy =
     // language = SQL
+    #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;
     #|ALTER TABLE pipeline_job_output
     #|  DROP CONSTRAINT pipeline_job_output_job_id_attempt_id_fkey,
     #|  ADD FOREIGN KEY (job_id) REFERENCES pipeline_job(id) ON DELETE CASCADE,
@@ -191,7 +192,7 @@ async fn migrate_ownership_fixture(
     initialize_db(pool)
     first.wait()
   })
-  assert_eq(@db_test.schema_version(pool), 86L)
+  assert_eq(@db_test.schema_version(pool), 87L)
   let migrated = pool.query_one(contents)
   assert_eq((migrated.get_name("attempts") : String), "{1}")
   assert_eq((migrated.get_name("releases") : String), "{1}")

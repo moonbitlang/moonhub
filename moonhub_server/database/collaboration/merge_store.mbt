@@ -247,27 +247,14 @@ pub async fn activity(
 }
 
 ///|
-// Count all merged activities before checking the SHA. Even one conflicting
-// activity makes the identity ambiguous. Disabled users retain their history.
 let merge_actor_join : String =
   // language = SQL
-  #|LEFT JOIN LATERAL (
-  #|  SELECT COUNT(*) AS records, MAX(a.body) AS sha, MAX(a.actor_id) AS actor_id
-  #|  FROM merge_activity a
-  #|  WHERE m.status = 'merged'
-  #|    AND a.merge_request_id = m.id AND a.kind = 'merged'
-  #|) audit ON TRUE
-  #|LEFT JOIN "user" merger ON audit.records = 1
-  #|  AND audit.sha = m.merged_sha AND m.merged_sha <> ''
-  #|  AND merger.id = audit.actor_id
+  #|LEFT JOIN "user" merger ON merger.id = m.merged_by_user_id
 
 ///|
 fn decode_merge_actor(row : @pgclient.Row) -> @v1.UserSummary? raise {
-  guard (row.get_name("status") : String) == "merged" else { return None }
-  guard (row.get_name("merger_id") : Int64?) is Some(id) else {
-    let mr : Int64 = row.get_name("id")
-    let count : Int64 = row.get_name("records")
-    println("Cannot verify merger for MR id \{mr} (\{count} merged activities)")
+  guard (row.get_name("status") : String) == "merged" &&
+    (row.get_name("merger_id") : Int64?) is Some(id) else {
     return None
   }
   Some({ id: @ids.Id::new(id), display_name: row.get_name("merger_name"), })
@@ -289,7 +276,7 @@ pub async fn commit_merges(
   let sql =
     // language = SQL
     #|SELECT matches.sha, m.number, m.id, m.status, m.merged_sha,
-    #|  audit.records, merger.id AS merger_id, merger.display_name AS merger_name
+    #|  merger.id AS merger_id, merger.display_name AS merger_name
     #|FROM (
     #|  SELECT m.id, m.merged_sha AS sha
     #|  FROM merge_request m
@@ -355,7 +342,7 @@ let merge_request_select : String =
   // language = SQL
   #|SELECT
   #|  m.*,
-  #|  audit.records, merger.id AS merger_id, merger.display_name AS merger_name,
+  #|  merger.id AS merger_id, merger.display_name AS merger_name,
   #|  u.display_name AS author,
   #|  u.name_key AS author_name_key,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,

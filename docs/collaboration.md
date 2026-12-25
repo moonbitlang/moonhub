@@ -89,8 +89,11 @@ Only team owners/admins or site administrators can merge.
 MR responses from the API and MCP include `merged_by`, either an object with
 a stable decimal-string `id` and current `display_name`, or `null`. Merge completion
 records the authorized user in the same transaction that marks the MR merged.
-Readers check all `merged` activities for that MR, independently of pagination.
-Exactly one activity must identify a user and match the recorded `merged_sha`.
+The publication intent transaction rechecks each operator's permissions.
+Its commit authorizes the Git update. Recovery uses the recorded operator
+for a published receipt and rechecks permissions before an unpublished retry.
+Readers use the stored user ID even if activity history changes. Schema 87
+[backfills historical merges](../db/README.md) from unambiguous evidence.
 A disabled account keeps its attribution. Missing or conflicting records leave
 the merger unknown. A source revision can link a commit to an MR, but only the
 exact merged SHA carries the MR's merger. Git signatures, messages and email

@@ -205,7 +205,7 @@ pub async fn lock_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], In
 
 pub async fn lock_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Rule?
 
-pub async fn mark_merged(@database.DbTransaction, String, Int64) -> Int32
+pub async fn mark_merged(@database.DbTransaction, String, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn mark_read(@database.Database, @ids.Id[@ids.UserTag], Int64) -> Int32
 
