@@ -218,8 +218,20 @@ eviction/skip totals are decimal strings to preserve Int64 precision. Skips coun
 be retained, including when caching is disabled; replacement is not an eviction.
 No persistent process pool is used.
 
-Browser files load when expanded and near the viewport, with at most two active
-body requests per view. The directory loads all manifest pages internally, while
+PR and commit views run up to two file requests at once. File and comment
+jumps, change navigation, retries and context expansion take the next available
+slot. Visible files come next, followed by at most one preload within 650 px of
+the viewport. Scrolling updates priorities. Within each priority, requests
+start in arrival order.
+
+Navigation and expanded file views share requests for the same page, file and
+context. Once the last consumer leaves, queued work is discarded immediately.
+An active request stays available for reuse for 200 ms unless a user action
+needs its slot. Each request has 15 seconds from dispatch through body reading.
+A timeout frees the slot and offers **Retry file**, keeping any previous
+document readable. Only successful responses enter the cache.
+
+The directory loads all manifest pages internally, while
 the server returns up to 100 files per page. The body shows generated `.mbti`
 files first. The directory groups paths in folders.
 Search includes both rename paths. Directory loading and failures remain visible
