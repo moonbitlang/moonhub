@@ -31,7 +31,7 @@ RUN --mount=type=bind,from=action-dependencies,source=/tmp/moonhub-apt-ca.pem,ta
     && rm -rf /var/lib/apt/lists/*
 COPY --from=action-dependencies /usr/local/bin/node /usr/local/bin/node
 ENV PATH=/opt/moon/bin:/usr/local/bin:/usr/bin:/bin
-ARG MOONBIT_VERSION=1.0.0-rc3+c5cfbd2c0
+ARG MOONBIT_VERSION=1.0.0-rc3+59b6157b9
 ENV MOON_HOME=/opt/moon
 COPY deploy/install-moonbit.sh /tmp/install-moonbit.sh
 RUN sh /tmp/install-moonbit.sh "$MOONBIT_VERSION" && chmod -R a+rX /opt/moon
@@ -51,3 +51,4 @@ COPY --from=action-dependencies /usr/local/lib/node_modules/npm /npm
 COPY --from=action-dependencies /opt/moonhub-actions/node_modules /actions/node_modules
 COPY moonhub_runner_runtime/runner/actions/*.mjs /actions/
 COPY deploy/ubuntu/ci-host.sh /ci-host.sh
+COPY deploy/ubuntu/job-tools.sh /job-tools.sh

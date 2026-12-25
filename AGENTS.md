@@ -62,7 +62,7 @@ You can browse and install extra skills here:
   change does not bring the visible changes to the external package users, it is
   typically a safe refactoring.
 
-- Use `moonc v1.0.0-rc3+c5cfbd2c0` as pinned in `deploy/base.Dockerfile`.
+- Use `moonc v1.0.0-rc3+59b6157b9` as pinned in `deploy/base.Dockerfile`.
 
 - `--strip` is optional for native development builds and tests. It keeps the
   normal debug build's `-O0` while omitting source-level debugger information.

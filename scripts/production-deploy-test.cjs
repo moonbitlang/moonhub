@@ -224,8 +224,8 @@ MOONHUB_REGISTRATION_TOKEN_FILE=${path.join(root,'registration')}
   fs.writeFileSync(path.join(root,'bin/docker'),`#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process');
 let a=process.argv.slice(2);fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(a)+String.fromCharCode(10));
-const fingerprint=require('node:crypto').createHash('sha256').update(JSON.stringify({MOONBIT_VERSION:'1.0.0-rc3+c5cfbd2c0',MOONHUB_USE_CN_MIRRORS:'0'}).replaceAll(':',': ').replaceAll(',',', ')).digest('hex');
-const image=ref=>({Id:'sha256:'+'d'.repeat(64),Architecture:'amd64',Os:'linux',RepoTags:[ref],RepoDigests:['123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/controller@sha256:'+'e'.repeat(64)],Config:{Labels:{'org.opencontainers.image.revision':process.env.TEST_REVISION,'io.moonhub.build.arguments':fingerprint,'io.moonhub.build.arguments.json':JSON.stringify({MOONBIT_VERSION:'1.0.0-rc3+c5cfbd2c0',MOONHUB_USE_CN_MIRRORS:'0'})}}});
+const fingerprint=require('node:crypto').createHash('sha256').update(JSON.stringify({MOONBIT_VERSION:'1.0.0-rc3+59b6157b9',MOONHUB_USE_CN_MIRRORS:'0'}).replaceAll(':',': ').replaceAll(',',', ')).digest('hex');
+const image=ref=>({Id:'sha256:'+'d'.repeat(64),Architecture:'amd64',Os:'linux',RepoTags:[ref],RepoDigests:['123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/controller@sha256:'+'e'.repeat(64)],Config:{Labels:{'org.opencontainers.image.revision':process.env.TEST_REVISION,'io.moonhub.build.arguments':fingerprint,'io.moonhub.build.arguments.json':JSON.stringify({MOONBIT_VERSION:'1.0.0-rc3+59b6157b9',MOONHUB_USE_CN_MIRRORS:'0'})}}});
 const checksums=()=>console.log(require('node:crypto').createHash('sha256').update(process.env.TEST_IMAGE_CONTROLLER||process.env.TEST_CONTROLLER||'controller').digest('hex')+'  /usr/local/bin/moonhub-runner'+String.fromCharCode(10)+'f'.repeat(64)+'  /usr/local/bin/moonhub-runner-step');
 const pulledFile=process.env.TEST_BUILT+'-pulled';
 const pulled=()=>fs.existsSync(pulledFile)?JSON.parse(fs.readFileSync(pulledFile)):[];

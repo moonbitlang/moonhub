@@ -24,13 +24,82 @@ $bootstrap = "$root\private\bootstrap.json"
 $jobPassword = "$root\private\job-account"
 
 if ($PSCmdlet.ParameterSetName -in 'Run','Probe') {
-  $env:Path = "C:\moonhub\bin;C:\moonhub\pwsh;C:\moonhub\git\cmd;C:\moonhub\git\usr\bin;$env:Path"
+  $toolPaths = @('C:\moonhub\bin', 'C:\moonhub\pwsh', 'C:\moonhub\git\cmd',
+    'C:\moonhub\git\usr\bin', 'C:\moonhub\cmake\bin', 'C:\moonhub\ninja',
+    "$env:ProgramData\chocolatey\bin", "${env:ProgramFiles(x86)}\NSIS")
+  $env:Path = ($toolPaths -join ';') + ";$env:Path"
 }
 if ($ProbeJobTools) {
-  & git.exe --version
-  if ($LASTEXITCODE -ne 0) { throw 'Cannot run Git from the Windows job PATH' }
-  & bash.exe --version
-  if ($LASTEXITCODE -ne 0) { throw 'Cannot run Bash from the Windows job PATH' }
+  $runtime = Get-Content 'C:/moonhub/runtime.json' -Raw | ConvertFrom-Json
+  $chocolateyVersion = (& choco.exe --version | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $chocolateyVersion -ne $runtime.chocolatey.version) { throw 'Chocolatey does not match the AMI pin' }
+  $nsisVersion = (& makensis.exe /VERSION | Out-String).Trim() -replace '^v', ''
+  $shortNsisVersion = $runtime.nsis.version -replace '\.0$', ''
+  if ($LASTEXITCODE -ne 0 -or $nsisVersion -notin $runtime.nsis.version, $shortNsisVersion) { throw 'NSIS does not match the AMI pin' }
+  $nsisProbe = Join-Path $env:TEMP ('moonhub-nsis-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory $nsisProbe | Out-Null
+  try {
+    $nsisScript = Join-Path $nsisProbe 'probe.nsi'
+    $nsisOutput = Join-Path $nsisProbe 'probe.exe'
+    @('OutFile "probe.exe"', 'Section', 'SectionEnd') | Set-Content $nsisScript -Encoding ascii
+    Push-Location $nsisProbe
+    try { & makensis.exe /V1 /NOCD $nsisScript }
+    finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path $nsisOutput -PathType Leaf)) { throw 'NSIS could not compile a Windows installer' }
+  } finally {
+    Remove-Item $nsisProbe -Recurse -Force
+  }
+  $buildTools = Get-Content 'C:/moonhub/build-tools.json' -Raw | ConvertFrom-Json
+  $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+  $installed = @(& $vswhere -products Microsoft.VisualStudio.Product.BuildTools -requires $buildTools.components[0] -format json | ConvertFrom-Json)
+  if ($LASTEXITCODE -ne 0 -or $installed.Count -ne 1 -or $installed[0].installationVersion -ne $buildTools.visual_studio_version) {
+    throw 'Visual Studio C++ Build Tools do not match the AMI pin'
+  }
+  if (!(Test-Path 'C:/BuildTools/Common7/Tools/VsDevCmd.bat') -or
+      !(Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/Lib" -Directory | Where-Object Name -Like '10.0.26100.*')) {
+    throw 'Visual Studio C++ environment or Windows SDK 26100 is missing'
+  }
+  $msvcProbe = Join-Path $env:TEMP ('moonhub-msvc-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory $msvcProbe | Out-Null
+  try {
+    $msvcSource = Join-Path $msvcProbe 'probe.c'
+    $msvcOutput = Join-Path $msvcProbe 'probe.exe'
+    $msvcBatch = Join-Path $msvcProbe 'probe.cmd'
+    'int main(void) { return 0; }' | Set-Content $msvcSource -Encoding ascii
+    @(
+      '@echo off',
+      'call "C:\BuildTools\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 >nul',
+      'if errorlevel 1 exit /b 1',
+      "cl.exe /nologo /W4 /WX /Fe:`"$msvcOutput`" `"$msvcSource`""
+    ) | Set-Content $msvcBatch -Encoding ascii
+    & cmd.exe /d /c $msvcBatch
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path $msvcOutput -PathType Leaf)) {
+      throw 'MSVC could not compile a Windows executable'
+    }
+  } finally {
+    Remove-Item $msvcProbe -Recurse -Force
+  }
+  & git.exe lfs version
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot run Git LFS from the Windows job PATH' }
+  foreach ($tool in 'git.exe', 'bash.exe', 'tar.exe', 'curl.exe', 'pwsh.exe', 'node.exe', 'node20.exe', 'npm.cmd', 'npx.cmd', 'cmake.exe', 'ninja.exe') {
+    $executable = Get-Command $tool -CommandType Application -ErrorAction Stop
+    $expectedVersion = $null
+    if ($tool -eq 'cmake.exe') {
+      $expected = 'C:\moonhub\cmake\bin\cmake.exe'
+      if ($executable.Source -ine $expected) { throw 'CMake is not the pinned AMI copy' }
+      $expectedVersion = $runtime.cmake.version
+    }
+    if ($tool -eq 'ninja.exe') {
+      $expected = 'C:\moonhub\ninja\ninja.exe'
+      if ($executable.Source -ine $expected) { throw 'Ninja is not the pinned AMI copy' }
+      $expectedVersion = $runtime.ninja.version
+    }
+    $toolVersion = (& $executable.Source --version | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Cannot run $tool from the Windows job PATH" }
+    if ($expectedVersion -and $toolVersion -notmatch [regex]::Escape($expectedVersion)) {
+      throw "$tool does not match the AMI version pin"
+    }
+  }
   return
 }
 

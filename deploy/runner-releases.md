@@ -7,7 +7,9 @@ and builds AMIs for the selected Linux or Windows pools. Linux and Windows AMI
 builds use the checksum-verified native bundles produced by CI. Each selected pool gets
 a private, encrypted AMI that passes a test on a fresh EC2 instance.
 The Linux VM test probes the installed Runner as the job user on a fresh guest,
-including access to the local Docker Engine and job tools.
+including access to the local Docker Engine and native tool baseline. The
+Windows VM test checks its bundled Git/Bash/Node tools, pinned C++ toolchain,
+Chocolatey and NSIS through the same host PATH the Runner gives each job.
 
 The release job validates AMI provenance, stages numeric launch template
 versions for every selected pool, then sets each template's default version.

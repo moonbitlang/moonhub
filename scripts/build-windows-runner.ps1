@@ -1,5 +1,5 @@
 # Build on Windows x64 with Visual Studio C++ Build Tools and the production
-# MoonBit version on PATH. Output is both the worker installation and image input.
+# MoonBit version on PATH. The output is used to build the runner AMI.
 [CmdletBinding()]
 param([string]$Output = '.tmp/windows-runner')
 $ErrorActionPreference = 'Stop'
@@ -23,7 +23,7 @@ Copy-Item '_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/
 & cl.exe /nologo /W4 /WX /O2 /MT moonhub_runner_runtime/runner/step-launcher.c "/Fe:$outputRoot/bin/moonhub-runner-step.exe" "/Fo:$outputRoot/bin/step-launcher.obj"
 if ($LASTEXITCODE -ne 0) { throw 'Windows launcher build failed' }
 Remove-Item "$outputRoot/bin/step-launcher.obj"
-# Keep the host worker self-contained. Task images also install the runtime
+# Keep the host worker self-contained. The AMI also installs the runtime
 # system-wide for downloaded tools whose setup scripts replace PATH.
 $crt = Get-ChildItem "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT" -Directory | Select-Object -First 1
 if (-not $crt) { throw 'MSVC x64 redistributable directory is missing' }
@@ -41,9 +41,10 @@ $downloads = Join-Path $outputRoot '.downloads'
 New-Item -ItemType Directory $downloads | Out-Null
 try {
   $pins = Get-Content deploy/windows/runtime.json -Raw | ConvertFrom-Json
-  foreach ($name in 'node24', 'node20', 'powershell', 'git', 'vcredist') {
+  foreach ($name in 'node24', 'node20', 'powershell', 'git', 'vcredist', 'cmake', 'ninja', 'chocolatey', 'nsis', 'nsis_install') {
     $dependency = $pins.$name
-    $archive = Join-Path $downloads ([IO.Path]::GetFileName($dependency.url))
+    $extension = if ($name -in 'git','vcredist') { 'exe' } else { 'zip' }
+    $archive = Join-Path $downloads "$name.$extension"
     for ($attempt = 1; ; $attempt++) {
       try {
         Invoke-WebRequest $dependency.url -OutFile $archive -TimeoutSec 300
@@ -55,7 +56,25 @@ try {
       }
     }
     if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $dependency.sha256) { throw "Checksum mismatch: $name" }
+    if ($name -in 'nsis', 'nsis_install') {
+      $manifest = Join-Path $downloads "$name-metadata"
+      Expand-Archive -LiteralPath $archive -DestinationPath $manifest
+      $nuspec = Join-Path $manifest ($name.Replace('_', '.') + '.nuspec')
+      [xml]$metadata = Get-Content $nuspec -Raw
+      if ($metadata.package.metadata.version -ne $dependency.version) { throw "Version pin mismatch: $name" }
+      Remove-Item $manifest -Recurse -Force
+    }
     switch ($name) {
+      cmake {
+        Expand-Archive $archive "$downloads/cmake"
+        $cmake = Get-ChildItem "$downloads/cmake" -Directory | Select-Object -First 1
+        New-Item -ItemType Directory "$outputRoot/cmake" | Out-Null
+        Copy-Item "$($cmake.FullName)/*" "$outputRoot/cmake/" -Recurse
+      }
+      ninja { Expand-Archive $archive "$outputRoot/ninja" }
+      chocolatey { Copy-Item $archive "$outputRoot/chocolatey.nupkg" }
+      nsis { Copy-Item $archive "$outputRoot/nsis.$($dependency.version).nupkg" }
+      nsis_install { Copy-Item $archive "$outputRoot/nsis.install.$($dependency.version).nupkg" }
       node24 {
         Expand-Archive $archive "$downloads/node24"
         $directory = Get-ChildItem "$downloads/node24" -Directory | Select-Object -First 1

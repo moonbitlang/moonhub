@@ -11,4 +11,4 @@ pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
 docker buildx build --platform linux/amd64 --file deploy/ubuntu/Dockerfile \
   --target bundle --build-arg "MOONBIT_VERSION=$pin" --output "type=local,dest=$stage" .
 tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
-  -C "$stage" -cf "$output/ubuntu-24.04.tar" bin actions ci-host.sh node20 node24 npm
+  -C "$stage" -cf "$output/ubuntu-24.04.tar" bin actions ci-host.sh job-tools.sh node20 node24 npm
