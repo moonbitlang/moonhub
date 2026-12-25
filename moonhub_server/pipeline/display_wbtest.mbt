@@ -160,6 +160,24 @@ async test "timeout and lost attempts close step timing without inventing pendin
       )
       clock.val += 2000L
       assert_eq(services.runtime.expire_attempts(), 1)
+      let page = services.runtime.read_log_page(
+        actor,
+        protocol_repo,
+        run.number,
+        id,
+      )
+      let chunk = page.chunks.last().unwrap()
+      assert_eq(chunk.step, "check")
+      assert_true(
+        chunk.text.contains(
+          if timeout {
+            "Job deadline reached"
+          } else {
+            "Execution lease expired"
+          },
+        ),
+      )
+      assert_true(chunk.text.contains("Completion report not received"))
       let display = services.runtime.read_display(
         actor,
         protocol_repo,

@@ -259,17 +259,43 @@ async fn run_backend_worker(
             permission=0o600,
           )
         }
+        let events : Array[@protocol.Diagnostic] = []
         (backend.execute)(
           current.val,
           claimed.assignment,
           claimed.attempt_token,
+          events,
         ) catch {
-          InvalidConfiguration(message) => {
+          err => {
             state.val = "failed"
-            raise InvalidConfiguration(message)
-          }
-          _ => {
-            state.val = "failed"
+            if events.is_empty() {
+              events.push(
+                @protocol.Diagnostic::new(
+                  Worker,
+                  1,
+                  "dispatch",
+                  if err is @async.TimeoutError {
+                    Watchdog
+                  } else {
+                    HostFailure
+                  },
+                ),
+              )
+            }
+            // A guest cannot introduce free-form text via a fabricated step ID.
+            let events = events.filter(event => {
+              event.step_id.is_empty() ||
+              claimed.assignment.job.steps.any(step => step.id == event.step_id)
+            })
+            report_worker_events(
+              current.val,
+              claimed.assignment.attempt_id,
+              token,
+              events,
+            )
+            if err is InvalidConfiguration(message) {
+              raise InvalidConfiguration(message)
+            }
             raise CleanupFailure
           }
         }

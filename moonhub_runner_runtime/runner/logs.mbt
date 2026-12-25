@@ -40,6 +40,7 @@ async fn Runtime::upload(
   let size = @utf8.encode(text).length().to_int64()
   guard self.sequence < @protocol.max_log_chunks &&
     self.bytes + size <= @protocol.max_log_bytes else {
+    self.record("logs", LogLimit)
     raise Stopped("failure")
   }
   let sequence = self.sequence + 1L
@@ -52,6 +53,7 @@ async fn Runtime::upload(
   }
   let state = self.request("logs", ToJson::to_json(request))
   guard parse_runner_int64(state.log_sequence) == sequence else {
+    self.record("logs", SequenceConflict)
     raise InvalidResponse
   }
   self.sequence = sequence

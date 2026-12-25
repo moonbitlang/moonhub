@@ -312,8 +312,8 @@ export function mountPipelineLogs(signal: AbortSignal) {
         updateBadge(step.element.querySelector('[data-step-state]'), state.state);
         setTiming(step.element.querySelector('[data-duration]')!, state);
         const exit = step.element.querySelector<HTMLElement>('[data-step-exit]')!;
-        exit.hidden = !['failure', 'timed_out', 'lost'].includes(state.state);
-        exit.textContent = `Process completed with exit code ${state.exit_code}.`;
+        exit.hidden = state.state !== 'failure';
+        exit.textContent = exit.hidden ? '' : `Process completed with exit code ${state.exit_code}.`;
       }
       renderLog(job);
     }

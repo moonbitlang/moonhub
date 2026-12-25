@@ -41,6 +41,17 @@ pub type Report = @protocol.RunnerCompletion
 
 ///|
 priv struct Runtime {
+  events : Array[@protocol.Diagnostic]
+  send_event : (async (@protocol.DiagnosticRequest) -> Unit)?
+  attempts : Map[String, (Int32, Int32?)]
+  mut sent : Int32
+  mut budget : Int64
+  started : Int64
+  mut phase_started : Int64
+  mut phase : String
+  mut current_step : String
+  mut shell : String?
+  mut heartbeat : Int64?
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64)
   execution_id : String
   assignment : @protocol.Assignment

@@ -26,6 +26,8 @@ pub async fn active_runs(@database.DbTransaction, Int64, Int64) -> Array[(@ids.I
 
 pub async fn active_schedule_page(@database.DbTransaction, Int64, Int64, Int64) -> Array[@ids.Id[@ids.RunTag]]
 
+pub async fn active_step_id(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> String
+
 pub async fn actor_name(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> String
 
 pub async fn add_group_provider(@database.DbTransaction, Int64, Int64) -> Int32
@@ -61,6 +63,8 @@ pub async fn api_grant(@database.DbReadSnapshot, String, Int64) -> ApiGrant?
 pub async fn api_grant_count(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
 
 pub async fn api_run(@database.DbReadSnapshot, @ids.Id[@ids.RunTag]) -> ApiRun
+
+pub async fn append_diagnostic(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Unit
 
 pub async fn append_log(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, String, String, String, String) -> Int32
 
@@ -235,6 +239,10 @@ pub async fn deployment_snapshot(@database.DbTransaction, @ids.Id[@ids.RunTag]) 
 pub async fn deployment_state(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> @v1.DeploymentState
 
 pub async fn deployment_variables(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Map[String, String]?
+
+pub async fn diagnostic_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> DiagnosticAttempt?
+
+pub async fn diagnostic_usage(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> (Bool, Int64, Int64)
 
 pub async fn drain_stale_workers(@database.DbTransaction, Int64, Int64) -> Int32
 
@@ -905,6 +913,15 @@ pub struct DeploymentSnapshot {
 }
 pub fn DeploymentSnapshot::variable_bytes(Self) -> Int32
 
+pub struct DiagnosticAttempt {
+  status : String
+  execution_id : String?
+  worker_id : Int64?
+  lease_until_ms : Int64?
+  deadline_ms : Int64?
+  cancel_at_ms : Int64?
+}
+
 pub struct DisplayEdge {
   job_key : String
   needs_id : @ids.Id[@ids.JobTag]
@@ -963,6 +980,7 @@ pub struct ExpiredAttempt {
   id : @ids.Id[@ids.AttemptTag]
   job_id : @ids.Id[@ids.JobTag]
   run_id : @ids.Id[@ids.RunTag]
+  log_sequence : Int64
   status : String
   lease_until_ms : Int64?
   deadline_ms : Int64?

@@ -8,11 +8,6 @@ pub(all) suberror ProviderError {
 }
 
 ///|
-priv struct AssignmentResult {
-  reported : Bool
-}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum ExecutionMode {
   LinuxVM
@@ -101,6 +96,11 @@ priv struct WorkerBackend {
   prepare : async (Options) -> Unit
   prepare_claim : async (Options) -> Unit
   health : async () -> Unit
-  execute : async (Options, @protocol.Assignment, String) -> Unit
+  execute : async (
+    Options,
+    @protocol.Assignment,
+    String,
+    Array[@protocol.Diagnostic],
+  ) -> Unit
   cleanup : async () -> Unit
 }

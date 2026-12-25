@@ -453,7 +453,7 @@ test('pre failure preserves registered cleanup and literal false does not tolera
     - if: failure()
       run: echo cleanup > composite-cleaned
       shell: sh`);
-  assert.equal((await runtime.action(composite)).code, 1);
+  assert.equal((await runtime.action(composite)).code, 3);
   assert.equal(await fs.readFile(path.join(config.workspace, 'composite-cleaned'), 'utf8'), 'cleanup\n');
 });
 

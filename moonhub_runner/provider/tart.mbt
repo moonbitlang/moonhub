@@ -462,7 +462,7 @@ async fn run_tart_worker(
         )
       },
       health,
-      execute: (current, assignment, credential) => {
+      execute: (current, assignment, credential, events) => {
         guard @platform.job_os(assignment.job.runs_on) == "macos" &&
           assignment.has_valid_numbers() else {
           raise InvalidConfiguration("Invalid Mac assignment")
@@ -500,43 +500,16 @@ async fn run_tart_worker(
               stderr=diagnostic,
               cancel_handler=@process.hard_cancel(),
             )
-            let result = group.spawn(() => read_bounded(stdout, 65536))
+            let result = group.spawn(() => read_bounded(stdout, 65537))
             let errors = group.spawn(() => read_bounded(stderr, 8192))
-            writer.write(payload.stringify() + "\n")
+            writer.write(payload.stringify() + "\n") catch {
+              _ => ()
+            }
             writer.close()
             let code = child.wait()
             let text = result.wait()
-            let diagnostic_text = errors.wait()
-            ignore(diagnostic_text)
-            let report = @json.parse(text) catch {
-              (_ : @json.ParseError) =>
-                raise InvalidConfiguration(
-                  "Mac guest returned no valid completion report (exit " +
-                  code.to_string() +
-                  ")",
-                )
-            }
-            if report is Object(details) &&
-              details.get("error") is Some(String(reason)) &&
-              [
-                "isolation", "workspace", "launcher", "assignment", "runtime", "identity",
-                "payload", "spawn",
-              ].contains(reason) {
-              raise InvalidConfiguration(
-                "Mac guest failed before completion: " + reason,
-              )
-            }
-            let completion : @protocol.RunnerCompletion = @json.from_json(
-              report,
-            ) catch {
-              _ =>
-                raise InvalidConfiguration(
-                  "Mac guest returned an invalid completion",
-                )
-            }
-            guard (code == 0 || code == 1) && completion.reported else {
-              raise InvalidConfiguration("Mac guest did not report completion")
-            }
+            ignore(errors.wait())
+            check_completion(text, code, events, guest=true)
           })
         })
         @stdio.stderr.write(

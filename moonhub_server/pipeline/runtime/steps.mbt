@@ -1,9 +1,7 @@
 ///|
 fn step_progress(row : @queries.StepRecord) -> @protocol.StepProgress raise {
-  guard @protocol.StepProgress::parse(
-      row.state,
-      (row.exit_code : Int64).to_int(),
-    )
+  guard row.exit_code.to_int().to_int64() == row.exit_code &&
+    @protocol.StepProgress::parse(row.state, (row.exit_code : Int64).to_int())
     is Some(progress) else {
     raise InvalidRecord
   }

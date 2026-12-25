@@ -537,6 +537,7 @@ pub struct ExpiredAttempt {
   id : @ids.AttemptId
   job_id : @ids.JobId
   run_id : @ids.RunId
+  log_sequence : Int64
   status : String
   lease_until_ms : Int64?
   deadline_ms : Int64?
@@ -582,6 +583,7 @@ pub async fn expired_attempts(
     id: @ids.Id::new(row.get_name("id")),
     job_id: @ids.Id::new(row.get_name("job_id")),
     run_id: @ids.Id::new(row.get_name("run_id")),
+    log_sequence: row.get_name("log_sequence"),
     status: row.get_name("status"),
     lease_until_ms: row.get_name("lease_until_ms"),
     deadline_ms: row.get_name("deadline_ms"),

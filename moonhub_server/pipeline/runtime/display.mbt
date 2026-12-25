@@ -62,6 +62,9 @@ pub async fn Coordinator::read_display(
   let steps_by_attempt : Map[AttemptId, Map[String, @queries.DisplayStep]] = Map([],
   )
   for record in records {
+    guard record.exit_code.to_int().to_int64() == record.exit_code else {
+      raise InvalidRecord
+    }
     let attempt : AttemptId = record.attempt_id
     let steps = steps_by_attempt.get_or_init(attempt, () => Map([]))
     steps[record.step_id] = record

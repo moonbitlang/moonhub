@@ -402,6 +402,41 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         ).0,
         413,
       )
+      let event = @protocol.Diagnostic::new(
+        Worker,
+        1,
+        "executor",
+        MissingCompletion,
+      )
+      let diagnostic : @protocol.DiagnosticRequest = {
+        version: 1,
+        execution_id: None,
+        event,
+      }
+      let wire = ToJson::to_json(diagnostic).stringify()
+      for
+        (body, status) in [
+          (wire, 200),
+          (wire, 200),
+          (wire.replace_all(old="executor", new="private exception"), 400),
+          (
+            wire.replace_all(
+              old="\"event_id\"",
+              new="\"token\":\"private\",\"event_id\"",
+            ),
+            400,
+          ),
+        ] {
+        assert_eq(
+          @web_testkit.runner_post_json(
+            port,
+            base + "/diagnostics",
+            body,
+            token=worker_token,
+          ).0,
+          status,
+        )
+      }
       let complete : @protocol.CompleteRequest = {
         version: 1,
         conclusion: "success",

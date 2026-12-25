@@ -254,3 +254,82 @@ pub async fn log_chunks(
     #|LIMIT 101
   tx.query_all(sql, params=[attempt_id.0, after]).map(decode_log_chunk)
 }
+
+///|
+pub struct DiagnosticAttempt {
+  status : String
+  execution_id : String?
+  worker_id : Int64?
+  lease_until_ms : Int64?
+  deadline_ms : Int64?
+  cancel_at_ms : Int64?
+}
+
+///|
+pub async fn diagnostic_attempt(
+  tx : @database.DbTransaction,
+  id : @ids.AttemptId,
+) -> DiagnosticAttempt? {
+  let sql =
+    // language = SQL
+    #|SELECT a.status, a.execution_id, a.worker_id, a.lease_until_ms, a.deadline_ms, a.cancel_at_ms
+    #|FROM pipeline_job_attempt a
+    #|JOIN pipeline_job j ON j.id = a.job_id
+    #|JOIN pipeline_current_run r ON r.id = j.run_id
+    #|WHERE a.id = $1 FOR UPDATE OF a
+  tx
+  .query_opt(sql, params=[id.0])
+  .map(row => {
+    status: row.get_name("status"),
+    execution_id: row.get_name("execution_id"),
+    worker_id: row.get_name("worker_id"),
+    lease_until_ms: row.get_name("lease_until_ms"),
+    deadline_ms: row.get_name("deadline_ms"),
+    cancel_at_ms: row.get_name("cancel_at_ms"),
+  })
+}
+
+///|
+pub async fn active_step_id(
+  tx : @database.DbTransaction,
+  id : @ids.AttemptId,
+) -> String {
+  let sql =
+    // language = SQL
+    #|SELECT step_id FROM pipeline_step WHERE attempt_id=$1 AND state='running'
+    #|ORDER BY ordinal DESC LIMIT 1
+  tx
+  .query_opt(sql, params=[id.0])
+  .map(row => row.get_name("step_id"))
+  .unwrap_or("")
+}
+
+///|
+pub async fn diagnostic_usage(
+  tx : @database.DbTransaction,
+  id : @ids.AttemptId,
+  key : String,
+) -> (Bool, Int64, Int64) {
+  let sql =
+    // language = SQL
+    #|SELECT COALESCE(bool_or(payload_hash=$2),false) AS seen, count(*) AS events,
+    #| COALESCE(sum(octet_length(content)),0) AS bytes
+    #|FROM pipeline_log_chunk WHERE attempt_id=$1 AND sequence IS NULL AND payload_hash LIKE 'diag:%'
+  let row = tx.query_all(sql, params=[id.0, key])[0]
+  (row.get_name("seen"), row.get_name("events"), row.get_name("bytes"))
+}
+
+///|
+pub async fn append_diagnostic(
+  tx : @database.DbTransaction,
+  id : @ids.AttemptId,
+  step : String,
+  content : String,
+  key : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO pipeline_log_chunk (attempt_id, step_id, stream, content, payload_hash)
+    #|VALUES ($1,$2,'stderr',$3,$4)
+  ignore(tx.execute(sql, params=[id.0, step, content, key]))
+}

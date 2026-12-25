@@ -104,7 +104,8 @@ int wmain(int argc, wchar_t **argv) {
   // Also stop background descendants after an otherwise successful step.
   TerminateJobObject(job, code); CloseHandle(job);
   CloseHandle(child.hThread); CloseHandle(child.hProcess);
-  return (int)code;
+  // Preserve the entire DWORD, including high-bit NTSTATUS values.
+  ExitProcess(code);
 }
 #else
 #define _POSIX_C_SOURCE 200809L

@@ -5,6 +5,7 @@ pub(all) struct RunnerCompletion {
   conclusion : String
   reported : Bool
   steps : Array[StepState]
+  diagnostics : Array[Diagnostic]?
 }
 
 // Preserve the public methods previously promoted implicitly from traits.

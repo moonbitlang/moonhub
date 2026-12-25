@@ -206,6 +206,7 @@ pub async fn Coordinator::expire_attempts(self : Coordinator) -> Int32 {
         deadline <= now &&
         deadline <= lease &&
         cancel_at is None
+      record_expiry(tx, row, now, timed_out)
       finish_attempt(
         tx,
         row.id,

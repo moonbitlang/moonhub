@@ -679,6 +679,15 @@ async test "expired attempts become lost and never revive or overwrite a fresh a
       _ => fail("renewed expired lease")
     }
     let actor = @identity.active_user_by_name(pool, "alice")
+    let expired = coordinator.runtime.read_log_page(
+      actor,
+      protocol_repo,
+      run.number,
+      id,
+    )
+    assert_true(
+      expired.chunks[0].text.contains("[coordinator] Startup lease expired"),
+    )
     assert_true(
       @runtime.get_run(pool, actor, protocol_repo, run.number).state
       is Completed(Lost),
@@ -900,6 +909,17 @@ async test "revoked repository grant and revoked actor both stop active attempts
       )
       clock.val += @protocol.cancel_grace_ms
       assert_eq(coordinator.runtime.expire_attempts(), 1)
+      let page = coordinator.runtime.read_log_page(
+        @identity.active_user_by_name(pool, "admin"),
+        protocol_repo,
+        run.number,
+        id,
+      )
+      assert_true(
+        page.chunks.last().unwrap().text.contains(
+          "Cancellation grace period ended",
+        ),
+      )
       assert_true(
         @runtime.get_run(
           pool,
@@ -1722,5 +1742,160 @@ async test "PostgreSQL another provider claims queued work while the cursor is b
       })
     })
     assert_eq(@db_test.attempt_count(pool), 1)
+  })
+}
+
+///|
+async test "diagnostics interleave with logs and preserve signed Windows failure through completion" {
+  with_protocol_fixture((fixture, pool, _, run, _, _) => {
+    let c = fixture.runtime
+    let id = @runtime.parse_attempt_id(
+      c.claim(provider_secret, claim_request()).unwrap().attempt_id,
+    )
+    let nonce = "e".repeat(32)
+    ignore(c.start(id, attempt_secret, 1, execution_id=nonce))
+    let running : @protocol.StepRequest = {
+      version: 1,
+      step_id: "check",
+      report: Running,
+    }
+    ignore(c.update_step(id, attempt_secret, running))
+    let first = log_request(1L, attempt_secret[:32].to_owned())
+    ignore(c.append_log(id, attempt_secret, first))
+    let code = -2146233082
+    let event = {
+      ..@protocol.Diagnostic::new(Executor, 1, "script", ProcessExit),
+      platform: Some("windows-x64"),
+      shell: Some("pwsh"),
+      exit_code: Some(code),
+    }
+    let request : @protocol.DiagnosticRequest = {
+      version: 1,
+      execution_id: Some(nonce),
+      event,
+    }
+    for
+      bad in [
+        { ..request, execution_id: Some("f".repeat(32)), },
+        { ..request, event: { ..event, source: Worker, }, },
+        { ..request, execution_id: None, },
+      ] {
+      try c.diagnostic(id, attempt_secret, bad) catch {
+        @domain.Unauthorized(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("accepted forged diagnostic")
+      }
+    }
+    c.diagnostic(id, attempt_secret, request)
+    c.diagnostic(id, attempt_secret, request)
+    ignore(c.append_log(id, attempt_secret, first))
+    ignore(
+      c.append_log(
+        id,
+        attempt_secret,
+        log_request(2L, attempt_secret[32:].to_owned() + "!"),
+      ),
+    )
+    ignore(
+      c.update_step(id, attempt_secret, {
+        ..running,
+        report: Finished(Failure(@protocol.StepExitCode::new(code))),
+      }),
+    )
+    let done = completion(conclusion="failure", last=2L)
+    for _ in 0..<2 {
+      assert_eq(c.complete(id, attempt_secret, done).conclusion, "failure")
+    }
+    try c.diagnostic(id, attempt_secret, request) catch {
+      @runtime.Conflict(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("wrote to terminal attempt")
+    }
+    let actor = @identity.active_user_by_name(pool, "alice")
+    assert_eq(
+      c.read_steps(actor, protocol_repo, run.number, id)[0].progress.exit_code(),
+      code,
+    )
+    assert_true(
+      @runtime.get_run(pool, actor, protocol_repo, run.number).state
+      is Completed(Failure),
+    )
+    let page = c.read_log_page(actor, protocol_repo, run.number, id)
+    assert_eq(page.chunks.length(), 3)
+    assert_eq(page.chunks[1].step, "check")
+    assert_true(page.chunks[1].text.contains("-2146233082 (0x80131506)"))
+    assert_eq(page.chunks[2].text, "***!")
+    assert_eq(
+      c.read_log_page(
+        actor,
+        protocol_repo,
+        run.number,
+        id,
+        after=@protocol.parse_decimal(page.chunks[1].id).unwrap(),
+      ).chunks.length(),
+      1,
+    )
+  })
+}
+
+///|
+async test "diagnostics have a separate quota and never renew or revive a running lease" {
+  with_protocol_fixture((fixture, pool, _, run, _, clock) => {
+    let c = fixture.runtime
+    let id = @runtime.parse_attempt_id(
+      c.claim(provider_secret, claim_request()).unwrap().attempt_id,
+    )
+    let nonce = "d".repeat(32)
+    let state = c.start(id, attempt_secret, 1, execution_id=nonce)
+    ignore(
+      c.update_step(id, attempt_secret, {
+        version: 1,
+        step_id: "check",
+        report: Running,
+      }),
+    )
+    let event = @protocol.Diagnostic::new(Executor, 1, "logs", LogLimit)
+    let request : @protocol.DiagnosticRequest = {
+      version: 1,
+      execution_id: Some(nonce),
+      event,
+    }
+    clock.val += 10000L
+    for n in 1..<=64 {
+      c.diagnostic(id, attempt_secret, {
+        ..request,
+        event: { ..event, event_id: n, },
+      })
+    }
+    c.diagnostic(id, attempt_secret, request)
+    try
+      c.diagnostic(id, attempt_secret, {
+        ..request,
+        event: { ..event, event_id: 65, },
+      })
+    catch {
+      @runtime.LogLimit => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted 65th diagnostic")
+    }
+    ignore(c.append_log(id, attempt_secret, log_request(1L, "ordinary")))
+    clock.val = @protocol.parse_decimal(state.lease_until_ms).unwrap()
+    try c.diagnostic(id, attempt_secret, request) catch {
+      @runtime.Conflict(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("expired attempt accepted replay")
+    }
+    assert_eq(c.expire_attempts(), 1)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let chunks = c.read_log_page(actor, protocol_repo, run.number, id).chunks
+    assert_eq(chunks.length(), 66)
+    assert_eq(chunks[64].text, "ordinary")
+    assert_eq(chunks[65].step, "check")
+    assert_true(chunks[65].text.contains("Job deadline reached"))
+    assert_true(chunks[65].text.contains("Last confirmed log sequence: 1"))
   })
 }

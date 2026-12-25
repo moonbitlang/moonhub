@@ -23,6 +23,9 @@ test('Windows PowerShell defaults, exit codes and case-insensitive PATH exports'
     assert.equal((await runtime.script("'answer=42' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8")).outputs.answer, '42');
     assert.equal((await runtime.script("Write-Error 'expected failure'")).code, 1);
     assert.equal((await runtime.script('cmd /c exit 7')).code, 7);
+    for (const code of [256, 259, -256, -2146233082, -1073741819, -2147483648, 2147483647]) {
+      assert.equal((await runtime.script('exit ' + code, 'pwsh')).code, code);
+    }
     const result = await runtime.script("'Path=custom' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8");
     assert.equal(result.code, 0);
     assert.equal(runtime.state.env.PATH, 'custom');

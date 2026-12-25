@@ -50,7 +50,7 @@ async fn run_linux_vm_worker(base : Options, token : String) -> Unit {
     },
     prepare_claim: _ => (),
     health: () => (),
-    execute: (options, assignment, credential) => {
+    execute: (options, assignment, credential, events) => {
       // The worker owns the assignment. Only the job directory is owned by
       // the guest job account, and the attempt credential is passed over stdin.
       let root = options.workspace_root + "/" + assignment.attempt_id
@@ -86,14 +86,14 @@ async fn run_linux_vm_worker(base : Options, token : String) -> Unit {
       if options.allow_http {
         args.push("--allow-http")
       }
-      let result = run_assignment_process(
+      run_assignment_process(
         "/usr/local/libexec/moonhub-ci-host",
         args,
         @platform.environment(),
         assignment.job.timeout_minutes * 60000 + 90000,
-        credential,
+        Some(credential),
+        events,
       )
-      guard result.reported else { raise CleanupFailure }
     },
     cleanup: () => (),
   })

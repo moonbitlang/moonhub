@@ -325,14 +325,14 @@ async fn Runtime::execute_action_posts(
 ///|
 // This runs outside the cancelled step group with no execution credentials.
 // If cleanup cannot be verified, report lost and retain the provider's fence.
-async fn Runtime::cleanup_containers(self : Runtime) -> Unit {
+async fn Runtime::cleanup_containers(self : Runtime) -> Int32 {
   guard self.options.mode == LinuxVM &&
     self.assignment.job.context.container_plan is Some(_) else {
-    return
+    return 0
   }
   let base = self.action_runtime.strip_suffix("runtime.mjs")
   guard base is Some(base) else { raise Stopped("lost") }
-  let code = @async.with_timeout(15000, () => {
+  @async.with_timeout(15000, () => {
     @process.run(
       self.action_node,
       [base.to_owned() + "containers.mjs", "cleanup", self.execution_id],
@@ -340,7 +340,6 @@ async fn Runtime::cleanup_containers(self : Runtime) -> Unit {
       extra_env=@platform.environment(),
     )
   })
-  guard code == 0 else { raise Stopped("lost") }
 }
 
 ///|

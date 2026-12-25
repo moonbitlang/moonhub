@@ -813,11 +813,13 @@ fn render_pipeline_detail(
           }
           b <+
             $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
-          if !["failure", "timed_out", "lost"].contains(step.state) {
-            b <+ " hidden"
+          if step.state == "failure" {
+            b <+
+              $|>Process completed with exit code \{step.exit_code.to_string()}.
+          } else {
+            b <+ " hidden>"
           }
-          b <+
-            $|>Process completed with exit code \{step.exit_code.to_string()}.</p></details>
+          b <+ "</p></details>"
         }
         b <+
           $|</div><div data-log-source hidden aria-hidden="true">

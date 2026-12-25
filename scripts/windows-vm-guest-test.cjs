@@ -98,7 +98,7 @@ async function runGuestJob() {
     fs.writeFileSync(testScript, [
       "$ErrorActionPreference = 'Stop'",
       "try { & 'C:/moonhub/ci-host.ps1' -PrepareJobAccount; & 'C:/moonhub/ci-host.ps1' -StartJob " + attemptId +
-        "; New-Item -ItemType File -Path '" + donePath + "' | Out-Null }",
+        " | Set-Content -Encoding utf8 -Path '" + donePath + ".tmp'; Move-Item '" + donePath + ".tmp' '" + donePath + "' }",
       "catch { $_ | Out-String | Set-Content 'C:/ProgramData/MoonHub/dispatch-test-error'; exit 1 }",
     ].join('\r\n'));
     powershell("$action=New-ScheduledTaskAction -Execute '" + shell + "' -Argument '-NoProfile -NonInteractive -File " + testScript +
@@ -113,6 +113,11 @@ async function runGuestJob() {
     assert.ok(receivedStart, 'VM executor did not contact the server');
     assert.equal(conclusion, 'success', logs);
     assert.ok(fs.existsSync(donePath), 'Guest dispatch did not finish');
+    const result = JSON.parse(fs.readFileSync(donePath, 'utf8'));
+    assert.equal(result.executor_code, 0);
+    assert.equal(result.task_result, 0);
+    assert.equal(result.completion.reported, true);
+    assert.equal(result.completion.conclusion, conclusion);
     assert.match(logs, /VM_JOB_ACCOUNT_AND_SYMLINK_OK/);
     assert.match(logs, /VM_JOB_NODE_ENTRY_OK/);
     assert.match(logs, /git version /);

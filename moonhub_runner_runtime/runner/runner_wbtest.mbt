@@ -554,6 +554,11 @@ async test "lost lease stops execution without waiting indefinitely for heartbea
     )
     assert_eq(report.conclusion, "lost")
     assert_true(!report.reported)
+    assert_true(
+      report.diagnostics
+      .unwrap()
+      .any(event => event.phase == "heartbeat" && event.remaining_ms is Some(_)),
+    )
     assert_true(monotonic_ms() - began < 3000L)
     @async.sleep(1100)
     assert_true(!@fs.exists(workspace + "/survivor"))
@@ -583,6 +588,7 @@ async test "working directory symlinks cannot select a path outside workspace" {
 async test "output limits stop noisy steps without unbounded buffering" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server()
+    let events = []
     let report = execute_assignment(
       validate_assignment(
         test_assignment([
@@ -593,7 +599,9 @@ async test "output limits stop noisy steps without unbounded buffering" {
         test_options(launcher, workspace),
       ),
       (operation, body, until) => server.post(operation, body, until),
+      send_event=req => events.push(req.event),
     )
+    assert_true(events.any(event => event.kind is LogLimit))
     assert_eq(report.conclusion, "failure")
     assert_true(server.logs.length() <= 4096)
     assert_true(
@@ -609,6 +617,7 @@ async test "output limits stop noisy steps without unbounded buffering" {
 async test "job deadline stops a step and skips later commands" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server(job_ms=1400L)
+    let events = []
     let report = execute_assignment(
       validate_assignment(
         test_assignment([
@@ -618,6 +627,12 @@ async test "job deadline stops a step and skips later commands" {
         test_options(launcher, workspace),
       ),
       (operation, body, until) => server.post(operation, body, until),
+      send_event=req => events.push(req.event),
+    )
+    assert_true(
+      events.any(event => {
+        event.kind is JobTimeout && event.limit_ms == Some(60000)
+      }),
     )
     assert_eq(report.conclusion, "timed_out")
     assert_eq(report.steps[1].progress.state(), "skipped")
@@ -922,4 +937,116 @@ async test "execution rechecks the lease and workspace before start" {
       assert_eq(server.execution_id, "")
     }
   })
+}
+
+///|
+async test "a stalled diagnostic endpoint cannot displace failure or block completion" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let server = fake_server()
+    let captured = []
+    let report = execute_assignment(
+      validate_assignment(
+        test_assignment([test_step("bad", "exit 7")]),
+        test_options(launcher, workspace),
+      ),
+      (operation, body, until) => server.post(operation, body, until),
+      send_event=request => {
+        captured.push(request.event)
+        @async.sleep(5000)
+        captured.push(request.event)
+      },
+    )
+    assert_true(report.reported)
+    assert_eq(report.conclusion, "failure")
+    assert_eq(captured.length(), 1)
+    assert_true(captured[0].kind is ProcessExit)
+    assert_eq(captured[0].exit_code, Some(7))
+    assert_eq(captured[0].step_id, "bad")
+  })
+}
+
+///|
+async test "rejected completion keeps the process failure and last confirmed log sequence" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let server = fake_server()
+    let report = execute_assignment(
+      validate_assignment(
+        test_assignment([test_step("bad", "echo hello; exit 7")]),
+        test_options(launcher, workspace),
+      ),
+      (operation, body, until) => {
+        if operation == "complete" {
+          raise Rejected(409)
+        }
+        server.post(operation, body, until)
+      },
+      send_event=_ => raise TransportFailure,
+    )
+    assert_false(report.reported)
+    let events = report.diagnostics.unwrap()
+    assert_eq(events[0].exit_code, Some(7))
+    assert_eq(events[1].phase, "complete")
+    assert_eq(events[1].status, Some(409))
+    assert_eq(events[1].sequence, Some(1))
+  })
+}
+
+///|
+async test "step and checkout timeouts retain the configured scope and duration" {
+  for checkout in [true, false] {
+    @test_support.with_runner_workspace((_, launcher, workspace) => {
+      let server = fake_server()
+      let events = []
+      let step = {
+        ..test_step("probe", "exit 0"),
+        timeout_minutes: 1,
+        settings: {
+          bindings: { "VALUE": Override(Secret("TOKEN")) },
+          condition: None,
+          continue_on_error: None,
+        },
+      }
+      let report = execute_assignment(
+        validate_assignment(
+          test_assignment([step]),
+          test_options(launcher, workspace),
+        ),
+        (operation, body, until) => server.post(operation, body, until),
+        source?=if checkout {
+          Some(() => {
+            @async.with_timeout(1, () => {
+              @async.sleep(5000)
+              b""
+            })
+          })
+        } else {
+          None
+        },
+        secrets=_ => raise Stopped("timed_out"),
+        send_event=request => events.push(request.event),
+      )
+      assert_true(report.reported)
+      if checkout {
+        assert_true(
+          events[0]
+          is {
+            kind: CheckoutTimeout,
+            limit_ms: Some(30000),
+            elapsed_ms: Some(_),
+            ..
+          },
+        )
+      } else {
+        assert_true(
+          events[0]
+          is {
+            kind: StepTimeout,
+            limit_ms: Some(60000),
+            elapsed_ms: Some(_),
+            ..
+          },
+        )
+      }
+    })
+  }
 }
