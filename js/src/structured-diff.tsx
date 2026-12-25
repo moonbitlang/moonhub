@@ -2,7 +2,7 @@ import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler
 import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getFiletypeFromFileName, getResolvedOrResolveLanguage } from "@pierre/diffs";
 import { mountMarkdownEditors } from "./markdown-editor";
 import { mountDraftForms } from "./page-shell";
@@ -395,8 +395,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     update();
     const observer = new IntersectionObserver(update);
     observer.observe(details.current!.closest("article")!);
-    navigation?.addEventListener("abort", update);
-    return () => { observer.disconnect(); navigation?.removeEventListener("abort", update); };
+    return () => observer.disconnect();
   }, [navigation, open, file.path_error, request]);
   useEffect(() => {
     if (!result?.document) return;
@@ -830,16 +829,28 @@ function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link:
   return <nav aria-label="Changed files">{render(root)}</nav>;
 }
 
+// Restored drafts have a directory target and selection but no navigation signal.
+type FileTarget = { id: string; signal?: AbortSignal };
+
 function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewport, request, context, setContext, onSettled, jump, link, retryStats }: {
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
   threads: Thread[]; selection?: Selection; composer?: HTMLDivElement; notice: string;
-  progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewport: FileViewport; request?: { id: string };
+  progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewport: FileViewport; request?: FileTarget;
   context: number; setContext: (context: number) => void;
   onSettled: (id: string, loaded: boolean) => void; jump: (item: IndexedFile) => void; link: string;
 }) {
   const file = item.file;
-  const [near, setNear] = useState(!!request || !!initial);
+  // Subscribe here so cancellation only re-renders the destination.
+  const signal = request?.signal;
+  const navigation = useSyncExternalStore(
+    useCallback((notify: () => void) => {
+      signal?.addEventListener("abort", notify);
+      return () => signal?.removeEventListener("abort", notify);
+    }, [signal]),
+    () => signal?.aborted ? undefined : signal,
+  );
+  const [near, setNear] = useState(!!initial);
   const [open, setOpen] = useState(!progress[file.id]?.viewed || !!request);
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -850,7 +861,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
   const body = useRef<HTMLDivElement>(null);
   const viewedValue = !!progress[file.id]?.viewed;
   const selected = selection?.file === file.id;
-  const mounted = open && (near || !!request || pinned || selected);
+  const mounted = open && (near || !!navigation || pinned || selected);
   useLayoutEffect(() => {
     const current = node.current!; viewport.nodes.set(file.id, current);
     const observer = new IntersectionObserver(entries => { for (const entry of entries) setNear(entry.isIntersecting); }, { rootMargin: "650px" });
@@ -906,7 +917,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView navigation={request && viewport.request?.id === file.id ? viewport.request.signal : undefined} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
+      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
     </div>}
   </article>;
 }
@@ -958,7 +969,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const id = new URL(location.href).searchParams.get("file_id");
     return new FileViewport(id ? new FileRequest(id, "restore") : undefined);
   });
-  const [target, setTarget] = useState<{ id: string } | undefined>(viewport.request);
+  const [target, setTarget] = useState<FileTarget | undefined>(viewport.request);
   const [notice, setNotice] = useState("");
   const [loader, setLoader] = useState<Loader>();
   const [selection, setSelection] = useState<Selection>();
