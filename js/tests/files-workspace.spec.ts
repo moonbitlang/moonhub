@@ -1113,6 +1113,7 @@ test('inline cards align with each source side and retain editor, menu and nativ
   await expect(timeline).toContainText('Comment on line R3');
   await timeline.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 120));
   await capture(filesPage, 'timeline-code.png');
+  await filesPage.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
   // Filtered code keeps the saved path and context visible outside the table.
   await filesPage.route('**/merge-requests/*/diff?*', async route => {
     const response = await route.fetch();
