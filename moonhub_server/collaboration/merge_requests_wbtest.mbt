@@ -444,6 +444,12 @@ async test "merge execution rechecks permissions and deleted source branches" {
 
 ///|
 async test "merge recovery uses its atomic receipt even after a later target push" {
+  // Create the other installation first. Repository fixtures share one database slot.
+  let mut foreign_admin : @domain.CurrentUser? = None
+  @db_test.with_ssh_test_db(fresh=true, other => {
+    foreign_admin = Some(@identity.active_user_by_name(other, "admin"))
+  })
+  let foreign = foreign_admin.unwrap()
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let git_dir = repo.git_dir(root)
@@ -459,18 +465,22 @@ async test "merge recovery uses its atomic receipt even after a later target pus
     )
     enqueue_merge(pool, scope, alice, mr, mr.version)
     let revision = merge_revision(pool, mr)
-    let result = @gitops.merge_git(git_dir, [
-        "commit-tree",
-        revision.merge_tree,
-        "-p",
-        base,
-        "-p",
-        source,
-        "-m",
-        "Recovered merge",
-      ])
-      .trim()
-      .to_owned()
+    let local_admin = @identity.active_user_by_name(pool, "admin")
+    assert_eq(local_admin.id, foreign.id)
+    assert_eq(local_admin.name_key, foreign.name_key)
+    let claim = account_git_identity(foreign.id, foreign.name_key)
+    let result = @gitops.create_commit(
+      git_dir,
+      tree=revision.merge_tree,
+      parents=[base, source],
+      message="Merged by admin.\n\nCo-authored-by: admin <\{claim.email}>\n",
+      author=claim,
+      committer={
+        name: "admin",
+        email: "\{local_admin.id.0}+admin@users.noreply.moonhub.invalid",
+      },
+      failure_message="fixture",
+    )
     {
       let _ = @db_test.mark_merge_running(pool, result, mr.id)
     }
@@ -484,10 +494,22 @@ async test "merge recovery uses its atomic receipt even after a later target pus
     let advanced = @test_support.merge_test_commit(
       git_dir, "master", result, "later push\n",
     )
+    @db_test.set_user_status(pool, alice.id, "disabled")
     assert_true(run_next_merge_job(pool, root))
     let merged = require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged")
     assert_eq(merged.merged_sha, result)
+    finish_merge(pool, mr, local_admin.id, result)
+    assert_eq(
+      require_merge_request(pool, scope, mr.number).merged_by.unwrap().id,
+      alice.id,
+    )
+    let activity = list_merge_activity(pool, merged, 1L).filter(a => {
+      a.kind == "merged"
+    })
+    assert_eq(activity.length(), 1)
+    assert_true(activity[0].actor_id == Some(alice.id))
+    assert_eq(activity[0].body, result)
     let events = @db_test.ref_events(pool, scope.id)
     assert_eq(events.length(), 1)
     assert_eq(events[0].commit_sha, result)
