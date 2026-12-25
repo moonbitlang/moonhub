@@ -186,26 +186,11 @@ pub async fn start_batch(
     #|  batch_group_id = $2,
     #|  batch_position = $3,
     #|  batch_last = $4
-    #|WHERE id = $5
+    #|WHERE id = $5 AND active AND batch_group_id IS NULL
   tx.execute(sql, params=[base, group, position, last, entry])
 }
 
 ///|
-pub async fn start_job(
-  tx : @database.DbTransaction,
-  sha : String,
-  merge_id : Int64,
-) -> Int32 {
-  let sql =
-    // language = SQL
-    #|UPDATE merge_job
-    #|SET
-    #|  status = 'running',
-    #|  result_sha = $1,
-    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE merge_request_id = $2
-  tx.execute(sql, params=[sha, merge_id])
-}
 
 ///|
 pub struct BatchEntry {

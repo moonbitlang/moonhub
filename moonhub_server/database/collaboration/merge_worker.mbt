@@ -147,18 +147,33 @@ pub async fn actor_name(
 
 ///|
 pub async fn save_result(
-  client : @database.Database,
+  tx : @database.DbTransaction,
   result : String,
   merge_id : Int64,
+  actor : @domain.UserId,
+  version : Int64,
+  queued~ : Bool,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE merge_job
-    #|SET
-    #|  result_sha = $1,
+    #|SET status = 'running', result_sha = $1,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE merge_request_id = $2
-  client.execute(sql, params=[result, merge_id])
+    #|WHERE merge_request_id = $2 AND actor_id = $3 AND version = $4
+    #|  AND status = $5
+    #|  AND EXISTS (SELECT 1 FROM merge_request m WHERE m.id = $2
+    #|    AND m.current_version = $4 AND m.status = 'open' AND NOT m.draft)
+  tx.execute(sql, params=[
+    result,
+    merge_id,
+    actor.0,
+    version,
+    if queued {
+      "pending"
+    } else {
+      "running"
+    },
+  ])
 }
 
 ///|
@@ -246,29 +261,6 @@ pub async fn run_job(client : @database.Database, merge_id : Int64) -> Int32 {
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE merge_request_id = $1
   client.execute(sql, params=[merge_id])
-}
-
-///|
-pub struct Saved {
-  result_sha : String
-}
-
-///|
-fn decode_saved(row : @pgclient.Row) -> Saved raise {
-  { result_sha: row.get_name("result_sha"), }
-}
-
-///|
-pub async fn job_result(
-  client : @database.Database,
-  merge_id : Int64,
-) -> Saved? {
-  let sql =
-    // language = SQL
-    #|SELECT COALESCE(result_sha, '') AS result_sha
-    #|FROM merge_job
-    #|WHERE merge_request_id = $1
-  client.query_opt(sql, params=[merge_id]).map(decode_saved)
 }
 
 ///|
