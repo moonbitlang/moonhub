@@ -160,6 +160,7 @@ class ImageBuilderTest(unittest.TestCase):
                     'npx --no-install', 'git lfs', 'ssh-keygen', 'sshd', 'tini',
                 ):
                     self.assertIn(command, probe)
+                self.assertIn('export HOME="$work/home" npm_config_cache="$work/npm-cache"', probe)
                 install = build['steps'][1]['inputs']['commands'][-3]
                 self.assertNotIn('{{', json.dumps(document))
                 self.assertIn('base64 -d | bash -s --', install)

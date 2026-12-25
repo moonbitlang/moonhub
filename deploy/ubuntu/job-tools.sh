@@ -38,8 +38,9 @@ pkg-config --exists gtk+-3.0 x11
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+mkdir -p "$work/home" "$work/npm-cache"
+export HOME="$work/home" npm_config_cache="$work/npm-cache"
 cd "$work"
-export npm_config_cache="$work/npm-cache"
 cat > hello.c <<'C'
 #include <openssl/ssl.h>
 #include <zlib.h>
@@ -90,6 +91,7 @@ printf 'module.exports = 42;\n' > tool/index.js
 printf '#!/usr/bin/env node\nconsole.log("npx-ok");\n' > tool/cli.js
 chmod +x tool/cli.js
 npm --version
+test "$(npm config get cache)" = "$work/npm-cache"
 npm install --package-lock-only --offline --ignore-scripts --no-audit --no-fund
 npm ci --offline --ignore-scripts --no-audit --no-fund
 npm test
