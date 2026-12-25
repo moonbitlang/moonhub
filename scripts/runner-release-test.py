@@ -154,6 +154,7 @@ class ImageBuilderTest(unittest.TestCase):
                     'libasound2-dev', 'libgtk-3-dev', 'libx11-dev', 'openssh-server', 'tini',
                 ):
                     self.assertIn(package, installer)
+                self.assertNotIn('libssl3 ', installer)
                 probe = (release.ROOT / 'ubuntu/job-tools.sh').read_text()
                 for command in (
                     'gcc', 'clang', 'cmake', 'ninja', 'gtk+-3.0 x11', 'npm test',
