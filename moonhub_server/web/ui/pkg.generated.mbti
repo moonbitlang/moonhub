@@ -2,7 +2,6 @@
 package "hackwaly/moonhub_server/web/ui"
 
 import {
-  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database/identity",
@@ -21,7 +20,7 @@ pub fn layout(String, Map[String, String], @moonback.Html, head_end? : @moonback
 
 pub fn markdown(String, repo? : @moonhub_domain.RepoId?) -> @moonback.Html
 
-pub fn merge_credit(@v1.UserSummary?) -> @moonback.Html
+pub fn merge_credit(@moonhub_domain.UserSummary?) -> @moonback.Html
 
 pub fn merge_status(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> String
 

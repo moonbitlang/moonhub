@@ -79,17 +79,26 @@ async test "merge request HTTP routes enforce CSRF roles and current revision" {
     )
     assert_true(merged.contains("Merged as"))
     let actor = @identity.active_user_by_name(pool, "alice")
-    let credit = "data-merged-by=\"\{actor.id.to_string()}\">Merged by \{actor.display_name}"
+    let credit = "data-merged-by=\"\{actor.id.to_string()}\">Merged by \{actor.display_name} (@alice)"
     assert_true(merged.contains(credit))
+    let other = @identity.active_user_by_name(pool, "bob")
+    @identity.update_profile(pool, actor, other.display_name, None)
+    let renamed = "data-merged-by=\"\{actor.id.to_string()}\">Merged by \{other.display_name} (@alice)"
     let sha = @gitops.branch_sha(git_dir, "master")
-    for route in ["merge-requests?status=merged", "commits", "commit/\{sha}"] {
+    for
+      route in [
+        "merge-requests/1",
+        "merge-requests?status=merged",
+        "commits",
+        "commit/\{sha}",
+      ] {
       let (response, page) = @web_testkit.http_get_path_with_cookie(
         port,
         "/alice/demo/" + route,
         alice,
       )
       assert_eq(response.code, 200)
-      assert_eq(page.split(credit).count(), 2, msg=route)
+      assert_eq(page.split(renamed).count(), 2, msg=route)
       assert_false(page.contains("@users.noreply.moonhub.invalid"))
     }
     let source = @gitops.branch_sha(git_dir, "feature")

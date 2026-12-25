@@ -3,6 +3,7 @@ package "hackwaly/moonhub_server/database/collaboration"
 
 import {
   "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops/model",
   "hackwaly/moonhub_shared_types/ids",
@@ -441,7 +442,7 @@ pub struct Comment {
 pub struct CommitMerge {
   sha : String
   number : Int64
-  merged_by : @v1.UserSummary?
+  merged_by : @moonhub_domain.UserSummary?
 }
 
 pub struct Counts {
@@ -569,7 +570,7 @@ pub(all) struct MergeRequest {
   status : String
   version : Int64
   merged_sha : String
-  merged_by : @v1.UserSummary?
+  merged_by : @moonhub_domain.UserSummary?
   job_status : String
   job_error : String
   issue_number : Int64

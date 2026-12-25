@@ -1,7 +1,7 @@
 ///|
 pub(all) struct CommitPullRequest {
   number : Int64
-  merged_by : @v1.UserSummary?
+  merged_by : @domain.UserSummary?
 }
 
 ///|

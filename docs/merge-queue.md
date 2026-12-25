@@ -56,6 +56,13 @@ to keep the local part within 64 bytes. Independent check snapshots keep the
 system identity. A still-valid candidate from before an upgrade keeps its
 original metadata until invalidation. Recovery uses the exact receipt SHA.
 
+The noreply address is local to the installation. Two installations can issue
+identical IDs and account keys. Anyone can forge an address or trailer. Never
+use Git Author, Committer or Co-authored-by for authentication, permissions
+or merge audits. Use the stored MoonHub merger ID for attribution. The Web
+UI shows the current display name and account key, for example
+`Merged by Alice (@alice)`.
+
 Rebase preserves each source author, timestamp, time zone and message bytes.
 Replay requires a single parent, a UTF-8 object up to 2 MiB without NULs and
 an author header value up to 32,768 UTF-16 code units. The worker reads back

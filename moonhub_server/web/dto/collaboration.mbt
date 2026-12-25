@@ -24,7 +24,14 @@ pub fn mr_response(
     version: @v1.RevisionVersion::new(mr.version),
     edit_version: mr.edit_version,
     merged_sha: Nullable(nonempty(mr.merged_sha).map(@v1.CommitId::parse)),
-    merged_by: Some(Nullable(mr.merged_by)),
+    merged_by: Some(
+      Nullable(
+        mr.merged_by.map(actor => @v1.UserSummary::{
+          id: actor.id,
+          display_name: actor.display_name,
+        }),
+      ),
+    ),
     merge_status: Nullable(
       nonempty(mr.job_status).map(@v1.MergeJobStatus::parse),
     ),
