@@ -189,8 +189,6 @@ pub async fn issues(@database.Database, @ids.Id[@ids.RepositoryTag], String, Boo
 
 pub async fn job(@database.Database, Int64) -> JobState?
 
-pub async fn job_result(@database.Database, Int64) -> Saved?
-
 pub async fn jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[ResultEntry]
 
 pub async fn leave_queue(@database.DbTransaction, Int64) -> Int32
@@ -327,7 +325,7 @@ pub async fn roots(@database.Database, Array[Int64]) -> Array[Activity]
 
 pub async fn run_job(@database.Database, Int64) -> Int32
 
-pub async fn save_result(@database.Database, String, Int64) -> Int32
+pub async fn save_result(@database.DbTransaction, String, Int64, @ids.Id[@ids.UserTag], Int64, queued~ : Bool) -> Int32
 
 pub async fn selected_discussions(@database.Database, Int64, Array[Int64]) -> Array[Discussion]
 
@@ -346,8 +344,6 @@ pub async fn set_revision(@database.DbTransaction, Int64, Bool, Int64) -> Int32
 pub async fn skip_queue_check(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn start_batch(@database.DbTransaction, String, Int64, Int64, Bool, Int64) -> Int32
-
-pub async fn start_job(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn submit_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, String) -> Int32
 
@@ -673,10 +669,6 @@ pub struct Run {
   state : String
   conclusion : String?
   finished_at_ms : Int64?
-}
-
-pub struct Saved {
-  result_sha : String
 }
 
 pub struct Scope {

@@ -439,6 +439,7 @@ async fn recover_queue_batch(
 ///|
 async fn publish_queue_batch(
   pool : @database.Database,
+  scope : @repository.RepositoryScope,
   dir : String,
   target : String,
   base : String,
@@ -462,21 +463,60 @@ async fn publish_queue_batch(
   commands.write_string(
     "update refs/heads/\{target} \{tip} \{base}\nprepare\ncommit\n",
   )
-  pool.with_transaction(tx => {
+  let actors = batch.map(item => item.actor.0)
+  actors.sort()
+  let authorized = pool.with_transaction(tx => {
+    let revoked : Set[Int64] = Set([])
+    for i, id in actors {
+      if i > 0 && actors[i - 1] == id {
+        continue
+      }
+      if !can_publish_merge(tx, scope, @domain.UserId::new(id)) {
+        revoked.insert(id)
+      }
+    }
+    if !revoked.is_empty() {
+      for item in batch {
+        if revoked.contains(item.actor.0) {
+          withdraw_queue_entry(
+            tx,
+            item.mr,
+            item.entry,
+            item.actor,
+            "merge permission was revoked",
+            dequeued=false,
+          )
+        }
+      }
+      return false
+    }
     for position, item in batch {
-      ignore(
-        @store.start_batch(
+      guard @store.start_batch(
           tx,
           base,
           item.group,
           position.to_int64(),
           position + 1 == batch.length(),
           item.entry,
-        ),
-      )
-      ignore(@store.start_job(tx, item.sha, item.mr.id))
+        ) ==
+        1 &&
+        @store.save_result(
+          tx,
+          item.sha,
+          item.mr.id,
+          item.actor,
+          item.mr.version,
+          queued=true,
+        ) ==
+        1 else {
+        raise @domain.StaleVersion(
+          message="queued merge changed before publication",
+        )
+      }
     }
+    true
   })
+  guard authorized else { return }
   ignore(
     @gitops.merge_git(
       dir,
@@ -633,7 +673,14 @@ async fn process_merge_queue(
       policy.batch_wait_minutes.0 * 60L,
     )
     if passing.to_int64() >= policy.minimum_batch.0 || wait_done {
-      publish_queue_batch(pool, dir, branch, base, batch[:passing].to_owned())
+      publish_queue_batch(
+        pool,
+        scope,
+        dir,
+        branch,
+        base,
+        batch[:passing].to_owned(),
+      )
     }
   } else if !following_pending &&
     leader_failure is Some((mr, id, actor, message)) {

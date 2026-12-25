@@ -161,8 +161,26 @@ async fn prepare_merge_commit(
 }
 
 ///|
+// The intent transaction commits authorization. Keep the account, team and
+// membership locks through that commit, and never hold them during Git I/O.
+async fn can_publish_merge(
+  tx : @database.DbTransaction,
+  scope : @repository.RepositoryScope,
+  actor : @domain.UserId,
+) -> Bool {
+  guard @repo_db.access_tx(tx, actor, scope.repo.owner, scope.repo.name)
+    is Some(access) else {
+    return false
+  }
+  access.id == scope.id &&
+  access.team_id == scope.team_id &&
+  (access.is_site_admin || access.role is Some("owner" | "admin"))
+}
+
+///|
 async fn publish_merge_commit(
   pool : @database.Database,
+  scope : @repository.RepositoryScope,
   git_dir : String,
   mr : MergeRequest,
   actor_id : @domain.UserId,
@@ -171,9 +189,22 @@ async fn publish_merge_commit(
 ) -> Unit {
   // The intent precedes Git. Commit the marker and target update atomically so
   // recovery survives a crash followed by another push to the target.
-  {
-    let _ = @store.save_result(pool, result, mr.id)
-  }
+  pool.with_transaction(tx => {
+    guard can_publish_merge(tx, scope, actor_id) else {
+      raise @domain.Forbidden(message="merge permission was revoked")
+    }
+    guard @store.save_result(
+        tx,
+        result,
+        mr.id,
+        actor_id,
+        mr.version,
+        queued=false,
+      ) ==
+      1 else {
+      raise @domain.StaleVersion(message="merge job changed before publication")
+    }
+  })
   let source_sha = revision.source_sha
   let target_sha = revision.target_sha
   ignore(
@@ -259,7 +290,7 @@ pub async fn run_next_merge_job(
     let (_, live) = validate_merge_job(
       pool, scope, git_dir, current, actor_id, version,
     )
-    publish_merge_commit(pool, git_dir, current, actor_id, live, result)
+    publish_merge_commit(pool, scope, git_dir, current, actor_id, live, result)
   } catch {
     err if @async.is_being_cancelled() => {
       @async.pause()
@@ -270,7 +301,12 @@ pub async fn run_next_merge_job(
       defer lock.close()
       @repository.require_current_scope(pool, scope)
       println("merge request \{mr.id} failed: \{err}")
-      let result : String = @store.job_result(pool, mr.id).unwrap().result_sha
+      guard @store.job(pool, mr.id) is Some(job) &&
+        job.actor_id == actor_id &&
+        job.version == version else {
+        return true
+      }
+      let result = job.result_sha
       if !recover_merge(pool, git_dir, mr, actor_id, result) {
         let message = match err {
           @domain.BadRequest(message~)
