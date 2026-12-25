@@ -852,8 +852,8 @@ async test "commit PRs match current revisions and merges once within the reposi
     @db_test.seed_versioned_merge(pool, sha)
     let admin = @identity.active_user_by_name(pool, "admin")
     pool.with_transaction(tx => {
-      ignore(@store.mark_merged(tx, sha, 3L))
-      ignore(@store.mark_merged(tx, sha, 4L))
+      ignore(@store.mark_merged(tx, sha, 3L, actor.id))
+      ignore(@store.mark_merged(tx, sha, 4L, admin.id))
       ignore(@store.insert_activity(tx, 3L, actor.id.0, "merged", sha, 1L))
       ignore(@store.insert_activity(tx, 4L, admin.id.0, "merged", sha, 1L))
     })
@@ -879,42 +879,6 @@ async test "commit PRs match current revisions and merges once within the reposi
     assert_eq(
       commit_pull_requests(pool, scope, [sha])[sha].map(row => row.number),
       [4L, 3L, 2L, 1L],
-    )
-  })
-}
-
-///|
-async test "merged identity requires one exact activity and a known actor" {
-  @db_test.with_ssh_test_db(pool => {
-    let actor = @identity.active_user_by_name(pool, "alice")
-    let scope = @repository.repository_scope(pool, actor, {
-      owner: "alice",
-      name: "demo",
-    })
-    let sha = "a".repeat(40)
-    @db_test.seed_versioned_merge(pool, sha)
-    pool.with_transaction(tx => {
-      for id in [1L, 2L, 3L, 4L] {
-        ignore(@store.mark_merged(tx, sha, id))
-      }
-      ignore(@store.insert_activity(tx, 2L, 0L, "merged", sha, 1L))
-      ignore(
-        @store.insert_activity(tx, 3L, actor.id.0, "merged", "different", 1L),
-      )
-      ignore(@store.insert_activity(tx, 4L, actor.id.0, "merged", sha, 1L))
-      ignore(@store.insert_activity(tx, 4L, actor.id.0, "merged", sha, 1L))
-    })
-    assert_true(require_merge_request(pool, scope, 3L).merged_by is None)
-    pool.with_transaction(tx => {
-      ignore(@store.insert_activity(tx, 3L, actor.id.0, "merged", sha, 1L))
-    })
-    let rows = list_merge_requests(pool, scope, "merged", 1L)
-    assert_eq(rows.length(), 4)
-    assert_true(rows.all(row => row.merged_by is None))
-    assert_true(
-      commit_pull_requests(pool, scope, [sha])[sha].all(row => {
-        row.merged_by is None
-      }),
     )
   })
 }

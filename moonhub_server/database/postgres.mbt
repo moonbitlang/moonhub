@@ -104,7 +104,7 @@ pub async fn initialize_db(pool : Database) -> Unit {
   // language = SQL
   let upgrade_sql =
     #|UPDATE moonhub_schema SET version = $1 WHERE version = $2
-  pool.with_transaction(tx => {
+  let counts = pool.with_transaction(tx => {
     tx.batch_execute(budget)
     tx.lock(SchemaInit)
     tx.batch_execute(create_schema_version_sql)
@@ -136,6 +136,20 @@ pub async fn initialize_db(pool : Database) -> Unit {
               database_asset_path("db/postgres/migrate-85-to-86.sql"),
             ).text(),
           )
+        }
+        if version == 84L || version == 85L || version == 86L {
+          tx.batch_execute(
+            @fs.read_file(
+              database_asset_path("db/postgres/migrate-86-to-87.sql"),
+            ).text(),
+          )
+          let counts = tx.query_one(
+            @fs.read_file(
+              database_asset_path("db/postgres/backfill-merge-actors.sql"),
+            ).text(),
+          )
+          let attributed : Int64 = counts.get_name("attributed")
+          let unknown : Int64 = counts.get_name("unknown")
           guard tx.execute(upgrade_sql, params=[
               database_schema_version, version,
             ]) ==
@@ -144,6 +158,7 @@ pub async fn initialize_db(pool : Database) -> Unit {
               message="schema version changed during migration",
             )
           }
+          return Some((attributed, unknown))
         } else if version != database_schema_version {
           raise @domain.BadRequest(message="unsupported database version")
         }
@@ -160,6 +175,12 @@ pub async fn initialize_db(pool : Database) -> Unit {
         )
       }
     }
+    None
   })
+  if counts is Some((attributed, unknown)) {
+    println(
+      "Schema 87 merge attribution: attributed=\{attributed}, unknown=\{unknown}",
+    )
+  }
   require_current_schema(pool)
 }

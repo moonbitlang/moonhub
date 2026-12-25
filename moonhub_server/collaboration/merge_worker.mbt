@@ -17,7 +17,7 @@ async fn finish_merge_in_transaction(
   batch_base~ : String? = None,
   from_queue~ : Bool = false,
 ) -> Unit {
-  let changed = @store.mark_merged(tx, sha, mr.id)
+  let changed = @store.mark_merged(tx, sha, mr.id, actor_id)
   let _ = @store.succeed_job(tx, mr.id)
   ignore(@store.merge_group(tx, sha, mr.id))
   ignore(@store.leave_queue(tx, mr.id))

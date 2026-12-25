@@ -1,5 +1,5 @@
 ///|
-async test "schema 86 rejects other versions and preserves native flags on reopen" {
+async test "schema 87 rejects other versions and preserves native flags on reopen" {
   // language = SQL
   let set_schema_version_sql =
     #|UPDATE moonhub_schema
@@ -8,6 +8,7 @@ async test "schema 86 rejects other versions and preserves native flags on reope
   let update_moonhub_schema_sql =
     #|UPDATE moonhub_schema
     #|SET version = 86;
+    #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;
     #|
     #|INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin)
     #|VALUES ('alice', 'Alice', 'hash', true);
@@ -58,7 +59,7 @@ async test "schema 86 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     initialize_db(db)
-    for version in [80L, 81L, 82L, 83L, 87L] {
+    for version in [80L, 81L, 82L, 83L, 88L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -78,7 +79,7 @@ async test "schema 86 rejects other versions and preserves native flags on reope
     db.batch_execute(update_moonhub_schema_sql)
     initialize_db(db)
     assert_true(db.query_one(select_admin_flag_sql).get_name("is_site_admin"))
-    assert_eq(@db_test.schema_version(db), 86L)
+    assert_eq(@db_test.schema_version(db), 87L)
     let flags = db.query_one(select_repository_sql)
     let repo_id : @domain.RepositoryId = @domain.RepositoryId::new(
       flags.get_name("id"),
@@ -134,5 +135,62 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
       assert_eq((row.get_name("millis") : String), "1969-12-31T23:59:59.999Z")
       assert_eq((row.get_name("rollover") : String), "2024-03-01T00:00:00Z")
     })
+  })
+}
+
+///|
+async test "schema 87 rolls back failed backfill and preserves only unambiguous historical mergers" {
+  let legacy =
+    // language = SQL
+    #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;
+    #|UPDATE moonhub_schema SET version = 86;
+    #|ALTER TABLE moonhub_schema ADD CONSTRAINT reject_upgrade CHECK (version = 86);
+    #|INSERT INTO merge_request (id, repository_id, number, author_id, title, source_branch, target_branch, status, merged_sha)
+    #|SELECT i, 1, i, 1, 'historical', 'topic' || i, 'main',
+    #|       CASE WHEN i = 9 THEN 'closed' ELSE 'merged' END,
+    #|       CASE WHEN i = 8 THEN 'invalid' ELSE repeat('a', 40) END
+    #|FROM generate_series(1, 10) i;
+    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body)
+    #|SELECT i, CASE WHEN i = 4 THEN NULL ELSE 3 END, 'merged',
+    #|       CASE WHEN i = 5 THEN 'different' WHEN i = 8 THEN 'invalid' ELSE repeat('a', 40) END
+    #|FROM unnest(ARRAY[1,3,3,4,5,6,7,8,9,10]) i;
+    #|INSERT INTO merge_job (merge_request_id, actor_id, version, status, result_sha)
+    #|VALUES (6, 1, 1, 'succeeded', repeat('a',40)), (7, 3, 1, 'succeeded', repeat('b',40)),
+    #|       (10, 3, 1, 'succeeded', repeat('a',40));
+  let retry =
+    // language = SQL
+    #|ALTER TABLE moonhub_schema DROP CONSTRAINT reject_upgrade
+  let mergers =
+    // language = SQL
+    #|SELECT id, merged_by_user_id FROM merge_request WHERE merged_by_user_id IS NOT NULL ORDER BY id
+  let remove =
+    // language = SQL
+    #|DELETE FROM merge_activity WHERE kind = 'merged'
+  @db_test.with_ssh_test_db(fresh=true, pool => {
+    pool.batch_execute(legacy)
+    ignore(@db_test.disable_site_admin(pool))
+    try initialize_db(pool) catch {
+      @pgclient.Database(detail) => assert_eq(detail.code, Some("23514"))
+      err => raise err
+    } noraise {
+      _ => fail("expected version update failure")
+    }
+    assert_eq(@db_test.schema_version(pool), 86L)
+    pool.batch_execute(retry)
+    initialize_db(pool)
+    pool.batch_execute(remove)
+    initialize_db(pool)
+    assert_eq(@db_test.schema_version(pool), 87L)
+    assert_eq(
+      pool
+      .query_all(mergers)
+      .map(row => {
+        (
+          (row.get_name("id") : Int64),
+          (row.get_name("merged_by_user_id") : Int64),
+        )
+      }),
+      [(1L, 3L), (10L, 3L)],
+    )
   })
 }

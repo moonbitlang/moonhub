@@ -206,6 +206,7 @@ CREATE TABLE merge_request (
   edit_version BIGINT NOT NULL DEFAULT 1,
   issue_id BIGINT,
   merged_sha TEXT,
+  merged_by_user_id BIGINT REFERENCES "user"(id) ON DELETE RESTRICT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   check_generation BIGINT NOT NULL DEFAULT 1,

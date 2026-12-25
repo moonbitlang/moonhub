@@ -3,6 +3,7 @@ pub async fn mark_merged(
   tx : @database.DbTransaction,
   sha : String,
   merge_id : Int64,
+  actor : @domain.UserId,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -10,10 +11,11 @@ pub async fn mark_merged(
     #|SET
     #|  status = 'merged',
     #|  merged_sha = $1,
+    #|  merged_by_user_id = $3,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $2
     #|  AND status <> 'merged'
-  tx.execute(sql, params=[sha, merge_id])
+  tx.execute(sql, params=[sha, merge_id, actor.0])
 }
 
 ///|
