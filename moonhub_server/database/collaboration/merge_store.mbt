@@ -252,19 +252,23 @@ let merge_actor_join : String =
   #|LEFT JOIN "user" merger ON merger.id = m.merged_by_user_id
 
 ///|
-fn decode_merge_actor(row : @pgclient.Row) -> @v1.UserSummary? raise {
+fn decode_merge_actor(row : @pgclient.Row) -> @domain.UserSummary? raise {
   guard (row.get_name("status") : String) == "merged" &&
     (row.get_name("merger_id") : Int64?) is Some(id) else {
     return None
   }
-  Some({ id: @ids.Id::new(id), display_name: row.get_name("merger_name"), })
+  Some({
+    id: @ids.Id::new(id),
+    name_key: row.get_name("merger_key"),
+    display_name: row.get_name("merger_name"),
+  })
 }
 
 ///|
 pub struct CommitMerge {
   sha : String
   number : Int64
-  merged_by : @v1.UserSummary?
+  merged_by : @domain.UserSummary?
 }
 
 ///|
@@ -276,7 +280,7 @@ pub async fn commit_merges(
   let sql =
     // language = SQL
     #|SELECT matches.sha, m.number, m.id, m.status, m.merged_sha,
-    #|  merger.id AS merger_id, merger.display_name AS merger_name
+    #|  merger.id AS merger_id, merger.name_key AS merger_key, merger.display_name AS merger_name
     #|FROM (
     #|  SELECT m.id, m.merged_sha AS sha
     #|  FROM merge_request m
@@ -326,7 +330,7 @@ pub(all) struct MergeRequest {
   status : String
   version : Int64
   merged_sha : String
-  merged_by : @v1.UserSummary?
+  merged_by : @domain.UserSummary?
   job_status : String
   job_error : String
   issue_number : Int64
@@ -342,7 +346,7 @@ let merge_request_select : String =
   // language = SQL
   #|SELECT
   #|  m.*,
-  #|  merger.id AS merger_id, merger.display_name AS merger_name,
+  #|  merger.id AS merger_id, merger.name_key AS merger_key, merger.display_name AS merger_name,
   #|  u.display_name AS author,
   #|  u.name_key AS author_name_key,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,

@@ -87,6 +87,12 @@ pub(all) struct RepoId {
 pub fn RepoId::git_dir(Self, String) -> String
 pub fn RepoId::path(Self) -> String
 
+pub(all) struct UserSummary {
+  id : @ids.Id[@ids.UserTag]
+  name_key : String
+  display_name : String
+}
+
 // Type aliases
 pub type RepositoryId = @ids.Id[@ids.RepositoryTag]
 

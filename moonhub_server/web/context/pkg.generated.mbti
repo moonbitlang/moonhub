@@ -2,7 +2,6 @@
 package "hackwaly/moonhub_server/web/context"
 
 import {
-  "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_diff_protocol",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
@@ -159,7 +158,7 @@ pub(all) struct BrowserAccess {
 
 pub(all) struct CommitPullRequest {
   number : Int64
-  merged_by : @v1.UserSummary?
+  merged_by : @moonhub_domain.UserSummary?
 }
 
 // Type aliases

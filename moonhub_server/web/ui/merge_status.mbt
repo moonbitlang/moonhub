@@ -23,11 +23,11 @@ pub fn committer_credit(committer : String?) -> @moonback.Html {
 }
 
 ///|
-pub fn merge_credit(merged_by : @v1.UserSummary?) -> @moonback.Html {
+pub fn merge_credit(merged_by : @domain.UserSummary?) -> @moonback.Html {
   Html(b => {
     if merged_by is Some(actor) {
       b <+
-        " · <span data-merged-by=\"\{actor.id.to_string()}\">Merged by \{actor.display_name}</span>"
+        " · <span data-merged-by=\"\{actor.id.to_string()}\">Merged by \{actor.display_name} (@\{actor.name_key})</span>"
     }
   })
 }
