@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { join } from 'node:path';
+import { commitLink } from './commit-link';
 
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1440, height: 1000 } });
 
@@ -306,7 +307,7 @@ test('Conversation editor and file-level notices are visible without opening a r
     await capture(page, 'filtered-' + layout + '-' + width + '.png');
   }
   await page.goto('/alice/demo/commits?rev=settings-update');
-  await page.getByRole('row').filter({ hasText: 'Enable settings for !1' }).getByRole('link').click();
+  await commitLink(page, 'Enable settings for !1').click();
   await expect(page.locator('.commit-revisions a[href*="/merge-requests/"]')).toHaveAttribute('href', new URL(pr).pathname);
   await expect(page.locator('.filtered-file')).toBeVisible();
   const url = new URL(page.url());

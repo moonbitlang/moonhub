@@ -232,16 +232,24 @@ async test "commit detail distinguishes the final NUL at the read limit from one
   @test_support.with_git_test_repo((_, dir) => {
     let tree = merge_git(dir, ["rev-parse", "master^{tree}"]).trim().to_owned()
     let history = TreeHistory::new()
-    // A root commit has seven separators plus one final NUL. %aI is 25 bytes.
+    // A root commit has seven separators plus one final NUL.
+    // Pin a nonzero offset so %aI uses 25 bytes even on UTC hosts.
     let overhead = tree.length() +
       8 +
       25 +
       2 * ("Moonhub".length() + "merge@moonhub.invalid".length())
     for extra in [0, 1] {
       let message = "x".repeat(2097152 - overhead + extra)
-      let head = merge_git(dir, ["commit-tree", tree], input=message)
-        .trim()
-        .to_owned()
+      let head = create_commit(
+        dir,
+        tree~,
+        parents=[],
+        message~,
+        author=system_git_identity,
+        author_date="@1760000000 +0800",
+        committer=system_git_identity,
+        failure_message="Could not create boundary test commit.",
+      )
       let detail = history.commit_detail(
         @domain.RepositoryId::new(1L),
         dir,
