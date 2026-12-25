@@ -157,3 +157,113 @@ async test "disabled merger blocks publication and a new job uses its own actor 
     assert_eq(merged.merged_by.unwrap().id.0, alice.id.0)
   })
 }
+
+///|
+async test "direct merge publication rechecks a disabled actor after preparing the commit" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let dir = repo.git_dir(root)
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let scope = @repository.repository_scope(pool, admin, repo)
+    let base = @gitops.branch_sha(dir, "master")
+    ignore(@test_support.merge_test_commit(dir, "feature", base, "change\n"))
+    let mr = create_merge_request(
+      pool, scope, dir, admin, "Change", "", "feature", "master", false,
+    )
+    enqueue_merge(pool, scope, admin, mr, mr.version)
+    assert_eq(@store.run_job(pool, mr.id), 1)
+    let (actor, revision) = validate_merge_job(
+      pool,
+      scope,
+      dir,
+      mr,
+      admin.id,
+      mr.version,
+    )
+    let sha = prepare_merge_commit(dir, mr, revision, actor)
+    let alice = @identity.active_user_by_name(pool, "alice")
+    pool.with_transaction(tx => {
+      for
+        (id, version, queued) in [
+          (alice.id, mr.version, false),
+          (admin.id, mr.version + 1L, false),
+          (admin.id, mr.version, true),
+        ] {
+        assert_eq(@store.save_result(tx, sha, mr.id, id, version, queued~), 0)
+      }
+    })
+    @db_test.set_user_status(pool, admin.id, "disabled")
+    try
+      publish_merge_commit(pool, scope, dir, mr, admin.id, revision, sha)
+    catch {
+      @domain.Forbidden(message=_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("disabled actor published a prepared commit")
+    }
+    assert_eq(@store.job(pool, mr.id).unwrap().result_sha, "")
+    assert_eq(@gitops.branch_sha(dir, "master"), base)
+  })
+}
+
+///|
+async test "merge batch publication drops a demoted operator and invalidates only dependent candidates" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let dir = repo.git_dir(root)
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let base = @gitops.branch_sha(dir, "master")
+    let mut parent = base
+    let mut source = base
+    let batch : Array[QueueMerge] = []
+    for index, actor in [admin, alice, admin] {
+      let branch = "topic-\{index}"
+      source = @test_support.merge_test_commit(dir, branch, source, branch)
+      let mr = create_merge_request(
+        pool, scope, dir, actor, branch, "", branch, "master", false,
+      )
+      enqueue_merge(pool, scope, actor, mr, mr.version)
+      pool.with_transaction(tx => {
+        assert_eq(@store.enqueue_merge(tx, mr.id, mr.number), 1)
+      })
+      let entry = @store.queued(pool, mr.id).unwrap().id
+      prepare_queue_group(
+        pool,
+        dir,
+        mr,
+        entry,
+        base,
+        parent,
+        merge_revision(pool, mr),
+        [],
+        actor,
+        MergeQueuePolicy::default(),
+      )
+      let group = @store.queue_group(pool, entry).unwrap()
+      parent = group.head_sha
+      batch.push({
+        mr,
+        entry,
+        actor: actor.id,
+        group: group.id,
+        sha: parent,
+        source_sha: source,
+      })
+    }
+    @db_test.set_team_role(pool, scope.team_id, alice.id, "member")
+    publish_queue_batch(pool, scope, dir, "master", base, batch)
+    assert_eq(@gitops.branch_sha(dir, "master"), base)
+    for i, item in batch {
+      let current = require_merge_request(pool, scope, item.mr.number)
+      assert_eq(current.job_status, if i == 1 { "failed" } else { "pending" })
+      assert_eq(@store.job(pool, current.id).unwrap().result_sha, "")
+      assert_eq(@store.queued(pool, current.id) is Some(_), i != 1)
+      assert_eq(@store.queue_group(pool, item.entry) is Some(_), i == 0)
+    }
+    let failed = require_merge_request(pool, scope, batch[1].mr.number)
+    enqueue_merge(pool, scope, admin, failed, failed.version)
+    assert_eq(@store.job(pool, failed.id).unwrap().actor_id, admin.id)
+  })
+}

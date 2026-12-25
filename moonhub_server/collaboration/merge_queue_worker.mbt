@@ -650,11 +650,15 @@ async fn process_merge_queue(
         break
       }
     } catch {
+      @domain.Forbidden(message~)
+      | @domain.Unauthorized(message~)
+      | @domain.NotFound(message~) => {
+        // A revoked follower must not trigger publication of a shorter batch.
+        remove_queue_entry(pool, mr, id, actor_id, message)
+        return
+      }
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
-      | @domain.Forbidden(message~)
-      | @domain.Unauthorized(message~)
-      | @domain.NotFound(message~)
       | @gitops.Failure(message~) => {
         if position == 0 {
           remove_queue_entry(pool, mr, id, actor_id, message)

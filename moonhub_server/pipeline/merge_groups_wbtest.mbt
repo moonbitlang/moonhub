@@ -340,6 +340,29 @@ async test "merge queue verifies speculative heads and rebuilds after a failed p
 }
 
 ///|
+async fn assert_queue_attribution(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  first : @collaboration.MergeRequest,
+  second : @collaboration.MergeRequest,
+  first_sha : String,
+  tip : String,
+) -> Unit {
+  for (mr, id, sha) in [(first, 1L, first_sha), (second, 3L, tip)] {
+    let merged = @collaboration.require_merge_request(pool, scope, mr.number)
+    assert_eq(merged.status, "merged")
+    assert_eq(merged.merged_sha, sha)
+    assert_eq(merged.merged_by.unwrap().id.0, id)
+    let events = @collaboration.list_merge_activity(pool, merged, 1L).filter(event => {
+      event.kind == "merged"
+    })
+    assert_eq(events.length(), 1)
+    assert_eq(events[0].actor_id.unwrap().0, id)
+    assert_eq(events[0].body, sha)
+  }
+}
+
+///|
 async test "merge queue publishes passing batches at their tested tip" {
   let policy = {
     ..@collaboration.MergeQueuePolicy::default(),
@@ -382,12 +405,12 @@ async test "merge queue publishes passing batches at their tested tip" {
     finish_merge_check(coordinator)
     poll_queue_fixture(pool, root)
     assert_eq(@gitops.branch_sha(dir, "master"), groups[1].candidate_sha)
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, first.number).merged_sha,
+    assert_queue_attribution(
+      pool,
+      scope,
+      first,
+      second,
       groups[0].candidate_sha,
-    )
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, second.number).merged_sha,
       groups[1].candidate_sha,
     )
     assert_eq(
@@ -430,13 +453,13 @@ async test "merge queue rebase can batch a failing predecessor with a passing co
     finish_merge_check(coordinator)
     poll_queue_fixture(pool, root)
     assert_eq(@gitops.branch_sha(dir, "master"), groups[1].candidate_sha)
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, first.number).status,
-      "merged",
-    )
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, second.number).status,
-      "merged",
+    assert_queue_attribution(
+      pool,
+      scope,
+      first,
+      second,
+      groups[0].candidate_sha,
+      groups[1].candidate_sha,
     )
     assert_eq(
       @gitops.merge_git(dir, [
@@ -618,19 +641,12 @@ async test "merge queue recovers a published batch once after an interrupted dat
         input="start\nupdate refs/heads/master \{tip} \{base}\ncreate refs/moonhub/merges/\{first.id} \{first_sha}\ncreate refs/moonhub/merges/\{second.id} \{tip}\nprepare\ncommit\n",
       ),
     )
+    ignore(@db_test.disable_site_admin(pool))
     poll_queue_fixture(pool, root)
     poll_queue_fixture(pool, root)
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, first.number).merged_sha,
-      first_sha,
-    )
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, second.number).merged_sha,
-      tip,
-    )
-    for (mr, id) in [(first, 1L), (second, 3L)] {
+    assert_queue_attribution(pool, scope, first, second, first_sha, tip)
+    for mr in [first, second] {
       let merged = @collaboration.require_merge_request(pool, scope, mr.number)
-      assert_eq(merged.merged_by.unwrap().id.0, id)
       assert_eq(
         @gitops.merge_git(dir, ["rev-parse", "refs/moonhub/merges/\{mr.id}"])
         .trim()
@@ -778,4 +794,45 @@ async test "dependent squash uses fixed sources before and after a partial queue
       )
     })
   }
+}
+
+///|
+async test "a revoked follower cancels a ready merge batch and can be requeued by another operator" {
+  let policy = {
+    ..@collaboration.MergeQueuePolicy::default(),
+    maximum_batch: @v1.Count::new(2L),
+  }
+  with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
+    poll_queue_fixture(pool, root)
+    poll_queue_fixture(pool, root)
+    let coordinator = merge_check_provider(pool)
+    finish_merge_check(coordinator)
+    finish_merge_check(coordinator)
+    ignore(@db_test.disable_site_admin(pool))
+    poll_queue_fixture(pool, root)
+    assert_eq(@gitops.branch_sha(protocol_repo.git_dir(root), "master"), base)
+    let remaining = @collaboration.merge_queue_items(
+      pool,
+      scope,
+      Some(actor),
+      "master",
+    )
+    assert_eq(remaining.map(item => item.number.0), [first.number])
+    assert_false(remaining[0].candidate_sha.is_empty())
+    let failed = @collaboration.require_merge_request(
+      pool,
+      scope,
+      second.number,
+    )
+    assert_eq(failed.job_status, "failed")
+    @collaboration.enqueue_merge(pool, scope, actor, failed, failed.version)
+    let requeued = @collaboration.merge_queue_items(
+      pool,
+      scope,
+      Some(actor),
+      "master",
+    )
+    assert_eq(requeued.map(item => item.number.0), [first.number, second.number])
+    assert_true(requeued[1].candidate_sha.is_empty())
+  })
 }
