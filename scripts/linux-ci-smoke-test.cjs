@@ -98,7 +98,9 @@ for (const [containerMode, conclusion] of [
       assert.equal(response.status, 200);
       assert.equal(time, requestTime + 1, 'each request reads the clock once');
       const state = await response.json();
-      if (operation === 'artifact-runtime') {
+      if (operation === 'diagnostics') {
+        assert.deepEqual(state, {});
+      } else if (operation === 'artifact-runtime') {
         assert.match(state.token, /^[a-f0-9]{64}$/);
         assert.equal(state.results_url, body.origin);
         assert.equal(state.expires_ms, String(requestTime + 300000));
@@ -120,6 +122,15 @@ for (const [containerMode, conclusion] of [
       // Repeated readiness logs must not extend the shortened timeout deadline.
       await post('logs', {sequence: '2', text: 'CI_DOCKER_READY\n'});
       assert.equal((await post('heartbeat')).cancel_requested, containerMode === 'cancel');
+    }
+    if (containerMode === 'failure' || containerMode === 'timeout') {
+      const event = {source: 'Executor', event_id: 1, phase: 'script', step_id: 'verify',
+        ...(containerMode === 'failure' ? {kind: 'ProcessExit', exit_code: 17} : {kind: 'JobTimeout', limit_ms: 300000})};
+      await post('diagnostics', {execution_id: execution, event});
+      assert.equal(fixture.events.at(-1).diagnostic.kind, event.kind);
+      assert.equal(fixture.conclusion, '');
+      assert.equal((await post('heartbeat')).log_sequence, '2');
+      assert.equal(fixture.logs.length, 2);
     }
     assert.equal(fixture.cleanupVerified, false);
     assert.deepEqual(cleanup, []);
