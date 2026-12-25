@@ -82,7 +82,7 @@ if ($ProbeJobTools) {
   & git.exe lfs version
   if ($LASTEXITCODE -ne 0) { throw 'Cannot run Git LFS from the Windows job PATH' }
   foreach ($tool in 'git.exe', 'bash.exe', 'tar.exe', 'curl.exe', 'pwsh.exe', 'node.exe', 'node20.exe', 'npm.cmd', 'npx.cmd', 'cmake.exe', 'ninja.exe') {
-    $executable = Get-Command $tool -CommandType Application -ErrorAction Stop
+    $executable = Get-Command $tool -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $expectedVersion = $null
     if ($tool -eq 'cmake.exe') {
       $expected = 'C:\moonhub\cmake\bin\cmake.exe'

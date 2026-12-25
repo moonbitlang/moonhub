@@ -190,6 +190,7 @@ class ImageBuilderTest(unittest.TestCase):
                     "'git.exe', 'bash.exe', 'tar.exe'", 'cmake.exe', 'ninja.exe',
                 ):
                     self.assertIn(tool, job_probe)
+                self.assertIn('Get-Command $tool -CommandType Application -ErrorAction Stop | Select-Object -First 1', job_probe)
                 self.assertIn('$runtime.cmake.version', job_probe)
                 self.assertIn('$runtime.ninja.version', job_probe)
                 self.assertIn('VsDevCmd.bat', job_probe)
