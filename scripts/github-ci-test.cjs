@@ -509,6 +509,10 @@ test('release drafts prevent competing publication and retries preserve exact re
         if (endpoint.endsWith('/actions/runs/123/approvals')) return [
           { state: 'approved', environments: [{ id: approved ? 7 : 8 }] },
         ];
+        if (endpoint.endsWith('/actions/runs/123')) return {
+          status: 'completed', conclusion: 'success', event: 'workflow_dispatch',
+          head_branch: 'development', head_sha: sha,
+        };
         if (endpoint.endsWith('/releases') && method === 'GET') return [releases];
         if (endpoint.endsWith('/releases') && method === 'POST') {
           releases.push({ ...body, id: 1 });
@@ -590,7 +594,7 @@ test('release drafts prevent competing publication and retries preserve exact re
     assert.match(releases[0].body, /actions\/runs\/123/);
     assert.equal(tags.size, 0);
     for (const mode of ['check', 'begin']) {
-      assert.throws(() => run(mode, { GITHUB_SHA: 'c'.repeat(40) }), /Finish the pending release/);
+      assert.throws(() => run(mode, { GITHUB_SHA: 'c'.repeat(40) }), /Pending release .* is not tied to a completed failed development Release run/);
     }
     tags.set(tag, baseline);
     assert.throws(() => run('finish'), /different commit/);
@@ -623,6 +627,91 @@ test('release drafts prevent competing publication and retries preserve exact re
     assert.throws(() => run('begin'), /published after eligibility was checked/);
     assert.deepEqual(writes, ['POST', 'POST', 'PATCH', 'PATCH', 'PATCH']);
     assert.match(fs.readFileSync(output, 'utf8'), /completed=true/);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('release can resume an untagged draft after a verified deployment and runner AMI cold-test failure', () => {
+  const baseline = 'a'.repeat(40);
+  const failedCandidate = 'b'.repeat(40);
+  const candidate = 'c'.repeat(40);
+  const failedTag = `moonhub-release-${failedCandidate}`;
+  const tag = `moonhub-release-${candidate}`;
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-release-recovery-'));
+  try {
+    const output = path.join(fixture, 'output');
+    fs.writeFileSync(output, '');
+    const releases = [
+      { id: 1, tag_name: `moonhub-release-${baseline}`, target_commitish: baseline,
+        draft: false, prerelease: false, published_at: '2026-12-24T20:16:20Z', immutable: true },
+      { id: 2, tag_name: failedTag, target_commitish: failedCandidate, draft: true,
+        body: 'Production release pending for prior candidate.\n\nRelease workflow: https://github.com/moonbitlang/moonhub/actions/runs/456',
+        assets: [] },
+    ];
+    const tags = new Map([[`moonhub-release-${baseline}`, baseline]]);
+    const writes = [];
+    const run = mode => release(mode, {
+      env: { GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_REF: 'refs/heads/development',
+        GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: candidate, GITHUB_OUTPUT: output,
+        GITHUB_RUN_ID: '789', GITHUB_SERVER_URL: 'https://github.com', RELEASE_BASELINE_SHA: baseline,
+        EXPECTED_BASELINE: baseline },
+      git: (command, args) => {
+        assert.equal(command, 'git');
+        if (args[0] === 'merge-base') {
+          assert.equal(args[1], '--is-ancestor');
+          assert.ok([baseline, failedCandidate].includes(args[2]));
+          assert.equal(args[3], candidate);
+          return '';
+        }
+        assert.fail(`Unexpected git operation ${args.join(' ')}`);
+      },
+      log: () => {},
+      api: (endpoint, { method = 'GET', body } = {}) => {
+        if (method !== 'GET') writes.push({ endpoint, method, body });
+        if (endpoint.endsWith('/environments/production')) return {
+          id: 7,
+          can_admins_bypass: false,
+          deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+          protection_rules: [{ type: 'required_reviewers', prevent_self_review: false, reviewers: [{}] }],
+        };
+        if (endpoint.endsWith('/deployment-branch-policies')) return [{ branch_policies: [{ name: 'development', type: 'branch' }] }];
+        if (endpoint.endsWith('/actions/workflows')) return [{ workflows: [] }];
+        if (endpoint.endsWith('/actions/runs/789/approvals')) return [{ state: 'approved', environments: [{ id: 7 }] }];
+        if (endpoint.endsWith('/actions/runs/456')) return {
+          status: 'completed', conclusion: 'failure', event: 'workflow_dispatch',
+          head_branch: 'development', head_sha: failedCandidate,
+        };
+        if (endpoint.endsWith('/actions/runs/456/jobs')) return [{ jobs: [{ name: 'Publish to production', steps: [
+          { name: 'Require verified production health', conclusion: 'success' },
+          { name: 'Build and cold-test runner AMIs', conclusion: 'failure' },
+        ] }] }];
+        if (endpoint.endsWith('/releases') && method === 'GET') return [releases];
+        if (endpoint.endsWith('/releases/2') && method === 'PATCH') {
+          Object.assign(releases[1], body);
+          return releases[1];
+        }
+        if (endpoint.endsWith('/releases/1')) return releases[0];
+        if (endpoint.includes('/git/matching-refs/tags/')) {
+          const requestedTag = endpoint.split('/').at(-1);
+          return tags.has(requestedTag) ? [{ ref: `refs/tags/${requestedTag}` }] : [];
+        }
+        if (endpoint.includes('/git/ref/tags/')) {
+          return { object: { type: 'commit', sha: tags.get(endpoint.split('/').at(-1)) } };
+        }
+        assert.fail(`Unexpected request ${method} ${endpoint}`);
+      },
+    });
+
+    run('check');
+    assert.deepEqual(writes, []);
+    run('begin');
+    assert.equal(releases[1].tag_name, tag);
+    assert.equal(releases[1].target_commitish, candidate);
+    assert.match(releases[1].body, /Resumed after runner AMI cold-test failure/);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].method, 'PATCH');
+    assert.equal(writes[0].endpoint, 'repos/moonbitlang/moonhub/releases/2');
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
