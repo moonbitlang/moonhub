@@ -105,6 +105,16 @@ protocol, runner runtime, runner/provider, then CLI. The skill has its own
 version and registry validation. See the
 [CI and version checks](../docs/github-ci.md#full-release-ci).
 
+If runner AMI cold testing fails after the pinned application SHA passes
+production health verification, dispatch a new Release after fixing the runner
+image issue. The workflow can resume the existing untagged release draft when
+the failed release run is complete, the old candidate is an ancestor of the new
+candidate, and the old run failed during runner AMI cold testing after health
+verification. The new run still requires full CI and production approval. It
+retargets the draft to the newly tested SHA and publishes the AMIs through their
+Launch Template defaults before finishing the immutable release. Other pending
+drafts continue to block publication.
+
 ## Release configuration
 
 Use immutable releases. The latest completed MoonHub GitHub Release supplies

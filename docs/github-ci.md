@@ -106,6 +106,11 @@ the Windows runner bundle when the release updates runners. The same
 workflow then publishes the tested images, deploys and verifies the SHA,
 publishes to Mooncakes, and publishes a GitHub Release for that commit. See the
 [CLI release, approval and retry commands](../deploy/github-cd.md#publish-from-the-cli).
+If AMI cold testing fails after production health verification, the next release
+may resume the existing untagged draft when its failed run is complete, its
+candidate is an ancestor of the new candidate, and its only publication failure
+was runner AMI cold testing. The workflow retains the original draft reservation
+and retargets it to the newly tested candidate after production approval.
 
 The `Mooncakes version` job compares the nine publishable module manifests and
 `skills/moonhub.version` with the last successful release. Changed module versions must

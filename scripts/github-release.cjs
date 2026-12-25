@@ -53,6 +53,30 @@ function releaseRequiresApplicationDeployment(baseline, candidate, runnerUpdate,
   return files.some(file => !runnerImageOnlyPaths.some(pattern => pattern.test(file)));
 }
 
+function verifyRecoverableRunnerDraft(draft, candidate, repo, api, git) {
+  const draftCommit = releasePattern.exec(draft.tag_name)?.[1];
+  assert.ok(draftCommit && draft.target_commitish === draftCommit,
+    `Pending release ${draft.tag_name} does not identify its original candidate`);
+  assert.equal(draft.assets?.length || 0, 0, `Pending release ${draft.tag_name} already has assets`);
+  const runUrl = draft.body?.match(/https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/actions\/runs\/([1-9][0-9]*)/);
+  assert.ok(runUrl && runUrl[1] === 'moonbitlang/moonhub',
+    `Pending release ${draft.tag_name} does not identify a MoonHub Release run`);
+  const runId = runUrl[2];
+  const run = api(`${repo}/actions/runs/${runId}`);
+  assert.ok(run.status === 'completed' && run.conclusion === 'failure' && run.event === 'workflow_dispatch' &&
+    run.head_branch === 'development' && run.head_sha === draftCommit,
+  `Pending release ${draft.tag_name} is not tied to a completed failed development Release run`);
+  const jobs = api(`${repo}/actions/runs/${runId}/jobs`, { paginate: true }).flatMap(page => page.jobs);
+  const publish = jobs.find(job => job.name === 'Publish to production');
+  const stepConclusion = name => publish?.steps.find(step => step.name === name)?.conclusion;
+  assert.ok(stepConclusion('Require verified production health') === 'success' &&
+    stepConclusion('Build and cold-test runner AMIs') === 'failure',
+  `Pending release ${draft.tag_name} did not fail after application health verification during runner AMI cold testing`);
+  git('git', ['merge-base', '--is-ancestor', draftCommit, candidate], { stdio: 'inherit' });
+  const refs = api(`${repo}/git/matching-refs/tags/${draft.tag_name}`);
+  assert.ok(refs.length === 0, `Pending release ${draft.tag_name} already has a Git tag`);
+}
+
 function releaseEnvironment(repo, api) {
   const production = api(`${repo}/environments/production`);
   const reviewers = production.protection_rules.filter(rule => rule.type === 'required_reviewers');
@@ -158,9 +182,26 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.equal(baseline, env.EXPECTED_BASELINE, 'The release baseline changed. Start a new release run.');
   git('git', ['merge-base', '--is-ancestor', baseline, sha], { stdio: 'inherit' });
   const drafts = releases.filter(entry => entry.draft);
-  assert.ok(drafts.every(entry => entry.tag_name === tag),
-    `Finish the pending release ${drafts.find(entry => entry.tag_name !== tag)?.tag_name} before publishing another commit`);
-  const draft = drafts[0];
+  assert.ok(drafts.length <= 1, 'Resolve multiple pending release drafts before publishing');
+  let draft = drafts[0];
+  if (draft && draft.tag_name !== tag) {
+    verifyRecoverableRunnerDraft(draft, sha, repo, api, git);
+    if (mode === 'check') {
+      log(`Pending release ${draft.tag_name} can be resumed for ${tag} after runner AMI cold-test failure`);
+      return;
+    }
+    assert.equal(mode, 'begin', `Resume the pending release before ${mode}`);
+    const candidateRefs = api(`${repo}/git/matching-refs/tags/${tag}`);
+    if (candidateRefs.some(ref => ref.ref === `refs/tags/${tag}`)) checkTag(sha);
+    const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
+    draft = api(`${repo}/releases/${draft.id}`, {
+      method: 'PATCH',
+      body: { tag_name: tag, target_commitish: sha, name: `MoonHub ${sha.slice(0, 12)}`,
+        body: `Production release pending for ${sha}.\n\nResumed after runner AMI cold-test failure for ${draft.tag_name}.\n\nRelease workflow: ${run}` },
+    });
+    assert.equal(draft.tag_name, tag, 'GitHub did not retarget the pending release draft');
+    assert.equal(draft.target_commitish, sha, 'GitHub did not update the pending release candidate');
+  }
   if (draft) assert.equal(draft.target_commitish, sha, 'The release draft points to a different commit');
 
   const refs = api(`${repo}/git/matching-refs/tags/${tag}`);
