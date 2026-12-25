@@ -283,8 +283,10 @@ workflow accepts them. After approval, the eligibility check reads existing
 release records. A new draft is created after the images are ready and the
 drain succeeds, immediately before sending the production deployment command.
 Failures in image preparation or drain leave no new draft. Once reserved, the
-release blocks a newer SHA until the original run finishes. The draft links to
-the workflow that created it. If the OCI image archive expired, or the Windows
+release blocks a newer SHA while its original run is active. After that run
+finishes, only the runner AMI cold-test recovery described above can retarget
+the untagged draft to a descendant candidate. The draft links to the workflow
+that created it. If the OCI image archive expired, or the Windows
 bundle expired before an AMI manifest was saved, rerun the entire original
 workflow with `gh run rerun
 "$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
@@ -294,7 +296,8 @@ uses the original pinned SHA and the same runner input comparison.
 To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`.
 For rollback, use the matching PostgreSQL, Web and controller backups described in
 [production.md](production.md). Resolve any pending draft and partial registry
-publication before starting a different release.
+publication before starting a different release, except for the verified runner
+AMI cold-test recovery described above.
 
 If the final step reports a mutable Release, enable immutable releases and
 remove only the failed, mutable release record while retaining its exact tag.
