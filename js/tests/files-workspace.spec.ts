@@ -529,13 +529,16 @@ test('390px file navigation closes the drawer and aligns the chosen file', async
   await expectFilePosition(page, 'a-180.txt');
 });
 
-async function blockFileQueue(page: Page) {
+async function blockFileQueue(page: Page, limit = Infinity) {
   await login(page);
   await page.setViewportSize({ width: 1440, height: 1800 });
   const starts: { id: string; release: () => void }[] = [];
   await page.route('**/commit/*/diff?*', async route => {
     const id = new URL(route.request().url()).searchParams.get('file_id');
-    if (id) await new Promise<void>(release => starts.push({ id, release }));
+    if (id) await new Promise<void>(release => {
+      starts.push({ id, release });
+      if (starts.length > limit) release();
+    });
     await route.continue();
   });
   await commit(page, 'moondiff-paged', 'Paged browser changes');
@@ -556,6 +559,49 @@ for (const destination of ['queued', 'distant']) test(`file jump promotes a ${de
   await expect.poll(() => starts[2]?.id).toBe(id);
   starts[2].release();
   await expect(page.locator(`#diff-file-${id} [data-source-line]`).first()).toBeFocused();
+  expect(starts.filter(start => start.id === id)).toHaveLength(1);
+});
+
+for (const scenario of ['queued', 'running', 'revisit', 'visible'] as const) test(`cancelling a file jump: ${scenario}`, async ({ page }) => {
+  await page.clock.install();
+  const starts = await blockFileQueue(page, scenario === 'queued' ? 2 : Infinity);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  const id = scenario === 'visible' ? starts[0].id : await file(page, 'a-145.txt').getAttribute('data-file-id');
+  const body = page.locator(`#diff-file-${id} .structured-file-body`);
+  const jump = () => page.locator(`#diff-link-${id}`).evaluate(node => (node as HTMLElement).click());
+  if (scenario === 'visible') await expect(body).toBeInViewport();
+  else await expect(body).toHaveCount(0);
+  await jump();
+  await expect(body).toBeAttached();
+  if (scenario === 'running' || scenario === 'revisit') {
+    starts[0].release();
+    await expect.poll(() => starts[2]?.id).toBe(id);
+  }
+  await page.evaluate(() => window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 })));
+  if (scenario !== 'visible') await expect(body).toHaveCount(0);
+  if (scenario === 'queued') {
+    // Drain all nearby work so a leaked low-priority request would also start.
+    starts[0].release();
+    starts[1].release();
+    await expect(page.locator('.structured-file-body:not([data-ready])')).toHaveCount(0);
+    expect(starts.map(start => start.id)).not.toContain(id);
+    return;
+  }
+  await page.clock.fastForward(199);
+  if (scenario === 'running') {
+    expect(starts).toHaveLength(3);
+    await page.clock.fastForward(1);
+    await expect.poll(() => starts.length).toBe(4);
+    expect(starts[3].id).not.toBe(id);
+    return;
+  }
+  if (scenario === 'revisit') {
+    await jump();
+    await expect(body).toBeAttached();
+  }
+  await page.clock.fastForward(2);
+  starts[scenario === 'visible' ? 0 : 2].release();
+  await expect(body.locator('[data-source-line]').first()).toBeAttached();
   expect(starts.filter(start => start.id === id)).toHaveLength(1);
 });
 
