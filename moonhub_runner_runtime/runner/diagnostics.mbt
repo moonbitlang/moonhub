@@ -69,13 +69,11 @@ fn Runtime::communication_error(
 ///|
 async fn Runtime::send_pending(self : Runtime) -> Unit {
   guard self.send_event is Some(send) else { return }
+  // The status deadline can move only by time spent waiting for uploads.
+  // Adding the unused diagnostic budget bounds finalization to four seconds.
+  let until = self.reporting_until + self.budget
   while self.sent < self.events.length() {
-    // accept() stops execution one second before the actual lease. Use
-    // part of this margin for the timeout report and reserve time to complete.
-    let remaining = Int64::min(self.reporting_until, self.lease_until + 1000L) -
-      monotonic_ms() -
-      500L
-    let budget = Int64::min(self.budget, remaining)
+    let budget = Int64::min(self.budget, until - monotonic_ms())
     if budget <= 0L {
       break
     }
@@ -92,7 +90,40 @@ async fn Runtime::send_pending(self : Runtime) -> Unit {
       _ => ()
     }
     self.budget -= monotonic_ms() - start
+    if @async.is_being_cancelled() {
+      break
+    }
   }
+}
+
+///|
+// Only wait for diagnostics if the full remaining status window still fits.
+// accept() already reserves a second before lease and job expiry.
+async fn Runtime::wait_for_diagnostics(
+  self : Runtime,
+  pending? : @async.Task[Unit],
+) -> Unit {
+  if self.send_event is None || self.events.is_empty() {
+    return
+  }
+  let start = monotonic_ms()
+  let slack = Int64::min(self.lease_until, self.deadline) +
+    1000L -
+    self.reporting_until
+  let wait = Int64::min(self.budget, slack)
+  if wait <= 0L || start >= self.reporting_until {
+    return
+  }
+  ignore(
+    @async.with_timeout_opt(wait.to_int(), () => {
+      if pending is Some(task) {
+        task.wait()
+      }
+      // Step requests may have recorded additional failures in the meantime.
+      self.send_pending()
+    }),
+  )
+  self.reporting_until += Int64::min(wait, monotonic_ms() - start)
 }
 
 ///|

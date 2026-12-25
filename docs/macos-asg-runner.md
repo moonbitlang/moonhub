@@ -8,6 +8,14 @@ a member of the guest's `admin` group with passwordless `sudo`. Workflows select
 profile. Add `macos-latest` to the provider labels if that alias should select
 the same macOS 15 image.
 
+## Upgrading the worker and guest
+
+Drain workers before upgrading. Install the worker and rebuild the Tart guest
+template from the same release, then switch to the rebuilt template before
+resuming claims. Both sides require guest protocol 2. A worker rejects an
+incompatible template before advertising readiness or claiming a job.
+For rollback, restore both the previous worker and its matching template.
+
 ## Prepare the guest and host AMI
 
 1. Build the ARM64 [macOS runner bundle](macos-runner.md#build-a-guest-template)

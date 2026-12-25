@@ -1,7 +1,7 @@
 ///|
 test "standalone and managed guests enforce distinct administrator and OS policies" {
   let guest : Map[String, Json] = {
-    "version": 1,
+    "version": 2,
     "runtime": 1,
     "assignment_version": 20,
     "capabilities": ToJson::to_json(@protocol.capabilities(containers=false)),
@@ -10,6 +10,18 @@ test "standalone and managed guests enforce distinct administrator and OS polici
     "clean": true,
   }
   ignore(MacGuestHealth::validate(Json::object(guest), managed=false))
+  for version in [1, 3] {
+    let fields = guest.copy()
+    fields["version"] = ToJson::to_json(version)
+    try
+      ignore(MacGuestHealth::validate(Json::object(fields), managed=false))
+    catch {
+      InvalidConfiguration(message) => assert_true(message.contains("rebuild"))
+      e => raise e
+    } noraise {
+      _ => fail("accepted incompatible guest")
+    }
+  }
   guest["administrator"] = false
   ignore(MacGuestHealth::validate(Json::object(guest), managed=false))
   for managed in [true, false] {
@@ -62,7 +74,7 @@ test "image and guest negotiation only advertises supported worker capabilities"
     "scripts", "oidc", "containers",
   ])
   let partial : Json = {
-    "version": 1,
+    "version": 2,
     "runtime": 1,
     "assignment_version": 20,
     "capabilities": ["scripts", "checkout"],
@@ -74,7 +86,7 @@ test "image and guest negotiation only advertises supported worker capabilities"
     "scripts", "checkout",
   ])
   let legacy : Json = {
-    "version": 1,
+    "version": 2,
     "runtime": 1,
     "os": "macos",
     "arch": "arm64",

@@ -1,4 +1,7 @@
 ///|
+let mac_guest_version = 2
+
+///|
 priv struct MacGuestHealth {
   version : Int32
   os : String
@@ -67,8 +70,12 @@ fn MacGuestHealth::validate(
   let health : MacGuestHealth = @json.from_json(result) catch {
     _ => raise InvalidConfiguration("Invalid Mac guest health response")
   }
-  guard health.version == 1 &&
-    health.os == "macos" &&
+  guard health.version == mac_guest_version else {
+    raise InvalidConfiguration(
+      "Mac guest protocol mismatch (expected \{mac_guest_version}, received \{health.version}). Upgrade the worker and rebuild the Tart guest template from the same release.",
+    )
+  }
+  guard health.os == "macos" &&
     health.arch == "arm64" &&
     health.clean &&
     health.administrator.unwrap_or(false) == managed &&
@@ -323,20 +330,29 @@ async fn run_tart_worker(
       )
     }
     let capabilities = Ref([])
-    async fn health() -> Unit {
-      guard running.val is Some(task) && task.try_wait() is None else {
-        raise InvalidConfiguration("Prepared Mac VM stopped")
+    async fn health(booting : Bool) -> Unit {
+      let result = for ;; {
+        guard running.val is Some(task) && task.try_wait() is None else {
+          raise InvalidConfiguration("Prepared Mac VM stopped")
+        }
+        break @json.parse(
+          tart_control(macos, [
+            "exec",
+            slot.val,
+            "/usr/bin/sudo",
+            "-n",
+            "/usr/local/libexec/moonhub-macos-guest",
+            "health",
+          ]),
+        ) catch {
+          err if !booting || @async.is_being_cancelled() => raise err
+          _ => {
+            @async.sleep(500)
+            continue
+          }
+        }
       }
-      let result = @json.parse(
-        tart_control(macos, [
-          "exec",
-          slot.val,
-          "/usr/bin/sudo",
-          "-n",
-          "/usr/local/libexec/moonhub-macos-guest",
-          "health",
-        ]),
-      )
+      // Once RPC responds, an incompatible template cannot recover by retrying.
       capabilities.val = MacGuestHealth::validate(
         result,
         managed=base.mode == MacOSVM,
@@ -438,22 +454,7 @@ async fn run_tart_worker(
             }
           }),
         )
-        @async.with_timeout(macos.prepare_timeout_ms, () => {
-          for ;; {
-            guard running.val is Some(task) && task.try_wait() is None else {
-              raise InvalidConfiguration("Mac VM exited during preparation")
-            }
-            if (try {
-                health()
-                true
-              } catch {
-                _ => false
-              }) {
-              break
-            }
-            @async.sleep(500)
-          }
-        })
+        @async.with_timeout(macos.prepare_timeout_ms, () => health(true))
         started.val = @env.now().reinterpret_as_int64()
         @stdio.stderr.write(
           "runner: macOS VM prepared_ms=" +
@@ -461,14 +462,14 @@ async fn run_tart_worker(
           "\n",
         )
       },
-      health,
+      health: () => health(false),
       execute: (current, assignment, credential, events) => {
         guard @platform.job_os(assignment.job.runs_on) == "macos" &&
           assignment.has_valid_numbers() else {
           raise InvalidConfiguration("Invalid Mac assignment")
         }
         let payload : Json = ToJson::to_json(MacGuestRequest::{
-          version: 1,
+          version: mac_guest_version,
           server: current.runner_server,
           allow_http: current.allow_http,
           administrator: base.mode == MacOSVM,

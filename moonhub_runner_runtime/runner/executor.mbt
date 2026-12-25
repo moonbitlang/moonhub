@@ -1067,7 +1067,7 @@ async fn execute_assignment(
     }
     let mut outcome = if cleanup_ok { outcome } else { "lost" }
     runtime.reporting_until = monotonic_ms() + 3000L
-    runtime.send_pending()
+    let retries = []
     runtime.phase_started = monotonic_ms()
     for i, step in runtime.steps {
       let exit = @protocol.StepExitCode::new(-1)
@@ -1083,8 +1083,20 @@ async fn execute_assignment(
         other => other
       }
       runtime.steps[i] = { ..step, progress, }
+      // Only replay steps that entered step_state. The coordinator skips
+      // untouched rows atomically when it terminates the attempt.
+      if !(step.progress is Pending) &&
+        progress is Reported(report) &&
+        !(report is Finished(Success)) {
+        retries.push(@protocol.StepRequest::{
+          version: @protocol.version,
+          step_id: step.step_id,
+          report,
+        })
+      }
     }
     if outcome == "lost" {
+      runtime.send_pending()
       return @protocol.RunnerCompletion::{
         conclusion: outcome,
         reported: false,
@@ -1094,22 +1106,19 @@ async fn execute_assignment(
     }
     // Metadata/completion are safe to replay; scripts never are. Allow a short
     // final reporting window without keeping any execution processes alive.
-    for step in runtime.steps {
-      if step.progress is Reported(report) && !(report is Finished(Success)) {
-        let request : @protocol.StepRequest = {
-          version: @protocol.version,
-          step_id: step.step_id,
-          report,
-        }
-        runtime.current_step = step.step_id
+    @async.with_task_group(group => {
+      // Leaving this group cancels any upload still running before complete.
+      let pending = group.spawn(no_wait=true, () => runtime.send_pending())
+      for request in retries {
+        runtime.current_step = request.step_id
         ignore(runtime.request("steps", ToJson::to_json(request))) catch {
           _ => ()
         }
       }
-    }
-    runtime.current_step = ""
-    runtime.shell = None
-    runtime.send_pending()
+      runtime.current_step = ""
+      runtime.shell = None
+      runtime.wait_for_diagnostics(pending~)
+    })
     let request : @protocol.CompleteRequest = {
       version: @protocol.version,
       conclusion: outcome,
@@ -1129,7 +1138,7 @@ async fn execute_assignment(
         ) catch {
           _ => ()
         }
-        runtime.send_pending()
+        runtime.wait_for_diagnostics()
         let rejected : @protocol.CompleteRequest = {
           version: @protocol.version,
           conclusion: outcome,
