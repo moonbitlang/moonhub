@@ -50,6 +50,7 @@ else process.exit(2);
       applied = '0',
       ready = 0,
       claims = 0,
+      diagnostics = [],
       drained = false,
       failed = false,
       failure;
@@ -127,6 +128,14 @@ else process.exit(2);
             config_revision: '1',
             config,
           };
+        } else if (route === 'diagnostics') {
+          assert.equal(body.version, 1);
+          assert.equal(body.execution_id, null);
+          assert.ok(body.event && body.event.source === 'Worker');
+          assert.equal(body.event.phase, 'dispatch');
+          assert.equal(body.event.kind, 'HostFailure');
+          diagnostics.push(body.event);
+          reply = {};
         } else if (route === 'claims') {
           assert.equal(body.runner_os, 'macos');
           assert.ok(ready > 0);
@@ -249,6 +258,7 @@ else process.exit(2);
       } else if(failCleanup) {
         assert.ok(exited,output);await closed;assert.notEqual(code,0);assert.equal(failed,true);
         assert.equal(claims,1);assert.equal(state().executions,1);assert.equal(state().deleted,0);assert.equal(drained,false);
+        assert.equal(diagnostics.length, 1);
       } else {
         assert.ok(drained, output);
         assert.equal(exited, false, output);
