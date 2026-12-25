@@ -562,6 +562,14 @@ moonhub inbox list --filter assigned
 moonhub inbox read 25
 ```
 
+The job page and `moonhub ci logs` include diagnostic lines from the runner,
+worker and coordinator. On Windows, the runner shows a failed process's signed
+exit code and its eight-digit hexadecimal value. If the executor loses contact,
+the coordinator records the last known step and lease information when available.
+A lease expiry alone cannot establish why the executor stopped responding.
+Use the log page’s `next_cursor` for `--after` to include diagnostics between
+ordinary log chunks.
+
 MR review decisions are `approved`, `changes_requested`, `withdrawn` or `comment`.
 `mr edit` requires `--edit-version` and at least one of `--title`, `--body-file`
 or `--target`. Omitted fields are preserved; an empty body file explicitly clears

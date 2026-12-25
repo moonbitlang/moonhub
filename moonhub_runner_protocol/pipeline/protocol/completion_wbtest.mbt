@@ -12,6 +12,7 @@ test "runner completion requires explicit step states" {
   )
   let report : RunnerCompletion = {
     reported: false,
+    diagnostics: None,
     conclusion: "failure",
     steps: [
       {
@@ -29,4 +30,28 @@ test "runner completion requires explicit step states" {
     _ => None
   }
   assert_true(invalid is None)
+}
+
+///|
+test "step and completion preserve signed DWORDs" {
+  for
+    code in [
+      1, 255, -255, 256, 259, -256, -2146233082, -1073741819, -2147483648, 2147483647,
+    ] {
+    let report : StepUpdate = Finished(Failure(StepExitCode::new(code)))
+    let request : StepRequest = { version, step_id: "build", report, }
+    let decoded : StepRequest = @json.from_json(
+      @json.parse(ToJson::to_json(request).stringify()),
+    )
+    let completion : RunnerCompletion = {
+      reported: true,
+      conclusion: "failure",
+      steps: [{ step_id: "build", progress: Reported(decoded.report), }],
+      diagnostics: None,
+    }
+    let result : RunnerCompletion = @json.from_json(
+      @json.parse(completion.to_json().stringify()),
+    )
+    assert_eq(result.steps[0].progress.exit_code(), code)
+  }
 }

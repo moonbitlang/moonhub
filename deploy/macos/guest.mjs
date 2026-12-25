@@ -85,7 +85,8 @@ export async function collectExecution(child, token, timeoutMs) {
     child.once('error', reject);
     child.once('exit', resolve);
   });
-  const timeout = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+  let watchdog = false;
+  const timeout = setTimeout(() => { watchdog = true; child.kill('SIGKILL'); }, timeoutMs);
   child.stdin.on('error', () => {});
   child.stdin.end(token + '\n');
   try {
@@ -98,7 +99,7 @@ export async function collectExecution(child, token, timeoutMs) {
     ]);
     assert.ok(!overflow, 'Executor response exceeds limits');
     return {
-      code,
+      code, watchdog,
       output: Buffer.concat(output).toString('utf8'),
       diagnostic: Buffer.concat(diagnostic).toString('utf8'),
     };
@@ -176,7 +177,7 @@ async function main() {
     env: { PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: '/tmp', HOME: workspace },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const { code, output, diagnostic } = await collectExecution(
+  const { code, output, diagnostic, watchdog } = await collectExecution(
     child,
     payload.token,
     payload.assignment.job.timeout_minutes * 60000 + 15000,
@@ -195,18 +196,13 @@ async function main() {
           : diagnostic.includes('invalid step plan')
             ? 'assignment'
             : 'runtime';
-    console.log(JSON.stringify({ reported: false, error: reason }));
+    console.log(JSON.stringify({ executor_code: code,
+      error: watchdog ? 'watchdog' : reason === 'runtime' ? (output.trim() ? 'invalid' : 'missing') : reason }));
     process.exitCode = 2;
     return;
   }
-  if (report.reported !== true) {
-    console.log(JSON.stringify({ reported: false, error: 'runtime' }));
-    process.exitCode = 2;
-    return;
-  }
-  assert.ok(code === 0 || code === 1);
-  console.log(JSON.stringify(report));
-  process.exitCode = code;
+  console.log(JSON.stringify({ executor_code: code, completion: report }));
+  process.exitCode = report?.reported && (code === 0 || code === 1) ? code : 2;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   main().catch(() => {

@@ -160,6 +160,64 @@ pub(all) enum DependencyAccess {
   RepositoryGrants
 }
 
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Diagnostic {
+  source : DiagnosticSource
+  event_id : Int32
+  phase : String
+  kind : DiagnosticKind
+  step_id : String
+  platform : String?
+  shell : String?
+  exit_code : Int32?
+  task_result : Int32?
+  status : Int32?
+  retries : Int32?
+  elapsed_ms : Int32?
+  limit_ms : Int32?
+  heartbeat_age_ms : Int32?
+  remaining_ms : Int32?
+  sequence : Int32?
+  outcome : String?
+}
+pub fn Diagnostic::new(DiagnosticSource, Int32, String, DiagnosticKind) -> Self
+pub fn Diagnostic::valid(Self) -> Bool
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum DiagnosticKind {
+  ProcessExit
+  StepTimeout
+  JobTimeout
+  CheckoutTimeout
+  Transport
+  HttpRejected
+  MalformedResponse
+  LeaseLost
+  LogLimit
+  SequenceConflict
+  Internal
+  CleanupFailed
+  MissingCompletion
+  InvalidCompletion
+  Unconfirmed
+  Watchdog
+  HostFailure
+  GuestFailure
+}
+
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DiagnosticRequest {
+  version : Int32
+  execution_id : String?
+  event : Diagnostic
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum DiagnosticSource {
+  Executor
+  Worker
+}
+
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum EnvBinding {
   Inherited(StepValue)
@@ -372,6 +430,7 @@ pub(all) struct RunnerCompletion {
   conclusion : String
   reported : Bool
   steps : Array[StepState]
+  diagnostics : Array[Diagnostic]?
 }
 pub fn RunnerCompletion::to_json(Self) -> @json.Json
 pub fn RunnerCompletion::to_repr(Self) -> @debug.Repr

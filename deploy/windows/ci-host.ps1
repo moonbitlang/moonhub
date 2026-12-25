@@ -41,6 +41,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
   $start = [Diagnostics.ProcessStartInfo]::new($runner)
   $start.UseShellExecute = $false
   $start.RedirectStandardInput = $true
+  $start.RedirectStandardOutput = $true
   foreach ($argument in @('execute','--windows-vm','--server',$dispatch.server,
       '--assignment',"$job\assignment.json",'--workspace',"$job\job")) {
     $start.ArgumentList.Add($argument)
@@ -50,7 +51,27 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
   try {
     $executor.StandardInput.WriteLine($dispatch.token)
     $executor.StandardInput.Close()
+    # Drain stdout even on overflow. Only a single bounded completion can
+    # cross the scheduled task boundary. Never copy stderr to the result.
+    $bytes = [byte[]]::new(65537)
+    $stream = $executor.StandardOutput.BaseStream
+    $count = 0
+    while ($count -lt $bytes.Length) {
+      $read = $stream.Read($bytes, $count, $bytes.Length - $count)
+      if (!$read) { break }
+      $count += $read
+    }
+    if ($count -gt 65536) { $stream.CopyTo([IO.Stream]::Null) }
     $executor.WaitForExit()
+    $result = @{executor_code=$executor.ExitCode; error='invalid'}
+    if (!$count) { $result.error = 'missing' }
+    elseif ($count -le 65536) {
+      try {
+        $result.completion = [Text.Encoding]::UTF8.GetString($bytes, 0, $count) | ConvertFrom-Json -AsHashtable -Depth 16
+        $result.Remove('error')
+      } catch { $result.error = 'invalid' }
+    }
+    [IO.File]::WriteAllText("$job\executor.json", ($result | ConvertTo-Json -Compress -Depth 20))
     exit $executor.ExitCode
   } finally {
     $executor.Dispose()
@@ -133,8 +154,14 @@ while ($true) {
   # State and last result are separate queries. Ignore the scheduler's
   # SCHED_S_TASK_RUNNING and SCHED_S_TASK_QUEUED status codes here.
   if ($info.LastRunTime -eq $initial -or $info.LastTaskResult -in 0x41301,0x41325) { continue }
-  if ($info.LastTaskResult -notin 0,1) {
-    throw ('Windows VM executor returned scheduled task result 0x{0:X8}' -f $info.LastTaskResult)
+  $result = @{}
+  $path = "$job\executor.json"
+  if ((Test-Path $path -PathType Leaf) -and (Get-Item $path).Length -le 65536) {
+    try { $result = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable -Depth 20 }
+    catch { $result = @{} }
   }
+  # Preserve the DWORD bit pattern even when the scheduler reports a UInt32.
+  $result.task_result = [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$info.LastTaskResult), 0)
+  $result | ConvertTo-Json -Compress -Depth 22
   return
 }

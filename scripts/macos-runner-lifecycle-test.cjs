@@ -28,7 +28,7 @@ else if(args[0]==='run'){if(asg&&(!args.includes('--net-softnet')||!args.include
 else if(args[0]==='stop'){try{process.kill(state.vms[args[1]].pid,'SIGKILL')}catch{} state.vms[args[1]].running=false;save();}
 else if(args[0]==='delete'){if(${JSON.stringify(failCleanup)})process.exit(1);delete state.vms[args[1]];state.deleted++;save();}
 else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();console.log(JSON.stringify(${JSON.stringify(macGuestHealth(asg, '15.7.7', {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers']}))}));}
-else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({reported:true,conclusion:'success',steps:[]}));});}
+else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({executor_code:0,completion:{reported:true,conclusion:'success',steps:[]}}));});}
 else process.exit(2);
 `,
       { mode: 0o700 },

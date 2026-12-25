@@ -60,7 +60,7 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
       }
     },
     health: () => (),
-    execute: (options, assignment, credential) => {
+    execute: (options, assignment, credential, events) => {
       let root = options.workspace_root + "/" + assignment.attempt_id
       @platform.private_directory(root)
       @fs.write_file(
@@ -80,9 +80,21 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
         create_mode=@fs.CreateNew,
         permission=0o600,
       )
-      run_windows_vm_host(
-        ["-StartJob", assignment.attempt_id],
+      run_assignment_process(
+        "C:/moonhub/pwsh/pwsh.exe",
+        [
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-File",
+          "C:/moonhub/ci-host.ps1",
+          "-StartJob",
+          assignment.attempt_id,
+        ],
+        @platform.environment(),
         assignment.job.timeout_minutes * 60000 + 90000,
+        None,
+        events,
       )
     },
     cleanup: () => (),

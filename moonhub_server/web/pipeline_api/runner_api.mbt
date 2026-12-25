@@ -474,6 +474,24 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       ToJson::to_json(coordinator.step_secrets(id, token, request))
     }),
   )
+  ctx.post(
+    "/attempts/:id/diagnostics",
+    json_handler(req => {
+      let json = request_json(
+        req,
+        ["version", "execution_id", "event"],
+        limit=4096,
+      )
+      let request : @protocol.DiagnosticRequest = @json.from_json(json) catch {
+        _ => raise @domain.BadRequest(message="invalid diagnostic")
+      }
+      guard ToJson::to_json(request) == json else {
+        raise @domain.BadRequest(message="invalid diagnostic fields")
+      }
+      coordinator.diagnostic(attempt_param(req), bearer_token(req), request)
+      Json::object({})
+    }),
+  )
   let operations : Array[(String, AttemptOperation)] = [
     ("start", Start),
     ("heartbeat", Heartbeat),

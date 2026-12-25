@@ -4,7 +4,7 @@ pub struct StepExitCode(Int32)
 
 ///|
 pub fn StepExitCode::new(code : Int32) -> StepExitCode raise Failure {
-  guard code >= -255 && code <= 255 && code != 0 else {
+  guard code != 0 else {
     raise Failure::Failure("expected a nonzero process exit code")
   }
   StepExitCode(code)
@@ -162,7 +162,6 @@ test "runner reports cannot claim coordinator states or conflicting exit codes" 
       ("success", 1),
       ("skipped", -1),
       ("failure", 0),
-      ("failure", 256),
       ("unknown", 0),
     ] {
     let wire : StepRequestWire = {

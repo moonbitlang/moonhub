@@ -193,7 +193,7 @@ export class ActionRuntime {
     let streamError;
     const write = (sink, chunk) => { try { sink.write(chunk); } catch (error) { streamError = error; child.kill('SIGKILL'); } };
     child.stdout.on('data', chunk => write(stdout, chunk)); child.stderr.on('data', chunk => write(stderr, chunk));
-    const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (code, signal) => resolve(signal ? 1 : code)); });
+    const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (code, signal) => resolve(signal ? 1 : windows ? (code | 0) : code)); });
     // Match the native executor's bounded drain even for a detached pipe holder.
     let timer;
     await Promise.race([closed, new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
@@ -409,15 +409,15 @@ export class ActionRuntime {
     const inputContext = { ...context, inputs };
     if (value.runs.using === 'composite') {
       const steps = Object.create(null), outputs = Object.create(null);
-      let compositeFailure = false;
+      let compositeCode = 0;
       for (const [index, step] of value.runs.steps.entries()) {
-        const ctx = { ...inputContext, failure: compositeFailure, cancelled: this.cancelled, steps, env: { ...this.context().env, ...supplied } };
+        const ctx = { ...inputContext, failure: compositeCode !== 0, cancelled: this.cancelled, steps, env: { ...this.context().env, ...supplied } };
         const id = step.id || `step_${index + 1}`;
         if (own(steps, id)) throw new Error('Duplicate composite step id');
         let result, tolerate = false;
         try {
           if (typeof step.run === 'string' && !['bash', 'sh', 'pwsh', 'cmd'].includes(step.shell)) throw new Error('Composite steps require a supported shell: bash, sh, pwsh or cmd');
-          const condition = step.if === undefined ? !compositeFailure : truthy(await evaluate(string(step.if), ctx, true));
+          const condition = step.if === undefined ? !compositeCode : truthy(await evaluate(string(step.if), ctx, true));
           if (!condition) { steps[id] = { outputs: {}, outcome: 'skipped', conclusion: 'skipped' }; continue; }
           const allowed = ['id', 'name', 'if', 'run', 'shell', 'working-directory', 'env', 'uses', 'with', 'continue-on-error'];
           for (const field of Object.keys(step)) if (!allowed.includes(field)) throw new Error(`Unsupported composite step.${field}`);
@@ -441,10 +441,10 @@ export class ActionRuntime {
         }
         const failed = result.code !== 0;
         steps[id] = { outputs: result.outputs, outcome: failed ? 'failure' : 'success', conclusion: failed && !tolerate ? 'failure' : 'success' };
-        if (failed && !tolerate) compositeFailure = true;
+        if (failed && !tolerate) compositeCode ||= result.code;
       }
       for (const [name, output] of Object.entries(value.outputs || {})) outputs[name] = await interpolate(output.value || '', { ...inputContext, steps });
-      return { code: compositeFailure ? 1 : 0, outputs, state: {} };
+      return { code: compositeCode, outputs, state: {} };
     }
     if (value.runs.using === 'docker') return this.dockerAction(action, value, inputs, supplied, inputContext);
     // Pre and main share private action state; post handlers run once, LIFO.

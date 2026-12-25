@@ -58,8 +58,11 @@ async fn post_retry(
   operation : String,
   body : Json,
   until : Int64,
+  attempts : Map[String, (Int32, Int32?)],
 ) -> (@protocol.LeaseState, Int64) {
+  let mut retries = 0
   for ;; {
+    attempts[operation] = (retries, None)
     let sent = monotonic_ms()
     guard sent < until else { raise TransportFailure }
     let timeout = Int64::min(5000L, until - sent).to_int()
@@ -69,6 +72,10 @@ async fn post_retry(
       }),
     ) catch {
       Rejected(code) if code < 500 && code != 429 => raise Rejected(code)
+      Rejected(code) => {
+        attempts[operation] = (retries, Some(code))
+        None
+      }
       InvalidResponse => raise InvalidResponse
       _ => None
     }
@@ -77,6 +84,7 @@ async fn post_retry(
     }
     guard monotonic_ms() + 100L < until else { raise TransportFailure }
     @async.sleep(100)
+    retries += 1
   }
 }
 
@@ -238,8 +246,17 @@ async fn Runtime::request(
   } else {
     self.lease_until
   }
-  let (state, sent) = (self.post)(operation, body, until)
-  self.accept(state, sent)
+  let state = try {
+    let (state, sent) = (self.post)(operation, body, until)
+    self.accept(state, sent)
+    state
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    err => {
+      self.communication_error(operation, err)
+      raise err
+    }
+  }
   if state.state == "completed" && operation != "complete" {
     raise Stopped("lost")
   }

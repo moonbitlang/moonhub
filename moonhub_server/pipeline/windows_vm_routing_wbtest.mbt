@@ -155,6 +155,18 @@ async test "Windows VM claims require isolation and route standard labels when e
     )
     assert_true(c.sync_worker(vm_worker, { ..ready, state: "busy", }).draining)
     let attempt = @runtime.parse_attempt_id(explicit.attempt_id)
+    let diagnostic : @protocol.DiagnosticRequest = {
+      version: 1,
+      execution_id: None,
+      event: @protocol.Diagnostic::new(Worker, 1, "executor", MissingCompletion),
+    }
+    try c.diagnostic(attempt, legacy_worker, diagnostic) catch {
+      @domain.Unauthorized(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("another worker wrote diagnostics")
+    }
+    c.diagnostic(attempt, vm_worker, diagnostic)
     ignore(c.start(attempt, request.attempt_token, 1))
     ignore(c.complete(attempt, request.attempt_token, completion()))
 

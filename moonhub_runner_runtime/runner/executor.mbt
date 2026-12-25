@@ -468,6 +468,10 @@ async fn Runtime::execute_script(
           }
         })
         let code = process.wait()
+        // Keep the real exit even if draining logs or publishing reports fails.
+        if code != 0 {
+          self.record(self.phase, ProcessExit, exit_code=code)
+        }
         drain_until.val = monotonic_ms() + 250L
         stdout.wait()
         stderr.wait()
@@ -489,6 +493,28 @@ async fn Runtime::execute_steps(
   let mut failed = false
   for index, step in self.assignment.job.steps {
     self.check_live()
+    self.current_step = step.id
+    self.phase_started = monotonic_ms()
+    self.phase = match step.kind {
+      Run(_) => "script"
+      Action(_) => "action"
+      Checkout => "checkout"
+      SetupMoonBit(_) => "setup"
+    }
+    self.shell = match step.kind {
+      Run(script) =>
+        Some(
+          if !script.shell.is_empty() {
+            script.shell
+          } else if @platform.windows() {
+            "pwsh"
+          } else {
+            "bash"
+          },
+        )
+      Action(_) => Some("node")
+      _ => None
+    }
     self.step_state(index, Running)
     self.check_live()
     let script = "\{scratch}/step-\{index}.sh"
@@ -497,6 +523,7 @@ async fn Runtime::execute_steps(
       continue
     }
     let mut skipped = false
+    let initial_events = self.events.length()
     let code = try {
       let remaining = self.deadline - monotonic_ms()
       guard remaining > 0L else { raise Stopped("timed_out") }
@@ -540,6 +567,7 @@ async fn Runtime::execute_steps(
         let secrets = if bindings.is_empty() {
           Map([])
         } else {
+          self.phase = "secrets"
           let response = @async.with_timeout(
             Int64::min(timeout, 2147483647L).to_int(),
             () => {
@@ -552,6 +580,7 @@ async fn Runtime::execute_steps(
             error=Stopped("timed_out"),
           ) catch {
             Rejected(code) if [400, 403, 404, 409].contains(code) => {
+              self.communication_error("secrets", Rejected(code))
               self.upload(
                 step.id,
                 "stderr",
@@ -573,6 +602,7 @@ async fn Runtime::execute_steps(
             raise InvalidResponse
           }
           self.check_live()
+          self.phase = if step.kind is Run(_) { "script" } else { "action" }
           response.env
         }
         let script_timeout = timeout - (monotonic_ms() - fetching_started)
@@ -611,8 +641,19 @@ async fn Runtime::execute_steps(
       }
     } catch {
       Stopped(reason) => raise Stopped(reason)
-      TransportFailure | Rejected(_) | InvalidResponse => raise Stopped("lost")
-      _ => {
+      err if @async.is_being_cancelled() => raise err
+      err if err is (TransportFailure | Rejected(_) | InvalidResponse) => {
+        if self.events.length() == initial_events {
+          self.communication_error(self.phase, err)
+        }
+        raise Stopped("lost")
+      }
+      err => {
+        if err is @async.TimeoutError && step.kind is Checkout {
+          self.record("checkout", CheckoutTimeout, limit_ms=30000)
+        } else {
+          self.record(self.phase, Internal)
+        }
         self.upload(
           step.id,
           "stderr",
@@ -644,8 +685,15 @@ async fn Runtime::execute_steps(
       }
     }
   }
-  if backend == Node && self.execute_action_posts(scratch, failed) != 0 {
-    failed = true
+  self.current_step = ""
+  self.shell = None
+  if backend == Node {
+    self.phase = "post"
+    self.phase_started = monotonic_ms()
+    let code = self.execute_action_posts(scratch, failed)
+    if code != 0 {
+      failed = true
+    }
   }
   if failed {
     "failure"
@@ -667,7 +715,7 @@ async fn Runtime::checkout(
   self.check_live()
   let archive_path = scratch + "/source.tar"
   @fs.write_file(archive_path, archive, create_mode=CreateNew, permission=0o600)
-  extract_source(self.options.workspace, archive_path)
+  self.extract_source(archive_path)
 }
 
 ///|
@@ -689,7 +737,10 @@ async fn Runtime::monitor(self : Runtime) -> String {
       let status = @async.with_timeout(Int64::max(1L, remaining).to_int(), () => {
         self.request("heartbeat", ToJson::to_json(request))
       }) catch {
-        _ => {
+        err => {
+          if err is @async.TimeoutError {
+            self.communication_error("heartbeat", err)
+          }
           self.stopped = if monotonic_ms() >= self.deadline {
             "timed_out"
           } else {
@@ -699,7 +750,10 @@ async fn Runtime::monitor(self : Runtime) -> String {
         }
       }
       if status.state != "running" {
+        self.record("heartbeat", MalformedResponse)
         self.stopped = "lost"
+      } else {
+        self.heartbeat = Some(monotonic_ms())
       }
       next = monotonic_ms() + self.options.heartbeat_ms.to_int64()
     }
@@ -708,15 +762,25 @@ async fn Runtime::monitor(self : Runtime) -> String {
 }
 
 ///|
-async fn Runtime::cleanup_processes(self : Runtime) -> Unit {
+async fn Runtime::cleanup_processes(self : Runtime, outcome : String) -> Unit {
   for pid in self.groups {
     kill_group(pid)
   }
   let containers_clean = try {
-    self.cleanup_containers()
-    true
+    let code = self.cleanup_containers()
+    if code != 0 {
+      self.record("containers", CleanupFailed, exit_code=code, outcome~)
+    }
+    code == 0
   } catch {
-    _ => false
+    err => {
+      if err is @async.TimeoutError {
+        self.record("containers", CleanupFailed, outcome~, limit_ms=15000)
+      } else {
+        self.record("containers", CleanupFailed, outcome~)
+      }
+      false
+    }
   }
   if self.options.mode != UnsafeLocal {
     kill_namespace()
@@ -732,12 +796,14 @@ async fn Runtime::cleanup_processes(self : Runtime) -> Unit {
       }
       @async.sleep(10)
     }
+    self.record("processes", CleanupFailed, outcome~, limit_ms=1000)
     raise Stopped("lost")
   }
 }
 
 ///|
-async fn extract_source(workspace : String, archive : String) -> Unit {
+async fn Runtime::extract_source(self : Runtime, archive : String) -> Unit {
+  let workspace = self.options.workspace
   // Earlier steps may run before explicit checkout. Require a clean workspace
   // before extracting either a server snapshot or an archive from the bundle.
   guard @fs.readdir(workspace).all(name => [".home", ".tmp"].contains(name)) else {
@@ -753,15 +819,23 @@ async fn extract_source(workspace : String, archive : String) -> Unit {
     inherit_env=false,
     extra_env=@platform.environment(),
   ) catch {
-    _ => 125
+    _ => {
+      self.record("checkout", Internal)
+      raise Stopped("failure")
+    }
   }
-  guard code == 0 else { raise Stopped("failure") }
+  guard code == 0 else {
+    self.record("checkout", ProcessExit, exit_code=code)
+    raise Stopped("failure")
+  }
 }
 
 ///|
 async fn execute_assignment(
   validated : ValidatedAssignment,
   post : async (String, Json, Int64) -> (@protocol.LeaseState, Int64),
+  send_event? : async (@protocol.DiagnosticRequest) -> Unit,
+  attempts~ : Map[String, (Int32, Int32?)] = Map([]),
   source? : async () -> Bytes,
   implicit_source? : async (String) -> Unit,
   source_runtime? : async (@protocol.ExecutionRequest) -> @protocol.ApiRuntime,
@@ -788,7 +862,7 @@ async fn execute_assignment(
     raise InvalidConfiguration("expired lease or changed runner paths")
   }
   let scratch = @fs.tmpdir(prefix="moonhub-runner-")
-  defer (@async.protect_from_cancel(() => @fs.rmdir(scratch, recursive=true)) catch {
+  errdefer (@async.protect_from_cancel(() => @fs.rmdir(scratch, recursive=true)) catch {
     _ => ()
   })
   let root = options.workspace
@@ -800,6 +874,17 @@ async fn execute_assignment(
     options
   }
   let runtime : Runtime = {
+    events: [],
+    sent: 0,
+    budget: 1000L,
+    send_event,
+    attempts,
+    started: monotonic_ms(),
+    phase_started: monotonic_ms(),
+    phase: "start",
+    current_step: "",
+    shell: None,
+    heartbeat: None,
     post,
     execution_id: execution_nonce(),
     assignment,
@@ -846,6 +931,7 @@ async fn execute_assignment(
         raise Stopped("lost")
       }
       runtime.check_live()
+      runtime.phase = "workspace"
       @fs.mkdir(runtime.job_home, permission=0o700)
       @fs.mkdir(runtime.action_temp, permission=0o700)
       let moon_home = runtime.job_home + "/.moon"
@@ -867,12 +953,14 @@ async fn execute_assignment(
             !assignment.job.steps.any(step => step.kind.is_checkout())
           if implicit_checkout &&
             (implicit_source is Some(_) || source is Some(_)) {
+            runtime.phase = "checkout"
+            runtime.phase_started = monotonic_ms()
             try {
               if backend == Node && implicit_source is Some(fetch) {
                 let archive = scratch + "/source.tar.gz"
                 @async.with_timeout(30000, () => fetch(archive))
                 runtime.check_live()
-                extract_source(runtime.options.workspace, archive)
+                runtime.extract_source(archive)
               } else {
                 runtime.checkout(scratch, source)
               }
@@ -880,10 +968,16 @@ async fn execute_assignment(
               Stopped(reason) => raise Stopped(reason)
               Rejected(code) if code < 400 ||
                 code >= 500 ||
-                [401, 408, 409, 425, 429].contains(code) =>
+                [401, 408, 409, 425, 429].contains(code) => {
+                runtime.communication_error("checkout", Rejected(code))
                 raise Stopped("lost")
-              TransportFailure | InvalidResponse => raise Stopped("lost")
+              }
+              err if err is (TransportFailure | InvalidResponse) => {
+                runtime.communication_error("checkout", err)
+                raise Stopped("lost")
+              }
               Rejected(code) => {
+                runtime.communication_error("checkout", Rejected(code))
                 runtime.upload(
                   "",
                   "stderr",
@@ -892,6 +986,10 @@ async fn execute_assignment(
                 raise Stopped("failure")
               }
               ServiceFailure(code, detail) => {
+                runtime.communication_error(
+                  "checkout",
+                  ServiceFailure(code, detail),
+                )
                 runtime.upload(
                   "",
                   "stderr",
@@ -901,7 +999,12 @@ async fn execute_assignment(
                 )
                 raise Stopped("failure")
               }
-              _ => {
+              err => {
+                if err is @async.TimeoutError {
+                  runtime.record("checkout", CheckoutTimeout, limit_ms=30000)
+                } else if !@async.is_being_cancelled() {
+                  runtime.record("checkout", Internal)
+                }
                 runtime.upload("", "stderr", "runner: source checkout failed\n")
                 raise Stopped("failure")
               }
@@ -919,12 +1022,53 @@ async fn execute_assignment(
   })
   let outcome = completed.unwrap_or("cancelled")
   let report = @async.protect_from_cancel(() => {
-    let mut outcome = try {
-      runtime.cleanup_processes()
-      outcome
-    } catch {
-      _ => "lost"
+    if outcome == "timed_out" {
+      let mut step_limit = 0
+      for step in assignment.job.steps {
+        if step.id == runtime.current_step {
+          step_limit = step.timeout_minutes * 60000
+        }
+      }
+      if monotonic_ms() >= runtime.deadline ||
+        (step_limit == 0 && runtime.phase != "checkout") {
+        runtime.record(
+          runtime.phase,
+          JobTimeout,
+          limit_ms=assignment.job.timeout_minutes * 60000,
+        )
+      } else if runtime.phase == "checkout" {
+        runtime.record("checkout", CheckoutTimeout, limit_ms=30000)
+      } else {
+        runtime.record(runtime.phase, StepTimeout, limit_ms=step_limit)
+      }
+    } else if outcome == "lost" &&
+      (
+        runtime.events.is_empty() ||
+        runtime.events.last() is Some({ kind: ProcessExit, .. })
+      ) {
+      runtime.record(
+        runtime.phase,
+        if monotonic_ms() >= runtime.lease_until {
+          LeaseLost
+        } else {
+          Internal
+        },
+      )
     }
+    runtime.phase_started = monotonic_ms()
+    let cleanup_ok = try {
+      runtime.cleanup_processes(outcome)
+      true
+    } catch {
+      _ => false
+    }
+    @fs.rmdir(scratch, recursive=true) catch {
+      _ => runtime.record("scratch", CleanupFailed, outcome~)
+    }
+    let mut outcome = if cleanup_ok { outcome } else { "lost" }
+    runtime.reporting_until = monotonic_ms() + 3000L
+    runtime.send_pending()
+    runtime.phase_started = monotonic_ms()
     for i, step in runtime.steps {
       let exit = @protocol.StepExitCode::new(-1)
       let progress : @protocol.StepProgress = match step.progress {
@@ -944,12 +1088,12 @@ async fn execute_assignment(
       return @protocol.RunnerCompletion::{
         conclusion: outcome,
         reported: false,
+        diagnostics: runtime.fallback(),
         steps: runtime.steps,
       }
     }
     // Metadata/completion are safe to replay; scripts never are. Allow a short
     // final reporting window without keeping any execution processes alive.
-    runtime.reporting_until = monotonic_ms() + 3000L
     for step in runtime.steps {
       if step.progress is Reported(report) && !(report is Finished(Success)) {
         let request : @protocol.StepRequest = {
@@ -957,11 +1101,15 @@ async fn execute_assignment(
           step_id: step.step_id,
           report,
         }
+        runtime.current_step = step.step_id
         ignore(runtime.request("steps", ToJson::to_json(request))) catch {
           _ => ()
         }
       }
     }
+    runtime.current_step = ""
+    runtime.shell = None
+    runtime.send_pending()
     let request : @protocol.CompleteRequest = {
       version: @protocol.version,
       conclusion: outcome,
@@ -981,6 +1129,7 @@ async fn execute_assignment(
         ) catch {
           _ => ()
         }
+        runtime.send_pending()
         let rejected : @protocol.CompleteRequest = {
           version: @protocol.version,
           conclusion: outcome,
@@ -993,17 +1142,25 @@ async fn execute_assignment(
       }
       _ => None
     }
+    if !(state is Some({ state: "completed", .. })) {
+      if !(runtime.events.last() is Some({ phase: "complete", .. })) {
+        runtime.record("complete", Unconfirmed)
+      }
+      runtime.send_pending()
+    }
     match state {
       Some(state) if state.state == "completed" =>
         @protocol.RunnerCompletion::{
           conclusion: state.conclusion,
           reported: true,
+          diagnostics: None,
           steps: runtime.steps,
         }
       _ =>
         @protocol.RunnerCompletion::{
           conclusion: outcome,
           reported: false,
+          diagnostics: runtime.fallback(),
           steps: runtime.steps,
         }
     }
@@ -1029,12 +1186,36 @@ pub async fn run(
   }
   validate_server(options.server, options.allow_http)
   let attempt_id = assignment.attempt_id
+  let attempts = Map([])
   let post = (operation, body, until) => {
-    post_retry(options.server, attempt_id, token, operation, body, until)
+    post_retry(
+      options.server,
+      attempt_id,
+      token,
+      operation,
+      body,
+      until,
+      attempts,
+    )
   }
   execute_assignment(
     validate_assignment(assignment, options),
     post,
+    attempts~,
+    send_event=request => {
+      let client = @http.Client(options.server)
+      defer client.close()
+      ignore(
+        client.post(
+          "/-/runner-api/v1/attempts/\{attempt_id}/diagnostics",
+          ToJson::to_json(request).stringify(),
+          extra_headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+        ),
+      )
+    },
     action_node~,
     action_node20~,
     action_runtime~,

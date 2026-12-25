@@ -116,6 +116,7 @@ pub async fn Coordinator::create_provider(Self, @moonhub_domain.CurrentUser, Str
 pub async fn Coordinator::delete_deployment_environment(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64, expected_environment_id? : Int64) -> Unit
 pub async fn Coordinator::dependency_runtime(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ExecutionRequest) -> @protocol.ApiRuntime
 pub async fn Coordinator::dependency_source(Self, String, String, String, String, Bool) -> (String, Bytes)
+pub async fn Coordinator::diagnostic(Self, @ids.Id[@ids.AttemptTag], String, @protocol.DiagnosticRequest) -> Unit
 pub async fn Coordinator::drain_worker(Self, String, Int64) -> Unit
 pub async fn Coordinator::ensure_provider(Self, @moonhub_domain.CurrentUser, String, String, Array[String], Array[@moonhub_domain.RepoId], scope? : ProviderScope?, preserve_existing? : Bool) -> Provider
 pub async fn Coordinator::expire_attempts(Self) -> Int32
