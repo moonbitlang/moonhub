@@ -6,7 +6,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { test } = require('node:test');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function scenario(failCleanup = false, remoteImage = false, stopIdle = false, asg = false) {
+async function scenario(failCleanup = false, remoteImage = false, stopIdle = false, asg = false, oldGuest = false) {
     const { macGuestHealth } = await import('../deploy/macos/guest.mjs');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-tart-state-')),
       file = path.join(root, 'state.json');
@@ -27,8 +27,13 @@ else if(args[0]==='set'){}
 else if(args[0]==='run'){if(asg&&(!args.includes('--net-softnet')||!args.includes('@host,169.254.0.0/16')))process.exit(2);state.vms[args[1]].running=true;state.vms[args[1]].pid=process.pid;save();setInterval(()=>{},1000);}
 else if(args[0]==='stop'){try{process.kill(state.vms[args[1]].pid,'SIGKILL')}catch{} state.vms[args[1]].running=false;save();}
 else if(args[0]==='delete'){if(${JSON.stringify(failCleanup)})process.exit(1);delete state.vms[args[1]];state.deleted++;save();}
-else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();console.log(JSON.stringify(${JSON.stringify(macGuestHealth(asg, '15.7.7', {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers']}))}));}
-else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({executor_code:0,completion:{reported:true,conclusion:'success',steps:[]}}));});}
+else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();
+  if (!${oldGuest} && state.prepared === 1) process.exit(2);
+  const health = ${JSON.stringify(macGuestHealth(asg, '15.7.7', {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers']}))};
+  if (${oldGuest}) health.version = 1;
+  console.log(JSON.stringify(health));
+}
+else if(args[0]==='exec'){let input='';process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{const body=JSON.parse(input);if(body.version!==2||!/^[a-f0-9]{64}$/.test(body.token)||body.administrator!==asg||Object.keys(body).some(key=>!['token','version','server','allow_http','administrator','assignment'].includes(key)))process.exit(2);const name=args[2];state.vms[name].used=true;state.executions++;save();console.log(JSON.stringify({executor_code:0,completion:{reported:true,conclusion:'success',steps:[]}}));});}
 else process.exit(2);
 `,
       { mode: 0o700 },
@@ -107,7 +112,7 @@ else process.exit(2);
             assert.equal(st.deleted, st.executions);
             ready++;
           }
-          if (body.state === 'failed') { if(failCleanup || stopIdle)failed=true;else throw Error('worker failed'); }
+          if (body.state === 'failed') { if(failCleanup || stopIdle || oldGuest)failed=true;else throw Error('worker failed'); }
           if (body.state === 'drained') {
             assert.deepEqual(state().vms, {}, 'drained before VM cleanup');
             drained = true;
@@ -220,7 +225,18 @@ else process.exit(2);
         await delay(100);
       }
       if (failure) throw failure;
-      if(asg) {
+      if (oldGuest) {
+        assert.ok(exited, output);
+        await closed;
+        assert.notEqual(code, 0);
+        assert.match(output, /rebuild the Tart guest template/);
+        assert.equal(failed, true);
+        assert.equal(ready, 0);
+        assert.equal(claims, 0);
+        assert.equal(state().prepared, 1);
+        assert.equal(state().deleted, 1);
+        assert.deepEqual(state().vms, {});
+      } else if(asg) {
         assert.ok(drained,output);await closed;assert.equal(code,0,output);
         assert.equal(claims,1);assert.equal(state().executions,1);assert.equal(state().deleted,1);
         assert.deepEqual(state().vms,{});assert.equal(fs.existsSync(bootstrap),false);
@@ -264,3 +280,7 @@ test('immutable OCI VM sources are inspected through their local clone', {skip:p
 test('interrupting an idle Mac worker removes its prepared VM', {skip:process.platform !== 'darwin',timeout:60000}, () => scenario(false,false,true));
 
 test('macOS ASG worker waits for isolation and exits after deleting one administrator guest', {skip:process.platform !== 'darwin',timeout:60000}, () => scenario(false,false,false,true));
+
+test('incompatible Mac guest fails once before readiness and is deleted',
+  {skip: process.platform !== 'darwin', timeout: 60000},
+  () => scenario(false, false, false, false, true));

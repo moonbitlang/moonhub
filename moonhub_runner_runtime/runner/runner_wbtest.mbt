@@ -751,9 +751,25 @@ async test "checkout failure is attributed to the action and prevents subsequent
       ..test_assignment([checkout, test_step("after", "touch executed")]),
       version: @protocol.assignment_version,
     }
+    let events = []
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
-      (operation, body, until) => server.post(operation, body, until),
+      (operation, body, until) => {
+        if operation == "steps" && server.events.length() == 2 {
+          raise Rejected(409)
+        }
+        server.post(operation, body, until)
+      },
+      send_event=req => events.push(req.event),
+    )
+    assert_true(report.reported)
+    assert_true(server.events[1].report is Finished(Failure(_)))
+    assert_true(
+      events.any(event => {
+        event.phase == "steps" &&
+        event.status == Some(409) &&
+        event.step_id == "checkout"
+      }),
     )
     assert_eq(report.conclusion, "failure")
     assert_eq(report.steps[0].progress.state(), "failure")
@@ -790,6 +806,10 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
         [401, 408, 409, 425, 429].contains(code)
       assert_eq(report.conclusion, if retryable { "lost" } else { "failure" })
       assert_eq(report.reported, !retryable, msg=code.to_string())
+      assert_true(server.events.is_empty())
+      assert_true(
+        report.steps.all(step => step.progress is Reported(Finished(Skipped))),
+      )
       assert_true(!@fs.exists(workspace + "/repository/executed"))
     }
     let server = fake_server(dataflow=true)
@@ -799,9 +819,11 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
       ..action_assignment([test_step("run", "touch executed")]),
       version: @protocol.assignment_version,
     }
+    let events = []
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
+      send_event=req => events.push(req.event),
       implicit_source=_ => {
         raise ServiceFailure(400, "fatal: pinned commit is unavailable")
       },
@@ -809,6 +831,10 @@ async test "implicit checkout service errors preserve coordinator diagnostics" {
       action_runtime=default_action_runtime(),
     )
     assert_eq(report.conclusion, "failure")
+    assert_true(report.reported)
+    assert_true(server.events.is_empty())
+    assert_eq(events.length(), 1)
+    assert_eq(events[0].status, Some(400))
     assert_true(!@fs.exists(workspace + "/repository/executed"))
     assert_true(
       server.logs.any(log => {
@@ -949,7 +975,15 @@ async test "a stalled diagnostic endpoint cannot displace failure or block compl
         test_assignment([test_step("bad", "exit 7")]),
         test_options(launcher, workspace),
       ),
-      (operation, body, until) => server.post(operation, body, until),
+      (operation, body, until) => {
+        if operation == "complete" {
+          @async.sleep(2700)
+          if monotonic_ms() >= until {
+            raise TransportFailure
+          }
+        }
+        server.post(operation, body, until)
+      },
       send_event=request => {
         captured.push(request.event)
         @async.sleep(5000)
@@ -962,6 +996,46 @@ async test "a stalled diagnostic endpoint cannot displace failure or block compl
     assert_true(captured[0].kind is ProcessExit)
     assert_eq(captured[0].exit_code, Some(7))
     assert_eq(captured[0].step_id, "bad")
+  })
+}
+
+///|
+async test "a short lease cancels stalled diagnostics before completion" {
+  @test_support.with_runner_workspace((_, launcher, workspace) => {
+    let server = fake_server(remaining_ms=2200L)
+    let order = []
+    let mut retry_at = 0L
+    let mut completed_at = 0L
+    let report = execute_assignment(
+      validate_assignment(
+        test_assignment([test_step("bad", "exit 7")]),
+        test_options(launcher, workspace),
+      ),
+      (operation, body, until) => {
+        if operation == "steps" && server.events.length() == 2 {
+          retry_at = monotonic_ms()
+          order.push("retry")
+          @async.pause()
+        }
+        if operation == "complete" {
+          completed_at = monotonic_ms()
+          order.push("complete")
+        }
+        server.post(operation, body, until)
+      },
+      send_event=_ => {
+        order.push("send")
+        defer order.push("stopped")
+        @async.sleep(5000)
+      },
+    )
+    assert_true(report.reported)
+    assert_true(completed_at - retry_at < 500L)
+    assert_eq(order.last(), Some("complete"))
+    assert_true(order.contains("send"))
+    assert_true(
+      order.search("retry").unwrap() < order.search("stopped").unwrap(),
+    )
   })
 }
 

@@ -3,12 +3,13 @@ import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+const protocolVersion = 2;
 const root = '/var/lib/moonhub-guest';
 const marker = '/Library/Application Support/MoonHub/guest.json';
 const user = '_moonhub';
 let phase = 'identity';
 export function validatePayload(value) {
-  assert.equal(value?.version, 1);
+  assert.equal(value?.version, protocolVersion);
   assert.ok(value.administrator === undefined || typeof value.administrator === 'boolean');
   assert.ok(typeof value.token === 'string' && /^[a-f0-9]{64}$/.test(value.token));
   const url = new URL(value.server);
@@ -112,7 +113,7 @@ export async function collectExecution(child, token, timeoutMs) {
 }
 
 export function macGuestHealth(administrator, product_version, probe) {
-  return { version: 1, os: 'macos', arch: 'arm64', clean: true,
+  return { version: protocolVersion, os: 'macos', arch: 'arm64', clean: true,
     assignment_version: probe.assignment_version, capabilities: probe.capabilities, runtime: 1, administrator, product_version };
 }
 

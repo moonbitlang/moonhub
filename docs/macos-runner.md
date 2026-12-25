@@ -4,6 +4,14 @@ The local backend uses one dedicated Apple Silicon host and one clean, booted
 Tart VM as an execution slot. For cloud capacity and administrator jobs, see
 [Disposable macOS ASG runner](macos-asg-runner.md).
 
+## Upgrading the worker and guest
+
+Drain workers before upgrading. Install the worker and rebuild the Tart guest
+template from the same release, then switch to the rebuilt template before
+resuming claims. Both sides require guest protocol 2. A worker rejects an
+incompatible template before advertising readiness or claiming a job.
+For rollback, restore both the previous worker and its matching template.
+
 ## Readiness and standby
 
 `starting` means that the image is downloading/cloning, the VM is booting, the
