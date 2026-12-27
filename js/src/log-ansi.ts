@@ -11,6 +11,12 @@ type Style = {
 
 export type LogLine = { text: string; spans?: { from: number; to: number; style: Style }[] };
 
+function sameStyle(left: Style, right: Style) {
+  return left === right || left.foreground === right.foreground && left.background === right.background
+    && left.bold === right.bold && left.dim === right.dim && left.italic === right.italic
+    && left.underline === right.underline && left.inverse === right.inverse && left.strike === right.strike;
+}
+
 // Named ANSI colors for the light log background, followed by their bright variants.
 const colors = [
   '#24292f', '#a40e26', '#116329', '#633c01', '#0550ae', '#6639ba', '#1b6372', '#6e7781',
@@ -95,7 +101,11 @@ export function parseLog(chunks: readonly { stream: string; text: string }[]) {
         lines.push(line);
       }
       if (style && part.length) {
-        (line.spans ??= []).push({ from: line.text.length, to: line.text.length + part.length, style });
+        const spans = line.spans ??= [];
+        const last = spans.at(-1);
+        const to = line.text.length + part.length;
+        if (last?.to === line.text.length && sameStyle(last.style, style)) last.to = to;
+        else spans.push({ from: line.text.length, to, style });
       }
       line.text += part;
     }
@@ -127,14 +137,25 @@ export function parseLog(chunks: readonly { stream: string; text: string }[]) {
   return { text, lines };
 }
 
-export function styledLogText(text: string, style: Style, highlighted: boolean) {
+function contrastingForeground(background: string) {
+  const rgb = background.startsWith('#')
+    ? [1, 3, 5].map(offset => parseInt(background.slice(offset, offset + 2), 16))
+    : background.slice(4, -1).split(', ').map(Number);
+  const [red, green, blue] = rgb.map(channel => {
+    const s = channel / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? '#000' : '#fff';
+}
+
+export function styledLogText(text: string, style: Style) {
   const span = document.createElement('span');
   span.textContent = text;
-  if (!highlighted) {
-    span.style.color = (style.inverse ? style.background ?? '#fff' : style.foreground) ?? '';
-    span.style.backgroundColor = (style.inverse ? style.foreground ?? '#1f2328' : style.background) ?? '';
-    if (style.dim) span.style.opacity = '0.7';
-  }
+  const foreground = style.inverse ? style.background : style.foreground;
+  const background = style.inverse ? style.foreground ?? '#1f2328' : style.background;
+  span.style.color = foreground ?? (background ? contrastingForeground(background) : '');
+  span.style.backgroundColor = background ?? '';
+  if (style.dim) span.style.opacity = '0.7';
   if (style.bold) span.style.fontWeight = '700';
   if (style.italic) span.style.fontStyle = 'italic';
   span.style.textDecorationLine = [style.underline && 'underline', style.strike && 'line-through'].filter(Boolean).join(' ');

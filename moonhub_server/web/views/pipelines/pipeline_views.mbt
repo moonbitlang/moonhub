@@ -850,11 +850,40 @@ fn render_pipeline_detail(
 }
 
 ///|
-// Provide a readable log before the browser enhances it with ANSI styles.
+// Skip terminal commands before the browser enhances the log with ANSI styles.
 fn pipeline_log_preview(chunks : Array[@v1.LogChunk]) -> String {
-  let text = chunks.map(chunk => chunk.text).join("")
-  let escapes = re"\u{1B}\[[0-?]*[ -/]*([@-~]|$)|\u{1B}\][^\u{07}\u{1B}\r\n]*(\u{07}|\u{1B}\\|$)|\u{1B}[ -/]*([0-~]|$)"
-  escapes.replace_by(text, _ => "").to_owned()
+  let csi = re"(?:\u{1B}\[|\u{9B})[0-?]*(?<intermediates>[ -/]*)(?:[@-~]|(?<csi_tail>$))"
+  let terminal_string = re"(?:\u{1B}[PX\]^_]|[\u{90}\u{98}\u{9D}-\u{9F}])[^\u{07}\u{1B}\u{9C}\r\n]*(?:[\u{07}\u{9C}]|\u{1B}\\|(?<string_tail>\u{1B}?$))?"
+  let control = re"\u{1B}[ -/]*(?:[0-~]|(?<escape_tail>$))|[\u{00}-\u{08}\u{0B}-\u{1F}\u{7F}-\u{9F}]"
+  let escapes = csi | terminal_string | control
+  let pending : Map[String, String] = Map([])
+  let preview = StringBuilder()
+  for chunk in chunks {
+    let text = pending.remove_and_get(chunk.stream).unwrap_or("") + chunk.text
+    preview.write_view(
+      escapes.replace_by(text, matched => {
+        // A partial command can resume only in the same output stream.
+        if matched.named_group("string_tail") is Some(tail) {
+          pending[chunk.stream] = "\u{1B}]" + tail.to_owned()
+        } else if matched.named_group("csi_tail") is Some(_) {
+          let command = matched.content()
+          let intermediates = matched.named_group("intermediates").unwrap()
+          pending[chunk.stream] = if command.length() <= 128 {
+            command.to_owned()
+          } else if intermediates.is_empty() {
+            "\u{1B}[?"
+          } else {
+            "\u{1B}[? "
+          }
+        } else if matched.named_group("escape_tail") is Some(_) {
+          let command = matched.content()
+          pending[chunk.stream] = command[:Int32::min(command.length(), 2)].to_owned()
+        }
+        ""
+      }),
+    )
+  }
+  preview.to_string()
 }
 
 ///|

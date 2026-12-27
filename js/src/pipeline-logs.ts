@@ -19,6 +19,7 @@ type LogPage = { chunks: LogChunk[]; next_cursor: string; has_more: boolean; com
 const label = (state: string) => ({ success: 'Success', failure: 'Failure', timed_out: 'Timed out', lost: 'Runner lost', leased: 'In progress', running: 'In progress', cancelled: 'Cancelled', pending: 'Pending', waiting: 'Waiting', queued: 'Queued', skipped: 'Skipped', completed: 'Completed' }[state] ?? state);
 const defaultOpen = (state: string) => ['running', 'failure', 'timed_out', 'lost'].includes(state);
 const windowSize = 1200;
+const stylesPerWindow = 4096;
 class PollError extends Error {
   constructor(message: string, readonly permanent = false) { super(message); }
 }
@@ -163,6 +164,8 @@ export function mountPipelineLogs(signal: AbortSignal) {
         fragment.append(button);
       }
       if (step.start > 0) windowButton(`Load earlier lines (${step.start} preceding)`, Math.max(0, step.start - windowSize));
+      // Keep the DOM window bounded even for a single line with thousands of color changes.
+      let remainingStyles = stylesPerWindow;
       for (let i = step.start; i < end; i++) {
         const row = document.createElement('span'); row.className = 'log-line'; row.dataset.line = String(i + 1);
         if (linkedStep === id && linkedLine === String(i + 1)) row.dataset.selected = 'true';
@@ -177,32 +180,38 @@ export function mountPipelineLogs(signal: AbortSignal) {
         const text = document.createElement('span'); text.dataset.lineText = '';
         const { text: line, spans = [] } = lines[i];
         let cursor = 0, spanIndex = 0;
-        function appendUntil(end: number, target: HTMLElement) {
-          while (cursor < end) {
+        function appendUntil(end: number) {
+          while (remainingStyles > 0 && cursor < end) {
+            while (spans[spanIndex] && spans[spanIndex].to <= cursor) spanIndex++;
             const span = spans[spanIndex];
             if (span && span.from <= cursor) {
               const limit = Math.min(end, span.to);
-              target.append(styledLogText(line.slice(cursor, limit), span.style, target !== text));
+              text.append(styledLogText(line.slice(cursor, limit), span.style));
+              remainingStyles--;
               cursor = limit;
-              if (cursor >= span.to) spanIndex++;
             } else {
               const limit = Math.min(end, span?.from ?? end);
-              target.append(line.slice(cursor, limit));
+              text.append(line.slice(cursor, limit));
               cursor = limit;
             }
+          }
+          if (cursor < end) {
+            text.append(line.slice(cursor, end));
+            cursor = end;
           }
         }
         if (job.query) {
           const lower = line.toLowerCase(), query = job.query.toLowerCase();
           for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, cursor)) {
-            appendUntil(at, text);
+            appendUntil(at);
             const mark = document.createElement('mark');
             if (active?.step === id && active.line === i && active.at === at) mark.dataset.current = 'true';
-            appendUntil(at + query.length, mark);
+            cursor = at + query.length;
+            mark.textContent = line.slice(at, cursor);
             text.append(mark);
           }
         }
-        appendUntil(line.length, text);
+        appendUntil(line.length);
         if (i < lines.length - 1 || step.text.endsWith('\n')) text.append('\n');
         row.append(text); fragment.append(row);
       }
