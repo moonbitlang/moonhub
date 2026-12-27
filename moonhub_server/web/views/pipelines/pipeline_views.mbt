@@ -803,7 +803,7 @@ fn render_pipeline_detail(
           b <+ " hidden"
         }
         b <+
-          $|><summary><span class="step-chevron">›</span><span>Set up job</span></summary><pre aria-label="Set up job log output">\{unassigned.map(chunk => chunk.text).join("")}</pre></details>
+          $|><summary><span class="step-chevron">›</span><span>Set up job</span></summary><pre aria-label="Set up job log output">\{pipeline_log_preview(unassigned)}</pre></details>
         for step in page.display.steps {
           b <+
             $|<details class="run-step" data-step-id="\{step.step_id}"
@@ -812,7 +812,7 @@ fn render_pipeline_detail(
             b <+ " open"
           }
           b <+
-            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
+            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{pipeline_log_preview(chunks.filter(chunk => chunk.step == step.step_id))}</pre><p class="step-exit" data-step-exit
           if step.state == "failure" {
             b <+
               $|>Process completed with exit code \{step.exit_code.to_string()}.
@@ -825,7 +825,7 @@ fn render_pipeline_detail(
           $|</div><div data-log-source hidden aria-hidden="true">
         for chunk in chunks {
           b <+
-            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step}">\{chunk.text}</span>
+            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step}" data-log-stream="\{chunk.stream}">\{ToJson::to_json(chunk.text).stringify()}</span>
         }
         b <+
           "</div></section><div data-job-reports>\{render_pipeline_reports(page.report,scope.repo,page.display.steps)}</div></section>"
@@ -847,6 +847,43 @@ fn render_pipeline_detail(
       manager,
     ),
   )
+}
+
+///|
+// Skip terminal commands before the browser enhances the log with ANSI styles.
+fn pipeline_log_preview(chunks : Array[@v1.LogChunk]) -> String {
+  let csi = re"(?:\u{1B}\[|\u{9B})[0-?]*(?<intermediates>[ -/]*)(?:[@-~]|(?<csi_tail>$))"
+  let terminal_string = re"(?:\u{1B}[PX\]^_]|[\u{90}\u{98}\u{9D}-\u{9F}])[^\u{07}\u{1B}\u{9C}\r\n]*(?:[\u{07}\u{9C}]|\u{1B}\\|(?<string_tail>\u{1B}?$))?"
+  let control = re"\u{1B}[ -/]*(?:[0-~]|(?<escape_tail>$))|[\u{00}-\u{08}\u{0B}-\u{1F}\u{7F}-\u{9F}]"
+  let escapes = csi | terminal_string | control
+  let pending : Map[String, String] = Map([])
+  let preview = StringBuilder()
+  for chunk in chunks {
+    let text = pending.remove_and_get(chunk.stream).unwrap_or("") + chunk.text
+    preview.write_view(
+      escapes.replace_by(text, matched => {
+        // A partial command can resume only in the same output stream.
+        if matched.named_group("string_tail") is Some(tail) {
+          pending[chunk.stream] = "\u{1B}]" + tail.to_owned()
+        } else if matched.named_group("csi_tail") is Some(_) {
+          let command = matched.content()
+          let intermediates = matched.named_group("intermediates").unwrap()
+          pending[chunk.stream] = if command.length() <= 128 {
+            command.to_owned()
+          } else if intermediates.is_empty() {
+            "\u{1B}[?"
+          } else {
+            "\u{1B}[? "
+          }
+        } else if matched.named_group("escape_tail") is Some(_) {
+          let command = matched.content()
+          pending[chunk.stream] = command[:Int32::min(command.length(), 2)].to_owned()
+        }
+        ""
+      }),
+    )
+  }
+  preview.to_string()
 }
 
 ///|

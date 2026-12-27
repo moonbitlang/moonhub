@@ -107,8 +107,14 @@ async function main() {
   const setupPage = await setup.newPage();
   const route = await dispatch(setupPage);
   const attempts = [];
+  const setupLogs = [
+    { text: '\x1b[1;31mPreparing workspace\r\nWorkspace ready\x1b[m\n\x1b[', stream: 'stdout' },
+    { text: 'Checking environment\n', stream: 'stderr' },
+    { text: '32m\x9d8;;https://', stream: 'stdout' },
+    { text: 'example.org\x9cEnvironment ready\x9bm\n', stream: 'stdout' },
+  ];
   async function step(attempt, step_id, state, exit_code = 0) { await api(attempt.endpoint + '/steps', attempt.token, { step_id, state, exit_code }); }
-  async function log(attempt, text, step_id = 'check') { await api(attempt.endpoint + '/logs', attempt.token, { sequence: String(++attempt.sequence), step_id, stream: 'stdout', text }); }
+  async function log(attempt, text, step_id = 'check', stream = 'stdout') { await api(attempt.endpoint + '/logs', attempt.token, { sequence: String(++attempt.sequence), step_id, stream, text }); }
   for (const provider of providers) {
     const token = randomBytes(32).toString('hex');
     const { assignment } = await api('/claims', provider, { assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers'], request_id: randomBytes(16).toString('hex'), attempt_token: token });
@@ -117,7 +123,7 @@ async function main() {
     await api(attempt.endpoint + '/start', token, { execution_id: attempt.execution });
     await log(attempt, 'Runner connected.\n', '');
     await step(attempt, 'setup', 'running');
-    await log(attempt, 'Preparing workspace\nWorkspace ready\n', 'setup');
+    for (const { text, stream } of setupLogs) await log(attempt, text, 'setup', stream);
     await step(attempt, 'setup', 'success');
     await step(attempt, 'check', 'running');
     await log(attempt, Array.from({ length: 220 }, (_, i) => `preview log line ${i}\n`).join(''));
@@ -128,7 +134,7 @@ async function main() {
   for (const width of [1440, 1280, 390]) {
     // Keep both simulated runners leased while checking multiple viewports.
     for (const attempt of attempts) await api(attempt.endpoint + '/heartbeat', attempt.token);
-    const ctx = await context({ viewport: { width, height: 900 } });
+    const ctx = await context({ viewport: { width, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await ctx.newPage();
     const requests = [];
     let navigations = 0;
@@ -160,7 +166,14 @@ async function main() {
     assert.equal(await prepare.evaluate(e => e.open), false, 'successful step should collapse');
     await prepare.locator('summary').click();
     assert.equal(await check.evaluate(e => e.open), true, 'opening a step collapsed another step');
-    assert.equal(await prepare.locator('pre').textContent().then(t => t.includes('Workspace ready')), true);
+    const setupRows = prepare.locator('[data-line-text]');
+    await setupRows.nth(3).waitFor();
+    const setupText = ['Preparing workspace\n', 'Workspace ready\n', 'Checking environment\n', 'Environment ready\n'];
+    assert.deepEqual(await setupRows.allTextContents(), setupText);
+    assert.deepEqual(await setupRows.locator('span').evaluateAll(spans => spans.map(span => {
+      const style = getComputedStyle(span);
+      return [style.color, style.fontWeight];
+    })), [['rgb(164, 14, 38)', '700'], ['rgb(164, 14, 38)', '700'], ['rgb(17, 99, 41)', '400']]);
     assert.ok(await check.locator('pre').evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'nested vertical scroll');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.evaluate(() => { window.originalLog = document.querySelector('[data-pipeline-job] .pipeline-logs'); window.scrollTo(0, 180); });
@@ -173,6 +186,43 @@ async function main() {
     await log(active, 'split nee'); await log(active, `dle ${width} <b>literal</b>\n`);
     await page.waitForFunction(text => document.querySelector('[data-pipeline-job] [data-step-id="check"] pre').textContent.includes(text), `split needle ${width}`);
     const search = panel.getByPlaceholder('Search logs', { exact: true });
+    if (width === 1440) {
+      const serverPreview = await context({ javaScriptEnabled: false });
+      const previewPage = await serverPreview.newPage();
+      await previewPage.goto(page.url());
+      assert.equal(await previewPage.locator('[data-step-id="setup"] pre').first().textContent(), setupText.join(''));
+      await serverPreview.close();
+      await log(active, 'ANSI split \x1b[');
+      const ansiLine = check.locator('[data-line-text]').filter({ hasText: 'ANSI split' });
+      await ansiLine.waitFor();
+      assert.equal(await ansiLine.textContent(), 'ANSI split ');
+      await log(active, '32mgreen\x1b[0m plain\x1b[2K\x1b]8;;https://');
+      await ansiLine.getByText('green', { exact: true }).waitFor();
+      assert.equal(await ansiLine.textContent(), 'ANSI split green plain');
+      await log(active, 'example.org\x07 link\x1b]8;;\x07\n');
+      await ansiLine.getByText('ANSI split green plain link', { exact: true }).waitFor();
+      assert.equal(await ansiLine.textContent(), 'ANSI split green plain link\n');
+      assert.equal(await ansiLine.locator('span').evaluate(span => getComputedStyle(span).color), 'rgb(17, 99, 41)');
+      await search.fill('split green');
+      assert.equal(await check.locator('mark[data-current]').textContent(), 'split green');
+      await search.fill('32m');
+      assert.equal(await panel.locator('[data-log-matches]').textContent(), '0/0');
+      await panel.locator('.run-menu > summary').click();
+      await panel.getByRole('button', { name: 'Copy expanded logs', exact: true }).click();
+      await panel.getByText('Logs copied.', { exact: true }).waitFor();
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.ok(copied.includes('Preparing workspace\nWorkspace ready\n'));
+      assert.ok(copied.includes('ANSI split green plain link\n'));
+      assert.ok(!copied.includes('\x1b'));
+      await panel.locator('.run-menu > summary').click();
+      await log(active, '\x1b[43mANSI warning\x1b[m\n');
+      const warning = check.getByText('ANSI warning', { exact: true });
+      await warning.waitFor();
+      assert.deepEqual(await warning.evaluate(span => {
+        const style = getComputedStyle(span);
+        return [style.color, style.backgroundColor];
+      }), ['rgb(255, 255, 255)', 'rgb(99, 60, 1)']);
+    }
     await search.fill(`needle ${width}`);
     assert.equal(await panel.locator('[data-log-matches]').textContent(), '1/1');
     await page.waitForResponse(r => r.url() === base + route + '/live/updates');
@@ -222,6 +272,13 @@ async function main() {
       assert.equal(await check.evaluate(e => e.open), true);
       await page.screenshot({path: path.join(output, 'job-report-390.png'), fullPage: false});
       // Bounded rendering keeps full output available through window controls/search.
+      const colorFlood = '\x1b[31mR\x1b[32mG'.repeat(600);
+      for (let batch = 0; batch < 4; batch++) await log(active, colorFlood);
+      await log(active, ' colored line end\n');
+      const coloredLine = check.locator('[data-line-text]').filter({ hasText: 'colored line end' });
+      await coloredLine.waitFor();
+      assert.equal(await coloredLine.textContent(), 'RG'.repeat(2400) + ' colored line end\n');
+      assert.ok(await check.locator('[data-line-text] > span').count() <= 4096);
       for (let batch=0;batch<6;batch++) await log(active, Array.from({length:400},(_,i)=>`long output ${batch*400+i}\n`).join(''));
       await log(active, 'End of long output.\n' + ' '.repeat(128) + '\n');
       await search.fill('long output 2399');
@@ -276,6 +333,7 @@ async function main() {
       assert.ok(download.suggestedFilename().endsWith('.txt'));
       const downloaded = fs.readFileSync(await download.path(), 'utf8');
       assert.ok(downloaded.endsWith(tail)); assert.ok(downloaded.includes('preview log line 80\n'));
+      assert.ok(downloaded.includes(setupLogs.map(({ text }) => text).join('')), 'download changed ANSI sequences or line endings');
       await failed.locator('.run-menu > summary').click();
       // Capture finished layouts and settings at all requested widths.
       for (const captureWidth of [1440, 1280, 390]) {
