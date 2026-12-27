@@ -803,7 +803,7 @@ fn render_pipeline_detail(
           b <+ " hidden"
         }
         b <+
-          $|><summary><span class="step-chevron">›</span><span>Set up job</span></summary><pre aria-label="Set up job log output">\{unassigned.map(chunk => chunk.text).join("")}</pre></details>
+          $|><summary><span class="step-chevron">›</span><span>Set up job</span></summary><pre aria-label="Set up job log output">\{pipeline_log_preview(unassigned)}</pre></details>
         for step in page.display.steps {
           b <+
             $|<details class="run-step" data-step-id="\{step.step_id}"
@@ -812,7 +812,7 @@ fn render_pipeline_detail(
             b <+ " open"
           }
           b <+
-            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{chunks.filter(chunk => chunk.step == step.step_id).map(chunk => chunk.text).join("")}</pre><p class="step-exit" data-step-exit
+            $|><summary><span class="step-chevron" aria-hidden="true">›</span><span class="run-status" data-step-state data-state="\{step.state}" aria-label="\{run_status_label(step.state)}">\{run_status_label(step.state)}</span><span class="step-name">\{step.name}</span><span class="step-duration" data-duration data-completed="\{step.completed.to_string()}" data-start-ms="\{step.started_at_ms.map(n => n.to_string()).unwrap_or("")}" data-finish-ms="\{step.finished_at_ms.map(n => n.to_string()).unwrap_or("")}">\{pipeline_duration(step.started_at_ms,step.finished_at_ms,presentation.now_ms,step.completed)}</span></summary><pre aria-label="\{step.name} log output">\{pipeline_log_preview(chunks.filter(chunk => chunk.step == step.step_id))}</pre><p class="step-exit" data-step-exit
           if step.state == "failure" {
             b <+
               $|>Process completed with exit code \{step.exit_code.to_string()}.
@@ -825,7 +825,7 @@ fn render_pipeline_detail(
           $|</div><div data-log-source hidden aria-hidden="true">
         for chunk in chunks {
           b <+
-            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step}">\{chunk.text}</span>
+            $|<span data-log-chunk="\{chunk.id}" data-log-step="\{chunk.step}" data-log-stream="\{chunk.stream}">\{ToJson::to_json(chunk.text).stringify()}</span>
         }
         b <+
           "</div></section><div data-job-reports>\{render_pipeline_reports(page.report,scope.repo,page.display.steps)}</div></section>"
@@ -847,6 +847,14 @@ fn render_pipeline_detail(
       manager,
     ),
   )
+}
+
+///|
+// Provide a readable log before the browser enhances it with ANSI styles.
+fn pipeline_log_preview(chunks : Array[@v1.LogChunk]) -> String {
+  let text = chunks.map(chunk => chunk.text).join("")
+  let escapes = re"\u{1B}\[[0-?]*[ -/]*([@-~]|$)|\u{1B}\][^\u{07}\u{1B}\r\n]*(\u{07}|\u{1B}\\|$)|\u{1B}[ -/]*([0-~]|$)"
+  escapes.replace_by(text, _ => "").to_owned()
 }
 
 ///|

@@ -1,3 +1,5 @@
+import { parseLog, styledLogText, type LogLine } from './log-ansi';
+
 type Timing = { completed: boolean; started_at_ms?: string; finished_at_ms?: string };
 type StepUpdate = Timing & { step_id: string; name: string; ordinal: number; state: string; exit_code: number };
 type JobDisplay = Timing & { id: string; name: string; needs: string[]; required_labels: string[]; steps: StepUpdate[] };
@@ -12,8 +14,8 @@ type JobDetail = RunState & {
 };
 type JobUpdate = { report_revision: string; id: string; job: JobDetail; reason: string; display: JobDisplay };
 type RunUpdate = { deployment_signature: string; run: RunState; display: Timing & { now_ms: string }; jobs: JobUpdate[] };
-type LogChunk = { id: string; text: string; step: string };
-type LogPage = { chunks: (LogChunk & { stream: string })[]; next_cursor: string; has_more: boolean; complete: boolean };
+type LogChunk = { id: string; text: string; step: string; stream: string };
+type LogPage = { chunks: LogChunk[]; next_cursor: string; has_more: boolean; complete: boolean };
 const label = (state: string) => ({ success: 'Success', failure: 'Failure', timed_out: 'Timed out', lost: 'Runner lost', leased: 'In progress', running: 'In progress', cancelled: 'Cancelled', pending: 'Pending', waiting: 'Waiting', queued: 'Queued', skipped: 'Skipped', completed: 'Completed' }[state] ?? state);
 const defaultOpen = (state: string) => ['running', 'failure', 'timed_out', 'lost'].includes(state);
 const windowSize = 1200;
@@ -34,13 +36,15 @@ export function mountPipelineLogs(signal: AbortSignal) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | null = null;
   let stopped = false, retryDelay = 2000, serverOffset = Number(run.dataset.nowMs) - Date.now();
-  type Step = { element: HTMLDetailsElement; log: HTMLPreElement; text: string; start: number; rendered: string; touched: boolean; state: string };
+  type Step = { element: HTMLDetailsElement; log: HTMLPreElement; chunks: LogChunk[]; lines: LogLine[]; text: string; start: number; rendered: string; touched: boolean; state: string };
   type Job = { element: HTMLElement; panel: HTMLElement; chunks: Map<string, LogChunk>; steps: Map<string, Step>; query: string; match: number; follow: boolean; wrap: boolean; matches: { step: string; line: number; at: number }[] };
   function createJob(element: HTMLElement): Job {
     const panel = element.querySelector<HTMLElement>('.pipeline-logs')!;
-    const chunks = new Map([...panel.querySelectorAll<HTMLElement>('[data-log-chunk]')].map(chunk => [chunk.dataset.logChunk!, { id: chunk.dataset.logChunk!, step: chunk.dataset.logStep!, text: chunk.textContent ?? '' }]));
+    const chunks = new Map([...panel.querySelectorAll<HTMLElement>('[data-log-chunk]')].map(chunk => [chunk.dataset.logChunk!, {
+      id: chunk.dataset.logChunk!, step: chunk.dataset.logStep!, stream: chunk.dataset.logStream!, text: JSON.parse(chunk.textContent!),
+    }]));
     panel.querySelector('[data-log-source]')?.remove();
-    const steps = new Map([...element.querySelectorAll<HTMLDetailsElement>('[data-step-id]')].map(step => [step.dataset.stepId!, { element: step, log: step.querySelector('pre')!, text: '', start: 0, rendered: '', touched: false, state: step.querySelector<HTMLElement>('[data-step-state]')?.dataset.state ?? '' }]));
+    const steps = new Map<string, Step>([...element.querySelectorAll<HTMLDetailsElement>('[data-step-id]')].map(step => [step.dataset.stepId!, { element: step, log: step.querySelector('pre')!, chunks: [], lines: [], text: '', start: 0, rendered: '', touched: false, state: step.querySelector<HTMLElement>('[data-step-state]')?.dataset.state ?? '' }]));
     return { element, panel, chunks, steps, query: '', match: 0, follow: false, wrap: true, matches: [] };
   }
   const jobs = new Map([...run.querySelectorAll<HTMLElement>('[data-pipeline-job]')].map(element => [element.dataset.pipelineJob!, createJob(element)]));
@@ -99,17 +103,20 @@ export function mountPipelineLogs(signal: AbortSignal) {
 
   // Keep partial lines intact across chunks. Unattributed output has its own row.
   function groupLogs(job: Job) {
-    for (const step of job.steps.values()) step.text = '';
+    const grouped = new Map([...job.steps.values()].map(step => [step, [] as LogChunk[]]));
+    const unassigned = job.steps.get('')!;
     for (const chunk of job.chunks.values()) {
-      const step = job.steps.get(chunk.step) ?? job.steps.get('')!;
-      step.text += chunk.text;
+      grouped.get(job.steps.get(chunk.step) ?? unassigned)!.push(chunk);
     }
-    job.steps.get('')!.element.hidden = !job.steps.get('')!.text;
-  }
-  function linesOf(step: Step) {
-    const lines = step.text.split('\n');
-    if (lines.at(-1) === '') lines.pop();
-    return lines;
+    for (const [step, chunks] of grouped) {
+      if (chunks.length === step.chunks.length && chunks.every((chunk, i) => chunk === step.chunks[i])) continue;
+      step.chunks = chunks;
+      const { text, lines } = parseLog(chunks);
+      step.text = text;
+      step.lines = lines;
+      step.rendered = '';
+    }
+    unassigned.element.hidden = !unassigned.text;
   }
   function followEnd(job: Job) {
     const open = [...job.steps.values()].filter(step => step.element.open && !step.element.hidden);
@@ -120,7 +127,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
     job.matches = [];
     if (job.query) for (const [id, step] of job.steps) {
       if (!step.element.open || step.element.hidden) continue;
-      for (const [line, text] of linesOf(step).entries()) {
+      for (const [line, { text }] of step.lines.entries()) {
         const lower = text.toLowerCase(), query = job.query.toLowerCase();
         for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, at + query.length)) job.matches.push({ step: id, line, at });
       }
@@ -142,11 +149,11 @@ export function mountPipelineLogs(signal: AbortSignal) {
         if (step.log.childNodes.length) { step.log.replaceChildren(); step.rendered = ''; }
         continue;
       }
-      const lines = linesOf(step);
+      const lines = step.lines;
       if (job.follow) step.start = Math.max(0, lines.length - windowSize);
       step.start = Math.max(0, Math.min(step.start, Math.max(0, lines.length - windowSize)));
       const end = Math.min(lines.length, step.start + windowSize);
-      const signature = JSON.stringify([step.text, step.start, job.query, active?.step, active?.line, active?.at, linkedStep, linkedLine]);
+      const signature = JSON.stringify([step.start, job.query, active?.step, active?.line, active?.at, linkedStep, linkedLine]);
       if (signature === step.rendered) continue;
       step.rendered = signature;
       const fragment = document.createDocumentFragment();
@@ -168,17 +175,35 @@ export function mountPipelineLogs(signal: AbortSignal) {
         }, { signal });
         row.append(number);
         const text = document.createElement('span'); text.dataset.lineText = '';
-        const line = lines[i]; let cursor = 0;
+        const { text: line, spans = [] } = lines[i];
+        let cursor = 0, spanIndex = 0;
+        function appendUntil(end: number, target: HTMLElement) {
+          while (cursor < end) {
+            const span = spans[spanIndex];
+            if (span && span.from <= cursor) {
+              const limit = Math.min(end, span.to);
+              target.append(styledLogText(line.slice(cursor, limit), span.style, target !== text));
+              cursor = limit;
+              if (cursor >= span.to) spanIndex++;
+            } else {
+              const limit = Math.min(end, span?.from ?? end);
+              target.append(line.slice(cursor, limit));
+              cursor = limit;
+            }
+          }
+        }
         if (job.query) {
           const lower = line.toLowerCase(), query = job.query.toLowerCase();
           for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, cursor)) {
-            text.append(document.createTextNode(line.slice(cursor, at)));
-            const mark = document.createElement('mark'); mark.textContent = line.slice(at, at + query.length);
+            appendUntil(at, text);
+            const mark = document.createElement('mark');
             if (active?.step === id && active.line === i && active.at === at) mark.dataset.current = 'true';
-            text.append(mark); cursor = at + query.length;
+            appendUntil(at + query.length, mark);
+            text.append(mark);
           }
         }
-        text.append(document.createTextNode(line.slice(cursor) + (i < lines.length - 1 || step.text.endsWith('\n') ? '\n' : '')));
+        appendUntil(line.length, text);
+        if (i < lines.length - 1 || step.text.endsWith('\n')) text.append('\n');
         row.append(text); fragment.append(row);
       }
       if (end < lines.length) windowButton(`Load later lines (${lines.length - end} remaining)`, Math.min(lines.length - windowSize, step.start + windowSize));
@@ -202,7 +227,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
     const pending = pendingLine;
     if (pending && pending.job === job.element.dataset.pipelineJob) {
       const target = job.steps.get(pending.step);
-      if (target && linesOf(target).length >= pending.line) {
+      if (target && target.lines.length >= pending.line) {
         const line = pending.line; target.start = Math.max(0, line - Math.floor(windowSize / 2)); renderLog(job);
         const row = target.log.querySelector<HTMLElement>(`[data-line="${line}"]`);
         if (row) { row.dataset.selected = 'true'; requestAnimationFrame(() => { if (!signal.aborted) row.scrollIntoView({ block: 'center' }); }); }
@@ -265,7 +290,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
     step.element.open = true; step.touched = true;
     const requestedLine = Number(initialURL.searchParams.get('line'));
     const line = Number.isSafeInteger(requestedLine) && requestedLine > 0 ? requestedLine : 1;
-    if (linesOf(step).length < line) pendingLine = { job: selected, step: stepID, line };
+    if (step.lines.length < line) pendingLine = { job: selected, step: stepID, line };
     step.start = Math.max(0, line - Math.floor(windowSize / 2)); renderLog(job);
     const target = step.log.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? step.element;
     target.dataset.selected = 'true'; requestAnimationFrame(() => { if (!signal.aborted) target.scrollIntoView({ block: 'center' }); });
