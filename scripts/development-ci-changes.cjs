@@ -2,8 +2,8 @@ const { execFileSync } = require('node:child_process');
 const { dependencies, modules } = require('./workspace-modules.cjs');
 
 function changedFiles(base, head, run = execFileSync) {
-  return run('git', ['diff', '--name-only', base, head], { encoding: 'utf8' })
-    .trim().split('\n').filter(Boolean);
+  return run('git', ['diff', '--name-only', '-z', base, head], { encoding: 'utf8' })
+    .split('\0').filter(Boolean);
 }
 
 function moonModOnlyChanges(base, head, run = execFileSync) {

@@ -125,6 +125,17 @@ fn windows_config_absolute(value : String) -> Bool {
 }
 
 ///|
+// On Unix, let the filesystem resolve symlinks before any following "..".
+// Path.join would collapse those components before opening the file.
+fn credential_child(directory : @path.Path, name : String) -> @path.Path {
+  if @async.platform is Windows {
+    directory.join(@path.Path(name))
+  } else {
+    @path.Path(directory.to_string() + "/" + name)
+  }
+}
+
+///|
 fn credential_file(login? : @argparse.Matches) -> String raise CliError {
   let windows = @async.platform is Windows
   let keys = if windows {
@@ -151,10 +162,11 @@ fn credential_file(login? : @argparse.Matches) -> String raise CliError {
     }
     let root = match key {
       "USERPROFILE" => root.join("AppData").join("Local")
-      "HOME" => root.join(".config")
+      "HOME" => credential_child(root, ".config")
       _ => root
     }
-    return root.join("moonhub").join("auth.json").to_string()
+    let directory = credential_child(root, "moonhub")
+    return credential_child(directory, "auth.json").to_string()
   }
   raise Invalid(
     "Set an absolute credential directory using " + keys.join(" or "),
@@ -213,9 +225,10 @@ async fn save_credentials(path : String, config : AuthConfig) -> Unit {
   for byte in random {
     suffix.write_string(byte.to_int().to_string(radix=16))
   }
-  let temporary = directory
-    .join(@path.Path("auth.pending." + suffix.to_string()))
-    .to_string()
+  let temporary = credential_child(
+    directory,
+    "auth.pending." + suffix.to_string(),
+  ).to_string()
   let output = @fs.open(
     temporary,
     mode=WriteOnly,
