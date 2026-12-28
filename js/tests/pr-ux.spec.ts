@@ -502,12 +502,21 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
       await dialog.dismiss();
       await openChanges;
       await expect(body).toHaveValue(draft);
+      let returning: Route | undefined;
+      const changesUrl = url + '?tab=changes&version=1&commit=';
+      await page.route(changesUrl, route => { returning = route; }, { times: 1 });
       const confirming = page.waitForEvent('dialog');
       const confirmLeave = backToChanges.click();
       const confirmDialog = await confirming;
       await confirmDialog.accept();
       await confirmLeave;
-      await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
+      await expect.poll(() => returning?.request().method()).toBe('GET');
+      await expect(backToChanges).toHaveAttribute('inert', '');
+      const allowed = await backToChanges.evaluate(link => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+      expect(allowed).toBe(false);
+      await expect(body).toHaveValue(draft);
+      await returning!.continue();
+      await expect(page).toHaveURL(changesUrl);
       await expect(line).toBeVisible();
       return;
     }

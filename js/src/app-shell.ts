@@ -94,13 +94,13 @@ function restoreHistory(index: number) {
   history.go(historyIndex - index);
 }
 
-async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTMLFormElement; pop?: number; replace?: boolean; confirmUnstoredDraft?: boolean } = {}) {
+async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTMLFormElement; pop?: number; replace?: boolean; recoveryLink?: HTMLAnchorElement } = {}) {
   if (submitting || committing) {
     if (options.pop !== undefined) restoreHistory(options.pop);
     return;
   }
   const mutation = options.body !== undefined;
-  if (!mayLeave(options.confirmUnstoredDraft)) {
+  if (!mayLeave(options.recoveryLink !== undefined)) {
     if (options.pop !== undefined) restoreHistory(options.pop);
     finishForms(); return;
   }
@@ -109,13 +109,15 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
   const sequence = ++serial;
   submitting = mutation;
   // Keep the inline draft stable while submitting it or leaving its recovery page.
-  const inlineForm = options.confirmUnstoredDraft
+  const inlineForm = options.recoveryLink
     ? document.querySelector<HTMLFormElement>('[data-inline-form]')
     : options.form?.matches('[data-inline-form]') ? options.form : undefined;
-  if (inlineForm) {
-    inlineForm.inert = true;
-    controller.signal.addEventListener('abort', () => { inlineForm.inert = false; }, { once: true });
-  }
+  const setDraftInert = (inert: boolean) => {
+    if (inlineForm) inlineForm.inert = inert;
+    if (options.recoveryLink) options.recoveryLink.inert = inert;
+  };
+  setDraftInert(true);
+  controller.signal.addEventListener('abort', () => setDraftInert(false), { once: true });
   document.documentElement.setAttribute('aria-busy', 'true');
   const position: [number, number] = [scrollX, scrollY];
   positions.set(historyIndex, position);
@@ -183,7 +185,7 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     feedback('The result could not be loaded. Check the page before submitting again; your text is preserved.');
     console.error('Navigation failed', error);
   } finally {
-    if (inlineForm && !controller.signal.aborted) inlineForm.inert = false;
+    if (!controller.signal.aborted) setDraftInert(false);
     if (sequence === serial) {
       submitting = false; committing = false; request = undefined;
       document.documentElement.removeAttribute('aria-busy'); finishForms();
@@ -243,7 +245,7 @@ function installNavigation() {
     const url = new URL(link.href);
     if (url.origin !== location.origin || !['http:', 'https:'].includes(url.protocol)) return;
 
-    if (submitting || committing) { event.preventDefault(); return; }
+    if (submitting || committing || link.inert) { event.preventDefault(); return; }
     event.preventDefault();
     if (url.pathname === currentURL.pathname && url.search === currentURL.search && url.hash) {
       cancelNavigation();
@@ -257,9 +259,9 @@ function installNavigation() {
       window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: url.href }));
       return;
     }
-    const confirmUnstoredDraft = link.hasAttribute('data-confirm-unstored-draft');
+    const recoveryLink = link.hasAttribute('data-confirm-unstored-draft') ? link : undefined;
     // A native recovery page was rendered by POST and cannot be revisited by GET.
-    void navigate(url, { confirmUnstoredDraft, replace: confirmUnstoredDraft && url.pathname !== currentURL.pathname });
+    void navigate(url, { recoveryLink, replace: recoveryLink !== undefined && url.pathname !== currentURL.pathname });
   });
   document.addEventListener('submit', event => {
     if (event.defaultPrevented || !(event.target instanceof HTMLFormElement)) return;
