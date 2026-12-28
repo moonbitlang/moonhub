@@ -135,7 +135,7 @@ pub fn render_repo_nav(
       if address is Some(url) {
         let id = "repo-clone-url-" + protocol.to_lower()
         b <+
-          "<div data-clone-address=\"\{protocol}\"><label class=\"repo-clone-label\" for=\"\{id}\">Clone with \{protocol}</label><div class=\"repo-clone-field\"><input id=\"\{id}\" class=\"path\" data-clone-url value=\"\{url}\" readonly spellcheck=\"false\"><button type=\"button\" class=\"repo-copy-button\" data-clone-copy command=\"--copy\" commandfor=\"\{id}\" title=\"Copy \{protocol} URL\" aria-label=\"Copy \{protocol} URL\" disabled><span class=\"ui-icon\" data-icon=\"copy\" data-clone-icon=\"copy\" aria-hidden=\"true\"></span></button></div></div>"
+          "<div data-clone-address=\"\{protocol}\"><label class=\"repo-clone-label\" for=\"\{id}\">Clone with \{protocol}</label><div class=\"repo-clone-field\"><input id=\"\{id}\" class=\"path\" data-clone-url value=\"\{url}\" readonly spellcheck=\"false\"><button type=\"button\" class=\"icon-button secondary-button\" data-clone-copy command=\"--copy\" commandfor=\"\{id}\" title=\"Copy \{protocol} URL\" aria-label=\"Copy \{protocol} URL\" disabled><span class=\"ui-icon\" data-icon=\"copy\" data-clone-icon=\"copy\" aria-hidden=\"true\"></span></button></div></div>"
       }
     }
     if clone_url is None && https_url is None {

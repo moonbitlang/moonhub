@@ -1,22 +1,21 @@
 .run-list, .event-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border); }
+.run-list > li, .event-list > li { border-bottom: 1px solid var(--color-border-muted); }
 .run-list > li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 16px 4px;
-  border-bottom: 1px solid var(--color-border-muted);
 }
 .run-identity { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .run-list time { flex-shrink: 0; color: var(--color-muted); font-size: 12px; }
-.event-list > li { padding: 18px 4px; border-bottom: 1px solid var(--color-border-muted); }
+.run-identity > div, .event-list > li { min-width: 0; overflow-wrap: anywhere; }
 .event-list p { margin: 8px 0; font-size: 13px; }
 .event-diagnostic { margin-top: 8px; font-size: 13px; color: var(--color-muted); }
 .event-diagnostic summary { cursor: pointer; }
 .event-diagnostic p { white-space: pre-wrap; }
 @media (max-width: 700px) {
   .run-list > li { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .run-list time { padding-left: 0; }
+  .run-identity { max-width: 100%; }
 }
 
 /* Run detail owns its navigation and uses the document's vertical scroll. */
@@ -28,6 +27,8 @@
   color: var(--color-muted);
   font-size: 14px;
   margin-bottom: 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .actions-run .run-heading {
   display: flex;
@@ -42,11 +43,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1.35;
-  margin: 0;
-  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .actions-run .run-number { color: var(--color-muted); font-weight: 400; white-space: nowrap; }
 .actions-run .run-actions, .actions-run .run-actions form {
@@ -266,6 +263,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
+.actions-run [data-run-rerun] .run-menu > summary { width: 32px; padding: 0; }
 .actions-run .log-toolbar summary {
   color: var(--color-muted);
   font-weight: 600;

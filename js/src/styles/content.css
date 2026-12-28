@@ -134,7 +134,7 @@
   white-space: nowrap;
 }
 
-.status-badge, .mr-state {
+.status-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -143,35 +143,27 @@
   padding: 3px 8px;
   border: 0;
   border-radius: 4px;
-  color: var(--color-success);
-  background: var(--color-success-soft);
+  color: var(--color-muted);
+  background: var(--color-surface-subtle);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
-  text-transform: capitalize;
 }
-.status-badge[data-status="sent"], .mr-state[data-state="merging"] {
+.status-badge[data-tone="passed"] {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+}
+.status-badge[data-tone="pending"] {
   color: var(--color-warning);
   background: var(--color-warning-soft);
 }
-.status-badge { text-transform: none; }
-.status-badge:is([data-status="revoked"], [data-status="expired"]),
-.mr-state:is([data-state="draft"], [data-state="closed"]) {
-  color: #606977;
-  background: #edf0f4;
-}
-.mr-state[data-state="merged"] { color: var(--color-accent); background: var(--color-accent-soft); }
-.mr-state:is([data-state="pending"], [data-state="awaiting_approval"], [data-state="queued"], [data-state="running"]) {
-  color: var(--color-warning);
-  background: var(--color-warning-soft);
-}
-.mr-state:is([data-state="failure"], [data-state="error"], [data-state="timed_out"], [data-state="lost"]) {
+.status-badge[data-tone="failed"] {
   color: var(--color-danger);
   background: var(--color-danger-soft);
 }
-.mr-state:is([data-state="cancelled"], [data-state="skipped"]) {
-  color: var(--color-muted);
-  background: var(--color-surface-subtle);
+.status-badge[data-tone="accent"] {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 #navigation-error.error,
@@ -297,23 +289,35 @@
 .list-filters .field { flex: 1; min-width: 140px; margin: 0; }
 .list-filters .field:has(input[type=search]) { flex: 2; }
 .list-filters > a { padding-block: 8px; font-size: 13px; }
+
+.inbox-item, .repository-list-link, :is(.mr-list, .team-repository-list, .run-list, .event-list) > li {
+  padding-block: 16px;
+}
+:is(.mr-list, .run-list, .event-list) > li { padding-inline: 4px; }
+.record-title, .mr-list-title, .mr-list > li > strong, .repository-identity strong, .repo-name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .record-title {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
 }
-.record-title a { min-width: 0; overflow-wrap: anywhere; }
+.record-title a { min-width: 0; }
+.record-meta, .inbox-event, .repository-identity > span { color: var(--color-muted); }
+.record-meta, .mr-list p, .inbox-event, .inbox-item p.muted, .repository-identity > span {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .record-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  margin: 6px 0 0;
-  color: var(--color-muted);
-  font-size: 12px;
+  gap: 4px 12px;
 }
 .record-meta time { margin-left: auto; }
 .pagination { display: flex; justify-content: space-between; gap: 16px; margin: 20px 0; }
@@ -328,22 +332,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 0;
   border-bottom: 1px solid var(--color-border);
 }
 .inbox-item-content { min-width: 0; }
-.inbox-event {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  font-size: 12px;
-  color: var(--color-muted);
-}
 .inbox-unread { color: var(--color-accent); font-weight: 600; }
-.inbox-title { display: inline-block; font-weight: 600; overflow-wrap: anywhere; }
-.inbox-item .muted { margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 .inbox-item-actions { flex-shrink: 0; }
 .inbox-empty { padding: 32px 0; max-width: 65ch; }
 .inbox-empty h2, .inbox-settings h2 { font-size: 18px; margin: 0 0 8px; }
@@ -351,13 +343,10 @@
 @media (max-width: 600px) {
   .inbox-item { align-items: flex-start; flex-direction: column; gap: 12px; }
 }
-.inbox-list .inbox-item { padding-block: 18px; }
-.inbox-item .inbox-title { font-size: 14px; }
 .inbox-history { margin-top: 10px; font-size: 12px; }
 .inbox-history summary { cursor: pointer; color: var(--color-muted); }
 .inbox-history ol { margin: 12px 0; padding-left: 20px; }
-.inbox-history li { padding: 5px 0; }
-.inbox-item .inbox-unread { margin: 0; }
+.inbox-history li { padding: 5px 0; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .inbox-item .record-title { align-items: flex-start; flex-wrap: wrap; }
 }

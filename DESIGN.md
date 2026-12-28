@@ -27,13 +27,13 @@ typography:
   headline:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "24px"
-    fontWeight: 650
+    fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "0px"
   title:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "17px"
-    fontWeight: 650
+    fontWeight: 600
     lineHeight: 1.4
   body:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'

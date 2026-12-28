@@ -156,9 +156,9 @@ test('issue details show creation metadata and independent discussion actions', 
   }
   await expect(page.locator('textarea[name=body]')).toHaveValue('');
   await close.click();
-  await expect(page.locator('.issue-page-heading .mr-state')).toHaveAttribute('data-state', 'closed');
+  await expect(page.locator('.issue-page-heading span.status-badge[data-state=closed][data-tone=neutral]')).toHaveText('Closed');
   await actions.getByRole('button', { name: 'Reopen issue', exact: true }).click();
-  await expect(page.locator('.issue-page-heading .mr-state')).toHaveAttribute('data-state', 'open');
+  await expect(page.locator('.issue-page-heading span.status-badge[data-state=open][data-tone=passed]')).toHaveText('Open');
   await expect(page.locator('.mr-timeline .mr-event-heading > span')).toHaveText(['reopen', 'close']);
   await fillMarkdown(page, 'textarea[name=body]', 'Discussion comment');
   await addComment.click();
@@ -544,7 +544,8 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(related).toHaveAttribute('href', pullRequestURL.pathname);
   await related.click();
   await expect(page).toHaveURL(pullRequestURL.href);
-  await expect(page.locator('.mr-state').first()).toHaveText('Draft');
+  const pullRequestBadge = page.locator('.mr-branch-row > span.status-badge[data-state][data-tone=neutral]:first-child');
+  await expect(pullRequestBadge).toHaveText('Draft');
   await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 1', 'Files changed 1']);
   const mergeBox = page.getByRole('region', { name: 'Merge status' });
   await expect(mergeBox.getByRole('heading', { name: 'Draft pull request', exact: true })).toBeVisible();
@@ -581,22 +582,21 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page.locator('.pr-conversation-timeline')).toContainText('Comment deleted.');
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    const badge = page.locator('.mr-branch-row > .mr-state:first-child');
     const summary = page.locator('.mr-branch-summary');
-    expect((await badge.boundingBox())!.x).toBeLessThan((await summary.boundingBox())!.x);
+    expect((await pullRequestBadge.boundingBox())!.x).toBeLessThan((await summary.boundingBox())!.x);
     await expect(page.locator('.mr-sidebar h2')).toHaveText(['Reviewers', 'Notifications', 'Related issue']);
     await expect(page.locator('a.back-link, [data-copy-reference]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.getByRole('button', { name: 'Close pull request', exact: true }).click();
-  await expect(page.locator('.mr-branch-row .mr-state')).toHaveText('Closed');
+  await expect(pullRequestBadge).toHaveText('Closed');
   await page.getByRole('button', { name: 'Reopen pull request', exact: true }).click();
-  await expect(page.locator('.mr-branch-row .mr-state')).toHaveText('Draft');
+  await expect(pullRequestBadge).toHaveText('Draft');
   const notifications = page.getByRole('region', { name: 'Notifications' });
   await notifications.getByRole('button', { name: 'Unsubscribe from updates', exact: true }).click();
   await expect(notifications.getByRole('button', { name: 'Subscribe to updates', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close pull request', exact: true }).click();
-  await expect(page.locator('.mr-branch-row .mr-state')).toHaveText('Closed');
+  await expect(pullRequestBadge).toHaveText('Closed');
   await page.locator('.repository-tabs').getByRole('link', { name: /Pull requests/ }).click();
   await expect(page).toHaveURL(/merge-requests$/);
 });
@@ -615,14 +615,14 @@ test('release cards render safe Markdown and keep native asset lists collapsible
   await page.locator('.release-assets > summary').click();
   await expect(page.locator('.release-assets ul')).toBeHidden();
   await page.getByRole('button', { name: 'Publish release', exact: true }).click();
-  await expect(page.locator('.status-badge')).toHaveText('Published');
+  await expect(page.locator('.page-heading > span.status-badge[data-state=published][data-tone=passed]')).toHaveText('Published');
   await page.locator('main').getByRole('link', { name: 'Releases', exact: true }).click();
   await expect(page.locator('.release-row').filter({ hasText: tag }).locator('strong')).toHaveText('Ready');
   await page.locator('.repository-tabs').getByRole('link', { name: 'Code', exact: true }).click();
   const summary = page.locator('.repository-releases');
   await expect(summary.getByRole('link', { name: 'UX release', exact: true })).toBeVisible();
   await expect(summary).toContainText(tag);
-  await expect(summary.locator('.latest-release')).toHaveText('Latest');
+  await expect(summary.locator('span.status-badge.latest-release[data-state=latest][data-tone=passed]')).toHaveText('Latest');
   await expect(summary.locator('time')).toHaveAttribute('datetime', /T.*Z$/);
   await summary.getByRole('link', { name: 'UX release', exact: true }).click();
   await expect(page.locator('.repository-releases')).toHaveCount(0);

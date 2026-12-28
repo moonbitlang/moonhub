@@ -19,12 +19,11 @@
 .repo-clone-label { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
 .repo-clone-field {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 38px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
   gap: 8px;
 }
-.repo-clone-field input { min-width: 0; font-size: 12px; }
-.repo-copy-button { min-inline-size: 38px; min-block-size: 38px; padding: 0; }
+.repo-clone-field input { font-size: 12px; }
 .repo-clone-status { min-height: 18px; margin: 10px 0 0; color: var(--color-muted); font-size: 12px; }
 
 .code-navigation { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }

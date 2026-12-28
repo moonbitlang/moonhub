@@ -22,7 +22,7 @@
   gap: 14px;
   min-width: 0;
   min-height: 80px;
-  padding: 14px 12px;
+  padding-inline: 12px;
   color: var(--color-text);
 }
 .repository-list-link:hover {
@@ -40,14 +40,8 @@
   background: var(--color-surface-subtle);
   border-radius: 6px;
 }
-.repository-identity { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
-.repository-identity strong {
-  color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.repository-identity > span { color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
+.repository-identity { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.repository-identity strong { color: var(--color-accent); }
 .repository-owner { margin-right: 24px; color: var(--color-muted); font-size: 12px; }
 .row-chevron { color: #8b96a5; }
 .team-repository-list > li {
@@ -55,10 +49,9 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 17px 8px;
+  padding-inline: 8px;
 }
-.team-repository-list .repo-name { min-width: 0; overflow-wrap: anywhere; }
-.repo-name { color: var(--color-text); font-weight: 600; }
+.repo-name { color: var(--color-text); }
 .repository-visibility {
   display: inline-flex;
   align-items: center;

@@ -33,7 +33,6 @@
 .mr-list, .mr-timeline { margin: 0 0 24px; padding: 0; list-style: none; }
 .mr-list { border-top: 1px solid var(--color-border-muted); }
 .mr-list > li {
-  padding: 17px 4px;
   border-bottom: 1px solid var(--color-border-muted);
   overflow-wrap: anywhere;
 }
@@ -44,11 +43,9 @@
   min-width: 0;
   gap: 10px;
   color: var(--color-text);
-  font-size: 14px;
-  font-weight: 600;
 }
-.mr-list-title .ui-icon { color: var(--color-success); }
-.mr-list p { margin: 6px 0 0; font-size: 12px; }
+.mr-list-title strong { font-weight: inherit; }
+.mr-list-title a > [data-icon="git-pull-request"] { color: var(--color-muted); }
 .mr-list p .path { margin-inline: 4px; }
 .mr-list + .mr-actions { justify-content: flex-end; }
 @media (max-width: 600px) {
@@ -133,19 +130,7 @@ body:has(.repository-shell) .mr-event-heading {
 }
 body:has(.repository-shell) .mr-comment { padding-top: 12px; }
 
-.issue-filters {
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(150px, 220px) auto;
-  gap: 12px;
-  align-items: end;
-  margin: 20px 0;
-}
-.issue-filters button { min-height: 38px; }
 .issue-related { margin-bottom: 24px; }
-@media (max-width: 600px) {
-  .issue-filters { grid-template-columns: minmax(0, 1fr) auto; }
-  .issue-filters > .field:first-of-type { grid-column: 1 / -1; }
-}
 .discussion-description { margin: 20px 0 28px; }
 .discussion-description > h2 { margin-bottom: 16px; }
 .issue-message-heading { overflow-wrap: anywhere; }

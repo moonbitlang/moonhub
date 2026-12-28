@@ -62,7 +62,7 @@ fn render_inbox(
             Int64::max(max, event.id)
           })
           b <+
-            "<li class=\"inbox-item\"><div class=\"inbox-item-content\"><div class=\"record-title\"><span class=\"mr-state\" data-state=\"\{group.status}\">\{group.status}</span><a class=\"inbox-title\" href=\"\{group.url()}\">\{item.title}</a></div><p class=\"record-meta\">\{item.repo.path()} · \{if item.issue { "#" } else { "!" }}\{item.number.to_string()}"
+            "<li class=\"inbox-item\"><div class=\"inbox-item-content\"><div class=\"record-title\">\{@web_ui.thread_status_badge(group.status)}<a class=\"inbox-title\" href=\"\{group.url()}\">\{item.title}</a></div><p class=\"record-meta\">\{item.repo.path()} · \{if item.issue { "#" } else { "!" }}\{item.number.to_string()}"
           if group.unread > 0L {
             b <+
               "<span class=\"inbox-unread\">\{group.unread.to_string()} unread updates</span>"

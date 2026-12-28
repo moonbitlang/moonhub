@@ -368,7 +368,7 @@ async fn render_tree(
           "<aside class=\"repository-releases\" aria-label=\"Releases\"><h2><a href=\"\{@web_ui.repo_link(repo)}/releases\">Releases</a></h2>"
         if latest_release is Some(release) {
           b <+
-            "<span class=\"status-badge latest-release\">Latest</span><h3><a href=\"\{@web_ui.repo_link(repo)}/releases/\{release.id.to_string()}\">\{release.title}</a></h3><p class=\"path\">\{release.tag}</p><p class=\"muted\">\{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at), relative=true)}</p>"
+            "\{@web_ui.status_badge("latest", "Latest", Passed, extra_class="latest-release")}<h3><a href=\"\{@web_ui.repo_link(repo)}/releases/\{release.id.to_string()}\">\{release.title}</a></h3><p class=\"path\">\{release.tag}</p><p class=\"muted\">\{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at), relative=true)}</p>"
         } else {
           b <+ "<p class=\"muted\">No stable releases published.</p>"
         }

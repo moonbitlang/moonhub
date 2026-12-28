@@ -23,40 +23,11 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   border-radius: 6px;
 }
 .mr-title-edit:hover { background: var(--color-surface-subtle); color: var(--color-text); }
-.mr-body-menu { position: relative; margin-left: auto; flex: none; }
-.mr-body-menu > summary {
-  display: grid;
-  place-items: center;
-  list-style: none;
-  cursor: pointer;
-  width: 32px;
-  height: 32px;
-  border-radius: 4px;
-  font-size: 18px;
-  line-height: 24px;
-}
-.mr-body-menu > a {
-  display: flex;
-  align-items: center;
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  z-index: 25;
-  min-width: 76px;
-  padding: 6px 12px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  box-shadow: var(--shadow-menu);
-}
-.mr-body-menu > :is(summary, a):hover { background: var(--color-surface-hover); text-decoration: none; }
 @media (max-width: 600px) {
-  .mr-body-menu > :is(summary, a) {
-    min-width: 44px;
-    min-height: 44px;
-  }
+  .mr-title-edit { width: 44px; height: 44px; }
 }
+.mr-body-menu { margin-left: auto; flex: none; }
+.mr-body-menu > .row-menu-panel { width: 76px; }
 
 .mr-sidebar-section { padding-block: 14px; border-bottom: 1px solid var(--color-border-muted); }
 .mr-sidebar-section:first-child { padding-top: 0; }
@@ -259,9 +230,6 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
 .mr-check-workflow p { font-size: 13px; margin: 4px 0; }
 .mr-check-result-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
 .mr-check-state .ui-icon { --icon-size: 13px; }
-.mr-check-state[data-tone="pending"] { color: var(--color-warning); background: var(--color-warning-soft); }
-.mr-check-state[data-tone="failed"] { color: var(--color-danger); background: var(--color-danger-soft); }
-.mr-check-state[data-tone="neutral"] { color: var(--color-muted); background: var(--color-surface-subtle); }
 @media (max-width: 500px) {
   .mr-merge-decision { padding: 12px; }
   .mr-merge-summary { padding-inline: 12px; }

@@ -77,6 +77,21 @@ fn pipeline_result(state : @runtime.RunState) -> String {
 }
 
 ///|
+fn pipeline_result_badge(state : @runtime.RunState) -> @moonback.Html {
+  let result = pipeline_result(state)
+  let (label, tone) = match state {
+    Queued => ("Queued", @web_ui.Pending)
+    Running => ("Running", @web_ui.Pending)
+    Completed(Success) => ("Passed", @web_ui.Passed)
+    Completed(Failure) => ("Failed", @web_ui.Failed)
+    Completed(TimedOut) => ("Timed out", @web_ui.Failed)
+    Completed(Lost) => ("Runner lost", @web_ui.Failed)
+    Completed(Cancelled) => ("Cancelled", @web_ui.Neutral)
+  }
+  @web_ui.status_badge(result, label, tone)
+}
+
+///|
 fn render_pipeline_list(
   assets : Map[String, String],
   user : @domain.CurrentUser,
@@ -150,9 +165,8 @@ fn render_pipeline_list(
           b <+ "</p>"
           b <+ "\{@web_ui.timestamp(event.created_at, relative=true)}"
           for run in event.runs {
-            let result = pipeline_result(run.state)
             b <+
-              "<p><a href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a> <span class=\"mr-state\" data-state=\"\{result}\">\{pipeline_display_state(result)}</span></p>"
+              "<p><a href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a> \{pipeline_result_badge(run.state)}</p>"
           }
           if event.runs.is_empty() && event.state == "processed" {
             b <+
@@ -196,9 +210,8 @@ fn render_pipeline_list(
           if i >= 50 {
             break
           }
-          let result = pipeline_result(run.state)
           b <+
-            "<li><div class=\"run-identity\"><span class=\"mr-state\" data-state=\"\{result}\">\{pipeline_display_state(result)}</span><div><a class=\"record-title\" href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a><p class=\"record-meta\"><span>\{run.source_branch}</span><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{run.commit_sha}\">\{run.commit_sha[:12].to_owned()}</a></p></div></div>\{@web_ui.timestamp(run.created_at, relative=true)}</li>"
+            "<li><div class=\"run-identity\">\{pipeline_result_badge(run.state)}<div><a class=\"record-title\" href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a><p class=\"record-meta\"><span>\{run.source_branch}</span><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{run.commit_sha}\">\{run.commit_sha[:12].to_owned()}</a></p></div></div>\{@web_ui.timestamp(run.created_at, relative=true)}</li>"
         }
         if runs.is_empty() {
           b <+
@@ -258,18 +271,6 @@ fn render_pipeline_list(
       manager,
     ),
   )
-}
-
-///|
-fn pipeline_display_state(value : String) -> String {
-  match value {
-    "success" => "Passed"
-    "failure" => "Failed"
-    "timed_out" => "Timed out"
-    "lost" => "Runner lost"
-    "leased" => "Preparing"
-    _ => value
-  }
 }
 
 ///|
@@ -653,7 +654,7 @@ fn render_pipeline_detail(
           }
           if rerun_change is Some(Changed | MayChange) {
             b <+
-              $|<details class="run-menu" data-dismissable><summary aria-label="Re-run options">⋯</summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
+              $|<details class="run-menu" data-dismissable><summary aria-label="Re-run options"><span class="ui-icon" data-icon="ellipsis" aria-hidden="true"></span></summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
           }
           b <+ "</form>"
         }

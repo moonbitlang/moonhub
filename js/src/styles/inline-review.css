@@ -148,41 +148,12 @@ body:has(.repository-shell) .inline-comment .mr-event-heading {
 .inline-comment .mr-event-heading time { margin: 0; width: auto; font-size: 12px; }
 
 .inline-comment-menu { margin-left: auto; flex: none; }
-.inline-comment-menu > summary {
-  padding: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  font: 600 20px/1 var(--font-sans);
-}
-.inline-comment-menu > summary::marker { content: ""; }
-.inline-comment-menu > summary::-webkit-details-marker { display: none; }
-.inline-comment-menu > summary:hover { background: var(--color-surface-hover); }
-.inline-comment-menu .row-menu-panel { font: 13px/1.5 var(--font-sans); color: var(--color-text); }
 .inline-comment-menu .row-menu-panel:popover-open {
   position: fixed;
   inset: auto;
   margin: 0;
   border: 0;
   overflow: auto;
-}
-.inline-comment-menu .row-menu-panel a {
-  display: flex;
-  align-items: center;
-  padding: 8px 10px;
-  color: inherit;
-  border-radius: 4px;
-}
-.inline-comment-menu .row-menu-panel a:hover {
-  background: var(--color-surface-subtle);
-  text-decoration: none;
-}
-.inline-comment-menu form { margin: 0; }
-@media (max-width: 600px) {
-  .inline-comment-menu .row-menu-panel a {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }
 body:has(.repository-shell) .inline-comment .mr-comment {
   margin: 0;

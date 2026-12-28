@@ -216,10 +216,14 @@ let registration_codes_module : @moonback.Module = Module(ctx => {
 fn registration_code_status(
   code : @identity.RegistrationCode,
 ) -> @moonback.Html {
-  Html(b => {
-    b <+
-      $|<span class="status-badge registration-code-status" data-status="\{code.status.to_lower()}">\{code.status}</span>
-  })
+  let (state, tone) = match code.status {
+    "Available" => ("available", @web_ui.Passed)
+    "Used" => ("used", @web_ui.Accent)
+    "Expired" => ("expired", @web_ui.Neutral)
+    "Revoked" => ("revoked", @web_ui.Neutral)
+    _ => ("unknown", @web_ui.Neutral)
+  }
+  @web_ui.status_badge(state, code.status, tone)
 }
 
 ///|
