@@ -80,12 +80,16 @@ async fn check_runner_environment(labels : Array[String]) -> Unit {
 }
 
 ///|
-pub async fn environment_probe() -> @environment.Probe {
-  let actions = @fs.exists(default_action_node()) &&
-    @fs.can_execute(default_action_node()) &&
-    @fs.exists(default_action_node20()) &&
-    @fs.can_execute(default_action_node20()) &&
-    @fs.exists(default_action_runtime())
+pub async fn environment_probe(
+  action_node~ : String = default_action_node(),
+  action_node20~ : String = default_action_node20(),
+  action_runtime~ : String = default_action_runtime(),
+) -> @environment.Probe {
+  let actions = @fs.exists(action_node) &&
+    @fs.can_execute(action_node) &&
+    @fs.exists(action_node20) &&
+    @fs.can_execute(action_node20) &&
+    @fs.exists(action_runtime)
   let containers = @platform.os() == "linux" &&
     (@fs.exists("/usr/bin/docker") || @fs.exists("/usr/local/bin/docker"))
   {
