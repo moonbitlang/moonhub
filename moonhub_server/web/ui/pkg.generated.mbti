@@ -22,7 +22,7 @@ pub fn markdown(String, repo? : @moonhub_domain.RepoId?) -> @moonback.Html
 
 pub fn merge_credit(@moonhub_domain.UserSummary?) -> @moonback.Html
 
-pub fn merge_status(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> String
+pub fn merge_status(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> MergeStatus
 
 pub fn namespace_back_label(@identity.TeamSummary) -> String
 
@@ -38,7 +38,7 @@ pub fn render_diff_options(@moonhub_diff_protocol.Options, String) -> @moonback.
 
 pub fn render_error(Int32, String, Map[String, String], current_user? : @moonhub_domain.CurrentUser?) -> @moonback.Html
 
-pub fn render_repo_nav(@moonhub_domain.RepoId, String, String?, https_url? : String?, controls? : @moonback.Html) -> @moonback.Html
+pub fn render_repo_nav(@moonhub_domain.RepoId, String?, https_url? : String?, controls? : @moonback.Html) -> @moonback.Html
 
 pub fn render_secret_variable_tabs(@moonhub_domain.RepoId, String, Bool) -> @moonback.Html
 
@@ -52,11 +52,22 @@ pub fn repo_link(@moonhub_domain.RepoId) -> String
 
 pub fn repository_status_label(String, Bool) -> String
 
+pub fn status_badge(String, String, StatusTone, extra_class? : String, icon? : String) -> @moonback.Html
+
+pub fn thread_status_badge(String) -> @moonback.Html
+
 pub fn timestamp(String, relative? : Bool, time_zone? : String?) -> @moonback.Html
 
 // Errors
 
 // Types and methods
+pub struct MergeStatus {
+  state : String
+  label : String
+  tone : StatusTone
+}
+pub fn MergeStatus::badge(Self) -> @moonback.Html
+
 pub(all) enum PageNavigation {
   WorkspaceNavigation(String)
   TeamNavigation(@identity.TeamSummary, String)
@@ -64,6 +75,15 @@ pub(all) enum PageNavigation {
   RepositoryNavigation(@moonhub_domain.RepoId, String, Bool)
   AccountNavigation(String)
   SiteNavigation(String)
+}
+
+#derive(Eq, Hash)
+pub(all) enum StatusTone {
+  Passed
+  Pending
+  Failed
+  Accent
+  Neutral
 }
 
 // Type aliases

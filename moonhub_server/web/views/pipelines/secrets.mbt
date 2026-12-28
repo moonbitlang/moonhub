@@ -252,7 +252,7 @@ fn render_secrets(
         b <+ "<ul class=\"ssh-key-list\" aria-label=\"Repository secrets\">"
         for secret in secrets {
           b <+
-            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2>\{secret.name}</h2></div><dl class=\"ssh-key-metadata\"><div><dt>Branch</dt><dd>\{secret.branch}</dd></div><div><dt>Workflow</dt><dd>\{secret.workflow_path}</dd></div><div><dt>Updated</dt><dd>\{@web_ui.timestamp(secret.updated_at)}</dd></div></dl><div class=\"ssh-form-actions\"><a href=\"\{base}/\{secret.name}/edit\" aria-label=\"Edit \{secret.name}\">Edit secret</a><a class=\"ssh-revoke-link\" href=\"\{base}/\{secret.name}/delete\" aria-label=\"Delete \{secret.name}\">Delete</a></div></div></li>"
+            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2>\{secret.name}</h2></div><dl class=\"ssh-key-metadata\"><div><dt>Branch</dt><dd>\{secret.branch}</dd></div><div><dt>Workflow</dt><dd>\{secret.workflow_path}</dd></div><div><dt>Updated</dt><dd>\{@web_ui.timestamp(secret.updated_at)}</dd></div></dl><div class=\"form-actions\"><a href=\"\{base}/\{secret.name}/edit\" aria-label=\"Edit \{secret.name}\">Edit secret</a><a class=\"ssh-revoke-link\" href=\"\{base}/\{secret.name}/delete\" aria-label=\"Delete \{secret.name}\">Delete</a></div></div></li>"
         }
         b <+ "</ul>"
       }
@@ -302,7 +302,7 @@ fn render_secret_form(
         b <+ " required"
       }
       b <+
-        "></textarea><p id=\"secret-value-help\" class=\"muted\">\{if version == 0L { "Up to 16 KiB. Saved values cannot be viewed." } else { "Leave blank to keep the current value. Enter a new value to rotate the secret." }}</p></div><div class=\"field\"><label for=\"secret-branch\">Allowed branch</label><input id=\"secret-branch\" name=\"branch\" value=\"\{branch}\" maxlength=\"200\" spellcheck=\"false\" required><p class=\"muted\">An existing branch name, such as master. Exact names only.</p></div><div class=\"field\"><label for=\"secret-workflow\">Allowed workflow</label><input id=\"secret-workflow\" name=\"workflow\" value=\"\{workflow}\" maxlength=\"240\" spellcheck=\"false\" required><p class=\"muted\">The complete path under .github/workflows/. Manual and push runs only.</p></div><div class=\"ssh-form-actions\"><button type=\"submit\">\{if version == 0L { "Add secret" } else { "Save secret" }}</button><a href=\"\{base}\">Cancel</a></div></form></section>"
+        "></textarea><p id=\"secret-value-help\" class=\"muted\">\{if version == 0L { "Up to 16 KiB. Saved values cannot be viewed." } else { "Leave blank to keep the current value. Enter a new value to rotate the secret." }}</p></div><div class=\"field\"><label for=\"secret-branch\">Allowed branch</label><input id=\"secret-branch\" name=\"branch\" value=\"\{branch}\" maxlength=\"200\" spellcheck=\"false\" required><p class=\"muted\">An existing branch name, such as master. Exact names only.</p></div><div class=\"field\"><label for=\"secret-workflow\">Allowed workflow</label><input id=\"secret-workflow\" name=\"workflow\" value=\"\{workflow}\" maxlength=\"240\" spellcheck=\"false\" required><p class=\"muted\">The complete path under .github/workflows/. Manual and push runs only.</p></div><div class=\"form-actions\"><button type=\"submit\">\{if version == 0L { "Add secret" } else { "Save secret" }}</button><a href=\"\{base}\">Cancel</a></div></form></section>"
     }),
     current_user=Some(actor),
     navigation=@web_ui.RepositoryNavigation(repo, "secrets", true),
@@ -323,7 +323,7 @@ fn render_secret_delete(
     assets,
     Html(b => {
       b <+
-        "<section class=\"ssh-settings ssh-settings--form repository-secret-form\"><nav class=\"ssh-settings-back\" aria-label=\"Settings\"><a href=\"\{base}\">Repository secrets</a></nav><h1>Delete repository secret</h1><p>Delete <strong>\{secret.name}</strong>? Future steps that need this secret will fail. A step that already received the value can continue using it.</p><form method=\"post\" action=\"\{base}/\{secret.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{secret.version.to_string()}\"><div class=\"ssh-form-actions\"><button type=\"submit\" class=\"ssh-danger-button\">Delete secret</button><a href=\"\{base}\">Cancel</a></div></form></section>"
+        "<section class=\"ssh-settings ssh-settings--form repository-secret-form\"><nav class=\"ssh-settings-back\" aria-label=\"Settings\"><a href=\"\{base}\">Repository secrets</a></nav><h1>Delete repository secret</h1><p>Delete <strong>\{secret.name}</strong>? Future steps that need this secret will fail. A step that already received the value can continue using it.</p><form method=\"post\" action=\"\{base}/\{secret.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{secret.version.to_string()}\"><div class=\"form-actions\"><button type=\"submit\" class=\"danger-button\">Delete secret</button><a href=\"\{base}\">Cancel</a></div></form></section>"
     }),
     current_user=Some(actor),
     navigation=@web_ui.RepositoryNavigation(repo, "secrets", true),

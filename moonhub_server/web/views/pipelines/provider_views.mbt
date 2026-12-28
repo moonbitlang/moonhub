@@ -68,15 +68,15 @@ fn render_provider_list_item(
   csrf : String,
 ) -> @moonback.Html {
   Html(b => {
-    let state = if provider.revoked {
-      "revoked"
+    let (state, label, tone) = if provider.revoked {
+      ("revoked", "Revoked", @web_ui.Neutral)
     } else if provider.paused {
-      "paused"
+      ("paused", "Paused", @web_ui.Neutral)
     } else {
-      "active"
+      ("active", "Active", @web_ui.Passed)
     }
     b <+
-      "<li><div class=\"mr-list-title\"><strong>\{pipeline_html(provider.name)}</strong><span class=\"mr-state\" data-state=\"\{state}\">\{state}</span></div><p class=\"muted\">#\{provider.id.to_string()} · labels \{pipeline_html(provider.labels.join(", "))}</p>"
+      "<li><div class=\"mr-list-title\"><strong>\{pipeline_html(provider.name)}</strong>\{@web_ui.status_badge(state, label, tone)}</div><p class=\"muted\">#\{provider.id.to_string()} · labels \{pipeline_html(provider.labels.join(", "))}</p>"
     let access = if provider.scope is @runtime.AllRepositories {
       "All repositories (including new repositories)"
     } else if provider.repositories.is_empty() {

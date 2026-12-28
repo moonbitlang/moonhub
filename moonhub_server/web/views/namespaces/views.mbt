@@ -175,11 +175,12 @@ fn render_team_detail(
           let recipient = invitation.email.unwrap_or(invitation.name_key)
           let role = invitation.role.unwrap_or("")
           let delivery_status = invitation.email_status.unwrap_or("not queued")
-          let status_label = match invitation.status {
-            "sent" => "Awaiting acceptance"
-            "accepted" => "Accepted"
-            "expired" => "Expired"
-            _ => "Revoked"
+          let (status_label, tone) = match invitation.status {
+            "sent" => ("Awaiting acceptance", @web_ui.Pending)
+            "accepted" => ("Accepted", @web_ui.Passed)
+            "expired" => ("Expired", @web_ui.Neutral)
+            "revoked" => ("Revoked", @web_ui.Neutral)
+            _ => ("Unknown", @web_ui.Neutral)
           }
           let delivery_label = match delivery_status {
             "pending" => "Queued"
@@ -193,7 +194,7 @@ fn render_team_detail(
             b <+ "<div class=\"cell-secondary\">\{invitation.name_key}</div>"
           }
           b <+
-            "</td><td><span class=\"role-label\">\{role}</span></td><td><span class=\"status-badge\" data-status=\"\{invitation.status}\">\{status_label}</span></td><td><span class=\"delivery-state\" data-delivery=\"\{delivery_status}\">\{delivery_label}</span>"
+            "</td><td><span class=\"role-label\">\{role}</span></td><td>\{@web_ui.status_badge(invitation.status, status_label, tone)}</td><td><span class=\"delivery-state\" data-delivery=\"\{delivery_status}\">\{delivery_label}</span>"
           if invitation.email_sent_at is Some(sent_at) {
             b <+ "<div class=\"muted\">\{@web_ui.timestamp(sent_at)}</div>"
           }

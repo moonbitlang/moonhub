@@ -1,25 +1,23 @@
 ///|
-fn check_state_label(state : String) -> String {
-  match state {
-    "awaiting_approval" => "Awaiting manager approval"
-    "pending" => "Preparing"
-    "waiting" => "Waiting"
-    "queued" => "Queued"
-    "running" => "Running"
-    "success" => "Passed"
-    "failure" => "Failed"
-    "cancelled" => "Cancelled"
-    "timed_out" => "Timed out"
-    "lost" => "Runner lost"
-    "skipped" => "Skipped"
-    "deferred" => "Runs in merge queue"
-    "neutral" => "Neutral"
-    "action_required" => "Action required"
-    "missing" => "Missing"
-    "ambiguous" => "Ambiguous"
-    "error" => "Could not prepare checks"
-    _ => "Unavailable"
-  }
+// Map insertion order determines the rollup order.
+let check_state_display : Map[String, (String, @web_ui.StatusTone)] = {
+  "failure": ("Failed", Failed),
+  "error": ("Could not prepare checks", Failed),
+  "timed_out": ("Timed out", Failed),
+  "lost": ("Runner lost", Failed),
+  "missing": ("Missing", Failed),
+  "ambiguous": ("Ambiguous", Failed),
+  "action_required": ("Action required", Failed),
+  "running": ("Running", Pending),
+  "queued": ("Queued", Pending),
+  "pending": ("Preparing", Pending),
+  "waiting": ("Waiting", Pending),
+  "awaiting_approval": ("Awaiting manager approval", Pending),
+  "skipped": ("Skipped", Neutral),
+  "cancelled": ("Cancelled", Neutral),
+  "neutral": ("Neutral", Neutral),
+  "deferred": ("Runs in merge queue", Neutral),
+  "success": ("Passed", Passed),
 }
 
 ///|
@@ -35,19 +33,14 @@ fn checks_rollup(
     counts[state] = counts.get(state).unwrap_or(0) + 1
   }
   let states = []
-  for
-    state in [
-      "failure", "error", "timed_out", "lost", "missing", "ambiguous", "action_required",
-      "running", "queued", "pending", "waiting", "awaiting_approval", "skipped",
-      "cancelled", "neutral", "deferred", "success",
-    ] {
+  for state, display in check_state_display {
     if counts.get(state) is Some(count) {
       if optional_failures && state == "failure" {
         states.push(
           "\{count} optional \{if count == 1 { "failure" } else { "failures" }}",
         )
       } else {
-        states.push("\{count} \{check_state_label(state).to_lower()}")
+        states.push("\{count} \{display.0.to_lower()}")
       }
       counts.remove(state)
     }
@@ -103,38 +96,6 @@ fn ordered_merge_checks(
     }
   })
   sorted_checks
-}
-
-///|
-fn check_state_tone(state : String) -> String {
-  match state {
-    "success" => "passed"
-    "awaiting_approval" | "pending" | "waiting" | "queued" | "running" =>
-      "pending"
-    "failure"
-    | "error"
-    | "timed_out"
-    | "lost"
-    | "missing"
-    | "ambiguous"
-    | "action_required" => "failed"
-    _ => "neutral"
-  }
-}
-
-///|
-fn render_check_state(state : String) -> @moonback.Html {
-  let tone = check_state_tone(state)
-  let icon = match tone {
-    "passed" => "check"
-    "pending" => "history"
-    "failed" => "x"
-    _ => "circle-dot"
-  }
-  Html(b => {
-    b <+
-      "<span class=\"mr-state mr-check-state\" data-state=\"\{state}\" data-tone=\"\{tone}\"><span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span>\{check_state_label(state)}</span>"
-  })
 }
 
 ///|
@@ -244,24 +205,27 @@ fn merge_check_rows(
 
 ///|
 fn render_merge_check_groups(rows : Array[MergeCheckRow]) -> @moonback.Html {
-  let groups : Map[String, Array[MergeCheckRow]] = Map([])
+  let groups : Map[@web_ui.StatusTone, Array[(MergeCheckRow, String)]] = Map([])
   for row in rows {
-    groups.get_or_init(check_state_tone(row.state), () => []).push(row)
+    let (label, tone) = check_state_display
+      .get(row.state)
+      .unwrap_or(("Unavailable", Neutral))
+    groups.get_or_init(tone, () => []).push((row, label))
   }
   Html(b => {
-    for tone in ["failed", "pending", "neutral", "passed"] {
+    for tone in [@web_ui.Failed, Pending, Neutral, Passed] {
       if groups.get(tone) is Some(group) {
         let count = group.length()
         let noun = if count == 1 { "check" } else { "checks" }
-        let title = match tone {
-          "failed" => "\{count} failed \{noun}"
-          "pending" => "\{count} \{noun} waiting or running"
-          "neutral" => "\{count} other \{noun}"
-          _ => "\{count} passed \{noun}"
+        let (title, icon) = match tone {
+          Failed => ("\{count} failed \{noun}", "x")
+          Pending => ("\{count} \{noun} waiting or running", "history")
+          Passed => ("\{count} passed \{noun}", "check")
+          Neutral | Accent => ("\{count} other \{noun}", "circle-dot")
         }
         b <+
           "<details class=\"mr-merge-check-group\" open><summary><span class=\"ui-icon\" data-icon=\"chevron-right\" aria-hidden=\"true\"></span>\{title}</summary><ul>"
-        for row in group {
+        for (row, state_label) in group {
           b <+ "<li><span class=\"mr-check-result-name\">"
           if row.url is Some(url) {
             b <+ "<a href=\"\{url}\">\{row.label}</a>"
@@ -271,7 +235,14 @@ fn render_merge_check_groups(rows : Array[MergeCheckRow]) -> @moonback.Html {
           if !row.requirement.is_empty() {
             b <+ "<span class=\"muted\">\{row.requirement}</span>"
           }
-          b <+ "</span>\{render_check_state(row.state)}</li>"
+          let badge = @web_ui.status_badge(
+            row.state,
+            state_label,
+            tone,
+            extra_class="mr-check-state",
+            icon~,
+          )
+          b <+ "</span>\{badge}</li>"
         }
         b <+ "</ul></details>"
       }

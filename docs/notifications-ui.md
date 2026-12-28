@@ -83,8 +83,9 @@ maximum and avoid fixed row widths that cause horizontal page overflow.
   `web/views/notifications/routes.mbt`.
 - Reviewer composition: `web/views/merge_requests/merge_views.mbt`.
 - Shared subscriptions: `web/ui/notifications.mbt`.
-- Feature styles and inherited tokens: `js/src/app.css`; badge enhancement:
-  `js/src/page-shell.ts`.
+- Inbox and subscription styles: `js/src/styles/content.css` and
+  `js/src/styles/discussions.css`; tokens: `js/src/styles/base.css`.
+- Badge enhancement: `js/src/page-shell.ts`.
 - Local smoke captures: `_build/notifications-smoke/inbox-desktop.png`,
   `inbox-mobile.png`, `review-desktop.png`, and `review-mobile.png`. These are
   generated review evidence, not durable fixtures or sources of product data.

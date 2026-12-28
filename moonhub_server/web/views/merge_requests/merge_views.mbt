@@ -216,13 +216,18 @@ fn render_merge_list(
         if i < 50 {
           let meta = metadata.get(mr.id)
           b <+
-            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span></div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span>\{@web_ui.merge_credit(mr.merged_by)}</p>"
+            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a>\{@web_ui.merge_status(mr).badge()}</div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span>\{@web_ui.merge_credit(mr.merged_by)}</p>"
           if meta is Some(meta) {
             b <+
               "<div class=\"record-meta\"><span>\{meta.approvals.to_string()} approvals</span><span>\{meta.requested.to_string()} review requests pending</span>"
             if !meta.checks.is_empty() {
-              b <+
-                "<span class=\"mr-state\" data-state=\"\{meta.checks}\">CI \{if meta.checks == "success" { "passed" } else if meta.checks == "failure" { "failed" } else { "pending" }}</span>"
+              let (label, tone) = match meta.checks {
+                "success" => ("CI passed", @web_ui.Passed)
+                "failure" => ("CI failed", @web_ui.Failed)
+                "pending" => ("CI pending", @web_ui.Pending)
+                _ => ("CI unavailable", @web_ui.Neutral)
+              }
+              b <+ "\{@web_ui.status_badge(meta.checks, label, tone)}"
             }
             b <+ "\{@web_ui.timestamp(meta.updated, relative=true)}</div>"
           }
@@ -473,7 +478,7 @@ fn render_merge_detail(
           "<a class=\"mr-title-edit\" href=\"\{view_url}&amp;edit=header\" aria-label=\"Edit title\" title=\"Edit title\"><span class=\"ui-icon\" data-icon=\"pencil\" aria-hidden=\"true\"></span></a>"
       }
       b <+
-        "</div><div class=\"mr-branch-row\"><span class=\"mr-state\" data-state=\"\{@web_ui.merge_status(mr).to_lower()}\">\{@web_ui.merge_status(mr)}</span><p class=\"mr-branch-summary\">\{mr.author} \{if mr.status == "merged" { "proposed merging" } else { "wants to merge" }} <code>\{mr.source}</code> into <code>\{target}</code>\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
+        "</div><div class=\"mr-branch-row\">\{@web_ui.merge_status(mr).badge()}<p class=\"mr-branch-summary\">\{mr.author} \{if mr.status == "merged" { "proposed merging" } else { "wants to merge" }} <code>\{mr.source}</code> into <code>\{target}</code>\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
       if editable && edit_mode == "header" {
         b <+
           "<form class=\"form-stack mr-form mr-header-editor\" data-no-draft method=\"post\" action=\"\{base}/edit-header?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{edit_values.get("title").unwrap_or(mr.title)}\"></label>"
@@ -548,7 +553,7 @@ fn render_merge_detail(
           "<article class=\"discussion-description mr-opening-card\" id=\"pr-body\"><header class=\"mr-event-heading issue-message-heading\"><strong>\{mr.author}</strong>\{@web_ui.timestamp(mr.created_at, relative=true)}"
         if editable && edit_mode != "body" {
           b <+
-            "<details class=\"mr-body-menu\"><summary aria-label=\"Opening comment actions\">⋯</summary><a href=\"\{view_url}&amp;edit=body#pr-body\">Edit</a></details>"
+            "<details class=\"row-menu mr-body-menu\" data-dismissable><summary class=\"icon-button\" aria-label=\"Opening comment actions\"><span class=\"ui-icon\" data-icon=\"ellipsis\" aria-hidden=\"true\"></span></summary><div class=\"row-menu-panel\"><a href=\"\{view_url}&amp;edit=body#pr-body\">Edit</a></div></details>"
         }
         b <+ "</header>"
         if editable && edit_mode == "body" {
@@ -909,14 +914,14 @@ fn render_branch_rule_form(
       b <+ " selected"
     }
     b <+
-      ">No approval required</option></select></label><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"allow_self_approval\""
+      ">No approval required</option></select></label><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"allow_self_approval\""
     if self_approval {
       b <+ " checked"
     }
     b <+
       "><span>Allow authors to approve their own pull requests</span></label><p class=\"muted\">Author approval counts toward required approvals for this branch. Disabled by default.</p><label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name. Results must pass on the current merge candidate.</small></label>"
     b <+
-      "<fieldset><legend>Merge queue</legend><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"merge_queue\""
+      "<fieldset><legend>Merge queue</legend><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"merge_queue\""
     if enabled {
       b <+ " checked"
     }
@@ -973,7 +978,7 @@ fn render_branch_rule_form(
         "<label class=\"field\"><span>\{label}</span><input type=\"number\" name=\"\{name}\" min=\"1\" max=\"\{maximum.to_string()}\" value=\"\{value}\"></label>"
     }
     b <+
-      "<label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"queue_only_passing\""
+      "<label class=\"checkbox-field\"><input type=\"checkbox\" name=\"queue_only_passing\""
     if only_passing {
       b <+ " checked"
     }

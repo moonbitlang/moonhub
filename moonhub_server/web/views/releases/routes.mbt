@@ -1,4 +1,15 @@
 ///|
+fn release_status_badge(release : @release_store.Release) -> @moonback.Html {
+  if release.draft {
+    @web_ui.status_badge("draft", "Draft", Neutral)
+  } else if release.prerelease {
+    @web_ui.status_badge("prerelease", "Prerelease", Neutral)
+  } else {
+    @web_ui.status_badge("published", "Published", Passed)
+  }
+}
+
+///|
 pub let releases_module : @moonback.Module = Module(ctx => {
   let service = ctx.require(@web_context.release_service_key)
   let assets = ctx.require(@web_context.asset_paths_key)
@@ -27,7 +38,7 @@ pub let releases_module : @moonback.Module = Module(ctx => {
           }
           for release in releases {
             b <+
-              "<article class=\"release-row\"><div><h2><a href=\"/\{repo.path()}/releases/\{release.id.to_string()}\">\{release.title}</a></h2><p><span class=\"path\">\{release.tag}</span> · <a href=\"/\{repo.path()}/commit/\{release.commit_sha}\"><code>\{release.commit_sha[:12].to_owned()}</code></a> · \{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at), relative=true)}</p></div><span class=\"status-badge\">\{if release.draft {"Draft"} else if release.prerelease {"Prerelease"} else {"Published"}}</span><div class=\"markdown-body release-notes\">\{@web_ui.markdown(release.body, repo=Some(repo))}</div></article>"
+              "<article class=\"release-row\"><div><h2><a href=\"/\{repo.path()}/releases/\{release.id.to_string()}\">\{release.title}</a></h2><p><span class=\"path\">\{release.tag}</span> · <a href=\"/\{repo.path()}/commit/\{release.commit_sha}\"><code>\{release.commit_sha[:12].to_owned()}</code></a> · \{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at), relative=true)}</p></div>\{release_status_badge(release)}<div class=\"markdown-body release-notes\">\{@web_ui.markdown(release.body, repo=Some(repo))}</div></article>"
           }
         }),
         current_user=user,
@@ -128,7 +139,7 @@ pub let releases_module : @moonback.Module = Module(ctx => {
         assets,
         Html(b => {
           b <+
-            "<a href=\"/\{repo.path()}/releases\">Releases</a><div class=\"page-heading\"><h1>\{release.title}</h1><span class=\"status-badge\">\{if release.draft {"Draft"} else if release.prerelease {"Prerelease"} else {"Published"}}</span></div><p>\{release.tag} · <a href=\"/\{repo.path()}/commit/\{release.commit_sha}\"><code class=\"release-digest\">\{release.commit_sha}</code></a></p><p class=\"muted\">\{release.author} · \{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at))}</p><div class=\"markdown-body release-notes\">\{@web_ui.markdown(release.body, repo=Some(repo))}</div><details class=\"release-assets\" open><summary>Assets (\{release.assets.length().to_string()})</summary><ul>"
+            "<a href=\"/\{repo.path()}/releases\">Releases</a><div class=\"page-heading\"><h1>\{release.title}</h1>\{release_status_badge(release)}</div><p>\{release.tag} · <a href=\"/\{repo.path()}/commit/\{release.commit_sha}\"><code class=\"release-digest\">\{release.commit_sha}</code></a></p><p class=\"muted\">\{release.author} · \{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at))}</p><div class=\"markdown-body release-notes\">\{@web_ui.markdown(release.body, repo=Some(repo))}</div><details class=\"release-assets\" open><summary>Assets (\{release.assets.length().to_string()})</summary><ul>"
           if release.assets.is_empty() {
             b <+ "<li>No assets uploaded.</li>"
           }

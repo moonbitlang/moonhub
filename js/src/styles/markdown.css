@@ -1,0 +1,173 @@
+.markdown-body {
+  min-width: 0;
+  max-width: 80ch;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.markdown-body :is(p, ul, ol, blockquote, pre) { margin: 0 0 16px; }
+.markdown-body :is(h2, h3, h4, h5, h6) { margin: 24px 0 10px; line-height: 1.4; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body h2 { font-size: 19px; }
+.markdown-body h3 { font-size: 16px; }
+.markdown-body li { margin: 4px 0; }
+.markdown-body li p { margin: 0; }
+
+.markdown-body ul > li:has(> .task) { list-style: none; }
+.markdown-body li > .task { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.markdown-body .task > input[type="checkbox"] { margin-top: calc(.85em - 8px); }
+.markdown-body div:has(> table) { overflow-x: auto; }
+.markdown-body :is(th, td).left { text-align: left; }
+.markdown-body :is(th, td).center { text-align: center; }
+.markdown-body :is(th, td).right { text-align: right; }
+
+.markdown-body pre {
+  overflow: auto;
+  padding: 16px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-muted);
+  border-radius: 6px;
+  font: 12px/1.65 var(--font-mono);
+  white-space: pre;
+}
+.markdown-body code {
+  font-size: .9em;
+  background: var(--color-surface-subtle);
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.markdown-body pre code { padding: 0; background: none; }
+.markdown-body blockquote {
+  padding: 12px 16px;
+  background: var(--color-surface-subtle);
+  color: var(--color-muted);
+}
+.markdown-body blockquote p:last-child { margin-bottom: 0; }
+.markdown-body hr { margin: 24px 0; border: 0; border-top: 1px solid var(--color-border); }
+.markdown-body img {
+  display: block;
+  max-width: 100%;
+  max-height: 640px;
+  height: auto;
+  object-fit: contain;
+  margin: 12px 0;
+  border-radius: 4px;
+}
+
+.markdown-editor { min-width: 0; width: 100%; }
+.markdown-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: var(--color-surface-subtle);
+}
+.markdown-editor-toolbar button {
+  box-shadow: none;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.markdown-editor-toolbar button:where(:enabled):hover {
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+.markdown-editor-toolbar button[aria-pressed=true] {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-color: var(--color-border);
+  font-weight: 600;
+}
+.markdown-editor-toolbar button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.markdown-editor-toolbar button:disabled { opacity: .55; cursor: default; }
+.markdown-editor-toolbar .markdown-add-image { margin-left: auto; color: var(--color-accent); }
+.markdown-editor textarea { border-top-left-radius: 0; border-top-right-radius: 0; }
+.markdown-editor-preview {
+  max-width: none;
+  min-height: 140px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 0 0 6px 6px;
+}
+.markdown-editor-help, .markdown-editor-status { margin: 6px 0; font-size: 12px; line-height: 1.6; }
+.markdown-editor-dragging textarea { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.markdown-editor-formats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  border-bottom: 0;
+  background: var(--color-surface);
+}
+.markdown-editor-formats button {
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.markdown-editor-formats button:where(:enabled):hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+@media (max-width: 900px) {
+  .markdown-editor-toolbar button { min-height: 44px; }
+  .markdown-editor-formats button { width: 44px; height: 44px; }
+}
+
+.markdown-editor .EasyMDEContainer { min-width: 0; }
+.markdown-editor .EasyMDEContainer .CodeMirror {
+  min-height: 110px;
+  height: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 0 0 6px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 14px/1.65 var(--font-sans);
+}
+.markdown-editor .EasyMDEContainer .CodeMirror-focused {
+  border-color: var(--color-accent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.markdown-editor .EasyMDEContainer .CodeMirror-scroll { min-height: 110px; max-height: 480px; }
+.markdown-editor .CodeMirror-cursor { border-left-color: var(--color-accent); }
+.markdown-editor .EasyMDEContainer .CodeMirror .CodeMirror-selected { background: #dbeaff; }
+.markdown-editor .CodeMirror :is(.CodeMirror-line, .CodeMirror-line *)::selection {
+  color: #123866;
+  background: #dbeaff;
+}
+.markdown-editor .CodeMirror .CodeMirror-placeholder { color: var(--color-muted); opacity: 1; }
+.markdown-editor .CodeMirror .cm-header { color: var(--color-text); font-weight: 600; line-height: inherit; }
+.markdown-editor .CodeMirror .cm-header-1 { font-size: 1.3em; }
+.markdown-editor .CodeMirror .cm-header-2 { font-size: 1.2em; }
+.markdown-editor .CodeMirror .cm-header-3 { font-size: 1.1em; }
+.markdown-editor .CodeMirror :is(.cm-header-4, .cm-header-5, .cm-header-6) { font-size: 1em; }
+.markdown-editor .CodeMirror .cm-quote { color: var(--color-muted); font-style: normal; }
+.markdown-editor .CodeMirror .cm-comment {
+  color: var(--color-muted);
+  background: var(--color-surface-subtle);
+}
+.markdown-editor .CodeMirror .cm-link { color: var(--color-accent); }
+.markdown-editor .CodeMirror .cm-url { color: var(--color-muted); }
+.markdown-editor-dragging .CodeMirror { outline: 2px solid var(--color-accent); outline-offset: 2px; }

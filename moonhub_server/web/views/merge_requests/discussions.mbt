@@ -48,7 +48,7 @@ fn render_discussion_comment(
       b <+ "<span class=\"discussion-badge\">Author</span>"
     }
     b <+
-      "<details class=\"row-menu inline-comment-menu\" data-dismissable><summary aria-label=\"Comment actions\" title=\"Comment actions\">⋯</summary><div class=\"row-menu-panel\">\{actions}</div></details>"
+      "<details class=\"row-menu inline-comment-menu\" data-dismissable><summary class=\"icon-button\" aria-label=\"Comment actions\" title=\"Comment actions\"><span class=\"ui-icon\" data-icon=\"ellipsis\" aria-hidden=\"true\"></span></summary><div class=\"row-menu-panel\">\{actions}</div></details>"
     b <+ "</div>"
     if item.kind == "comment_deleted" {
       b <+ "<p class=\"muted\">Comment deleted.</p>"

@@ -130,7 +130,7 @@ pub struct BrowseRevision {
   path : String
   sha : String?
   refs : Array[(String, String)]
-  default_branch : (String, String)?
+  selected_default_branch : (String, String)?
   link_rev : String
 }
 

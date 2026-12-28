@@ -1,11 +1,11 @@
 export function mountShell(signal: AbortSignal) {
   const intervals: ReturnType<typeof setInterval>[] = [];
-  signal.addEventListener("abort", () => { intervals.forEach(clearInterval); root.removeAttribute("data-navigation-open"); root.removeAttribute("data-ui-ready"); }, { once: true });
 
   const root = document.documentElement;
   const sidebar = document.querySelector<HTMLElement>("#app-sidebar");
   const main = document.querySelector<HTMLElement>("#main-content");
   const header = document.querySelector<HTMLElement>(".site-header");
+  const repositoryTabs = document.querySelector<HTMLElement>(".repository-tabs");
   const globalMenu = document.querySelector<HTMLDetailsElement>('.global-navigation');
   const openButton = document.querySelector<HTMLButtonElement>("[data-sidebar-open]");
   const collapseButton = document.querySelector<HTMLButtonElement>("[data-sidebar-collapse]");
@@ -23,15 +23,26 @@ export function mountShell(signal: AbortSignal) {
     collapseButton.querySelector(".nav-label")!.textContent = label;
   }
 
+  const headerPeers = document.querySelectorAll<HTMLElement>(".site-header__inner > :not(.global-navigation):not([inert])");
+  const skipLink = document.querySelector<HTMLElement>(".skip-link");
+  function syncNavigation() {
+    const globalOpen = !!globalMenu?.open;
+    const drawerOpen = root.hasAttribute("data-navigation-open");
+    for (const element of [main, repositoryTabs, skipLink]) {
+      if (element) element.inert = globalOpen || drawerOpen;
+    }
+    if (sidebar) sidebar.inert = globalOpen || mobile.matches && !drawerOpen;
+    if (header) header.inert = drawerOpen;
+    for (const peer of headerPeers) peer.inert = globalOpen;
+  }
+
   function setDrawer(open: boolean, restoreFocus = true) {
     if (!sidebar || !mobile.matches && open) return;
     if (open) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     root.toggleAttribute("data-navigation-open", open);
     openButton?.setAttribute("aria-expanded", String(open));
     if (scrim) scrim.hidden = !open;
-    if (main) main.inert = open;
-    if (header) header.inert = open;
-    if (mobile.matches) sidebar.inert = !open;
+    syncNavigation();
     if (open) {
       sidebar.setAttribute("role", "dialog");
       sidebar.setAttribute("aria-modal", "true");
@@ -60,17 +71,14 @@ export function mountShell(signal: AbortSignal) {
       }, { signal });
     }
     syncCollapseButton();
-    sidebar.inert = mobile.matches;
     sidebar.querySelectorAll<HTMLButtonElement>("[data-sidebar-close]").forEach(button => { button.hidden = false; });
     openButton?.addEventListener("click", () => setDrawer(!root.hasAttribute("data-navigation-open")), { signal });
     document.querySelectorAll("[data-sidebar-close]").forEach(button => button.addEventListener("click", () => setDrawer(false), { signal }));
     mobile.addEventListener("change", () => {
-      if (mobile.matches && globalMenu?.open) {
-        globalMenu.open = false;
-        openButton?.focus();
-      }
+      const switchToMobile = mobile.matches && globalMenu?.open;
+      if (switchToMobile) globalMenu.open = false;
       setDrawer(false, false);
-      sidebar.inert = mobile.matches;
+      if (switchToMobile) openButton?.focus();
     }, { signal });
     sidebar.addEventListener("keydown", event => {
       if (!root.hasAttribute("data-navigation-open") || event.key !== "Tab") return;
@@ -82,9 +90,11 @@ export function mountShell(signal: AbortSignal) {
     }, { signal });
   }
 
+  syncNavigation();
+  const menus = () => document.querySelectorAll<HTMLDetailsElement>("details[data-dismissable][open]");
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
-    const details = document.querySelector<HTMLDetailsElement>("[data-dismissable][open]");
+    const details = menus()[0];
     if (details) {
       details.open = false;
       details.querySelector("summary")?.focus();
@@ -94,14 +104,19 @@ export function mountShell(signal: AbortSignal) {
       event.preventDefault();
     }
   }, { signal });
-  const menus = () => [...document.querySelectorAll<HTMLDetailsElement>("[data-dismissable]")];
-  globalMenu?.addEventListener('toggle', () => {
-    if (main) main.inert = globalMenu.open;
-    if (sidebar) sidebar.inert = globalMenu.open || mobile.matches && !root.hasAttribute('data-navigation-open');
-    const summary = globalMenu.querySelector('summary');
-    summary?.setAttribute('aria-expanded', String(globalMenu.open));
-    if (globalMenu.open) globalMenu.querySelector<HTMLElement>('nav a')?.focus();
-  }, { signal });
+  if (globalMenu) {
+    const summary = globalMenu.querySelector('summary')!;
+    globalMenu.querySelector('.global-navigation-scrim')!.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      globalMenu.open = false;
+    }, { signal });
+    globalMenu.addEventListener('toggle', () => {
+      syncNavigation();
+      if (globalMenu.open) globalMenu.querySelector<HTMLElement>('nav a')?.focus();
+      else if (summary.checkVisibility()) summary.focus({ preventScroll: true });
+    }, { signal });
+  }
   globalMenu?.addEventListener('keydown', event => {
     if (!globalMenu.open || event.key !== 'Tab') return;
     const focusable = [...globalMenu.querySelectorAll<HTMLElement>('summary, a[href]')].filter(element => element.checkVisibility());
@@ -110,22 +125,48 @@ export function mountShell(signal: AbortSignal) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }, { signal });
 
+  let commentPanel: HTMLElement | null = null;
   // Capture native toggle events so fetched comment menus follow the same
   // dismissal and viewport policy as menus in the initial document.
   document.addEventListener("toggle", event => {
     const menu = event.target;
-    if (!(menu instanceof HTMLDetailsElement) || !menu.matches("[data-dismissable]") || !menu.open) return;
-    menus().filter(other => other !== menu).forEach(other => { other.open = false; });
-    const panel = menu.querySelector<HTMLElement>(".row-menu-panel");
-    if (panel) {
+    if (!(menu instanceof HTMLDetailsElement) || !menu.matches("[data-dismissable]")) return;
+    if (commentPanel && (menu.open || menu.contains(commentPanel))) {
+      if (commentPanel.matches(":popover-open")) commentPanel.hidePopover();
+      commentPanel = null;
+    }
+    if (!menu.open) return;
+    for (const other of menus()) if (other !== menu) other.open = false;
+    const panel = menu.querySelector<HTMLElement>(":scope > .row-menu-panel");
+    if (!panel) return;
+    if (menu.matches(".inline-comment-menu")) {
+      panel.popover = "manual";
+      panel.showPopover();
+      commentPanel = panel;
+      positionCommentMenu(panel);
+    } else {
       menu.removeAttribute("data-open-up");
       menu.toggleAttribute("data-open-up", panel.getBoundingClientRect().bottom > innerHeight - 12);
     }
   }, { signal, capture: true });
   document.addEventListener("click", event => {
     if (!(event.target instanceof Node)) return;
-    for (const menu of menus()) if (menu.open && !menu.contains(event.target)) menu.open = false;
-  }, { signal });
+    for (const menu of menus()) if (!menu.contains(event.target)) menu.open = false;
+  }, { capture: true, signal });
+  function reposition() {
+    if (commentPanel?.isConnected) positionCommentMenu(commentPanel);
+    else commentPanel = null;
+  }
+  document.addEventListener("scroll", reposition, { capture: true, signal });
+  window.addEventListener("resize", reposition, { signal });
+  signal.addEventListener("abort", () => {
+    intervals.forEach(clearInterval);
+    if (commentPanel?.matches(":popover-open")) commentPanel.hidePopover();
+    for (const menu of menus()) menu.open = false;
+    if (root.hasAttribute("data-navigation-open")) setDrawer(false, false);
+    syncNavigation();
+    root.removeAttribute("data-ui-ready");
+  }, { once: true });
 
   for (const list of document.querySelectorAll<HTMLElement>("[data-filter-list]")) {
     const input = list.querySelector<HTMLInputElement>("[data-list-filter]");
@@ -229,6 +270,26 @@ export function mountShell(signal: AbortSignal) {
     compact.addEventListener('change', () => { detail.open = !compact.matches; }, { signal });
   }
 
+}
+
+// A top-layer panel escapes the hunk's scroll clip without moving its forms
+// out of the discussion or breaking their delegated event handlers.
+function positionCommentMenu(panel: HTMLElement) {
+  const menu = panel.closest('details')!;
+  const anchor = menu.querySelector('summary')!.getBoundingClientRect();
+  const hunk = menu.closest('.structured-hunk')?.getBoundingClientRect();
+  const { clientWidth: width, clientHeight: height } = document.documentElement;
+  if (anchor.bottom <= Math.max(0, hunk?.top ?? 0) || anchor.top >= Math.min(height, hunk?.bottom ?? height) ||
+      anchor.right <= Math.max(0, hunk?.left ?? 0) || anchor.left >= Math.min(width, hunk?.right ?? width)) {
+    menu.open = false;
+    return;
+  }
+  const below = height - anchor.bottom - 17;
+  const above = anchor.top - 17;
+  const up = panel.scrollHeight > below && above > below;
+  panel.style.maxHeight = `${Math.max(0, up ? above : below)}px`;
+  panel.style.top = `${up ? anchor.top - panel.offsetHeight - 5 : anchor.bottom + 5}px`;
+  panel.style.left = `${Math.max(12, Math.min(anchor.right - panel.offsetWidth, width - panel.offsetWidth - 12))}px`;
 }
 
 export function mountDraftForms(signal: AbortSignal, root: ParentNode = document) {

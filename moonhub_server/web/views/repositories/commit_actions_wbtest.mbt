@@ -30,6 +30,7 @@ async test "repository home shows each workflow's latest run on the default bran
       route in [
         "/alice/demo",
         "/alice/demo?rev=release%2Fstable",
+        "/alice/demo?rev=HEAD",
         "/alice/demo/tree",
         "/alice/demo/tree/release/stable",
         "/alice/demo/tree/" + sha,
@@ -72,6 +73,16 @@ async test "repository home shows each workflow's latest run on the default bran
     )
     assert_eq(denied.code, 404)
     assert_true(!denied_body.contains("class=\"commit-actions\""))
+    ignore(@gitops.run_git(dir, ["update-ref", "refs/tags/\{branch}", sha]))
+    for rev in [branch, "refs/tags/\{branch}"] {
+      let (response, body) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo?rev=\{rev}",
+        cookie,
+      )
+      assert_eq(response.code, 200)
+      assert_false(body.contains("class=\"commit-actions\""), msg=rev)
+    }
     // The default view still follows HEAD when a same-named tag points elsewhere.
     ignore(
       @gitops.run_git(dir, ["update-ref", "refs/tags/\{branch}", "master"]),

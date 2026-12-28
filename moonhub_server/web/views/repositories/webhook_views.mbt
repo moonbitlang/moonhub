@@ -19,7 +19,7 @@ fn render_webhooks(
         b <+ "<ul class=\"ssh-key-list\" aria-label=\"Repository webhooks\">"
         for hook in hooks {
           b <+
-            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2><a href=\"\{base}/\{hook.id.to_string()}\">\{hook.url}</a></h2><span class=\"ssh-key-state\">\{if hook.active {"Active"} else {"Disabled"}}</span></div><p class=\"muted\">\{hook.events.map(e=>e.name()).join(", ")}</p><div class=\"ssh-form-actions\"><a href=\"\{base}/\{hook.id.to_string()}\">Edit</a><a href=\"\{base}/\{hook.id.to_string()}/deliveries\">Deliveries</a></div></div></li>"
+            "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2><a href=\"\{base}/\{hook.id.to_string()}\">\{hook.url}</a></h2><span class=\"ssh-key-state\">\{if hook.active {"Active"} else {"Disabled"}}</span></div><p class=\"muted\">\{hook.events.map(e=>e.name()).join(", ")}</p><div class=\"form-actions\"><a href=\"\{base}/\{hook.id.to_string()}\">Edit</a><a href=\"\{base}/\{hook.id.to_string()}/deliveries\">Deliveries</a></div></div></li>"
         }
         b <+ "</ul>"
       }
@@ -72,10 +72,10 @@ fn render_webhook_form(
         b <+ " checked"
       }
       b <+
-        "><span>Active</span></label><p class=\"muted\">Saving changes cancels queued deliveries. A request already in flight may still arrive.</p><div class=\"ssh-form-actions\"><button type=\"submit\">Save webhook</button><a href=\"\{base}\">Cancel</a></div></form>"
+        "><span>Active</span></label><p class=\"muted\">Saving changes cancels queued deliveries. A request already in flight may still arrive.</p><div class=\"form-actions\"><button type=\"submit\">Save webhook</button><a href=\"\{base}\">Cancel</a></div></form>"
       if hook.id != 0L {
         b <+
-          "<div class=\"ssh-form-actions\"><a href=\"\{base}/\{hook.id.to_string()}/deliveries\">View deliveries</a><form method=\"post\" action=\"\{base}/\{hook.id.to_string()}/ping\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button type=\"submit\">Send test event</button></form></div><details><summary>Delete webhook</summary><p>Remove this webhook and its delivery history. This cannot be undone.</p><form method=\"post\" action=\"\{base}/\{hook.id.to_string()}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{hook.version.to_string()}\"><button type=\"submit\" class=\"ssh-danger-button\">Delete webhook</button></form></details>"
+          "<div class=\"form-actions\"><a href=\"\{base}/\{hook.id.to_string()}/deliveries\">View deliveries</a><form method=\"post\" action=\"\{base}/\{hook.id.to_string()}/ping\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button type=\"submit\">Send test event</button></form></div><details><summary>Delete webhook</summary><p>Remove this webhook and its delivery history. This cannot be undone.</p><form method=\"post\" action=\"\{base}/\{hook.id.to_string()}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{hook.version.to_string()}\"><button type=\"submit\" class=\"danger-button\">Delete webhook</button></form></details>"
       }
       b <+ "</section>"
     }),
@@ -124,7 +124,7 @@ fn render_webhook_deliveries(
         }
         b <+ "</ul>"
       }
-      b <+ "<nav class=\"ssh-form-actions\" aria-label=\"Delivery pages\">"
+      b <+ "<nav class=\"form-actions\" aria-label=\"Delivery pages\">"
       if page > 1L {
         b <+
           "<a href=\"\{base}/deliveries?page=\{(page-1L).to_string()}\">Newer deliveries</a>"

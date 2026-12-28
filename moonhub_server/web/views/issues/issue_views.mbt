@@ -40,7 +40,7 @@ fn render_issue_list(
       for i, issue in issues {
         if i < 50 {
           b <+
-            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{issue.number.to_string()}\">\{issue.title}</a><span class=\"mr-state\" data-state=\"\{issue.status}\">\{issue.status}</span></div><p class=\"muted\">#\{issue.number.to_string()} by \{issue.author} · \{if issue.assignee.is_empty() { "Unassigned" } else { issue.assignee }} · \{@web_ui.timestamp(issue.updated_at, relative=true)}</p></li>"
+            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{issue.number.to_string()}\">\{issue.title}</a>\{@web_ui.thread_status_badge(issue.status)}</div><p class=\"muted\">#\{issue.number.to_string()} by \{issue.author} · \{if issue.assignee.is_empty() { "Unassigned" } else { issue.assignee }} · \{@web_ui.timestamp(issue.updated_at, relative=true)}</p></li>"
         }
       }
       if issues.is_empty() {
@@ -175,7 +175,7 @@ fn render_issue_detail(
         b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
-        "<div class=\"mr-page-heading issue-page-heading\"><h1 class=\"mr-title\">\{issue.title} <span class=\"muted\">#\{issue.number.to_string()}</span></h1><div class=\"heading-actions\"><span class=\"mr-state\" data-state=\"\{issue.status}\">\{issue.status}</span>"
+        "<div class=\"mr-page-heading issue-page-heading\"><h1 class=\"mr-title\">\{issue.title} <span class=\"muted\">#\{issue.number.to_string()}</span></h1><div class=\"heading-actions\">\{@web_ui.thread_status_badge(issue.status)}"
       if can_edit {
         b <+
           "<a class=\"button-link secondary-button\" href=\"\{base}/edit\">Edit</a>"
@@ -238,7 +238,7 @@ fn render_issue_detail(
           "<section class=\"issue-related\"><h3>Related pull requests</h3><ul class=\"mr-list\">"
         for mr in related {
           b <+
-            "<li><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number.to_string()}\">!\{mr.number.to_string()} \{mr.title}</a> <span class=\"muted\">\{@web_ui.merge_status(mr)}</span></li>"
+            "<li><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number.to_string()}\">!\{mr.number.to_string()} \{mr.title}</a> <span class=\"muted\">\{@web_ui.merge_status(mr).label}</span></li>"
         }
         b <+ "</ul></section>"
       }

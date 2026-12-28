@@ -325,7 +325,11 @@ async test "successful invitation submission returns to its list with distinct a
     )
     assert_eq(page.code, 200)
     assert_true(body.contains("Invitation created."))
-    assert_true(body.contains("data-status=\"sent\">Awaiting acceptance"))
+    assert_true(
+      body.contains(
+        "data-state=\"sent\" data-tone=\"pending\">Awaiting acceptance",
+      ),
+    )
     assert_true(body.contains("data-delivery=\"pending\">Queued"))
   })
 }

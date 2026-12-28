@@ -43,6 +43,8 @@ test('file rows show the latest commit for each path at the selected revision', 
   await expect(fileRow(page, 'flags.txt').getByRole('link', { name: blank.slice(-40, -28) })).toHaveAttribute('href', blank);
   await expect(page.locator('.file-table').locator(`a[href="${head}"]`)).toHaveCount(0);
 
+  await expect(page.locator('.commit-history')).toHaveAttribute('href', `${repo}/commits?rev=${branch}`);
+  // The tag file-history/notes makes only the tree path ambiguous.
   await fileRow(page, 'notes').getByRole('link', { name: 'notes', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/alice/public/tree/${head.slice(-40)}/notes$`));
   await expect(fileRow(page, 'child.txt').getByRole('link', { name: nestedTitle })).toHaveAttribute('href', nested);

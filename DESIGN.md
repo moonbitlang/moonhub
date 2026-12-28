@@ -27,13 +27,13 @@ typography:
   headline:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "24px"
-    fontWeight: 650
+    fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "0px"
   title:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "17px"
-    fontWeight: 650
+    fontWeight: 600
     lineHeight: 1.4
   body:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -167,14 +167,15 @@ collapsed to (64px), and a fluid workspace. Default page padding is
 task regions. Forms are bounded at (720px), increasing to (760px) on very wide
 screens. Code and diffs use available width. Sidebar preference persists locally.
 
-MR detail has a flexible main column and a (280px) readiness column separated
-by a light vertical rule, with a (32px) gap. The side column is sticky and holds
-merge status, checks, reviewers, review composition and preferences. At (1100px)
-and below it moves before the main content; at (700px) and below it becomes one
-column and enhanced reviewer details start collapsed.
+The MR discussion tab and Issue detail have a flexible main column and a
+sticky (280px) sidebar separated by a light vertical rule, with a (32px) gap.
+At (1100px) and below, these sidebars follow the main content in two columns.
+In the repository shell, sidebar sections stack in one column at (900px) and
+below. The MR commits and changes tabs have no sidebar.
 
-Pipeline detail has (190px) job navigation beside selected output. At (700px)
-and below navigation moves above logs. Logs use natural page scrolling without
+Actions run detail has (288px) navigation beside the run summary or selected
+job output. At (900px) and below, navigation moves above the content and can
+be collapsed. Logs use natural page scrolling without
 a fixed-height vertical scroller. Diff navigation uses a (150px) column, changing
 to a compact horizontal file strip on phones; its code canvas retains bounded
 code-view scrolling.
@@ -197,8 +198,8 @@ step, file or revision, and buttons perform actions. Preserve those distinctions
 
 Sections are flat and unframed. Lists and task regions use separators; surface
 tints indicate selection, code or feedback. Floating account, context and row
-menus share the menu shadow recorded in the sidecar. Do not turn task regions
-into elevated cards.
+menus use `--shadow-menu` from `js/src/styles/base.css`. Do not turn task regions into
+elevated cards.
 
 Drawer motion is brief (180ms ease-out), diff disclosure motion (120ms ease).
 Reduced-motion preferences disable transitions and minimize animations. Live

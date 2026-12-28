@@ -77,6 +77,21 @@ fn pipeline_result(state : @runtime.RunState) -> String {
 }
 
 ///|
+fn pipeline_result_badge(state : @runtime.RunState) -> @moonback.Html {
+  let result = pipeline_result(state)
+  let (label, tone) = match state {
+    Queued => ("Queued", @web_ui.Pending)
+    Running => ("Running", @web_ui.Pending)
+    Completed(Success) => ("Passed", @web_ui.Passed)
+    Completed(Failure) => ("Failed", @web_ui.Failed)
+    Completed(TimedOut) => ("Timed out", @web_ui.Failed)
+    Completed(Lost) => ("Runner lost", @web_ui.Failed)
+    Completed(Cancelled) => ("Cancelled", @web_ui.Neutral)
+  }
+  @web_ui.status_badge(result, label, tone)
+}
+
+///|
 fn render_pipeline_list(
   assets : Map[String, String],
   user : @domain.CurrentUser,
@@ -150,9 +165,8 @@ fn render_pipeline_list(
           b <+ "</p>"
           b <+ "\{@web_ui.timestamp(event.created_at, relative=true)}"
           for run in event.runs {
-            let result = pipeline_result(run.state)
             b <+
-              "<p><a href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a> <span class=\"mr-state\" data-state=\"\{result}\">\{pipeline_display_state(result)}</span></p>"
+              "<p><a href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a> \{pipeline_result_badge(run.state)}</p>"
           }
           if event.runs.is_empty() && event.state == "processed" {
             b <+
@@ -196,9 +210,8 @@ fn render_pipeline_list(
           if i >= 50 {
             break
           }
-          let result = pipeline_result(run.state)
           b <+
-            "<li><div class=\"run-identity\"><span class=\"mr-state\" data-state=\"\{result}\">\{pipeline_display_state(result)}</span><div><a class=\"record-title\" href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a><p class=\"record-meta\"><span>\{run.source_branch}</span><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{run.commit_sha}\">\{run.commit_sha[:12].to_owned()}</a></p></div></div>\{@web_ui.timestamp(run.created_at, relative=true)}</li>"
+            "<li><div class=\"run-identity\">\{pipeline_result_badge(run.state)}<div><a class=\"record-title\" href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a><p class=\"record-meta\"><span>\{run.source_branch}</span><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{run.commit_sha}\">\{run.commit_sha[:12].to_owned()}</a></p></div></div>\{@web_ui.timestamp(run.created_at, relative=true)}</li>"
         }
         if runs.is_empty() {
           b <+
@@ -258,18 +271,6 @@ fn render_pipeline_list(
       manager,
     ),
   )
-}
-
-///|
-fn pipeline_display_state(value : String) -> String {
-  match value {
-    "success" => "Passed"
-    "failure" => "Failed"
-    "timed_out" => "Timed out"
-    "lost" => "Runner lost"
-    "leased" => "Preparing"
-    _ => value
-  }
 }
 
 ///|
@@ -621,7 +622,7 @@ fn render_pipeline_detail(
         $|<a class="run-workflow-link" href="\{repo_base}/pipelines?workflow=\{@web_context.url_escape_path(run.workflow_path)}"><span aria-hidden="true">←</span> \{run.workflow_name}</a><header class="run-heading"><h1><span class="run-status" data-run-state data-state="\{result}" aria-label="\{run_status_label(result)}">\{run_status_label(result)}</span><span>\{presentation.title}</span><span class="run-number">#\{presentation.workflow_number.map(n => n.to_string()).unwrap_or("—")}</span></h1><div class="run-actions">
       if attempts.length() > 1 {
         b <+
-          $|<details class="run-menu"><summary>Attempt \{run.run_attempt.to_string()}</summary><div class="run-menu-panel">
+          $|<details class="run-menu" data-dismissable><summary>Attempt \{run.run_attempt.to_string()}</summary><div class="run-menu-panel">
         for attempt in attempts {
           b <+
             $|<a href="\{repo_base}/pipelines/\{attempt.number.to_string()}">Attempt \{attempt.run_attempt.to_string()}</a>
@@ -653,7 +654,7 @@ fn render_pipeline_detail(
           }
           if rerun_change is Some(Changed | MayChange) {
             b <+
-              $|<details class="run-menu"><summary aria-label="Re-run options">⋯</summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
+              $|<details class="run-menu" data-dismissable><summary aria-label="Re-run options"><span class="ui-icon" data-icon="ellipsis" aria-hidden="true"></span></summary><div class="run-menu-panel"><button class="secondary-button" type="submit" name="use_saved_runner" value="true">Re-run with saved runner images</button></div></details>
           }
           b <+ "</form>"
         }
@@ -786,7 +787,7 @@ fn render_pipeline_detail(
 
         let environment = environments.get(page.job.job_key)
         b <+
-          $|<section class="pipeline-logs" aria-label="Job logs" data-log-cursor="\{page.logs.map(logs => logs.next_cursor.0.to_string()).unwrap_or("0")}" data-log-complete="\{page.logs.map(logs => logs.complete).unwrap_or(true).to_string()}" data-log-more="\{page.logs.map(logs => logs.has_more).unwrap_or(false).to_string()}"><div class="log-toolbar" hidden><label><span class="sr-only">Search logs</span><input type="search" data-log-search placeholder="Search logs" autocomplete="off"></label><span data-log-matches aria-live="polite"></span><button class="secondary-button" type="button" data-log-previous aria-label="Previous match">↑</button><button class="secondary-button" type="button" data-log-next aria-label="Next match">↓</button><details class="run-menu"><summary aria-label="Log settings" title="Log settings"><span class="ui-icon" data-icon="settings" aria-hidden="true"></span></summary><div class="run-menu-panel"><button type="button" data-log-expand>Expand all steps</button><button type="button" data-log-collapse>Collapse all steps</button><label><input type="checkbox" data-log-wrap checked>Wrap lines</label><label><input type="checkbox" data-log-follow>Follow log</label><button type="button" data-log-copy>Copy expanded logs</button><button type="button" data-log-download>Download job log</button><details data-job-environment-image
+          $|<section class="pipeline-logs" aria-label="Job logs" data-log-cursor="\{page.logs.map(logs => logs.next_cursor.0.to_string()).unwrap_or("0")}" data-log-complete="\{page.logs.map(logs => logs.complete).unwrap_or(true).to_string()}" data-log-more="\{page.logs.map(logs => logs.has_more).unwrap_or(false).to_string()}"><div class="log-toolbar" hidden><label><span class="sr-only">Search logs</span><input type="search" data-log-search placeholder="Search logs" autocomplete="off"></label><span data-log-matches aria-live="polite"></span><button class="secondary-button" type="button" data-log-previous aria-label="Previous match">↑</button><button class="secondary-button" type="button" data-log-next aria-label="Next match">↓</button><details class="run-menu" data-dismissable><summary aria-label="Log settings" title="Log settings"><span class="ui-icon" data-icon="settings" aria-hidden="true"></span></summary><div class="run-menu-panel"><button type="button" data-log-expand>Expand all steps</button><button type="button" data-log-collapse>Collapse all steps</button><label><input type="checkbox" data-log-wrap checked>Wrap lines</label><label><input type="checkbox" data-log-follow>Follow log</label><button type="button" data-log-copy>Copy expanded logs</button><button type="button" data-log-download>Download job log</button><details data-job-environment-image
         if environment is None {
           b <+ " hidden"
         }

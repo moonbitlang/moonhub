@@ -348,7 +348,7 @@ async function expectReadingPosition(page: Page, previous: string) {
   }, previous)).toBe(true);
 }
 
-for (const input of ['wheel', 'touch', 'nested list'] as const) test(`directory ${input} scrolling preserves a pending file jump`, async ({ page }) => {
+for (const input of ['wheel', 'touch', 'wheel with filters open'] as const) test(`directory ${input} scrolling preserves a pending file jump`, async ({ page }) => {
   await login(page); await commit(page, 'moondiff-paged', 'Paged browser changes');
   const path = 'a-170.txt';
   const directory = page.locator('.workspace-files');
@@ -357,13 +357,20 @@ for (const input of ['wheel', 'touch', 'nested list'] as const) test(`directory 
   try {
     await link.click();
     await pending;
-    if (input === 'nested list') {
-      await directory.getByRole('button', { name: 'File filters' }).click();
-      await expect(directory.getByRole('dialog')).toBeVisible();
-      await link.scrollIntoViewIfNeeded();
-    }
-    const scroller = input === 'nested list' ? directory.locator('nav') : directory;
+    const scroller = directory.locator('nav');
     const before = await scroller.evaluate(node => node.scrollTop);
+    expect(before).toBeGreaterThan(0);
+    if (input !== 'touch') {
+      const filters = directory.getByRole('button', { name: 'File filters' });
+      await filters.click();
+      await expect(directory.getByRole('dialog')).toBeVisible();
+      await expect(scroller).toHaveJSProperty('scrollTop', before);
+      if (input === 'wheel') {
+        await filters.click();
+        await expect(directory.getByRole('dialog')).toBeHidden();
+        await expect(scroller).toHaveJSProperty('scrollTop', before);
+      }
+    }
     const box = (await link.boundingBox())!;
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     if (input !== 'touch') {
@@ -386,8 +393,9 @@ test('scrolling past the directory boundary yields to page scrolling', async ({ 
   const directory = page.locator('.workspace-files');
   await directory.getByRole('link', { name: /a-170\.txt/ }).click();
   await expectFilePosition(page, 'a-170.txt');
-  await directory.evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await directory.hover();
+  const scroller = directory.locator('nav');
+  await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await scroller.hover();
   await page.mouse.wheel(0, 390);
   await expectReadingPosition(page, 'a-170.txt');
 });

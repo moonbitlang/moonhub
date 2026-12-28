@@ -596,16 +596,9 @@ function scrollTarget(node: HTMLElement) {
 
 function directoryCanScroll(target: EventTarget | null, deltaY: number) {
   if (!(target instanceof Element)) return false;
-  const directory = target.closest(".workspace-files");
-  if (!directory) return false;
-  // Opening the filter popup moves scrolling from the aside to its nav.
-  const list = target.closest("nav");
-  return [list, directory].some(node => {
-    if (!node || !directory.contains(node) || node.scrollHeight <= node.clientHeight) return false;
-    const overflow = getComputedStyle(node).overflowY;
-    if (overflow !== "auto" && overflow !== "scroll") return false;
-    return deltaY < 0 ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight;
-  });
+  const list = target.closest(".workspace-files nav");
+  if (!list || list.scrollHeight <= list.clientHeight) return false;
+  return deltaY < 0 ? list.scrollTop > 0 : list.scrollTop + list.clientHeight < list.scrollHeight;
 }
 
 // Each navigation owns one request, even when the same file is chosen twice.
@@ -913,7 +906,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
       {file.stats_status === "unavailable" && <button type="button" onClick={() => { void retryStats(item); }}>Retry statistics</button>}
       <button type="button" className="workspace-copy" aria-label={`Copy path ${pathOf(file)}`} onClick={() => { void navigator.clipboard?.writeText(pathOf(file)).then(() => setError("Path copied.")).catch(() => setError("Unable to copy path.")); }}>Copy path</button>
       {viewed && <label className="workspace-viewed"><input type="checkbox" checked={viewedValue} disabled={saving} onChange={() => { void setViewed(); }} />Viewed</label>}
-      <details className="workspace-file-menu"><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
+      <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>

@@ -131,6 +131,8 @@ const moonhubCodeViewStyles = `
   justify-content: center;
   width: 24px;
   height: 24px;
+  min-height: 0;
+  box-shadow: none;
   margin-left: -8px;
   padding: 0;
   border: 0;
@@ -141,12 +143,14 @@ const moonhubCodeViewStyles = `
   cursor: pointer;
 }
 
-.moonhub-collapse-diff-button:hover {
+.moonhub-collapse-diff-button:enabled:hover {
   background: var(--moonhub-diff-hover-bg);
   color: #1f2328;
 }
 
 .moonhub-collapse-diff-button:disabled {
+  background: transparent;
+  color: var(--moonhub-diff-muted);
   cursor: default;
   opacity: 0.45;
 }

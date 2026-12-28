@@ -267,7 +267,7 @@ fn render_repository_variable_list(
           "<li class=\"ssh-key-item\"><div class=\"ssh-key-content\"><div class=\"ssh-key-heading\"><h2>\{variable.name}</h2></div><pre class=\"repository-variable-value\"><code>\{variable.value}</code></pre><dl class=\"ssh-key-metadata\"><div><dt>Updated</dt><dd>\{@web_ui.timestamp(variable.updated_at)}</dd></div></dl>"
         if management_path is Some(base) {
           b <+
-            "<div class=\"ssh-form-actions\"><a href=\"\{base}/\{variable.name}/edit\" aria-label=\"Edit \{variable.name}\">Edit variable</a><a class=\"ssh-revoke-link\" href=\"\{base}/\{variable.name}/delete\" aria-label=\"Delete \{variable.name}\">Delete</a></div>"
+            "<div class=\"form-actions\"><a href=\"\{base}/\{variable.name}/edit\" aria-label=\"Edit \{variable.name}\">Edit variable</a><a class=\"ssh-revoke-link\" href=\"\{base}/\{variable.name}/delete\" aria-label=\"Delete \{variable.name}\">Delete</a></div>"
         }
         b <+ "</div></li>"
       }
@@ -309,7 +309,7 @@ fn render_variable_form(
         b <+ " readonly"
       }
       b <+
-        "></div><div class=\"field\"><label for=\"variable-value\">Value</label><textarea id=\"variable-value\" name=\"value\" rows=\"5\" maxlength=\"49152\" autocapitalize=\"none\" spellcheck=\"false\" aria-describedby=\"variable-value-help\">\{value}</textarea><p id=\"variable-value-help\" class=\"muted\">Up to 48 KiB of UTF-8 text; an empty value is allowed. Values are readable and are not secrets.</p></div><div class=\"ssh-form-actions\"><button type=\"submit\">\{if version == 0L { "Add variable" } else { "Save variable" }}</button><a href=\"\{base}\">Cancel</a></div></form></section>"
+        "></div><div class=\"field\"><label for=\"variable-value\">Value</label><textarea id=\"variable-value\" name=\"value\" rows=\"5\" maxlength=\"49152\" autocapitalize=\"none\" spellcheck=\"false\" aria-describedby=\"variable-value-help\">\{value}</textarea><p id=\"variable-value-help\" class=\"muted\">Up to 48 KiB of UTF-8 text; an empty value is allowed. Values are readable and are not secrets.</p></div><div class=\"form-actions\"><button type=\"submit\">\{if version == 0L { "Add variable" } else { "Save variable" }}</button><a href=\"\{base}\">Cancel</a></div></form></section>"
     }),
     current_user=Some(actor),
     navigation=@web_ui.RepositoryNavigation(repo, "variables", true),
@@ -330,7 +330,7 @@ fn render_variable_delete(
     assets,
     Html(b => {
       b <+
-        "<section class=\"ssh-settings ssh-settings--form repository-variable-form\"><nav class=\"ssh-settings-back\" aria-label=\"Settings\"><a href=\"\{base}\">Repository variables</a></nav><h1>Delete repository variable</h1><p>Delete <strong>\{variable.name}</strong>? New runs will see an empty value for this name. Existing run snapshots retain the captured value.</p><form method=\"post\" action=\"\{base}/\{variable.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{variable.version.to_string()}\"><div class=\"ssh-form-actions\"><button type=\"submit\" class=\"ssh-danger-button\">Delete variable</button><a href=\"\{base}\">Cancel</a></div></form></section>"
+        "<section class=\"ssh-settings ssh-settings--form repository-variable-form\"><nav class=\"ssh-settings-back\" aria-label=\"Settings\"><a href=\"\{base}\">Repository variables</a></nav><h1>Delete repository variable</h1><p>Delete <strong>\{variable.name}</strong>? New runs will see an empty value for this name. Existing run snapshots retain the captured value.</p><form method=\"post\" action=\"\{base}/\{variable.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{variable.version.to_string()}\"><div class=\"form-actions\"><button type=\"submit\" class=\"danger-button\">Delete variable</button><a href=\"\{base}\">Cancel</a></div></form></section>"
     }),
     current_user=Some(actor),
     navigation=@web_ui.RepositoryNavigation(repo, "variables", true),

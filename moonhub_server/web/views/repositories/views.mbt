@@ -226,10 +226,7 @@ async fn render_tree(
   }
   let actions = if path.is_empty() &&
     current_user is Some(actor) &&
-    revision.default_branch is Some((branch, sha)) &&
-    head is Some(commit) &&
-    commit.hash == sha &&
-    (rev == branch || rev == "HEAD" || rev == sha) {
+    revision.selected_default_branch is Some((branch, sha)) {
     @runtime.commit_workflow_runs(pool, actor, repo, branch~, sha~)
   } else {
     []
@@ -257,8 +254,7 @@ async fn render_tree(
     repo.path(),
     asset_path_map,
     Html(b => {
-      b <+
-        "\{@web_ui.render_repo_nav(repo, rev, clone_url, https_url~, controls?)}"
+      b <+ "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls?)}"
       if path.is_empty() {
         b <+ "<div class=\"repository-home\">"
       }
@@ -369,7 +365,7 @@ async fn render_tree(
           "<aside class=\"repository-releases\" aria-label=\"Releases\"><h2><a href=\"\{@web_ui.repo_link(repo)}/releases\">Releases</a></h2>"
         if latest_release is Some(release) {
           b <+
-            "<span class=\"status-badge latest-release\">Latest</span><h3><a href=\"\{@web_ui.repo_link(repo)}/releases/\{release.id.to_string()}\">\{release.title}</a></h3><p class=\"path\">\{release.tag}</p><p class=\"muted\">\{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at), relative=true)}</p>"
+            "\{@web_ui.status_badge("latest", "Latest", Passed, extra_class="latest-release")}<h3><a href=\"\{@web_ui.repo_link(repo)}/releases/\{release.id.to_string()}\">\{release.title}</a></h3><p class=\"path\">\{release.tag}</p><p class=\"muted\">\{@web_ui.timestamp(release.published_at.unwrap_or(release.created_at), relative=true)}</p>"
         } else {
           b <+ "<p class=\"muted\">No stable releases published.</p>"
         }
@@ -404,7 +400,6 @@ async fn render_blob(
   manager~ : Bool = false,
 ) -> @moonback.Html {
   let repo = scope.repo
-  let rev = revision.rev
   let path = revision.path
   guard revision.sha is Some(sha) && !path.is_empty() else {
     raise @domain.NotFound(message="file not found")
@@ -442,7 +437,7 @@ async fn render_blob(
     asset_path_map,
     Html(b => {
       b <+
-        "\{@web_ui.render_repo_nav(repo, rev, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, history=true))}"
+        "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, history=true))}"
       b <+
         "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {
@@ -540,10 +535,14 @@ async fn render_commits(
     "\{repo.path()} commits",
     asset_path_map,
     Html(b => {
+      b <+ "\{@web_ui.render_repo_nav(repo, clone_url, https_url~)}"
+      b <+ "<div class=\"content-stack\"><h2>Commits</h2>"
+      if revision.sha is Some(_) {
+        b <+
+          "\{render_branch_picker(@web_ui.repo_link(repo) + "/commits", revision)}"
+      }
       b <+
-        "\{@web_ui.render_repo_nav(repo, revision.rev, clone_url, https_url~)}"
-      b <+
-        "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
+        "<div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
       for commit in commits {
         let href = "\{@web_ui.repo_link(repo)}/commit/\{commit.hash}"
         let short_hash = commit.hash[:12].to_owned()
@@ -595,7 +594,7 @@ async fn render_commit(
     asset_path_map,
     Html(b => {
       b <+
-        "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
+        "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"button-link secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
       b <+
         "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{detail.author}</strong><span class=\"muted\">authored \{@web_ui.timestamp(detail.date, relative=true)}</span>\{@web_ui.committer_credit(detail.committer)}\{render_commit_actions(repo, actions)}</div>"
       b <+

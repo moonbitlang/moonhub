@@ -20,7 +20,7 @@ const icons = {
   'git-branch': 'GitBranch', 'git-commit': 'GitCommitHorizontal',
   'git-pull-request': 'GitPullRequest', globe: 'Globe', grid: 'Grid2X2',
   key: 'KeyRound', lock: 'Lock', 'log-out': 'LogOut', mail: 'Mail', menu: 'Menu',
-  moon: 'Moon', 'panel-left-close': 'PanelLeftClose', 'panel-left-open': 'PanelLeftOpen',
+  minus: 'Minus', moon: 'Moon', 'panel-left-close': 'PanelLeftClose', 'panel-left-open': 'PanelLeftOpen',
   plus: 'Plus', search: 'Search', send: 'Send', settings: 'Settings', terminal: 'Terminal',
   user: 'User', 'user-plus': 'UserPlus', users: 'Users', x: 'X',
 };
