@@ -97,6 +97,7 @@ else if (line.startsWith('ps -q --filter')) {
   }
 }
 else if (line.startsWith('inspect -f {{.State.Running}}')) out('false');
+else if (line.startsWith('inspect -f {{.Image}}')) out(id(1));
 else if (line.startsWith('inspect -f {{.State.Status}}')) out('running');
 else if (line.startsWith('inspect ')) {
   out(containers);

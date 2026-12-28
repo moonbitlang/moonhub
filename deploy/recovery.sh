@@ -165,6 +165,10 @@ finish_backup() {
   docker cp "$id:/data/." - > "$BACKUP_DIR/data.tar"
   id=$(jq -r '.[] | select(.Config.Labels["com.docker.compose.service"] == "ssh") | .Id' "$BACKUP_DIR/containers.json")
   docker cp "$id:/var/lib/moonhub/ssh/." - > "$BACKUP_DIR/ssh-host-keys.tar"
+  if [ -n "${MOONHUB_POSTGRES_BACKUP_COMMAND:-}" ]; then
+    "$MOONHUB_POSTGRES_BACKUP_COMMAND" > "$BACKUP_DIR/postgres.dump"
+    [ -s "$BACKUP_DIR/postgres.dump" ] || { printf 'PostgreSQL backup is empty.\n' >&2; return 1; }
+  fi
   (
     cd "$BACKUP_DIR"
     while IFS= read -r -d '' file; do "${checksum[@]}" "$file"; done < <(find . -type f ! -path ./SHA256SUMS -print0)

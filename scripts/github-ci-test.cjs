@@ -401,7 +401,7 @@ test('runner publication uses AMI and numeric launch template releases independe
   assert.match(ci, /name: tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}[\s\S]*?windows-vm-runner\.zip[\s\S]*windows-vm-runner\.sha256/);
   assert.match(ci, /windows-runner-bundle:[\s\S]*if: inputs\.update-windows-ami[\s\S]*tested-windows-vm-runner-\$\{\{ github\.run_attempt \}\}/);
   assert.match(ci, /inputs\.update-windows-ami && \(github\.event_name != 'pull_request'/);
-  assert.equal((releaseWorkflow.match(/^    environment:/gm) || []).length, 1);
+  assert.equal((releaseWorkflow.match(/^    environment: production$/gm) || []).length, 1);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*REFRESH_RUNNER_IMAGES:[\s\S]*run: node scripts\/github-release\.cjs check/);
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*run: node scripts\/github-release\.cjs finish/);
   assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development/);
@@ -413,6 +413,17 @@ test('runner publication uses AMI and numeric launch template releases independe
   for (const platform of ['windows', 'macos']) {
     assert.ok(ci.includes(`name: ${platform}-vm-runner-\${{ github.sha }}\n          overwrite: true`));
   }
+});
+
+test('the opt-in Alibaba Cloud job uses the shared tested image without gating AWS publication', () => {
+  const [aws, aliyun] = releaseWorkflow.split(/^  deploy-aliyun:$/m);
+  assert.match(aws, /options: \[aws, both, aliyun\]\n\s+default: aws/);
+  assert.match(aws, /needs: \[candidate, checks\]\n    if: inputs\.deployment_target != 'aliyun'/);
+  assert.doesNotMatch(aws, /needs\.deploy-aliyun/);
+  assert.match(aliyun, /needs: \[candidate, checks\]/);
+  assert.match(aliyun, /name: aliyun/);
+  assert.match(aliyun, /needs\.checks\.outputs\.image-artifact[\s\S]*needs\.checks\.outputs\.image-checksum[\s\S]*sha256sum --check --strict[\s\S]*docker load/);
+  assert.doesNotMatch(aliyun, /production\.sh|aws-actions|mooncakes-release|github-release\.cjs/);
 });
 
 test('runner AMI builds follow shared and platform-specific inputs', () => {

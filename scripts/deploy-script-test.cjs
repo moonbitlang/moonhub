@@ -116,6 +116,26 @@ try {
   result = run({ MOONHUB_SWITCH_MARKER: switchMarker });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!fs.existsSync(switchMarker));
+  const dumpCommand = path.join(root, 'bin/postgres-backup');
+  fs.writeFileSync(dumpCommand,
+    '#!/bin/sh\necho postgres-dump >> "$TEST_LOG"\n[ "$TEST_FAIL" != pg-dump ] || exit 1\necho postgres-fixture\n',
+    { mode: 0o755 });
+  const aliyunBackupSettings = { MOONHUB_POSTGRES_BACKUP_COMMAND: dumpCommand, MOONHUB_SWITCH_MARKER: switchMarker,
+    MOONHUB_BACKUP_DIR: path.join(root, 'bin/aliyun-backups') };
+  const failedBackup = run({ ...aliyunBackupSettings, TEST_FAIL: 'pg-dump' });
+  assert.notEqual(failedBackup.status, 0);
+  assert.ok(fs.existsSync(switchMarker));
+  assert.ok(!failedBackup.commands.some(line => line.includes(' moonhub migrate ')));
+  const resumed = run(aliyunBackupSettings);
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.ok(resumed.commands.some(line => line.includes('sha256:' + '1'.repeat(64) + ' node --no-warnings -')));
+  assert.ok(commandIndex(resumed.commands, line => / stop$/.test(line)) < commandIndex(resumed.commands, line => line === 'postgres-dump'));
+  assert.ok(commandIndex(resumed.commands, line => line === 'postgres-dump') < commandIndex(resumed.commands, line => line.includes(' moonhub migrate ')));
+  assert.ok(!fs.existsSync(switchMarker));
+  const [backupName] = fs.readdirSync(aliyunBackupSettings.MOONHUB_BACKUP_DIR).filter(name => !name.startsWith('.'));
+  const databaseBundle = path.join(aliyunBackupSettings.MOONHUB_BACKUP_DIR, backupName);
+  assert.equal(fs.readFileSync(path.join(databaseBundle, 'postgres.dump'), 'utf8'), 'postgres-fixture\n');
+  assert.match(fs.readFileSync(path.join(databaseBundle, 'SHA256SUMS'), 'utf8'), /\.\/postgres\.dump$/m);
   const lines = result.commands;
   assert.ok(lines.some(line => line.endsWith('--wait-timeout 300')));
   const migration = commandIndex(lines, line => line.endsWith('run --rm --no-deps --pull never -T web moonhub migrate --timeout-seconds 600'));

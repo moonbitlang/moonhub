@@ -3,6 +3,11 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      deployment_target:
+        description: Application deployment target
+        type: choice
+        options: [aws, both, aliyun]
+        default: aws
       skip_runner_images:
         description: Deploy the application without building or rolling out runner AMIs
         type: boolean
@@ -35,9 +40,16 @@ jobs:
       runner-only: ${{ steps.baseline.outputs.runner-only }}
     steps:
       - name: Require a development dispatch
+        env:
+          DEPLOYMENT_TARGET: ${{ inputs.deployment_target }}
+          REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
         run: |
           if [[ "$GITHUB_REPOSITORY" != moonbitlang/moonhub || "$GITHUB_REF" != refs/heads/development ]]; then
             echo '::error::Dispatch this workflow on moonbitlang/moonhub development.'
+            exit 1
+          fi
+          if [[ "$DEPLOYMENT_TARGET" == aliyun && "$REFRESH_RUNNER_IMAGES" == true ]]; then
+            echo '::error::An AWS runner image refresh requires an AWS release target.'
             exit 1
           fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -53,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BASELINE_SHA: ${{ vars.RELEASE_BASELINE_SHA }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
-          SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
+          SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images || inputs.deployment_target == 'aliyun' }}
         run: node scripts/github-release.cjs baseline
       - name: Show runner image decision
         env:
@@ -73,6 +85,7 @@ jobs:
   publish:
     name: Publish to production
     needs: [candidate, checks]
+    if: inputs.deployment_target != 'aliyun'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     environment: production
@@ -299,3 +312,75 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/github-release.cjs finish
+
+  deploy-aliyun:
+    name: Deploy to Alibaba Cloud
+    needs: [candidate, checks]
+    if: (inputs.deployment_target == 'both' || inputs.deployment_target == 'aliyun') && needs.candidate.outputs.runner-only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment:
+      name: aliyun
+      url: https://moonhub-dev.moonbit365.cn
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ALIYUN_REGION: ${{ vars.ALIYUN_REGION }}
+      ALIYUN_ACR_INSTANCE_ID: ${{ vars.ALIYUN_ACR_INSTANCE_ID }}
+      ALIYUN_ACR_REPOSITORY: ${{ vars.ALIYUN_ACR_REPOSITORY }}
+      ALIYUN_ECS_INSTANCE_ID: ${{ vars.ALIYUN_ECS_INSTANCE_ID }}
+      ALIYUN_COMMAND_ID: ${{ vars.ALIYUN_COMMAND_ID }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Require the tested application image archive
+        env:
+          IMAGE_ARTIFACT: ${{ needs.checks.outputs.image-artifact }}
+        run: '[[ "$IMAGE_ARTIFACT" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          artifact-ids: ${{ needs.checks.outputs.image-artifact }}
+          path: ${{ runner.temp }}/tested-release
+      - name: Load the tested application image
+        env:
+          IMAGE_CHECKSUM: ${{ needs.checks.outputs.image-checksum }}
+        run: |
+          [[ "$IMAGE_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          archive=$RUNNER_TEMP/tested-release/release-images.tar.gz
+          printf '%s  %s\n' "$IMAGE_CHECKSUM" "$archive" | sha256sum --check --strict
+          docker load --input "$archive"
+      - name: Install the pinned Alibaba Cloud CLI
+        run: |
+          archive=$RUNNER_TEMP/aliyun-cli.tgz
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            https://github.com/aliyun/aliyun-cli/releases/download/v3.3.10/aliyun-cli-linux-3.3.10-amd64.tgz \
+            --output "$archive"
+          printf '%s  %s\n' fdb34aefd7206c5773c53ba9ac7431cb39d2d0d9ee4d8e796aab739426e2cd9d "$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/aliyun-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/aliyun-bin" aliyun
+          echo "$RUNNER_TEMP/aliyun-bin" >> "$GITHUB_PATH"
+      - name: Require the Alibaba Cloud deployment identity
+        env:
+          OIDC_PROVIDER: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          DEPLOY_ROLE: ${{ vars.ALIYUN_DEPLOY_ROLE_ARN }}
+        run: |
+          [[ "$OIDC_PROVIDER" =~ ^acs:ram::[0-9]+:oidc-provider/[A-Za-z0-9_-]+$ ]]
+          [[ "$DEPLOY_ROLE" =~ ^acs:ram::[0-9]+:role/[A-Za-z0-9_-]+$ ]]
+      - uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          role-to-assume: ${{ vars.ALIYUN_DEPLOY_ROLE_ARN }}
+          role-session-expiration: 3600
+          role-session-name: moonhub-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish the tested Web/SSH image to ACR
+        id: image
+        run: bash deploy/aliyun-publish-image.sh
+      - name: Deploy and verify Alibaba Cloud
+        env:
+          ALIYUN_IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: node scripts/aliyun-deploy.cjs
