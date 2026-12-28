@@ -106,6 +106,9 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
   const controller = new AbortController(); request = controller;
   const sequence = ++serial;
   submitting = mutation;
+  // The recovery response contains the submitted body and location.
+  const inlineForm = mutation && options.form?.matches('[data-inline-form]') ? options.form : undefined;
+  if (inlineForm) inlineForm.inert = true;
   document.documentElement.setAttribute('aria-busy', 'true');
   const position: [number, number] = [scrollX, scrollY];
   positions.set(historyIndex, position);
@@ -173,6 +176,7 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     feedback('The result could not be loaded. Check the page before submitting again; your text is preserved.');
     console.error('Navigation failed', error);
   } finally {
+    if (inlineForm) inlineForm.inert = false;
     if (sequence === serial) {
       submitting = false; committing = false; request = undefined;
       document.documentElement.removeAttribute('aria-busy'); finishForms();

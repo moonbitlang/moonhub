@@ -430,10 +430,19 @@ test('inline server errors reopen the original editor and retain a read-only rec
   await expect(page.locator('[data-inline-form] input[name=path]')).toHaveAttribute('type', 'hidden');
 });
 
-for (const submission of ['enhanced', 'native']) {
+for (const submission of ['enhanced', 'native', 'native without draft storage']) {
   test('an unavailable inline file keeps the draft after ' + submission + ' submission', async ({ page }) => {
-    const branch = submission === 'native' ? 'pr-ux-inline-missing-file-native' : 'pr-ux-inline-missing-file';
-    const url = await createPR(page, branch);
+    const blockedStorage = submission === 'native without draft storage';
+    if (blockedStorage) {
+      await page.addInitScript(() => {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('moonhub.draft:')) throw new DOMException('Draft storage unavailable', 'QuotaExceededError');
+          setItem.call(this, key, value);
+        };
+      });
+    }
+    const url = await createPR(page, 'pr-ux-inline-missing-file-' + submission.replaceAll(' ', '-'));
     await page.getByRole('link', { name: /^Files changed/ }).click();
     const main = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'main.mbt' }) });
     const line = main.getByRole('button', { name: 'new line 2', exact: true });
@@ -447,12 +456,33 @@ for (const submission of ['enhanced', 'native']) {
     await page.keyboard.insertText(draft);
     await expect(body).toHaveValue(draft);
     await form.locator('[name=file_id]').evaluate((field, value) => { (field as HTMLInputElement).value = value; }, missingFile);
-    if (submission === 'native') await form.evaluate(node => node.setAttribute('data-native-navigation', ''));
+    let pending: Route | undefined;
+    if (submission === 'enhanced') await page.route(url + '/inline-comment?*', route => { pending = route; });
+    else await form.evaluate(node => node.setAttribute('data-native-navigation', ''));
     await form.getByRole('button', { name: 'Comment', exact: true }).click();
+    if (submission === 'enhanced') {
+      await expect.poll(() => pending?.request().method()).toBe('POST');
+      await expect(form).toHaveAttribute('inert', '');
+      await form.locator('.CodeMirror textarea').evaluate(node => (node as HTMLTextAreaElement).focus());
+      await page.keyboard.insertText('Edit after submission');
+      await expect(body).toHaveValue(draft);
+      await pending!.continue();
+    }
     await expect(composer.getByRole('alert')).toContainText('The saved file is unavailable in this comparison.');
     await expect(composer.locator('.inline-recovery-location')).toHaveText('Saved location: main.mbt · new lines 2–2.');
     await expect(body).toHaveValue(draft);
     await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
+    if (blockedStorage) {
+      const leaving = page.waitForEvent('dialog');
+      const openChanges = page.getByRole('link', { name: 'Back to changes', exact: true }).click();
+      const dialog = await leaving;
+      expect(dialog.type()).toBe('beforeunload');
+      await dialog.accept();
+      await openChanges;
+      await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
+      await expect(line).toBeVisible();
+      return;
+    }
     await page.getByRole('link', { name: 'Back to changes', exact: true }).click();
     await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
     await expect(body).toHaveValue(draft);
