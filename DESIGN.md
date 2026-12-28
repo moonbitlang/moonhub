@@ -167,14 +167,15 @@ collapsed to (64px), and a fluid workspace. Default page padding is
 task regions. Forms are bounded at (720px), increasing to (760px) on very wide
 screens. Code and diffs use available width. Sidebar preference persists locally.
 
-MR detail has a flexible main column and a (280px) readiness column separated
-by a light vertical rule, with a (32px) gap. The side column is sticky and holds
-merge status, checks, reviewers, review composition and preferences. At (1100px)
-and below it moves before the main content; at (700px) and below it becomes one
-column and enhanced reviewer details start collapsed.
+The MR discussion tab and Issue detail have a flexible main column and a
+sticky (280px) sidebar separated by a light vertical rule, with a (32px) gap.
+At (1100px) and below, these sidebars follow the main content in two columns.
+In the repository shell, sidebar sections stack in one column at (900px) and
+below. The MR commits and changes tabs have no sidebar.
 
-Pipeline detail has (190px) job navigation beside selected output. At (700px)
-and below navigation moves above logs. Logs use natural page scrolling without
+Actions run detail has (288px) navigation beside the run summary or selected
+job output. At (900px) and below, navigation moves above the content and can
+be collapsed. Logs use natural page scrolling without
 a fixed-height vertical scroller. Diff navigation uses a (150px) column, changing
 to a compact horizontal file strip on phones; its code canvas retains bounded
 code-view scrolling.

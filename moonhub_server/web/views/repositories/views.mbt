@@ -595,7 +595,7 @@ async fn render_commit(
     asset_path_map,
     Html(b => {
       b <+
-        "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
+        "<section class=\"commit-detail\"><div class=\"commit-title\"><h1>Commit <code>\{short}</code></h1><a class=\"button-link secondary-button\" href=\"\{base}/tree/\{sha}\">Browse files</a></div>"
       b <+
         "<div class=\"pr-commit-meta\"><span class=\"pr-commit-avatar\" aria-hidden=\"true\">\{initial}</span><strong>\{detail.author}</strong><span class=\"muted\">authored \{@web_ui.timestamp(detail.date, relative=true)}</span>\{@web_ui.committer_credit(detail.committer)}\{render_commit_actions(repo, actions)}</div>"
       b <+

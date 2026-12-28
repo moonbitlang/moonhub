@@ -6,6 +6,7 @@ export function mountShell(signal: AbortSignal) {
   const sidebar = document.querySelector<HTMLElement>("#app-sidebar");
   const main = document.querySelector<HTMLElement>("#main-content");
   const header = document.querySelector<HTMLElement>(".site-header");
+  const repositoryTabs = document.querySelector<HTMLElement>(".repository-tabs");
   const globalMenu = document.querySelector<HTMLDetailsElement>('.global-navigation');
   const openButton = document.querySelector<HTMLButtonElement>("[data-sidebar-open]");
   const collapseButton = document.querySelector<HTMLButtonElement>("[data-sidebar-collapse]");
@@ -31,6 +32,7 @@ export function mountShell(signal: AbortSignal) {
     if (scrim) scrim.hidden = !open;
     if (main) main.inert = open;
     if (header) header.inert = open;
+    if (repositoryTabs) repositoryTabs.inert = open;
     if (mobile.matches) sidebar.inert = !open;
     if (open) {
       sidebar.setAttribute("role", "dialog");

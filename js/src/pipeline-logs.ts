@@ -31,7 +31,19 @@ export function mountPipelineLogs(signal: AbortSignal) {
   const error = run.querySelector<HTMLElement>('[data-update-error]')!;
   const summary = run.querySelector<HTMLElement>('[data-run-summary]')!;
   const navigation = run.querySelector<HTMLDetailsElement>('.run-navigation')!;
-  if (matchMedia('(max-width: 899px)').matches) navigation.open = false;
+  const mobile = matchMedia('(max-width: 900px)');
+  let mobileNavigationOpen = false;
+  function setNavigationOpen(open: boolean) {
+    if (!open && navigation.querySelector('.job-navigation :focus')) {
+      navigation.querySelector('summary')!.focus();
+    }
+    navigation.open = open;
+  }
+  setNavigationOpen(!mobile.matches);
+  mobile.addEventListener('change', event => {
+    if (!event.matches) mobileNavigationOpen = navigation.open;
+    setNavigationOpen(!event.matches || mobileNavigationOpen);
+  }, { signal });
   let selected = '';
   let pendingLine: { job: string; step: string; line: number } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -68,7 +80,7 @@ export function mountPipelineLogs(signal: AbortSignal) {
       if (id ? link.dataset.jobSelect === id : link.hasAttribute('data-run-summary-link') && !link.getAttribute('href')?.includes('#')) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
-    if (matchMedia('(max-width: 899px)').matches) navigation.open = false;
+    if (url && mobile.matches) setNavigationOpen(false);
     const job = jobs.get(id);
     if (job) renderLog(job);
   }

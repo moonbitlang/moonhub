@@ -131,7 +131,7 @@ async function main() {
   }
   await setup.close();
   const active = attempts[0];
-  for (const width of [1440, 1280, 390]) {
+  for (const width of [1440, 1280, 900, 390]) {
     // Keep both simulated runners leased while checking multiple viewports.
     for (const attempt of attempts) await api(attempt.endpoint + '/heartbeat', attempt.token);
     const ctx = await context({ viewport: { width, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -152,11 +152,27 @@ async function main() {
     assert.ok((await page.locator('[data-run-summary]').textContent()).includes('Build and test'));
     assert.ok((await page.locator('[data-run-summary]').textContent()).includes('Deploy preview'));
     await page.screenshot({ path: path.join(output, `summary-running-${width}.png`), fullPage: true });
+    const navigation = page.locator('.run-navigation');
+    const toggle = page.locator('.run-navigation > summary');
+    const jobLinks = navigation.locator('.job-navigation [data-job-select]');
+    assert.equal(await navigation.evaluate(e => e.open), width > 900, 'initial run navigation state');
+    if (width === 900) {
+      await page.setViewportSize({ width: 901, height: 900 });
+      await page.locator('.run-navigation[open]').waitFor();
+      await jobLinks.first().focus();
+      await page.setViewportSize({ width: 900, height: 900 });
+      await page.locator('.run-navigation:not([open])').waitFor();
+      assert.ok(await toggle.evaluate(e => e === document.activeElement), 'resize hid the focused link');
+    }
     async function selectJob(index) {
-      if (width < 900 && !await page.locator('.run-navigation').evaluate(e => e.open)) await page.locator('.run-navigation > summary').click();
-      await page.locator('.job-navigation [data-job-select]').nth(index).click();
+      if (width <= 900 && !await navigation.evaluate(e => e.open)) await toggle.click();
+      await jobLinks.nth(index).click();
     }
     await selectJob(0);
+    if (width === 900) {
+      assert.equal(await navigation.evaluate(e => e.open), false, 'job selection should close navigation');
+      assert.ok(await toggle.evaluate(e => e === document.activeElement), 'job selection hid the focused link');
+    }
     const job = page.locator('[data-pipeline-job]').nth(0);
     const check = job.locator('[data-step-id="check"]');
     const prepare = job.locator('[data-step-id="setup"]');
@@ -228,7 +244,7 @@ async function main() {
     await page.waitForResponse(r => r.url() === base + route + '/live/updates');
     assert.equal(await search.inputValue(), `needle ${width}`);
     assert.equal(await search.evaluate(e => e === document.activeElement), true, 'polling stole search focus');
-    if (width >= 900) assert.ok(await page.evaluate(() => document.querySelector('.job-navigation').getBoundingClientRect().top >= document.querySelector('.repository-tabs').getBoundingClientRect().bottom), 'sticky run navigation overlaps repository tabs');
+    if (width > 900) assert.ok(await page.evaluate(() => document.querySelector('.job-navigation').getBoundingClientRect().top >= document.querySelector('.repository-tabs').getBoundingClientRect().bottom), 'sticky run navigation overlaps repository tabs');
     await page.screenshot({ path: path.join(output, `job-search-${width}.png`), fullPage: false });
     await check.locator('summary').click();
     await page.waitForFunction(() => document.querySelector('[data-pipeline-job] [data-log-matches]').textContent === '0/0');
