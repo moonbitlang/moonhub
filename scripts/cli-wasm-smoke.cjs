@@ -12,12 +12,15 @@ const moduleRoot = path.join(root, 'moonhub');
 const version = fs.readFileSync(path.join(moduleRoot, 'moon.mod'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)[1];
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-wasm-'));
 const token = 'mh_' + randomBytes(32).toString('hex');
-const tokenFile = path.join(temp, 'token');
-fs.writeFileSync(tokenFile, token, { mode: 0o600 });
+const windows = process.platform === 'win32';
+const accept = '--accept-inherited-permissions';
+const tokenFile = path.join(temp, '令牌 file');
+fs.writeFileSync(tokenFile, '\uFEFF  ' + token + '\r\n', { mode: 0o600 });
 const env = {
   ...process.env,
-  HOME: temp,
-  XDG_CONFIG_HOME: path.join(temp, 'config'),
+  HOME: windows ? undefined : temp,
+  XDG_CONFIG_HOME: windows ? undefined : path.join(temp, 'config'),
+  ...(windows && { LOCALAPPDATA: path.join(temp, '配置 folder'), USERPROFILE: temp, APPDATA: path.join(temp, 'roaming') }),
   MOONHUB_TOKEN: '',
   MOONHUB_SERVER: '',
 };
@@ -93,11 +96,12 @@ let nextResponse;
 const server = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
+  const bytes = Buffer.concat(chunks);
   requests.push({
     method: request.method,
     url: request.url,
     authorized: request.headers.authorization === 'Bearer ' + token,
-    body: Buffer.concat(chunks).toString('utf8'),
+    bytes, body: bytes.toString('utf8'),
   });
   response.setHeader('Content-Type', 'application/json');
   if (request.headers.authorization !== 'Bearer ' + token) {
@@ -234,14 +238,29 @@ const server = http.createServer(async (request, response) => {
   }
 });
 
-async function cli(args, expected = 0, extraEnv = {}) {
+function assertPermissions(file, mode) {
+  if (windows) {
+    assert.match(execFileSync('icacls.exe', [file], { encoding: 'utf8' }), /\(I\)/, 'expected an inherited ACL');
+  } else {
+    assert.equal(fs.statSync(file).mode & 0o777, mode);
+  }
+}
+
+async function cli(args, expected = 0, extraEnv = {}, gitBash = false) {
   const command = native ? executable : published ? 'moonx' : 'moonrun';
-  const child = spawn(command, native ? args : [executable, '--', ...args], {
+  const argv = native ? [...args] : [executable, '--', ...args];
+  let program = command;
+  if (gitBash) {
+    const git = execFileSync('where.exe', ['git.exe'], { encoding: 'utf8' }).split(/\r?\n/)[0];
+    program = path.resolve(path.dirname(git), '..', 'bin', 'bash.exe');
+    argv.unshift('--noprofile', '--norc', '-c', 'MSYS_NO_PATHCONV=1 "$@"', 'bash', command);
+  }
+  const child = spawn(program, argv, {
     cwd: temp, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '', stderr = '';
-  child.stdout.on('data', data => { stdout += data; });
-  child.stderr.on('data', data => { stderr += data; });
+  child.stdout.setEncoding('utf8').on('data', data => { stdout += data; });
+  child.stderr.setEncoding('utf8').on('data', data => { stderr += data; });
   const timeout = setTimeout(() => child.kill('SIGKILL'), 40000);
   let code;
   try {
@@ -256,7 +275,7 @@ async function cli(args, expected = 0, extraEnv = {}) {
   for (const hidden of [unapproved, delegatedValue]) {
     assert.ok(!stdout.includes(hidden) && !stderr.includes(hidden), 'CLI exposed credential data');
   }
-  assert.equal(code, expected, stdout + stderr);
+  assert.equal(code, expected, args.slice(0, 3).join(' ') + '\n' + stdout + stderr);
   return { stdout, stderr };
 }
 
@@ -327,18 +346,78 @@ async function main() {
   const localSetup = await cli(['auth', 'setup', '--server', base, '--allow-http']);
   const setupCommands = localSetup.stdout.split('\n')
     .map(line => line.trim()).filter(line => line.startsWith('moonx '))
-    .map(line => line.split(/\s+/).slice(2).map(value => value === '/path/to/moonhub.token' ? tokenFile : value));
+    .map(line => line.split(/\s+/).slice(2).map(value => ['/path/to/moonhub.token', '.\\moonhub.token'].includes(value) ? tokenFile : value));
   assert.equal(setupCommands.length, 2);
   assert.ok(setupCommands.every(args => args.includes('--allow-http')));
   assert.equal(JSON.parse((await cli([...setupCommands[0], '--json'])).stdout).username, 'fixture');
   assert.equal(JSON.parse((await cli(setupCommands[1])).stdout).username, 'fixture');
-  const credentials = path.join(env.XDG_CONFIG_HOME, 'moonhub/auth.json');
-  assert.equal(JSON.parse(fs.readFileSync(credentials, 'utf8')).server, base);
-  if (process.platform !== 'win32') {
-    assert.equal(fs.statSync(path.dirname(credentials)).mode & 0o777, 0o700);
-    assert.equal(fs.statSync(credentials).mode & 0o777, 0o600);
+  const credentials = path.join(windows ? env.LOCALAPPDATA : env.XDG_CONFIG_HOME, 'moonhub/auth.json');
+  const login = ['auth', 'login', ...connection];
+  const status = ['auth', 'status', '--allow-http', '--json'];
+  const checkLogin = async (file, overrides = {}) => {
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).server, base);
+    assertPermissions(path.dirname(file), 0o700);
+    assertPermissions(file, 0o600);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['auth.json']);
+    assert.equal(JSON.parse((await cli(status, 0, overrides)).stdout).username, 'fixture');
+  };
+  await checkLogin(credentials);
+  const again = await cli(login.slice(0, -1));
+  assert.match(again.stdout, windows ? /inherited Windows permissions/ : /private permissions/);
+  fs.writeFileSync(credentials, '{broken');
+  assert.match((await cli(status, 2)).stderr, /invalid credential file/);
+  await cli(['api', 'GET', '/user', ...connection]);
+  await cli([...login, accept]);
+  await checkLogin(credentials);
+
+  const requireAcceptance = async (args, file, overrides = {}) => {
+    const before = requests.length;
+    const { error } = JSON.parse((await cli(args, 2, overrides)).stderr);
+    assert.equal(error.code, 'invalid_input');
+    assert.match(error.message, /--accept-inherited-permissions/);
+    assert.equal(requests.length, before);
+    assert.equal(fs.existsSync(file), false);
+  };
+  const custom = path.join(temp, 'custom config');
+  const home = path.join(temp, 'home');
+  const noLocal = { LOCALAPPDATA: '' };
+  // libuv restores the real USERPROFILE on Windows if it is omitted.
+  const noProfile = { ...noLocal, USERPROFILE: '' };
+  const fallback = { ...noProfile, APPDATA: '', HOME: home, XDG_CONFIG_HOME: '' };
+  if (windows) {
+    // Fail closed before testing a write with the profile fallback disabled.
+    execFileSync(process.execPath, ['-e', 'if (process.env.USERPROFILE || process.env.LOCALAPPDATA) process.exit(1)'],
+      { env: { ...env, ...noProfile } });
   }
-  assert.equal(JSON.parse((await cli(['auth', 'status', '--allow-http', '--json'])).stdout).username, 'fixture');
+  const locations = [
+    [{ XDG_CONFIG_HOME: custom }, custom, true],
+    [fallback, path.join(home, '.config'), true],
+  ];
+  if (windows) {
+    locations.push([noLocal, path.join(temp, 'AppData/Local'), false], [noProfile, env.APPDATA, false]);
+    await cli(['api', 'GET', '/user', '--allow-http', '--json'], 0, {}, true);
+  }
+  for (const [overrides, directory, customPath] of locations) {
+    const file = path.join(directory, 'moonhub/auth.json');
+    if (windows && customPath) await requireAcceptance(login, file, overrides);
+    await cli(customPath ? [...login, accept] : login, 0, overrides);
+    await checkLogin(file, overrides);
+    await cli(['auth', 'logout'], 0, overrides);
+    assert.equal(fs.existsSync(file), false);
+  }
+  for (const invalid of windows ? ['relative', 'C:local', '\\local', '/local', '\\\\host'] : ['relative']) {
+    const result = await cli([...login, accept], 2, { XDG_CONFIG_HOME: invalid });
+    assert.match(JSON.parse(result.stderr).error.message, /absolute/);
+  }
+  const blocked = path.join(temp, 'blocked');
+  fs.mkdirSync(path.join(blocked, 'moonhub/auth.json'), { recursive: true });
+  const failedSave = await cli([...login, accept], 2, { XDG_CONFIG_HOME: blocked });
+  assert.match(JSON.parse(failedSave.stderr).error.message, /save local credentials/);
+  assert.deepEqual(fs.readdirSync(path.join(blocked, 'moonhub')), ['auth.json']);
+  const linked = path.join(temp, 'linked');
+  fs.mkdirSync(linked);
+  fs.symlinkSync(path.dirname(credentials), path.join(linked, 'moonhub'), windows ? 'junction' : 'dir');
+  assert.match((await cli([...login, accept], 2, { XDG_CONFIG_HOME: linked })).stderr, /symlink/);
   await cli(['--json', 'inbox', '--allow-http']);
   assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
   await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
@@ -355,8 +434,8 @@ async function main() {
   const queried = await cli([...api, 'get', '/fixture?value=a%20b&value=c%26d', '--allow-http']);
   assert.equal(queried.stdout.trim(), '{"id":9007199254740993}');
   const apiInput = path.join(temp, 'api-input.json');
-  const rawJson = '{ "large": 9007199254740993, "active": true }\n';
-  fs.writeFileSync(apiInput, rawJson);
+  const rawJson = '  { "large": 9007199254740993, "active": true }\r\n';
+  fs.writeFileSync(apiInput, '\uFEFF' + rawJson);
   const patched = await cli([...api, 'PATCH', '/fixture/patch', '--input', apiInput, ...savedLogin]);
   assert.match(patched.stdout, /9007199254740993/);
   assert.equal(requests.at(-1).body, rawJson);
@@ -395,6 +474,11 @@ async function main() {
   await cli([...api, 'GET', '/user', '--input', apiInput, ...savedLogin], 2);
   await cli([...api, 'PATCH', '/fixture/patch', '--field', 'malformed', ...savedLogin], 2);
   await cli([...api, 'PATCH', '/fixture/patch', '--field', 'name=a', '--input', apiInput, ...savedLogin], 2);
+  for (const bom of [[0xff, 0xfe], [0xfe, 0xff]]) {
+    fs.writeFileSync(apiInput, Buffer.from([...bom, 0, 123]));
+    const utf16 = await cli([...api, 'POST', '/fixture', '--input', apiInput, ...savedLogin], 2);
+    assert.match(JSON.parse(utf16.stderr).error.message, /UTF-16.*UTF-8/);
+  }
   fs.writeFileSync(apiInput, '{invalid');
   await cli([...api, 'POST', '/fixture', '--input', apiInput, ...savedLogin], 2);
   assert.equal(requests.length, beforeInvalidApi);
@@ -404,7 +488,7 @@ async function main() {
   const missingFile = await cli(['issue', 'create', '--repo', 'fixture/demo', '--title', 'A title', '--body-file', path.join(temp, 'missing.md'), ...connection], 2);
   assert.match(missingFile.stderr, /Cannot read --body-file/);
   const bodyFile = path.join(temp, 'body.md');
-  fs.writeFileSync(bodyFile, 'Wasm reads UTF-8: 月亮\n');
+  fs.writeFileSync(bodyFile, '\uFEFFWasm reads UTF-8: 月亮\r\n');
   await cli(['issue', 'create', '--repo', 'fixture/demo', '--title', 'Wasm CLI', '--body-file', bodyFile, ...connection]);
   const created = requests.at(-1);
   assert.equal(created.method, 'POST');
@@ -449,7 +533,7 @@ async function main() {
   assert.equal(JSON.parse(tree.stdout).items[0].name, 'a & b.mbt');
   const fileArgs = ['repo', 'file', 'src/a & b.mbt', '--ref', 'release/stable'];
   assert.equal(JSON.parse((await cli([...fileArgs, ...connection])).stdout).content, 'fixture\n');
-  assert.equal((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, 'fixture\n');
+  assert.match((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, /^fixture\r?\n$/);
   const log = await cli(['repo', 'log', ...connection]);
   assert.equal(JSON.parse(log.stdout).items[0].subject, 'Initial commit');
   const pushMirror = (...args) => cli(['mirror', ...args, '--repo', 'fixture/demo', ...connection])
@@ -580,7 +664,7 @@ async function main() {
     await cli([...hookArgs, ...repoArgs], 2);
   }
   assert.equal(requests.length, beforePage);
-  fs.writeFileSync(notes, JSON.stringify({ ...hook, secret: unapproved }));
+  fs.writeFileSync(notes, '\uFEFF' + JSON.stringify({ ...hook, secret: unapproved }));
   await cli([...hookArgs, ...repoArgs], 1);
   const createdHook = await respond(hookArgs, { ...hook, id: '1', version: '1', secret: unapproved, future: 1 });
   assert.equal(JSON.parse(createdHook.stdout).future, 1);
@@ -591,6 +675,37 @@ async function main() {
   await respond(createRelease, release);
   assert.deepEqual(JSON.parse(requests.at(-1).body), { tag: 'v1', title: 'v1', target: 'HEAD',
     body: fs.readFileSync(notes, 'utf8'), draft: true, prerelease: false });
+  const exactText = '\uFEFF  月亮\r\n';
+  fs.writeFileSync(notes, exactText);
+  await respond(createRelease, release);
+  assert.equal(JSON.parse(requests.at(-1).body).body, exactText);
+  await respond(['variable', 'set', 'REGION', '--version', '0', '--body-file', notes],
+    { name: 'REGION', value: exactText, version: '1', created_at: 'a', updated_at: 'b' });
+  assert.equal(JSON.parse(requests.at(-1).body).value, exactText);
+  await cli(['secret', 'set', 'TOKEN', '--branch', 'main', '--workflow', 'ci.yml', '--version', '1', '--body-file', notes, ...repoArgs]);
+  assert.equal(JSON.parse(requests.at(-1).body).value, exactText);
+
+  for (const upload of [['attachment', 'upload'], ['release', 'upload', '1']]) {
+    const missing = await cli([...upload, '--file', path.join(temp, 'missing.bin'), ...repoArgs], 2);
+    assert.match(JSON.parse(missing.stderr).error.message, /Cannot open --file/);
+  }
+  const folder = path.join(temp, '本地 目录');
+  const name = '月亮 demo.bin';
+  const filePath = path.join(folder, name);
+  const data = Buffer.from([0xff, 0xfe, 0, 13, 10, 0x80]);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(filePath, data);
+  const media_type = 'application/octet-stream';
+  for (const local of [filePath, ...(windows ? [folder + '/' + name] : [])]) {
+    await respond(['attachment', 'upload', '--file', local],
+      { id: '1', filename: name, byte_size: '6', media_type, markdown: 'link', url: '/file' });
+    assert.equal(requests.at(-1).url, repositoryPrefix + '/attachments?filename=' + encodeURIComponent(name));
+    assert.deepEqual(requests.at(-1).bytes, data);
+    await respond(['release', 'upload', '1', '--file', local],
+      { id: '2', release_id: '1', name, label: '', size: '6', media_type, digest: 'abc', created_at: 'a' });
+    assert.equal(requests.at(-1).url, repositoryPrefix + '/releases/1/assets?name=' + encodeURIComponent(name) + '&label=');
+    assert.deepEqual(requests.at(-1).bytes, data);
+  }
   await respond(['release', 'publish', '1'], release);
   assert.deepEqual(JSON.parse(requests.at(-1).body), { latest: true });
   fs.writeFileSync(notes, '');
@@ -699,7 +814,7 @@ async function main() {
   fs.writeFileSync(inputPath, '{"version":"1.2.3","release":true,"count":2.5}');
   await cli(dispatch);
   assert.deepEqual(JSON.parse(requests.at(-1).body), { branch: 'main', workflow: 'ci.yml', inputs: { version: '1.2.3', release: true, count: 2.5 } });
-  fs.writeFileSync(inputPath, '{"count":0.1234567890123456789}');
+  fs.writeFileSync(inputPath, '\uFEFF{"count":0.1234567890123456789}\r\n');
   await cli(dispatch);
   assert.match(requests.at(-1).body, /"count":0\.1234567890123456789/);
   const beforeInvalid = requests.length;
@@ -709,6 +824,8 @@ async function main() {
   assert.equal(requests.length, beforeInvalid);
   const delegatedFile = path.join(temp, 'delegated.token');
   const issueToken = ['auth', 'token', 'create', '--repo', 'fixture/demo', '--name', 'review', '--permission', 'read', '--minutes', '60', '--output', delegatedFile, ...connection];
+  if (windows) await requireAcceptance(issueToken, delegatedFile);
+  issueToken.splice(3, 0, accept);
   // A personal access token must never be saved as a delegated credential.
   nextResponse = JSON.stringify({
     id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00',
@@ -724,11 +841,12 @@ async function main() {
   assert.deepEqual(JSON.parse(issued.stdout), { id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00' });
   assert.deepEqual(JSON.parse(requests.at(-1).body), { name: 'review', permission: 'read', minutes: '60' });
   assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
-  assert.equal(fs.statSync(delegatedFile).mode & 0o777, 0o600);
+  assertPermissions(delegatedFile, 0o600);
   await cli(issueToken.slice(0, -1).map(arg => arg === delegatedFile ? delegatedFile + '.text' : arg));
   const beforeDuplicateToken = requests.length;
   await cli(issueToken, 2);
   assert.equal(requests.length, beforeDuplicateToken);
+  assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
   const ruleFile = path.join(temp, 'branch-policy.json');
   const rule = { required_approvals: '1', allow_self_approval: false, required_checks: [] };
   const setRule = ['branch-protection', 'set', 'release/stable', '--rules-file', ruleFile, ...connection];
@@ -742,7 +860,7 @@ async function main() {
     await cli(setRule, 2);
     assert.equal(requests.length, beforeRule);
   }
-  fs.writeFileSync(ruleFile, JSON.stringify(rule));
+  fs.writeFileSync(ruleFile, '\uFEFF' + JSON.stringify(rule));
   assert.deepEqual(JSON.parse((await cli(setRule)).stdout), { branch: 'release/stable', protected: true });
   assert.deepEqual(JSON.parse(requests.at(-1).body), rule);
   assert.equal(requests.at(-1).method, 'POST');
@@ -757,7 +875,7 @@ async function main() {
   const addKey = ['ssh-key', 'add', '--title', 'Fixture', '--key-file', keyFile, ...connection];
   assert.match((await cli(addKey, 2)).stderr, /Ed25519 public key/);
   assert.equal(requests.length, beforeKey);
-  fs.writeFileSync(keyFile, publicKey + ' local-comment\n');
+  fs.writeFileSync(keyFile, '\uFEFF  ' + publicKey + ' local-comment\r\n');
   assert.deepEqual(JSON.parse((await cli(addKey)).stdout), sshKey);
   assert.deepEqual(JSON.parse(requests.at(-1).body), { title: 'Fixture', public_key: publicKey });
   for (const command of [

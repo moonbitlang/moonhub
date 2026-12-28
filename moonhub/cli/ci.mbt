@@ -131,6 +131,7 @@ async fn read_dispatch_inputs(path : String) -> @dispatch.DispatchInputs {
     path,
     @dispatch.MaxBytes.to_int64(),
     "--inputs-file",
+    ignore_bom=true,
   )
   let value = @json.parse(text, preserve_number_repr=true) catch {
     (_ : @json.ParseError) =>

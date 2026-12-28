@@ -157,25 +157,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Install production MoonBit version
+      - name: Test Windows CLI
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $pin = [regex]::Match((Get-Content deploy/base.Dockerfile -Raw), '(?m)^ARG MOONBIT_VERSION=(\S+)\r?$').Groups[1].Value
-          if (-not $pin) { throw 'Missing production MoonBit pin' }
-          $env:MOONBIT_INSTALL_VERSION = $pin
-          Invoke-WebRequest https://cli.moonbitlang.com/install/powershell.ps1 -OutFile "$env:RUNNER_TEMP/install-moonbit.ps1"
-          & "$env:RUNNER_TEMP/install-moonbit.ps1"
-          if (-not $?) { throw 'MoonBit installation failed' }
-          "$env:USERPROFILE/.moon/bin" >> $env:GITHUB_PATH
+        run: ./scripts/test-windows-cli.ps1
       - name: Build Windows worker and task runtime
         shell: pwsh
-        run: |
-          moon update
-          if ($LASTEXITCODE -ne 0) { throw 'Mooncakes index failed' }
-          node scripts/resolve-dependencies.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed' }
-          ./scripts/build-windows-runner.ps1
+        run: ./scripts/build-windows-runner.ps1
       - name: Test Windows paths, shells, actions and process cleanup
         shell: pwsh
         run: |

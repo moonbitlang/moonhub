@@ -13,7 +13,8 @@ fn command() -> @argparse.Command {
       "MR descriptions can use Closes #123 to close an issue after merge.\n" +
       "Exit codes: 0 success/help, 1 failed operation or wait, 2 invalid input or missing setup.\n" +
       "Automation: MOONHUB_SERVER, MOONHUB_TOKEN, MOONHUB_REPOSITORY; --json prints API JSON and structured errors.\n" +
-      "Credentials: $XDG_CONFIG_HOME/moonhub/auth.json (default $HOME/.config/moonhub/auth.json).",
+      "Unix credentials: $XDG_CONFIG_HOME/moonhub/auth.json (default $HOME/.config/moonhub/auth.json).\n" +
+      "Windows credentials: moonhub\\auth.json under XDG_CONFIG_HOME, LOCALAPPDATA, USERPROFILE\\AppData\\Local, APPDATA or HOME\\.config, in that order.",
     version="moonhub \{CLI_VERSION}",
     arg_required_else_help=true,
     subcommand_required=true,

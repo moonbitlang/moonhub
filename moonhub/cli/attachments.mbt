@@ -34,20 +34,28 @@ async fn upload_attachment(
   allow_http~ : Bool,
 ) -> Unit {
   let path = required(options, "file")
-  guard @fs.kind(path, follow_symlink=false) is Regular &&
-    @domain.valid_attachment_size("", @fs.file_size(path)) else {
+  let (file, size) = open_upload(path)
+  defer file.close()
+  guard @domain.valid_attachment_size("", size) else {
     raise Invalid(
       "attachment must be a regular file between 1 byte and \{@domain.MAX_ATTACHMENT_BYTES / 1048576} MiB",
     )
   }
-  let filename = path.split("/").collect().last().unwrap().to_owned()
+  let filename = @path.Path(path).basename().to_owned()
+  let data = file.read_exactly(size.to_int()) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ =>
+      raise Invalid(
+        "Cannot read --file. Check that the attachment is still available.",
+      )
+  }
   let result = request(
     server,
     token,
     "\{base}/attachments?filename=\{escape(filename)}",
     None,
     allow_http~,
-    raw_body=@fs.read_file(path).binary(),
+    raw_body=data,
   )
   let (result, attachment) : (Json, @v1.Attachment) = checked_output(result)
   if options.flags.get("json").unwrap_or(false) {

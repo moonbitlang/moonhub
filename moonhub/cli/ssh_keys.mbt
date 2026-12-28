@@ -66,6 +66,7 @@ async fn run_ssh_key(
           required(options, "key-file"),
           16384L,
           "--key-file",
+          ignore_bom=true,
         )
         .trim()
         .to_owned()

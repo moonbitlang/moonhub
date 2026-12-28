@@ -22,8 +22,10 @@ fn auth_command() -> @argparse.Command {
       ),
       @argparse.Command(
         "login",
+        flags=[inherited_permissions_flag()],
         about=(
-          #|Verify a token and save a private local login.
+          #|Verify a token and save a local login. Windows inherits directory permissions.
+          #|On Windows, XDG_CONFIG_HOME and the HOME\.config fallback require --accept-inherited-permissions.
           #|Example: moonhub auth login --server https://moonhub.example --token-file moonhub.token
         ),
       ),
@@ -59,51 +61,174 @@ fn setup_instructions(server : String) -> String {
   } else {
     ""
   }
+  let token_path = if @async.platform is Windows {
+    ".\\moonhub.token"
+  } else {
+    "/path/to/moonhub.token"
+  }
   "Setup:\n" +
   "  1. Sign in to \{server} in your browser.\n" +
   "     Open \{server}/-/settings/tokens (Account > Access tokens).\n" +
   "     Create a token: read for browsing, write for comments/edits, execute for CI, merge for merging, ssh for SSH keys.\n" +
   "     Execute and merge permissions are independent; repository roles still apply.\n" +
   "  2. Copy the token (shown once) to a private file; on Unix: chmod 600 /path/to/moonhub.token.\n" +
+  "     Windows inherits directory permissions. For XDG_CONFIG_HOME or HOME\\.config, check access and add --accept-inherited-permissions to login.\n" +
   "  3. Sign in:\n" +
-  "     moonx hackwaly/moonhub/cmd/moonhub@latest auth login --server \{server} --token-file /path/to/moonhub.token\{transport_option}\n" +
+  "     moonx hackwaly/moonhub/cmd/moonhub@latest auth login --server \{server} --token-file \{token_path}\{transport_option}\n" +
   "  4. Verify:\n" +
   "     moonx hackwaly/moonhub/cmd/moonhub@latest auth status --json\{transport_option}\n" +
   "With the native executable, use moonhub in place of moonx hackwaly/moonhub/cmd/moonhub@latest."
 }
 
 ///|
-fn credential_file() -> String raise CliError {
-  let root = @env.get_env_var("XDG_CONFIG_HOME")
-    .filter(value => !value.is_empty())
-    .unwrap_or_else(() => @env.get_env_var("HOME").unwrap_or(".") + "/.config")
-  guard root.has_prefix("/") else {
-    raise Invalid("HOME or XDG_CONFIG_HOME must name an absolute directory")
+fn inherited_permissions_flag() -> @argparse.FlagArg {
+  @argparse.FlagArg(
+    "accept-inherited-permissions",
+    about="Accept the inherited Windows ACL, which may allow other users to read the token. Unix permissions stay private.",
+  )
+}
+
+///|
+fn require_inherited_permissions(
+  options : @argparse.Matches,
+) -> Unit raise CliError {
+  guard options.flags.get("accept-inherited-permissions") is Some(true) else {
+    raise Invalid(
+      "Windows inherits directory permissions. Check who can read the destination and pass --accept-inherited-permissions to proceed.",
+    )
   }
-  root + "/moonhub/auth.json"
+}
+
+///|
+// Windows also treats a single leading slash as absolute, but it depends on
+// the current drive. Require a drive root or both parts of a UNC root.
+fn windows_config_absolute(value : String) -> Bool {
+  let path = value.replace_all(old="\\", new="/")
+  if path.length() >= 3 && path[1:3] == ":/" {
+    return path.iter().next().unwrap().is_ascii_alphabetic()
+  }
+  guard path.strip_prefix("//") is Some(rest) &&
+    rest.split_once("/") is Some((host, tail)) else {
+    return false
+  }
+  let share = tail.split("/").next().unwrap_or("")
+  for part in [host, share] {
+    if part.trim().is_empty() ||
+      part == "." ||
+      part == ".." ||
+      part.contains("?") ||
+      part.contains(":") {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn credential_file(login? : @argparse.Matches) -> String raise CliError {
+  let windows = @async.platform is Windows
+  let keys = if windows {
+    ["XDG_CONFIG_HOME", "LOCALAPPDATA", "USERPROFILE", "APPDATA", "HOME"]
+  } else {
+    ["XDG_CONFIG_HOME", "HOME"]
+  }
+  for key in keys {
+    guard @env.get_env_var(key) is Some(value) && !value.is_empty() else {
+      continue
+    }
+    let root = @path.Path(value)
+    if windows {
+      guard windows_config_absolute(value) else {
+        raise Invalid(
+          "\{key} must be an absolute drive or UNC path including the share",
+        )
+      }
+      if key is ("XDG_CONFIG_HOME" | "HOME") && login is Some(options) {
+        require_inherited_permissions(options)
+      }
+    } else if !root.is_absolute() {
+      raise Invalid("\{key} must name an absolute directory")
+    }
+    let root = match key {
+      "USERPROFILE" => root.join("AppData").join("Local")
+      "HOME" => root.join(".config")
+      _ => root
+    }
+    return root.join("moonhub").join("auth.json").to_string()
+  }
+  raise Invalid(
+    "Set an absolute credential directory using " + keys.join(" or "),
+  )
 }
 
 ///|
 async fn read_credentials() -> (String, String)? {
   let path = credential_file()
-  if !@fs.exists(path) {
-    return None
-  }
-  guard @fs.kind(path, follow_symlink=false) is Regular &&
-    @fs.file_size(path) <= 4096L else {
-    raise Invalid(
-      "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
-    )
-  }
-  let config : AuthConfig = @json.from_json(
-    @json.parse(@fs.read_file(path).text()),
-  ) catch {
+  let invalid = Invalid(
+    "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
+  )
+  let data = try {
+    if !@fs.exists(path) {
+      return None
+    }
+    guard @fs.kind(path, follow_symlink=false) is Regular &&
+      @fs.file_size(path) <= 4096L else {
+      raise invalid
+    }
+    @fs.read_file(path).binary()
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    Invalid(_) as err => raise err
     _ =>
       raise Invalid(
-        "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
+        "Cannot read local credentials; check the config directory and read permissions",
       )
   }
+  let config : AuthConfig = @json.from_json(@json.parse(@utf8.decode(data))) catch {
+    _ => raise invalid
+  }
   Some((config.server, config.token))
+}
+
+///|
+async fn save_credentials(path : String, config : AuthConfig) -> Unit {
+  let directory = @path.Path(path).dirname()
+  let dir = directory.to_string()
+  if @fs.exists(dir) {
+    guard @fs.kind(dir, follow_symlink=false) is Directory else {
+      raise Invalid(
+        "Choose a local credential directory that is neither a symlink nor a regular file",
+      )
+    }
+  } else {
+    @fs.mkdir(dir, recursive=true, permission=0o700)
+  }
+  if !(@async.platform is Windows) {
+    @fs.chmod(dir, 0o700)
+  }
+  guard @env.rand(16) is Some(random) else {
+    raise Invalid("secure randomness unavailable")
+  }
+  let suffix = StringBuilder()
+  for byte in random {
+    suffix.write_string(byte.to_int().to_string(radix=16))
+  }
+  let temporary = directory
+    .join(@path.Path("auth.pending." + suffix.to_string()))
+    .to_string()
+  let output = @fs.open(
+    temporary,
+    mode=WriteOnly,
+    create_mode=CreateNew,
+    permission=0o600,
+    sync=Data,
+  )
+  errdefer (@fs.remove(temporary) catch { _ => () })
+  {
+    defer output.close()
+    output.write(ToJson::to_json(config).stringify())
+  }
+  @fs.rename(temporary, path, replace=true)
 }
 
 ///|
@@ -131,7 +256,9 @@ async fn credentials(
   }
   let server = validate_server(configured_server, allow_http)
   let token = if option(matches, "token-file") is Some(path) {
-    read_text_input(path, 256L, "--token-file").trim().to_owned()
+    read_text_input(path, 256L, "--token-file", ignore_bom=true)
+    .trim()
+    .to_owned()
   } else {
     environment_token.unwrap_or(
       saved
@@ -166,8 +293,12 @@ async fn run_auth(
   }
   if action == "logout" {
     let file = credential_file()
-    if @fs.exists(file) {
-      @fs.remove(file)
+    @fs.remove(file, allow_missing=true) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ =>
+        raise Invalid(
+          "Cannot remove local credentials; check the config directory and write permissions",
+        )
     }
     println("Signed out locally.")
     return
@@ -177,41 +308,24 @@ async fn run_auth(
     issue_repository_access_token(create, allow_http~)
     return
   }
+  let destination = if action == "login" {
+    Some(credential_file(login=options))
+  } else {
+    None
+  }
   let (server, token) = credentials(options, allow_http)
   let user = request(server, token, "/user", None, allow_http~)
   let (user, account) : (Json, @v1.CurrentUserResponse) = checked_output(user)
   guard !account.username.is_empty() else { raise InvalidResponse }
-  if action == "login" {
-    let path = credential_file()
-    // Derive the parent without string trimming's character-set semantics.
-    let directory = path[:path.length() - 10].to_owned()
-    if @fs.exists(directory) {
-      guard @fs.kind(directory, follow_symlink=false) is Directory else {
-        raise Invalid("credential directory must not be a symlink")
-      }
-    } else {
-      @fs.mkdir(directory, recursive=true, permission=0o700)
+  if destination is Some(path) {
+    save_credentials(path, { server, token, }) catch {
+      err if @async.is_being_cancelled() => raise err
+      Invalid(_) as err => raise err
+      _ =>
+        raise Invalid(
+          "Cannot save local credentials; check the config directory and write permissions",
+        )
     }
-    @fs.chmod(directory, 0o700)
-    guard @env.rand(16) is Some(random) else {
-      raise Invalid("secure randomness unavailable")
-    }
-    let suffix = StringBuilder()
-    for byte in random {
-      suffix.write_string(byte.to_int().to_string(radix=16))
-    }
-    let temporary = directory + "/auth.pending." + suffix.to_string()
-    errdefer (@fs.remove(temporary) catch { _ => () })
-    @fs.write_file(
-      temporary,
-      ToJson::to_json(AuthConfig::{
-        server: validate_server(server, allow_http),
-        token,
-      }).stringify(),
-      create_mode=CreateNew,
-      permission=0o600,
-    )
-    @fs.rename(temporary, path, replace=true)
   }
   if options.flags.get("json").unwrap_or(false) {
     println(user.stringify())
@@ -219,9 +333,14 @@ async fn run_auth(
     println(
       "Signed in to \{server} as \{terminal_text(account.username)} (account ID \{account.id.0}).",
     )
-    if action == "login" {
+    if destination is Some(path) {
+      let permissions = if @async.platform is Windows {
+        "inherited Windows permissions"
+      } else {
+        "private permissions"
+      }
       println(
-        "Credentials saved to \{credential_file()} with private permissions.",
+        "Credentials saved to \{terminal_text(path)} with \{permissions}.",
       )
       println(
         "Next: moonhub mr list --repo OWNER/NAME (with moonx, keep the same package prefix).",
