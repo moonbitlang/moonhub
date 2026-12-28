@@ -906,7 +906,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
       {file.stats_status === "unavailable" && <button type="button" onClick={() => { void retryStats(item); }}>Retry statistics</button>}
       <button type="button" className="workspace-copy" aria-label={`Copy path ${pathOf(file)}`} onClick={() => { void navigator.clipboard?.writeText(pathOf(file)).then(() => setError("Path copied.")).catch(() => setError("Unable to copy path.")); }}>Copy path</button>
       {viewed && <label className="workspace-viewed"><input type="checkbox" checked={viewedValue} disabled={saving} onChange={() => { void setViewed(); }} />Viewed</label>}
-      <details className="workspace-file-menu"><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
+      <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>

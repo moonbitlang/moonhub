@@ -649,7 +649,19 @@ test('repository code controls and native line anchors work without JavaScript',
     }
   }
   await native.locator('[data-file-finder] > summary').click();
-  await native.locator('.commit-history').click();
+  const history = native.locator('.commit-history');
+  const summary = native.locator('.global-navigation > summary');
+  const scrim = native.locator('.global-navigation > .global-navigation-scrim');
+  await summary.click();
+  await expect(scrim).toBeVisible();
+  await expect(native.locator('html')).toHaveCSS('overflow', 'hidden');
+  const link = (await history.boundingBox())!;
+  await scrim.click({ position: { x: link.x + link.width / 2, y: link.y + link.height / 2 } });
+  await expect(native).toHaveURL(/\/alice\/demo$/);
+  await summary.click();
+  await expect(scrim).toBeHidden();
+  await expect(native.locator('html')).not.toHaveCSS('overflow', 'hidden');
+  await history.click();
   await expect(native.locator('main')).toContainText('Commits');
   for (const width of [1280, 1440, 320]) {
     await native.setViewportSize({ width, height: 900 });

@@ -548,7 +548,7 @@ fn render_merge_detail(
           "<article class=\"discussion-description mr-opening-card\" id=\"pr-body\"><header class=\"mr-event-heading issue-message-heading\"><strong>\{mr.author}</strong>\{@web_ui.timestamp(mr.created_at, relative=true)}"
         if editable && edit_mode != "body" {
           b <+
-            "<details class=\"mr-body-menu\"><summary aria-label=\"Opening comment actions\">⋯</summary><a href=\"\{view_url}&amp;edit=body#pr-body\">Edit</a></details>"
+            "<details class=\"mr-body-menu\" data-dismissable><summary aria-label=\"Opening comment actions\">⋯</summary><a href=\"\{view_url}&amp;edit=body#pr-body\">Edit</a></details>"
         }
         b <+ "</header>"
         if editable && edit_mode == "body" {
