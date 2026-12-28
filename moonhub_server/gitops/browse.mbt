@@ -10,7 +10,7 @@ pub struct BrowseRevision {
   path : String
   sha : String?
   refs : Array[(String, String)]
-  default_branch : (String, String)?
+  selected_default_branch : (String, String)?
   link_rev : String
 }
 
@@ -114,8 +114,19 @@ pub async fn TreeHistory::revision(
         tags[item.name] = item
       }
     }
+    let picker_rev = fn(item : BrowseRef) {
+      // Qualify tags and any branch whose short name can resolve elsewhere.
+      if tags.contains(item.name) ||
+        item.name == "HEAD" ||
+        valid_commit_sha(item.name) ||
+        item.name.has_prefix("refs/") {
+        item.full
+      } else {
+        item.name
+      }
+    }
     let (default_rev, default_sha, head_sha) = if head is Some(item) {
-      (item.name, item.sha, item.sha)
+      (picker_rev(item), item.sha, item.sha)
     } else {
       let configured = default_ref(dir)
       if commit_at_ref(dir, "HEAD", object_mode=RawObjects) is Some(sha) {
@@ -128,7 +139,7 @@ pub async fn TreeHistory::revision(
         let mut fallback = (configured, None)
         for item in [..preferred, ..refs] {
           if item.commit(dir) is Some(sha) {
-            fallback = (item.name, Some(sha))
+            fallback = (picker_rev(item), Some(sha))
             break
           }
         }
@@ -147,8 +158,15 @@ pub async fn TreeHistory::revision(
     }
     if fixed != Some(rev) && !path.is_empty() {
       let combined = rev + "/" + path
+      // A short branch name can itself start with refs/heads/ or refs/tags/.
+      let qualified = combined.has_prefix("refs/") &&
+        refs
+        .iter()
+        .any(item => {
+          combined == item.full || combined.has_prefix(item.full + "/")
+        })
       for item in refs {
-        let name = item.name
+        let name = if qualified { item.full } else { item.name }
         guard name.length() > rev.length() else { continue }
         if combined == name {
           rev = name
@@ -159,13 +177,21 @@ pub async fn TreeHistory::revision(
         }
       }
     }
-    let named = if tags.get(rev) is Some(item) {
+    let qualified_ref = if rev.strip_prefix("refs/heads/") is Some(name) {
+      heads.get(name.to_owned())
+    } else if rev.strip_prefix("refs/tags/") is Some(name) {
+      tags.get(name.to_owned())
+    } else {
+      None
+    }
+    let named = if qualified_ref is Some(_) {
+      qualified_ref
+    } else if tags.get(rev) is Some(item) {
       Some(item)
     } else {
       heads.get(rev)
     }
     let sha = if selected is None {
-      // If a tag shadows the selected default, use the branch's captured SHA.
       if named is Some(item) &&
         item.sha != default_sha &&
         default_sha is Some(oid) {
@@ -178,8 +204,6 @@ pub async fn TreeHistory::revision(
       head_sha
     } else if named is Some(item) {
       item.commit(dir)
-    } else if refs.iter().find_first(item => item.full == rev) is Some(item) {
-      item.commit(dir)
     } else if rev == default_rev && default_sha is None {
       None
     } else {
@@ -190,29 +214,38 @@ pub async fn TreeHistory::revision(
     }
     let choices = []
     for item in refs {
-      if item.full.has_prefix("refs/heads/") {
-        choices.push(
-          (
-            if tags.contains(item.name) {
-              item.oid
-            } else {
-              item.name
-            },
-            "Branch: " + item.name,
-          ),
-        )
+      let prefix = if item.full.has_prefix("refs/heads/") {
+        "Branch: "
       } else {
-        choices.push((item.sha.unwrap_or(item.oid), "Tag: " + item.name))
+        "Tag: "
       }
+      choices.push((picker_rev(item), prefix + item.name))
     }
-    let ambiguous = refs.iter().any(item => item.name.has_prefix(rev + "/")) ||
+    let ambiguous = refs
+      .iter()
+      .any(item => {
+        item.name.has_prefix(rev + "/") ||
+        item.full.has_prefix(rev + "/") ||
+        (rev.has_prefix("refs/") && rev.has_prefix(item.full + "/"))
+      }) ||
       (rev.find("/") is Some(slash) && valid_commit_sha(rev[:slash].to_owned()))
     {
       rev,
       path: resolved_path,
       sha,
       refs: choices,
-      default_branch: head.bind(item => item.sha.map(sha => (item.name, sha))),
+      selected_default_branch: if head is Some(branch) &&
+        branch.sha is Some(oid) &&
+        sha == Some(oid) &&
+        (
+          rev == "HEAD" ||
+          rev == oid ||
+          (named is Some(item) && item.full == branch.full)
+        ) {
+        Some((branch.name, oid))
+      } else {
+        None
+      },
       link_rev: if ambiguous {
         sha.unwrap_or(rev)
       } else {

@@ -48,8 +48,14 @@ async test "code navigation bounds paths and distinguishes a branch from its sam
     )
     assert_eq(paths.length(), 5000)
     assert_true(truncated)
-    assert_true(navigation.refs.contains((head, "Branch: feature/files")))
-    assert_true(navigation.refs.contains((original, "Tag: feature/files")))
+    for
+      (rev, label, tip) in [
+        ("refs/heads/feature/files", "Branch: feature/files", head),
+        ("refs/tags/feature/files", "Tag: feature/files", original),
+      ] {
+      assert_true(navigation.refs.contains((rev, label)))
+      assert_true(browser.revision(dir, Some(rev)).sha == Some(tip))
+    }
     let small = browser.summary(@domain.RepositoryId::new(1L), dir, original)
     let (paths, truncated) = browser.files(
       @domain.RepositoryId::new(1L),

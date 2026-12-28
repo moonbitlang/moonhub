@@ -727,17 +727,25 @@ for (const width of [320, 390, 900, 1440]) {
     await expect(page).toHaveURL('/alice/demo');
     await expect(release).toBeVisible();
     // The branch has a slash and a same-named tag pointing at a different commit.
-    for (const label of ['Branch: feature/context', 'Tag: feature/context']) {
+    for (const [label, chosen, count] of [
+      ['Branch: feature/context', 'refs/heads/feature/context', '2 commits'],
+      ['Tag: feature/context', 'refs/tags/feature/context', '1 commit'],
+    ]) {
       await page.locator('.branch-picker > summary').click();
       const choice = page.locator('.branch-picker-panel').getByRole('link', { name: label, exact: true });
-      const chosen = new URL((await choice.getAttribute('href'))!, page.url()).searchParams.get('rev')!;
+      await expect(choice).toHaveAttribute('href', '/alice/demo?rev=' + chosen);
       await choice.click();
+      await expect(page.locator('.branch-picker > summary')).toHaveText(label);
       await expect(page.locator('.commit-history')).toHaveAttribute('href', '/alice/demo/commits?rev=' + chosen);
-      await expect(page.locator('.commit-history')).toHaveText(label.startsWith('Branch:') ? '2 commits' : '1 commit');
-      await expect(page.locator('.commit-subject')).toHaveAttribute('href', '/alice/demo/commit/' + chosen);
+      await expect(page.locator('.commit-history')).toHaveText(count);
+      const commit = (await summary.locator('.commit-subject').getAttribute('href'))!;
+      expect(commit).toMatch(/^\/alice\/demo\/commit\/[a-f0-9]{40}$/);
+      expect(commit === links[0]).toBe(chosen === 'refs/tags/feature/context');
       await expect(release).toHaveCount(1);
       await page.locator('.commit-history').click();
-      await expect(page).toHaveURL(new RegExp('commits\\?rev=' + chosen + '$'));
+      await expect(page).toHaveURL('/alice/demo/commits?rev=' + chosen);
+      await expect(page.locator('.branch-picker > summary')).toHaveText(label);
+      await expect(page.locator('main tbody tr a.path').first()).toHaveAttribute('href', commit);
       await expect(page.locator('html')).not.toHaveAttribute('aria-busy');
       await page.goBack();
       await expect(page).toHaveURL('/alice/demo?rev=' + chosen);

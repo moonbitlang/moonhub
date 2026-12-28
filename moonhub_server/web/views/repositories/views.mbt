@@ -226,10 +226,7 @@ async fn render_tree(
   }
   let actions = if path.is_empty() &&
     current_user is Some(actor) &&
-    revision.default_branch is Some((branch, sha)) &&
-    head is Some(commit) &&
-    commit.hash == sha &&
-    (rev == branch || rev == "HEAD" || rev == sha) {
+    revision.selected_default_branch is Some((branch, sha)) {
     @runtime.commit_workflow_runs(pool, actor, repo, branch~, sha~)
   } else {
     []
@@ -539,8 +536,13 @@ async fn render_commits(
     asset_path_map,
     Html(b => {
       b <+ "\{@web_ui.render_repo_nav(repo, clone_url, https_url~)}"
+      b <+ "<div class=\"content-stack\"><h2>Commits</h2>"
+      if revision.sha is Some(_) {
+        b <+
+          "\{render_branch_picker(@web_ui.repo_link(repo) + "/commits", revision)}"
+      }
       b <+
-        "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
+        "<div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
       for commit in commits {
         let href = "\{@web_ui.repo_link(repo)}/commit/\{commit.hash}"
         let short_hash = commit.hash[:12].to_owned()

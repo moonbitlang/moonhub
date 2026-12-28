@@ -192,16 +192,18 @@ async test "dangling defaults preserve repository pages without changing HEAD" {
         port, route, cookie,
       )
       assert_eq(response.code, 200, msg=body)
-      assert_true(body.contains("feature/selfhost"))
-      assert_true(
-        body.contains(
-          if route.has_suffix("commits") {
-            "initial fixture commit"
-          } else {
-            "README.md"
-          },
-        ),
-      )
+      assert_true(body.contains("</span>Branch: feature/selfhost</summary>"))
+      if route.has_suffix("commits") {
+        assert_true(
+          body.contains(
+            "href=\"/alice/demo/commits?rev=feature/selfhost\">Branch: feature/selfhost</a>",
+          ),
+        )
+        assert_true(body.contains("initial fixture commit"))
+        assert_true(body.contains("href=\"/alice/demo/commit/\{sha}\""))
+      } else {
+        assert_true(body.contains("README.md"))
+      }
     }
     let (file, body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice/demo/blob/feature/selfhost/README.md", cookie,
@@ -239,5 +241,6 @@ async test "dangling defaults preserve repository pages without changing HEAD" {
     )
     assert_eq(commits.code, 200)
     assert_true(commits_body.contains("No commits."))
+    assert_false(commits_body.contains("branch-picker"))
   })
 }

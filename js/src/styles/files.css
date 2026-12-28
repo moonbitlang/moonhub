@@ -27,8 +27,9 @@
 .repo-clone-status { min-height: 18px; margin: 10px 0 0; color: var(--color-muted); font-size: 12px; }
 
 .code-navigation { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-.code-navigation > details { position: relative; }
-.code-navigation summary { list-style: none; }
+.branch-picker, .file-finder { position: relative; }
+.branch-picker > summary, .file-finder > summary { list-style: none; }
+.branch-picker > summary { font-weight: 600; overflow-wrap: anywhere; }
 .code-navigation kbd {
   margin-left: auto;
   min-width: 20px;
@@ -121,7 +122,6 @@
   -webkit-mask: var(--icon-search) center / contain no-repeat;
   mask: var(--icon-search) center / contain no-repeat;
 }
-.code-toolbar .branch-picker > summary { font-weight: 600; }
 @media (max-width: 600px) {
   .code-toolbar .file-finder { margin-left: 0; }
   .code-toolbar .file-finder > summary { min-width: 0; }

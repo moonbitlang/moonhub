@@ -2,21 +2,32 @@
 async test "serves slash branches and tags in repository URLs" {
   @test_support.with_git_test_repo(async fn(root, git_dir) {
     let branch = "yuxiang/regex-states-overflow-fallback"
-    ignore(
-      @gitops.run_git(git_dir, ["update-ref", "refs/heads/\{branch}", "master"]),
+    let commit = @gitops.branch_sha(git_dir, "master")
+    let head = @test_support.merge_test_commit(
+      git_dir,
+      branch,
+      commit,
+      "Branch only",
+      preserve_files=true,
     )
     ignore(
       @gitops.run_git(git_dir, ["update-ref", "refs/tags/release", "master"]),
     )
-    ignore(
-      @gitops.run_git(git_dir, ["update-ref", "refs/heads/release/v1", "master"]),
+    let release = @test_support.merge_test_commit(
+      git_dir,
+      "release/v1",
+      commit,
+      "Release only",
+      preserve_files=true,
     )
     ignore(
-      @gitops.run_git(git_dir, ["update-ref", "refs/tags/releases/v2", "master"]),
+      @gitops.run_git(git_dir, ["update-ref", "refs/tags/releases/v2", release]),
     )
-    let commit = @gitops.run_git(git_dir, ["rev-parse", "master"])
-      .trim()
-      .to_owned()
+    ignore(
+      @gitops.merge_git(git_dir, [
+        "tag", "-a", "releases/stable", "-m", "Stable", release,
+      ]),
+    )
     @async.with_task_group(group => {
       let app = @moonback.App(
         @web_testkit.browser_app_module,
@@ -27,7 +38,11 @@ async test "serves slash branches and tags in repository URLs" {
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
       let port = server.addr.port()
-      for rev in [branch, "release/v1", "releases/v2", "master", "HEAD", commit] {
+      for
+        rev in [
+          branch, "release/v1", "releases/v2", "refs/tags/releases/stable", "master",
+          "HEAD", commit,
+        ] {
         let (response, body) = @web_testkit.http_get_path(
           port,
           "/alice/demo/blob/\{rev}/src/main.mbt",
@@ -58,12 +73,41 @@ async test "serves slash branches and tags in repository URLs" {
       )
       assert_eq(response.code, 200, msg=body)
       assert_true(body.contains("/alice/demo/blob/\{branch}/README.md"))
-      let (response, body) = @web_testkit.http_get_path(
-        port,
-        "/alice/demo/commits?rev=\{branch}",
-      )
-      assert_eq(response.code, 200, msg=body)
-      assert_true(body.contains("initial fixture commit"))
+      for
+        (rev, label, tip) in [
+          (branch, "Branch: \{branch}", head),
+          ("refs/tags/releases/v2", "Tag: releases/v2", release),
+          ("refs/tags/releases/stable", "Tag: releases/stable", release),
+          (release, release, release),
+          (head, head, head),
+        ] {
+        let (response, body) = @web_testkit.http_get_path(
+          port,
+          "/alice/demo/commits?rev=\{rev}&page=2",
+        )
+        assert_eq(response.code, 200, msg=body)
+        let history = body.split_once("<h2>Commits</h2>").unwrap().1
+        assert_true(history.has_prefix("<details class=\"branch-picker\""))
+        assert_true(history.contains("</span>\{label}</summary>"))
+        assert_true(
+          body.contains(
+            "href=\"/alice/demo/commits?rev=\{branch}\">Branch: \{branch}</a>",
+          ),
+        )
+        for tag in ["releases/v2", "releases/stable"] {
+          assert_true(
+            body.contains(
+              "href=\"/alice/demo/commits?rev=refs/tags/\{tag}\">Tag: \{tag}</a>",
+            ),
+          )
+        }
+        assert_false(body.contains("file-finder"))
+        assert_false(history.contains("repo-clone"))
+        assert_true(body.contains("initial fixture commit"))
+        assert_true(body.contains("href=\"/alice/demo/commit/\{tip}\""))
+        assert_eq(body.contains("Branch only"), tip == head)
+        assert_eq(body.contains("Release only"), tip == release)
+      }
       let (response, _) = @web_testkit.http_get_path(
         port, "/alice/demo?rev=missing/branch",
       )

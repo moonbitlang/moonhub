@@ -35,6 +35,26 @@ async test "browse repository fixture" {
 }
 
 ///|
+async test "browse paths prefer an existing full ref over a longer short branch name" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let history = TreeHistory::new()
+    ignore(
+      run_git(dir, ["update-ref", "refs/heads/refs/tags/demo/src", "master"]),
+    )
+    let path = "tags/demo/src/file.mbt"
+    let branch = history.revision(dir, Some("refs"), path~)
+    assert_eq(branch.rev, "refs/tags/demo/src")
+    assert_eq(branch.path, "file.mbt")
+    ignore(run_git(dir, ["update-ref", "refs/tags/demo", "master"]))
+    let tag = history.revision(dir, Some("refs"), path~)
+    assert_eq(tag.rev, "refs/tags/demo")
+    assert_eq(tag.path, "src/file.mbt")
+    let direct = history.revision(dir, Some(branch.rev))
+    assert_true(Some(direct.link_rev) == branch.sha)
+  })
+}
+
+///|
 async test "automatic browsing falls back without mutating a missing default branch" {
   @test_support.with_git_test_repo((_, git_dir) => {
     ignore(run_git(git_dir, ["symbolic-ref", "HEAD", "refs/heads/missing"]))
