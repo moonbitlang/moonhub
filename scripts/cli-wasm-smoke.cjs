@@ -253,8 +253,14 @@ function assertPermissions(file, mode) {
   try {
     const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
       $ErrorActionPreference = 'Stop'
+      $access = [System.Security.AccessControl.AccessControlSections]::Access
       foreach ($item in $env:ACL_TARGET, $env:ACL_REFERENCE) {
-        (Get-Acl -LiteralPath $item).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+        $acl = if ([System.IO.Directory]::Exists($item)) {
+          [System.IO.Directory]::GetAccessControl($item, $access)
+        } else {
+          [System.IO.File]::GetAccessControl($item, $access)
+        }
+        $acl.GetSecurityDescriptorSddlForm($access)
       }
     `], { encoding: 'utf8', env: { ...process.env, ACL_TARGET: file, ACL_REFERENCE: reference } });
     const [actual, expected] = output.trim().split(/\r?\n/);
