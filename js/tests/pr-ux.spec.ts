@@ -65,6 +65,13 @@ test('Shift-click across diff hunks preserves the original inline range', async 
   await expect(form.locator('[name=start_line]')).toHaveValue('12');
   await expect(form.locator('[name=end_line]')).toHaveValue('13');
 
+  await file.getByRole('button', { name: 'Collapse settings.txt', exact: true }).click();
+  await other.getByRole('button', { name: 'new line 2', exact: true }).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=path]')).toHaveValue('settings.txt');
+  await expect(form.locator('[name=start_line]')).toHaveValue('12');
+  await expect(form.locator('[name=end_line]')).toHaveValue('13');
+  await file.getByRole('button', { name: 'Expand settings.txt', exact: true }).click();
+
   await line(89).click();
   await expect(form.locator('[name=start_line]')).toHaveValue('89');
   await expect(form.locator('[name=end_line]')).toHaveValue('89');

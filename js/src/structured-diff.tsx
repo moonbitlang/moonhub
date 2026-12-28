@@ -1209,8 +1209,9 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const sameFile = previous?.file === result.file.id;
     const previousDocument = sameFile ? result.document_id : previous && viewport.nodes.get(previous.file)
       ?.querySelector<HTMLElement>(".structured-file-body")?.dataset.documentId;
-    const activeSelection = previous && previousDocument &&
-      (previous.document === previousDocument || loader?.expandedDocuments.has(previous.document));
+    // A collapsed file retains its selection without a mounted document.
+    const activeSelection = previous && (!previousDocument || previous.document === previousDocument ||
+      loader?.expandedDocuments.has(previous.document));
     const continuing = extend && activeSelection && previous.side === side;
     const displayed = new Set(hunk.rows.flatMap(row => row[side] ? [row[side]!.number] : []));
     if (continuing && (!sameFile || !displayed.has(previous.start) || !displayed.has(previous.end))) {
