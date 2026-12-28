@@ -430,6 +430,41 @@ test('inline server errors reopen the original editor and retain a read-only rec
   await expect(page.locator('[data-inline-form] input[name=path]')).toHaveAttribute('type', 'hidden');
 });
 
+for (const submission of ['enhanced', 'native']) {
+  test('an unavailable inline file keeps the draft after ' + submission + ' submission', async ({ page }) => {
+    const branch = submission === 'native' ? 'pr-ux-inline-missing-file-native' : 'pr-ux-inline-missing-file';
+    const url = await createPR(page, branch);
+    await page.getByRole('link', { name: /^Files changed/ }).click();
+    const main = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'main.mbt' }) });
+    const line = main.getByRole('button', { name: 'new line 2', exact: true });
+    await line.click();
+    const composer = page.locator('#inline-composer');
+    const form = composer.locator('[data-inline-form]');
+    const body = form.locator('textarea[name=body]');
+    const draft = 'Keep this comment at its original location.';
+    const missingFile = 'f'.repeat(64);
+    await expect(form.locator('.CodeMirror')).toBeVisible();
+    await page.keyboard.insertText(draft);
+    await expect(body).toHaveValue(draft);
+    await form.locator('[name=file_id]').evaluate((field, value) => { (field as HTMLInputElement).value = value; }, missingFile);
+    if (submission === 'native') await form.evaluate(node => node.setAttribute('data-native-navigation', ''));
+    await form.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(composer.getByRole('alert')).toContainText('The saved file is unavailable in this comparison.');
+    await expect(composer.locator('.inline-recovery-location')).toHaveText('Saved location: main.mbt · new lines 2–2.');
+    await expect(body).toHaveValue(draft);
+    await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
+    await page.getByRole('link', { name: 'Back to changes', exact: true }).click();
+    await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
+    await expect(body).toHaveValue(draft);
+    await line.click();
+    await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
+    await composer.getByRole('button', { name: 'Discard draft', exact: true }).click();
+    await line.click();
+    await expect(form.locator('[name=file_id]')).not.toHaveValue(missingFile);
+    await expect(body).toHaveValue('');
+  });
+}
+
 
 test('Conversation shows preparation errors without a run and approvals return to checks', async ({ page }) => {
   const url = await createPR(page, 'pr-ux-checks', 'pr-ux-checks-base');

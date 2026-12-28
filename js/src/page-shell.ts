@@ -374,8 +374,8 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
       try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), pending, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) })); }
       catch { canStore = false; }
     };
-    // Keep rejected reviews under their original version, including stale drafts.
-    if (form.hasAttribute('data-recovered-review-draft') && contentFields.some(field => field.value)) {
+    // Preserve server-rendered recovery drafts across navigation after a native POST.
+    if ((form.hasAttribute('data-recovered-review-draft') || form.closest('[data-inline-recovery]')) && contentFields.some(field => field.value)) {
       dirty = true;
       save();
     }

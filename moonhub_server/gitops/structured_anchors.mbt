@@ -40,7 +40,13 @@ pub async fn DiffExecutor::validate_anchor(
     manifest,
     selection.file_id,
     selection.options,
-  )
+  ) catch {
+    @domain.NotFound(_) =>
+      raise @domain.StaleVersion(
+        message="The saved file is unavailable in this comparison. Copy your comment before choosing another location.",
+      )
+    err => raise err
+  }
   guard result.document_id == selection.document_id else {
     raise @domain.StaleVersion(
       message="diff document changed; refresh this file and keep your draft",
