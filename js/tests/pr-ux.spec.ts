@@ -507,7 +507,11 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
     await backToChanges.click();
     await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
     await expect(body).toHaveValue(draft);
+    await composer.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(composer).toBeHidden();
     await line.click();
+    await expect(composer).toBeVisible();
+    await expect(body).toHaveValue(draft);
     await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
     await composer.getByRole('button', { name: 'Discard draft', exact: true }).click();
     await line.click();

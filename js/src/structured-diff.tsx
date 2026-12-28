@@ -1205,6 +1205,13 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const select = (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => {
     const form = document.querySelector<HTMLFormElement>('[data-inline-form]');
     if (!form) return;
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+    const body = field("body") as HTMLTextAreaElement | null;
+    const keepDraft = body?.value.trim() || body?.dataset.imageUploadPending === "true";
+    if (keepDraft && composer?.dataset.inlineDismissed) {
+      composer.hidden = false;
+      delete composer.dataset.inlineDismissed;
+    }
     const previous = selection;
     const sameFile = previous?.file === result.file.id;
     const previousDocument = sameFile ? result.document_id : previous && viewport.nodes.get(previous.file)
@@ -1223,9 +1230,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const start = continuing ? previous.start : number;
     const from = Math.min(start, number), end = Math.max(start, number);
     if (end - from >= maxInlineLines() || Array.from({ length: end - from + 1 }, (_, i) => from + i).some(n => !displayed.has(n))) { setNotice("Select 1–" + maxInlineLines() + " consecutive lines on one side and in one hunk."); return; }
-    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
-    const body = field("body") as HTMLTextAreaElement | null;
-    if (body?.value.trim() || body?.dataset.imageUploadPending === "true") {
+    if (keepDraft) {
       // A click inside the existing range reopens a cancelled draft without
       // shortening its anchor. Other locations must not retarget unsent text.
       const sameRange = sameFile && activeSelection && previous.side === side && number >= Math.min(previous.start, previous.end) && number <= Math.max(previous.start, previous.end);
