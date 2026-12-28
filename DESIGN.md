@@ -198,7 +198,7 @@ step, file or revision, and buttons perform actions. Preserve those distinctions
 
 Sections are flat and unframed. Lists and task regions use separators; surface
 tints indicate selection, code or feedback. Floating account, context and row
-menus use `--shadow-menu` from `js/src/app.css`. Do not turn task regions into
+menus use `--shadow-menu` from `js/src/styles/base.css`. Do not turn task regions into
 elevated cards.
 
 Drawer motion is brief (180ms ease-out), diff disclosure motion (120ms ease).

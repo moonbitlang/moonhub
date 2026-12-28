@@ -63,7 +63,8 @@ fixed widths or a table that forces horizontal scrolling.
 
 - Rendering and routes: `web/views/account/tokens.mbt`.
 - Navigation: `web/ui/navigation.mbt` and `web/ui/views.mbt`.
-- Shared composition, tokens and responsive rules: `js/src/app.css`.
+- Stylesheet entry: `js/src/app.css`; tokens: `js/src/styles/base.css`;
+  responsive form controls: `js/src/styles/controls.css`.
 - Local captures: `_build/cli-smoke/tokens-desktop.png`, `tokens-mobile.png`,
   `tokens-error-desktop.png` and `tokens-error-mobile.png`. These capture list,
   form and retained-error-value layouts; the one-time secret state is described

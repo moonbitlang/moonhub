@@ -1,0 +1,337 @@
+.repo-clone { flex-shrink: 0; }
+.repo-clone summary { list-style: none; }
+.repo-clone [data-clone-icon] { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; }
+.repo-clone-panel {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  margin: auto;
+  width: min(440px, calc(100vw - 40px));
+  height: fit-content;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 18px;
+  border-radius: 6px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+}
+.repo-clone-panel [data-clone-address] + [data-clone-address] { margin-block-start: 10px; }
+.repo-clone-label { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
+.repo-clone-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+}
+.repo-clone-field input { min-width: 0; font-size: 12px; }
+.repo-copy-button { min-inline-size: 38px; min-block-size: 38px; padding: 0; }
+.repo-clone-status { min-height: 18px; margin: 10px 0 0; color: var(--color-muted); font-size: 12px; }
+body:has(.repository-shell) .repo-clone summary {
+  background: var(--color-primary);
+  border-color: rgb(31 35 40 / 15%);
+}
+body:has(.repository-shell) .repo-clone summary:hover { background: var(--color-primary-hover); }
+
+.code-navigation { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.code-navigation > details { position: relative; }
+.code-navigation summary { list-style: none; }
+.code-navigation kbd {
+  margin-left: auto;
+  min-width: 20px;
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 0 4px;
+  background: var(--color-canvas);
+  font: 12px/18px var(--font-sans);
+  text-align: center;
+}
+.branch-picker-panel, .file-finder-panel {
+  position: absolute;
+  z-index: 35;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(440px, calc(100vw - 40px));
+  max-height: 60vh;
+  overflow: auto;
+  padding: 16px;
+  background: white;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-menu);
+}
+.branch-picker-panel { width: min(320px, calc(100vw - 40px)); }
+.branch-picker-panel a, .file-finder-results a, .directory-navigation :is(a, .directory-file-name) {
+  display: block;
+  padding: 8px;
+  border-radius: 4px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.branch-picker-panel a:hover, .file-finder-results a:hover, .directory-navigation a:hover {
+  background: var(--color-surface-subtle);
+  text-decoration: none;
+}
+/* Keep a viewport-contained fallback when anchor positioning is unavailable. */
+.file-finder-panel { position: fixed; z-index: 45; inset: 0; margin: auto; height: fit-content; }
+@supports (position-area: block-end) and (justify-self: anchor-center) {
+  .repo-clone > summary { anchor-name: --repo-clone-trigger; }
+  .repo-clone-panel {
+    position-anchor: --repo-clone-trigger;
+    inset: auto;
+    margin: 8px 20px;
+    position-area: block-end span-all;
+    justify-self: anchor-center;
+    position-try-fallbacks: flip-block;
+    position-try-order: most-block-size;
+    max-height: min(calc(100dvh - 16px), calc(100% - 16px));
+  }
+  .file-finder > summary { anchor-name: --file-finder-trigger; }
+  .file-finder-panel {
+    position-anchor: --file-finder-trigger;
+    inset: auto;
+    margin: 6px 20px;
+    position-area: block-end span-all;
+    justify-self: anchor-center;
+    position-try-fallbacks: flip-block;
+    position-try-order: most-block-size;
+    /* Try the other side before resizing reduces the panel to just its input. */
+    min-height: min(160px, 30dvh);
+    max-height: min(60dvh, calc(100% - 12px));
+  }
+}
+.file-finder-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.code-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.code-toolbar .code-navigation { flex: 1; margin-bottom: 0; }
+.code-toolbar .file-finder { margin-left: auto; }
+.code-toolbar .file-finder > summary {
+  min-width: min(240px, 100%);
+  justify-content: flex-start;
+  color: var(--color-muted);
+  background: var(--color-canvas);
+  font-weight: 400;
+}
+.code-toolbar .file-finder > summary::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  background: currentColor;
+  -webkit-mask: var(--icon-search) center / contain no-repeat;
+  mask: var(--icon-search) center / contain no-repeat;
+}
+.code-toolbar .branch-picker > summary { font-weight: 600; }
+@media (max-width: 600px) {
+  .code-toolbar .file-finder { margin-left: 0; }
+  .code-toolbar .file-finder > summary { min-width: 0; }
+}
+
+.file-breadcrumbs { font: 13px/1.5 var(--font-mono); }
+.file-breadcrumbs h2 { min-width: 0; margin: 0; font: inherit; }
+.file-breadcrumbs li:first-child a { font-family: var(--font-sans); font-weight: 600; }
+.file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.file-link .ui-icon { color: #6486ad; width: 16px; height: 16px; flex-basis: 16px; }
+.file-table table { min-width: 0; table-layout: fixed; }
+.file-table td, .file-table th { padding-block: 10px; }
+.file-table td:first-child code { overflow-wrap: anywhere; }
+.file-name-column { width: 35%; }
+.file-row-commit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  color: var(--color-muted);
+}
+.file-row-commit-title {
+  min-width: 0;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-row-commit-title:is(:hover, :focus-visible) { color: var(--color-accent); text-decoration: underline; }
+.file-row-commit time { justify-self: end; text-align: right; }
+@media (max-width: 600px) {
+  .file-name-column { width: 40%; }
+  .file-table td, .file-table th { padding-inline: 8px; vertical-align: top; }
+  .file-link { max-width: 100%; font-size: 13px; }
+  .file-row-commit { grid-template-columns: minmax(0, 1fr); font-size: 13px; }
+  .file-row-commit time { justify-self: start; text-align: left; overflow-wrap: anywhere; }
+}
+
+.commit-summary {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px 12px;
+  align-items: center;
+  min-height: 60px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+.commit-summary > strong { font-weight: 600; }
+.commit-metadata code { color: var(--color-muted); font-size: 12px; }
+/* The latest commit and the file listing form one bordered box. */
+.commit-summary:has(+ .file-table) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.commit-summary + .file-table {
+  margin-top: -16px;
+  border: 1px solid var(--color-border);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  overflow: hidden;
+}
+.commit-summary + .file-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.file-table tbody tr:hover { background: var(--color-surface-subtle); }
+.file-table td { border-bottom-color: var(--color-border-muted); }
+.file-table tbody tr:first-child td { border-top: 0; }
+a.file-link:hover { color: var(--color-accent); }
+.file-link .ui-icon[data-icon="folder"] { color: var(--color-folder); }
+.file-link .ui-icon[data-icon="file"] { color: var(--color-muted); }
+.commit-message { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.commit-subject { min-width: 0; overflow-wrap: anywhere; color: var(--color-text); }
+.commit-metadata { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+
+.commit-actions { flex: none; }
+.commit-actions > summary {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  list-style: none;
+  cursor: pointer;
+}
+.commit-actions > summary::-webkit-details-marker { display: none; }
+.commit-actions > summary:hover, .commit-actions[open] > summary { background: var(--color-border-muted); }
+.commit-actions [data-status="success"] { color: var(--color-success); }
+.commit-actions [data-status="failure"] { color: var(--color-danger); }
+.commit-actions [data-status="pending"] { color: var(--color-warning); }
+.commit-actions [data-status="neutral"] { color: var(--color-muted); }
+.commit-actions-panel {
+  --panel-width: 340px;
+  --panel-inset: 12px;
+  position: absolute;
+  z-index: 35;
+  top: calc(100% + 6px);
+  left: var(--panel-inset);
+  width: min(var(--panel-width), calc(100% - 2 * var(--panel-inset)));
+  max-height: min(360px, 55dvh);
+  overflow: auto;
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+}
+@supports (left: anchor(center)) {
+  .commit-actions > summary { anchor-name: --commit-actions-trigger; }
+  .commit-actions-panel {
+    position-anchor: --commit-actions-trigger;
+    left: clamp(var(--panel-inset), anchor(center) - var(--panel-width) / 2, 100% - var(--panel-width) - var(--panel-inset));
+  }
+}
+.commit-actions-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.commit-actions-heading strong { font-size: 13px; }
+.commit-actions-panel ul { margin: 0; padding: 4px; list-style: none; }
+.commit-actions-panel a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 4px;
+  color: var(--color-text);
+}
+.commit-actions-panel a:hover { background: var(--color-surface-subtle); text-decoration: none; }
+.commit-actions-panel a:hover .commit-action-name { text-decoration: underline; }
+.commit-action-name { overflow-wrap: anywhere; font-weight: 600; }
+
+.commit-history {
+  grid-column: -2 / -1;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--color-text);
+}
+.commit-history:hover { color: var(--color-text); background: var(--color-nav-hover); text-decoration: none; }
+@media (max-width: 600px) {
+  .commit-summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .commit-metadata { grid-column: 1 / 3; grid-row: 2; }
+  .commit-history { grid-row: 1 / 3; }
+}
+
+moonhub-commit-diff, moonhub-file-view { display: block; min-width: 0; }
+moonhub-commit-diff { margin-top: 16px; }
+moonhub-commit-diff pre[hidden], moonhub-file-view pre[hidden], moonhub-file-view [hidden] { display: none; }
+.file-workspace { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; margin-top: 16px; }
+.directory-navigation { min-width: 0; font-size: 13px; }
+.file-content { min-width: 0; border: 1px solid var(--color-border); border-radius: 6px; overflow: hidden; }
+.directory-navigation [aria-current] {
+  color: var(--color-text);
+  background: var(--color-nav-hover);
+  font-weight: 600;
+}
+.file-content :is(pre[data-file-content], .moonhub-code-view-frame) { border: 0; border-radius: 0; }
+.file-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+.file-toolbar > code { flex: 1; overflow-wrap: anywhere; }
+.file-preview-tabs { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--color-border); }
+.file-preview-tabs [aria-pressed=true] { background: var(--color-accent-soft); color: var(--color-accent); }
+pre[data-file-content] > code { display: block; width: max-content; min-width: 100%; }
+.code-line { display: block; min-height: 1.5em; white-space: pre; }
+.code-line:target { background: var(--color-warning-soft); }
+pre[data-file-content] .line-number {
+  display: inline-block;
+  width: 4em;
+  padding-right: 1em;
+  color: var(--color-muted);
+  text-align: right;
+  user-select: none;
+}
+@media (max-width: 900px) {
+  .file-workspace { grid-template-columns: minmax(0, 1fr); }
+  .directory-navigation { display: flex; overflow-x: auto; gap: 4px; align-items: center; }
+  .directory-navigation :is(a, .directory-file-name) { flex-shrink: 0; }
+  .directory-navigation h3 { margin: 0 8px 0 0; }
+}

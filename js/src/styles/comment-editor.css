@@ -1,0 +1,132 @@
+.review-composer .mr-review-form { max-width: none; margin: 0; }
+.review-composer { min-width: 0; padding-left: 56px; }
+.review-composer h2 {
+  position: relative;
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.review-composer .avatar {
+  position: absolute;
+  top: 0;
+  left: -56px;
+  width: 40px;
+  height: 40px;
+  font-size: 16px;
+}
+.review-composer .field { display: block; min-width: 0; }
+@media (max-width: 800px) {
+  .review-composer { padding-left: 0; }
+  .review-composer h2 { display: flex; align-items: center; gap: 8px; }
+  .review-composer .avatar { position: static; width: 28px; height: 28px; flex-basis: 28px; font-size: 12px; }
+}
+
+.markdown-editor.comment-editor {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.comment-editor .markdown-editor-toolbar {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 7px 7px 0 0;
+}
+.comment-editor .markdown-editor-toolbar > button {
+  margin: -1px 0 -1px -1px;
+  padding: 8px 16px;
+  font-size: 14px;
+  border-radius: 0;
+}
+.comment-editor .markdown-editor-toolbar > button:first-child { border-top-left-radius: 8px; }
+.comment-editor > textarea { border-radius: 0; }
+.comment-editor .markdown-editor-toolbar button[aria-pressed=true] {
+  border-bottom-color: var(--color-surface);
+  font-weight: 500;
+}
+.comment-editor .markdown-editor-formats {
+  margin-left: auto;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  gap: 0;
+}
+.comment-editor .markdown-editor-formats button { width: 32px; height: 32px; min-height: 32px; }
+.comment-editor .markdown-editor-formats button:is([aria-label="Bulleted list"], [aria-label="Undo"]) {
+  margin-left: 12px;
+}
+.comment-editor .markdown-editor-formats button:is([aria-label="Bulleted list"], [aria-label="Undo"])::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  height: 18px;
+  border-left: 1px solid var(--color-border);
+}
+
+.comment-editor .EasyMDEContainer, .comment-editor .markdown-editor-preview { margin: 8px; }
+.comment-editor .EasyMDEContainer .CodeMirror, .comment-editor .markdown-editor-preview {
+  padding: 8px;
+  border-radius: 6px;
+  min-height: 130px;
+}
+.comment-editor .EasyMDEContainer .CodeMirror-focused { outline-offset: -1px; }
+.comment-editor .markdown-editor-help, .comment-editor .markdown-editor-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0 16px 8px;
+  font-size: 12px;
+}
+.comment-editor .markdown-add-image::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--icon-image) center / contain no-repeat;
+  mask: var(--icon-image) center / contain no-repeat;
+}
+.comment-editor .markdown-add-image {
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  box-shadow: none;
+}
+.comment-editor .markdown-add-image:disabled { opacity: .55; }
+.comment-editor .markdown-add-image:not(:disabled):hover { color: var(--color-accent); }
+@media (max-width: 900px) {
+  .comment-editor .markdown-add-image { min-height: 44px; }
+  .comment-editor .markdown-editor-formats {
+    flex: 1 0 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-top: 1px solid var(--color-border);
+  }
+  .comment-editor .markdown-editor-formats button {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.comment-actions form { margin: 0; }
+.comment-actions [data-icon="pr-close"] { width: 16px; height: 16px; flex-basis: 16px; color: #cf222e; }
+@media (max-width: 800px) {
+  .comment-actions button { padding: 5px 10px; }
+}

@@ -1,0 +1,182 @@
+.team-heading { padding-bottom: 24px; border-bottom: 1px solid var(--color-border); }
+.team-avatar-large { width: 44px; height: 44px; flex-basis: 44px; font-size: 18px; }
+@media (max-width: 600px) {
+  .team-heading { gap: 12px; }
+  .team-heading .page-subtitle { max-width: 250px; }
+  .team-avatar-large { width: 38px; height: 38px; flex-basis: 38px; }
+}
+@media (max-width: 360px) {
+  .team-heading .page-subtitle { font-size: 12px; }
+}
+
+.repository-list, .team-repository-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+}
+.repository-list > li, .team-repository-list > li { border-bottom: 1px solid var(--color-border-muted); }
+.repository-list-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 80px;
+  padding: 14px 12px;
+  color: var(--color-text);
+}
+.repository-list-link:hover {
+  color: var(--color-text);
+  background: var(--color-surface-subtle);
+  text-decoration: none;
+}
+.repository-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  color: var(--color-muted);
+  background: var(--color-surface-subtle);
+  border-radius: 6px;
+}
+.repository-identity { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+.repository-identity strong {
+  color: var(--color-accent);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.repository-identity > span { color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
+.repository-owner { margin-right: 24px; color: var(--color-muted); font-size: 12px; }
+.row-chevron { color: #8b96a5; }
+.team-repository-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 17px 8px;
+}
+.team-repository-list .repo-name { min-width: 0; overflow-wrap: anywhere; }
+.repo-name { color: var(--color-text); font-weight: 600; }
+.repository-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--color-muted);
+  text-transform: capitalize;
+}
+.repository-visibility .ui-icon { width: 13px; height: 13px; flex-basis: 13px; }
+.repository-state { color: var(--color-muted); font-size: 12px; }
+@media (max-width: 1100px) {
+  .repository-owner { display: none; }
+}
+@media (max-width: 600px) {
+  .repository-list-link { min-height: 76px; gap: 12px; padding-inline: 4px; }
+  .repository-list .repository-icon { width: 32px; height: 32px; flex-basis: 32px; }
+  .repository-actions { gap: 8px; }
+  .repository-section-heading { align-items: flex-start; }
+  .repository-section-heading .repository-actions { width: 100%; }
+  .team-repository-list > li { gap: 10px; padding-inline: 0; }
+  .team-repository-list .repo-name { flex: 1; }
+  .team-repository-list .repository-state { width: 100%; padding-left: 46px; }
+}
+@media (max-width: 360px) {
+  .repository-section-heading .repository-actions { flex-direction: column; align-items: stretch; }
+  .repository-visibility { font-size: 11px; }
+}
+
+.delivery-state { color: var(--color-muted); font-size: 12px; }
+.delivery-state[data-delivery="sent"] { color: var(--color-success); }
+.delivery-state[data-delivery="failed"] { color: var(--color-danger); }
+.table-scroll:has(> .invitations-table) { container-type: inline-size; overflow: visible; }
+.invitations-table { min-width: 0; table-layout: fixed; }
+.invitations-table th:nth-child(1) { width: 23%; }
+.invitations-table th:nth-child(2) { width: 18%; }
+.invitations-table th:nth-child(3) { width: 9%; }
+.invitations-table th:nth-child(4) { width: 21%; }
+.invitations-table th:nth-child(5) { width: 15%; }
+.invitations-table th:nth-child(6) { width: 14%; }
+.invitations-table td:last-child { min-width: 0; }
+.invitations-table td { overflow-wrap: anywhere; }
+.invitations-table .flash-error {
+  max-width: 250px;
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+}
+.delivery-detail { margin-top: 3px; font-size: 12px; }
+.delivery-detail summary { width: fit-content; color: var(--color-muted); cursor: pointer; }
+@container (max-width: 920px) {
+  .invitations-table, .invitations-table tbody { display: block; }
+  .invitations-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .invitations-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 18px 4px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .invitations-table td { min-width: 0; padding: 0; border: 0; }
+  .invitations-table td:is(:first-child, :nth-child(2), :nth-child(5), :last-child) { grid-column: 1 / -1; }
+  .invitations-table td:first-child { font-weight: 600; }
+  .invitations-table .flash-error { max-width: none; }
+}
+
+.invite-form {
+  margin-bottom: 28px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fbfcfe;
+}
+.invite-fields {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.4fr) minmax(110px, 1fr) minmax(120px, 1fr) minmax(100px, .75fr);
+  gap: 16px;
+}
+.invite-form .form-actions { margin-top: 20px; }
+.invite-form h3 { font-size: 15px; margin-bottom: 18px; }
+.invitation-details { max-width: 800px; overflow-wrap: anywhere; }
+.invitation-email { white-space: pre-wrap; }
+@media (max-width: 1100px) {
+  .invite-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .invite-fields { grid-template-columns: minmax(0, 1fr); }
+  .invite-form { padding: 16px; }
+}
+
+@media (max-width: 600px) {
+  .teams-table, .members-table { min-width: 0; }
+  .teams-table :is(th, td):nth-child(2) { display: none; }
+  .teams-table td { padding-inline: 8px; }
+  .members-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .members-table tbody { display: block; }
+  .members-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .members-table td { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .members-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; padding-left: 41px; font-size: 12px; }
+  .members-table td:last-child { grid-column: 2; grid-row: 1; }
+}

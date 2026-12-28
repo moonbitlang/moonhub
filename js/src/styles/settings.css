@@ -1,0 +1,305 @@
+.token-permissions {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.token-permissions > legend { padding: 0 6px; font-size: 14px; font-weight: 600; }
+.token-permissions > p { margin: -5px 0 2px; color: var(--color-muted); font-size: 12px; }
+.token-permission-groups { display: grid; gap: 12px; }
+.token-permission-group {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+.token-permission-group > h3 { margin: 0 0 3px; font-size: 14px; }
+.token-permission-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 0;
+  border-top: 1px solid var(--color-border-muted);
+  cursor: pointer;
+}
+.token-permission-option:last-child { border-bottom: 1px solid var(--color-border-muted); }
+.token-permission-option:hover { background: var(--color-surface-subtle); }
+.token-permission-option:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.token-permission-option input[type="checkbox"] { flex: 0 0 16px; margin-top: 2px; }
+.token-permission-option > span { display: grid; gap: 3px; }
+.token-permission-option strong { font-size: 13px; font-weight: 600; }
+.token-permission-option small {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+@media (max-width: 600px) {
+  .token-permissions { padding: 12px; }
+}
+
+.registration-code-directory { border: 1px solid var(--color-border); border-radius: 6px; }
+.registration-code-filters {
+  display: grid;
+  grid-template-columns: minmax(13rem, 1fr) minmax(8rem, 11rem) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+  background: var(--color-surface-subtle);
+  border-radius: 6px 6px 0 0;
+}
+.registration-code-filters small, .registration-code-editor small {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.registration-filter-actions, .registration-code-actions { display: flex; align-items: center; gap: 10px; }
+.registration-code-list { margin: 0; padding: 0; list-style: none; }
+.registration-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem minmax(0, .85fr) 7.5rem;
+  align-items: center;
+  gap: 14px 20px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--color-border-muted);
+}
+.registration-code-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.registration-code-identity strong { font-size: 14px; font-weight: 600; }
+.registration-code-value {
+  font: 12px/1.6 var(--font-mono);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.registration-code-status[data-status="used"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.registration-code-meta {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(4.5rem, .65fr);
+  gap: 12px;
+  margin: 0;
+}
+.registration-code-meta dt { color: var(--color-muted); font-size: 12px; }
+.registration-code-meta dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.registration-code-actions { justify-content: end; }
+.registration-code-actions .icon-button { width: 34px; min-height: 34px; padding: 0; }
+.registration-code-copy { display: inline-flex; position: relative; }
+.registration-copy-feedback:not(:empty) {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + 6px);
+  inset-inline-end: 0;
+  width: max-content;
+  max-width: 10rem;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12px;
+}
+.registration-code-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-top: 1px solid var(--color-border-muted);
+  padding: 12px 16px;
+}
+.registration-code-footer p, .registration-code-empty p, .registration-code-revoke p { margin: 0; }
+.registration-code-footer nav { display: flex; gap: 8px; }
+.registration-code-empty { padding: 28px 16px; text-align: center; }
+.registration-code-empty h2, .registration-code-revoke h2 { margin: 0 0 6px; font-size: 16px; }
+.registration-code-empty p, .registration-code-revoke p { color: var(--color-muted); }
+.registration-code-editor { max-width: 600px; }
+.registration-code-back { margin: 0 0 12px; }
+.registration-code-count input { max-width: 8rem; }
+.registration-code-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  border-block: 1px solid var(--color-border-muted);
+  padding: 12px 0;
+}
+.registration-code-detail .registration-code-value { color: var(--color-text); }
+.registration-code-revoke { border-top: 1px solid var(--color-border); margin-top: 28px; padding-top: 16px; }
+.registration-code-revoke p { margin-bottom: 12px; }
+@media (max-width: 1120px) {
+  .registration-code-row { grid-template-columns: minmax(0, 1fr) max-content; }
+  .registration-code-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .registration-code-filters { grid-template-columns: minmax(0, 1fr); }
+  .registration-code-filters input, .registration-code-filters select, .registration-code-editor input {
+    min-block-size: 44px;
+    font-size: 16px;
+  }
+  .registration-code-row { padding: 14px; gap: 12px; }
+  .registration-code-identity { grid-column: 1 / -1; }
+  .registration-code-state { grid-column: 1; }
+  .registration-code-meta { grid-column: 1 / -1; grid-row: 3; }
+  .registration-code-actions { grid-column: 2; grid-row: 2; }
+  .registration-code-actions .icon-button { width: 44px; min-height: 44px; }
+}
+@media (max-width: 700px) {
+  .site-user-search { align-items: flex-end; }
+}
+
+.ssh-settings { max-width: 1000px; }
+.repository-secret-form { max-width: 720px; overflow-wrap: anywhere; }
+.repository-secrets .ssh-key-heading h2, .repository-secrets .ssh-key-metadata dd { overflow-wrap: anywhere; }
+.repository-secrets .ssh-key-metadata > div { min-width: 0; max-width: 100%; }
+.repository-variable-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ssh-settings-back { margin-bottom: 20px; font-size: 13px; }
+.ssh-key-count { margin: 5px 0 0; color: var(--color-muted); font-size: 13px; }
+.ssh-key-list { margin: 0; padding: 0; border-top: 1px solid var(--color-border); list-style: none; }
+.ssh-key-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: start;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.ssh-key-content { min-width: 0; }
+.ssh-key-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+.ssh-key-heading h2 { font-size: 15px; }
+.ssh-key-state { color: var(--color-muted); font-size: 12px; }
+.ssh-key-state--active { color: var(--color-success); }
+.ssh-key-fingerprint {
+  display: block;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font: 12px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.ssh-key-metadata { display: flex; flex-wrap: wrap; gap: 14px 32px; margin: 14px 0 0; font-size: 12px; }
+.ssh-key-metadata dt { color: var(--color-muted); }
+.ssh-key-metadata dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
+.ssh-revoke-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--color-danger);
+  font-size: 13px;
+}
+.ssh-revoke-link:hover { color: var(--color-danger); }
+.ssh-keys-empty { padding: 36px 0; border-top: 1px solid var(--color-border); color: var(--color-muted); }
+.ssh-public-key { min-height: 160px; font: 13px/1.6 var(--font-mono); }
+.ssh-revoke-summary { margin: 24px 0; padding: 20px 0; border-block: 1px solid var(--color-border); }
+@media (max-width: 600px) {
+  .ssh-key-item { gap: 12px; }
+  .ssh-key-metadata { gap: 12px 20px; }
+}
+
+.ssh-address-settings, .mail-settings { max-width: 720px; }
+.ssh-address-fields, .mail-fields {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ssh-address-fields legend, .mail-fields legend {
+  margin-bottom: 16px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ssh-address-fields:disabled input { color: var(--color-muted); background: var(--color-surface-subtle); }
+.ssh-address-details { display: grid; gap: 16px; margin: 0; }
+.ssh-address-details dt { color: var(--color-muted); font-size: 12px; }
+.ssh-address-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.ssh-internal-address { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--color-border); }
+.ssh-internal-address h2 { margin-bottom: 16px; }
+.mail-settings { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--color-border); }
+.mail-settings h2 { margin-bottom: 16px; }
+.mail-settings button, .ssh-address-settings button { justify-self: start; }
+.mail-advanced { padding-top: 16px; border-top: 1px solid var(--color-border); }
+.mail-advanced summary { color: var(--color-muted); cursor: pointer; font-size: 13px; font-weight: 500; }
+
+.provider-access-summary { overflow-wrap: anywhere; }
+.provider-execution-workers { margin-top: 32px; }
+.provider-execution-workers h2 { margin-bottom: 16px; }
+.provider-environments { margin-block-start: 32px; }
+.provider-environments h2 { margin-block-end: 12px; }
+.provider-environments fieldset {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.provider-environments legend { margin-block-end: 12px; font-weight: 600; }
+.provider-environments .environment-architecture { gap: 8px; }
+.environment-choice { display: flex; align-items: center; gap: 8px; min-block-size: 32px; }
+.environment-choice input {
+  inline-size: 18px;
+  block-size: 18px;
+  min-block-size: 0;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+.environment-choice label { flex: 1; padding-block: 6px; cursor: pointer; }
+.provider-environment-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.environment-image { overflow-wrap: anywhere; }
+.environment-remove, .environment-add { margin-block-start: 16px; }
+.environment-default { margin-block-end: 16px; }
+.environment-form input:not([type=hidden]), .environment-form select { font-size: 16px; }
+@media (pointer: coarse) {
+  .environment-choice { min-block-size: 48px; }
+  .provider-environments button,
+  .environment-form input:not([type=hidden]):not([type=radio]),
+  .environment-form select {
+    min-block-size: 48px;
+  }
+}
+.provider-worker-history > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  list-style: none;
+  font-weight: 600;
+}
+.provider-worker-history[open] > summary .ui-icon { transform: rotate(90deg); }
+
+.repository-name-field {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(120px, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.repository-job-state { margin: 18px 0; font-weight: 500; color: var(--color-muted); }
+.repository-job-details dd { margin: 6px 0 0; overflow-wrap: anywhere; }
+
+.webhook-settings .ssh-key-heading h2,
+.webhook-settings .path { overflow-wrap: anywhere; min-width: 0; }
+.webhook-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.webhook-settings fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.webhook-settings legend { margin-bottom: 10px; font-weight: 600; }
+.webhook-settings .checkbox-field { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.webhook-settings .ssh-key-content { min-width: 0; }
+@media (max-width: 900px) {
+  .webhook-settings .checkbox-field { min-height: 44px; }
+}
+
+.mirror-settings .ssh-key-heading h2 { overflow-wrap: anywhere; }
+.mirror-settings.ssh-settings--form { max-width: 720px; }
+.mirror-settings fieldset { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.mirror-settings fieldset legend { margin-bottom: 10px; font-weight: 600; }
+.mirror-settings .checkbox-field { align-items: flex-start; }
+.mirror-settings .checkbox-field input { flex: 0 0 16px; width: 16px; min-width: 16px; margin-top: 3px; }
+.mirror-option-help { display: block; margin-top: 4px; font-weight: 400; }
+.mirror-history, .mirror-remove { margin-top: 32px; }
+.mirror-identity { margin-top: 24px; }
+.mirror-identity > p { margin: 8px 0 16px; }
