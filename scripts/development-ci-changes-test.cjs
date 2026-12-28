@@ -4,11 +4,11 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { classifyChangedFiles, classifyDiff, moonModOnlyChanges } = require('./development-ci-changes.cjs');
+const { changedFiles, classifyChangedFiles, classifyDiff, moonModOnlyChanges } = require('./development-ci-changes.cjs');
 
 test('a version-only moon.mod change skips every expensive development job', () => {
   const run = (_command, args) => {
-    if (args[1] === '--name-only') return 'moon.mod\n';
+    if (args[1] === '--name-only') return 'moon.mod\0';
     if (args.at(-1) === 'moon.mod') return 'diff --git a/moon.mod b/moon.mod\n-version = "0.1.1"\n+version = "0.1.2"\n';
     return '-version = "0.1.1"\n+version = "0.1.2"\n';
   };
@@ -16,6 +16,30 @@ test('a version-only moon.mod change skips every expensive development job', () 
   assert.deepEqual(classifyDiff('base', 'head', run), {
     linux: false, postgres: false, frontend: false, windows: false,
   });
+});
+
+test('Git paths retain non-ASCII characters, spaces and newlines for job selection', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ci-paths-'));
+  const run = (command, args, options) => execFileSync(command, args, { ...options, cwd: fixture });
+  const git = (...args) => run('git', args, { encoding: 'utf8' }).trim();
+  try {
+    git('init', '-q');
+    git('config', 'core.quotePath', 'true');
+    const paths = ['moonhub/cli/登录.mbt', 'moonhub_server/web/a b.mbt', ' docs/guide.md'];
+    if (process.platform !== 'win32') paths.push('moonhub_server/database/a\nb.mbt');
+    for (const file of paths) {
+      const base = git('write-tree');
+      const target = path.join(fixture, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, 'test\n');
+      git('add', '--', file);
+      const head = git('write-tree');
+      assert.deepEqual(changedFiles(base, head, run), [file]);
+      assert.deepEqual(classifyDiff(base, head, run), classifyChangedFiles([file]), file);
+    }
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
 });
 
 test('source areas select only their related jobs', () => {

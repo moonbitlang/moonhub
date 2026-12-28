@@ -405,6 +405,40 @@ async function main() {
     await cli(['auth', 'logout'], 0, overrides);
     assert.equal(fs.existsSync(file), false);
   }
+  if (!windows) {
+    for (const key of ['XDG_CONFIG_HOME', 'HOME']) {
+      const root = path.join(temp, key);
+      const actual = path.join(root, 'actual');
+      fs.mkdirSync(path.join(actual, 'child'), { recursive: true });
+      fs.symlinkSync(path.join(actual, 'child'), path.join(root, 'link'));
+      // Keep /link/.. intact so the OS resolves the symlink before the parent.
+      const overrides = { XDG_CONFIG_HOME: '', [key]: root + '/link/..' };
+      const relative = key === 'HOME' ? '.config/moonhub' : 'moonhub';
+      const file = path.join(actual, relative, 'auth.json');
+      const otherDir = path.join(root, relative);
+      const otherFile = path.join(otherDir, 'auth.json');
+      const otherLogin = JSON.stringify({ server: base, token: 'other' });
+      fs.mkdirSync(otherDir, { recursive: true });
+      fs.writeFileSync(otherFile, otherLogin);
+      fs.chmodSync(otherFile, 0o640);
+      fs.chmodSync(otherDir, 0o750);
+      // Even creating and moving a pending file here would change the mtime.
+      fs.utimesSync(otherDir, 1, 1);
+
+      await cli(login, 0, overrides);
+      await checkLogin(file, overrides);
+      const original = fs.statSync(file);
+      await cli(login, 0, overrides);
+      await checkLogin(file, overrides);
+      assert.notEqual(fs.statSync(file).ino, original.ino);
+      await cli(['auth', 'logout'], 0, overrides);
+      assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
+      assert.equal(fs.readFileSync(otherFile, 'utf8'), otherLogin);
+      assertPermissions(otherFile, 0o640);
+      assertPermissions(otherDir, 0o750);
+      assert.equal(fs.statSync(otherDir).mtimeMs, 1000);
+    }
+  }
   for (const invalid of windows ? ['relative', 'C:local', '\\local', '/local', '\\\\host'] : ['relative']) {
     const result = await cli([...login, accept], 2, { XDG_CONFIG_HOME: invalid });
     assert.match(JSON.parse(result.stderr).error.message, /absolute/);
