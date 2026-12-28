@@ -238,10 +238,30 @@ const server = http.createServer(async (request, response) => {
 });
 
 function assertPermissions(file, mode) {
-  if (windows) {
-    assert.match(execFileSync('icacls.exe', [file], { encoding: 'utf8' }), /\(I\)/, 'expected an inherited ACL');
-  } else {
+  if (!windows) {
     assert.equal(fs.statSync(file).mode & 0o777, mode);
+    return;
+  }
+  // The runner's temp directory may grant access without marking entries (I).
+  // Compare the entire DACL with a default sibling of the same kind.
+  const reference = file + '.acl-reference';
+  if (fs.statSync(file).isDirectory()) {
+    fs.mkdirSync(reference);
+  } else {
+    fs.writeFileSync(reference, '', { flag: 'wx' });
+  }
+  try {
+    const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      foreach ($item in $env:ACL_TARGET, $env:ACL_REFERENCE) {
+        (Get-Acl -LiteralPath $item).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+      }
+    `], { encoding: 'utf8', env: { ...process.env, ACL_TARGET: file, ACL_REFERENCE: reference } });
+    const [actual, expected] = output.trim().split(/\r?\n/);
+    assert.match(expected, /^D:/);
+    assert.equal(actual, expected, 'expected default Windows permissions for ' + file);
+  } finally {
+    fs.rmSync(reference, { recursive: true });
   }
 }
 
