@@ -984,6 +984,12 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const changeTarget = useRef<{ file: string; position: number } | null>(null);
   for (const item of files) filePages.current.set(item.file.id, item.page);
   const ordered = [...files].sort((a, b) => a.page - b.page || manifestOrder(a.file, b.file));
+  const lowerQuery = query.toLocaleLowerCase();
+  const matching = ordered.filter(({ file }) =>
+    (!hideViewed || !progress[file.id]?.viewed) &&
+    (!status || file.status.startsWith(status)) &&
+    (file.old_path + "\n" + file.new_path).toLocaleLowerCase().includes(lowerQuery));
+  const matchingIds = new Set(matching.map(({ file }) => file.id));
   function manifestOrder(a: File, b: File) { const ap = pathOf(a), bp = pathOf(b); return Number(bp.endsWith(".mbti")) - Number(ap.endsWith(".mbti")) || (ap < bp ? -1 : ap > bp ? 1 : a.id.localeCompare(b.id)); }
   const absorbThreads = () => {
     const found: Thread[] = [];
@@ -1195,10 +1201,15 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const select = (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => {
     const form = document.querySelector<HTMLFormElement>('[data-inline-form]');
     if (!form) return;
+    const previous = selection;
+    const sameFileAndSide = previous?.file === result.file.id && previous.side === side;
+    if (extend && sameFileAndSide && previous.hunk !== hunk.id) {
+      setNotice("A comment range must stay within one diff hunk.");
+      return;
+    }
     viewport.release();
     changeTarget.current = null;
-    const previous = selection;
-    const start = extend && previous?.file === result.file.id && previous.hunk === hunk.id && previous.side === side ? previous.start : number;
+    const start = extend && sameFileAndSide ? previous.start : number;
     const from = Math.min(start, number), end = Math.max(start, number);
     const displayed = new Set(hunk.rows.flatMap(row => row[side] ? [row[side]!.number] : []));
     if (end - from >= maxInlineLines() || Array.from({ length: end - from + 1 }, (_, i) => from + i).some(n => !displayed.has(n))) { setNotice("Select 1–" + maxInlineLines() + " consecutive lines on one side and in one hunk."); return; }
@@ -1223,15 +1234,15 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     form.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const jumpChange = async (direction: number) => {
-    if (!loader || navigationBusy) return;
+    if (!loader || navigationBusy || !matching.length) return;
     setNavigationBusy(true);
     try {
       if (changeTarget.current?.file !== viewport.active) changeTarget.current = null;
-      let index = ordered.findIndex(item => item.file.id === viewport.active);
-      if (index < 0) index = direction > 0 ? 0 : ordered.length - 1;
+      let index = matching.findIndex(item => item.file.id === viewport.active);
+      if (index < 0) index = direction > 0 ? 0 : matching.length - 1;
       let position = changeTarget.current?.position ?? (direction > 0 ? -1 : Number.MAX_SAFE_INTEGER);
-      while (index >= 0 && index < ordered.length) {
-        const item = ordered[index];
+      while (index >= 0 && index < matching.length) {
+        const item = matching[index];
         const request = navigate(item.file.id, "change");
         // Expansion can supersede either the fetch or the DOM wait. Restart
         // against the latest context instead of waiting for an obsolete ID.
@@ -1267,6 +1278,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const markViewed = host.dataset.viewedUrl ? async (item: IndexedFile, state: boolean) => {
     personalChanges.current.add(item.file.id);
     const previous = progress[item.file.id] ?? { viewed: false, discussions: 0 };
+    if (hideViewed && state) clearNavigation();
     setProgress(value => ({ ...value, [item.file.id]: { ...previous, viewed: state } }));
     try {
       const data = new URLSearchParams({ csrf_token: host.dataset.csrf!, version: host.dataset.version!, commit: host.dataset.commit ?? "", page: String(item.page), file_id: item.file.id, viewed: String(state), format: "json" });
@@ -1302,8 +1314,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         : "Raw text change statistics refreshed.");
     } catch (error) { if (!fragmentController.current?.signal.aborted) setNotice(error instanceof Error ? error.message : "Unable to load statistics. Retry statistics."); }
   };
-  const lowerQuery = query.toLocaleLowerCase();
-  const shown = ordered.filter(({ file }) => file.id === target?.id || !!selection && selection.file === file.id || dirty(viewport.nodes.get(file.id) ?? null) || ((!hideViewed || !progress[file.id]?.viewed) && (!status || file.status.startsWith(status)) && `${file.old_path}\n${file.new_path}`.toLocaleLowerCase().includes(lowerQuery)));
+  const shown = ordered.filter(({ file }) => matchingIds.has(file.id) || file.id === target?.id || selection?.file === file.id || dirty(viewport.nodes.get(file.id) ?? null));
   useLayoutEffect(() => {
     viewport.files = shown;
     viewport.schedule();
@@ -1324,7 +1335,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       </div>
       <div className="structured-toolbar-group structured-change-navigation" role="group" aria-label="Change navigation">
         {([[-1, "Previous change", "chevron-up"], [1, "Next change", "chevron-down"]] as const).map(([direction, label, icon]) =>
-          <button key={direction} type="button" className="secondary-button" aria-label={label} title={label} disabled={navigationBusy || !complete} onClick={() => { void jumpChange(direction); }}>
+          <button key={direction} type="button" className="secondary-button" aria-label={label} title={label} disabled={navigationBusy || !complete || !matching.length} onClick={() => { void jumpChange(direction); }}>
             <span className="ui-icon" data-icon={icon} aria-hidden="true" />
             <span className="change-label">{label}</span>
           </button>
@@ -1347,7 +1358,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         </div>
         {!complete && <p role="status">Loading directory: {ordered.length} / {manifest.total_files ?? "…"} files</p>}
         {indexError && <p role="alert">{indexError} <button type="button" onClick={() => setIndexAttempt(value => value + 1)}>Retry directory</button></p>}
-        {!shown.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
+        {!matching.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
         <FileTree files={shown} progress={progress} link={item => fileURL(host, options, item).href} jump={jumpFile} />
       </aside>
       <div className="workspace-code" ref={columnRef}>

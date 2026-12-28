@@ -113,6 +113,105 @@ async test "merge request HTTP routes enforce CSRF roles and current revision" {
 }
 
 ///|
+async test "pull request branch summaries distinguish open closed and merged requests" {
+  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
+    ignore(@db_test.add_bob_to_alice(pool))
+    let author = @identity.active_user_by_name(pool, "bob")
+    let scope = @repository.repository_scope(pool, author, {
+      owner: "alice",
+      name: "demo",
+    })
+    let dir = scope.repo.git_dir(root)
+    let master = @gitops.branch_sha(dir, "master")
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/release", master]))
+    ignore(@test_support.merge_test_commit(dir, "feature", master, "source\n"))
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, author, "Review", "", "feature", "master", false,
+    )
+    let detail = "/alice/demo/merge-requests/\{mr.number}"
+    let (open, html) = @web_testkit.http_get_path_with_cookie(port, detail, bob)
+    assert_eq(open.code, 200)
+    let branches = "<code>feature</code> into <code>master</code>"
+    assert_true(
+      html.contains(
+        "class=\"mr-branch-summary\">Bob wants to merge \{branches}</p>",
+      ),
+    )
+    let csrf = @web_testkit.extract_attr(
+      html, "name=\"csrf_token\"", "value=\"",
+    )
+    let (closed, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/close",
+      "csrf_token=\{csrf}&edit_version=\{mr.edit_version}",
+      bob,
+    )
+    assert_eq(closed.code, 303)
+    let (response, html) = @web_testkit.http_get_path_with_cookie(
+      port, detail, bob,
+    )
+    assert_eq(response.code, 200)
+    assert_true(
+      html.contains(
+        "class=\"mr-branch-summary\">Bob proposed merging \{branches} · Closed without merging</p>",
+      ),
+    )
+    let closed = @collaboration.require_merge_request(pool, scope, mr.number)
+    let (reopened, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/reopen",
+      "csrf_token=\{csrf}&edit_version=\{closed.edit_version}",
+      bob,
+    )
+    assert_eq(reopened.code, 303)
+    let (response, html) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_eq(response.code, 200)
+    let csrf = @web_testkit.extract_attr(
+      html, "name=\"csrf_token\"", "value=\"",
+    )
+    let reopened = @collaboration.require_merge_request(pool, scope, mr.number)
+    let (retargeted, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/retarget",
+      "csrf_token=\{csrf}&target=release&edit_version=\{reopened.edit_version}",
+      alice,
+    )
+    assert_eq(retargeted.code, 303)
+    let updated = @collaboration.require_merge_request(pool, scope, mr.number)
+    let (queued, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      detail + "/merge",
+      "csrf_token=\{csrf}&version=\{updated.version}",
+      alice,
+    )
+    assert_eq(queued.code, 303)
+    assert_true(@collaboration.run_next_merge_job(pool, root))
+    let (response, html) = @web_testkit.http_get_path_with_cookie(
+      port, detail, alice,
+    )
+    assert_eq(response.code, 200)
+    assert_true(
+      html.contains(
+        "class=\"mr-branch-summary\">Merged <code>feature</code> into <code>release</code> · Opened by Bob · <span data-merged-by=\"1\">Merged by Alice (@alice)</span></p>",
+      ),
+    )
+    let (response, html) = @web_testkit.http_get_path_with_cookie(
+      port,
+      detail + "?version=1",
+      alice,
+    )
+    assert_eq(response.code, 200)
+    assert_true(
+      html.contains(
+        "class=\"mr-branch-summary\">Bob proposed merging \{branches} · Merged into <code>release</code>",
+      ),
+    )
+  })
+}
+
+///|
 async test "MR descriptions discussion roots and replies link local references" {
   @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")

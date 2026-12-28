@@ -31,6 +31,29 @@ async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
+test('Shift-click across diff hunks preserves the original inline range', async ({ page }) => {
+  await createPR(page, 'settings-merge', 'settings-base');
+  await page.getByRole('link', { name: /^Files changed/ }).click();
+  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  const file = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'settings.txt' }) });
+  const line = (number: number) => file.getByRole('button', { name: 'new line ' + number, exact: true });
+  const form = page.locator('[data-inline-form]');
+  await line(12).click();
+  await line(13).click({ modifiers: ['Shift'] });
+  const hunk = await form.locator('[name=hunk_id]').inputValue();
+  expect(await line(89).locator('xpath=ancestor::*[@data-hunk][1]').getAttribute('data-hunk')).not.toBe(hunk);
+  await line(89).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=hunk_id]')).toHaveValue(hunk);
+  await expect(form.locator('[name=start_line]')).toHaveValue('12');
+  await expect(form.locator('[name=end_line]')).toHaveValue('13');
+  await expect(file.locator('[data-source-side=new][aria-pressed=true]')).toHaveText(['12', '13']);
+  await expect(file.locator('.structured-inline-composer')).toContainText('A comment range must stay within one diff hunk.');
+
+  await line(89).click();
+  await expect(form.locator('[name=start_line]')).toHaveValue('89');
+  await expect(form.locator('[name=end_line]')).toHaveValue('89');
+});
+
 test('PR commits show only titles, group UTC committer dates, copy SHAs and remount through SPA', async ({ page, browser }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = await createPR(page);
@@ -85,6 +108,9 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   const tree = page.getByRole('navigation', { name: 'Changed files', exact: true });
   const filter = page.getByRole('button', { name: /^File filters/ });
   const search = page.getByRole('searchbox', { name: 'Filter files', exact: true });
+  const previous = page.getByRole('button', { name: 'Previous change', exact: true });
+  const next = page.getByRole('button', { name: 'Next change', exact: true });
+  const focusedFile = page.locator('.structured-file:has([data-change]:focus) .workspace-file-path');
   await expect(page.getByText('Enter a code location manually', { exact: true })).toHaveCount(0);
   await expect(page.locator('.workspace-pr-details, .workspace-file-navigation, .workspace-raw-label, .mr-sidebar')).toHaveCount(0);
   await expect(page.locator('.workspace-toolbar strong')).toHaveCount(0);
@@ -93,11 +119,19 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   await search.fill('old-guide');
   await expect(tree.getByRole('link')).toHaveCount(1);
   await expect(tree.getByRole('link')).toContainText('guide.txt');
+  await next.click();
+  await expect(focusedFile).toContainText('guide.txt');
+  await next.click();
+  await expect(page.locator('.workspace-notice')).toHaveText('Last change reached.');
+  await expect(tree.getByRole('link')).toHaveCount(1);
   await filter.focus(); await page.keyboard.press('Enter');
   const popup = page.getByRole('dialog', { name: 'File filters', exact: true });
   await expect(popup.getByRole('radio', { name: 'All statuses', exact: true })).toBeFocused();
   await popup.getByRole('radio', { name: 'Modified', exact: true }).check();
   await expect(tree.getByRole('link')).toHaveCount(0);
+  await expect(page.getByText('No matching files.', { exact: true })).toBeVisible();
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeDisabled();
   await popup.getByRole('radio', { name: 'Renamed', exact: true }).check();
   await expect(tree.getByRole('link')).toHaveCount(1);
   await capture(page, 'files-filter-1440.png');
@@ -110,10 +144,32 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   await expect(popup).toHaveCount(0);
   await search.fill('');
   await expect(tree.getByRole('link')).toHaveCount(4);
+  await filter.click();
+  await popup.getByRole('radio', { name: 'Deleted', exact: true }).check();
+  await page.keyboard.press('Escape');
+  await previous.click();
+  await expect(focusedFile).toHaveText('removed.txt');
+  await previous.click();
+  await expect(page.locator('.workspace-notice')).toHaveText('First change reached.');
+  await expect(tree.getByRole('link')).toHaveCount(1);
+  await filter.click();
+  await popup.getByRole('button', { name: 'Reset filters', exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'helpers.mbt' }) }).getByLabel('Viewed', { exact: true }).check();
   await filter.click();
   await popup.getByLabel('Hide viewed', { exact: true }).check();
   await expect(tree.getByRole('link')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await search.fill('helpers.mbt');
+  await expect(next).toBeDisabled();
+  await search.fill('');
+  await tree.getByRole('link', { name: /guide.txt/ }).click();
+  await next.click();
+  await expect(focusedFile).toContainText('guide.txt');
+  await next.click();
+  await expect(focusedFile).toHaveText('main.mbt');
+  await expect(tree.getByRole('link', { name: /helpers.mbt/ })).toHaveCount(0);
+  await filter.click();
   await popup.getByRole('button', { name: 'Reset filters', exact: true }).click();
   await page.keyboard.press('Escape');
   for (const width of [1920, 1440, 390]) {
