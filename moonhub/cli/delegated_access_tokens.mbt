@@ -16,9 +16,10 @@ fn token_command() -> @argparse.Command {
   @argparse.Command(
     "create",
     about=(
-      #|Write a short-lived repository token to a new private file.
+      #|Write a short-lived repository token to a new file.
       #|Example: moonhub auth token create -R owner/demo --name review --permission read --minutes 60 --output review.token
     ),
+    flags=[inherited_permissions_flag()],
     options=[
       repo_option(required=true),
       @argparse.OptionArg(
@@ -34,7 +35,7 @@ fn token_command() -> @argparse.Command {
       ),
       @argparse.OptionArg(
         "output",
-        about="New path to write the token; permissions are 0600.",
+        about="New file. Unix uses 0600. Windows inherits the directory ACL and requires --accept-inherited-permissions.",
         required=true,
       ),
     ],
@@ -57,6 +58,9 @@ async fn issue_repository_access_token(
     raise Invalid("--minutes must be between 1 and 1440")
   }
   let path = required(options, "output")
+  if @async.platform is Windows {
+    require_inherited_permissions(options)
+  }
   let (server, token) = credentials(options, allow_http)
   let output = @fs.open(
     path,
@@ -70,8 +74,8 @@ async fn issue_repository_access_token(
         "cannot create --output file; choose a new path in a writable directory",
       )
   }
-  defer output.close()
   errdefer (@fs.remove(path) catch { _ => () })
+  defer output.close()
   let result = request(
     server,
     token,
@@ -87,7 +91,13 @@ async fn issue_repository_access_token(
     raise InvalidResponse
   }
   check_token(issued.token.0)
-  output.write(issued.token.0 + "\n")
+  output.write(issued.token.0 + "\n") catch {
+    err if @async.is_being_cancelled() => raise err
+    _ =>
+      raise Invalid(
+        "Token issued but could not write --output; check local storage and revoke the token in account settings",
+      )
+  }
   let metadata : @v1.RepositoryTokenMetadata = {
     id: issued.id,
     repository: issued.repository,

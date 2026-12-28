@@ -1,4 +1,5 @@
 const { execFileSync } = require('node:child_process');
+const { dependencies, modules } = require('./workspace-modules.cjs');
 
 function changedFiles(base, head, run = execFileSync) {
   return run('git', ['diff', '--name-only', base, head], { encoding: 'utf8' })
@@ -35,6 +36,12 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
     'management.mbt', 'management_wbtest.mbt', 'provider_cli.mbt', 'provider_cli_wbtest.mbt',
     'ssh.mbt', 'ssh_wbtest.mbt', 'moonhub.mbt', 'moonhub_wbtest.mbt', 'moon.pkg', 'moon.pkg.json',
   ];
+  const cliDirectories = ['cli', ...dependencies.cli].map(key => modules[key].directory + '/');
+  const windowsInputs = [
+    '.github/workflows/development.yml', '.github/workflows/ci.yml', 'deploy/base.Dockerfile',
+    'scripts/test-windows-cli.ps1', 'scripts/cli-wasm-smoke.cjs', 'scripts/resolve-dependencies.cjs',
+    'scripts/workspace-modules.cjs', 'scripts/development-ci-changes.cjs',
+  ];
   const postgresDirectories = ['moonhub_server/database/', 'database/', 'db/'];
   const frontendDirectories = ['moonhub_shared_types/', 'moonhub_domain/', 'moonhub_diff_protocol/', 'moonhub_server/web/', 'js/', 'web/', 'assets/'];
   const frontendWorkflow = ['.github/workflows/frontend-checks.yml', 'scripts/fixtures/postgres.cjs', 'scripts/start-test-postgres.sh'];
@@ -51,6 +58,8 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
       matchesPath(file, postgresDirectories, ['scripts/postgres-backend-test.sh', 'scripts/start-test-postgres.sh'])),
     frontend: moonModDependencyChange || source.some(file =>
       matchesPath(file, frontendDirectories, frontendWorkflow)),
+    windows: moonModDependencyChange || source.some(file =>
+      matchesPath(file, cliDirectories, windowsInputs)),
   };
 }
 

@@ -104,10 +104,10 @@ moonhub auth status
 moonhub auth logout
 ```
 
-Login verifies the token before saving it under
-`$XDG_CONFIG_HOME/moonhub/auth.json`, or `$HOME/.config/moonhub/auth.json`.
-An unset or empty `XDG_CONFIG_HOME` falls back to `$HOME/.config`.
-The directory uses mode 0700 and the file 0600; login replaces the file atomically.
+Login verifies the token and replaces the credential file atomically.
+On Linux and macOS it uses `$XDG_CONFIG_HOME/moonhub/auth.json`, falling back
+to `$HOME/.config/moonhub/auth.json` when `XDG_CONFIG_HOME` is unset or empty.
+The `moonhub` directory uses mode `0700` and the file uses `0600`.
 Explicit server and token credentials bypass saved state, so login can repair a
 damaged credential file without first reading it.
 This is a plaintext credential file, so keep it private. Logout removes the local
@@ -120,6 +120,70 @@ are used only for their saved server origin. HTTPS is required by default;
 not followed with credentials. Requests have a 30-second deadline and bounded
 responses. Browser session cookies cannot authenticate the JSON API.
 
+### Windows
+
+Use the native executable or run the Wasm client with `moonx` from Command
+Prompt or PowerShell. Neither requires WSL, Git Bash or an additional shell.
+Both clients share one login. Save the token to a private UTF-8 file.
+This PowerShell example signs in with `moonx` and uses the same login with
+the native executable.
+
+```powershell
+moonx hackwaly/moonhub/cmd/moonhub@latest auth login --server https://moonhub.example --token-file .\moonhub.token
+moonx hackwaly/moonhub/cmd/moonhub@latest auth status --json
+moonhub auth status --json
+moonhub attachment upload -R owner/demo --file ".\项目 文档\报告.pdf"
+```
+
+Windows uses `moonhub\auth.json` under the first available root below.
+Empty variables are skipped. Use an absolute path such as `C:\Users\alice\config`
+or `\\server\share\config`. A relative path, `C:config`, `\config` or an
+incomplete UNC path stops the command.
+
+| Configuration root in priority order | Login requires `--accept-inherited-permissions` |
+| --- | --- |
+| `%XDG_CONFIG_HOME%` | Yes |
+| `%LOCALAPPDATA%` | No |
+| `%USERPROFILE%\AppData\Local` | No |
+| `%APPDATA%` | No |
+| `%HOME%\.config` | Yes |
+
+Windows creates files with permissions inherited from their parent directory.
+The CLI does not restrict the access control list (ACL). Check who can read
+the directory before saving a plaintext token, especially on a shared drive.
+For a custom config root or any `auth token create --output` path, confirm
+that you accept those permissions. This PowerShell example shows both cases.
+
+```powershell
+$env:XDG_CONFIG_HOME = "$env:USERPROFILE\My Config"
+moonhub auth login --server https://moonhub.example `
+  --token-file .\moonhub.token `
+  --accept-inherited-permissions
+moonhub auth token create -R owner/demo --name review --permission read `
+  --minutes 60 --output .\review.token --accept-inherited-permissions
+```
+
+Missing confirmation returns `invalid_input` (exit 2) before writing a file
+or requesting a token. Only these two commands accept the flag. On Unix the
+flag leaves the private modes in effect. Reading a saved login, logging out
+and using explicit credentials for API calls need no confirmation.
+
+If you use Git Bash, prevent it from converting API paths into Windows paths
+with `MSYS_NO_PATHCONV=1 moonhub api GET /user`. Repository paths, Git refs
+and API URLs always use forward slashes.
+
+### Input files
+
+Save text as UTF-8. CRLF is supported. Convert UTF-16 files to UTF-8 before
+using them. Size limits include any byte order mark (BOM).
+
+| Input | Handling |
+| --- | --- |
+| Token and SSH public key | Remove one leading UTF-8 BOM and trim surrounding whitespace |
+| API, CI inputs, webhook and branch protection JSON | Remove one leading UTF-8 BOM before parsing |
+| MR, issue and release bodies, secret and variable values | Preserve the BOM, whitespace and line endings |
+| Attachment and release asset uploads | Send the original bytes and use the local filename by default |
+
 ## Issue a short-lived repository token
 
 Use an account token on a trusted runner to issue a token for a single
@@ -131,7 +195,9 @@ moonhub auth token create --repo OWNER/NAME --name review \
 moonhub repo file README.md --repo OWNER/NAME --token-file /private/agent.token
 ```
 
-The CLI creates a new file with mode `0600` and reports metadata on stdout.
+The CLI reports metadata on stdout. New files use mode `0600` on Unix.
+On [Windows](#windows), pass `--accept-inherited-permissions` to accept the
+destination directory's ACL.
 The output path must not already exist. The token expires after 1–1440
 minutes, capped by its parent's expiry. Revoking the parent or deleting the
 repository invalidates the token. The token can also be revoked in
@@ -239,8 +305,9 @@ characters.
 
 The command supports `GET`, `POST`, `PATCH`, and `DELETE`. For a request
 body, use `--input FILE` with a regular UTF-8 JSON file up to 16 MiB. The
-request sends the file as written. For string-valued JSON fields, repeat
-`--field KEY=VALUE` in place of `--input`. Use `--input` for arrays, objects,
+request sends the file as written except for a leading UTF-8 BOM. For
+string-valued JSON fields, repeat `--field KEY=VALUE` in place of `--input`.
+Use `--input` for arrays, objects,
 numbers, or booleans. For GET requests, include query parameters in PATH.
 Authorization and endpoint body limits come from the server.
 

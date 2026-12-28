@@ -39,13 +39,25 @@ The full suite records transfer timings and counters for the 65 MiB archive and
 the block-list commit and lock query counts include heartbeat renewals. Raw SQL,
 parameters and credentials stay out of the report.
 
-Development CI starts with `Detect changed areas`. Linux, PostgreSQL and frontend
-jobs run when their source areas changed. A `moon.mod` version-only
+Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend
+and Windows CLI jobs run when their source areas changed. A `moon.mod` version-only
 bump skips those expensive jobs while `Development required` still reports a required
 check. Dependency changes in `moon.mod` run every affected job. The frontend asset
 build remains in Linux CI because Web route tests consume the generated assets.
 TypeScript and browser checks run in the frontend job, so JavaScript-only changes do
 not start the full Linux job.
+
+The `Development Windows CLI` job runs on Windows Server 2025 for CLI or
+shared CLI module changes, dependency and workspace changes, the compiler
+pin, relevant workflows and test scripts. `Development required` checks
+that selected jobs succeed and unselected jobs are skipped.
+Both this job and the release `Windows runner` job use
+`scripts/test-windows-cli.ps1` to install and verify the production MoonBit
+pin, resolve dependencies, build the native and Wasm clients and run their
+unit tests. Both modes of `scripts/cli-wasm-smoke.cjs` use a loopback API
+and temporary files to exercise Windows ACL inheritance, permission
+confirmation, UTF-8 inputs, file uploads and Git discovery. The CI script
+uses PowerShell for setup. The CLI itself requires no PowerShell runtime.
 
 ## Full release CI
 

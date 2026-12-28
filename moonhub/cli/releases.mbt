@@ -124,16 +124,12 @@ async fn run_release(
     "upload" => {
       let id = decimal(required(options, "number"))
       let path = required(options, "file")
-      guard @fs.kind(path, follow_symlink=false) is Regular else {
-        raise Invalid("release asset must be a regular file")
-      }
-      let file = @fs.open(path, mode=ReadOnly)
+      let (file, size) = open_upload(path)
       defer file.close()
-      let size = file.size()
       guard size > 0L && size <= 2147483648L else {
         raise Invalid("release asset must be between 1 byte and 2 GiB")
       }
-      let basename = path.split("/").last().unwrap_or("").to_owned()
+      let basename = @path.Path(path).basename().to_owned()
       let name = option(options, "name").unwrap_or(basename)
       let label = option(options, "label").unwrap_or("")
       guard exchange_api(

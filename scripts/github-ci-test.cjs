@@ -833,21 +833,56 @@ test('development PR cancellation and production serialization have independent 
 test('Development required accepts only checks selected by the successful change detector', () => {
   const gate = development.match(/      - name: Require all development checks to succeed[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(gate);
-  const scenarios = [
-    { enabled: ['false', 'false', 'false', 'false'], results: ['skipped', 'skipped', 'skipped', 'skipped'], changes: 'success', expected: true },
-    { enabled: ['true', 'false', 'false', 'false'], results: ['success', 'skipped', 'skipped', 'skipped'], changes: 'success', expected: true },
-    { enabled: ['true', 'false', 'false', 'false'], results: ['skipped', 'skipped', 'skipped', 'skipped'], changes: 'success', expected: false },
-    { enabled: ['false', 'false', 'false', 'false'], results: ['skipped', 'skipped', 'skipped', 'skipped'], changes: 'failure', expected: false },
-  ];
-  for (const scenario of scenarios) {
-    const names = ['LINUX', 'POSTGRES', 'FRONTEND', 'MANAGED_IMAGES'];
-    const env = Object.fromEntries(names.flatMap((name, index) => [
-      [`${name}_ENABLED`, scenario.enabled[index]], [`${name}_RESULT`, scenario.results[index]],
-    ]));
-    const { status } = spawnSync('bash', ['-e', '-c', gate], {
-      env: { ...process.env, ...env, CHANGES_RESULT: scenario.changes },
-    });
-    assert.equal(status === 0, scenario.expected, JSON.stringify(scenario));
+  const jobs = ['linux', 'postgres', 'frontend', 'windows'];
+  assert.ok(development.includes('needs: [changes, ' + jobs.join(', ') + ']'));
+  const defaults = { CHANGES_RESULT: 'success' };
+  for (const job of jobs) {
+    const name = job.toUpperCase();
+    defaults[name + '_ENABLED'] = 'false';
+    defaults[name + '_RESULT'] = 'skipped';
+    assert.ok(development.includes(job + ': ${{ steps.changes.outputs.' + job + ' }}'));
+    assert.ok(development.includes(name + '_ENABLED: ${{ needs.changes.outputs.' + job + ' }}'));
+    assert.ok(development.includes(name + '_RESULT: ${{ needs.' + job + '.result }}'));
+  }
+  const passes = overrides => spawnSync('bash', ['-e', '-c', gate], {
+    env: { ...process.env, ...defaults, ...overrides },
+  }).status === 0;
+  assert.ok(passes({}));
+  assert.ok(!passes({ CHANGES_RESULT: 'failure' }));
+  for (const job of jobs) {
+    const name = job.toUpperCase();
+    for (const enabled of ['true', 'false', '']) {
+      for (const result of results) {
+        const expected = enabled === 'true' ? result === 'success' : enabled === 'false' && result === 'skipped';
+        assert.equal(passes({ [name + '_ENABLED']: enabled, [name + '_RESULT']: result }),
+          expected, [job, enabled, result].join(' '));
+      }
+    }
+  }
+});
+
+test('development and release CI run the same pinned Windows CLI checks', () => {
+  const pr = development.match(/^  windows:\n([\s\S]+?)(?=^  required:)/m)?.[1];
+  const release = ci.match(/^  windows-runner:\n([\s\S]+?)(?=^  windows-runner-bundle:)/m)?.[1];
+  assert.match(pr, /needs: changes\s+if: needs\.changes\.outputs\.windows == 'true'/);
+  for (const job of [pr, release]) {
+    assert.match(job, /runs-on: windows-2025/);
+    assert.match(job, /shell: pwsh\s+run: \.\/scripts\/test-windows-cli\.ps1/);
+    assert.doesNotMatch(job, /continue-on-error:/);
+  }
+  assert.match(release, /test-windows-cli\.ps1[\s\S]*build-windows-runner\.ps1/);
+  const script = fs.readFileSync(path.join(root, 'scripts/test-windows-cli.ps1'), 'utf8');
+  assert.match(script, /deploy\/base\.Dockerfile[\s\S]*MOONBIT_INSTALL_VERSION = \$pin[\s\S]*moonc -v[\s\S]*-ne "v\$pin"/);
+  assert.match(script, /foreach \(\$target in 'native', 'wasm'\)/);
+  const lines = script.split(/\r?\n/).map(line => line.trim());
+  for (const command of [
+    'moon -C moonhub build --target $target --strip --deny-warn cmd/moonhub',
+    'moon -C moonhub test --target $target --strip --deny-warn cli',
+    'node scripts/cli-wasm-smoke.cjs', 'node scripts/cli-wasm-smoke.cjs --native',
+  ]) {
+    const index = lines.indexOf(command);
+    assert.ok(index >= 0, command);
+    assert.match(lines[index + 1], /if \(\$LASTEXITCODE -ne 0\) \{ throw/);
   }
 });
 

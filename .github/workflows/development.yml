@@ -21,6 +21,7 @@ jobs:
       linux: ${{ steps.changes.outputs.linux }}
       postgres: ${{ steps.changes.outputs.postgres }}
       frontend: ${{ steps.changes.outputs.frontend }}
+      windows: ${{ steps.changes.outputs.windows }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -182,10 +183,27 @@ jobs:
     with:
       repository-navigation-only: true
 
+  windows:
+    name: Development Windows CLI
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Test Windows CLI
+        shell: pwsh
+        run: ./scripts/test-windows-cli.ps1
+
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [changes, linux, postgres, frontend]
+    needs: [changes, linux, postgres, frontend, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -195,9 +213,11 @@ jobs:
           LINUX_ENABLED: ${{ needs.changes.outputs.linux }}
           POSTGRES_ENABLED: ${{ needs.changes.outputs.postgres }}
           FRONTEND_ENABLED: ${{ needs.changes.outputs.frontend }}
+          WINDOWS_ENABLED: ${{ needs.changes.outputs.windows }}
           LINUX_RESULT: ${{ needs.linux.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
         run: |
           test "$CHANGES_RESULT" = success
           check_result() {
@@ -206,9 +226,11 @@ jobs:
             if [ "$enabled" = true ]; then
               test "$result" = success
             else
+              test "$enabled" = false
               test "$result" = skipped
             fi
           }
           check_result "$LINUX_ENABLED" "$LINUX_RESULT"
           check_result "$POSTGRES_ENABLED" "$POSTGRES_RESULT"
           check_result "$FRONTEND_ENABLED" "$FRONTEND_RESULT"
+          check_result "$WINDOWS_ENABLED" "$WINDOWS_RESULT"

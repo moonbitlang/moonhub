@@ -78,12 +78,33 @@ fn required(
 }
 
 ///|
-// File options share one policy: regular non-symlink files, a bounded size,
+// Validate both upload kinds against the same open file used for the request.
+async fn open_upload(path : String) -> (@fs.File, Int64) {
+  try {
+    guard @fs.kind(path, follow_symlink=false) is Regular else {
+      raise Invalid("--file must name a regular file")
+    }
+    let file = @fs.open(path, mode=ReadOnly)
+    errdefer file.close()
+    (file, file.size())
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    Invalid(_) as err => raise err
+    _ =>
+      raise Invalid(
+        "Cannot open --file. Check the file path and read permissions.",
+      )
+  }
+}
+
+///|
+// Text inputs require regular non-symlink files, a bounded size,
 // valid UTF-8, and actionable diagnostics without echoing file contents.
 async fn read_text_input(
   path : String,
   limit : Int64,
   label : String,
+  ignore_bom~ : Bool = false,
 ) -> String {
   let bytes = try {
     guard @fs.kind(path, follow_symlink=false) is Regular &&
@@ -103,7 +124,10 @@ async fn read_text_input(
         "Cannot read \{label}; check the file path and read permissions",
       )
   }
-  @utf8.decode(bytes) catch {
+  if bytes is [0xff, 0xfe, ..] || bytes is [0xfe, 0xff, ..] {
+    raise Invalid("\{label} appears to be UTF-16; convert the file to UTF-8")
+  }
+  @utf8.decode(bytes, ignore_bom~) catch {
     @utf8.Malformed::_ => raise Invalid("\{label} must contain valid UTF-8")
   }
 }

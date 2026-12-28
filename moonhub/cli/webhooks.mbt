@@ -116,7 +116,12 @@ async fn run_webhook(
     "list" => ("\{base}/hooks", None)
     "create" | "edit" => {
       let file = required(options, "body-file")
-      let text = read_text_input(file, 65536L, "webhook --body-file")
+      let text = read_text_input(
+        file,
+        65536L,
+        "webhook --body-file",
+        ignore_bom=true,
+      )
       let body = @json.parse(text) catch {
         (_ : @json.ParseError) => raise Invalid("invalid webhook JSON file")
       }

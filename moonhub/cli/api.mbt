@@ -5,6 +5,7 @@ fn api_command() -> @argparse.Command {
     arg_required_else_help=true,
     about=(
       #|Call the configured MoonHub JSON REST API.
+      #|In Git Bash on Windows, prefix the command with MSYS_NO_PATHCONV=1 to preserve /user.
       #|Example: moonhub api GET /user
     ),
     positionals=[
@@ -89,7 +90,7 @@ async fn run_api(
     guard verb != Get else {
       raise Invalid("--input requires POST, PATCH or DELETE")
     }
-    let text = read_text_input(file, 16777216L, "--input")
+    let text = read_text_input(file, 16777216L, "--input", ignore_bom=true)
     ignore(
       @json.parse(text) catch {
         _ => raise Invalid("--input must contain valid JSON")

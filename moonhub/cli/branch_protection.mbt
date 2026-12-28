@@ -70,6 +70,7 @@ async fn run_branch_protection(
         required(options, "rules-file"),
         65536L,
         "--rules-file",
+        ignore_bom=true,
       )
       let body = @json.parse(source) catch {
         _ => raise Invalid("--rules-file must contain valid JSON")
