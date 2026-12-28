@@ -186,6 +186,7 @@ try {
   const scrollHead = git(['commit-tree', singleTree(scrollFiles('after')), '-p', scrollBase, '-m', 'MoonDiff block scrolling']);
   git(['update-ref', 'refs/heads/moondiff-scroll-base', scrollBase]);
   git(['update-ref', 'refs/heads/moondiff-scroll', scrollHead]);
+  git(['update-ref', 'refs/heads/review-expanded-context', scrollHead]);
   const pathTree = version => singleTree({
     'a-long-filename-that-wraps-across-several-lines-in-the-mobile-diff-workspace.txt': `one\ntwo\nthree\n${version}\nfive\nsix\nseven\n`,
     'b.txt': `first\nsecond\nthird\n${version}\nlast\n`,
@@ -223,7 +224,7 @@ try {
   }
   git(['update-ref', 'refs/heads/pr-ux-base', uxBase]);
   git(['update-ref', 'refs/heads/pr-ux-checks-base', uxBase]);
-  for (const name of ['pr-ux-feature', 'pr-ux-files', 'pr-ux-review', 'pr-ux-stale', 'pr-ux-inline', 'pr-ux-checks']) git(['update-ref', `refs/heads/${name}`, uxParent]);
+  for (const name of ['pr-ux-feature', 'pr-ux-files', 'pr-ux-review', 'pr-ux-stale', 'pr-ux-inline', 'pr-ux-checks', 'review-viewed-navigation', 'review-viewed-navigation-error']) git(['update-ref', `refs/heads/${name}`, uxParent]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
   const binary = join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
   migrateTestDatabase(binary, database);

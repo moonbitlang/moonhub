@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { join } from 'node:path';
 import { commitLink } from './commit-link';
 
@@ -49,9 +49,59 @@ test('Shift-click across diff hunks preserves the original inline range', async 
   await expect(file.locator('[data-source-side=new][aria-pressed=true]')).toHaveText(['12', '13']);
   await expect(file.locator('.structured-inline-composer')).toContainText('A comment range must stay within one diff hunk.');
 
+  const documentId = await form.locator('[name=document_id]').inputValue();
+  const token = page.getByRole('button', { name: 'Token', exact: true });
+  await token.click();
+  await expect(token).toHaveAttribute('aria-pressed', 'true');
+  await expect(file.locator('.structured-file-body')).toHaveAttribute('data-document-id', documentId);
+  await line(89).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=start_line]')).toHaveValue('12');
+  await expect(form.locator('[name=end_line]')).toHaveValue('13');
+
+  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  const other = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'api_test.mbt' }) });
+  await other.getByRole('button', { name: 'new line 2', exact: true }).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=path]')).toHaveValue('settings.txt');
+  await expect(form.locator('[name=start_line]')).toHaveValue('12');
+  await expect(form.locator('[name=end_line]')).toHaveValue('13');
+
   await line(89).click();
   await expect(form.locator('[name=start_line]')).toHaveValue('89');
   await expect(form.locator('[name=end_line]')).toHaveValue('89');
+});
+
+test('Shift-click can extend a selection after context expansion renumbers its hunk', async ({ page }) => {
+  const pr = await createPR(page, 'review-expanded-context', 'moondiff-scroll-base');
+  await page.goto(pr + '?tab=changes&mode=line&context_lines=3');
+  const file = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'groups.txt' }) });
+  const line = (number: number) => file.getByRole('button', { name: 'new line ' + number, exact: true });
+  const form = page.locator('[data-inline-form]');
+  await line(27).click();
+  const originalHunk = await form.locator('[name=hunk_id]').inputValue();
+  await file.getByRole('button', { name: 'Expand file from line 6 to line 23', exact: true }).click();
+  const expandedHunk = line(26).locator('xpath=ancestor::*[@data-hunk][1]');
+  await expect(expandedHunk).not.toHaveAttribute('data-hunk', originalHunk);
+  await line(26).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=hunk_id]')).toHaveValue((await expandedHunk.getAttribute('data-hunk'))!);
+  await expect(form.locator('[name=start_line]')).toHaveValue('26');
+  await expect(form.locator('[name=end_line]')).toHaveValue('27');
+
+  const grouped = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'grouped.mbt' }) });
+  await page.getByRole('button', { name: 'Token', exact: true }).click();
+  await expect(grouped.locator('.structured-file-body')).toHaveAttribute('data-mode', 'lexical');
+  await grouped.getByRole('button', { name: 'new line 32', exact: true }).click();
+  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  await expect(grouped.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
+  await grouped.getByRole('button', { name: 'new line 33', exact: true }).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=start_line]')).toHaveValue('33');
+  await expect(form.locator('[name=end_line]')).toHaveValue('33');
+
+  await page.getByRole('button', { name: 'Token', exact: true }).click();
+  await expect(grouped.locator('.structured-file-body')).toHaveAttribute('data-mode', 'lexical');
+  await line(27).click({ modifiers: ['Shift'] });
+  await expect(form.locator('[name=path]')).toHaveValue('groups.txt');
+  await expect(form.locator('[name=start_line]')).toHaveValue('27');
+  await expect(form.locator('[name=end_line]')).toHaveValue('27');
 });
 
 test('PR commits show only titles, group UTC committer dates, copy SHAs and remount through SPA', async ({ page, browser }) => {
@@ -155,9 +205,38 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   await filter.click();
   await popup.getByRole('button', { name: 'Reset filters', exact: true }).click();
   await page.keyboard.press('Escape');
-  await page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'helpers.mbt' }) }).getByLabel('Viewed', { exact: true }).check();
+  const helpers = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'helpers.mbt' }) });
+  const helpersLink = tree.getByRole('link', { name: /helpers.mbt/ });
+  const viewed = helpers.getByLabel('Viewed', { exact: true });
   await filter.click();
   await popup.getByLabel('Hide viewed', { exact: true }).check();
+  await page.keyboard.press('Escape');
+  await helpersLink.click();
+  const viewPost = '**/merge-requests/*/viewed';
+  await page.route(viewPost, route => route.fulfill({ status: 503 }));
+  await viewed.click();
+  await expect(helpers.locator('.workspace-file-notice')).toContainText('Your previous state was restored');
+  await expect(viewed).not.toBeChecked();
+  await page.unroute(viewPost);
+
+  await helpers.getByRole('button', { name: 'new line 2', exact: true }).click();
+  await expect(helpers.locator('.CodeMirror-focused')).toBeVisible();
+  await page.keyboard.insertText('Keep this inline draft while filtering');
+  await viewed.check();
+  await helpersLink.click();
+  await next.click();
+  await expect(focusedFile).toHaveText('main.mbt');
+  await helpersLink.click();
+  await previous.click();
+  await expect(focusedFile).toContainText('guide.txt');
+  await helpers.getByRole('button', { name: 'Discard draft', exact: true }).click();
+  await expect(helpers.locator('.structured-inline-composer')).toHaveCount(0);
+  await search.fill('helpers.mbt');
+  await expect(helpersLink).toHaveCount(0);
+  await search.fill('');
+
+  await filter.click();
+  await expect(popup.getByLabel('Hide viewed', { exact: true })).toBeChecked();
   await expect(tree.getByRole('link')).toHaveCount(3);
   await page.keyboard.press('Escape');
   await search.fill('helpers.mbt');
@@ -193,6 +272,46 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   await page.keyboard.press('Escape');
   await expect(files).toBeFocused();
   await noOverflow(page);
+});
+
+for (const diffFailsFirst of [false, true]) test('Viewed rollback hides the jump target even when the diff ' + (diffFailsFirst ? 'has failed' : 'is pending'), async ({ page }) => {
+  await createPR(page, diffFailsFirst ? 'review-viewed-navigation-error' : 'review-viewed-navigation');
+  await page.getByRole('link', { name: /^Files changed/ }).click();
+  const file = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'helpers.mbt' }) });
+  const viewed = file.getByLabel('Viewed', { exact: true });
+  const filter = page.getByRole('button', { name: /^File filters/ });
+  const next = page.getByRole('button', { name: 'Next change', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Filter files', exact: true });
+  await search.fill('helpers.mbt');
+  await viewed.check();
+  await expect(viewed).toBeEnabled();
+  await page.reload();
+  await expect(viewed).toBeChecked();
+  await search.fill('helpers.mbt');
+  const id = await file.getAttribute('data-file-id');
+  let viewedRoute: Route | undefined;
+  let diffRoute: Route | undefined;
+  await page.route('**/merge-requests/*/viewed', route => { viewedRoute = route; });
+  await page.route(url => url.pathname.endsWith('/diff') && url.searchParams.get('file_id') === id,
+    route => { diffRoute = route; });
+  await viewed.uncheck();
+  await expect.poll(() => viewedRoute).toBeDefined();
+  await filter.click();
+  await page.getByLabel('Hide viewed', { exact: true }).check();
+  await page.keyboard.press('Escape');
+  await next.click();
+  await expect.poll(() => diffRoute).toBeDefined();
+  if (diffFailsFirst) {
+    await diffRoute!.fulfill({ status: 503 });
+    await expect(file.getByRole('button', { name: 'Retry file', exact: true })).toBeVisible();
+  }
+  await viewedRoute!.fulfill({ status: 503 });
+  await expect(page.getByText('No matching files.', { exact: true })).toBeVisible();
+  await expect(file).toHaveCount(0);
+  await expect(page.locator('.workspace-notice')).toContainText('helpers.mbt: Unable to save Viewed. Your previous state was restored');
+  await expect(next).toBeDisabled();
+  if (!diffFailsFirst) await diffRoute!.abort().catch(() => {});
+  await expect(page.locator('[data-change]:focus')).toHaveCount(0);
 });
 
 test('Review dialog keeps body and decision across tabs, traps focus and recovers errors', async ({ page }) => {
