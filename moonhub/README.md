@@ -10,7 +10,7 @@ their own modules.
 
 The Wasm and native clients share one login on Windows. Run either from
 Command Prompt or PowerShell. Windows inherits directory permissions.
-Check the destination ACL before using `--accept-inherited-permissions` for
-a custom login directory or `auth token create --output`. See the
+Choose a private directory for saved logins and files created by
+`auth token create --output`. See the
 [Windows instructions](https://github.com/moonbitlang/moonhub/blob/development/docs/cli.md#windows)
 for the config search order and PowerShell examples.

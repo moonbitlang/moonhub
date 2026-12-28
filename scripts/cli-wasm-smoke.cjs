@@ -13,7 +13,6 @@ const version = fs.readFileSync(path.join(moduleRoot, 'moon.mod'), 'utf8').match
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-wasm-'));
 const token = 'mh_' + randomBytes(32).toString('hex');
 const windows = process.platform === 'win32';
-const accept = '--accept-inherited-permissions';
 const tokenFile = path.join(temp, '令牌 file');
 fs.writeFileSync(tokenFile, '\uFEFF  ' + token + '\r\n', { mode: 0o600 });
 const env = {
@@ -367,17 +366,9 @@ async function main() {
   fs.writeFileSync(credentials, '{broken');
   assert.match((await cli(status, 2)).stderr, /invalid credential file/);
   await cli(['api', 'GET', '/user', ...connection]);
-  await cli([...login, accept]);
+  await cli(login);
   await checkLogin(credentials);
 
-  const requireAcceptance = async (args, file, overrides = {}) => {
-    const before = requests.length;
-    const { error } = JSON.parse((await cli(args, 2, overrides)).stderr);
-    assert.equal(error.code, 'invalid_input');
-    assert.match(error.message, /--accept-inherited-permissions/);
-    assert.equal(requests.length, before);
-    assert.equal(fs.existsSync(file), false);
-  };
   const custom = path.join(temp, 'custom config');
   const home = path.join(temp, 'home');
   const noLocal = { LOCALAPPDATA: '' };
@@ -390,17 +381,16 @@ async function main() {
       { env: { ...env, ...noProfile } });
   }
   const locations = [
-    [{ XDG_CONFIG_HOME: custom }, custom, true],
-    [fallback, path.join(home, '.config'), true],
+    [{ XDG_CONFIG_HOME: custom }, custom],
+    [fallback, path.join(home, '.config')],
   ];
   if (windows) {
-    locations.push([noLocal, path.join(temp, 'AppData/Local'), false], [noProfile, env.APPDATA, false]);
+    locations.push([noLocal, path.join(temp, 'AppData/Local')], [noProfile, env.APPDATA]);
     await cli(['api', 'GET', '/user', '--allow-http', '--json'], 0, {}, true);
   }
-  for (const [overrides, directory, customPath] of locations) {
+  for (const [overrides, directory] of locations) {
     const file = path.join(directory, 'moonhub/auth.json');
-    if (windows && customPath) await requireAcceptance(login, file, overrides);
-    await cli(customPath ? [...login, accept] : login, 0, overrides);
+    await cli(login, 0, overrides);
     await checkLogin(file, overrides);
     await cli(['auth', 'logout'], 0, overrides);
     assert.equal(fs.existsSync(file), false);
@@ -440,18 +430,18 @@ async function main() {
     }
   }
   for (const invalid of windows ? ['relative', 'C:local', '\\local', '/local', '\\\\host'] : ['relative']) {
-    const result = await cli([...login, accept], 2, { XDG_CONFIG_HOME: invalid });
+    const result = await cli(login, 2, { XDG_CONFIG_HOME: invalid });
     assert.match(JSON.parse(result.stderr).error.message, /absolute/);
   }
   const blocked = path.join(temp, 'blocked');
   fs.mkdirSync(path.join(blocked, 'moonhub/auth.json'), { recursive: true });
-  const failedSave = await cli([...login, accept], 2, { XDG_CONFIG_HOME: blocked });
+  const failedSave = await cli(login, 2, { XDG_CONFIG_HOME: blocked });
   assert.match(JSON.parse(failedSave.stderr).error.message, /save local credentials/);
   assert.deepEqual(fs.readdirSync(path.join(blocked, 'moonhub')), ['auth.json']);
   const linked = path.join(temp, 'linked');
   fs.mkdirSync(linked);
   fs.symlinkSync(path.dirname(credentials), path.join(linked, 'moonhub'), windows ? 'junction' : 'dir');
-  assert.match((await cli([...login, accept], 2, { XDG_CONFIG_HOME: linked })).stderr, /symlink/);
+  assert.match((await cli(login, 2, { XDG_CONFIG_HOME: linked })).stderr, /symlink/);
   await cli(['--json', 'inbox', '--allow-http']);
   assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
   await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
@@ -858,8 +848,6 @@ async function main() {
   assert.equal(requests.length, beforeInvalid);
   const delegatedFile = path.join(temp, 'delegated.token');
   const issueToken = ['auth', 'token', 'create', '--repo', 'fixture/demo', '--name', 'review', '--permission', 'read', '--minutes', '60', '--output', delegatedFile, ...connection];
-  if (windows) await requireAcceptance(issueToken, delegatedFile);
-  issueToken.splice(3, 0, accept);
   // A personal access token must never be saved as a delegated credential.
   nextResponse = JSON.stringify({
     id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00',
