@@ -374,8 +374,8 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
       try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), pending, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) })); }
       catch { canStore = false; }
     };
-    // Keep rejected reviews under their original version, including stale drafts.
-    if (form.hasAttribute('data-recovered-review-draft') && contentFields.some(field => field.value)) {
+    // Preserve server-rendered recovery drafts across navigation after a native POST.
+    if ((form.hasAttribute('data-recovered-review-draft') || form.closest('[data-inline-recovery]')) && contentFields.some(field => field.value)) {
       dirty = true;
       save();
     }
@@ -383,7 +383,11 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     form.addEventListener('change', () => { dirty = true; save(); }, { signal });
     form.addEventListener('submit', event => { if (!event.defaultPrevented && form.checkValidity()) { save(true); dirty = false; } }, { signal });
     form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
-    document.addEventListener('moonhub:before-navigate', event => { if (dirty && !canStore) event.preventDefault(); }, { signal });
+    document.addEventListener('moonhub:before-navigate', event => {
+      if (!dirty || canStore) return;
+      if (event instanceof CustomEvent && event.detail?.confirmUnstoredDraft) event.detail.hasUnstoredDraft = true;
+      else event.preventDefault();
+    }, { signal });
     window.addEventListener('beforeunload', event => { if (dirty && !canStore) { event.preventDefault(); event.returnValue = ''; } }, { signal });
   }
 }

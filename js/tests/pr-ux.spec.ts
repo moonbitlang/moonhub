@@ -430,6 +430,127 @@ test('inline server errors reopen the original editor and retain a read-only rec
   await expect(page.locator('[data-inline-form] input[name=path]')).toHaveAttribute('type', 'hidden');
 });
 
+for (const submission of ['enhanced', 'native', 'native without draft storage']) {
+  test('an unavailable inline file keeps the draft after ' + submission + ' submission', async ({ page }) => {
+    const blockedStorage = submission === 'native without draft storage';
+    if (blockedStorage) {
+      await page.addInitScript(() => {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('moonhub.draft:')) throw new DOMException('Draft storage unavailable', 'QuotaExceededError');
+          setItem.call(this, key, value);
+        };
+      });
+    }
+    const url = await createPR(page, 'pr-ux-inline-missing-file-' + submission.replaceAll(' ', '-'));
+    await page.getByRole('link', { name: /^Files changed/ }).click();
+    const main = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'main.mbt' }) });
+    const line = main.getByRole('button', { name: 'new line 2', exact: true });
+    await line.click();
+    const composer = page.locator('#inline-composer');
+    const form = composer.locator('[data-inline-form]');
+    const body = form.locator('textarea[name=body]');
+    const draft = 'Keep this comment at its original location.';
+    const missingFile = 'f'.repeat(64);
+    await expect(form.locator('.CodeMirror')).toBeVisible();
+    await page.keyboard.insertText(draft);
+    await expect(body).toHaveValue(draft);
+    await form.locator('[name=file_id]').evaluate((field, value) => { (field as HTMLInputElement).value = value; }, missingFile);
+    let pending: Route | undefined;
+    if (submission === 'enhanced') await page.route(url + '/inline-comment?*', route => { pending = route; });
+    else await form.evaluate(node => node.setAttribute('data-native-navigation', ''));
+    await form.getByRole('button', { name: 'Comment', exact: true }).click();
+    if (submission === 'enhanced') {
+      await expect.poll(() => pending?.request().method()).toBe('POST');
+      await expect(form).toHaveAttribute('inert', '');
+      await form.locator('.CodeMirror textarea').evaluate(node => (node as HTMLTextAreaElement).focus());
+      await page.keyboard.insertText('Edit after submission');
+      await expect(body).toHaveValue(draft);
+      await pending!.continue();
+    }
+    await expect(composer.getByRole('alert')).toContainText('The saved file is unavailable in this comparison.');
+    await expect(composer.locator('.inline-recovery-location')).toHaveText('Saved location: main.mbt · new lines 2–2.');
+    await expect(body).toHaveValue(draft);
+    await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
+    const backToChanges = page.getByRole('link', { name: 'Back to changes', exact: true });
+    if (submission === 'enhanced') {
+      pending = undefined;
+      await form.getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect.poll(() => pending?.request().method()).toBe('POST');
+      const allowed = await backToChanges.evaluate(link => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+      expect(allowed).toBe(false);
+      await pending!.continue();
+      await expect(form).not.toHaveAttribute('inert', '');
+      await expect(composer.getByRole('alert')).toBeVisible();
+      await expect(body).toHaveValue(draft);
+      let upload: Route | undefined;
+      await page.route('**/attachments?*', route => { upload = route; });
+      await composer.locator('input[type=file]').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from(draft) });
+      await expect.poll(() => upload?.request().method()).toBe('POST');
+      await backToChanges.click();
+      const uploadStatus = composer.locator('.markdown-editor-status');
+      await expect(uploadStatus).toContainText('Wait for file uploads to finish before leaving this page.');
+      await upload!.fulfill({ status: 500, json: { error: { message: 'Fixture upload failure' } } });
+      await expect(uploadStatus).toContainText('Fixture upload failure');
+    }
+    if (blockedStorage) {
+      const leaving = page.waitForEvent('dialog');
+      const openChanges = backToChanges.click();
+      const dialog = await leaving;
+      expect(dialog.type()).toBe('confirm');
+      expect(dialog.message()).toContain('This draft could not be saved.');
+      await dialog.dismiss();
+      await openChanges;
+      await expect(body).toHaveValue(draft);
+      let returning: Route | undefined;
+      const changesUrl = url + '?tab=changes&version=1&commit=';
+      await page.route(changesUrl, route => { returning = route; }, { times: 1 });
+      const confirming = page.waitForEvent('dialog');
+      const confirmLeave = backToChanges.click();
+      const confirmDialog = await confirming;
+      await confirmDialog.accept();
+      await confirmLeave;
+      await expect.poll(() => returning?.request().method()).toBe('GET');
+      await expect(backToChanges).toHaveAttribute('inert', '');
+      const allowed = await backToChanges.evaluate(link => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+      expect(allowed).toBe(false);
+      await expect(body).toHaveValue(draft);
+      await returning!.continue();
+      await expect(page).toHaveURL(changesUrl);
+      await expect(line).toBeVisible();
+      return;
+    }
+    if (submission === 'enhanced') {
+      let returning: Route | undefined;
+      await page.route(url + '?tab=changes&version=1&commit=', route => { returning = route; }, { times: 1 });
+      await backToChanges.click();
+      await expect.poll(() => returning?.request().method()).toBe('GET');
+      await expect(form).toHaveAttribute('inert', '');
+      const retry = form.getByRole('button', { name: 'Comment', exact: true });
+      await retry.evaluate(button => (button as HTMLButtonElement).focus());
+      await expect(retry).not.toBeFocused();
+      await returning!.continue();
+    } else await backToChanges.click();
+    await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
+    await expect(body).toHaveValue(draft);
+    if (submission === 'native') {
+      await page.goBack();
+      await expect(page).toHaveURL(url + '?tab=changes&version=1');
+      await expect(body).toHaveValue(draft);
+    }
+    await composer.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(composer).toBeHidden();
+    await line.click();
+    await expect(composer).toBeVisible();
+    await expect(body).toHaveValue(draft);
+    await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
+    await composer.getByRole('button', { name: 'Discard draft', exact: true }).click();
+    await line.click();
+    await expect(form.locator('[name=file_id]')).not.toHaveValue(missingFile);
+    await expect(body).toHaveValue('');
+  });
+}
+
 
 test('Conversation shows preparation errors without a run and approvals return to checks', async ({ page }) => {
   const url = await createPR(page, 'pr-ux-checks', 'pr-ux-checks-base');

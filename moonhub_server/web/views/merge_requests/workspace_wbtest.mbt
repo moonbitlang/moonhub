@@ -89,6 +89,34 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         recovery.contains("type=\"hidden\" name=\"side\" value=\"new\""),
       )
       assert_true(!recovery.contains("Enter a code location manually"))
+      let missing_file = "f".repeat(64)
+      let missing_file_form = rejected_form
+        .replace_all(old="file_id=\{file.id}", new="file_id=\{missing_file}")
+        .replace_all(old="body=+++", new="body=Keep+my+inline+draft")
+      let (unavailable, draft) = @web_testkit.http_post_path_with_cookie(
+        port,
+        url + "/inline-comment?tab=changes&version=1",
+        missing_file_form,
+        cookie,
+      )
+      assert_eq(unavailable.code, 400)
+      assert_eq(unavailable.headers.get("Cache-Control"), Some("no-store"))
+      assert_true(draft.contains("data-inline-recovery"))
+      assert_true(
+        draft.contains("The saved file is unavailable in this comparison."),
+      )
+      assert_true(
+        draft.contains("Saved location: z-add.txt · new lines 1–1"),
+      )
+      assert_true(draft.contains("name=\"version\" value=\"1\""))
+      assert_true(draft.contains("name=\"file_id\" value=\"\{missing_file}\""))
+      assert_true(draft.contains(">Keep my inline draft</textarea>"))
+      assert_true(draft.contains(">Back to changes</a>"))
+      let (conversation, timeline) = @web_testkit.http_get_path_with_cookie(
+        port, url, cookie,
+      )
+      assert_eq(conversation.code, 200)
+      assert_false(timeline.contains("Keep my inline draft"))
       let prepared = @collaboration.prepare_anchored_merge_discussion(
         pool,
         scope,
