@@ -113,6 +113,55 @@ async test "merge request HTTP routes enforce CSRF roles and current revision" {
 }
 
 ///|
+async test "pull request status tabs count all matching rows independently of pagination" {
+  @web_testkit.with_repository_test_app((port, pool, _, alice, bob) => {
+    @db_test.seed_repository_issues(pool)
+    ignore(@db_test.add_bob_to_alice(pool))
+    @db_test.seed_merge_list_review_requests(pool)
+    let list = "/alice/demo/merge-requests"
+    for
+      (suffix, cookie, counts) in [
+        ("?q=fixture+pr", alice, [53, 1, 1]),
+        ("?q=fixture+pr&page=2", alice, [53, 1, 1]),
+        ("?q=fixture+pr&page=3", alice, [53, 1, 1]),
+        ("?status=merged&q=missing", alice, [0, 0, 0]),
+        ("?status=merged&q=fixture+pr&mine=author", alice, [53, 1, 1]),
+        ("?status=merged&q=fixture+pr&mine=author", bob, [0, 0, 0]),
+        ("?status=closed&q=fixture+pr&mine=reviews", bob, [1, 0, 1]),
+        ("?status=closed&q=pr+54&mine=reviews", bob, [0, 0, 1]),
+        ("?mine=reviews", bob, [1, 0, 1]),
+      ] {
+      let (response, html) = @web_testkit.http_get_path_with_cookie(
+        port,
+        list + suffix,
+        cookie,
+      )
+      assert_eq(response.code, 200, msg=suffix)
+      for i, status in ["open", "merged", "closed"] {
+        assert_true(
+          html.contains(
+            ">\{status} <span class=\"pr-tab-count\">\{counts[i]}</span></a>",
+          ),
+          msg="\{suffix} \{status}",
+        )
+      }
+    }
+    let (_, html) = @web_testkit.http_get_path_with_cookie(
+      port,
+      list + "?q=fixture+pr&mine=author&page=2",
+      alice,
+    )
+    assert_true(html.contains("Fixture PR 1</a>"))
+    assert_false(html.contains("Fixture PR 4</a>"))
+    assert_true(
+      html.contains(
+        "?status=merged&amp;q=fixture%20pr&amp;mine=author\">merged <span",
+      ),
+    )
+  })
+}
+
+///|
 async test "pull request branch summaries distinguish open closed and merged requests" {
   @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
     ignore(@db_test.add_bob_to_alice(pool))

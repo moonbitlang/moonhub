@@ -73,6 +73,33 @@ pub async fn insert_activity(
 }
 
 ///|
+let merge_list_filters : String =
+  // language = SQL
+  #|WHERE m.repository_id = $1
+  #|  AND strpos(lower(m.title), lower($2)) > 0
+  #|  AND (CAST($3 AS BIGINT) = 0 OR m.author_id = $3)
+  #|  AND (
+  #|    CAST($4 AS BIGINT) = 0
+  #|    OR EXISTS (
+  #|      SELECT 1
+  #|      FROM merge_review_request q
+  #|      WHERE q.merge_request_id = m.id
+  #|        AND q.user_id = $4
+  #|        AND q.pending = TRUE
+  #|    )
+  #|  )
+
+///|
+let merge_list_page_sql : String =
+  // language = SQL
+  $|\{merge_request_select}
+  $|\{merge_list_filters}
+  #|  AND m.status = $5
+  #|ORDER BY m.number DESC
+  #|LIMIT 51
+  #|OFFSET $6
+
+///|
 pub async fn list_merges(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
@@ -82,38 +109,75 @@ pub async fn list_merges(
   reviewer : Int64,
   offset : Int64,
 ) -> Array[MergeRequest] {
-  let sql =
-    // language = SQL
-    $|\{merge_request_select}
-    #|WHERE m.repository_id = $1
-    #|  AND m.status = $2
-    #|  AND strpos(lower(m.title), lower($3)) > 0
-    #|  AND (CAST($4 AS BIGINT) = 0 OR m.author_id = $5)
-    #|  AND (
-    #|    CAST($6 AS BIGINT) = 0
-    #|    OR EXISTS (
-    #|      SELECT 1
-    #|      FROM merge_review_request q
-    #|      WHERE q.merge_request_id = m.id
-    #|        AND q.user_id = $7
-    #|        AND q.pending = TRUE
-    #|    )
-    #|  )
-    #|ORDER BY m.number DESC
-    #|LIMIT 51
-    #|OFFSET $8
   client
-  .query_all(sql, params=[
+  .query_all(merge_list_page_sql, params=[
     repository_id.0,
-    status,
     query,
     author,
-    author,
     reviewer,
-    reviewer,
+    status,
     offset,
   ])
   .map(MergeRequest::from_row)
+}
+
+///|
+pub struct MergeStatusCounts {
+  open_count : Int64
+  merged_count : Int64
+  closed_count : Int64
+}
+
+///|
+pub async fn list_merges_with_counts(
+  client : @database.Database,
+  repository_id : @domain.RepositoryId,
+  status : String,
+  query : String,
+  author : Int64,
+  reviewer : Int64,
+  offset : Int64,
+) -> (Array[MergeRequest], MergeStatusCounts) {
+  let sql =
+    // language = SQL
+    #|WITH counts AS (
+    #|  SELECT
+    #|    COUNT(*) FILTER (WHERE m.status = 'open') AS open_count,
+    #|    COUNT(*) FILTER (WHERE m.status = 'merged') AS merged_count,
+    #|    COUNT(*) FILTER (WHERE m.status = 'closed') AS closed_count
+    #|  FROM merge_request AS m
+    $|  \{merge_list_filters}
+    #|)
+    #|SELECT page.*, counts.*
+    #|FROM counts
+    #|LEFT JOIN (
+    $|  \{merge_list_page_sql}
+    #|) AS page ON TRUE
+    #|ORDER BY page.number DESC
+  let rows = client.query_all(sql, params=[
+    repository_id.0,
+    query,
+    author,
+    reviewer,
+    status,
+    offset,
+  ])
+  let counts = rows[0]
+  let merges = rows.filter_map(row => {
+    if (row.get_name("id") : Int64?) is Some(_) {
+      Some(MergeRequest::from_row(row))
+    } else {
+      None
+    }
+  })
+  (
+    merges,
+    {
+      open_count: counts.get_name("open_count"),
+      merged_count: counts.get_name("merged_count"),
+      closed_count: counts.get_name("closed_count"),
+    },
+  )
 }
 
 ///|

@@ -62,6 +62,8 @@ pub async fn list_merge_discussions(@database.Database, @repository.RepositorySc
 
 pub async fn list_merge_requests(@database.Database, @repository.RepositoryScope, String, Int64, query? : String, author? : Int64, reviewer? : Int64) -> Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest]
 
+pub async fn list_merge_requests_with_counts(@database.Database, @repository.RepositoryScope, String, Int64, query~ : String, author~ : Int64, reviewer~ : Int64) -> (Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest], @hackwaly/moonhub_server/database/collaboration.MergeStatusCounts)
+
 pub async fn managed_branch_rules(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope) -> Array[BranchRule]
 
 pub async fn mark_all_notifications_read(@database.Database, @moonhub_domain.CurrentUser, Int64) -> Unit
@@ -361,6 +363,8 @@ pub using @v1 {type MergeReadiness}
 pub using @hackwaly/moonhub_server/database/collaboration {type MergeRequest}
 
 pub using @gitops {type Revision as MergeRevision}
+
+pub using @hackwaly/moonhub_server/database/collaboration {type MergeStatusCounts}
 
 pub using @v1 {type Reviewer}
 

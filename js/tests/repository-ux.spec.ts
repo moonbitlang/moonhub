@@ -599,6 +599,13 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(pullRequestBadge).toHaveText('Closed');
   await page.locator('.repository-tabs').getByRole('link', { name: /Pull requests/ }).click();
   await expect(page).toHaveURL(/merge-requests$/);
+  const statusTabs = page.getByRole('navigation', { name: 'Pull request status' });
+  await page.getByRole('searchbox', { name: 'Search titles' }).fill('Repository UX review');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(statusTabs.getByRole('link')).toHaveText(['open 0', 'merged 0', 'closed 1']);
+  await statusTabs.getByRole('link', { name: 'closed 1' }).click();
+  await expect(statusTabs.getByRole('link', { name: 'closed 1' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Repository UX review', exact: true })).toBeVisible();
 });
 
 test('release cards render safe Markdown and keep native asset lists collapsible', async ({ page }) => {

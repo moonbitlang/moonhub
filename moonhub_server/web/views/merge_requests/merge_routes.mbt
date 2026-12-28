@@ -377,7 +377,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     guard ["all", "author", "reviews"].contains(mine) else {
       raise @domain.BadRequest(message="invalid merge request filter")
     }
-    let rows = @collaboration.list_merge_requests(
+    let (rows, counts) = @collaboration.list_merge_requests_with_counts(
       pool,
       scope,
       status,
@@ -396,6 +396,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         scope,
         rows,
         @collaboration.merge_list_metadata(pool, scope, rows),
+        counts,
         query,
         mine,
         status,

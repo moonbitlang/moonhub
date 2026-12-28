@@ -198,6 +198,8 @@ pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, St
 
 pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64) -> Array[MergeRequest]
 
+pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64) -> (Array[MergeRequest], MergeStatusCounts)
+
 pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
 
 pub async fn lock_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue?
@@ -579,6 +581,12 @@ pub(all) struct MergeRequest {
   comparison_requested : Int64
   comparison_processed : Int64
   comparison_state : String
+}
+
+pub struct MergeStatusCounts {
+  open_count : Int64
+  merged_count : Int64
+  closed_count : Int64
 }
 
 pub struct Meta {
