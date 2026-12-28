@@ -19,7 +19,6 @@ fn token_command() -> @argparse.Command {
       #|Write a short-lived repository token to a new file.
       #|Example: moonhub auth token create -R owner/demo --name review --permission read --minutes 60 --output review.token
     ),
-    flags=[inherited_permissions_flag()],
     options=[
       repo_option(required=true),
       @argparse.OptionArg(
@@ -35,7 +34,7 @@ fn token_command() -> @argparse.Command {
       ),
       @argparse.OptionArg(
         "output",
-        about="New file. Unix uses 0600. Windows inherits the directory ACL and requires --accept-inherited-permissions.",
+        about="New file. Unix uses 0600. Windows inherits the directory ACL.",
         required=true,
       ),
     ],
@@ -58,10 +57,9 @@ async fn issue_repository_access_token(
     raise Invalid("--minutes must be between 1 and 1440")
   }
   let path = required(options, "output")
-  if @async.platform is Windows {
-    require_inherited_permissions(options)
-  }
   let (server, token) = credentials(options, allow_http)
+  // MoonBit's standard library has no API for setting Windows ACLs,
+  // so the token file inherits the output directory's permissions on Windows.
   let output = @fs.open(
     path,
     mode=WriteOnly,

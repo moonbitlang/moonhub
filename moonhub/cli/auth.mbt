@@ -22,10 +22,8 @@ fn auth_command() -> @argparse.Command {
       ),
       @argparse.Command(
         "login",
-        flags=[inherited_permissions_flag()],
         about=(
           #|Verify a token and save a local login. Windows inherits directory permissions.
-          #|On Windows, XDG_CONFIG_HOME and the HOME\.config fallback require --accept-inherited-permissions.
           #|Example: moonhub auth login --server https://moonhub.example --token-file moonhub.token
         ),
       ),
@@ -72,31 +70,12 @@ fn setup_instructions(server : String) -> String {
   "     Create a token: read for browsing, write for comments/edits, execute for CI, merge for merging, ssh for SSH keys.\n" +
   "     Execute and merge permissions are independent; repository roles still apply.\n" +
   "  2. Copy the token (shown once) to a private file; on Unix: chmod 600 /path/to/moonhub.token.\n" +
-  "     Windows inherits directory permissions. For XDG_CONFIG_HOME or HOME\\.config, check access and add --accept-inherited-permissions to login.\n" +
+  "     On Windows, choose a private directory. Credential files inherit its permissions.\n" +
   "  3. Sign in:\n" +
   "     moonx hackwaly/moonhub/cmd/moonhub@latest auth login --server \{server} --token-file \{token_path}\{transport_option}\n" +
   "  4. Verify:\n" +
   "     moonx hackwaly/moonhub/cmd/moonhub@latest auth status --json\{transport_option}\n" +
   "With the native executable, use moonhub in place of moonx hackwaly/moonhub/cmd/moonhub@latest."
-}
-
-///|
-fn inherited_permissions_flag() -> @argparse.FlagArg {
-  @argparse.FlagArg(
-    "accept-inherited-permissions",
-    about="Accept the inherited Windows ACL, which may allow other users to read the token. Unix permissions stay private.",
-  )
-}
-
-///|
-fn require_inherited_permissions(
-  options : @argparse.Matches,
-) -> Unit raise CliError {
-  guard options.flags.get("accept-inherited-permissions") is Some(true) else {
-    raise Invalid(
-      "Windows inherits directory permissions. Check who can read the destination and pass --accept-inherited-permissions to proceed.",
-    )
-  }
 }
 
 ///|
@@ -136,7 +115,7 @@ fn credential_child(directory : @path.Path, name : String) -> @path.Path {
 }
 
 ///|
-fn credential_file(login? : @argparse.Matches) -> String raise CliError {
+fn credential_file() -> String raise CliError {
   let windows = @async.platform is Windows
   let keys = if windows {
     ["XDG_CONFIG_HOME", "LOCALAPPDATA", "USERPROFILE", "APPDATA", "HOME"]
@@ -153,9 +132,6 @@ fn credential_file(login? : @argparse.Matches) -> String raise CliError {
         raise Invalid(
           "\{key} must be an absolute drive or UNC path including the share",
         )
-      }
-      if key is ("XDG_CONFIG_HOME" | "HOME") && login is Some(options) {
-        require_inherited_permissions(options)
       }
     } else if !root.is_absolute() {
       raise Invalid("\{key} must name an absolute directory")
@@ -215,6 +191,8 @@ async fn save_credentials(path : String, config : AuthConfig) -> Unit {
   } else {
     @fs.mkdir(dir, recursive=true, permission=0o700)
   }
+  // MoonBit's standard library has no API for setting Windows ACLs.
+  // The credential directory and auth.json inherit permissions on Windows.
   if !(@async.platform is Windows) {
     @fs.chmod(dir, 0o700)
   }
@@ -322,7 +300,7 @@ async fn run_auth(
     return
   }
   let destination = if action == "login" {
-    Some(credential_file(login=options))
+    Some(credential_file())
   } else {
     None
   }

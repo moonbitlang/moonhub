@@ -55,8 +55,8 @@ Both this job and the release `Windows runner` job use
 `scripts/test-windows-cli.ps1` to install and verify the production MoonBit
 pin, resolve dependencies, build the native and Wasm clients and run their
 unit tests. Both modes of `scripts/cli-wasm-smoke.cjs` use a loopback API
-and temporary files to exercise Windows ACL inheritance, permission
-confirmation, UTF-8 inputs, file uploads and Git discovery. The CI script
+and temporary files to exercise Windows ACL inheritance, credential paths,
+UTF-8 inputs, file uploads and Git discovery. The CI script
 uses PowerShell for setup. The CLI itself requires no PowerShell runtime.
 
 ## Full release CI

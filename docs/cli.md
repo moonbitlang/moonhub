@@ -140,33 +140,23 @@ Empty variables are skipped. Use an absolute path such as `C:\Users\alice\config
 or `\\server\share\config`. A relative path, `C:config`, `\config` or an
 incomplete UNC path stops the command.
 
-| Configuration root in priority order | Login requires `--accept-inherited-permissions` |
-| --- | --- |
-| `%XDG_CONFIG_HOME%` | Yes |
-| `%LOCALAPPDATA%` | No |
-| `%USERPROFILE%\AppData\Local` | No |
-| `%APPDATA%` | No |
-| `%HOME%\.config` | Yes |
+1. `%XDG_CONFIG_HOME%`
+2. `%LOCALAPPDATA%`
+3. `%USERPROFILE%\AppData\Local`
+4. `%APPDATA%`
+5. `%HOME%\.config`
 
-Windows creates files with permissions inherited from their parent directory.
-The CLI does not restrict the access control list (ACL). Check who can read
-the directory before saving a plaintext token, especially on a shared drive.
-For a custom config root or any `auth token create --output` path, confirm
-that you accept those permissions. This PowerShell example shows both cases.
+On Windows, both `auth.json` and files created by `auth token create --output`
+inherit their parent directory's access control list (ACL). The CLI stores
+tokens in plaintext. Check who can read the destination directory before
+saving a token, especially on a shared drive.
 
 ```powershell
 $env:XDG_CONFIG_HOME = "$env:USERPROFILE\My Config"
-moonhub auth login --server https://moonhub.example `
-  --token-file .\moonhub.token `
-  --accept-inherited-permissions
+moonhub auth login --server https://moonhub.example --token-file .\moonhub.token
 moonhub auth token create -R owner/demo --name review --permission read `
-  --minutes 60 --output .\review.token --accept-inherited-permissions
+  --minutes 60 --output .\review.token
 ```
-
-Missing confirmation returns `invalid_input` (exit 2) before writing a file
-or requesting a token. Only these two commands accept the flag. On Unix the
-flag leaves the private modes in effect. Reading a saved login, logging out
-and using explicit credentials for API calls need no confirmation.
 
 If you use Git Bash, prevent it from converting API paths into Windows paths
 with `MSYS_NO_PATHCONV=1 moonhub api GET /user`. Repository paths, Git refs
@@ -196,8 +186,7 @@ moonhub repo file README.md --repo OWNER/NAME --token-file /private/agent.token
 ```
 
 The CLI reports metadata on stdout. New files use mode `0600` on Unix.
-On [Windows](#windows), pass `--accept-inherited-permissions` to accept the
-destination directory's ACL.
+On [Windows](#windows), the file inherits the destination directory's ACL.
 The output path must not already exist. The token expires after 1–1440
 minutes, capped by its parent's expiry. Revoking the parent or deleting the
 repository invalidates the token. The token can also be revoked in
