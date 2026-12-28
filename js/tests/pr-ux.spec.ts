@@ -497,16 +497,38 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
       const leaving = page.waitForEvent('dialog');
       const openChanges = backToChanges.click();
       const dialog = await leaving;
-      expect(dialog.type()).toBe('beforeunload');
-      await dialog.accept();
+      expect(dialog.type()).toBe('confirm');
+      expect(dialog.message()).toContain('This draft could not be saved.');
+      await dialog.dismiss();
       await openChanges;
+      await expect(body).toHaveValue(draft);
+      const confirming = page.waitForEvent('dialog');
+      const confirmLeave = backToChanges.click();
+      const confirmDialog = await confirming;
+      await confirmDialog.accept();
+      await confirmLeave;
       await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
       await expect(line).toBeVisible();
       return;
     }
-    await backToChanges.click();
+    if (submission === 'enhanced') {
+      let returning: Route | undefined;
+      await page.route(url + '?tab=changes&version=1&commit=', route => { returning = route; }, { times: 1 });
+      await backToChanges.click();
+      await expect.poll(() => returning?.request().method()).toBe('GET');
+      await expect(form).toHaveAttribute('inert', '');
+      const retry = form.getByRole('button', { name: 'Comment', exact: true });
+      await retry.evaluate(button => (button as HTMLButtonElement).focus());
+      await expect(retry).not.toBeFocused();
+      await returning!.continue();
+    } else await backToChanges.click();
     await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
     await expect(body).toHaveValue(draft);
+    if (submission === 'native') {
+      await page.goBack();
+      await expect(page).toHaveURL(url + '?tab=changes&version=1');
+      await expect(body).toHaveValue(draft);
+    }
     await composer.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(composer).toBeHidden();
     await line.click();
