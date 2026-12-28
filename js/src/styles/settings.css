@@ -219,9 +219,8 @@
 .ssh-address-details dt { color: var(--color-muted); font-size: 12px; }
 .ssh-address-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .ssh-internal-address { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--color-border); }
-.ssh-internal-address h2 { margin-bottom: 16px; }
 .mail-settings { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--color-border); }
-.mail-settings h2 { margin-bottom: 16px; }
+.ssh-internal-address h2, .mail-settings h2 { margin-bottom: 16px; }
 .mail-settings button, .ssh-address-settings button { justify-self: start; }
 .mail-advanced { padding-top: 16px; border-top: 1px solid var(--color-border); }
 .mail-advanced summary { color: var(--color-muted); cursor: pointer; font-size: 13px; font-weight: 500; }
@@ -285,20 +284,18 @@
 .webhook-settings .ssh-key-heading h2,
 .webhook-settings .path { overflow-wrap: anywhere; min-width: 0; }
 .webhook-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
-.webhook-settings fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.webhook-settings legend { margin-bottom: 10px; font-weight: 600; }
-.webhook-settings .checkbox-field { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.webhook-settings .ssh-key-content { min-width: 0; }
+.webhook-settings fieldset, .mirror-settings fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.webhook-settings legend, .mirror-settings fieldset legend { margin-bottom: 10px; font-weight: 600; }
+.webhook-settings .checkbox-field { gap: 8px; min-height: 36px; }
 @media (max-width: 900px) {
   .webhook-settings .checkbox-field { min-height: 44px; }
 }
 
 .mirror-settings .ssh-key-heading h2 { overflow-wrap: anywhere; }
 .mirror-settings.ssh-settings--form { max-width: 720px; }
-.mirror-settings fieldset { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.mirror-settings fieldset legend { margin-bottom: 10px; font-weight: 600; }
+.mirror-settings fieldset { display: grid; gap: 16px; }
 .mirror-settings .checkbox-field { align-items: flex-start; }
-.mirror-settings .checkbox-field input { flex: 0 0 16px; width: 16px; min-width: 16px; margin-top: 3px; }
+.mirror-settings .checkbox-field input { flex: 0 0 16px; min-width: 16px; margin-top: 3px; }
 .mirror-option-help { display: block; margin-top: 4px; font-weight: 400; }
 .mirror-history, .mirror-remove { margin-top: 32px; }
 .mirror-identity { margin-top: 24px; }

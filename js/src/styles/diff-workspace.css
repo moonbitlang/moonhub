@@ -132,8 +132,7 @@ body:has(.commit-detail, .mr-workspace[data-view="changes"]) :is(.site-header, .
   position: absolute;
   left: 9px;
   top: 9px;
-  width: 14px;
-  height: 14px;
+  --icon-size: 14px;
   color: var(--color-muted);
   pointer-events: none;
 }

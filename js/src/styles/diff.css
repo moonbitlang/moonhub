@@ -121,20 +121,18 @@ moonhub-structured-diff { display: block; min-width: 0; --workspace-toolbar-heig
 .structured-hunk { overflow: auto; margin: .5rem 0; }
 .structured-hunk > table {
   width: 100%;
-  min-width: 0;
   table-layout: fixed;
   border-collapse: collapse;
   font: 13px/20px var(--font-mono);
 }
-.structured-hunk > table > tbody > tr > td { vertical-align: top; padding: 0; border: 0; }
-.structured-hunk > table > tbody > tr:hover { background: transparent; }
+.structured-hunk > table > tbody > tr > td { vertical-align: top; padding: 0; }
 /* Tables align both sides and inline editors; only the code moves. */
 .structured-hunk .split .diff-source > div { overflow: clip; }
 .structured-scroll-block { min-width: 0; }
 .structured-scroll-block.unwrapped .diff-source { touch-action: pan-y pinch-zoom; }
 .structured-scroll-block.unwrapped .diff-source code { width: max-content; min-width: 100%; }
-.structured-scroll-block .old code { transform: translateX(var(--split-old-offset, 0px)); }
-.structured-scroll-block .new code { transform: translateX(var(--split-new-offset, 0px)); }
+.structured-scroll-block .diff-source.old code { transform: translateX(var(--split-old-offset, 0px)); }
+.structured-scroll-block .diff-source.new code { transform: translateX(var(--split-new-offset, 0px)); }
 
 .structured-scrollbars { display: grid; grid-template-columns: 4rem minmax(0, 1fr) 4rem minmax(0, 1fr); }
 .structured-scrollbar { min-width: 0; min-height: 16px; overflow-x: auto; overflow-y: hidden; }
@@ -171,8 +169,8 @@ moonhub-structured-diff { display: block; min-width: 0; --workspace-toolbar-heig
 }
 .structured-hunk .line-number:where([data-diff-side]) button { color: var(--color-text); }
 .structured-hunk .line-number button:hover { color: var(--color-accent); background: rgb(31 35 40 / 5%); }
-.structured-hunk code { display: block; min-height: 20px; font: inherit; white-space: pre; }
-.structured-diff.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-source code { display: block; min-height: 20px; font: inherit; white-space: pre; }
+.structured-diff.wrap .diff-source code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .structured-hunk .diff-source { background: var(--diff-bg, transparent); }
 .structured-hunk .ignored { background: var(--diff-bg, var(--color-surface-subtle)); }
 .structured-hunk .segment-changed { background: #ffcecb; }

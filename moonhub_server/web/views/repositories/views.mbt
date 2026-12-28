@@ -257,8 +257,7 @@ async fn render_tree(
     repo.path(),
     asset_path_map,
     Html(b => {
-      b <+
-        "\{@web_ui.render_repo_nav(repo, rev, clone_url, https_url~, controls?)}"
+      b <+ "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls?)}"
       if path.is_empty() {
         b <+ "<div class=\"repository-home\">"
       }
@@ -404,7 +403,6 @@ async fn render_blob(
   manager~ : Bool = false,
 ) -> @moonback.Html {
   let repo = scope.repo
-  let rev = revision.rev
   let path = revision.path
   guard revision.sha is Some(sha) && !path.is_empty() else {
     raise @domain.NotFound(message="file not found")
@@ -442,7 +440,7 @@ async fn render_blob(
     asset_path_map,
     Html(b => {
       b <+
-        "\{@web_ui.render_repo_nav(repo, rev, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, history=true))}"
+        "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, history=true))}"
       b <+
         "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {
@@ -540,8 +538,7 @@ async fn render_commits(
     "\{repo.path()} commits",
     asset_path_map,
     Html(b => {
-      b <+
-        "\{@web_ui.render_repo_nav(repo, revision.rev, clone_url, https_url~)}"
+      b <+ "\{@web_ui.render_repo_nav(repo, clone_url, https_url~)}"
       b <+
         "<div class=\"content-stack\"><h2>Commits</h2><div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
       for commit in commits {

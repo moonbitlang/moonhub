@@ -174,7 +174,7 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   background: var(--color-surface);
   align-self: start;
 }
-.mr-merge-indicator .ui-icon { width: 16px; height: 16px; }
+.mr-merge-indicator .ui-icon { --icon-size: 16px; }
 .mr-merge-indicator[data-tone="success"] {
   color: var(--color-success);
   background: var(--color-success-soft);
@@ -220,7 +220,7 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   list-style: none;
 }
 .mr-merge-checks summary::-webkit-details-marker { display: none; }
-.mr-merge-checks summary .ui-icon { width: 13px; height: 13px; }
+.mr-merge-checks summary .ui-icon { --icon-size: 13px; }
 .mr-merge-checks[open] > summary .ui-icon, .mr-merge-check-group[open] > summary .ui-icon {
   transform: rotate(90deg);
 }
@@ -258,7 +258,7 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
 }
 .mr-check-workflow p { font-size: 13px; margin: 4px 0; }
 .mr-check-result-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
-.mr-check-state .ui-icon { width: 13px; height: 13px; }
+.mr-check-state .ui-icon { --icon-size: 13px; }
 .mr-check-state[data-tone="pending"] { color: var(--color-warning); background: var(--color-warning-soft); }
 .mr-check-state[data-tone="failed"] { color: var(--color-danger); background: var(--color-danger-soft); }
 .mr-check-state[data-tone="neutral"] { color: var(--color-muted); background: var(--color-surface-subtle); }
@@ -289,8 +289,7 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   position: absolute;
   left: -39px;
   top: 0;
-  width: 20px;
-  height: 20px;
+  --icon-size: 20px;
   color: var(--color-muted);
   background-color: var(--color-surface);
   outline: 6px solid var(--color-surface);

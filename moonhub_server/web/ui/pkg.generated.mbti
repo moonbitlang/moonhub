@@ -38,7 +38,7 @@ pub fn render_diff_options(@moonhub_diff_protocol.Options, String) -> @moonback.
 
 pub fn render_error(Int32, String, Map[String, String], current_user? : @moonhub_domain.CurrentUser?) -> @moonback.Html
 
-pub fn render_repo_nav(@moonhub_domain.RepoId, String, String?, https_url? : String?, controls? : @moonback.Html) -> @moonback.Html
+pub fn render_repo_nav(@moonhub_domain.RepoId, String?, https_url? : String?, controls? : @moonback.Html) -> @moonback.Html
 
 pub fn render_secret_variable_tabs(@moonhub_domain.RepoId, String, Bool) -> @moonback.Html
 

@@ -65,12 +65,6 @@ body:has(.repository-shell) .sidebar-scrim { inset: 0; height: 100dvh; z-index: 
     height: calc(100dvh - var(--repository-header-height));
   }
   .repository-tabs { position: sticky; top: var(--header-height); z-index: 39; }
-  html[data-sidebar-collapsed=true] body:has(.repository-shell) .repository-tabs .nav-label {
-    display: inline;
-  }
-  html[data-sidebar-collapsed=true] body:has(.repository-shell) .repository-tabs .nav-item {
-    padding-inline: 10px;
-  }
 }
 @media (max-width: 900px) {
   html[data-ui-enhanced] body:has(.repository-shell) .sidebar { top: 0; height: 100dvh; z-index: 103; }
@@ -83,58 +77,28 @@ body:has(.repository-shell) .sidebar-scrim { inset: 0; height: 100dvh; z-index: 
   body:has(.repository-shell) .page { padding: 16px 12px; }
 }
 
-.repo-header { margin-bottom: 26px; padding-bottom: 20px; border-bottom: 1px solid var(--color-border); }
-.repo-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.repo-title-group { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.repo-title { min-width: 0; font-size: 24px; }
-.repo-title-group .repository-icon {
-  background: transparent;
-  color: var(--color-muted);
-  width: 28px;
-  flex-basis: 28px;
-}
-.repo-title-group .ui-icon { width: 22px; height: 22px; }
-.repo-context-line {
+.repo-header { margin-bottom: 16px; }
+.repo-heading {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 16px;
-  margin-top: 10px;
-  color: var(--color-muted);
-  font-size: 12px;
-}
-.repo-context-line > a { color: var(--color-muted); }
-.branch-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 7px;
-  border-radius: 4px;
-  background: var(--color-surface-subtle);
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.branch-label .ui-icon { width: 14px; height: 14px; flex-basis: 14px; }
-@media (max-width: 600px) {
-  .repo-title { font-size: 22px; }
-  .repo-title-group .repository-icon { display: none; }
-  .repo-context-line { gap: 8px 12px; }
-}
-body:has(.repository-shell) .repo-header { margin-bottom: 16px; border-bottom: 0; padding-bottom: 0; }
-body:has(.repository-shell) .repo-heading {
   margin-bottom: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--color-border-muted);
 }
-body:has(.repository-shell) .repo-title { font-size: 20px; font-weight: 600; line-height: 30px; }
-body:has(.repository-shell) .repo-title-group { gap: 8px; }
-body:has(.repository-shell) .repo-title-group .repository-icon {
+.repo-title-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.repo-title { min-width: 0; font-size: 20px; font-weight: 600; line-height: 30px; }
+.repo-title-group .repository-icon {
+  background: transparent;
+  color: var(--color-muted);
   width: 24px;
   height: 24px;
   flex-basis: 24px;
 }
-body:has(.repository-shell) .repo-title-group .ui-icon { width: 18px; height: 18px; }
-body:has(.repository-shell) .repo-context-line { display: none; }
+@media (max-width: 600px) {
+  .repo-title-group .repository-icon { display: none; }
+}
 
 body:has(.repository-shell) .page-subtitle { margin-top: 6px; }
 body:has(.repository-shell) .mr-page-heading, body:has(.repository-shell) .page-heading {

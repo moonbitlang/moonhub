@@ -126,7 +126,7 @@
   margin-top: 8px;
 }
 .comment-actions form { margin: 0; }
-.comment-actions [data-icon="pr-close"] { width: 16px; height: 16px; flex-basis: 16px; color: #cf222e; }
+.comment-actions [data-icon="pr-close"] { --icon-size: 16px; color: #cf222e; }
 @media (max-width: 800px) {
   .comment-actions button { padding: 5px 10px; }
 }

@@ -17,7 +17,6 @@
 .markdown-body li > .task { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
 .markdown-body .task > input[type="checkbox"] { margin-top: calc(.85em - 8px); }
 .markdown-body div:has(> table) { overflow-x: auto; }
-.markdown-body div > table { min-width: 0; }
 .markdown-body :is(th, td).left { text-align: left; }
 .markdown-body :is(th, td).center { text-align: center; }
 .markdown-body :is(th, td).right { text-align: right; }

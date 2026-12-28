@@ -124,7 +124,6 @@ pub fn repo_link(repo : @domain.RepoId) -> String {
 ///|
 pub fn render_repo_nav(
   repo : @domain.RepoId,
-  rev : String,
   clone_url : String?,
   https_url~ : String? = None,
   controls? : @moonback.Html,
@@ -148,7 +147,6 @@ pub fn render_repo_nav(
     b <+ "</div></details>"
   })
   Html(b => {
-    let base = repo_link(repo)
     b <+
       "<div class=\"repo-header\"><div class=\"repo-heading\"><div class=\"repo-title-group\"><span class=\"repository-icon\"><span class=\"ui-icon\" data-icon=\"book-open\" aria-hidden=\"true\"></span></span><h1 class=\"repo-title\">\{repo.name}</h1></div>"
     if controls is Some(controls) {
@@ -156,8 +154,7 @@ pub fn render_repo_nav(
     } else {
       b <+ "\{clone_menu}</div>"
     }
-    b <+
-      "<div class=\"repo-context-line\"><a href=\"\{base}\">\{repo.path()}</a><span class=\"branch-label\"><span class=\"ui-icon\" data-icon=\"git-branch\" aria-hidden=\"true\"></span>\{rev}</span></div></div>"
+    b <+ "</div>"
   })
 }
 

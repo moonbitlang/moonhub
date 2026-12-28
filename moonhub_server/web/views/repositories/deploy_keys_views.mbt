@@ -36,7 +36,7 @@ fn render_deploy_keys(
           b <+ "</dl>"
           if key.revoked_at is None {
             b <+
-              "<div class=\"ssh-form-actions\"><a href=\"\{base}/\{id}/access\" aria-label=\"Edit access for \{key.title}\">Edit access</a><a class=\"ssh-revoke-link\" href=\"\{base}/\{id}/revoke\" aria-label=\"Revoke \{key.title}\">Revoke</a></div>"
+              "<div class=\"form-actions\"><a href=\"\{base}/\{id}/access\" aria-label=\"Edit access for \{key.title}\">Edit access</a><a class=\"ssh-revoke-link\" href=\"\{base}/\{id}/revoke\" aria-label=\"Revoke \{key.title}\">Revoke</a></div>"
           }
           b <+ "</div></li>"
         }
@@ -76,7 +76,7 @@ fn render_new_deploy_key(
         b <+ " checked"
       }
       b <+
-        "><span>Allow write access</span></label><div class=\"ssh-form-actions\"><button type=\"submit\">Add deploy key</button><a href=\"\{base}\">Cancel</a></div></form></section>"
+        "><span>Allow write access</span></label><div class=\"form-actions\"><button type=\"submit\">Add deploy key</button><a href=\"\{base}\">Cancel</a></div></form></section>"
     }),
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(repo, "deploy-keys", true),
@@ -118,9 +118,9 @@ fn render_deploy_key_action(
         }
         b <+ "><span>Allow write access</span></label>"
       }
-      b <+ "<div class=\"ssh-form-actions\"><button type=\"submit\""
+      b <+ "<div class=\"form-actions\"><button type=\"submit\""
       if action == "revoke" {
-        b <+ " class=\"ssh-danger-button\""
+        b <+ " class=\"danger-button\""
       }
       b <+
         ">\{if action == "revoke" { "Revoke deploy key" } else { "Save access" }}</button><a href=\"\{base}\">Cancel</a></div></form></section>"

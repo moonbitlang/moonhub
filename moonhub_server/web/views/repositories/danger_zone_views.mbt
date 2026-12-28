@@ -92,7 +92,7 @@ fn render_danger_zone(
           _ => "Delete this repository"
         }
         b <+
-          "<div class=\"ssh-form-actions\"><button class=\"danger-button\" type=\"submit\">\{submit}</button><a href=\"\{base}\">Cancel</a></div></form>"
+          "<div class=\"form-actions\"><button class=\"danger-button\" type=\"submit\">\{submit}</button><a href=\"\{base}\">Cancel</a></div></form>"
       }
       b <+ "</section>"
     }),

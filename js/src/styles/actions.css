@@ -19,102 +19,6 @@
   .run-list time { padding-left: 0; }
 }
 
-.pipeline-push-settings { margin-block: 24px; }
-.pipeline-workspace {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 24px;
-  margin-top: 24px;
-  align-items: start;
-}
-.job-navigation { position: sticky; top: 76px; display: grid; gap: 4px; min-width: 0; }
-.job-navigation h2 { font-size: 13px; margin-bottom: 10px; }
-.job-navigation > a {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 10px;
-  border-radius: 5px;
-  color: var(--color-text);
-}
-.job-navigation > a[aria-current] { background: var(--color-accent-soft); font-weight: 600; }
-.job-navigation > a:hover { background: var(--color-surface-subtle); text-decoration: none; }
-.pipeline-job-panels { min-width: 0; margin: 0; }
-.pipeline-job-panels > li { padding: 12px 0; }
-.pipeline-steps {
-  margin: 14px 0 0;
-  color: var(--color-muted);
-  font-size: 13px;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  list-style: none;
-}
-.pipeline-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; }
-
-.pipeline-logs { margin-top: 14px; border-top: 1px solid var(--color-border-muted); }
-.pipeline-logs summary {
-  padding: 10px 0;
-  color: var(--color-muted);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-}
-.pipeline-logs pre {
-  margin: 0 0 4px;
-  overflow: auto;
-  border: 1px solid var(--color-border-muted);
-  border-radius: 4px;
-  background: #f7f8fa;
-  color: var(--color-text);
-  font: 12px/1.55 var(--font-mono);
-  position: relative;
-  max-height: none;
-  height: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: 12px 8px;
-}
-.step-select { font-weight: 500; font-size: 12px; min-height: 30px; padding: 4px 8px; }
-.log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; }
-.log-toolbar > label:first-child { flex: 1; min-width: 180px; }
-.log-toolbar input[type=search] { width: 100%; padding: 6px 10px; min-height: 32px; }
-.log-toolbar button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
-.log-toolbar .checkbox-field { gap: 4px; font-size: 12px; }
-.log-feedback { font-size: 12px; min-height: 18px; margin: 8px 0; }
-.pipeline-logs pre[data-wrap=false] { white-space: pre; overflow-wrap: normal; }
-.log-line { display: block; min-height: 1.55em; padding-left: 55px; position: relative; }
-.log-line::before {
-  content: attr(data-line);
-  position: absolute;
-  left: 0;
-  width: 42px;
-  text-align: right;
-  color: var(--color-muted);
-  user-select: none;
-}
-.pipeline-logs h3 { margin: 12px 0; font-size: 13px; }
-.log-middle-expand {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  margin: 12px 0;
-  text-align: left;
-  font: 13px var(--font-sans);
-}
-.log-line mark { background: #fff0b3; color: #442c00; }
-.log-line mark[data-current] { background: #ffd768; outline: 1px solid #986400; }
-@media (max-width: 700px) {
-  .pipeline-workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .job-navigation { position: static; display: flex; flex-wrap: wrap; gap: 6px; }
-  .job-navigation h2 { width: 100%; margin: 0; }
-  .job-navigation > a { padding: 8px; }
-  .log-toolbar button, .step-select { min-height: 44px; }
-}
-
 /* Run detail owns its navigation and uses the document's vertical scroll. */
 .actions-run-page { max-width: none; width: 100%; padding: 24px 32px 64px; }
 .actions-run .run-workflow-link {
@@ -152,15 +56,20 @@
   flex-wrap: wrap;
 }
 .actions-run button, .actions-run .run-menu > summary { font-size: 12px; min-height: 32px; }
-.actions-run .pipeline-workspace { grid-template-columns: 288px minmax(0, 1fr); gap: 48px; margin-top: 24px; }
+.actions-run .pipeline-workspace {
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
+  align-items: start;
+  gap: 48px;
+  margin-top: 24px;
+}
 .actions-run .run-navigation { min-width: 0; position: sticky; top: 130px; }
 .actions-run .run-navigation > summary { display: none; }
-.actions-run .run-navigation > .job-navigation { display: grid; position: static; gap: 2px; }
+.actions-run .run-navigation > .job-navigation { display: grid; min-width: 0; gap: 2px; }
 .actions-run .job-navigation > a {
   display: flex;
-  justify-content: flex-start;
   align-items: center;
-  flex-wrap: nowrap;
+  color: var(--color-text);
   gap: 8px;
   min-height: 36px;
   padding: 8px;
@@ -169,9 +78,10 @@
   overflow-wrap: anywhere;
   line-height: 1.4;
 }
+.actions-run .job-navigation > a:hover { background: var(--color-surface-subtle); text-decoration: none; }
 .actions-run .job-navigation > a[aria-current] {
   background: var(--color-nav-hover);
-  color: var(--color-text);
+  font-weight: 600;
   position: relative;
 }
 .actions-run .job-navigation > a[aria-current]::before {
@@ -310,6 +220,9 @@
   min-width: 0;
 }
 .actions-run .log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 4px;
   margin: 0;
@@ -320,6 +233,9 @@
 }
 .actions-run .log-toolbar > label:first-child { flex: 0 1 320px; min-width: 80px; }
 .actions-run .log-toolbar input[type=search] {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
   background: var(--color-surface);
   border-radius: 6px;
   font-size: 12px;
@@ -350,7 +266,15 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.actions-run .run-menu > summary::-webkit-details-marker { display: none; }
+.actions-run .log-toolbar summary {
+  color: var(--color-muted);
+  font-weight: 600;
+}
+.actions-run .run-menu-panel summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-size: 12px;
+}
 .actions-run .run-menu-panel {
   position: absolute;
   right: 0;
@@ -399,7 +323,6 @@
   font-weight: 500;
   min-height: 46px;
 }
-.actions-run .run-step > summary::-webkit-details-marker { display: none; }
 .actions-run .run-step > summary:hover { background: var(--color-surface-subtle); }
 .actions-run .step-chevron {
   display: inline-block;
@@ -434,7 +357,8 @@
 }
 .actions-run .pipeline-logs[data-wrap=false] pre { overflow-x: auto; white-space: pre; }
 .actions-run .log-line { display: block; position: relative; min-height: 20px; padding-left: 64px; }
-.actions-run .log-line::before { content: none; }
+.actions-run .log-line mark { background: #fff0b3; color: #442c00; }
+.actions-run .log-line mark[data-current] { background: #ffd768; outline: 1px solid #986400; }
 .actions-run .log-line-number {
   position: absolute;
   left: 0;

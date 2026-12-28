@@ -909,14 +909,14 @@ fn render_branch_rule_form(
       b <+ " selected"
     }
     b <+
-      ">No approval required</option></select></label><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"allow_self_approval\""
+      ">No approval required</option></select></label><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"allow_self_approval\""
     if self_approval {
       b <+ " checked"
     }
     b <+
       "><span>Allow authors to approve their own pull requests</span></label><p class=\"muted\">Author approval counts toward required approvals for this branch. Disabled by default.</p><label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name. Results must pass on the current merge candidate.</small></label>"
     b <+
-      "<fieldset><legend>Merge queue</legend><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"merge_queue\""
+      "<fieldset><legend>Merge queue</legend><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"merge_queue\""
     if enabled {
       b <+ " checked"
     }
@@ -973,7 +973,7 @@ fn render_branch_rule_form(
         "<label class=\"field\"><span>\{label}</span><input type=\"number\" name=\"\{name}\" min=\"1\" max=\"\{maximum.to_string()}\" value=\"\{value}\"></label>"
     }
     b <+
-      "<label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"queue_only_passing\""
+      "<label class=\"checkbox-field\"><input type=\"checkbox\" name=\"queue_only_passing\""
     if only_passing {
       b <+ " checked"
     }

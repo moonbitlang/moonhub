@@ -137,7 +137,7 @@ fn render_inbox(
             "<p class=\"settings-notice\" role=\"status\">Notification settings saved.</p>"
         }
         b <+
-          "<form class=\"form-stack\" method=\"post\" action=\"/-/notifications/settings\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"mr-checkbox\"><input type=\"checkbox\" name=\"email\""
+          "<form class=\"form-stack\" method=\"post\" action=\"/-/notifications/settings\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"email\""
         if email_enabled {
           b <+ " checked"
         }

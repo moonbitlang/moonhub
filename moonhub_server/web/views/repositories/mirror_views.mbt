@@ -50,7 +50,7 @@ fn render_mirrors(
             }
           }
           b <+
-            "<div class=\"ssh-form-actions\"><a href=\"\{base}/\{mirror.id.to_string()}\">Settings and history</a>"
+            "<div class=\"form-actions\"><a href=\"\{base}/\{mirror.id.to_string()}\">Settings and history</a>"
           if mirror.active && mirror.status != "syncing" {
             b <+
               "<form method=\"post\" action=\"\{base}/\{mirror.id.to_string()}/sync\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><button type=\"submit\">Sync now</button></form>"
@@ -137,7 +137,7 @@ fn render_mirror_form(
           b <+
             "<p>Initialize this destination to view its SSH host fingerprint. Sync stays disabled until you confirm that you trust the host.</p>"
         }
-        b <+ "<div class=\"ssh-form-actions\">"
+        b <+ "<div class=\"form-actions\">"
         if mirror.host_check is Some(check) {
           b <+
             "<form method=\"post\" action=\"\{action}/confirm-host\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><input type=\"hidden\" name=\"challenge\" value=\"\{check.challenge}\"><button type=\"submit\">Trust this host key</button></form>"
@@ -191,7 +191,7 @@ fn render_mirror_form(
           "><span><strong>\{label}</strong><span class=\"mirror-option-help muted\">\{help}</span></span></label>"
       }
       b <+
-        "</fieldset><div class=\"ssh-form-actions\"><button type=\"submit\">Save mirror</button><a href=\"\{base}\">Cancel</a></div></form>"
+        "</fieldset><div class=\"form-actions\"><button type=\"submit\">Save mirror</button><a href=\"\{base}\">Cancel</a></div></form>"
       if mirror.id != 0L {
         b <+
           "<section class=\"mirror-history\" aria-labelledby=\"mirror-history-title\"><h2 id=\"mirror-history-title\">Sync history</h2><p class=\"muted\">Current status: \{mirror_status(mirror.status)}. Showing the 10 most recent attempts.</p>"
@@ -212,10 +212,10 @@ fn render_mirror_form(
         b <+ "</section>"
         if !mirror.public_key.is_empty() {
           b <+
-            "<details class=\"mirror-remove\"><summary>Rotate SSH key</summary><p>Generate a new key for this mirror and disable automatic sync. Add the new public key to the destination, remove the old deploy key there, then enable sync again.</p><form method=\"post\" action=\"\{action}/rotate-key\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><button type=\"submit\" class=\"ssh-danger-button\">Generate new SSH key</button></form></details>"
+            "<details class=\"mirror-remove\"><summary>Rotate SSH key</summary><p>Generate a new key for this mirror and disable automatic sync. Add the new public key to the destination, remove the old deploy key there, then enable sync again.</p><form method=\"post\" action=\"\{action}/rotate-key\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><button type=\"submit\" class=\"danger-button\">Generate new SSH key</button></form></details>"
         }
         b <+
-          "<details class=\"mirror-remove\"><summary>Remove mirror</summary><p>Stop syncing and remove this configuration and its history. The destination repository is kept.</p><form method=\"post\" action=\"\{action}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><button type=\"submit\" class=\"ssh-danger-button\">Remove mirror</button></form></details>"
+          "<details class=\"mirror-remove\"><summary>Remove mirror</summary><p>Stop syncing and remove this configuration and its history. The destination repository is kept.</p><form method=\"post\" action=\"\{action}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{mirror.version.to_string()}\"><button type=\"submit\" class=\"danger-button\">Remove mirror</button></form></details>"
       }
       b <+ "</section>"
     }),
