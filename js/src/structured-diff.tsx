@@ -605,7 +605,7 @@ function directoryCanScroll(target: EventTarget | null, deltaY: number) {
 // A file can stay mounted after the reader takes over without owning the scroll.
 class FileRequest extends AbortController {
   focused = false;
-  constructor(readonly id: string, readonly kind: "file" | "restore" | "change") { super(); }
+  constructor(readonly id: string, readonly kind: "file" | "restore" | "change" | "change-error") { super(); }
 }
 
 class FileViewport {
@@ -825,11 +825,11 @@ function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link:
 // Restored drafts have a directory target and selection but no navigation signal.
 type FileTarget = { id: string; signal?: AbortSignal };
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewport, request, context, setContext, onSettled, jump, link, retryStats }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, retryStats }: {
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
   threads: Thread[]; selection?: Selection; composer?: HTMLDivElement; notice: string;
-  progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewport: FileViewport; request?: FileTarget;
+  progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewedError?: string; viewport: FileViewport; request?: FileTarget;
   context: number; setContext: (context: number) => void;
   onSettled: (id: string, loaded: boolean) => void; jump: (item: IndexedFile) => void; link: string;
 }) {
@@ -894,7 +894,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     if (next && !dirty(node.current)) setOpen(false);
     setSaving(true); setError("");
     try { await viewed(item, next); }
-    catch (error) { setOpen(wasOpen); setError(error instanceof Error ? error.message : "Unable to save Viewed. Retry."); }
+    catch { setOpen(wasOpen); }
     finally { setSaving(false); }
   };
   return <article className={`structured-file${viewedValue ? " is-viewed" : ""}`} id={`diff-file-${file.id}`} ref={node} data-file-id={file.id} data-context-lines={context}>
@@ -909,6 +909,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
       <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
+    {viewedError && <p role="status" className="workspace-file-notice">{viewedError}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
       {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
     </div>}
@@ -944,6 +945,8 @@ function FileFilters({ status, hideViewed, canHide, change }: { status: string; 
 function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTMLElement; manifest: Manifest; initial?: FileResult; initialOptions: Options }) {
   const [files, setFiles] = useState<IndexedFile[]>(manifest.files.map(file => ({ file, page: manifest.page })));
   const [progress, setProgress] = useState<Progress>(() => JSON.parse(host.dataset.progress || "{}"));
+  const [savingViewed, setSavingViewed] = useState(new Set<string>());
+  const [viewedErrors, setViewedErrors] = useState(new Map<string, { path: string; message: string }>());
   const [complete, setComplete] = useState(!manifest.has_more && manifest.page === 1);
   const [indexError, setIndexError] = useState("");
   const [indexAttempt, setIndexAttempt] = useState(0);
@@ -984,6 +987,13 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const changeTarget = useRef<{ file: string; position: number } | null>(null);
   for (const item of files) filePages.current.set(item.file.id, item.page);
   const ordered = [...files].sort((a, b) => a.page - b.page || manifestOrder(a.file, b.file));
+  const lowerQuery = query.toLocaleLowerCase();
+  const matching = ordered.filter(({ file }) =>
+    (!hideViewed || !progress[file.id]?.viewed) &&
+    (!status || file.status.startsWith(status)) &&
+    (file.old_path + "\n" + file.new_path).toLocaleLowerCase().includes(lowerQuery));
+  const matchingIds = new Set(matching.map(({ file }) => file.id));
+  const currentMatchingIds = useRef(matchingIds);
   function manifestOrder(a: File, b: File) { const ap = pathOf(a), bp = pathOf(b); return Number(bp.endsWith(".mbti")) - Number(ap.endsWith(".mbti")) || (ap < bp ? -1 : ap > bp ? 1 : a.id.localeCompare(b.id)); }
   const absorbThreads = () => {
     const found: Thread[] = [];
@@ -1179,7 +1189,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       setContexts(new Map()); setOptions(next); setNotice(next.mode === "line" ? "Showing Line comparison; comments and tests are included." : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}.`);
     }
   };
-  const navigate = (id: string, kind: "file" | "change") => {
+  const navigate = (id: string, kind: "file" | "change" | "change-error") => {
     const request = new FileRequest(id, kind);
     viewport.follow(request);
     setTarget(request);
@@ -1195,19 +1205,30 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const select = (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => {
     const form = document.querySelector<HTMLFormElement>('[data-inline-form]');
     if (!form) return;
+    const previous = selection;
+    const sameFile = previous?.file === result.file.id;
+    const previousDocument = sameFile ? result.document_id : previous && viewport.nodes.get(previous.file)
+      ?.querySelector<HTMLElement>(".structured-file-body")?.dataset.documentId;
+    // A collapsed file retains its selection without a mounted document.
+    const activeSelection = previous && (!previousDocument || previous.document === previousDocument ||
+      loader?.expandedDocuments.has(previous.document));
+    const continuing = extend && activeSelection && previous.side === side;
+    const displayed = new Set(hunk.rows.flatMap(row => row[side] ? [row[side]!.number] : []));
+    if (continuing && (!sameFile || !displayed.has(previous.start) || !displayed.has(previous.end))) {
+      setNotice("A comment range must stay within one diff hunk.");
+      return;
+    }
     viewport.release();
     changeTarget.current = null;
-    const previous = selection;
-    const start = extend && previous?.file === result.file.id && previous.hunk === hunk.id && previous.side === side ? previous.start : number;
+    const start = continuing ? previous.start : number;
     const from = Math.min(start, number), end = Math.max(start, number);
-    const displayed = new Set(hunk.rows.flatMap(row => row[side] ? [row[side]!.number] : []));
     if (end - from >= maxInlineLines() || Array.from({ length: end - from + 1 }, (_, i) => from + i).some(n => !displayed.has(n))) { setNotice("Select 1–" + maxInlineLines() + " consecutive lines on one side and in one hunk."); return; }
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
     const body = field("body") as HTMLTextAreaElement | null;
     if (body?.value.trim() || body?.dataset.imageUploadPending === "true") {
       // A click inside the existing range reopens a cancelled draft without
       // shortening its anchor. Other locations must not retarget unsent text.
-      const sameRange = previous?.file === result.file.id && (previous.document === result.document_id && previous.hunk === hunk.id || loader?.expandedDocuments.has(previous.document)) && previous.side === side && number >= Math.min(previous.start, previous.end) && number <= Math.max(previous.start, previous.end);
+      const sameRange = sameFile && activeSelection && previous.side === side && number >= Math.min(previous.start, previous.end) && number <= Math.max(previous.start, previous.end);
       if (sameRange && !extend) {
         setSelection({ ...previous }); setComposerOpen(true);
         setNotice(`${side} lines ${Math.min(previous.start, previous.end)}–${Math.max(previous.start, previous.end)}.`);
@@ -1223,15 +1244,17 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     form.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const jumpChange = async (direction: number) => {
-    if (!loader || navigationBusy) return;
+    if (!loader || navigationBusy || !matching.length) return;
     setNavigationBusy(true);
     try {
       if (changeTarget.current?.file !== viewport.active) changeTarget.current = null;
       let index = ordered.findIndex(item => item.file.id === viewport.active);
       if (index < 0) index = direction > 0 ? 0 : ordered.length - 1;
-      let position = changeTarget.current?.position ?? (direction > 0 ? -1 : Number.MAX_SAFE_INTEGER);
-      while (index >= 0 && index < ordered.length) {
+      for (; index >= 0 && index < ordered.length; index += direction) {
         const item = ordered[index];
+        if (!currentMatchingIds.current.has(item.file.id)) continue;
+        const position = changeTarget.current?.file === item.file.id
+          ? changeTarget.current.position : direction > 0 ? -1 : Number.MAX_SAFE_INTEGER;
         const request = navigate(item.file.id, "change");
         // Expansion can supersede either the fetch or the DOM wait. Restart
         // against the latest context instead of waiting for an obsolete ID.
@@ -1244,7 +1267,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
           } catch {
             if (!request.signal.aborted) {
               setNotice("Unable to load the target file. Use Retry file to try again.");
-              navigate(item.file.id, "file");
+              navigate(item.file.id, "change-error");
             }
             return;
           } finally { subscription?.release(); }
@@ -1257,7 +1280,6 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
           const target = targets[next]; scrollTarget(target); target.focus({ preventScroll: true });
           return;
         }
-        index += direction; position = direction > 0 ? -1 : Number.MAX_SAFE_INTEGER;
       }
       setNotice(!complete ? "The file directory is still loading. Retry navigation when it completes." : direction > 0 ? "Last change reached." : "First change reached.");
     } catch { if (!loader.controller.signal.aborted) setNotice("Unable to load the next change. Retry navigation."); }
@@ -1265,16 +1287,36 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   };
   useLayoutEffect(() => { if (unified || wrap) loader?.scrollOffsets.clear(); }, [unified, wrap, loader]);
   const markViewed = host.dataset.viewedUrl ? async (item: IndexedFile, state: boolean) => {
-    personalChanges.current.add(item.file.id);
-    const previous = progress[item.file.id] ?? { viewed: false, discussions: 0 };
-    setProgress(value => ({ ...value, [item.file.id]: { ...previous, viewed: state } }));
+    const id = item.file.id;
+    personalChanges.current.add(id);
+    const previous = progress[id] ?? { viewed: false, discussions: 0 };
+    if (hideViewed && state && target?.id === id) clearNavigation();
+    setSavingViewed(value => new Set(value).add(id));
+    setProgress(value => ({ ...value, [id]: { ...previous, viewed: state } }));
+    setViewedErrors(value => {
+      if (!value.has(id)) return value;
+      const remaining = new Map(value);
+      remaining.delete(id);
+      return remaining;
+    });
     try {
       const data = new URLSearchParams({ csrf_token: host.dataset.csrf!, version: host.dataset.version!, commit: host.dataset.commit ?? "", page: String(item.page), file_id: item.file.id, viewed: String(state), format: "json" });
       const response = await fetch(host.dataset.viewedUrl!, { method: "POST", body: data, cache: "no-store", signal: indexController.current?.signal });
       if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) throw new Error("Unable to save Viewed. Your previous state was restored; retry.");
       const saved: { file_id?: string; viewed?: boolean } = await response.json();
       if (saved.file_id !== item.file.id || saved.viewed !== state) throw new Error("Unable to save Viewed. Your previous state was restored; retry.");
-    } catch (error) { setProgress(value => ({ ...value, [item.file.id]: previous })); throw error; }
+    } catch {
+      const message = "Unable to save Viewed. Your previous state was restored; retry.";
+      setProgress(value => ({ ...value, [id]: previous }));
+      setViewedErrors(value => new Map(value).set(id, { path: pathOf(item.file), message }));
+      throw new Error(message);
+    } finally {
+      setSavingViewed(value => {
+        const remaining = new Set(value);
+        remaining.delete(id);
+        return remaining;
+      });
+    }
   } : undefined;
   const retryStats = async (item: IndexedFile) => {
     try {
@@ -1302,12 +1344,19 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         : "Raw text change statistics refreshed.");
     } catch (error) { if (!fragmentController.current?.signal.aborted) setNotice(error instanceof Error ? error.message : "Unable to load statistics. Retry statistics."); }
   };
-  const lowerQuery = query.toLocaleLowerCase();
-  const shown = ordered.filter(({ file }) => file.id === target?.id || !!selection && selection.file === file.id || dirty(viewport.nodes.get(file.id) ?? null) || ((!hideViewed || !progress[file.id]?.viewed) && (!status || file.status.startsWith(status)) && `${file.old_path}\n${file.new_path}`.toLocaleLowerCase().includes(lowerQuery)));
+  const shown = ordered.filter(({ file }) => matchingIds.has(file.id) || file.id === target?.id || selection?.file === file.id || savingViewed.has(file.id) || dirty(viewport.nodes.get(file.id) ?? null));
+  const hiddenViewedErrors = [...viewedErrors].flatMap(([id, error]) =>
+    shown.some(({ file }) => file.id === id) ? [] : [error.path + ": " + error.message]);
   useLayoutEffect(() => {
+    currentMatchingIds.current = matchingIds;
     viewport.files = shown;
+    if (target instanceof FileRequest && (target.kind === "change" || target.kind === "change-error") && !matchingIds.has(target.id)) {
+      if (viewport.request === target) viewport.release();
+      setTarget(undefined);
+      changeTarget.current = null;
+    }
     viewport.schedule();
-  }, [viewport, shown]);
+  }, [viewport, shown, matchingIds, target]);
   const review = document.getElementById("mr-review-form");
   const canReview = review && (!review.hasAttribute("data-review-stale") || review.hasAttribute("data-draft-restored") || review.hasAttribute("data-review-reopen"));
   return <section className={`structured-diff workspace-diff ${wrap ? "wrap" : "nowrap"}`}>
@@ -1324,7 +1373,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       </div>
       <div className="structured-toolbar-group structured-change-navigation" role="group" aria-label="Change navigation">
         {([[-1, "Previous change", "chevron-up"], [1, "Next change", "chevron-down"]] as const).map(([direction, label, icon]) =>
-          <button key={direction} type="button" className="secondary-button" aria-label={label} title={label} disabled={navigationBusy || !complete} onClick={() => { void jumpChange(direction); }}>
+          <button key={direction} type="button" className="secondary-button" aria-label={label} title={label} disabled={navigationBusy || !complete || !matching.length} onClick={() => { void jumpChange(direction); }}>
             <span className="ui-icon" data-icon={icon} aria-hidden="true" />
             <span className="change-label">{label}</span>
           </button>
@@ -1336,7 +1385,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         {host.dataset.viewedUrl && canReview && <button className="workspace-review-button" type="button" data-review-open>Review</button>}
       </div>
     </div>
-    <p role="status" className="workspace-notice">{notice}{notice.includes("discussions") && <button type="button" onClick={() => { void loadDiscussions(viewport.active); }}>Retry discussions</button>}</p>
+    <p role="status" className="workspace-notice">{[notice, ...hiddenViewedErrors].filter(Boolean).join(" ")}{notice.includes("discussions") && <button type="button" onClick={() => { void loadDiscussions(viewport.active); }}>Retry discussions</button>}</p>
     <div className="workspace-columns">
       {drawer && <button className="workspace-drawer-backdrop" aria-label="Close file drawer" onClick={() => setDrawer(false)} />}
       <aside id="workspace-files" className={`workspace-files${drawer ? " is-open" : ""}`} aria-label="File directory" ref={treeRef} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}>
@@ -1347,14 +1396,14 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         </div>
         {!complete && <p role="status">Loading directory: {ordered.length} / {manifest.total_files ?? "…"} files</p>}
         {indexError && <p role="alert">{indexError} <button type="button" onClick={() => setIndexAttempt(value => value + 1)}>Retry directory</button></p>}
-        {!shown.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
+        {!matching.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
         <FileTree files={shown} progress={progress} link={item => fileURL(host, options, item).href} jump={jumpFile} />
       </aside>
       <div className="workspace-code" ref={columnRef}>
         {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader}
           initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
           select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined}
-          notice={notice} progress={progress} viewed={markViewed} viewport={viewport} retryStats={retryStats}
+          notice={notice} progress={progress} viewed={markViewed} viewedError={viewedErrors.get(item.file.id)?.message} viewport={viewport} retryStats={retryStats}
           request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? defaultContextLines()}
           setContext={context => {
             if (viewport.request?.kind !== "change") viewport.release();

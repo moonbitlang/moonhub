@@ -478,7 +478,20 @@ fn render_merge_detail(
           "<a class=\"mr-title-edit\" href=\"\{view_url}&amp;edit=header\" aria-label=\"Edit title\" title=\"Edit title\"><span class=\"ui-icon\" data-icon=\"pencil\" aria-hidden=\"true\"></span></a>"
       }
       b <+
-        "</div><div class=\"mr-branch-row\">\{@web_ui.merge_status(mr).badge()}<p class=\"mr-branch-summary\">\{mr.author} \{if mr.status == "merged" { "proposed merging" } else { "wants to merge" }} <code>\{mr.source}</code> into <code>\{target}</code>\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
+        "</div><div class=\"mr-branch-row\">\{@web_ui.merge_status(mr).badge()}<p class=\"mr-branch-summary\">"
+      match (mr.status, target == mr.target) {
+        ("merged", true) => b <+ "Merged"
+        ("merged" | "closed", _) => b <+ "\{mr.author} proposed merging"
+        _ => b <+ "\{mr.author} wants to merge"
+      }
+      b <+ " <code>\{mr.source}</code> into <code>\{target}</code>"
+      match (mr.status, target == mr.target) {
+        ("merged", true) => b <+ " · Opened by \{mr.author}"
+        ("merged", false) => b <+ " · Merged into <code>\{mr.target}</code>"
+        ("closed", _) => b <+ " · Closed without merging"
+        _ => ()
+      }
+      b <+ "\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
       if editable && edit_mode == "header" {
         b <+
           "<form class=\"form-stack mr-form mr-header-editor\" data-no-draft method=\"post\" action=\"\{base}/edit-header?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{edit_values.get("title").unwrap_or(mr.title)}\"></label>"
