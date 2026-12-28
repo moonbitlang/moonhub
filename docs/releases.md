@@ -94,7 +94,10 @@ The GitHub-compatible release REST subset is available under `/api/v3`:
 - `GET /repos/OWNER/REPO/release-assets/ASSET_ID/download`
 
 JSON metadata includes numeric IDs, `upload_url`, `browser_download_url`, sizes
-and server-computed `sha256:` digests. Octet-stream asset GET returns the bytes.
+and server-computed `sha256:` digests. The `browser_download_url` points to
+`/OWNER/REPO/releases/assets/ASSET_ID/download` on the public origin. Private
+assets require an authorized browser session at that URL. For API downloads,
+send `Accept: application/octet-stream` to the asset's `url` with API credentials.
 The limited `/api/graphql` `RepositoryReleaseByTag` lookup serves gh's draft
 resolution; this is not a general GraphQL endpoint. Unsupported fields/operations
 fail explicitly. Existing user tokens require `read` or `write` respectively.

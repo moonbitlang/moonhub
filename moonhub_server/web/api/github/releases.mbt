@@ -189,8 +189,10 @@ fn release_asset_response(
     updated_at: asset.created_at,
     download_count: 0,
     url: base + "/releases/assets/" + asset.id.to_string(),
-    browser_download_url: base +
-    "/release-assets/" +
+    browser_download_url: origin +
+    "/" +
+    repo.path() +
+    "/releases/assets/" +
     asset.id.to_string() +
     "/download",
   }
