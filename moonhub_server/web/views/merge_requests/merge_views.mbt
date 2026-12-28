@@ -169,6 +169,7 @@ fn render_merge_list(
   scope : @repository.RepositoryScope,
   rows : Array[@collaboration.MergeRequest],
   metadata : Map[Int64, @collaboration.MergeListMeta],
+  counts : @collaboration.MergeStatusCounts,
   query : String,
   mine : String,
   status : String,
@@ -188,13 +189,19 @@ fn render_merge_list(
           "<a class=\"button-link\" href=\"\{base}/new\">New pull request</a>"
       }
       b <+ "</div><nav class=\"page-tabs\" aria-label=\"Pull request status\">"
-      for value in ["open", "merged", "closed"] {
+      for
+        (value, count) in [
+          ("open", counts.open_count),
+          ("merged", counts.merged_count),
+          ("closed", counts.closed_count),
+        ] {
         b <+
           "<a href=\"\{base}?status=\{value}&amp;q=\{@web_context.url_escape_path(query)}&amp;mine=\{mine}\""
         if value == status {
           b <+ " aria-current=\"page\""
         }
-        b <+ ">\{value}</a>"
+        b <+
+          ">\{value} <span class=\"pr-tab-count\">\{count.to_string()}</span></a>"
       }
       b <+
         "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search titles</span><input type=\"search\" data-page-search placeholder=\"Search titles\" name=\"q\" value=\"\{query}\" maxlength=\"200\"></label><label class=\"field\"><span>View</span><select name=\"mine\">"

@@ -84,18 +84,41 @@ pub async fn list_merge_requests(
   author~ : Int64 = 0L,
   reviewer~ : Int64 = 0L,
 ) -> Array[MergeRequest] {
-  guard page > 0L && page <= 100000L && query.length() <= 200 else {
-    raise @domain.BadRequest(message="invalid merge request filter")
-  }
-  @store.list_merges(
+  let offset = merge_list_offset(page, query)
+  @store.list_merges(pool, scope.id, status, query, author, reviewer, offset)
+}
+
+///|
+pub type MergeStatusCounts = @store.MergeStatusCounts
+
+///|
+pub async fn list_merge_requests_with_counts(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  status : String,
+  page : Int64,
+  query~ : String,
+  author~ : Int64,
+  reviewer~ : Int64,
+) -> (Array[MergeRequest], MergeStatusCounts) {
+  let offset = merge_list_offset(page, query)
+  @store.list_merges_with_counts(
     pool,
     scope.id,
     status,
     query,
     author,
     reviewer,
-    (page - 1L) * 50L,
+    offset,
   )
+}
+
+///|
+fn merge_list_offset(page : Int64, query : String) -> Int64 raise {
+  guard page > 0L && page <= 100000L && query.length() <= 200 else {
+    raise @domain.BadRequest(message="invalid merge request filter")
+  }
+  (page - 1L) * 50L
 }
 
 ///|

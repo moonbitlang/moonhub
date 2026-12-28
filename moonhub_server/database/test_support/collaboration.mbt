@@ -225,6 +225,26 @@ pub async fn reset_merge_version(client : @database.Database) -> Unit {
 }
 
 ///|
+pub async fn seed_merge_list_review_requests(
+  client : @database.Database,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO merge_revision (merge_request_id, version, source_sha, target_sha, base_sha)
+    #|SELECT id, 1, 'source', 'target', 'base'
+    #|FROM merge_request
+    #|WHERE (repository_id = 1 AND number IN (1, 2, 54))
+    #|   OR (repository_id = 2 AND number = 1);
+    #|
+    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, version, pending)
+    #|SELECT id, 2, 1, 1, number <> 2
+    #|FROM merge_request
+    #|WHERE (repository_id = 1 AND number IN (1, 2, 54))
+    #|   OR (repository_id = 2 AND number = 1)
+  client.batch_execute(sql)
+}
+
+///|
 pub struct MergeActivityRowsRow {
   actor_id : Int64
   version : Int64

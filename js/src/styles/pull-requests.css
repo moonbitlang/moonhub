@@ -52,6 +52,7 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
+.page-tabs .pr-tab-count { margin-inline-start: 6px; }
 .pr-timeline-nav { margin-block: 12px; }
 .pr-timeline-nav a[aria-current] { font-weight: 600; text-decoration: underline; }
 .pr-conversation-timeline {
