@@ -3,6 +3,8 @@
 GitHub is this repository's development entry point for code, PRs, Issues,
 merges and CI. See [CI configuration](../docs/github-ci.md).
 
+Application releases also support the independent [Alibaba Cloud target](aliyun.md).
+
 ## Publish from the CLI
 
 A manual `Release` run on `development` pins its trigger SHA. Its candidate job

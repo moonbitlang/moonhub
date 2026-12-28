@@ -228,9 +228,16 @@ validate_upgrade() {
     then $web.Id
     else error("Web and SSH must both use PostgreSQL and match the configured mounts. Check MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME against the restored upgrade.env.")
     end')
-  live=$(docker exec -i --user git "$web" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
-  candidate=$(docker run --rm -i --pull never --network "$network" \
-    --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
+  local probe=(run --rm -i --pull never --network "$network"
+    --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly")
+  if [ -f "${MOONHUB_SWITCH_MARKER:-}" ] && [ "$(docker inspect -f '{{.State.Running}}' "$web")" = false ]; then
+    local previous_image
+    previous_image=$(docker inspect -f '{{.Image}}' "$web")
+    live=$(docker "${probe[@]}" "$previous_image" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  else
+    live=$(docker exec -i --user git "$web" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  fi
+  candidate=$(docker "${probe[@]}" \
     "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
   if [[ ! "$live" =~ ^[a-f0-9]{64}$ || "$live" != "$candidate" ]]; then
     printf 'Candidate PostgreSQL database or schema differs from running Web. Refusing upgrade.\n' >&2
@@ -281,6 +288,12 @@ upgrade() {
     printf 'MOONHUB_MIGRATION_TIMEOUT must be an integer from 1 through 2147483 seconds\n' >&2
     return 1
   }
+  if [ -n "${MOONHUB_POSTGRES_BACKUP_COMMAND:-}" ]; then
+    [[ "$MOONHUB_POSTGRES_BACKUP_COMMAND" = /* && -x "$MOONHUB_POSTGRES_BACKUP_COMMAND" ]] || {
+      printf 'PostgreSQL backup command must be an absolute executable path.\n' >&2
+      return 1
+    }
+  fi
   recovery_requirements
   build_images
   validate_oidc
