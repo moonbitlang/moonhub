@@ -31,7 +31,7 @@ import {
   "hackwaly/moonhub_diff_protocol@0.1.0",
   "hackwaly/moonhub_io@0.1.0",
   "hackwaly/moonhub_runner@0.1.2",
-  "hackwaly/moonhub_runner_runtime@0.1.1",
+  "hackwaly/moonhub_runner_runtime@0.1.2",
   "hackwaly/moonhub_runner_protocol@0.2.0",
 }
 

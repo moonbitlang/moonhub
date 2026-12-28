@@ -22,3 +22,19 @@ test "all combinations of runner execution mode flags" {
     }
   }
 }
+
+///|
+test "local action paths require an explicit unsafe local execution" {
+  for mode in ["--linux-vm", "--windows-vm", "--macos-vm"] {
+    assert_true(
+      command().parse_outcome(argv=[mode, "--local-actions", "/tmp/actions"])
+      is Failed(_),
+    )
+  }
+  assert_true(
+    command().parse_outcome(argv=[
+      "--unsafe-local", "--local-actions", "/tmp/actions",
+    ])
+    is Parsed(_),
+  )
+}
