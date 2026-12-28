@@ -56,7 +56,7 @@ test "root version requests stop parsing and revisions belong to the action" {
     guard command().parse_outcome(argv~) is Version(text) else {
       fail("missing version")
     }
-    assert_eq(text, "moonhub \{CLI_VERSION}")
+    assert_eq(text, "moonhub \{MODULE_VERSION}")
   }
   let root = command().parse(argv=["mr", "merge", "12", "--version", "3"])
   assert_eq(option(root, "version"), None)
