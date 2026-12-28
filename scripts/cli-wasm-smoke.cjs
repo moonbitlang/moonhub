@@ -309,13 +309,13 @@ async function main() {
   const base = 'http://127.0.0.1:' + server.address().port;
   const connection = ['--server', base, '--token-file', tokenFile, '--allow-http', '--json'];
   const help = await cli(['--help']);
+  assert.ok(help.stdout.includes(`MoonHub CLI ${version}:`), help.stdout);
   assert.match(help.stdout, /Setup:/);
   assert.match(help.stdout, /auth login --server/);
   assert.match((await cli([])).stdout, /Setup:/);
-  assert.equal((await cli(['--version'])).stdout.trim(), 'moonhub ' + version);
-  assert.ok((await cli(['-V'])).stdout.trim().endsWith(version));
-  const oldMerge = await cli(['--version', '3', 'mr', 'merge', '12', ...connection]);
-  assert.equal(oldMerge.stdout.trim(), 'moonhub ' + version);
+  for (const args of [['--version'], ['-V'], ['--version', '3', 'mr', 'merge', '12', ...connection]]) {
+    assert.equal((await cli(args)).stdout.trim(), 'moonhub ' + version);
+  }
   for (const args of [
     ['--status', 'open', 'mr', 'list'], ['mr', '--title', 'Fix bug', 'create'],
     ['mr', 'list', '--draft'], ['auth', 'status', '--page', '2'],
