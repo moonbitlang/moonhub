@@ -908,7 +908,8 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
       {viewed && <label className="workspace-viewed"><input type="checkbox" checked={viewedValue} disabled={saving} onChange={() => { void setViewed(); }} />Viewed</label>}
       <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
     </header>
-    {(error || viewedError) && <p role="status" className="workspace-file-notice">{error || viewedError}</p>}
+    {error && <p role="status" className="workspace-file-notice">{error}</p>}
+    {viewedError && <p role="status" className="workspace-file-notice">{viewedError}</p>}
     {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
       {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
     </div>}

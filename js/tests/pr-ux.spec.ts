@@ -222,6 +222,17 @@ test('Files changed uses the viewport, searchable filter menu and mobile drawer'
   await helpers.getByRole('button', { name: 'new line 2', exact: true }).click();
   await expect(helpers.locator('.CodeMirror-focused')).toBeVisible();
   await page.keyboard.insertText('Keep this inline draft while filtering');
+  let viewedSave: Route | undefined;
+  await page.route(viewPost, route => { viewedSave = route; });
+  await viewed.click();
+  await expect.poll(() => viewedSave).toBeDefined();
+  await helpers.getByRole('button', { name: 'Collapse helpers.mbt', exact: true }).click();
+  await expect(helpers.getByText('Send or discard this draft before collapsing the file.')).toBeVisible();
+  await viewedSave!.fulfill({ status: 503 });
+  await expect(viewed).not.toBeChecked();
+  await expect(helpers.getByText('Unable to save Viewed. Your previous state was restored; retry.')).toBeVisible();
+  await expect(helpers.locator('textarea[name=body]')).toHaveValue('Keep this inline draft while filtering');
+  await page.unroute(viewPost);
   await viewed.check();
   await helpersLink.click();
   await next.click();
