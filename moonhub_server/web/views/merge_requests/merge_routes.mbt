@@ -1481,7 +1481,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           assets,
           Html(b => {
             b <+
-              "<a data-native-navigation href=\"\{base}?tab=changes&amp;version=\{@web_context.url_escape_path(version)}&amp;commit=\{@web_context.url_escape_path(commit)}\">Back to changes</a><h1>Comment on code</h1>"
+              "<a data-native-navigation=\"confirm-draft\" href=\"\{base}?tab=changes&amp;version=\{@web_context.url_escape_path(version)}&amp;commit=\{@web_context.url_escape_path(commit)}\">Back to changes</a><h1>Comment on code</h1>"
             b <+
               "\{render_inline_composer(actor, base, @web_context.request_form_token(req, "merge-requests"), version, commit, form, inline_error)}"
           }),

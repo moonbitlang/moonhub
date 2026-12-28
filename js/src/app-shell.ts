@@ -33,8 +33,8 @@ function enhance() {
   }
 }
 
-function mayLeave() {
-  return document.dispatchEvent(new Event('moonhub:before-navigate', { cancelable: true }));
+function mayLeave(confirmUnstoredDraft = false) {
+  return document.dispatchEvent(new CustomEvent('moonhub:before-navigate', { cancelable: true, detail: { confirmUnstoredDraft } }));
 }
 
 function feedback(message: string) {
@@ -232,11 +232,17 @@ function installNavigation() {
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
-    if (!link || link.hasAttribute('download') || link.hasAttribute('data-native-navigation') || link.target && link.target !== '_self') return;
+    if (!link || link.hasAttribute('download') || link.target && link.target !== '_self') return;
+    const nativeNavigation = link.getAttribute('data-native-navigation');
+    if (nativeNavigation !== null && nativeNavigation !== 'confirm-draft') return;
     const url = new URL(link.href);
     if (url.origin !== location.origin || !['http:', 'https:'].includes(url.protocol)) return;
 
     if (submitting || committing) { event.preventDefault(); return; }
+    if (nativeNavigation === 'confirm-draft') {
+      if (!mayLeave(true)) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     if (url.pathname === currentURL.pathname && url.search === currentURL.search && url.hash) {
       cancelNavigation();

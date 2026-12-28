@@ -472,9 +472,30 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
     await expect(composer.locator('.inline-recovery-location')).toHaveText('Saved location: main.mbt · new lines 2–2.');
     await expect(body).toHaveValue(draft);
     await expect(form.locator('[name=file_id]')).toHaveValue(missingFile);
+    const backToChanges = page.getByRole('link', { name: 'Back to changes', exact: true });
+    if (submission === 'enhanced') {
+      pending = undefined;
+      await form.getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect.poll(() => pending?.request().method()).toBe('POST');
+      const allowed = await backToChanges.evaluate(link => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+      expect(allowed).toBe(false);
+      await pending!.continue();
+      await expect(form).not.toHaveAttribute('inert', '');
+      await expect(composer.getByRole('alert')).toBeVisible();
+      await expect(body).toHaveValue(draft);
+      let upload: Route | undefined;
+      await page.route('**/attachments?*', route => { upload = route; });
+      await composer.locator('input[type=file]').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from(draft) });
+      await expect.poll(() => upload?.request().method()).toBe('POST');
+      await backToChanges.click();
+      const uploadStatus = composer.locator('.markdown-editor-status');
+      await expect(uploadStatus).toContainText('Wait for file uploads to finish before leaving this page.');
+      await upload!.fulfill({ status: 500, json: { error: { message: 'Fixture upload failure' } } });
+      await expect(uploadStatus).toContainText('Fixture upload failure');
+    }
     if (blockedStorage) {
       const leaving = page.waitForEvent('dialog');
-      const openChanges = page.getByRole('link', { name: 'Back to changes', exact: true }).click();
+      const openChanges = backToChanges.click();
       const dialog = await leaving;
       expect(dialog.type()).toBe('beforeunload');
       await dialog.accept();
@@ -483,7 +504,7 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
       await expect(line).toBeVisible();
       return;
     }
-    await page.getByRole('link', { name: 'Back to changes', exact: true }).click();
+    await backToChanges.click();
     await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
     await expect(body).toHaveValue(draft);
     await line.click();

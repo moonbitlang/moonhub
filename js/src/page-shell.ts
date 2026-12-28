@@ -383,7 +383,11 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     form.addEventListener('change', () => { dirty = true; save(); }, { signal });
     form.addEventListener('submit', event => { if (!event.defaultPrevented && form.checkValidity()) { save(true); dirty = false; } }, { signal });
     form.addEventListener('moonhub:submission-rejected', () => { save(); dirty = true; }, { signal });
-    document.addEventListener('moonhub:before-navigate', event => { if (dirty && !canStore) event.preventDefault(); }, { signal });
+    document.addEventListener('moonhub:before-navigate', event => {
+      // The browser will ask before leaving when an unsaved draft blocks native navigation.
+      if (event instanceof CustomEvent && event.detail?.confirmUnstoredDraft) return;
+      if (dirty && !canStore) event.preventDefault();
+    }, { signal });
     window.addEventListener('beforeunload', event => { if (dirty && !canStore) { event.preventDefault(); event.returnValue = ''; } }, { signal });
   }
 }
