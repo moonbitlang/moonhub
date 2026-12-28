@@ -6,8 +6,6 @@ import {
 }
 
 // Values
-pub const CLI_VERSION : String = "0.3.2"
-
 pub async fn execute(ArrayView[String]) -> Int32
 
 pub async fn request(String, String, String, @json.Json?, allow_http? : Bool, raw_body? : Bytes) -> @json.Json
