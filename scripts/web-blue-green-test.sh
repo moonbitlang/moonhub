@@ -8,6 +8,7 @@ WAIT_TIMEOUT=0
 RUNTIME_IMAGE=moonhub:candidate
 OIDC_FILE=''
 STORAGE_FILE=''
+STORAGE_AWS_DIR=''
 . deploy/web-blue-green.sh
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -40,7 +41,7 @@ fixture_compose() {
 
 build_images() { :; }
 validate_oidc() { :; }
-validate_storage() { :; }
+validate_storage() { [ -z "$STORAGE_FILE" ] || [ -f "$STORAGE_FILE" ]; }
 verify_oidc() { :; }
 validate_upgrade() { [ "$1" = blue-green ]; }
 curl() { [ "$(cat "$work/route")" = primary ]; }
@@ -58,6 +59,7 @@ web_route() {
 
 docker() {
   case "$1 $2" in
+    'exec -i') [ ! -f "$work/storage-mismatch" ] && cmp -s "$STORAGE_FILE" -; return ;;
     'image inspect') printf '%s\n' "$new"; return ;;
     'container inspect') [ -f "$work/bridge" ]; return ;;
     'update --restart') touch "$work/restart-policy"; return ;;
@@ -135,4 +137,31 @@ web_blue_green
 [ "$(cat "$work/primary")" = "$new" ]
 [ "$(cat "$work/route")" = primary ]
 [ ! -e "$work/bridge" ] && [ ! -e "$WEB_ROLLBACK" ]
+reset_primary
+STORAGE_FILE=$work/storage.json
+STORAGE_AWS_DIR=$work/storage-aws
+mkdir "$STORAGE_AWS_DIR"
+printf '{"artifacts":"fixture"}\n' > "$STORAGE_FILE"
+printf 'profile\n' > "$STORAGE_AWS_DIR/config"
+touch "$work/storage-mismatch"
+set +e
+(set -e; web_blue_green)
+status=$?
+set -e
+[ "$status" -ne 0 ] && [ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
+unlink "$work/storage-mismatch"
+ln -s config "$STORAGE_AWS_DIR/symlink"
+set +e
+(set -e; web_blue_green)
+status=$?
+set -e
+[ "$status" -ne 0 ] && [ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
+unlink "$STORAGE_AWS_DIR/symlink"
+MOONHUB_WEB_DEFER_FINALIZE=1 web_blue_green
+printf 'drift\n' >> "$STORAGE_AWS_DIR/config"
+if recover_web_rollout; then exit 1; fi
+[ "$(cat "$work/primary")" = "$new" ] && [ -e "$WEB_ROLLBACK" ]
+printf 'profile\n' > "$STORAGE_AWS_DIR/config"
+recover_web_rollout
+[ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
 printf 'Web rollout cutover, rollback and recovery passed.\n'

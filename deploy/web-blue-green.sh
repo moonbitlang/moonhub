@@ -43,7 +43,7 @@ start_web_bridge() {
       --publish "127.0.0.1:$MOONHUB_WEB_BRIDGE_PORT:8080" web &&
       docker update --restart unless-stopped "$bridge" >/dev/null || return 1
   fi
-  verify_web_image "$bridge" "$image" && verify_oidc "$bridge"
+  verify_web_image "$bridge" "$image" && verify_oidc "$bridge" && verify_web_storage "$bridge"
 }
 
 remove_web_bridge() {
@@ -88,12 +88,25 @@ finish_web_rollout() {
   fi
 }
 
+storage_credentials_digest() (
+  cd -- "$STORAGE_AWS_DIR" || return 1
+  # Pin regular files in the shared credential bind, including credential_process helpers.
+  local unsupported
+  unsupported=$(find . ! -type d ! -type f -print -quit) || return 1
+  if [ -n "$unsupported" ]; then
+    printf 'Storage credentials must not contain symlinks or special files.\n' >&2; return 1
+  fi
+  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --
+)
+
 web_settings_digest() {
   {
     MOONHUB_IMAGE="$1" "${compose[@]}" config --format json &&
       sha256sum -- "$MOONHUB_POSTGRES_CONFIG_DIR/postgres.json" "$ROOT_PASSWORD_FILE" &&
       { [ ! -f "$MOONHUB_POSTGRES_CONFIG_DIR/root.crt" ] || sha256sum -- "$MOONHUB_POSTGRES_CONFIG_DIR/root.crt"; } &&
       { [ -z "$OIDC_FILE" ] || sha256sum -- "$OIDC_FILE"; } &&
+      { [ -z "$STORAGE_FILE" ] || sha256sum -- "$STORAGE_FILE"; } &&
+      { [ -z "$STORAGE_AWS_DIR" ] || storage_credentials_digest; } &&
       printf '%s\n' "$MOONHUB_SERVER" "$MOONHUB_WEB_BRIDGE_PORT" "$MOONHUB_NGINX_WEB_UPSTREAM_FILE"
   } | sha256sum | cut -d ' ' -f 1
 }
@@ -118,12 +131,16 @@ validate_web_rollout_inputs() {
   }
 }
 
+verify_web_storage() {
+  [ -n "$STORAGE_FILE" ] || return 0
+  docker exec -i --user git "$1" cmp -s /run/secrets/blob_storage - < "$STORAGE_FILE" || {
+    printf 'Web blob storage settings differ from the configured file. Use the drained upgrade.\n' >&2; return 1;
+  }
+}
+
 check_web_rollout() {
   local primary=$PROJECT-web-1 ssh=$PROJECT-ssh-1 container installed configured running expected
   validate_web_rollout_inputs
-  if [ -n "$STORAGE_FILE" ]; then
-    printf 'Use the drained upgrade for Web with an external blob storage configuration.\n' >&2; return 1
-  fi
   installed=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$primary")
   local schedule_epoch=moonhub_server/web/schedule_epoch.mbt
   if ! [[ "$installed" =~ ^[a-f0-9]{40}$ ]] ||
@@ -133,6 +150,9 @@ check_web_rollout() {
     printf 'Install matching Web scheduler handoff support with a drained upgrade first.\n' >&2; return 1
   fi
   build_images
+  validate_storage
+  verify_web_storage "$primary"
+  if [ -n "$STORAGE_AWS_DIR" ]; then storage_credentials_digest > /dev/null; fi
   validate_oidc
   if [ -n "$OIDC_FILE" ]; then
     docker exec -i "$primary" cmp -s /run/moonhub/workflow-oidc.json - < "$OIDC_FILE" &&
@@ -149,7 +169,9 @@ check_web_rollout() {
     git diff --quiet "$installed" "$RECOVERY_TOOL_REVISION" -- db moonhub_server/database/schema.mbt \
       moonhub_server/database/db_driver.mbt moonhub_server/repository/locks.mbt moonhub_server/repository/ref_events.mbt \
       moonhub_server/gitops/operations.mbt moonhub_io/filelock moonhub_runner_protocol \
-      compose.yaml 'deploy/compose.*.yaml' deploy/entrypoint.sh || {
+      moonhub_server/storage moonhub_server/pipeline/results moonhub_server/releases \
+      moonhub_server/database/releases moonhub_server/database/pipeline \
+      compose.yaml 'deploy/compose.*.yaml' deploy/entrypoint.sh Dockerfile || {
       printf 'Use the drained upgrade for compatibility-sensitive changes since %s (%s).\n' "$installed" "$container" >&2; return 1;
     }
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
@@ -187,7 +209,7 @@ web_blue_green() {
     start_web_bridge "$bridge" "$candidate" &&
       [ "$(web_settings_digest "$previous")" = "$settings" ] &&
       web_route switch bridge &&
-      start_primary_web "$candidate" && verify_oidc "$primary" &&
+      start_primary_web "$candidate" && verify_oidc "$primary" && verify_web_storage "$primary" &&
       [ "$(web_settings_digest "$previous")" = "$settings" ] &&
       web_route switch primary &&
       curl --fail --silent --show-error --max-time 10 --output /dev/null "$MOONHUB_SERVER/-/login";
