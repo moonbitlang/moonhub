@@ -45,7 +45,7 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
   const source = files.filter(file => file !== 'moon.mod' && !file.endsWith('/moon.mod'));
   const moonBitSource = /(^|\/)(?:[^/]+\.(?:mbt|mbti|mbt\.md)|moon\.pkg(?:\.json)?)$/;
   const linuxDirectories = [
-    '.github/workflows/', '.githooks/', 'moonhub/', 'moonhub_server/', 'moonhub_shared_types/', 'moonhub_domain/', 'moonhub_api/', 'moonhub_diff_protocol/', 'moonhub_io/',
+    '.github/workflows/', '.github/actions/', '.githooks/', 'moonhub/', 'moonhub_server/', 'moonhub_shared_types/', 'moonhub_domain/', 'moonhub_api/', 'moonhub_diff_protocol/', 'moonhub_io/',
     'moonhub_runner/', 'moonhub_runner_runtime/', 'moonhub_runner_protocol/', 'collaboration/', 'database/', 'db/',
     'deploy/', 'scripts/',
   ];
@@ -61,7 +61,10 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
   ];
   const postgresDirectories = ['moonhub_server/database/', 'database/', 'db/'];
   const frontendDirectories = ['moonhub_shared_types/', 'moonhub_domain/', 'moonhub_diff_protocol/', 'moonhub_server/web/', 'js/', 'web/', 'assets/'];
-  const frontendWorkflow = ['.github/workflows/frontend-checks.yml', 'scripts/fixtures/postgres.cjs', 'scripts/start-test-postgres.sh'];
+  const frontendWorkflow = [
+    '.github/workflows/frontend-checks.yml', '.github/actions/frontend-checks/action.yml',
+    'scripts/fixtures/postgres.cjs', 'scripts/start-test-postgres.sh',
+  ];
   const documentationOnly = /^(?:docs\/|README(?:\.[^/]+)?$|LICENSE(?:\.[^/]+)?$|CHANGELOG(?:\.[^/]+)?$|\.github\/[^/]+$)/;
 
   const hasMoonBitSource = source.some(file => moonBitSource.test(file));
