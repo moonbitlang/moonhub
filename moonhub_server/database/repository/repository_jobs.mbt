@@ -59,6 +59,16 @@ pub struct TeamRepo {
 }
 
 ///|
+fn decode_team_repo(row : @pgclient.Row) -> TeamRepo raise {
+  TeamRepo::{
+    name: row.get_name("name"),
+    visibility: row.get_name("visibility"),
+    ready: row.get_name("ready"),
+    status: row.get_name("status"),
+  }
+}
+
+///|
 pub async fn team_repos(
   client : @database.Database,
   team_id : Int64,
@@ -76,14 +86,54 @@ pub async fn team_repos(
     #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
     #|WHERE r.team_id = $1
     #|ORDER BY r.name
-  client
-  .query_all(sql, params=[team_id])
-  .map(row => TeamRepo::{
-    name: row.get_name("name"),
-    visibility: row.get_name("visibility"),
-    ready: row.get_name("ready"),
-    status: row.get_name("status"),
-  })
+  client.query_all(sql, params=[team_id]).map(decode_team_repo)
+}
+
+///|
+pub async fn public_team_repos(
+  client : @database.Database,
+  team_id : Int64,
+) -> Array[TeamRepo] {
+  let sql =
+    // language = SQL
+    #|SELECT
+    #|  r.name,
+    #|  r.visibility,
+    #|  r.ready, CASE
+    #|    WHEN j.status = 'running' AND j.source_url = '' THEN 'creating'
+    #|    ELSE j.status
+    #|  END AS status
+    #|FROM repository AS r
+    #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
+    #|WHERE r.team_id = $1
+    #|  AND r.ready = TRUE
+    #|  AND r.visibility = 'public'
+    #|ORDER BY r.name
+  client.query_all(sql, params=[team_id]).map(decode_team_repo)
+}
+
+///|
+pub async fn readable_team_repos(
+  client : @database.Database,
+  team_id : Int64,
+  actor_id : @domain.UserId,
+) -> Array[TeamRepo] {
+  let sql =
+    // language = SQL
+    #|SELECT
+    #|  r.name,
+    #|  r.visibility,
+    #|  r.ready, CASE
+    #|    WHEN j.status = 'running' AND j.source_url = '' THEN 'creating'
+    #|    ELSE j.status
+    #|  END AS status
+    #|FROM repository AS r
+    #|JOIN collaboration_access AS access ON access.repository_id = r.id
+    #|  AND access.user_id = $2
+    #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
+    #|WHERE r.team_id = $1
+    #|ORDER BY r.name
+  client.query_all(sql, params=[team_id, actor_id.0]).map(decode_team_repo)
 }
 
 ///|

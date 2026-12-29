@@ -177,7 +177,11 @@ pub async fn private_key(@database.Database, Int64) -> Key?
 
 pub async fn prune_attempts(@database.DbTransaction, Int64) -> Int32
 
+pub async fn public_names(@database.Database) -> Array[Name]
+
 pub async fn public_scope(@database.Database, String, String) -> PublicScope?
+
+pub async fn public_team_repos(@database.Database, Int64) -> Array[TeamRepo]
 
 pub async fn publish(@database.DbTransaction, String, Int64) -> Int32
 
@@ -188,6 +192,10 @@ pub async fn push_enabled(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Bo
 pub async fn queue_git_cleanup(@database.DbTransaction, Int64, String, String, String) -> Int32
 
 pub async fn queue_mirror_cleanup(@database.DbTransaction, String, String, Int64) -> Int32
+
+pub async fn readable_names(@database.Database, @ids.Id[@ids.UserTag]) -> Array[Name]
+
+pub async fn readable_team_repos(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Array[TeamRepo]
 
 pub async fn record_audit(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String) -> Unit
 
