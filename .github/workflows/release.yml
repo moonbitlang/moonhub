@@ -3,6 +3,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      web_blue_green:
+        description: Switch compatible Web images without interrupting active tasks
+        type: boolean
+        default: false
       skip_runner_images:
         description: Deploy the application without building or rolling out runner AMIs
         type: boolean
@@ -58,7 +62,14 @@ jobs:
       - name: Show runner image decision
         env:
           RUNNER_PLATFORMS: ${{ steps.baseline.outputs.runner-platforms }}
-        run: 'echo "Runner AMI builds: ${RUNNER_PLATFORMS:-none}"'
+          RUNNER_ONLY: ${{ steps.baseline.outputs.runner-only }}
+          WEB_BLUE_GREEN: ${{ inputs.web_blue_green }}
+        run: |
+          if [[ "$WEB_BLUE_GREEN" == true && "$RUNNER_ONLY" == true ]]; then
+            echo '::error::A blue-green Web deployment requires an application release.'
+            exit 1
+          fi
+          echo "Runner AMI builds: ${RUNNER_PLATFORMS:-none}"
 
   checks:
     name: Full release CI
@@ -152,12 +163,21 @@ jobs:
           role-session-name: moonhub-release-${{ github.run_id }}
           role-duration-seconds: 7200
       - name: Drain active production workflows
-        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true' && !inputs.web_blue_green
         env:
           MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
           MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
           MOONHUB_RELEASE: '1'
         run: node scripts/github-deploy.cjs drain
+      - name: Check blue-green Web eligibility before reserving release
+        if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true' && inputs.web_blue_green
+        env:
+          MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
+          MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
+          MOONHUB_RELEASE: '1'
+          WEB_BLUE_GREEN: 'true'
+          RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+        run: node scripts/github-deploy.cjs web-preflight
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         with:
@@ -177,6 +197,7 @@ jobs:
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
           UPDATE_RUNNERS: 'false'
+          WEB_BLUE_GREEN: ${{ inputs.web_blue_green }}
           RUNNER_MANIFEST_SHA: ''
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
         run: |

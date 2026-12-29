@@ -4,7 +4,51 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, generateKeyPairSync } = require('node:crypto');
+const { test } = require('node:test');
+const { runInNewContext } = require('node:vm');
+
+const oidcProbe = path.join(__dirname, '../deploy/verify-workflow-oidc.cjs');
+
+test('OIDC deployment checks the current and previous public keys', async () => {
+  const current = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const previous = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const issuer = 'https://moonhub.example';
+  const config = {
+    issuer,
+    private_key: current.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+    previous_keys: [previous.publicKey.export({ format: 'jwk' })],
+  };
+  const [active, retired] = [current, previous].map(({ publicKey }) => ({
+    ...publicKey.export({ format: 'jwk' }),
+    kid: createHash('sha256').update(publicKey.export({ format: 'der', type: 'spki' })).digest('base64url'),
+    alg: 'RS256',
+    use: 'sig',
+  }));
+  for (const [keys, code] of [
+    [[retired, active], 0],
+    [[active], 1],
+    [[active, active], 1],
+    [[active, { ...retired, n: active.n }], 1],
+    [[active, { ...retired, d: 'private' }], 1],
+  ]) {
+    const status = { exitCode: 0 };
+    await runInNewContext(fs.readFileSync(oidcProbe, 'utf8'), {
+      require: name => name === 'node:fs' ? { readFileSync: () => JSON.stringify(config) } : require(name),
+      fetch: async url => {
+        const responses = {
+          'http://127.0.0.1:8080/.well-known/openid-configuration': { issuer, jwks_uri: issuer + '/-/oidc/jwks' },
+          'http://127.0.0.1:8080/-/oidc/jwks': { keys },
+        };
+        return { ok: url in responses, json: async () => responses[url] };
+      },
+      AbortSignal,
+      console: { log() {}, error() {} },
+      process: status,
+    });
+    assert.equal(status.exitCode, code);
+  }
+});
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-deploy-test-'));
 try {
@@ -15,6 +59,8 @@ try {
   fs.copyFileSync(path.join(__dirname, 'workspace-modules.cjs'), path.join(root, 'scripts/workspace-modules.cjs'));
   fs.mkdirSync(path.join(root, 'bin'));
   fs.copyFileSync(path.join(__dirname, '../deploy/deploy.sh'), path.join(root, 'deploy/deploy.sh'));
+  fs.copyFileSync(path.join(__dirname, '../deploy/web-blue-green.sh'), path.join(root, 'deploy/web-blue-green.sh'));
+  fs.copyFileSync(oidcProbe, path.join(root, 'deploy/verify-workflow-oidc.cjs'));
   fs.copyFileSync(path.join(__dirname, '../compose.yaml'), path.join(root, 'compose.yaml'));
   fs.copyFileSync(path.join(__dirname, '../deploy/upgrade-identity.cjs'), path.join(root, 'deploy/upgrade-identity.cjs'));
   for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));

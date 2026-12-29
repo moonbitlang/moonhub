@@ -44,13 +44,12 @@ def sources(revision, images):
     return arguments
 
 
-def durable(path, value):
+def durable(path, text):
     directory = os.path.dirname(os.path.abspath(path))
     descriptor, temporary = tempfile.mkstemp(prefix='.release-', dir=directory)
     try:
         with os.fdopen(descriptor, 'w') as stream:
-            json.dump(value, stream, sort_keys=True)
-            stream.write('\n')
+            stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -66,7 +65,7 @@ def durable(path, value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['arguments', 'fingerprint', 'sources', 'durable'])
+    parser.add_argument('operation', choices=['arguments', 'fingerprint', 'sources', 'durable', 'durable-text'])
     parser.add_argument('--revision')
     parser.add_argument('--images')
     parser.add_argument('--output')
@@ -79,8 +78,10 @@ def main():
         if not isinstance(args.revision, str) or len(args.revision) != 40:
             raise ValueError('Expected a full source SHA')
         print(json.dumps(sources(args.revision, json.loads(args.images)), sort_keys=True))
+    elif args.operation == 'durable':
+        durable(args.output, json.dumps(json.load(sys.stdin), sort_keys=True) + '\n')
     else:
-        durable(args.output, json.load(sys.stdin))
+        durable(args.output, sys.stdin.read())
 
 
 if __name__ == '__main__':

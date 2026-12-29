@@ -50,6 +50,9 @@ REBUILD_BASE=${MOONHUB_BASE_REBUILD:-0}
 OIDC_FILE=${MOONHUB_OIDC_CONFIG_FILE:-}
 STORAGE_FILE=${MOONHUB_STORAGE_CONFIG_FILE:-}
 STORAGE_AWS_DIR=${MOONHUB_STORAGE_AWS_DIR:-}
+WEB_ROLLBACK=$(git rev-parse --git-path moonhub-web-rollout)
+# shellcheck source=deploy/web-blue-green.sh
+. "$ROOT/deploy/web-blue-green.sh"
 
 compose=(docker compose --env-file /dev/null --project-name "$PROJECT"
   -f "$ROOT/compose.yaml")
@@ -87,6 +90,8 @@ cleanup_lock() {
   return "$status"
 }
 trap cleanup_lock EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 export MOONHUB_IMAGE="$RUNTIME_IMAGE"
 export MOONHUB_ROOT_PASSWORD_FILE="$ROOT_PASSWORD_FILE"
@@ -101,6 +106,9 @@ Usage: deploy/deploy.sh <command>
 
 Commands:
   upgrade   Build first, back up, then switch Web and SSH.
+  upgrade-web Switch compatible Web images through Nginx while serving requests.
+  check-upgrade-web Verify that a prepared release qualifies for a blue-green switch.
+  check-web-route Verify Nginx routes to the primary Web container.
   build     Build application images only; running services are untouched.
   build-base Build the dependency base only, or reuse it if already present.
   backup    Back up the stopped Web and SSH services.
@@ -172,25 +180,9 @@ validate_storage() {
 
 verify_oidc() {
   [ -n "$OIDC_FILE" ] || return 0
-  "${compose[@]}" exec -T --user git web node --no-warnings - <<'JS'
-const fs = require('node:fs');
-const crypto = require('node:crypto');
-(async () => {
-  const config = JSON.parse(fs.readFileSync('/run/moonhub/workflow-oidc.json', 'utf8'));
-  const publicKey = crypto.createPublicKey(config.private_key);
-  const kid = crypto.createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('base64url');
-  const request = async path => {
-    const response = await fetch('http://127.0.0.1:8080' + path, {signal:AbortSignal.timeout(10000)});
-    if (!response.ok) throw Error('OIDC endpoint unavailable');
-    return response.json();
-  };
-  const discovery = await request('/.well-known/openid-configuration');
-  const jwks = await request('/-/oidc/jwks');
-  if (discovery.issuer !== config.issuer || discovery.jwks_uri !== config.issuer + '/-/oidc/jwks' ||
-      !jwks.keys.some(key => key.kid === kid && key.alg === 'RS256' && !key.d)) throw Error('OIDC identity mismatch');
-  console.log('Workflow OIDC issuer and signing key verified');
-})().catch(() => { console.error('Workflow OIDC verification failed'); process.exitCode = 1; });
-JS
+  local command=("${compose[@]}" exec -T --user git web)
+  if [ "$#" = 1 ]; then command=(docker exec -i --user git "$1"); fi
+  "${command[@]}" node --no-warnings - < "$ROOT/deploy/verify-workflow-oidc.cjs"
 }
 
 validate_compose() {
@@ -198,7 +190,7 @@ validate_compose() {
 }
 
 validate_upgrade() {
-  local ids target web live candidate network postgres
+  local ids target web live candidate network postgres ssh_identity
   target=$("${compose[@]}" config --format json | jq -ce '{
     data: .volumes.data.name, keys: .volumes["ssh-host-keys"].name,
     network: .networks.default.name,
@@ -229,6 +221,12 @@ validate_upgrade() {
     else error("Web and SSH must both use PostgreSQL and match the configured mounts. Check MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME against the restored upgrade.env.")
     end')
   live=$(docker exec -i --user git "$web" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  if [ "$1" = blue-green ]; then
+    ssh_identity=$(docker exec -i --user git "$PROJECT-ssh-1" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs") || return 1
+    [ "$ssh_identity" = "$live" ] || {
+      printf 'Running Web and SSH resolve different PostgreSQL databases. Use the drained upgrade.\n' >&2; return 1;
+    }
+  fi
   candidate=$(docker run --rm -i --pull never --network "$network" \
     --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
     "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
@@ -272,6 +270,10 @@ start_services() {
 }
 
 upgrade() {
+  if [ -f "$WEB_ROLLBACK" ] || [ -f "$(git rev-parse --git-path moonhub-web-preflight-checkout)" ]; then
+    printf 'Recover the interrupted blue-green Web deployment before a full upgrade.\n' >&2
+    return 1
+  fi
   [ -z "$(git status --porcelain --untracked-files=normal)" ] || {
     printf 'Refusing deployment from a dirty worktree. Commit or stash changes first.\n' >&2
     exit 1
@@ -322,6 +324,11 @@ config() {
 
 case "${1:-upgrade}" in
   upgrade) upgrade ;;
+  upgrade-web) web_blue_green ;;
+  check-upgrade-web) check_web_rollout ;;
+  recover-web) if [ -f "$WEB_ROLLBACK" ]; then validate_web_rollout_inputs; recover_web_rollout; fi ;;
+  finalize-web) web_route verify primary; finish_web_rollout ;;
+  check-web-route) web_route verify primary ;;
   build) build_images ;;
   build-base) ensure_base_image ;;
   backup) backup ;;
