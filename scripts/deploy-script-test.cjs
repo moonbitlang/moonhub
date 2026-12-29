@@ -132,6 +132,14 @@ try {
       assert.ok(!probe.includes('/data'));
     } else assert.match(result.stderr, /upgrade.env/);
   }
+  for (const command of ['check-upgrade', 'upgrade']) {
+    result = run({ TEST_FAIL: 'preflight' }, command);
+    assert.notEqual(result.status, 0);
+    const probe = result.commands.find(line => line.endsWith('python3 scripts/pr-sha-refs.py preflight --timeout-seconds 600'));
+    assert.ok(probe.includes('type=volume,src=old_data,dst=/data,readonly,volume-nocopy'));
+    assert.ok(probe.includes('src=' + pgDir + ',dst=/run/secrets/moonhub-postgres,readonly'));
+    assert.ok(!result.commands.some(line => / stop$| up | pause /.test(line)));
+  }
   result = run({ TEST_FRESH: '1' }, 'check-upgrade');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /No existing deployment/);
@@ -141,7 +149,7 @@ try {
   assert.ok(!result.commands.some(line => / stop$/.test(line)));
   result = run({ TEST_FRESH: '1', TEST_BASIC: '1', MOONHUB_MIGRATION_TIMEOUT: '900' });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(commandIndex(result.commands, line => line.endsWith('web moonhub migrate --timeout-seconds 900')) <
+  assert.ok(commandIndex(result.commands, line => line.endsWith('web python3 scripts/pr-sha-refs.py upgrade --timeout-seconds 900')) <
     commandIndex(result.commands, line => line.includes(' up ')));
   result = run({ TEST_FAIL: 'build' });
   assert.notEqual(result.status, 0);
@@ -152,11 +160,11 @@ try {
   result = run({ TEST_FAIL: 'backup' });
   assert.notEqual(result.status, 0);
   assert.ok(!result.commands.some(line => line.includes(' up ')), 'backup failure started replacement services');
-  assert.ok(!result.commands.some(line => line.includes(' moonhub migrate ')));
+  assert.ok(!result.commands.some(line => line.includes(' python3 scripts/pr-sha-refs.py upgrade ')));
   const switchMarker = path.join(root, 'bin/web-switch-pending');
   result = run({ TEST_FAIL: 'migrate', MOONHUB_SWITCH_MARKER: switchMarker, MOONHUB_BACKUP_DIR: path.join(root, 'bin/migration-backup') });
   assert.notEqual(result.status, 0);
-  assert.ok(result.commands.some(line => line.includes(' moonhub migrate ')), `${result.stderr}\n${result.commands.join('\n')}`);
+  assert.ok(result.commands.some(line => line.includes(' python3 scripts/pr-sha-refs.py upgrade ')), `${result.stderr}\n${result.commands.join('\n')}`);
   assert.ok(fs.existsSync(switchMarker));
   assert.ok(!result.commands.some(line => line.includes(' up ') || line.startsWith('start ')));
   result = run({ MOONHUB_SWITCH_MARKER: switchMarker });
@@ -164,7 +172,7 @@ try {
   assert.ok(!fs.existsSync(switchMarker));
   const lines = result.commands;
   assert.ok(lines.some(line => line.endsWith('--wait-timeout 300')));
-  const migration = commandIndex(lines, line => line.endsWith('run --rm --no-deps --pull never -T web moonhub migrate --timeout-seconds 600'));
+  const migration = commandIndex(lines, line => line.endsWith('run --rm --no-deps --pull never -T web python3 scripts/pr-sha-refs.py upgrade --timeout-seconds 600'));
   assert.ok(commandIndex(lines, line => line.startsWith('cp ssh-id:/var/lib/moonhub/ssh')) < migration);
   assert.ok(migration < commandIndex(lines, line => line.includes(' up ')));
   const stop = commandIndex(lines, line => / stop$/.test(line));
@@ -303,7 +311,7 @@ try {
   assert.ok(commandIndex(result.commands, line => line.startsWith('run ')) < freshUp);
   const states = path.join(root, 'backups/recovered');
   const state = path.join(states, fs.readdirSync(states)[0]);
-  assert.ok(!result.commands.some(line => line.includes(' moonhub migrate ')), 'restore must use the matching database backup');
+  assert.ok(!result.commands.some(line => line.includes(' python3 scripts/pr-sha-refs.py upgrade ')), 'restore must use the matching database backup');
   const restored = JSON.parse(fs.readFileSync(path.join(state, 'compose.json')));
   assert.equal(restored.services.web.image, 'sha256:' + '9'.repeat(64), 'cross-storage restore did not pin the loaded local image ID');
   assert.equal(restored.services.web.ports[0].published, '19001');

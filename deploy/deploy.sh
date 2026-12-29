@@ -234,6 +234,12 @@ validate_upgrade() {
     printf 'Candidate PostgreSQL database or schema differs from running Web. Refusing upgrade.\n' >&2
     return 1
   fi
+  # production.sh calls check-upgrade before pausing providers and upgrade
+  # again after draining. Both probes use the verified live volume.
+  docker run --rm --pull never --network "$network" \
+    --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
+    --mount "type=volume,src=$(jq -er '.data' <<< "$target"),dst=/data,readonly,volume-nocopy" \
+    "$RUNTIME_IMAGE" python3 scripts/pr-sha-refs.py preflight --timeout-seconds "${MOONHUB_MIGRATION_TIMEOUT:-600}"
 }
 
 build_images() {
@@ -294,8 +300,8 @@ upgrade() {
   SWITCH_STARTED=1
   "${compose[@]}" stop
   finish_backup
-  printf 'Migrating PostgreSQL with %s before starting services...\n' "$RUNTIME_IMAGE"
-  "${compose[@]}" run --rm --no-deps --pull never -T web moonhub migrate --timeout-seconds "$migration_timeout"
+  printf 'Migrating PR refs and PostgreSQL with %s before starting services...\n' "$RUNTIME_IMAGE"
+  "${compose[@]}" run --rm --no-deps --pull never -T web python3 scripts/pr-sha-refs.py upgrade --timeout-seconds "$migration_timeout"
   start_services
   if [ -n "${MOONHUB_SWITCH_MARKER:-}" ]; then rm -f -- "$MOONHUB_SWITCH_MARKER"; fi
   prune_backups

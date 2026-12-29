@@ -39,7 +39,7 @@ The deployment pauses provider claims through `deploy/production-provider-state.
 
 For runner-only changes, drain the affected pool, restore the previous launch-template default and allow the controller to replace workers. Existing run, attempt and log records remain in PostgreSQL throughout the rollout.
 
-Before switching, follow the [database upgrade procedure](../db/README.md) for schemas 84 through 87. If schema 87 commits and a later check fails, retry with the matching image or restore the complete pre-upgrade recovery point before restarting the previous release.
+Before switching, follow the [database upgrade procedure](../db/README.md) for schemas 84 through 88. If schema 88 commits and a later check fails, retry with the matching image or restore the complete pre-upgrade recovery point before restarting the previous release.
 
 ## Blue-green Web upgrades
 

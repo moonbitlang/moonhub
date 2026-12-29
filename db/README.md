@@ -1,25 +1,38 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**87**. Package the entire `db/postgres` directory with the server. From the
+**88**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
 
 Stop all writers before running the command. On an empty database, it takes
-the initialization lock, installs `schema.sql`, `time.sql` and `objects.sql`,
-and records version 87 in one transaction. It can upgrade 84, 85 or 86, or verify 87.
-All other versions are rejected. Web, SSH and ordinary commands require 87.
+the initialization lock and installs `schema.sql`, `time.sql` and `objects.sql`.
+New and upgraded databases then share the same finalization sequence in
+`sha-comparisons.sql`, `reviews.sql`, `migrate-87-to-88.sql`, `sha-checks.sql`
+and `sha-history.sql`. The schema marker is recorded in the same transaction. It can upgrade 84 through 87 or verify 88.
+All other versions are rejected. Web, SSH and ordinary commands require 88.
+
+For schemas 84 through 87, rehearse the [Git and database cutover](postgres/pr-sha-recovery.md)
+on an isolated copy first. The deployment wrapper creates and verifies the new
+Git refs before the database conversion and removes old refs after verification.
+For sites with repositories, `moonhub migrate` requires the verified
+`--pr-ref-evidence` file produced during the combined upgrade. Run
+`python3 scripts/pr-sha-refs.py preflight` before the freeze and follow the
+linked recovery procedure. Schema 88 stores review decisions by head,
+merge base and target. Older decisions overwritten before migration cannot
+be reconstructed from the latest decision table. Imported submission times
+remain unknown. Previously inactive decisions receive a dismissal entry.
 
 For any upgrade, drain jobs and back up the database, volumes and images
 together before migration. Schemas 84 and 85 first receive the ownership changes
-below. All paths then add the nullable `merge_request.merged_by_user_id`
+below. Schemas 84 through 86 then add the nullable `merge_request.merged_by_user_id`
 foreign key and backfill under the same lock and transaction. The migration
 reports attributed and unknown counts. It requires one merged activity with
 an existing actor and the exact valid merged SHA. Conflicting successful jobs
 leave attribution unknown. Disabled accounts retain their history. Any failure
 before commit rolls back the entire upgrade. After commit, retry with a schema
-87 image or restore the complete pre-upgrade recovery point.
+88 image or restore the complete pre-upgrade recovery point.
 
 Before upgrading 84 or 85, run [the read-only preflight](postgres/preflight-85-to-86.sql)
 against the configured schema. Both counts must be zero. Investigate missing
@@ -32,7 +45,7 @@ keys for job outputs and latest releases, drops
 the old foreign keys and redundant pipeline_run_repository index, and updates
 the version atomically. Allow space for two new unique indexes.
 
-After migration, verify version 87, the runner routing view, both validated
+After migration, verify version 88, the runner routing view, both validated
 composite foreign keys and the absence of `pipeline_run_repository`. Check service health before resuming
 claims. [Webhook attempt statistics](postgres/webhook-attempt-stats.sql)
 can identify historical unfinished attempts whose end times are unknown.
