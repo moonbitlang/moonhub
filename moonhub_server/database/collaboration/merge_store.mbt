@@ -76,7 +76,16 @@ pub async fn insert_activity(
 let merge_list_filters : String =
   // language = SQL
   #|WHERE m.repository_id = $1
-  #|  AND strpos(lower(m.title), lower($2)) > 0
+  #|  AND (
+  #|    $2 = ''
+  #|    OR strpos(lower(m.title), lower($2)) > 0
+  #|    OR strpos(lower(m.source_branch), lower($2)) > 0
+  #|    OR strpos(lower(m.target_branch), lower($2)) > 0
+  #|    OR m.number::text = CASE
+  #|      WHEN left($2, 1) IN ('!', '#') THEN substr($2, 2)
+  #|      ELSE $2
+  #|    END
+  #|  )
   #|  AND (CAST($3 AS BIGINT) = 0 OR m.author_id = $3)
   #|  AND (
   #|    CAST($4 AS BIGINT) = 0
@@ -90,14 +99,11 @@ let merge_list_filters : String =
   #|  )
 
 ///|
-let merge_list_page_sql : String =
+let merge_list_rows_sql : String =
   // language = SQL
   $|\{merge_request_select}
   $|\{merge_list_filters}
   #|  AND m.status = $5
-  #|ORDER BY m.number DESC
-  #|LIMIT 51
-  #|OFFSET $6
 
 ///|
 pub async fn list_merges(
@@ -109,8 +115,14 @@ pub async fn list_merges(
   reviewer : Int64,
   offset : Int64,
 ) -> Array[MergeRequest] {
+  let sql =
+    // language = SQL
+    $|\{merge_list_rows_sql}
+    #|ORDER BY m.number DESC
+    #|LIMIT 51
+    #|OFFSET $6
   client
-  .query_all(merge_list_page_sql, params=[
+  .query_all(sql, params=[
     repository_id.0,
     query,
     author,
@@ -129,6 +141,17 @@ pub struct MergeStatusCounts {
 }
 
 ///|
+let merge_last_updated : String =
+  // language = SQL
+  #|GREATEST(m.updated_at, (
+  #|  SELECT a.created_at
+  #|  FROM merge_activity AS a
+  #|  WHERE a.merge_request_id = m.id
+  #|  ORDER BY a.id DESC
+  #|  LIMIT 1
+  #|))
+
+///|
 pub async fn list_merges_with_counts(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
@@ -137,6 +160,7 @@ pub async fn list_merges_with_counts(
   author : Int64,
   reviewer : Int64,
   offset : Int64,
+  recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
   let sql =
     // language = SQL
@@ -151,9 +175,16 @@ pub async fn list_merges_with_counts(
     #|SELECT page.*, counts.*
     #|FROM counts
     #|LEFT JOIN (
-    $|  \{merge_list_page_sql}
+    #|  SELECT m.*,
+    $|    CASE WHEN $7::boolean THEN \{merge_last_updated} END AS sort_updated_at
+    #|  FROM (
+    $|    \{merge_list_rows_sql}
+    #|  ) AS m
+    #|  ORDER BY sort_updated_at DESC, m.number DESC
+    #|  LIMIT 51
+    #|  OFFSET $6
     #|) AS page ON TRUE
-    #|ORDER BY page.number DESC
+    #|ORDER BY page.sort_updated_at DESC, page.number DESC
   let rows = client.query_all(sql, params=[
     repository_id.0,
     query,
@@ -161,6 +192,7 @@ pub async fn list_merges_with_counts(
     reviewer,
     status,
     offset,
+    recently_updated,
   ])
   let counts = rows[0]
   let merges = rows.filter_map(row => {
@@ -210,7 +242,7 @@ pub async fn merge_meta(
     // language = SQL
     #|SELECT
     #|  m.id,
-    #|  m.updated_at,
+    $|  \{merge_last_updated} AS updated_at,
     #|  (
     #|    SELECT COUNT(*)
     #|    FROM merge_review v

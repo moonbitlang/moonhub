@@ -162,6 +162,99 @@ async test "pull request status tabs count all matching rows independently of pa
 }
 
 ///|
+async test "pull request list searches titles, exact numbers, and both branch names" {
+  @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
+    @db_test.seed_repository_issues(pool)
+    @db_test.seed_merge_list_updates(pool)
+    let list = "/alice/demo/merge-requests"
+    for
+      (suffix, title, status, count) in [
+        ("?q=FiXtUrE+PR+53", "Fixture PR 53", "open", 1),
+        ("?q=4", "Review by number", "open", 14),
+        ("?q=%214", "Review by number", "open", 1),
+        ("?q=%234", "Review by number", "open", 1),
+        ("?q=FIX%2Bui", "Fixture PR 1", "open", 1),
+        ("?status=closed&q=LEASE%2Fnext", "Fixture PR 54", "closed", 1),
+      ] {
+      let (response, html) = @web_testkit.http_get_path_with_cookie(
+        port,
+        list + suffix,
+        alice,
+      )
+      assert_eq(response.code, 200, msg=suffix)
+      assert_true(html.contains("\{title}</a>"), msg=suffix)
+      assert_false(html.contains("Other repository PR"), msg=suffix)
+      assert_true(
+        html.contains(
+          ">\{status} <span class=\"pr-tab-count\">\{count}</span></a>",
+        ),
+        msg=suffix,
+      )
+    }
+  })
+}
+
+///|
+async test "pull request list sorts by updates and preserves filters across pages" {
+  @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
+    @db_test.seed_repository_issues(pool)
+    @db_test.seed_merge_list_updates(pool)
+    let list = "/alice/demo/merge-requests"
+    let filters = "?status=open&q=feature&mine=author"
+    let (default_response, newest) = @web_testkit.http_get_path_with_cookie(
+      port,
+      list + filters,
+      alice,
+    )
+    assert_eq(default_response.code, 200)
+    assert_true(newest.contains("Fixture PR 53</a>"))
+    assert_false(newest.contains("Fixture PR 1</a>"))
+    let order = filters + "&sort=updated"
+    let (response, recent) = @web_testkit.http_get_path_with_cookie(
+      port,
+      list + order,
+      alice,
+    )
+    assert_eq(response.code, 200)
+    let commented = recent.find("Fixture PR 1</a>").unwrap()
+    let edited = recent.find("Fixture PR 2</a>").unwrap()
+    let newest_number = recent.find("Fixture PR 53</a>").unwrap()
+    assert_true(commented < edited && edited < newest_number)
+    assert_false(recent.contains("Fixture PR 5</a>"))
+    assert_true(recent.contains("<option value=\"updated\" selected"))
+    assert_true(recent.contains("datetime=\"2025-01-03T12:00:00Z\""))
+    let forward = "\{order}&page=2"
+    assert_true(
+      recent.contains(forward.replace_all(old="&", new="&amp;") + "\">Next</a>"),
+    )
+    assert_true(
+      recent.contains(
+        order
+        .replace_all(old="status=open", new="status=merged")
+        .replace_all(old="&", new="&amp;") +
+        "\">merged <span",
+      ),
+    )
+    let (next, older) = @web_testkit.http_get_path_with_cookie(
+      port,
+      list + forward,
+      alice,
+    )
+    assert_eq(next.code, 200)
+    let fifth = older.find("Fixture PR 5</a>").unwrap()
+    let fourth = older.find("Review by number</a>").unwrap()
+    let third = older.find("Fixture PR 3</a>").unwrap()
+    assert_true(fifth < fourth && fourth < third)
+    assert_false(older.contains("Fixture PR 1</a>"))
+    assert_true(
+      older.contains(
+        order.replace_all(old="&", new="&amp;") + "&amp;page=1\">Previous</a>",
+      ),
+    )
+  })
+}
+
+///|
 async test "pull request branch summaries distinguish open closed and merged requests" {
   @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
     ignore(@db_test.add_bob_to_alice(pool))

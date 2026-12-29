@@ -377,6 +377,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     guard ["all", "author", "reviews"].contains(mine) else {
       raise @domain.BadRequest(message="invalid merge request filter")
     }
+    let sort = req.query().get("sort").unwrap_or("newest")
+    guard sort == "newest" || sort == "updated" else {
+      raise @domain.BadRequest(message="invalid merge request sort")
+    }
     let (rows, counts) = @collaboration.list_merge_requests_with_counts(
       pool,
       scope,
@@ -385,6 +389,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       query~,
       author=if mine == "author" { actor.id.0 } else { 0L },
       reviewer=if mine == "reviews" { actor.id.0 } else { 0L },
+      recently_updated=sort == "updated",
     )
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)
@@ -399,6 +404,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         counts,
         query,
         mine,
+        sort,
         status,
         page,
         @repository.can_access_repository(

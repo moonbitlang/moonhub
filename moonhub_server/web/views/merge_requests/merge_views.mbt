@@ -172,6 +172,7 @@ fn render_merge_list(
   counts : @collaboration.MergeStatusCounts,
   query : String,
   mine : String,
+  sort : String,
   status : String,
   page : Int64,
   contributor : Bool,
@@ -179,6 +180,8 @@ fn render_merge_list(
   _clone : String?,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests"
+  let filters = "&q=\{@web_context.url_escape_path(query)}&mine=\{mine}" +
+    (if sort == "updated" { "&sort=updated" } else { "" })
   @web_ui.layout(
     "Pull requests",
     assets,
@@ -195,8 +198,7 @@ fn render_merge_list(
           ("merged", counts.merged_count),
           ("closed", counts.closed_count),
         ] {
-        b <+
-          "<a href=\"\{base}?status=\{value}&amp;q=\{@web_context.url_escape_path(query)}&amp;mine=\{mine}\""
+        b <+ "<a href=\"\{base}?status=\{value}\{filters}\""
         if value == status {
           b <+ " aria-current=\"page\""
         }
@@ -204,7 +206,7 @@ fn render_merge_list(
           ">\{value} <span class=\"pr-tab-count\">\{count.to_string()}</span></a>"
       }
       b <+
-        "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search titles</span><input type=\"search\" data-page-search placeholder=\"Search titles\" name=\"q\" value=\"\{query}\" maxlength=\"200\"></label><label class=\"field\"><span>View</span><select name=\"mine\">"
+        "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search</span><input type=\"search\" data-page-search placeholder=\"Title, number, or branch\" name=\"q\" value=\"\{query}\" maxlength=\"200\"></label><label class=\"field\"><span>View</span><select name=\"mine\">"
       for
         (key, label) in [
           ("all", "All pull requests"),
@@ -213,6 +215,16 @@ fn render_merge_list(
         ] {
         b <+ "<option value=\"\{key}\""
         if key == mine {
+          b <+ " selected"
+        }
+        b <+ ">\{label}</option>"
+      }
+      b <+
+        "</select></label><label class=\"field\"><span>Sort</span><select name=\"sort\">"
+      for
+        (key, label) in [("newest", "Newest"), ("updated", "Recently updated")] {
+        b <+ "<option value=\"\{key}\""
+        if key == sort {
           b <+ " selected"
         }
         b <+ ">\{label}</option>"
@@ -248,11 +260,11 @@ fn render_merge_list(
       b <+ "</ul><nav class=\"mr-actions\" aria-label=\"Pagination\">"
       if page > 1L {
         b <+
-          "<a href=\"\{base}?status=\{status}&amp;q=\{@web_context.url_escape_path(query)}&amp;mine=\{mine}&amp;page=\{(page - 1L).to_string()}\">Previous</a>"
+          "<a href=\"\{base}?status=\{status}\{filters}&amp;page=\{(page - 1L).to_string()}\">Previous</a>"
       }
       if rows.length() > 50 {
         b <+
-          "<a href=\"\{base}?status=\{status}&amp;q=\{@web_context.url_escape_path(query)}&amp;mine=\{mine}&amp;page=\{(page + 1L).to_string()}\">Next</a>"
+          "<a href=\"\{base}?status=\{status}\{filters}&amp;page=\{(page + 1L).to_string()}\">Next</a>"
       }
       b <+ "</nav>"
     }),
