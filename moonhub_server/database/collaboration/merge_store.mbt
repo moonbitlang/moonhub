@@ -144,11 +144,9 @@ pub struct MergeStatusCounts {
 let merge_last_updated : String =
   // language = SQL
   #|GREATEST(m.updated_at, (
-  #|  SELECT a.created_at
+  #|  SELECT MAX(a.created_at)
   #|  FROM merge_activity AS a
   #|  WHERE a.merge_request_id = m.id
-  #|  ORDER BY a.id DESC
-  #|  LIMIT 1
   #|))
 
 ///|

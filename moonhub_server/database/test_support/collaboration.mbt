@@ -263,6 +263,11 @@ pub async fn seed_merge_list_updates(client : @database.Database) -> Unit {
     #|SELECT id, 1, 'comment', 'A recent comment', '2025-01-03 12:00:00'
     #|FROM merge_request
     #|WHERE repository_id = 1 AND number = 1;
+    #|
+    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, created_at)
+    #|SELECT id, 1, 'comment', 'An older comment with a higher ID', '2025-01-01 18:00:00'
+    #|FROM merge_request
+    #|WHERE repository_id = 1 AND number = 1;
   client.batch_execute(sql)
 }
 
