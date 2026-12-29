@@ -91,18 +91,18 @@ pub async fn[G] open_configured_database(
 
 ///|
 pub async fn initialize_db(pool : Database) -> Unit {
-  // language = SQL
   let create_schema_version_sql =
+    // language = SQL
     #|CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)
-  // language = SQL
   let budget =
+    // language = SQL
     #|SET LOCAL lock_timeout = '2min'
-  // language = SQL
   let insert_moonhub_schema_sql =
+    // language = SQL
     #|INSERT INTO moonhub_schema
     #|VALUES ($1)
-  // language = SQL
   let upgrade_sql =
+    // language = SQL
     #|UPDATE moonhub_schema SET version = $1 WHERE version = $2
   let counts = pool.with_transaction(tx => {
     tx.batch_execute(budget)

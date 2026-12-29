@@ -1,11 +1,11 @@
 ///|
 async test "schema 87 rejects other versions and preserves native flags on reopen" {
-  // language = SQL
   let set_schema_version_sql =
+    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = $1
-  // language = SQL
   let update_moonhub_schema_sql =
+    // language = SQL
     #|UPDATE moonhub_schema
     #|SET version = 86;
     #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;
@@ -34,13 +34,13 @@ async test "schema 87 rejects other versions and preserves native flags on reope
     #|  claimed
     #|)
     #|VALUES (repeat('a', 64), 1, 1, 'image.png', 'image/png', 42, 'digest', 2, true);
-  // language = SQL
   let select_admin_flag_sql =
+    // language = SQL
     #|SELECT is_site_admin
     #|FROM "user"
     #|WHERE id = 1
-  // language = SQL
   let select_repository_sql =
+    // language = SQL
     #|SELECT
     #|  r.id,
     #|  r.ready,
@@ -96,18 +96,18 @@ async test "schema 87 rejects other versions and preserves native flags on reope
 
 ///|
 async test "UTC defaults and epoch boundaries survive a non-UTC session" {
-  // language = SQL
   let query_sql =
+    // language = SQL
     #|SET LOCAL TIME ZONE 'America/New_York'
-  // language = SQL
   let insert_invitation_sql =
+    // language = SQL
     #|INSERT INTO invitation (kind, email, name_key, display_name, password_hash, is_site_admin)
     #|VALUES ('root', 'root@example.com', 'root', 'Root', 'hash', TRUE)
     #|RETURNING
     #|  created_at::timestamp BETWEEN (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 second' AND (clock_timestamp() AT TIME ZONE 'UTC') AS utc,
     #|  expires_at::timestamp - created_at::timestamp BETWEEN interval '7 days' AND interval '7 days 1 second' AS lifetime
-  // language = SQL
   let select_timestamp_sql =
+    // language = SQL
     #|SELECT
     #|  floor(extract(epoch FROM timestamp '1969-12-31 23:59:59.999'))::bigint AS before_epoch,
     #|  to_char(
