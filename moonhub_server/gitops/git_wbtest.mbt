@@ -244,3 +244,31 @@ async test "batch_read_utf8_blobs decodes valid blobs and isolates invalid UTF-8
     assert_true(results[2] is Ok(_))
   })
 }
+
+///|
+async test "import rejects symbolic refs and occupied destinations atomically" {
+  @test_support.with_git_test_repo((_, dir) => {
+    ignore(run_git(dir, ["update-ref", "refs/pull/1/head", "master"]))
+    for target in ["refs/heads/master", "refs/heads/missing"] {
+      ignore(run_git(dir, ["symbolic-ref", "refs/pull/2/head", target]))
+      try prepare_import_refs(dir, archive=true) catch {
+        Failure(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("accepted symbolic ref")
+      }
+      ignore(run_git(dir, ["symbolic-ref", "--delete", "refs/pull/2/head"]))
+    }
+    ignore(
+      run_git(dir, ["update-ref", "refs/moonhub/imported/pull/1/head", "master"]),
+    )
+    let before = run_git(dir, ["show-ref"])
+    try prepare_import_refs(dir, archive=true) catch {
+      Failure(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted occupied archive")
+    }
+    assert_eq(run_git(dir, ["show-ref"]), before)
+  })
+}

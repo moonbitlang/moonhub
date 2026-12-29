@@ -247,3 +247,50 @@ async test "SSH imports time out without publishing a repository" {
     assert_eq(@fs.readdir("\{root}/.imports").length(), 1)
   })
 }
+
+///|
+async test "manual registration is read only unless archival is requested and tolerates a retry" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "manual", }
+    let dir = repo.git_dir(root)
+    let (code, _) = @process.collect_output_merged("git", [
+      "clone",
+      "--bare",
+      "\{root}/alice/demo.git",
+      dir,
+    ])
+    assert_eq(code, 0)
+    let sha = @test_support.merge_test_commit(
+      dir,
+      "temporary",
+      @gitops.branch_sha(dir, "master"),
+      "private\n",
+    )
+    ignore(@gitops.run_git(dir, ["update-ref", "refs/pull/1/head", sha]))
+    ignore(@gitops.run_git(dir, ["branch", "-D", "temporary"]))
+    let before = @gitops.run_git(dir, ["show-ref"])
+    try create_managed_repository(pool, root, repo, "private", true) catch {
+      @gitops.Failure(message~) =>
+        assert_true(message.contains("--archive-imported-refs"))
+      err => raise err
+    } noraise {
+      _ => fail("accepted reserved refs")
+    }
+    assert_eq(@gitops.run_git(dir, ["show-ref"]), before)
+    @gitops.prepare_import_refs(dir, archive=true)
+    create_managed_repository(
+      pool,
+      root,
+      repo,
+      "private",
+      true,
+      archive_imported_refs=true,
+    )
+    ignore(@gitops.run_git(dir, ["gc", "--prune=now"]))
+    assert_eq(
+      @gitops.commit_at_ref(dir, "refs/moonhub/imported/pull/1/head"),
+      Some(sha),
+    )
+    assert_eq(@gitops.commit_at_ref(dir, "refs/pull/1/head"), None)
+  })
+}

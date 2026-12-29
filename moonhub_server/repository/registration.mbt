@@ -5,7 +5,13 @@ pub async fn create_managed_repository(
   repo : @domain.RepoId,
   visibility : String,
   import_existing : Bool,
+  archive_imported_refs~ : Bool = false,
 ) -> Unit {
+  guard !archive_imported_refs || import_existing else {
+    raise @domain.BadRequest(
+      message="--archive-imported-refs requires --import",
+    )
+  }
   ignore(@domain.parse_repo_name(repo.path()[:]))
   guard visibility == "public" || visibility == "private" else {
     raise @domain.BadRequest(message="visibility must be public or private")
@@ -57,6 +63,9 @@ pub async fn create_managed_repository(
   let bare = @gitops.run_git(git_dir, ["rev-parse", "--is-bare-repository"])
   guard bare.trim() == "true" else {
     raise @domain.BadRequest(message="only bare repositories can be registered")
+  }
+  if import_existing {
+    @gitops.prepare_import_refs(git_dir, archive=archive_imported_refs)
   }
   pool.with_transaction(tx => {
     tx.lock(RepositoryName(repo.path()))
