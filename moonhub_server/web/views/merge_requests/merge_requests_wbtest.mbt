@@ -273,10 +273,17 @@ async test "pull request branch summaries distinguish open closed and merged req
     let detail = "/alice/demo/merge-requests/\{mr.number}"
     let (open, html) = @web_testkit.http_get_path_with_cookie(port, detail, bob)
     assert_eq(open.code, 200)
-    let branches = "<code>feature</code> into <code>master</code>"
+    assert_true(
+      html.contains("class=\"mr-branch-summary\">Bob wants to merge "),
+    )
     assert_true(
       html.contains(
-        "class=\"mr-branch-summary\">Bob wants to merge \{branches}</p>",
+        "href=\"/alice/demo?rev=refs/heads/feature\"><code>feature</code></a>",
+      ),
+    )
+    assert_true(
+      html.contains(
+        "href=\"/alice/demo?rev=refs/heads/master\"><code>master</code></a>",
       ),
     )
     let csrf = @web_testkit.extract_attr(
@@ -294,10 +301,9 @@ async test "pull request branch summaries distinguish open closed and merged req
     )
     assert_eq(response.code, 200)
     assert_true(
-      html.contains(
-        "class=\"mr-branch-summary\">Bob proposed merging \{branches} · Closed without merging</p>",
-      ),
+      html.contains("class=\"mr-branch-summary\">Bob proposed merging "),
     )
+    assert_true(html.contains(" · Closed without merging</p>"))
     let closed = @collaboration.require_merge_request(pool, scope, mr.number)
     let (reopened, _) = @web_testkit.http_post_path_with_cookie(
       port,
@@ -334,11 +340,19 @@ async test "pull request branch summaries distinguish open closed and merged req
       port, detail, alice,
     )
     assert_eq(response.code, 200)
+    assert_true(html.contains("class=\"mr-branch-summary\">Merged "))
     assert_true(
       html.contains(
-        "class=\"mr-branch-summary\">Merged <code>feature</code> into <code>release</code> · Opened by Bob · <span data-merged-by=\"1\">Merged by Alice (@alice)</span></p>",
+        "href=\"/alice/demo?rev=refs/heads/release\"><code>release</code></a>",
       ),
     )
+    assert_true(
+      html.contains(
+        " · Opened by Bob · <span data-merged-by=\"1\">Merged by Alice (@alice)</span></p>",
+      ),
+    )
+    ignore(@gitops.merge_git(dir, ["tag", "feature", master]))
+    ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/feature"]))
     let (response, html) = @web_testkit.http_get_path_with_cookie(
       port,
       detail + "?version=1",
@@ -346,8 +360,21 @@ async test "pull request branch summaries distinguish open closed and merged req
     )
     assert_eq(response.code, 200)
     assert_true(
+      html.contains("class=\"mr-branch-summary\">Bob proposed merging "),
+    )
+    assert_true(
+      html.contains("class=\"mr-branch-reference\"><code>feature</code>"),
+    )
+    assert_true(html.contains("data-copy-branch=\"feature\""))
+    assert_true(
       html.contains(
-        "class=\"mr-branch-summary\">Bob proposed merging \{branches} · Merged into <code>release</code>",
+        "href=\"/alice/demo?rev=refs/heads/master\"><code>master</code></a>",
+      ),
+    )
+    assert_true(html.contains(" · Merged into "))
+    assert_true(
+      html.contains(
+        "href=\"/alice/demo?rev=refs/heads/release\"><code>release</code></a>",
       ),
     )
   })

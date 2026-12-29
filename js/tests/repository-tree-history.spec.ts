@@ -14,6 +14,68 @@ function fileRow(page: Page, name: string) {
   });
 }
 
+test('branch picker filters ref names and opens the focused branch or tag', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(repo);
+  const picker = page.locator('.branch-picker');
+  const trigger = picker.locator('summary');
+  const query = picker.getByRole('searchbox', { name: 'Filter branches and tags' });
+  const choices = picker.getByRole('link');
+  await trigger.click();
+  await expect(query).toBeFocused();
+  await query.fill('URE/CONTEXT');
+  await expect(choices).toHaveText(['Branch: feature/context', 'Tag: feature/context']);
+  await page.keyboard.press('ArrowDown');
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(choices.last()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(query).toBeFocused();
+  await query.fill('missing-ref');
+  await expect(picker.getByRole('status')).toHaveText('No matching branches or tags.');
+  await expect(choices).toHaveCount(0);
+  await query.press('Enter');
+  await expect(page).toHaveURL(repo);
+  await query.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await expect(query).toBeFocused();
+  await expect(query).toHaveValue('');
+  await query.fill('feature/context');
+  await query.press('ArrowUp');
+  await expect(choices.last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(repo + '?rev=refs/tags/feature/context');
+  await expect(trigger).toHaveText('Tag: feature/context');
+  await page.goto(repo + '/commits');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  // Enter a query in the same task as opening, before the native toggle event.
+  await picker.evaluate(element => {
+    element.querySelector('summary')!.click();
+    const input = element.querySelector<HTMLInputElement>('input[type=search]')!;
+    input.value = 'feature/context';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(query).toBeFocused();
+  await expect(choices).toHaveText(['Branch: feature/context', 'Tag: feature/context']);
+  await query.press('Enter');
+  await expect(page).toHaveURL(repo + '/commits?rev=refs/heads/feature/context');
+
+  const native = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const nativePage = await native.newPage();
+    await nativePage.goto(new URL(repo, page.url()).href);
+    await nativePage.locator('.branch-picker > summary').click();
+    await expect(nativePage.getByRole('searchbox', { name: 'Filter branches and tags' })).toBeHidden();
+    await nativePage.getByRole('link', { name: 'Branch: feature/context', exact: true }).click();
+    await expect(nativePage).toHaveURL(new URL(repo + '?rev=refs/heads/feature/context', page.url()).href);
+  } finally {
+    await native.close();
+  }
+});
+
 test('file rows show the latest commit for each path at the selected revision', async ({ page }) => {
   await page.goto(`${repo}/commits?rev=${branch}`);
   const history = page.locator('main tbody tr');

@@ -56,7 +56,16 @@
   border-radius: 8px;
   box-shadow: var(--shadow-menu);
 }
-.branch-picker-panel { width: min(320px, calc(100vw - 40px)); transform-origin: top left; }
+.branch-picker-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 40px));
+  transform-origin: top left;
+}
+.branch-picker-query { flex: none; margin-bottom: 8px; }
+.branch-picker-results { overflow: auto; }
+.branch-picker-results a:focus-visible { outline-offset: -2px; }
+.branch-picker-status:empty { margin: 0; }
 .branch-picker[open] > .branch-picker-panel { animation: menu-pop-in var(--motion-fast) var(--motion-ease); }
 .file-finder[open] > .file-finder-panel { animation: panel-fade-in var(--motion-fast) var(--motion-ease); }
 .branch-picker-panel a, .file-finder-results a, .directory-navigation :is(a, .directory-file-name) {

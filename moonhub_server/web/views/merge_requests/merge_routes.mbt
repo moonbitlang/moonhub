@@ -931,6 +931,25 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       []
     }
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
+    let header_branches = [
+      mr.source,
+      revision.map(value => value.target_branch).unwrap_or(mr.target),
+      mr.target,
+    ]
+    let available_refs = @domain.split_lines(
+      @gitops.merge_git(
+        git_dir,
+        [
+          "for-each-ref",
+          "--format=%(refname)",
+          "--",
+          ..header_branches.map(branch => "refs/heads/" + branch),
+        ],
+      ),
+    ) catch {
+      @gitops.Failure(_) | @gitops.InternalFailure(_) => []
+      err => raise err
+    }
     let branches = if edit_mode == "header" &&
       mr.status == "open" &&
       selected == mr.version {
@@ -1036,6 +1055,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         ),
         diff_toolbar~,
         branches~,
+        available_refs~,
         action_error~,
         review_body~,
         reply_body=discussion_recovery.bind(recovery => recovery.1),
