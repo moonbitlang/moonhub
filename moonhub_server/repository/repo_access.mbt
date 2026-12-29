@@ -95,13 +95,18 @@ pub async fn visible_repositories(
   actor : @domain.CurrentUser?,
 ) -> Array[@domain.RepoId] {
   let repos = @gitops.list_repositories(root)
-  let visible = []
-  for repo in repos {
-    if can_read_repository(pool, actor, repo) {
-      visible.push(repo)
-    }
+  if repos.is_empty() {
+    return []
   }
-  visible
+  let rows = match actor {
+    Some(actor) => @repo_db.readable_names(pool, actor.id)
+    None => @repo_db.public_names(pool)
+  }
+  let readable : Map[String, Bool] = Map([])
+  for row in rows {
+    readable["\{row.owner}/\{row.name}"] = true
+  }
+  repos.filter(repo => readable.contains(repo.path()))
 }
 
 ///|
@@ -113,20 +118,12 @@ pub async fn namespace_repositories(
   team : @identity.TeamSummary,
   can_manage : Bool,
 ) -> Array[TeamRepository] {
-  let repositories = team_repositories(pool, team)
   if can_manage {
-    repositories
+    team_repositories(pool, team)
+  } else if actor is Some(actor) {
+    @repo_db.readable_team_repos(pool, team.id, actor.id)
   } else {
-    let visible = []
-    for repo in repositories {
-      if can_read_repository(pool, actor, {
-          owner: team.name_key,
-          name: repo.name,
-        }) {
-        visible.push(repo)
-      }
-    }
-    visible
+    @repo_db.public_team_repos(pool, team.id)
   }
 }
 

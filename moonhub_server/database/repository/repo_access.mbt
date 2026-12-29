@@ -28,6 +28,43 @@ pub async fn public_scope(
 }
 
 ///|
+pub async fn public_names(client : @database.Database) -> Array[Name] {
+  let sql =
+    // language = SQL
+    #|SELECT t.name_key AS owner, r.name
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.ready = TRUE
+    #|  AND r.visibility = 'public'
+  client
+  .query_all(sql)
+  .map(row => Name::{
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+  })
+}
+
+///|
+pub async fn readable_names(
+  client : @database.Database,
+  actor_id : @domain.UserId,
+) -> Array[Name] {
+  let sql =
+    // language = SQL
+    #|SELECT t.name_key AS owner, r.name
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|JOIN collaboration_access access ON access.repository_id = r.id
+    #|WHERE access.user_id = $1
+  client
+  .query_all(sql, params=[actor_id.0])
+  .map(row => Name::{
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+  })
+}
+
+///|
 pub async fn visible_names(
   client : @database.Database,
   actor_id : @domain.UserId,
