@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 class Migration(unittest.TestCase):
@@ -36,11 +37,11 @@ class Migration(unittest.TestCase):
                                         '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org',
                                         *args], input='', text=True).strip()
 
-    def step(self, action, error=None):
+    def step(self, action, error=None, *options):
         summary = dict(schema=87, repositories=1, requests=1, revisions=1,
                        unmapped=0, unlinked_runs=0, running_jobs=0, legacy_run_refs=0)
         proc = subprocess.run([sys.executable, Path(__file__).with_name('pr-sha-refs.py'),
-                               action, self.manifest, '--root', self.root], text=True,
+                               action, self.manifest, '--root', self.root, *options], text=True,
                               input=json.dumps(summary) + '\n' + json.dumps(self.row),
                               capture_output=True)
         if error:
@@ -48,6 +49,58 @@ class Migration(unittest.TestCase):
             self.assertIn(error, proc.stderr)
         else:
             self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_migration_blocks_replacement_refs_even_when_packed(self):
+        self.git('replace', self.row['head'], self.row['base'])
+        self.git('pack-refs', '--all')
+        self.step('plan', 'refs/replace/' + self.row['head'])
+        self.assertFalse(self.manifest.exists())
+
+    def test_plan_checks_only_transaction_locks(self):
+        for name, phase in [(self.prefix + 'target.lock', 'create'),
+                            ('refs/pull/2/head.lock', 'create'),
+                            ('packed-refs.lock', 'cleanup')]:
+            lock = self.repo / name
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.touch()
+            self.step('plan', f'{self.repo}: {phase} blocked by Git lock {lock}')
+            self.assertFalse(self.manifest.exists())
+            self.assertEqual(self.git('show-ref'), self.original)
+            lock.unlink()
+        unrelated = self.repo / 'refs/pull/42/head.lock'
+        unrelated.parent.mkdir(parents=True)
+        unrelated.touch()
+        self.step('plan')
+        self.step('create')
+        lock = self.repo / 'packed-refs.lock'
+        lock.touch()
+        self.step('create')  # Already published, no remaining create transactions.
+        proof = self.root / 'evidence.json'
+        self.step('verify', 'cleanup blocked by Git lock', '--evidence', proof)
+        self.assertFalse(proof.exists())
+        self.step('cleanup', 'packed-refs.lock')
+        lock.unlink()
+        self.step('cleanup')
+        lock.touch()
+        self.step('cleanup')
+        self.assertTrue(unrelated.exists())
+
+    def test_online_retry_has_one_shared_deadline(self):
+        inventory = runpy.run_path(str(Path(__file__).with_name('pr-sha-refs.py')))['inventory']
+        summary = dict(schema=87, repositories=1, requests=1, revisions=1,
+                       unmapped=0, unlinked_runs=0, running_jobs=0, legacy_run_refs=0)
+        lock = self.repo / (self.prefix + 'target.lock')
+        lock.touch()
+        with patch('time.sleep', side_effect=lambda _: lock.unlink()) as retry:
+            inventory(map(json.dumps, [summary, self.row]), self.root, online=True)
+            retry.assert_called_once()
+        lock.touch()
+        with patch('time.monotonic', side_effect=[0, 0.99, 1]), patch('time.sleep') as retry:
+            with self.assertRaisesRegex(ValueError, 'target.lock'):
+                inventory(map(json.dumps, [summary, self.row]), self.root, online=True)
+            retry.assert_called_once()
+            self.assertLessEqual(retry.call_args.args[0], 0.011)
+        self.assertTrue(lock.exists())
 
     def test_retry_and_recovery(self):
         self.step('plan')
@@ -127,10 +180,28 @@ class Migration(unittest.TestCase):
         lock = self.repo / 'refs/moonhub/current/2/tree.lock'
         lock.parent.mkdir(parents=True)
         lock.touch()
-        self.step('create', 'cannot lock ref')
+        self.step('create', 'create blocked by Git lock')
+        self.assertEqual(self.git('show-ref'), original)
         lock.unlink()
+        # Simulate a race after the lock scan, between archive and publication.
+        migration = runpy.run_path(str(Path(__file__).with_name('pr-sha-refs.py')))
+        real_git = migration['git']
+
+        def racing_git(repo, *args, data=None):
+            if args[0] == 'update-ref' and b'create refs/pull/' in data:
+                lock.parent.mkdir(parents=True, exist_ok=True)
+                lock.touch()
+            return real_git(repo, *args, data=data)
+
+        transition = migration['transition']
+        with patch.dict(transition.__globals__, git=racing_git):
+            with self.assertRaisesRegex(ValueError, 'cannot lock ref'):
+                transition(json.loads(self.manifest.read_text()), 'create')
         self.assertNotIn(' refs/pull/', self.git('show-ref'))
+        # Rollback from archived only needs the original and imported names.
         self.step('rollback')
+        self.assertTrue(lock.exists())
+        lock.unlink()
         self.assertEqual(self.git('show-ref'), original)
         for action in ['create', 'rollback', 'create', 'verify', 'cleanup', 'verify-clean']:
             self.step(action)

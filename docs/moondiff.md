@@ -272,10 +272,9 @@ are never displayed as zero. The PR response also includes current-user
 **View file** opens the reviewed version in a new tab. Deletions use the
 base SHA and old path. Other changes, including renames and copies, use the
 head SHA and new path. This link is also available in the server-rendered list.
-Invalid paths and submodules have no link. Merge request diffs respect Git
-replacement refs, while the file viewer reads raw objects. Merge requests hide
-these links if the repository has any replacement refs or the check fails.
-Commit diffs always use raw objects. The file viewer keeps its 256 KiB
+Invalid paths and submodules have no link. Merge request diffs,
+commit diffs and the file viewer all read raw Git objects, ignoring replacement
+refs. The file viewer keeps its 256 KiB
 and 2,000-line preview limits and offers a download at that same revision.
 
 PR `POST …/viewed` accepts CSRF token, the comparison coordinates, optional `commit`, `page`,

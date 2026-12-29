@@ -21,6 +21,31 @@ jobs. Reconcile running jobs, unexpected published directories, unfinished
 transfers and unavailable ready repositories in the old release. Recover
 missing objects or incorrect internal pins from a consistent backup.
 
+### Replacement refs and Git locks
+
+For schemas 84 through 87, a repository with `refs/replace/*` blocks the
+upgrade. Record the reported repository and refs. Preserve a copy and compare
+the affected history with `git --no-replace-objects`. Reconcile approvals,
+check results and candidate trees against the original objects before
+resolving the replacement refs and repeating preflight. Removing a replacement
+alone cannot establish what was reviewed or tested. Schema 88 imports keep
+replacement refs. PR reviews, CI and merges read the original objects.
+
+Online preflight retries conflicting locks for up to one second in total.
+Frozen planning and upgrade check immediately, before saving a plan or
+changing refs. Each pending Git transaction needs the locks for all refs it
+verifies, creates or deletes. Deletions also need `packed-refs.lock`. Creation
+rechecks the repositories before writing. Evidence generation checks the
+pending cleanup locks before the database migration.
+
+If a lock is reported, inspect the repository, path and phase in the error.
+Identify the writer or Git maintenance job and wait for it to finish. Never
+delete locks automatically. Investigate suspected stale locks with the
+repository owner while writers remain stopped. Retry the failed step after
+the lock is resolved. A lock can still appear after inspection. Keep the plan
+and use the recovery steps below if a Git transaction fails. Retries check
+only the transactions still needed in each repository.
+
 ## Automated upgrade
 
 `deploy/deploy.sh upgrade` runs the combined upgrade in the candidate Web

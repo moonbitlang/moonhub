@@ -31,7 +31,9 @@ python3 scripts/pr-sha-rehearsal.py "$baseline"
 To test the automated deployment command using the current server build
 and the frozen schema 87 SQL, run `npm ci --prefix deploy` and
 `python3 scripts/pr-sha-rehearsal.py` without the baseline argument.
-This exercise covers fresh initialization, a ref collision, interrupted
+This exercise checks that existing ref locks and `packed-refs.lock` block
+preflight and frozen upgrade without changing the database or refs or creating
+a journal. It also covers fresh initialization, a ref collision, interrupted
 creation and cleanup, a failed database transaction, and retry after Git GC
 in the first repository while cleanup is still pending in the second.
 
@@ -86,16 +88,17 @@ counted from that table. The fixture makes no estimate of real historical loss.
 1. With no writers or workers running, take a custom-format PostgreSQL dump
    and copy both repositories. Inject an occupied import archive ref and then
    a missing ancestor in the inventory. Both plans must fail.
-2. Hold a real ref lock in the second repository. Confirm that only the
-   first repository commits creation, then release the lock and retry.
+2. Inject a real lock at the second repository's `update-ref` after the
+   all-repository scan. Confirm that only the first repository commits
+   creation, then release the lock and retry.
    Force the database transaction to fail on its final schema marker update.
    Verify schema 87 inventory, events and queues, roll back the new refs
    and compare the complete old Git inventory. On a separate clone with the
    pending jobs removed, start the baseline Web server, sign in and read
    the first historical comparison over loopback. The page returned HTTP 200
    with the original SHA. This server used the current checkout's assets.
-3. Repeat creation and migration. Interrupt cleanup with another second-repo
-   lock and retry. Verify the refs, repeat migration, run GC and verify
+3. Repeat creation and migration. Interrupt cleanup after its lock scan
+   with another lock in the second repository and retry. Verify the refs, repeat migration, run GC and verify
    archive ownership and historical reads.
 4. After the upgrade, restore the original dump and repositories to new paths
    with writes still paused. Compare old records and refs before regenerating

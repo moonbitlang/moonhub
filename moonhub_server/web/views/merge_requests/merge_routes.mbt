@@ -47,23 +47,6 @@ priv struct MergeComparison {
 }
 
 ///|
-// MR diffs respect Git replacements, while /blob always reads raw objects.
-// Check once for the entire directory, including pages fetched by the browser.
-async fn reviewed_repo_url(git_dir : String, repo : @domain.RepoId) -> String {
-  let refs = @gitops.merge_git(git_dir, [
-    "for-each-ref", "--count=1", "--format=%(objectname)", "refs/replace/",
-  ]) catch {
-    @gitops.Failure(_) | @gitops.InternalFailure(_) => return ""
-    err => raise err
-  }
-  if refs.is_empty() {
-    @web_ui.repo_link(repo)
-  } else {
-    ""
-  }
-}
-
-///|
 async fn[T] with_merge_comparison(
   pool : @database.Database,
   root : String,
@@ -135,6 +118,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             dir,
             comparison.base_sha,
             comparison.head_sha,
+            object_mode=RawObjects,
           ),
         )
       }
@@ -143,6 +127,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         comparison.base_sha,
         comparison.head_sha,
         page=@web_context.diff_page(req),
+        object_mode=RawObjects,
       )
       (
         actor,
@@ -378,6 +363,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         @web_context.structured_diff_options(req),
         page=@web_context.diff_page(req),
         file_id=req.query().get("file_id").unwrap_or(""),
+        object_mode=RawObjects,
       )
     })
     res.send_json(result, headers={ "Cache-Control": "no-store" })
@@ -682,7 +668,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         let mut file_id = req.query().get("file_id").unwrap_or("")
         if diff_enabled && (code is Some(_) || !req.query().has("page")) {
           try {
-            match diff_executor.locate_anchor(git_dir, anchor) {
+            match
+              diff_executor.locate_anchor(
+                git_dir,
+                anchor,
+                object_mode=RawObjects,
+              ) {
               Some((manifest, id)) => {
                 file_page = manifest.page
                 file_id = id
@@ -816,6 +807,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             git_dir,
             revision.base_sha,
             revision.source_sha,
+            object_mode=RawObjects,
           ),
         ) catch {
           @gitops.DiffFailure(_) | @gitops.Failure(_) => None
@@ -842,6 +834,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                     git_dir,
                     selected.base_sha,
                     selected.head_sha,
+                    object_mode=RawObjects,
                   ),
                 )
               }
@@ -852,6 +845,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 page=inline_selection
                   .map(value => value.page)
                   .unwrap_or_else(() => @web_context.diff_page(req)),
+                object_mode=RawObjects,
               )
               let file = if (if edit_mode == "inline" {
                   inline_form.get("file_id")
@@ -859,7 +853,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   req.query().get("file_id")
                 }).filter(id => !id.is_empty())
                 is Some(id) {
-                Some(diff_executor.file(git_dir, manifest, id, options))
+                Some(
+                  diff_executor.file(
+                    git_dir,
+                    manifest,
+                    id,
+                    options,
+                    object_mode=RawObjects,
+                  ),
+                )
               } else {
                 None
               }
@@ -888,7 +890,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   base + "/diff" + query,
                   page_url,
                   view_url~,
-                  repo_url=reviewed_repo_url(git_dir, scope.repo),
+                  repo_url=@web_ui.repo_link(scope.repo),
                   toolbar_target="mr-diff-toolbar",
                   progress=@collaboration.merge_file_progress(
                     pool, scope, actor, mr, manifest,
@@ -906,17 +908,21 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 }),
               )
             } else {
-              patch = @gitops.merge_git(git_dir, [
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--find-renames",
-                "--unified=3",
-                "--no-color",
-                selected.base_sha,
-                selected.head_sha,
-                "--",
-              ])
+              patch = @gitops.merge_git(
+                git_dir,
+                [
+                  "diff",
+                  "--no-ext-diff",
+                  "--no-textconv",
+                  "--find-renames",
+                  "--unified=3",
+                  "--no-color",
+                  selected.base_sha,
+                  selected.head_sha,
+                  "--",
+                ],
+                object_mode=RawObjects,
+              )
             }
           } catch {
             @domain.BadRequest(message~)

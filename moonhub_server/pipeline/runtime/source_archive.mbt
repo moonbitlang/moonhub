@@ -81,10 +81,14 @@ fn archive_git_env(git_dir : String) -> Map[String, String] {
 
 ///|
 fn archive_git_args(directory : String, sha : String) -> Array[String] {
-  [
-    "-c", "core.hooksPath=/dev/null", "-c", "core.abbrev=no", "--git-dir", directory,
-    "archive", "--format=tar.gz", sha,
-  ]
+  @gitops.git_args(
+    directory,
+    [
+      "-c", "core.hooksPath=/dev/null", "-c", "core.abbrev=no", "archive", "--format=tar.gz",
+      sha,
+    ],
+    object_mode=RawObjects,
+  )
 }
 
 ///|
@@ -220,16 +224,20 @@ async fn write_archive_refs(
       let process = @process.spawn(
         group,
         "git",
-        @gitops.git_args(git_dir, [
-          "-c",
-          "core.commitGraph=false",
-          "for-each-ref",
-          "--merged=" + sha,
-          "--sort=refname",
-          "--format=%(objectname) %(refname)",
-          "refs/heads/",
-          "refs/tags/",
-        ]),
+        @gitops.git_args(
+          git_dir,
+          [
+            "-c",
+            "core.commitGraph=false",
+            "for-each-ref",
+            "--merged=" + sha,
+            "--sort=refname",
+            "--format=%(objectname) %(refname)",
+            "refs/heads/",
+            "refs/tags/",
+          ],
+          object_mode=RawObjects,
+        ),
         inherit_env=false,
         extra_env=archive_git_env(git_dir),
         stdin=@process.redirect_from_file("/dev/null"),
@@ -245,7 +253,8 @@ async fn write_archive_refs(
         message=source_git_error("enumerate archive refs", code, diagnostic),
       )
     }
-    if @gitops.commit_at_ref(git_dir, "HEAD") == Some(sha) {
+    if @gitops.commit_at_ref(git_dir, "HEAD", object_mode=RawObjects) ==
+      Some(sha) {
       let (code, target) = @gitops.merge_git_command(git_dir, [
         "symbolic-ref", "--quiet", "HEAD",
       ])
@@ -283,9 +292,13 @@ async fn check_source_archive_capacity(
     let child = @process.spawn(
       group,
       "git",
-      @gitops.git_args(git_dir, [
-        "for-each-ref", "--format=%(objectname) %(objectsize) %(refname)", prefix,
-      ]),
+      @gitops.git_args(
+        git_dir,
+        [
+          "for-each-ref", "--format=%(objectname) %(objectsize) %(refname)", prefix,
+        ],
+        object_mode=RawObjects,
+      ),
       inherit_env=false,
       extra_env=archive_git_env(git_dir),
       stdin=@process.redirect_from_file("/dev/null"),
@@ -575,7 +588,11 @@ pub async fn Coordinator::stream_source_archive(
     let temporary = @fs.tmpdir(prefix="moonhub-archive-refs-")
     defer @fs.rmdir(temporary, recursive=true)
     let args = if archive is Some(object) {
-      @gitops.git_args(git_dir, ["cat-file", "blob", object])
+      @gitops.git_args(
+        git_dir,
+        ["cat-file", "blob", object],
+        object_mode=RawObjects,
+      )
     } else {
       let view = temporary + "/repo.git"
       prepare_source_archive_repository(git_dir, sha, view)

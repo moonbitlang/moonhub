@@ -1708,11 +1708,14 @@ async test "MCP structured diff and inline comments use the same fixed document"
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, actor, repo)
     let dir = repo.git_dir(root)
-    let _ = @test_support.merge_test_commit(
+    let tip = @test_support.merge_test_commit(
       dir,
       "structured",
       @gitops.branch_sha(dir, "master"),
       "mcp content\n",
+    )
+    ignore(
+      @gitops.run_git(dir, ["replace", tip, @gitops.branch_sha(dir, "master")]),
     )
     let _ = @collaboration.create_merge_request(
       pool, scope, dir, actor, "MCP diff", "", "structured", "master", false,

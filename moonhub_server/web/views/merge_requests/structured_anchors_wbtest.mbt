@@ -14,7 +14,14 @@ async test "old comment and source links locate later file pages for add delete 
         pool, scope, dir, actor, "Paged comments", "", "paged-head", "paged-base",
         false,
       )
-      let manifest = executor.manifest(dir, base, head, page=2)
+      ignore(@gitops.run_git(dir, ["replace", head, base]))
+      let manifest = executor.manifest(
+        dir,
+        base,
+        head,
+        page=2,
+        object_mode=RawObjects,
+      )
       let cases = [
         ("z-add.txt", "new", None),
         ("z-delete.txt", "old", None),
@@ -34,6 +41,7 @@ async test "old comment and source links locate later file pages for add delete 
           manifest,
           file.id,
           @gitops.diff_options(mode="line"),
+          object_mode=RawObjects,
         )
         let hunk = result.document.unwrap().sections[0].hunks[0]
         let prepared = @collaboration.prepare_anchored_merge_discussion(

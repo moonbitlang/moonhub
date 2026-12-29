@@ -276,17 +276,39 @@ def git_inventory(root):
     return [git(root / owner / 'demo.git', 'show-ref') for owner in NAMES]
 
 
+def race_update(repo, lock, *command):
+    # Inject a real lock after the all-repository scan, at the second repo's
+    # update-ref. Keep the production migration free of fault injection flags.
+    with tempfile.TemporaryDirectory() as directory:
+        shim = Path(directory) / 'git'
+        path = ENV['PATH']
+        # The migration runs Git with a clean environment. Embed only fixture
+        # paths in the shim and pass through the original stdin and arguments.
+        shim.write_text(f"""#!{sys.executable}
+import os
+from pathlib import Path
+import sys
+if '--git-dir=' + {str(repo)!r} in sys.argv and 'update-ref' in sys.argv:
+    lock = Path({str(lock)!r})
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.touch(exist_ok=False)
+os.execv({shutil.which('git', path=path)!r}, sys.argv)
+""")
+        shim.chmod(0o700)
+        ENV['PATH'] = directory + os.pathsep + path
+        try:
+            run(*command, failure='cannot lock ref')
+            check(lock.exists(), True)
+        finally:
+            ENV['PATH'] = path
+            lock.unlink(missing_ok=True)
+
+
 def interrupt(manifest, action):
-    # A real ref lock blocks the second repository after the first commits.
     first, second = json.loads(manifest.read_text())['repositories'].items()
     field = 'new' if action == 'create' else 'old'
     lock = Path(second[0]) / (next(iter(second[1][field])) + '.lock')
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    lock.touch(exist_ok=False)
-    try:
-        run(*REFS, action, manifest, failure='cannot lock ref')
-    finally:
-        lock.unlink()
+    race_update(second[0], lock, *REFS, action, manifest)
     for (path, record), completed in [(first, True), (second, False)]:
         names = git(path, 'for-each-ref', '--format=%(refname)').splitlines()
         check([ref in names for ref in record[field]],
@@ -507,12 +529,20 @@ def deployment_drill(tmp):
     # transaction and finally interrupt cleanup after the database commit.
     lock = repo / 'refs/pull/1/head.lock'
     lock.parent.mkdir(parents=True, exist_ok=True)
-    lock.touch()
-    run(*command, failure='cannot lock ref')
+    for blocker in (lock, repo / 'packed-refs.lock'):
+        blocker.touch()
+        for operation in ([*REFS, 'preflight'], command):
+            run(*operation, failure=str(blocker))
+            check(journal.exists(), False)
+            check(git_inventory(root), original)
+            check(inventory('original'), (before, rows))
+            check(blocker.exists(), True)
+        blocker.unlink()
+    run(*REFS, 'preflight')
+    race_update(repo, lock, *command)
     check(journal.exists(), True)
     check(git_inventory(root)[1], original[1])
     check(git_inventory(root)[0] != original[0], True)
-    lock.unlink()
     partial = git_inventory(root)
     ENV['MOONHUB_POSTGRES_CONFIG'] = str(tmp / 'fresh.json')
     run(*command, failure='belongs to another database')
@@ -527,10 +557,12 @@ def deployment_drill(tmp):
     sql('original', 'ALTER TABLE moonhub_schema DROP CONSTRAINT stop_cutover')
     lock = repo / 'refs/moonhub/mr/5/1/source.lock'
     lock.touch()
-    run(*command, failure='cannot lock ref')
+    run(*command, failure='cleanup blocked by Git lock')
+    check(inventory('original'), (before, rows))
+    lock.unlink()
+    race_update(repo, lock, *command)
     check(sql('original', 'SELECT version FROM moonhub_schema'), '88')
     check(journal.exists(), True)
-    lock.unlink()
     git(root / NAMES[0] / 'demo.git', 'gc', '--prune=now')
     run(*command)
     check(journal.exists(), False)

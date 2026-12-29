@@ -1568,14 +1568,13 @@ async test "mirror import frees pull numbers and isolates upstream internal refs
     let source = "\{root}/alice/demo.git"
     let base = @gitops.branch_sha(source, "master")
     for number in [1, 2] {
-      ignore(
-        @test_support.merge_test_commit(
-          source,
-          "topic\{number}",
-          base,
-          "change\{number}\n",
-        ),
+      let tip = @test_support.merge_test_commit(
+        source,
+        "topic\{number}",
+        base,
+        "change\{number}\n",
       )
+      ignore(@gitops.run_git(source, ["replace", tip, base]))
       ignore(
         @gitops.run_git(source, ["update-ref", "refs/pull/\{number}/head", base]),
       )
@@ -1599,6 +1598,20 @@ async test "mirror import frees pull numbers and isolates upstream internal refs
     )
     let scope = @repository.repository_scope(pool, alice, repo)
     let dir = repo.git_dir(root)
+    save_branch_rule(
+      pool,
+      scope,
+      dir,
+      alice,
+      "master",
+      Protect({
+        approvals: 1L,
+        checks: [],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
+      dismiss_stale_approvals=true,
+    )
     for number in [1L, 2L] {
       let mr = create_merge_request(
         pool,
@@ -1612,6 +1625,32 @@ async test "mirror import frees pull numbers and isolates upstream internal refs
         false,
       )
       assert_eq(mr.number, number)
+      let head = mr.head_sha.unwrap()
+      assert_eq(@gitops.commit_at_ref(dir, "refs/replace/\{head}"), Some(base))
+      assert_true(
+        @gitops.merge_git(dir, ["diff", base, head]).contains(
+          "+change\{number}",
+        ),
+      )
+      if number == 1L {
+        let reviewer = @identity.active_user_by_name(pool, "admin")
+        submit_merge_review(
+          pool,
+          scope,
+          dir,
+          reviewer,
+          number,
+          observed_range(mr),
+          Approve(""),
+        )
+        assert_eq(merge_review_counts(pool, scope, mr), (1L, 0L))
+        let next = @gitops.branch_sha(dir, "topic2")
+        ignore(
+          @gitops.merge_git(dir, ["update-ref", "refs/heads/topic1", next, head]),
+        )
+        let changed = refresh_merge_request(pool, scope, dir, mr)
+        assert_eq(merge_review_counts(pool, scope, changed), (0L, 0L))
+      }
       assert_eq(
         @gitops.commit_at_ref(dir, "refs/moonhub/imported/pull/\{number}/head"),
         Some(base),

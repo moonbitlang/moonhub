@@ -23,10 +23,10 @@ files containing NUL, the scanner with its negative examples, and this report.
 | `RevisionVersion`, `mr.version`, `revision.version` and property variants | 0 | 0 | 0 | 0 |
 | Old ref prefixes including `refs/moonhub/mr/` | 12 | 0 | 0 | 0 |
 | `--version` | 5 | 0 | 92 | 0 |
-| Browser source, browser tests and server-rendered views | 7 | 11 | 353 | 0 |
+| Browser source, browser tests and server-rendered views | 7 | 11 | 360 | 0 |
 | Collaboration, database collaboration, API, MCP and CLI fields | 38 | 3 | 660 | 0 |
 | Other form names, queries and script payloads | 5 | 0 | 101 | 0 |
-| **Total** | **121** | **14** | **1228** | **0** |
+| **Total** | **121** | **14** | **1235** | **0** |
 
 The first five patterns apply throughout the tree and take precedence over
 overlapping field matches. Counts include multiple tokens on one line.
@@ -45,7 +45,7 @@ a new unqualified field such as a hidden input cannot silently pass.
   The service returns an error for missing mappings.
 * **Non-code version** includes metadata edits, discussion state, comment
   identity, saved range activity IDs, deployment policies, variables, mirrors, secrets, webhooks,
-  binaries and protocol versions. Root `--version` stops parsing before
+  binaries, font licenses and protocol versions. Root `--version` stops parsing before
   dispatch. PR delete-comment and restore-comment use the selected comment's
   own value. The code viewer also has an independent redraw counter.
 * **Residual dependency** blocks acceptance. Four successful-path fixtures

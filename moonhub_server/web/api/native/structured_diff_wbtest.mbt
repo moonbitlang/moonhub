@@ -10,7 +10,21 @@ async test "structured diff preserves patch compatibility permissions and valida
       let scope = @repository.repository_scope(pool, actor, repo)
       let dir = repo.git_dir(root)
       let base = @gitops.branch_sha(dir, "master")
-      let _ = @test_support.merge_test_commit(dir, "feature", base, "changed\n")
+      let head = @test_support.merge_test_commit(
+        dir, "feature", base, "changed\n",
+      )
+      let blob = @gitops.merge_git(dir, ["rev-parse", head + ":README.md"])
+        .trim()
+        .to_owned()
+      let other = @gitops.merge_git(
+          dir,
+          ["hash-object", "-w", "--stdin"],
+          input="decoy\n",
+        )
+        .trim()
+        .to_owned()
+      ignore(@gitops.run_git(dir, ["replace", blob, other]))
+      ignore(@gitops.run_git(dir, ["replace", head, base]))
       let mr = @collaboration.create_merge_request(
         pool, scope, dir, actor, "Structured", "", "feature", "master", false,
       )
@@ -194,7 +208,7 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
       let _ = @collaboration.create_merge_request(
         pool, scope, dir, actor, "Queued", "", "feature", "master", false,
       )
-      let manifest = executor.manifest(dir, base, head)
+      let manifest = executor.manifest(dir, base, head, object_mode=RawObjects)
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "README.md")
@@ -204,6 +218,7 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
         manifest,
         file.id,
         @gitops.diff_options(mode="line", context_lines=23),
+        object_mode=RawObjects,
       )
       let document = reference.document.unwrap()
       let body : Json = {

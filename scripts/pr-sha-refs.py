@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def require(condition, message):
@@ -32,21 +33,22 @@ NAMESPACES = ('refs/pull', 'refs/moonhub/mr', 'refs/moonhub/archive', 'refs/moon
               'refs/moonhub/current', 'refs/moonhub/imported', 'refs/moonhub/recovery')
 
 
-def refs(repo):
+def refs(repo, *, reject_replacements=False):
     result = {}
     for prefix in ('refs', 'refs/moonhub'):
         require(not (Path(repo) / prefix).is_symlink(), f'{repo}: symbolic ref path {prefix}')
+    namespaces = (*NAMESPACES, 'refs/replace') if reject_replacements else NAMESPACES
     for line in git(repo, 'for-each-ref', '--format=%(refname) %(objectname) %(symref)',
-                    *NAMESPACES, 'refs/moonhub').decode().split('\n'):
+                    *namespaces, 'refs/moonhub').decode().split('\n'):
         if not line:
             continue
         name, sha, symbolic = line.split(' ', 2)
-        if name != 'refs/moonhub' and not any(name == ns or name.startswith(ns + '/') for ns in NAMESPACES):
+        if name != 'refs/moonhub' and not any(name == ns or name.startswith(ns + '/') for ns in namespaces):
             continue  # Other internal pins belong to pipelines, releases, etc.
         require(not symbolic, f'{repo}: symbolic ref {name}')
         result[name] = sha
     # Git silently omits dangling symbolic references from for-each-ref.
-    for ns in NAMESPACES:
+    for ns in namespaces:
         pending = [Path(repo) / ns]
         while pending:
             path = pending.pop()
@@ -55,6 +57,9 @@ def refs(repo):
                 pending.extend(path.iterdir())
             elif path.exists() and not path.name.endswith('.lock'):
                 require(str(path.relative_to(repo)) in result, f'{repo}: broken or symbolic ref {path}')
+    replacements = [name for name in result if name.startswith('refs/replace/')]
+    require(not replacements, f'{repo}: review existing approvals, checks and candidate trees '
+            f'before migration with replacement refs: {", ".join(replacements)}')
     return result
 
 
@@ -75,7 +80,7 @@ def check_objects(repo, objects):
 
 
 def plan(repo, rows):
-    existing = refs(repo)
+    existing = refs(repo, reject_replacements=True)
     old, new, objects, receipts = {}, {}, {}, {}
     seen = set()
     candidates = []
@@ -157,7 +162,7 @@ def plan(repo, rows):
                 external=external, imported=imported, objects=objects, candidates=candidates)
 
 
-def inventory(stream, root, schema=None):
+def inventory(stream, root, schema=None, *, online=False):
     summary = json.loads(next(stream))
     require(summary['schema'] in range(84, 88) and (schema is None or summary['schema'] == schema),
             f"unexpected schema {summary['schema']}")
@@ -217,51 +222,92 @@ def inventory(stream, root, schema=None):
     if any(summary[k] for k in ('unmapped', 'unlinked_runs', 'running_jobs', 'legacy_run_refs')):
         blockers.append(f"unresolved database records: {summary.get('blockers')}")
     require(not blockers, f'preflight failed: {summary}\n' + '\n'.join(blockers))
+    pending = []
+    for repo, record in plans.items():
+        pending.extend(transactions(repo, record, 'create', include_cleanup=True))
+    check_locks(pending, online=online)
     return dict(summary=summary, repositories=plans, skipped=skipped, frozen=frozen.hexdigest())
 
 
-def transition(manifest, action):
-    # Check every repository before writing. Do not collapse the archive and
-    # publish transactions: a foreign head can have the exact same name AND SHA.
-    transactions = []
-    for path in manifest['skipped']:
-        require(not os.path.lexists(path) and not Path(path).parent.is_symlink(),
-                f'{path}: skipped repository appeared')
-    for repo, record in manifest['repositories'].items():
-        require(Path(repo).resolve(strict=True) == Path(repo), f'{repo}: repository path changed')
-        old, new, receipts = record['old'], record['new'], record['receipts']
-        before = old | receipts | record['external']
-        archived = old | receipts | record['imported']
-        both = archived | new
-        after = receipts | record['imported'] | new
-        states = {'create': [before, archived, both], 'verify': [both],
-                  'rollback': [both, archived, before], 'cleanup': [both, after],
-                  'verify-clean': [after]}[action]
-        live = refs(repo)
+def transactions(repo, record, action, live=None, *, include_cleanup=False):
+    # Archive and publish must stay separate even when an upstream head has
+    # the same name AND SHA as the local one. Skip identical adjacent states.
+    old, new, receipts = record['old'], record['new'], record['receipts']
+    before = old | receipts | record['external']
+    archived = old | receipts | record['imported']
+    both = archived | new
+    after = receipts | record['imported'] | new
+    states = {'create': [before, archived, both], 'verify': [both],
+              'rollback': [both, archived, before], 'cleanup': [both, after],
+              'verify-clean': [after]}[action]
+    if live is None:
+        # Planning already verified the original refs and all objects.
+        live = before
+    else:
         require(live in states, f'{repo}: unexpected refs during {action}')
         objects = record['objects']
         if live == after and action in ('cleanup', 'verify-clean'):
             retained = set(after.values())
             objects = {sha: kind for sha, kind in objects.items() if sha in retained}
         check_objects(repo, objects)
-        for end in states[states.index(live) + 1:]:
-            if live == end:
-                continue
-            commands = ['start']
-            for name, sha in live.items():
-                op = 'verify' if name in end else 'delete'
-                commands.append(f'{op} {name} {sha}')
-            for name, sha in end.items() - live.items():
-                commands.append(f'create {name} {sha}')
-            transactions.append((repo, '\n'.join(commands + ['prepare', 'commit', '']).encode()))
+    for end in states[states.index(live) + 1:]:
+        if live != end:
+            yield repo, action, live, end
             live = end
-    for repo, data in transactions:
-        git(repo, 'update-ref', '--no-deref', '--stdin', data=data)
-        print(action, repo, flush=True)
+    if include_cleanup and both != after:
+        yield repo, 'cleanup', both, after
+
+
+def check_locks(pending, *, online=False):
+    locks = {}
+    for repo, phase, start, end in pending:
+        # update-ref also locks the unchanged refs it verifies.
+        for name in start.keys() | end.keys():
+            locks.setdefault(Path(repo) / (name + '.lock'), (repo, phase))
+        if start.keys() - end.keys():
+            locks.setdefault(Path(repo) / 'packed-refs.lock', (repo, phase))
+    deadline = time.monotonic() + (1 if online else 0)
+    while True:
+        blocked = [f'{repo}: {phase} blocked by Git lock {path}'
+                   for path, (repo, phase) in locks.items() if os.path.lexists(path)]
+        if not blocked:
+            return
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, '\n'.join(blocked))
+        time.sleep(min(0.05, remaining))
+
+
+def transition(manifest, action, *, include_cleanup=False):
+    # Check every repository before writing, including on partial retries.
+    pending = []
+    for path in manifest['skipped']:
+        require(not os.path.lexists(path) and not Path(path).parent.is_symlink(),
+                f'{path}: skipped repository appeared')
+    for repo, record in manifest['repositories'].items():
+        require(Path(repo).resolve(strict=True) == Path(repo), f'{repo}: repository path changed')
+        live = refs(repo, reject_replacements=action == 'create' or include_cleanup)
+        pending.extend(transactions(repo, record, action, live, include_cleanup=include_cleanup))
+    check_locks(pending)
+    for repo, phase, start, end in pending:
+        # Check future cleanup now but only execute it after schema 88 commits.
+        if phase != action:
+            continue
+        commands = ['start']
+        for name, sha in start.items():
+            op = 'verify' if name in end else 'delete'
+            commands.append(f'{op} {name} {sha}')
+        for name, sha in end.items() - start.items():
+            commands.append(f'create {name} {sha}')
+        data = '\n'.join(commands + ['prepare', 'commit', '']).encode()
+        try:
+            git(repo, 'update-ref', '--no-deref', '--stdin', data=data)
+        except ValueError as exc:
+            raise ValueError(f'{phase} failed: {exc}') from exc
+        print(phase, repo, flush=True)
 
 
 def evidence(manifest):
-    transition(manifest, 'verify')
+    transition(manifest, 'verify', include_cleanup=True)
     candidates = []
     for repo, record in manifest['repositories'].items():
         for c in record['candidates']:
@@ -294,7 +340,7 @@ def upgrade(timeout, preflight=False):
         if preflight:
             require(not journal.exists(), 'unfinished PR migration: resume offline with upgrade')
             if site and site['version'] != '88':
-                result = inventory(stream, root, int(site['version']))
+                result = inventory(stream, root, int(site['version']), online=True)
                 print(json.dumps(dict(result['summary'], skipped_repositories=result['skipped'])))
             else:
                 print('No PR migration required')
@@ -332,7 +378,7 @@ def upgrade(timeout, preflight=False):
                 finally:
                     os.close(fd)
             require(manifest['digest'] == digest.hexdigest(), 'PR inventory changed during migration')
-            transition(manifest, 'create')
+            transition(manifest, 'create', include_cleanup=True)
 
     # A failed command may have committed. Leave both ref sets and the plan
     # intact. On retry read the schema again before deciding which step to run.

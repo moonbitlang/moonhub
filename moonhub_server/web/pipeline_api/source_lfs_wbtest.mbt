@@ -51,6 +51,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
     ignore(
       @gitops.merge_git(git_dir, ["update-ref", "refs/heads/pipeline", sha]),
     )
+    ignore(@gitops.run_git(git_dir, ["replace", sha, base]))
     let coordinator = @runtime.Coordinator::new(pool)
     let actor = @identity.active_user_by_name(pool, "alice")
     let provider_token = @identity.random_hex(32)

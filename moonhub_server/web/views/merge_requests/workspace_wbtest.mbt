@@ -16,7 +16,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       )
       let (coords, posted) = review_fixture(pool, scope)
       let url = "/alice/demo/merge-requests/1"
-      let manifest = executor.manifest(dir, base, head, page=2)
+      let manifest = executor.manifest(
+        dir,
+        base,
+        head,
+        page=2,
+        object_mode=RawObjects,
+      )
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
@@ -75,6 +81,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         manifest,
         file.id,
         @gitops.diff_options(mode="line", context_lines=23),
+        object_mode=RawObjects,
       )
       let hunk = result.document.unwrap().sections[0].hunks[0]
       let rejected_form = "csrf_token=\{token}&\{posted}&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
@@ -323,7 +330,7 @@ async test "ordinary links and Viewed survive target advances while historical t
 }
 
 ///|
-async test "View file hides raw blob links on replacement-aware MR pages only" {
+async test "View file uses the raw reviewed revision even with Git replacements" {
   @web_testkit.with_repository_test_app(
     (port, pool, root, cookie, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
@@ -367,9 +374,9 @@ async test "View file hides raw blob links on replacement-aware MR pages only" {
         cookie,
       )
       assert_eq(response.code, 200, msg=html)
-      assert_true(html.contains("replacement-only.txt"))
-      assert_true(html.contains("data-repo-url=\"\""))
-      assert_false(html.contains(">View file</a>"))
+      assert_false(html.contains("replacement-only.txt"))
+      assert_true(html.contains("data-repo-url=\"/alice/demo\""))
+      assert_true(html.contains("href=\"/alice/demo/blob/\{head}/README.md\""))
       let (response, commit) = @web_testkit.http_get_path_with_cookie(
         port,
         "/alice/demo/commit/\{head}?fixed=1",

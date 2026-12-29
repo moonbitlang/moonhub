@@ -1018,6 +1018,28 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
     } noraise {
       _ => fail("unchecked merge queued")
     }
+    ignore(
+      @gitops.run_git(dir, ["replace", revision.source_sha, revision.target_sha]),
+    )
+    let workflow_blob = @gitops.merge_git(dir, [
+        "rev-parse",
+        revision.source_sha + ":.github/workflows/build.yml",
+      ])
+      .trim()
+      .to_owned()
+    let decoy = @gitops.merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="invalid workflow",
+      )
+      .trim()
+      .to_owned()
+    ignore(@gitops.run_git(dir, ["replace", workflow_blob, decoy]))
+    assert_true(
+      changed_paths(dir, revision.base_sha, revision.source_sha)
+      .unwrap()
+      .contains("README.md"),
+    )
     poll_merge_checks(pool, root)
     poll_merge_checks(pool, root)
     let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -1047,7 +1069,18 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
       run.commit_sha,
     )
     let coordinator = merge_check_provider(pool)
-    finish_merge_check(coordinator)
+    ignore(
+      @gitops.run_git(dir, ["replace", run.commit_sha, revision.target_sha]),
+    )
+    let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
+    let id = @runtime.parse_attempt_id(assignment.attempt_id)
+    ignore(coordinator.runtime.start(id, token, 1))
+    let archive = @utf8.decode_lossy(
+      coordinator.runtime.read_source(root, id, token),
+    )
+    assert_true(archive.contains("MR source\n"))
+    assert_true(archive.contains(@test_support.single_job_workflow))
+    ignore(coordinator.runtime.complete(id, token, completion()))
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "success")
     assert_eq(@collaboration.merge_blocker(pool, scope, mr, revision), "")
     @collaboration.enqueue_merge(
@@ -1061,6 +1094,10 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
     assert_true(@collaboration.run_next_merge_job(pool, root))
     let merged = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged", msg=merged.job_error)
+    assert_eq(
+      @gitops.run_git(dir, ["show", "master:README.md"], object_mode=RawObjects),
+      "MR source\n",
+    )
     assert_eq(
       @gitops.merge_git(dir, ["rev-parse", merged.merged_sha + "^{tree}"])
       .trim()

@@ -57,8 +57,7 @@ priv struct AnchorDiff {
 ///|
 async fn anchor_diff(dir : String, base : String, head : String) -> AnchorDiff {
   let args = [
-    "--no-replace-objects", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-    "--find-renames",
+    "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
   ]
   let names = merge_git(dir, [..args, "--name-status", "-z", base, head, "--"])
   let patch = merge_git(
@@ -209,7 +208,7 @@ priv struct IndexedBlob {
 async fn read_anchor_blob(dir : String, spec : String) -> IndexedBlob? {
   let (status, text) = merge_git_command(
     dir,
-    ["--no-replace-objects", "cat-file", "blob", spec],
+    ["cat-file", "blob", spec],
     strict_utf8=true,
     stdout_only=true,
     limit=524288,
@@ -271,8 +270,8 @@ async fn changed_paths(
   let (code, names) = merge_git_command(
     dir,
     [
-      "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", "--name-status",
-      "-z", "--find-renames", "-l500", before, after, "--",
+      "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "--find-renames",
+      "-l500", before, after, "--",
     ],
     strict_utf8=true,
     stdout_only=true,
