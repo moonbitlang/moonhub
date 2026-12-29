@@ -24,7 +24,8 @@ tar -xf "$bundle" -C "$work"
 # Restore the tool baseline of the retired Ubuntu task image on the guest.
 apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 export DEBIAN_FRONTEND=noninteractive
-DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+# A boot-time package update can hold the dpkg lock on the build VM.
+apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=300 install -y --no-install-recommends \
   bash ca-certificates tzdata curl wget git git-lfs gh openssh-client openssl rsync jq \
   build-essential clang clang-format clang-tidy lld llvm cmake ninja-build meson \
   pkg-config autoconf automake libtool libtool-bin bison flex ccache libssl-dev zlib1g-dev \
