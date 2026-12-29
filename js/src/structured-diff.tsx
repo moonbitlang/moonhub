@@ -811,25 +811,38 @@ function fileURL(host: HTMLElement, options: Options, item: IndexedFile) {
 }
 
 function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link: (item: IndexedFile) => string; jump: (item: IndexedFile) => void; progress: Progress }) {
-  type Directory = { directories: Map<string, Directory>; files: IndexedFile[] };
-  const root: Directory = { directories: new Map(), files: [] };
+  type Folder = { name: string; children: (Folder | IndexedFile)[] };
+  const interfaces: Folder = { name: "Interfaces", children: [] };
+  const other: Folder = { name: "Other files", children: [] };
   for (const item of files) {
-    const parts = pathOf(item.file).split("/"); parts.pop();
-    let dir = root;
-    for (const part of parts) {
-      if (!dir.directories.has(part)) dir.directories.set(part, { directories: new Map(), files: [] });
-      dir = dir.directories.get(part)!;
+    const path = pathOf(item.file);
+    let parent = path.endsWith(".mbti") ? interfaces : other;
+    // A directory occupies a contiguous run in the server's path order.
+    // Append files and directories in the same sequence as the code panels.
+    for (const name of path.split("/").slice(0, -1)) {
+      const last = parent.children.at(-1);
+      if (last && "children" in last && last.name === name) {
+        parent = last;
+      } else {
+        const folder: Folder = { name, children: [] };
+        parent.children.push(folder);
+        parent = folder;
+      }
     }
-    dir.files.push(item);
+    parent.children.push(item);
   }
-  const render = (dir: Directory, prefix = ""): ReactNode => <ul>
-    {[...dir.directories].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => <li key={name}><details open className="workspace-directory"><summary>{name}/</summary>{render(child, prefix + name + "/")}</details></li>)}
-    {[...dir.files].sort((a, b) => pathOf(a.file).localeCompare(pathOf(b.file))).map(item => <li key={item.file.id}><a href={link(item)} id={`diff-link-${item.file.id}`} title={item.file.old_path !== item.file.new_path ? `${item.file.old_path} → ${item.file.new_path}` : pathOf(item.file)} onClick={event => {
+  const render = (dir: Folder): ReactNode => <ul>
+    {dir.children.map(item => "children" in item
+      ? <li key={item.name}><details open className="workspace-directory"><summary>{item.name}/</summary>{render(item)}</details></li>
+      : <li key={item.file.id}><a href={link(item)} id={`diff-link-${item.file.id}`} title={item.file.old_path !== item.file.new_path ? `${item.file.old_path} → ${item.file.new_path}` : pathOf(item.file)} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); jump(item);
-    }}><span className={`workspace-file-status status-${item.file.status[0]}`}>{item.file.status[0]}</span><span className="workspace-tree-path">{pathOf(item.file).slice(prefix.length)}</span>{progress[item.file.id]?.viewed && <span aria-label="Viewed">✓</span>}{Number(progress[item.file.id]?.discussions) > 0 && <small aria-label={`${progress[item.file.id].discussions} discussions`}>{progress[item.file.id].discussions}</small>}</a></li>)}
+    }}><span className={`workspace-file-status status-${item.file.status[0]}`}>{item.file.status[0]}</span><span className="workspace-tree-path">{pathOf(item.file).split("/").at(-1)}</span>{progress[item.file.id]?.viewed && <span aria-label="Viewed">✓</span>}{Number(progress[item.file.id]?.discussions) > 0 && <small aria-label={`${progress[item.file.id].discussions} discussions`}>{progress[item.file.id].discussions}</small>}</a></li>)}
   </ul>;
-  return <nav aria-label="Changed files">{render(root)}</nav>;
+  return <nav aria-label="Changed files">
+    {[interfaces, other].filter(group => group.children.length).map(group =>
+      <div key={group.name}><h3 className="workspace-file-group">{group.name}</h3>{render(group)}</div>)}
+  </nav>;
 }
 
 // Restored drafts have a directory target and selection but no navigation signal.
@@ -1000,7 +1013,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const discussionRequests = useRef(new Set<string>());
   const changeTarget = useRef<{ file: string; position: number } | null>(null);
   for (const item of files) filePages.current.set(item.file.id, item.page);
-  const ordered = [...files].sort((a, b) => a.page - b.page || manifestOrder(a.file, b.file));
+  const ordered = useMemo(() => [...files].sort((a, b) => a.page - b.page), [files]);
   const lowerQuery = query.toLocaleLowerCase();
   const matching = ordered.filter(({ file }) =>
     (!hideViewed || !progress[file.id]?.viewed) &&
@@ -1008,7 +1021,6 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     (file.old_path + "\n" + file.new_path).toLocaleLowerCase().includes(lowerQuery));
   const matchingIds = new Set(matching.map(({ file }) => file.id));
   const currentMatchingIds = useRef(matchingIds);
-  function manifestOrder(a: File, b: File) { const ap = pathOf(a), bp = pathOf(b); return Number(bp.endsWith(".mbti")) - Number(ap.endsWith(".mbti")) || (ap < bp ? -1 : ap > bp ? 1 : a.id.localeCompare(b.id)); }
   const absorbThreads = () => {
     const found: Thread[] = [];
     for (const node of document.querySelectorAll<HTMLElement>("[data-discussion-anchor]")) {

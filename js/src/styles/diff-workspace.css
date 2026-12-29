@@ -88,6 +88,7 @@ body:has(.commit-detail, .mr-workspace[data-view="changes"]) :is(.site-header, .
   border-left: 1px solid var(--color-border-muted);
   margin-left: 9px;
 }
+.workspace-file-group { margin: 12px 6px 4px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
 .workspace-directory > summary { cursor: pointer; padding: 6px 5px; color: var(--color-muted); }
 .workspace-files li > a {
   display: flex;

@@ -684,6 +684,31 @@ test('file timeouts free both slots and queued files get their own deadline', as
   await expect(failed.locator('[data-source-line]').first()).toBeAttached();
 });
 
+async function expectPanelOrder(page: Page) {
+  const links = await page.locator('.workspace-files [id^=diff-link-]').evaluateAll(nodes => nodes.map(node => node.id.slice('diff-link-'.length)));
+  const panels = await page.locator('.structured-file').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-file-id')));
+  expect(links).toEqual(panels);
+}
+
+test('interface and source folders follow the panels across pages and filters', async ({ page }) => {
+  await login(page);
+  await commit(page, 'moondiff-tree', 'Grouped files');
+  const tree = page.getByRole('navigation', { name: 'Changed files', exact: true });
+  await expect(tree.getByRole('link')).toHaveCount(103);
+  await expect(tree.getByRole('heading')).toHaveText(['Interfaces', 'Other files']);
+  await expect(tree.locator('.workspace-tree-path').first()).toHaveText('pkg.generated.mbti');
+  await expect(tree.locator('[aria-current=location]')).toHaveCount(1);
+  await expectPanelOrder(page);
+  await page.getByRole('searchbox', { name: 'Filter files' }).fill('core/');
+  await expect(tree.locator('.workspace-tree-path')).toHaveText(['pkg.generated.mbti', 'pkg.generated.mbti', 'calc_rat.mbt', 'compute.mbt']);
+  await expectPanelOrder(page);
+  await tree.getByRole('link', { name: /calc_rat\.mbt/ }).click();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(file(page, 'core/calc_rat/calc_rat.mbt').locator('[data-source-line]').first()).toBeFocused();
+  await page.getByRole('searchbox', { name: 'Filter files' }).fill('.mbt');
+  await expectPanelOrder(page);
+});
+
 test('complete directory searches later pages, restores links and limits bodies for 3000 files', async ({ page }) => {
   test.setTimeout(90000);
   await login(page);
@@ -694,6 +719,7 @@ test('complete directory searches later pages, restores links and limits bodies 
   await commit(page, 'wide-browse', 'Add 3,000 browse entries');
   await expect(page.getByText(/Loading directory:/)).toHaveCount(0, { timeout: 30000 });
   expect(await page.locator('.structured-file').count()).toBeGreaterThan(2900);
+  await expectPanelOrder(page);
   expect(await page.locator('.structured-file-body').count()).toBeLessThan(15);
   expect(requests).toBeLessThan(15); expect(maximum).toBeLessThanOrEqual(2);
   await page.getByRole('searchbox', { name: 'Filter files' }).fill('wide-2999.txt');
