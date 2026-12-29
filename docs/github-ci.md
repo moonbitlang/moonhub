@@ -40,9 +40,20 @@ the block-list commit and lock query counts include heartbeat renewals. Raw SQL,
 parameters and credentials stay out of the report.
 
 Development CI starts with `Detect changed areas`. Linux, PostgreSQL, frontend
-and Windows CLI jobs run when their source areas changed. A `moon.mod` version-only
-bump skips those expensive jobs while `Development required` still reports a required
-check. Dependency changes in `moon.mod` run every affected job. The frontend asset
+and Windows CLI jobs run when their source areas changed. A rename counts as
+both a deletion and an addition, so a move selects jobs for both paths.
+The detector reads `moonhub/moon.mod` and `moonhub/cli/version.mbt` directly
+from the commit under test. A missing file, version mismatch or extra generated
+file content fails `Development required`. To regenerate the file from the
+repository root, run the same generator as the CLI build and commit both files.
+
+```sh
+moonx moonbit-community/gen_version@0.0.3 -i moonhub/moon.mod -o moonhub/cli/version.mbt
+```
+
+A version-only `moon.mod` bump, including the matching generated CLI version,
+skips the expensive jobs. Other source changes still select their usual jobs.
+Dependency changes in `moon.mod` run every affected job. The frontend asset
 build remains in Linux CI because Web route tests consume the generated assets.
 TypeScript and browser checks run in the frontend job, so JavaScript-only changes do
 not start the full Linux job.
