@@ -559,7 +559,7 @@ pub async fn team_members(
 ) -> Array[TeamMemberSummary] {
   let sql =
     // language = SQL
-    #|SELECT "user".name_key, "user".display_name, "user".email, team_member.role AS role
+    #|SELECT "user".id, "user".name_key, "user".display_name, "user".email, team_member.role AS role
     #|FROM team_member
     #|JOIN "user" ON "user".id = team_member.user_id
     #|WHERE team_member.team_id = $1
@@ -571,11 +571,57 @@ pub async fn team_members(
   client
   .query_all(sql, params=[team_id])
   .map(row => {
+    user_id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     email: row.get_name("email"),
     role: row.get_name("role"),
   })
+}
+
+///|
+pub async fn count_team_owners_tx(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS n
+    #|FROM team_member
+    #|WHERE team_id = $1
+    #|  AND role = 'owner'
+  tx.query_one(sql, params=[team_id]).get_name("n")
+}
+
+///|
+pub async fn update_team_member_role(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  user_id : @domain.UserId,
+  role : String,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE team_member
+    #|SET role = $3
+    #|WHERE team_id = $1
+    #|  AND user_id = $2
+  let params : Array[&@pgclient.ToSql] = [team_id, user_id.0, role]
+  tx.execute(sql, params~)
+}
+
+///|
+pub async fn delete_team_member(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  user_id : @domain.UserId,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM team_member
+    #|WHERE team_id = $1
+    #|  AND user_id = $2
+  tx.execute(sql, params=[team_id, user_id.0])
 }
 
 ///|

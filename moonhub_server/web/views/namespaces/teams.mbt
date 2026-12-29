@@ -9,13 +9,71 @@ fn require_invitation_id(
 }
 
 ///|
+fn require_member_id(
+  req : @moonback.Request,
+) -> @domain.UserId raise @domain.AppError {
+  let raw = @web_context.required_param(req, "member", "member")
+  let id = @string.parse_int64(raw) catch {
+    _ => raise @domain.BadRequest(message="invalid member")
+  }
+  @domain.UserId::new(id) catch {
+    _ => raise @domain.BadRequest(message="invalid member")
+  }
+}
+
+///|
 pub let teams_module : @moonback.Module = Module(ctx => {
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
+  async fn respond_member_action(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    team : @identity.TeamSummary,
+    action : async () -> String,
+  ) -> Unit {
+    let result = Ok(action()) catch {
+      @domain.BadRequest(message~) => Err(message)
+      err => raise err
+    }
+    match result {
+      Ok(location) =>
+        res.send_void(
+          status=303,
+          headers=@web_context.private_page_headers(location~),
+        )
+      Err(message) => {
+        let actor_role = @identity.team_role(pool, actor, team.id)
+        let can_manage = actor.is_site_admin ||
+          actor_role is Some("owner" | "admin")
+        res.send_html(
+          render_team_detail(
+            asset_path_map,
+            req,
+            actor,
+            team,
+            @identity.list_team_members(pool, team),
+            @identity.list_invitations(pool, team),
+            repositories=@repository.team_repositories(pool, team),
+            can_manage~,
+            actor_role~,
+            member_error=Some(message),
+            active_tab="members",
+          ),
+          status=400,
+          headers=@web_context.private_page_headers(),
+        )
+      }
+    }
+  }
   ctx.get("/-/teams", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let teams = @identity.list_teams(pool, actor)
     let invitations = @identity.pending_team_invitations(pool, actor)
+    let notice = match req.query().get("notice") {
+      Some("left") => Some("You left the team.")
+      _ => None
+    }
     res.send_html(
       render_teams(
         asset_path_map,
@@ -23,6 +81,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
         teams,
         invitations,
         @web_context.request_form_token(req, "accept-team-invitation"),
+        notice~,
       ),
       headers=@web_context.private_page_headers(),
     )
@@ -97,23 +156,21 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       err => raise err
     }
     if bad_message is Some(message) {
-      let members = @identity.list_team_members(pool, team)
-      let invitations = @identity.list_invitations(pool, team)
-      let can_manage = @identity.can_manage_team(pool, actor, team.id)
+      let actor_role = @identity.team_role(pool, actor, team.id)
+      let can_manage = actor.is_site_admin ||
+        actor_role is Some("owner" | "admin")
       res.send_html(
         render_team_detail(
           asset_path_map,
+          req,
           actor,
           team,
-          members,
-          invitations,
+          @identity.list_team_members(pool, team),
+          @identity.list_invitations(pool, team),
           repositories=@repository.team_repositories(pool, team),
           can_manage~,
-          invitation_credentials_csrf=@web_context.request_form_token(
-            req,
-            "invitation-credentials:\{team.id}",
-          ),
-          Some(message),
+          actor_role~,
+          message=Some(message),
           active_tab="invitations",
           invite_open=true,
           invitation_form=form,
@@ -179,5 +236,45 @@ pub let teams_module : @moonback.Module = Module(ctx => {
         "/\{team.name_key}?tab=invitations&notice=resent",
       ),
     )
+  })
+  ctx.post("/:owner/-/members/:member/role", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let team = @web_context.require_organization_namespace(pool, req)
+    let form = @web_context.protected_form(req, "team-member-role:\{team.id}")
+    guard @identity.can_manage_team(pool, actor, team.id) else {
+      raise @domain.Forbidden(message="team admin required")
+    }
+    respond_member_action(req, res, actor, team, () => {
+      let target_user_id = require_member_id(req)
+      let role = @web_context.required_form_value(form, "role", "member role")
+      @identity.update_team_member_role(pool, actor, team, target_user_id, role)
+      "/\{team.name_key}?tab=members&notice=role-updated"
+    })
+  })
+  ctx.post("/:owner/-/members/:member/remove", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let team = @web_context.require_organization_namespace(pool, req)
+    let _ = @web_context.protected_form(req, "team-member-remove:\{team.id}")
+    guard @identity.can_manage_team(pool, actor, team.id) else {
+      raise @domain.Forbidden(message="team admin required")
+    }
+    respond_member_action(req, res, actor, team, () => {
+      let target_user_id = require_member_id(req)
+      @identity.remove_team_member(pool, actor, team, target_user_id)
+      if target_user_id == actor.id && !actor.is_site_admin {
+        "/-/teams?notice=left"
+      } else {
+        "/\{team.name_key}?tab=members&notice=member-removed"
+      }
+    })
+  })
+  ctx.post("/:owner/-/members/leave", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let team = @web_context.require_organization_namespace(pool, req)
+    let _ = @web_context.protected_form(req, "team-leave:\{team.id}")
+    respond_member_action(req, res, actor, team, () => {
+      @identity.leave_team(pool, actor, team)
+      "/-/teams?notice=left"
+    })
   })
 })

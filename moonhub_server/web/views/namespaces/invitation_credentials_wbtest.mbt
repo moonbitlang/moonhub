@@ -72,7 +72,9 @@ async test "only site administrators can reveal invitation emails without exposi
       port, "/workshop", admin,
     )
     let csrf = @web_testkit.extract_attr(
-      listed, "name=\"csrf_token\"", "value=\"",
+      listed,
+      "action=\"\{path}\"",
+      "value=\"",
     )
     for status in ["pending", "failed", "sent"] {
       {
