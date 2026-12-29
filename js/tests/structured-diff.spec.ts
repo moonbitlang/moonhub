@@ -48,7 +48,7 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(header.locator('.brand [data-icon=moon]')).toBeVisible();
   await expect(header.getByLabel('Account menu', { exact: true })).toBeVisible();
   const source = page.locator('.structured-file').filter({ has: page.locator('summary', { hasText: 'main.mbt' }) }).first();
-  await expect(source.getByText(/Declaration order changed:/)).toBeVisible();
+  await expect(source.getByText(/Top-level declarations are reordered/)).toBeVisible();
   await expect(source.getByRole('button', { name: 'new line 1', exact: true })).toBeVisible();
   await expect(source.locator('.segment-changed').first()).toBeVisible();
   await page.getByRole('button', { name: 'AST', exact: true }).click();
@@ -57,7 +57,7 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(algorithm.getByRole('button', { name: 'AST', exact: true })).toHaveCSS('font-weight', '700');
   await expect(algorithm.getByRole('button', { name: 'AST', exact: true })).toHaveCSS('color', 'rgb(9, 105, 218)');
   await expect(algorithm.getByRole('button', { name: 'Token', exact: true })).toHaveCSS('font-weight', '400');
-  await expect(source.getByText(/Declaration order changed:/)).toBeVisible();
+  await expect(source.getByText(/Top-level declarations are reordered/)).toBeVisible();
   await page.getByRole('button', { name: 'Line', exact: true }).click();
   await expect(page.getByLabel('Ignore comments', { exact: true })).toBeDisabled();
   await expect(source.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
@@ -83,7 +83,7 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(page.locator('.workspace-toolbar').getByRole('button', { name: 'Line', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.goto(commit);
   await expect(page.locator('.structured-toolbar')).toHaveCount(1);
-  await expect(source.getByText(/Declaration order changed:/)).toBeVisible();
+  await expect(source.getByText(/Top-level declarations are reordered/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -895,7 +895,7 @@ for (const action of ['mode', 'navigate'] as const) test(`delayed grammar import
   expect(errors).toEqual([]);
 });
 
-for (const width of [1440, 390]) test(`one-sided files and declarations fill the diff at ${width}px in both layouts`, async ({ page }) => {
+for (const width of [1440, 390]) test(`only one-sided files fill the diff at ${width}px in both layouts`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
   await login(page);
   await singlePage(page);
@@ -909,7 +909,7 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
       await expect(file.locator('table').first()).toHaveClass(`single-side ${side}`);
       await expect(file.locator('.workspace-file-path')).toHaveText(path);
       await expect(file.locator('.structured-declaration, .structured-metadata')).toHaveCount(0);
-      await expect(file).not.toContainText(/∅|Changes|Fallback:|Mode:|Line endings:|Final newline:|Declaration order changed/);
+      await expect(file).not.toContainText(/∅|Changes|Fallback:|Mode:|Line endings:|Final newline:|Top-level declarations are reordered/);
       const rows = await file.locator('tr').evaluateAll(nodes => nodes.map(row => {
         const cells = [...row.querySelectorAll('td')];
         return { count: cells.length, colors: cells.map(cell => getComputedStyle(cell).backgroundColor), width: row.getBoundingClientRect().width, table: row.closest('table')!.parentElement!.getBoundingClientRect().width };
@@ -924,9 +924,13 @@ for (const width of [1440, 390]) test(`one-sided files and declarations fill the
     }
     const declarations = diffFile(page, 'declarations.mbt');
     await declarations.scrollIntoViewIfNeeded();
-    await expect(declarations.locator('table.single-side.old')).toContainText('struct Removed');
-    await expect(declarations.locator('table.single-side.new')).toContainText('enum Added');
-    await expect(declarations.locator('.structured-declaration')).toHaveCount(0);
+    for (const [side, text] of [['old', 'struct Removed'], ['new', 'enum Added']]) {
+      const row = declarations.locator(`table.${layout} tr`).filter({ hasText: text });
+      await expect(row.locator('td')).toHaveCount(layout === 'split' ? 4 : 3);
+      await expect(row.locator(`.diff-source.${side}`)).toContainText(text);
+      if (layout === 'split') await expect(row.locator(`.diff-source.${side === 'old' ? 'new' : 'old'}`)).toBeEmpty();
+    }
+    await expect(declarations.locator('.structured-declaration')).toHaveCount(2);
     const metadata = diffFile(page, 'metadata.txt');
     await metadata.scrollIntoViewIfNeeded();
     await expect(metadata).toContainText('Mode: 100644 → 100755');
@@ -1009,13 +1013,13 @@ test('one-sided files and declarations remain clean without JavaScript', async (
       await expect(selected).toContainText('Mode: 100644 → 100755');
       await expect(selected).toContainText('Line endings: crlf → lf');
       await expect(selected).toContainText('Final newline: true → false');
+    } else if (path === 'declarations.mbt') {
+      await expect(selected.locator('details')).toHaveCount(2);
+      await expect(selected.locator('pre')).toHaveText([/struct Removed/, /enum Added/]);
     } else {
       await expect(selected.locator('details')).toHaveCount(0);
-      await expect(selected).not.toContainText(/∅|Changes|Fallback:|Mode:|Line endings:|Final newline:|Declaration order changed/);
-      if (path === 'declarations.mbt') {
-        await expect(selected.locator('table.single-side.old')).toContainText('struct Removed');
-        await expect(selected.locator('table.single-side.new')).toContainText('enum Added');
-      } else if (path === 'added_test.mbt') await expect(selected).toContainText('Test changes are hidden. Turn off “Ignore tests” to show them.');
+      await expect(selected).not.toContainText(/∅|Changes|Fallback:|Mode:|Line endings:|Final newline:|Top-level declarations are reordered/);
+      if (path === 'added_test.mbt') await expect(selected).toContainText('Test changes are hidden. Turn off “Ignore tests” to show them.');
       else if (path.startsWith('empty-')) await expect(selected.locator('table')).toHaveCount(0);
       else await expect(selected.locator('table.single-side').first()).toBeVisible();
     }
@@ -1063,12 +1067,12 @@ test('one-sided line selection keeps original coordinates and opens saved discus
     await expect(form.locator('[name=end_line]')).toHaveValue(String(last));
     await expect(file.locator('.structured-inline-composer')).toBeVisible();
     const annotation = file.locator('.structured-inline-composer').locator('..');
-    expect(await rowColors(annotation)).toEqual(side === 'new' ? addition : deletion);
-    expect(await annotation.evaluate(node => node.getBoundingClientRect().left - node.closest('table')!.querySelector('.diff-source')!.getBoundingClientRect().left)).toBe(0);
+    if (path !== 'declarations.mbt') expect(await rowColors(annotation)).toEqual(side === 'new' ? addition : deletion);
+    expect(await annotation.evaluate(node => node.getBoundingClientRect().left - node.closest('table')!.querySelector('.diff-source.is-selected')!.getBoundingClientRect().left)).toBe(0);
     await expect(file.locator(`.diff-source.${side}.is-selected`)).toHaveCount(last - first + 1);
     await expect(file.locator(`.diff-source.${side}.is-selected`).first()).toHaveCSS('background-color', 'rgb(255, 248, 197)');
     await expect(form.locator('[name=document_id]')).toHaveValue(/[a-f0-9]{64}/);
-    const hunk = await file.locator(`table.single-side.${side}`).first().locator('..').getAttribute('data-hunk');
+    const hunk = await file.locator('.structured-hunk').filter({ has: page.getByRole('button', { name: `${side} line ${first}`, exact: true }) }).getAttribute('data-hunk');
     await expect(form.locator('[name=hunk_id]')).toHaveValue(hunk!);
   }
   await form.locator('.CodeMirror').click();

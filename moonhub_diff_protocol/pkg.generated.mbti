@@ -26,9 +26,13 @@ pub let queue_limit : Int32
 
 pub let queue_wait_ms : Int32
 
+pub let reorder_notice : String
+
 pub let request_limit : Int32
 
 pub let result_limit : Int32
+
+pub fn semantic_display_order(Array[String], Array[Int32], Array[Int32]) -> Array[Int32]
 
 pub let source_limit : Int32
 
@@ -98,6 +102,7 @@ pub(all) struct Document {
   new_final_newline : Bool?
   sections : Array[Section]
 }
+pub fn Document::display_sections(Self) -> Array[Section]
 pub fn Document::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Document::to_json(Self) -> @json.Json
 

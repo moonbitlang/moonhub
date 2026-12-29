@@ -42,3 +42,25 @@ pub fn valid_attachment_size(media_type : String, size : Double) -> Bool {
   size <= @domain.MAX_ATTACHMENT_BYTES.to_double() &&
   @domain.valid_attachment_size(media_type, size.to_int64())
 }
+
+///|
+#export_name("semanticDisplayOrder")
+pub fn semantic_display_order(
+  kinds : FixedArray[String],
+  old : FixedArray[Int32],
+  new : FixedArray[Int32],
+) -> FixedArray[Int32] {
+  FixedArray::from_array(
+    @diff_protocol.semantic_display_order(
+      kinds[:].to_owned(),
+      old[:].to_owned(),
+      new[:].to_owned(),
+    ),
+  )
+}
+
+///|
+#export_name("reorderNotice")
+pub fn reorder_notice() -> String {
+  @diff_protocol.reorder_notice
+}
