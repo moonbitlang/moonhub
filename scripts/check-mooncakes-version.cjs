@@ -161,7 +161,6 @@ async function main([mode, baseline]) {
   assert.ok(mode === undefined || ['--prepare-publish', '--check-bump', '--detect-bump'].includes(mode), 'Unknown version check mode');
   const selected = process.env.MOONHUB_MODULE || 'cli';
   assert.ok(Object.hasOwn(modules, selected), `Unknown MoonHub module ${selected}`);
-  if (mode === '--prepare-publish') execFileSync('moon', ['work', 'sync'], { stdio: 'inherit' });
   const { name: moduleName, directory: moduleDirectory } = modules[selected];
   const manifest = readFileSync(`${moduleDirectory}/moon.mod`, 'utf8');
   const productionManifest = mode === '--check-bump' || mode === '--detect-bump' ? readFileSync(baseline, 'utf8') : undefined;

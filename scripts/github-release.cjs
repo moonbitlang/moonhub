@@ -53,28 +53,45 @@ function releaseRequiresApplicationDeployment(baseline, candidate, runnerUpdate,
   return files.some(file => !runnerImageOnlyPaths.some(pattern => pattern.test(file)));
 }
 
-function verifyRecoverableRunnerDraft(draft, candidate, repo, api, git) {
+function recoverableDraftFailure(draft, candidate, repo, api, git) {
   const draftCommit = releasePattern.exec(draft.tag_name)?.[1];
   assert.ok(draftCommit && draft.target_commitish === draftCommit,
     `Pending release ${draft.tag_name} does not identify its original candidate`);
   assert.equal(draft.assets?.length || 0, 0, `Pending release ${draft.tag_name} already has assets`);
-  const runUrl = draft.body?.match(/https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/actions\/runs\/([1-9][0-9]*)/);
-  assert.ok(runUrl && runUrl[1] === 'moonbitlang/moonhub',
+  const runLines = (draft.body || '').split('\n').filter(line => line.startsWith('Release workflow:'));
+  const runUrl = /^Release workflow: https:\/\/github\.com\/moonbitlang\/moonhub\/actions\/runs\/([1-9][0-9]*)$/.exec(runLines[0]);
+  assert.ok(runLines.length === 1 && runUrl,
     `Pending release ${draft.tag_name} does not identify a MoonHub Release run`);
-  const runId = runUrl[2];
-  const run = api(`${repo}/actions/runs/${runId}`);
+  const runEndpoint = `${repo}/actions/runs/${runUrl[1]}`;
+  const attemptLines = draft.body.split('\n').filter(line => line.startsWith('Recovery source attempt:'));
+  const attemptPin = /^Recovery source attempt: ([1-9][0-9]*)$/.exec(attemptLines[0]);
+  assert.ok(attemptLines.length === 0 || (attemptLines.length === 1 && attemptPin),
+    `Pending release ${draft.tag_name} has an invalid recovery attempt`);
+  const pinned = attemptPin && Number(attemptPin[1]);
+  assert.ok(pinned === null || Number.isSafeInteger(pinned),
+    `Pending release ${draft.tag_name} has an invalid recovery attempt`);
+  const run = api(pinned ? `${runEndpoint}/attempts/${pinned}` : runEndpoint);
   assert.ok(run.status === 'completed' && run.conclusion === 'failure' && run.event === 'workflow_dispatch' &&
-    run.head_branch === 'development' && run.head_sha === draftCommit,
+    run.head_branch === 'development' && run.head_sha === draftCommit && run.path === '.github/workflows/release.yml' &&
+    Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0 && (!pinned || pinned === run.run_attempt),
   `Pending release ${draft.tag_name} is not tied to a completed failed development Release run`);
-  const jobs = api(`${repo}/actions/runs/${runId}/jobs`, { paginate: true }).flatMap(page => page.jobs);
+  const jobs = api(`${runEndpoint}/attempts/${run.run_attempt}/jobs`,
+    { paginate: true }).flatMap(page => page.jobs);
   const publish = jobs.find(job => job.name === 'Publish to production');
   const stepConclusion = name => publish?.steps.find(step => step.name === name)?.conclusion;
-  assert.ok(stepConclusion('Require verified production health') === 'success' &&
-    stepConclusion('Build and cold-test runner AMIs') === 'failure',
-  `Pending release ${draft.tag_name} did not fail after application health verification during runner AMI cold testing`);
+  const runnerFailure = stepConclusion('Build and cold-test runner AMIs') === 'failure';
+  const mooncakesFailure = stepConclusion('Publish Mooncakes modules and skill') === 'failure' &&
+    stepConclusion('Publish GitHub Release') === 'skipped';
+  assert.ok(publish?.conclusion === 'failure' &&
+    stepConclusion('Deploy and verify the release SHA') === 'success' &&
+    stepConclusion('Require verified production health') === 'success' &&
+    stepConclusion('Reserve application release') === 'success' && (runnerFailure || mooncakesFailure),
+  `Pending release ${draft.tag_name} did not fail during runner AMI cold testing or Mooncakes publication after verified deployment`);
   git('git', ['merge-base', '--is-ancestor', draftCommit, candidate], { stdio: 'inherit' });
   const refs = api(`${repo}/git/matching-refs/tags/${draft.tag_name}`);
   assert.ok(refs.length === 0, `Pending release ${draft.tag_name} already has a Git tag`);
+  return { reason: runnerFailure ? 'runner AMI cold-test failure' : 'Mooncakes publication failure',
+    attempt: run.run_attempt, pinned: Boolean(pinned) };
 }
 
 function releaseEnvironment(repo, api) {
@@ -111,13 +128,19 @@ function githubApi(endpoint, { method = 'GET', body, paginate = false } = {}) {
   }));
 }
 
-function release(mode, { env = process.env, api = githubApi, git = execFileSync, log = console.log } = {}) {
+function release(mode, { env = process.env, api = githubApi, git = execFileSync, log = console.log, deferRecovery = false } = {}) {
   const sha = env.GITHUB_SHA;
   assert.match(sha || '', commitPattern, 'Expected the full workflow commit SHA');
   assert.equal(env.GITHUB_REPOSITORY, 'moonbitlang/moonhub');
-  assert.equal(env.GITHUB_REF, 'refs/heads/development');
-  assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
-  assert.ok(['baseline', 'check', 'begin', 'finish'].includes(mode), 'Unknown release operation');
+  assert.ok(['package-baseline', 'baseline', 'check', 'begin', 'finish'].includes(mode), 'Unknown release operation');
+  const packageBaseline = mode === 'package-baseline';
+  if (packageBaseline) {
+    assert.equal(env.GITHUB_EVENT_NAME, 'pull_request');
+    assert.equal(env.GITHUB_BASE_REF, 'development');
+  } else {
+    assert.equal(env.GITHUB_REF, 'refs/heads/development');
+    assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch');
+  }
   const tag = `moonhub-release-${sha}`;
   const repo = `repos/${env.GITHUB_REPOSITORY}`;
   const releases = api(`${repo}/releases`, { paginate: true }).flat()
@@ -139,7 +162,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.ok(['true', 'false'].includes(skipRunnerImages), 'Invalid runner image skip input');
   assert.ok(skipRunnerImages !== 'true' || refreshRunnerImages !== 'true', 'Choose either skip or refresh VM runners');
   const requiresApproval = mode === 'check' || mode === 'begin';
-  if (mode !== 'finish') {
+  if (mode !== 'finish' && !packageBaseline) {
     const environmentId = releaseEnvironment(repo, api);
     if (requiresApproval) {
       assert.match(env.GITHUB_RUN_ID || '', /^[1-9][0-9]*$/, 'Expected a GitHub Actions run ID');
@@ -163,6 +186,11 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   if (published.length) requireImmutable(published[0]);
   const baseline = published.length ? checkTag(releasePattern.exec(published[0].tag_name)[1]) : env.RELEASE_BASELINE_SHA;
   assert.match(baseline || '', commitPattern, 'Set RELEASE_BASELINE_SHA to the last verified production deployment');
+  if (packageBaseline) {
+    git('git', ['merge-base', '--is-ancestor', baseline, sha], { stdio: 'inherit' });
+    output('sha', baseline);
+    return;
+  }
   if (mode === 'baseline') {
     output('sha', baseline);
     const platforms = refreshRunnerImages === 'true' ? { linux: true, windows: true } : runnerReleasePlatforms(baseline, sha, git);
@@ -185,20 +213,34 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.ok(drafts.length <= 1, 'Resolve multiple pending release drafts before publishing');
   let draft = drafts[0];
   if (draft && draft.tag_name !== tag) {
-    verifyRecoverableRunnerDraft(draft, sha, repo, api, git);
+    assert.notEqual(env.RUNNER_ONLY, 'true', 'Resume the pending application release before releasing only runners');
+    const { reason, attempt, pinned } = recoverableDraftFailure(draft, sha, repo, api, git);
+    const candidateRefs = api(`${repo}/git/matching-refs/tags/${tag}`);
+    if (candidateRefs.some(ref => ref.ref === `refs/tags/${tag}`)) checkTag(sha);
     if (mode === 'check') {
-      log(`Pending release ${draft.tag_name} can be resumed for ${tag} after runner AMI cold-test failure`);
+      log(`Pending release ${draft.tag_name} can be resumed for ${tag} after ${reason}`);
       return;
     }
     assert.equal(mode, 'begin', `Resume the pending release before ${mode}`);
-    const candidateRefs = api(`${repo}/git/matching-refs/tags/${tag}`);
-    if (candidateRefs.some(ref => ref.ref === `refs/tags/${tag}`)) checkTag(sha);
+    if (deferRecovery) {
+      if (!pinned) {
+        // Later attempts of the original run can be queued while this deployment is active.
+        // Preserve the exact eligible attempt without changing the draft's candidate.
+        const body = draft.body.trimEnd() + `\n\nRecovery source attempt: ${attempt}\n`;
+        const updated = api(`${repo}/releases/${draft.id}`, { method: 'PATCH', body: { body } });
+        assert.ok(updated.draft && updated.id === draft.id && updated.tag_name === draft.tag_name &&
+          updated.target_commitish === draft.target_commitish && !updated.assets?.length && updated.body === body,
+        'GitHub did not preserve the pending draft and its recovery attempt');
+      }
+      return;
+    }
     const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
     draft = api(`${repo}/releases/${draft.id}`, {
       method: 'PATCH',
       body: { tag_name: tag, target_commitish: sha, name: `MoonHub ${sha.slice(0, 12)}`,
-        body: `Production release pending for ${sha}.\n\nResumed after runner AMI cold-test failure for ${draft.tag_name}.\n\nRelease workflow: ${run}` },
+        body: `Production release pending for ${sha}.\n\nResumed after ${reason} for ${draft.tag_name}.\n\nRelease workflow: ${run}` },
     });
+    assert.ok(draft.draft && !draft.assets?.length, 'GitHub did not preserve the pending draft');
     assert.equal(draft.tag_name, tag, 'GitHub did not retarget the pending release draft');
     assert.equal(draft.target_commitish, sha, 'GitHub did not update the pending release candidate');
   }

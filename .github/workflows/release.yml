@@ -109,6 +109,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
+          RUNNER_ONLY: ${{ needs.candidate.outputs.runner-only }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
         run: node scripts/github-release.cjs check
       - name: Reserve runner-only release
@@ -117,6 +118,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
+          RUNNER_ONLY: 'true'
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
           EXPECTED_BASELINE: ${{ needs.candidate.outputs.baseline }}
         run: node scripts/github-release.cjs begin

@@ -22,6 +22,7 @@ jobs:
       postgres: ${{ steps.changes.outputs.postgres }}
       frontend: ${{ steps.changes.outputs.frontend }}
       windows: ${{ steps.changes.outputs.windows }}
+      mooncakes: ${{ steps.changes.outputs.mooncakes }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -273,6 +274,31 @@ jobs:
     with:
       repository-navigation-only: true
 
+  mooncakes:
+    name: Development Mooncakes packages
+    needs: changes
+    if: needs.changes.outputs.mooncakes == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Pin the latest immutable release baseline
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BASELINE_SHA: ${{ vars.RELEASE_BASELINE_SHA }}
+        run: node scripts/github-release.cjs package-baseline
+      - name: Check extracted Mooncakes packages and skill
+        env:
+          RELEASE_BASELINE: ${{ steps.baseline.outputs.sha }}
+        run: bash deploy/mooncakes-release.sh check "$RELEASE_BASELINE"
+
   windows:
     name: Development Windows CLI
     needs: changes
@@ -293,7 +319,7 @@ jobs:
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [changes, linux, linux-runner-bundle, linux-runner, linux-server, postgres, frontend, windows]
+    needs: [changes, linux, linux-runner-bundle, linux-runner, linux-server, postgres, frontend, mooncakes, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -304,6 +330,7 @@ jobs:
           POSTGRES_ENABLED: ${{ needs.changes.outputs.postgres }}
           FRONTEND_ENABLED: ${{ needs.changes.outputs.frontend }}
           WINDOWS_ENABLED: ${{ needs.changes.outputs.windows }}
+          MOONCAKES_ENABLED: ${{ needs.changes.outputs.mooncakes }}
           LINUX_RESULT: ${{ needs.linux.result }}
           LINUX_RUNNER_BUNDLE_RESULT: ${{ needs.linux-runner-bundle.result }}
           LINUX_RUNNER_RESULT: ${{ needs.linux-runner.result }}
@@ -311,6 +338,7 @@ jobs:
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
+          MOONCAKES_RESULT: ${{ needs.mooncakes.result }}
         run: |
           test "$CHANGES_RESULT" = success
           check_result() {
@@ -329,4 +357,5 @@ jobs:
           check_result "$LINUX_ENABLED" "$LINUX_SERVER_RESULT"
           check_result "$POSTGRES_ENABLED" "$POSTGRES_RESULT"
           check_result "$FRONTEND_ENABLED" "$FRONTEND_RESULT"
+          check_result "$MOONCAKES_ENABLED" "$MOONCAKES_RESULT"
           check_result "$WINDOWS_ENABLED" "$WINDOWS_RESULT"

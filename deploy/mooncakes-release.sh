@@ -82,6 +82,9 @@ elif grep -q '^publish=true$' "$stage/decision"; then
 fi
 
 if [[ "$mode" == check ]]; then
+  if (( ${#ready_modules[@]} > 0 )); then
+    node scripts/check-mooncakes-packages.cjs "$stage" "${ready_modules[@]}"
+  fi
   exit 0
 fi
 if (( ${#ready_modules[@]} == 0 )) && [[ "$skill_pending" == false ]]; then

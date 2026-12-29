@@ -107,6 +107,6 @@ function callAws(args) {
 module.exports = { deploy };
 if (require.main === module) {
   const { release } = require('./github-release.cjs');
-  deploy({ mode: process.argv[2] || 'deploy', reserve: () => release('begin') })
+  deploy({ mode: process.argv[2] || 'deploy', reserve: () => release('begin', { deferRecovery: true }) })
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

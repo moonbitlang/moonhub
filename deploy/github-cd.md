@@ -116,15 +116,13 @@ protocol, runner runtime, runner/provider, then CLI. The skill has its own
 version and registry validation. See the
 [CI and version checks](../docs/github-ci.md#full-release-ci).
 
-If runner AMI cold testing fails after the pinned application SHA passes
-production health verification, dispatch a new Release after fixing the runner
-image issue. The workflow can resume the existing untagged release draft when
-the failed release run is complete, the old candidate is an ancestor of the new
-candidate, and the old run failed during runner AMI cold testing after health
-verification. The new run still requires full CI and production approval. It
-retargets the draft to the newly tested SHA and publishes the AMIs through their
-Launch Template defaults before finishing the immutable release. Other pending
-drafts continue to block publication.
+If runner AMI cold testing or Mooncakes publication fails after the pinned
+application SHA passes production health verification, dispatch a new Release
+after fixing the failure. The workflow can resume the existing untagged draft
+when the failed release run is complete and its candidate is an ancestor of the
+new candidate. The new run requires full CI and production approval. It retargets
+the draft after verifying the new deployment and finishes the selected runner
+and Mooncakes publication steps before publishing the immutable release.
 
 ## Release configuration
 
@@ -308,11 +306,12 @@ and skills from a previous attempt must match the packaged content before the
 workflow accepts them. After approval, the eligibility check reads existing
 release records. A new draft is created after the images are ready and the
 drain or blue-green preflight succeeds, immediately before sending the production
-deployment command. Failures before this point leave no new draft. Once reserved, the
-release blocks a newer SHA while its original run is active. After that run
-finishes, only the runner AMI cold-test recovery described above can retarget
-the untagged draft to a descendant candidate. The draft links to the workflow
-that created it. If the OCI image archive expired, or the Windows
+deployment command. An existing draft for a recoverable failure keeps its original
+candidate until the new deployment passes health verification. Before deployment,
+the workflow records the failed attempt in the draft so a queued retry of the
+original run cannot change which failure the successor verified. The draft links
+to the workflow responsible for its current candidate. If the OCI image archive
+expired, or the Windows
 bundle expired before an AMI manifest was saved, rerun the entire original
 workflow with `gh run rerun
 "$run_id" --repo "$repo"`. This rebuilds and retests the same candidate.
@@ -322,8 +321,8 @@ uses the original pinned SHA and the same runner input comparison.
 To stop future deployments, run `gh workflow disable release.yml --repo "$repo"`.
 For rollback, use the matching PostgreSQL, Web and controller backups described in
 [production.md](production.md). Resolve any pending draft and partial registry
-publication before starting a different release, except for the verified runner
-AMI cold-test recovery described above.
+publication before starting a different release, except when recovering from
+the verified runner AMI cold-test or Mooncakes publication failures above.
 
 If the final step reports a mutable Release, enable immutable releases and
 remove only the failed, mutable release record while retaining its exact tag.
