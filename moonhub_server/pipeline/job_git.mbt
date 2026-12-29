@@ -124,6 +124,8 @@ pub async fn job_git_exchange(
             "-c",
             "receive.maxInputSize=67108864",
             "-c",
+            "receive.autogc=false",
+            "-c",
             "receive.advertiseAtomic=true",
             "-c",
             "core.hooksPath=" + temporary,

@@ -900,7 +900,20 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   fs.writeFileSync(path.join(repoCheckout, 'README.md'), 'First feature\n');
   gitInNewRepo(['add', 'README.md']);
   gitInNewRepo(['commit', '-qm', 'Feature']);
+  // Two received packs and plenty of loose refs would make receive-pack's
+  // automatic GC run pack-refs under MoonHub's push hooks and write lock.
+  const bareRepo = path.join(temp, 'repos', repoName + '.git');
+  const serverGit = (args, input) => execFileSync('git', ['--git-dir=' + bareRepo, ...args], {
+    env: pushEnv, input, encoding: 'utf8', timeout: 30000,
+  }).trim();
+  for (const [key, value] of [
+    ['receive.unpackLimit', '1'], ['maintenance.strategy', 'gc'],
+    ['maintenance.autoDetach', 'false'], ['gc.autoDetach', 'false'], ['gc.autoPackLimit', '1'],
+  ]) serverGit(['config', key, value]);
   gitInNewRepo(['push', '-q', 'origin', 'main']);
+  const mainSha = serverGit(['rev-parse', 'refs/heads/main']);
+  serverGit(['update-ref', '--stdin'], Array.from({ length: 20 }, (_, index) =>
+    `create refs/tags/fixture-${index} ${mainSha}\n`).join(''));
   gitInNewRepo(['tag', '-am', 'Local tag', 'local-only']);
   gitInNewRepo(['config', 'push.followTags', 'true']);
   const featureSha = gitInNewRepo(['rev-parse', 'HEAD']).toString().trim();
@@ -912,6 +925,9 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   assert.equal(createdMr.number, '1');
   assert.equal(createdMr.target, 'main');
   assert.equal(createdMr.source, 'feature');
+  assert.equal(fs.existsSync(path.join(bareRepo, 'packed-refs')), false,
+    'receive-pack ran automatic ref packing under the push hooks');
+  assert.match(serverGit(['count-objects', '-v']), /^packs: 2$/m);
   assert.match(createdMr.url, /\/root\/cli-created\.git\/merge-requests\/1$/);
   assert.equal(gitInNewRepo(['ls-remote', 'origin', 'refs/tags/local-only']).toString(), '');
   const checkout = [

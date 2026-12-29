@@ -254,6 +254,9 @@ SSH pushes, merges and MR state changes share a per-repository filesystem lock.
 Writes wait up to 15 seconds for an existing writer. This requires local shared
 storage and is not a multi-host HA deployment.
 
+Git receive-pack skips automatic maintenance while handling a push. Schedule
+maintenance separately with push hooks disabled and repository writers paused.
+
 For non-Docker SSH deployments, install `deploy/hooks/pre-receive` and
 `deploy/hooks/reference-transaction` as executable files in a trusted directory
 and supply `MOONHUB_HOOKS_PATH` and `MOONHUB_BIN` to SSH sessions.

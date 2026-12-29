@@ -18,6 +18,10 @@ pub fn restricted_git_args() -> Array[String] {
     "receive.fsckObjects=true",
     "-c",
     "receive.maxInputSize=\{max_pack_bytes}",
+    // Maintenance inherits push hooks and can pack unrelated refs while the
+    // repository write lock is held. Run maintenance separately from pushes.
+    "-c",
+    "receive.autogc=false",
   ]
 }
 
