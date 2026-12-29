@@ -33,7 +33,11 @@ pub async fn count_active_tokens(@database.DbTransaction, @ids.Id[@ids.UserTag])
 
 pub async fn count_codes(@database.DbReadSnapshot, String, String) -> Int64
 
+pub async fn count_team_owners_tx(@database.DbTransaction, Int64) -> Int64
+
 pub async fn delegation_target(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, Bool, String) -> @ids.Id[@ids.RepositoryTag]?
+
+pub async fn delete_team_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn end_invitation_sessions(@database.DbTransaction, Int64) -> Int32
 
@@ -167,6 +171,8 @@ pub async fn team_role(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Stri
 
 pub async fn team_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> String?
 
+pub async fn update_team_member_role(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
+
 pub async fn upsert_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
 
 pub async fn user_profile(@database.Database, @ids.Id[@ids.UserTag]) -> UserProfile?
@@ -275,6 +281,7 @@ pub(all) struct RegistrationCode {
 }
 
 pub(all) struct TeamMemberSummary {
+  user_id : @ids.Id[@ids.UserTag]
   name_key : String
   display_name : String
   email : String?

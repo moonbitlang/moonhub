@@ -17,6 +17,7 @@ pub(all) struct TeamSummary {
 
 ///|
 pub(all) struct TeamMemberSummary {
+  user_id : @domain.UserId
   name_key : String
   display_name : String
   email : String?

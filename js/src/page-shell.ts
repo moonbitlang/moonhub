@@ -126,6 +126,42 @@ export function mountShell(signal: AbortSignal) {
   }, { signal });
 
   let commentPanel: HTMLElement | null = null;
+  function positionRowMenu(menu: HTMLDetailsElement, keepInView = false) {
+    const panel = menu.querySelector<HTMLElement>(":scope > .row-menu-panel");
+    const anchor = menu.querySelector<HTMLElement>(":scope > summary");
+    if (!panel || !anchor || menu.matches(".inline-comment-menu")) return;
+    if (keepInView) {
+      const aRect = anchor.getBoundingClientRect();
+      if (aRect.top < 0 || aRect.bottom > innerHeight) {
+        anchor.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+    menu.removeAttribute("data-open-up");
+    menu.removeAttribute("data-align-left");
+    panel.style.removeProperty("--menu-shift-x");
+    const rect = panel.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    menu.toggleAttribute(
+      "data-open-up",
+      rect.bottom > innerHeight - 12 && anchorRect.top > innerHeight - anchorRect.bottom,
+    );
+    if (rect.left < 12) {
+      menu.setAttribute("data-align-left", "");
+      const leftRect = panel.getBoundingClientRect();
+      if (leftRect.right > width - 12) {
+        const shift = Math.max(12 - leftRect.left, width - 12 - leftRect.right);
+        panel.style.setProperty("--menu-shift-x", `${Math.round(shift)}px`);
+      }
+    }
+    if (keepInView) {
+      const finalRect = panel.getBoundingClientRect();
+      if (finalRect.top < 12 || finalRect.bottom > innerHeight - 12) {
+        panel.scrollIntoView({ block: "nearest", inline: "nearest" });
+        positionRowMenu(menu, false);
+      }
+    }
+  }
   // Capture native toggle events so fetched comment menus follow the same
   // dismissal and viewport policy as menus in the initial document.
   document.addEventListener("toggle", event => {
@@ -135,7 +171,10 @@ export function mountShell(signal: AbortSignal) {
       if (commentPanel.matches(":popover-open")) commentPanel.hidePopover();
       commentPanel = null;
     }
-    if (!menu.open) return;
+    if (!menu.open) {
+      menu.querySelector<HTMLElement>(":scope > .row-menu-panel")?.style.removeProperty("--menu-shift-x");
+      return;
+    }
     for (const other of menus()) if (other !== menu) other.open = false;
     const panel = menu.querySelector<HTMLElement>(":scope > .row-menu-panel");
     if (!panel) return;
@@ -145,20 +184,29 @@ export function mountShell(signal: AbortSignal) {
       commentPanel = panel;
       positionCommentMenu(panel);
     } else {
-      menu.removeAttribute("data-open-up");
-      menu.toggleAttribute("data-open-up", panel.getBoundingClientRect().bottom > innerHeight - 12);
+      positionRowMenu(menu);
     }
   }, { signal, capture: true });
   document.addEventListener("click", event => {
     if (!(event.target instanceof Node)) return;
+    const closer = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-close-details]") : null;
+    if (closer) {
+      const details = closer.closest<HTMLDetailsElement>("details");
+      if (details) {
+        details.open = false;
+        details.querySelector("summary")?.focus();
+      }
+      return;
+    }
     for (const menu of menus()) if (!menu.contains(event.target)) menu.open = false;
   }, { capture: true, signal });
-  function reposition() {
+  function reposition(keepInView = false) {
     if (commentPanel?.isConnected) positionCommentMenu(commentPanel);
     else commentPanel = null;
+    for (const menu of menus()) positionRowMenu(menu, keepInView);
   }
-  document.addEventListener("scroll", reposition, { capture: true, signal });
-  window.addEventListener("resize", reposition, { signal });
+  document.addEventListener("scroll", () => reposition(false), { capture: true, signal });
+  window.addEventListener("resize", () => reposition(true), { signal });
   signal.addEventListener("abort", () => {
     intervals.forEach(clearInterval);
     if (commentPanel?.matches(":popover-open")) commentPanel.hidePopover();
@@ -252,6 +300,14 @@ export function mountShell(signal: AbortSignal) {
   for (const form of document.querySelectorAll<HTMLFormElement>('form[data-auto-submit]')) {
     form.dataset.enhanced = 'true';
     form.addEventListener('change', event => { if (event.target instanceof HTMLSelectElement) form.requestSubmit(); }, { signal });
+  }
+  for (const form of document.querySelectorAll<HTMLFormElement>('form[data-change-guard]')) {
+    const select = form.querySelector<HTMLSelectElement>('select[data-initial-value]');
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (!select || !submit) continue;
+    const sync = () => { submit.disabled = select.value === select.dataset.initialValue; };
+    select.addEventListener('change', sync, { signal });
+    sync();
   }
   for (const form of document.querySelectorAll<HTMLFormElement>('[data-branch-comparison]')) {
     const source = form.querySelector<HTMLSelectElement>('[name=source]')!, target = form.querySelector<HTMLSelectElement>('[name=target]')!;

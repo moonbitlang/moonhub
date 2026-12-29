@@ -65,6 +65,8 @@ pub async fn invite_team_member(@database.Database, @moonhub_domain.CurrentUser,
 
 pub async fn issue_repository_token(@database.Database, String, @moonhub_domain.RepoId, String, String, Int64) -> IssuedRepositoryToken
 
+pub async fn leave_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Unit
+
 pub async fn list_invitations(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/identity.InvitationSummary]
 
 pub async fn list_registration_codes(@database.Database, @moonhub_domain.CurrentUser, query? : String, status? : String, page? : Int64) -> RegistrationCodePage
@@ -89,6 +91,8 @@ pub async fn register_user(@database.Database, String, String, String, String, S
 
 pub async fn registration_email(@database.Database, String) -> String?
 
+pub async fn remove_team_member(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, @ids.Id[@ids.UserTag]) -> Unit
+
 pub async fn request_password_reset(@database.Database, String) -> Unit
 
 pub async fn request_registration_email(@database.Database, String, String, String) -> Unit
@@ -112,6 +116,8 @@ pub async fn set_registration_code_mnemonic(@database.Database, @moonhub_domain.
 pub async fn team_role(@database.Database, @moonhub_domain.CurrentUser, Int64) -> String?
 
 pub async fn update_profile(@database.Database, @moonhub_domain.CurrentUser, String, String?) -> Unit
+
+pub async fn update_team_member_role(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, @ids.Id[@ids.UserTag], String) -> Unit
 
 pub async fn user_profile(@database.Database, @moonhub_domain.CurrentUser) -> @hackwaly/moonhub_server/database/identity.UserProfile
 
