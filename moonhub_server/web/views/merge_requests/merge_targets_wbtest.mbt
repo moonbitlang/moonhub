@@ -86,7 +86,11 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     )
     assert_eq(saved.code, 303)
     let (_, latest) = @web_testkit.http_get_path_with_cookie(port, path, cookie)
-    assert_true(latest.contains("into <code>release</code>"))
+    assert_true(
+      latest.contains(
+        "href=\"/alice/demo?rev=refs/heads/release\"><code>release</code></a>",
+      ),
+    )
     assert_true(latest.contains("Changed target branch from"))
     assert_true(latest.contains("Retained title"))
     assert_true(latest.contains("Body heading"))
@@ -95,7 +99,11 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
       path + "?version=1",
       cookie,
     )
-    assert_true(old.contains("into <code>master</code>"))
+    assert_true(
+      old.contains(
+        "href=\"/alice/demo?rev=refs/heads/master\"><code>master</code></a>",
+      ),
+    )
     assert_false(old.contains("action=\"\{path}/retarget\""))
     let (cleared, _) = @web_testkit.http_post_path_with_cookie(
       port,

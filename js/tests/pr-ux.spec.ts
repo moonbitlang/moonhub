@@ -4,12 +4,16 @@ import { commitLink } from './commit-link';
 
 test.use({ timezoneId: 'America/Los_Angeles', viewport: { width: 1440, height: 1000 } });
 
-async function createPR(page: Page, branch = 'pr-ux-feature', base = 'pr-ux-base') {
+async function login(page: Page) {
   await page.goto('/-/login');
   await page.locator('[name=name_key]').fill('alice');
   await page.locator('[name=password]').fill('browser-test-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 15000 });
+}
+
+async function createPR(page: Page, branch = 'pr-ux-feature', base = 'pr-ux-base') {
+  await login(page);
   await page.goto('/alice/demo/merge-requests/new');
   await page.getByLabel('Base branch', { exact: true }).selectOption(base);
   await page.getByLabel('Compare branch', { exact: true }).selectOption(branch);
@@ -30,6 +34,25 @@ async function capture(page: Page, name: string) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
+
+test('pull request header links to exact branches and copies their names', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/alice/public/merge-requests/2');
+  const summary = page.locator('.mr-branch-summary');
+  const source = summary.getByRole('link', { name: 'feature/context', exact: true });
+  const target = summary.getByRole('link', { name: 'master', exact: true });
+  await expect(source).toHaveAttribute('href', '/alice/public?rev=refs/heads/feature/context');
+  await expect(target).toHaveAttribute('href', '/alice/public?rev=refs/heads/master');
+  for (const branch of ['feature/context', 'master']) {
+    await summary.getByRole('button', { name: 'Copy branch ' + branch, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(branch);
+  }
+  await noOverflow(page);
+  await source.click();
+  await expect(page.locator('.branch-picker > summary')).toHaveText('Branch: feature/context');
+});
 
 test('Shift-click across diff hunks preserves the original inline range', async ({ page }) => {
   await createPR(page, 'settings-merge', 'settings-base');

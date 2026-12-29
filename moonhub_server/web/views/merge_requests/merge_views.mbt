@@ -395,6 +395,27 @@ fn render_merge_target_field(
 }
 
 ///|
+fn render_merge_branch(
+  repo : String,
+  branch : String,
+  available_refs : Array[String],
+) -> @moonback.Html {
+  let reference = "refs/heads/" + branch
+  let copy_label = "Copy branch " + branch
+  Html(b => {
+    b <+ "<span class=\"mr-branch-reference\">"
+    if @domain.valid_repo_path(reference) && available_refs.contains(reference) {
+      let rev = @web_context.url_escape_path(reference)
+      b <+ "<a href=\"\{repo}?rev=\{rev}\"><code>\{branch}</code></a>"
+    } else {
+      b <+ "<code>\{branch}</code>"
+    }
+    b <+
+      " <button type=\"button\" class=\"icon-button\" data-copy-branch=\"\{branch}\" aria-label=\"\{copy_label}\" title=\"\{copy_label}\" hidden><span class=\"ui-icon\" data-icon=\"copy\" aria-hidden=\"true\"></span></button><span class=\"muted\" role=\"status\"></span></span>"
+  })
+}
+
+///|
 fn render_merge_detail(
   assets : Map[String, String],
   user : @domain.CurrentUser,
@@ -439,13 +460,15 @@ fn render_merge_detail(
   inline_form~ : Map[String, String] = Map([]),
   diff_toolbar~ : @moonback.Html? = None,
   branches~ : Array[String] = [],
+  available_refs~ : Array[String] = [],
   action_error~ : String? = None,
   review_body~ : String? = None,
   reply_body~ : String? = None,
   edit_mode~ : String = "",
   edit_values~ : Map[String, String] = Map([]),
 ) -> @moonback.Html {
-  let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}"
+  let repo = @web_ui.repo_link(scope.repo)
+  let base = "\{repo}/merge-requests/\{mr.number}"
   let version = revision.map(value => value.version).unwrap_or(0L)
   let selected_commit : @gitops.RevisionCommitInfo? = comparison.bind(value => {
     value.commit
@@ -503,10 +526,13 @@ fn render_merge_detail(
         ("merged" | "closed", _) => b <+ "\{mr.author} proposed merging"
         _ => b <+ "\{mr.author} wants to merge"
       }
-      b <+ " <code>\{mr.source}</code> into <code>\{target}</code>"
+      b <+
+        " \{render_merge_branch(repo, mr.source, available_refs)} into \{render_merge_branch(repo, target, available_refs)}"
       match (mr.status, target == mr.target) {
         ("merged", true) => b <+ " · Opened by \{mr.author}"
-        ("merged", false) => b <+ " · Merged into <code>\{mr.target}</code>"
+        ("merged", false) =>
+          b <+
+            " · Merged into \{render_merge_branch(repo, mr.target, available_refs)}"
         ("closed", _) => b <+ " · Closed without merging"
         _ => ()
       }

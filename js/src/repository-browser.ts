@@ -185,8 +185,58 @@ function mountBrowseHistory(signal: AbortSignal) {
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
 }
 
+function mountBranchPicker(picker: HTMLDetailsElement, signal: AbortSignal) {
+  const query = picker.querySelector<HTMLInputElement>('.branch-picker-query');
+  if (!query) return;
+  const status = picker.querySelector<HTMLElement>('.branch-picker-status')!;
+  const choices = [...picker.querySelectorAll<HTMLAnchorElement>('[data-branch-choice]')]
+    .map(link => ({ link, name: link.dataset.branchChoice!.toLowerCase() }));
+  let matches = choices.map(({ link }) => link);
+
+  function filterChoices(term: string) {
+    const needle = term.trim().toLowerCase();
+    matches = [];
+    for (const { link, name } of choices) {
+      link.hidden = !name.includes(needle);
+      if (!link.hidden) matches.push(link);
+    }
+    status.textContent = matches.length ? '' : 'No matching branches or tags.';
+  }
+
+  query.hidden = false;
+  query.value = '';
+  query.addEventListener('input', () => filterChoices(query.value), { signal });
+  picker.addEventListener('toggle', () => {
+    if (!picker.open) return;
+    if (query.value) {
+      query.value = '';
+      filterChoices('');
+    }
+    query.focus();
+  }, { signal });
+  picker.addEventListener('keydown', event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = matches.findIndex(link => link === event.target);
+    if (event.target !== query && index === -1) return;
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      matches[index + 1]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      (index === -1 ? matches.at(-1) : matches[index - 1] ?? query)?.focus();
+    } else if (event.key === 'Enter' && event.target === query) {
+      event.preventDefault();
+      matches[0]?.click();
+    }
+  }, { signal });
+}
+
 // Each navigation supplies a fresh AbortSignal through the existing page lifetime.
 export function mountRepositoryBrowser(signal: AbortSignal) {
+  for (const picker of document.querySelectorAll<HTMLDetailsElement>('.branch-picker')) {
+    mountBranchPicker(picker, signal);
+  }
   const finder = document.querySelector<HTMLDetailsElement>('[data-file-finder]');
   const query = finder ? mountFileFinder(finder, signal) : undefined;
   mountBrowseCount(signal);
@@ -204,19 +254,21 @@ export function mountRepositoryBrowser(signal: AbortSignal) {
     if (event.key === 't' && finder) { event.preventDefault(); finder.open = true; query?.focus(); }
   }, { signal });
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-sha]')) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-sha], [data-copy-branch]')) {
+    const branch = button.dataset.copyBranch;
+    button.hidden = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     button.addEventListener('click', async () => {
       const status = button.parentElement?.querySelector<HTMLElement>('[role=status]');
       clearTimeout(timer);
       try {
-        await navigator.clipboard.writeText(button.dataset.copySha!);
+        await navigator.clipboard.writeText(branch ?? button.dataset.copySha!);
         if (signal.aborted) return;
         if (status) status.textContent = 'Copied!';
       } catch {
         if (signal.aborted) return;
-        if (status) status.textContent = 'Copy failed. Copy the SHA from the link.';
+        if (status) status.textContent = branch === undefined ? 'Copy failed. Copy the SHA from the link.' : 'Copy failed. Select the branch name and copy it manually.';
       }
       timer = setTimeout(() => { if (status) status.textContent = ''; }, 4000);
     }, { signal });

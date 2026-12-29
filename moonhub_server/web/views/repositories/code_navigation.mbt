@@ -7,13 +7,20 @@ fn render_branch_picker(
   Html(b => {
     b <+
       "<details class=\"branch-picker\" data-dismissable><summary class=\"button-link secondary-button\"><span class=\"ui-icon\" data-icon=\"git-branch\" aria-hidden=\"true\"></span>\{navigation.refs.iter().find_first(item => item.0 == rev).map(item => item.1).unwrap_or(rev)}</summary><div class=\"branch-picker-panel\"><h3>Switch branches or tags</h3>"
-    for (value, label) in navigation.refs {
-      b <+
-        "<a href=\"\{base}?rev=\{@web_context.url_escape_path(value)}\">\{label}</a>"
-    }
     if navigation.refs.is_empty() {
       b <+
         "<p class=\"muted\">No branches or tags available. Browse the current revision.</p>"
+    } else {
+      b <+
+        "<input class=\"branch-picker-query\" type=\"search\" aria-label=\"Filter branches and tags\" placeholder=\"Filter branches and tags\" autocomplete=\"off\" hidden><div class=\"branch-picker-results\"><p class=\"branch-picker-status muted\" role=\"status\"></p>"
+      for (value, label) in navigation.refs {
+        let name = label
+          .split_once(": ")
+          .map_or(label, pair => pair.1.to_owned())
+        b <+
+          "<a data-branch-choice=\"\{name}\" href=\"\{base}?rev=\{@web_context.url_escape_path(value)}\">\{label}</a>"
+      }
+      b <+ "</div>"
     }
     b <+ "</div></details>"
   })
