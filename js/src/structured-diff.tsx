@@ -151,13 +151,15 @@ type Selection = { document: string; file: string; hunk: string; side: "old" | "
 
 // Keep the four-column tables (and spanning editor rows) intact. Only code is
 // translated; one native scrollbar owns the offset for each side of this block.
-function SplitScrollBlock({ children, enabled, label, offsets }: { children: ReactNode; enabled: boolean; label: string; offsets: Map<string, [number, number]> }) {
+function SplitScrollBlock({ children, enabled, label, offsetKey, offsets }: {
+  children: ReactNode; enabled: boolean; label: string; offsetKey: string; offsets: Map<string, [number, number]>;
+}) {
   const block = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = block.current!;
     const sides = ["old", "new"] as const;
     const bars = sides.map(side => node.querySelector<HTMLDivElement>(`.structured-scrollbar.${side}`)!);
-    const saved = offsets.get(label) ?? [0, 0];
+    const saved = offsets.get(offsetKey) ?? [0, 0];
     const sync = (index: number) => node.style.setProperty(`--split-${sides[index]}-offset`, `${-bars[index].scrollLeft}px`);
     let frame = 0;
     const measure = () => {
@@ -226,7 +228,7 @@ function SplitScrollBlock({ children, enabled, label, offsets }: { children: Rea
     measure();
     bars.forEach((bar, i) => { bar.scrollLeft = enabled ? saved[i] : 0; sync(i); });
     return () => {
-      offsets.set(label, enabled ? [bars[0].scrollLeft, bars[1].scrollLeft] : [0, 0]);
+      offsets.set(offsetKey, enabled ? [bars[0].scrollLeft, bars[1].scrollLeft] : [0, 0]);
       observer.disconnect(); cancelAnimationFrame(frame);
       ancestors.forEach(parent => parent.removeEventListener("toggle", schedule));
       node.removeEventListener("wheel", wheel);
@@ -235,7 +237,7 @@ function SplitScrollBlock({ children, enabled, label, offsets }: { children: Rea
       node.removeEventListener("touchend", touchEnd);
       node.removeEventListener("touchcancel", touchEnd);
     };
-  }, [enabled, children]);
+  }, [enabled, children, offsets, offsetKey]);
   return <div ref={block} className={`structured-scroll-block${enabled ? " unwrapped" : ""}`}>
     {children}
     <div className="structured-scrollbars">
@@ -556,8 +558,13 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
         const content = <>
           {!side && section.fallbacks.map(reason => <p key={reason}>Fallback: {reason}</p>)}
           {side || unified ? section.hunks.map(renderHunk)
-            : section.kind === "whole" ? section.hunks.map((hunk, index) => <SplitScrollBlock key={index} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>)
-            : <SplitScrollBlock offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
+            : section.kind === "whole" ? section.hunks.map((hunk, index) => {
+              // A merged server hunk can have several visible pieces with the same ID.
+              const anchor = hunk.rows.find(row => row.kind !== "context") ?? hunk.rows[0];
+              const key = JSON.stringify([file.id, section.id, hunk.id, anchor?.old?.number, anchor?.new?.number]);
+              return <SplitScrollBlock key={key} offsetKey={key} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>;
+            })
+            : <SplitScrollBlock offsetKey={JSON.stringify([file.id, section.id])} offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
         </>;
         return side ? <div key={section.id}>{content}</div> : <details open key={section.id} className="structured-declaration">
           <summary>{section.old_context && section.new_context && section.old_context !== section.new_context
