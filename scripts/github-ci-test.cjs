@@ -724,6 +724,7 @@ test('release can resume an untagged draft after verified deployment and ' + fai
         if (endpoint.endsWith('/releases') && method === 'GET') return [releases];
         if (endpoint.endsWith('/releases/2') && method === 'PATCH') {
           Object.assign(releases[1], body);
+          if (!body.tag_name) releases[1].tag_name = 'untagged-placeholder';
           return releases[1];
         }
         if (endpoint.endsWith('/releases/1')) return releases[0];
@@ -752,6 +753,8 @@ test('release can resume an untagged draft after verified deployment and ' + fai
     assert.deepEqual(writes, []);
     run('begin', { deferRecovery: true });
     assert.equal(writes.length, 1);
+    assert.equal(writes[0].body.tag_name, failedTag);
+    assert.equal(writes[0].body.target_commitish, failedCandidate);
     assert.equal(releases[1].tag_name, failedTag);
     assert.equal(releases[1].target_commitish, failedCandidate);
     assert.match(releases[1].body, /^Recovery source attempt: 2$/m);
