@@ -58,6 +58,13 @@ reordering, no structural changes and ignored-only content. EOL and final
 newline metadata are independent of hunks, as are Git modes and renames. An
 empty hunk list does not mean that a file did not change.
 
+For display, follow the new declaration order even when `reordered` is false.
+Place deletions after their preceding old-side match, leading deletions before
+the first match, or all deletions first if no matches survive. Hide unchanged
+sections only after ordering. A reorder has a single notice. Split keeps both
+columns for edits within files, reserving full width for file additions and
+deletions. Section and hunk IDs retain their original identities.
+
 Structured inline comments submit `document_id`, `file_id`, `hunk_id`,
 `diff_page`, `mode`, `ignore_comments`, `ignore_tests`, `context_lines`, plus the existing
 `version`, optional `commit`, `path`, `side`, `start_line`, `end_line` and `body`.

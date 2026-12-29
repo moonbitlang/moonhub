@@ -42,20 +42,11 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
         b <+
           "<p>Line endings: \{document.old_eol} → \{document.new_eol}. Final newline: \{(document.old_final_newline.unwrap_or(false)).to_string()} → \{(document.new_final_newline.unwrap_or(false)).to_string()}.</p>"
       }
-      if file_side is None && document.reordered {
-        b <+
-          "<p>Declaration order changed. Old: \{document.old_order.map(i => i.to_string()).join(" → ")}. New: \{document.new_order.map(i => i.to_string()).join(" → ")}.</p>"
+      if document.reordered {
+        b <+ "<p>\{@diff_protocol.reorder_notice}</p>"
       }
-      for section in document.sections {
-        if section.hunks.is_empty() && section.fallbacks.is_empty() {
-          continue
-        }
-        let side = match (file_side, section.kind) {
-          (Some(side), _) => Some(side)
-          (None, "inserted") => Some("new")
-          (None, "deleted") => Some("old")
-          _ => None
-        }
+      for section in document.display_sections() {
+        let side = file_side
         if side is None {
           b <+
             "<details open><summary>\{section.old_context.unwrap_or(section.new_context.unwrap_or("Changes"))}\{if section.old_context is Some(old) && section.new_context is Some(new) && old != new { " → " + new } else { "" }}</summary>"

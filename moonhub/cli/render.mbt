@@ -25,14 +25,7 @@ fn render_file_diff(diff : @diff_protocol.FileDiff) -> Unit {
     )
     println(terminal_text("\{document.status} · \{document.options.mode}"))
     if document.reordered {
-      println(
-        "Old declaration order: " +
-        document.old_order.map(i => i.to_string()).join(" → "),
-      )
-      println(
-        "New declaration order: " +
-        document.new_order.map(i => i.to_string()).join(" → "),
-      )
+      println(@diff_protocol.reorder_notice)
     }
     if document.ignore_reason is Some(reason) {
       println(terminal_text("Filtered: \{reason}"))
@@ -45,7 +38,7 @@ fn render_file_diff(diff : @diff_protocol.FileDiff) -> Unit {
         ),
       )
     }
-    for section in document.sections {
+    for section in document.display_sections() {
       println(
         terminal_text(
           "Declaration \{section.id} (\{section.kind}): \{section.old_context.unwrap_or("∅")} → \{section.new_context.unwrap_or("∅")}",
