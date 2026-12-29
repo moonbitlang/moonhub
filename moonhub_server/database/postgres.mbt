@@ -20,9 +20,16 @@ async fn[G] open_postgres(
     ssl_root_cert?=root_certificate,
     application_name="moonhub",
     options?=schema.map(schema => "-c search_path=" + schema),
+    // MoonHub keeps all locks and SET overrides strictly transaction-scoped
+    // (SET LOCAL / pg_advisory_xact_lock*), so preserving sessions avoids
+    // per-query active health checks and DISCARD ALL while retaining prepared
+    // statement caches across checkouts.
     pool=@pgpool.PoolConfig(
       connections,
       timeouts=@pgpool.Timeouts(wait_ms=Some(5000), create_ms=Some(5000)),
+      queue_mode=@pgpool.QueueMode::lifo(),
+      health_check=Passive,
+      reset_policy=PreserveSession,
     ),
   )
   let (pool, executor) = @pgpool.Pool::create(config)

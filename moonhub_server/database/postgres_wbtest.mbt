@@ -197,3 +197,75 @@ async test "PostgreSQL read snapshot errors and cancellation return the only con
     })
   })
 }
+
+///|
+async test "PostgreSQL pool preserves prepared statements across checkouts without leaking transaction settings" {
+  let cached_probe_sql =
+    // language = SQL
+    #|SELECT $1::bigint + 1 AS next_value
+  let count_prepared_sql =
+    // language = SQL
+    #|SELECT count(*)::bigint AS count
+    #|FROM pg_prepared_statements
+    #|WHERE statement = $1
+  let set_local_timeout_sql =
+    // language = SQL
+    #|SET LOCAL lock_timeout = '123ms'
+  let show_lock_timeout_sql =
+    // language = SQL
+    #|SELECT current_setting('lock_timeout') AS lock_timeout
+  @async.with_task_group(group => {
+    let db = open_configured_database(
+      group,
+      connections=1,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer db.close()
+    let pool_config = db.pool.config()
+    assert_eq(pool_config.health_check, Passive)
+    assert_eq(pool_config.reset_policy, PreserveSession)
+    assert_eq(pool_config.queue_mode, @pgpool.QueueMode::lifo())
+    let baseline_timeout : String = db
+      .query_one(show_lock_timeout_sql)
+      .get_name("lock_timeout")
+    assert_eq(
+      (
+        db.query_one(cached_probe_sql, params=[41L]).get_name("next_value") :
+        Int64),
+      42L,
+    )
+    assert_eq(
+      (
+        db.query_one(cached_probe_sql, params=[99L]).get_name("next_value") :
+        Int64),
+      100L,
+    )
+    let cached_count : Int64 = db
+      .query_one(count_prepared_sql, params=[cached_probe_sql])
+      .get_name("count")
+    assert_eq(cached_count, 1L)
+    let rejected = try {
+      db.with_transaction(tx => {
+        tx.batch_execute(set_local_timeout_sql)
+        assert_eq(
+          (tx.query_one(show_lock_timeout_sql).get_name("lock_timeout") : String),
+          "123ms",
+        )
+        raise @domain.BadRequest(message="abort transaction")
+      })
+      false
+    } catch {
+      @domain.BadRequest(_) => true
+      err => raise err
+    }
+    assert_true(rejected)
+    assert_eq(
+      (db.query_one(show_lock_timeout_sql).get_name("lock_timeout") : String),
+      baseline_timeout,
+    )
+    let cached_after_rollback : Int64 = db
+      .query_one(count_prepared_sql, params=[cached_probe_sql])
+      .get_name("count")
+    assert_eq(cached_after_rollback, 1L)
+  })
+}
