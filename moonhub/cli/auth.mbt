@@ -73,125 +73,81 @@ fn setup_instructions(server : String) -> String {
 }
 
 ///|
-fn is_windows_absolute_dir(path : StringView) -> Bool {
-  match path {
-    ['A'..<='Z' | 'a'..<='z', ':', '\\' | '/', ..] => true
-    ['\\', '\\', .. rest] | ['/', '/', .. rest] => {
-      let normalized = rest.to_owned().replace_all(old="/", new="\\")
-      guard normalized.split_once("\\") is Some((server, after_server)) else {
-        return false
-      }
-      if server.is_empty() || server == "." || server == ".." || server == "?" {
-        return false
-      }
-      let share = match after_server.split_once("\\") {
-        Some((name, _)) => name
-        None => after_server
-      }
-      !share.is_empty() && share != "." && share != ".."
-    }
-    _ => false
-  }
+fn invalid_credential_dir(is_windows : Bool) -> CliError {
+  Invalid(
+    if is_windows {
+      "XDG_CONFIG_HOME, APPDATA, USERPROFILE or HOME must name an absolute directory"
+    } else {
+      "HOME or XDG_CONFIG_HOME must name an absolute directory"
+    },
+  )
 }
 
 ///|
-fn normalize_windows_dir(path : String) -> String {
-  let normalized = path.replace_all(old="/", new="\\")
-  let trimmed = normalized.trim_end(chars="\\").to_owned()
-  match trimmed {
-    ['A'..<='Z' | 'a'..<='z', ':'] => trimmed + "\\"
-    _ => trimmed
+fn select_credential_root(
+  is_windows : Bool,
+  get_env : (String) -> String?,
+) -> (String, Bool) raise CliError {
+  let non_empty = (name : String) => {
+    get_env(name).filter(value => !value.is_empty())
   }
-}
-
-///|
-fn join_windows(base : String, child : String) -> String {
-  if base.has_suffix("\\") {
-    base + child
-  } else {
-    base + "\\" + child
+  match non_empty("XDG_CONFIG_HOME") {
+    Some(value) => (value, false)
+    None if is_windows =>
+      match non_empty("APPDATA") {
+        Some(value) => (value, false)
+        None =>
+          match non_empty("USERPROFILE") {
+            Some(value) => (value, true)
+            None =>
+              match non_empty("HOME") {
+                Some(value) => (value, true)
+                None => raise invalid_credential_dir(true)
+              }
+          }
+      }
+    None =>
+      match non_empty("HOME") {
+        Some(value) => (value, true)
+        None => raise invalid_credential_dir(false)
+      }
   }
 }
 
 ///|
 fn resolve_credential_paths(
-  is_windows : Bool,
   get_env : (String) -> String?,
-) -> (String, String) raise CliError {
-  let non_empty = (name : String) => {
-    get_env(name).filter(value => !value.is_empty())
+) -> (@path.Path, @path.Path) raise CliError {
+  let is_windows = @async.platform is Windows
+  let (base, append_dot_config) = select_credential_root(is_windows, get_env)
+  let base_path = @path.Path(base)
+  guard base_path.is_absolute() else {
+    raise invalid_credential_dir(is_windows)
   }
-  if is_windows {
-    let invalid = "XDG_CONFIG_HOME, APPDATA, USERPROFILE or HOME must name an absolute directory"
-    let root = match non_empty("XDG_CONFIG_HOME") {
-      Some(value) => {
-        guard is_windows_absolute_dir(value) else { raise Invalid(invalid) }
-        normalize_windows_dir(value)
-      }
-      None =>
-        match non_empty("APPDATA") {
-          Some(value) => {
-            guard is_windows_absolute_dir(value) else { raise Invalid(invalid) }
-            normalize_windows_dir(value)
-          }
-          None => {
-            let home = match non_empty("USERPROFILE") {
-              Some(value) => Some(value)
-              None => non_empty("HOME")
-            }
-            match home {
-              Some(value) => {
-                guard is_windows_absolute_dir(value) else {
-                  raise Invalid(invalid)
-                }
-                join_windows(normalize_windows_dir(value), ".config")
-              }
-              None => raise Invalid(invalid)
-            }
-          }
-        }
-    }
-    let directory = join_windows(root, "moonhub")
-    return (directory, join_windows(directory, "auth.json"))
-  }
-  let invalid = "HOME or XDG_CONFIG_HOME must name an absolute directory"
-  let root = match non_empty("XDG_CONFIG_HOME") {
-    Some(value) => {
-      guard value.has_prefix("/") else { raise Invalid(invalid) }
-      value.trim_end(chars="/").to_owned()
-    }
-    None =>
-      match non_empty("HOME") {
-        Some(value) => {
-          guard value.has_prefix("/") else { raise Invalid(invalid) }
-          value.trim_end(chars="/").to_owned() + "/.config"
-        }
-        None => raise Invalid(invalid)
-      }
-  }
-  let directory = root + "/moonhub"
-  (directory, directory + "/auth.json")
+  let root = if append_dot_config { base_path / ".config" } else { base_path }
+  let directory = root / "moonhub"
+  (directory, directory / "auth.json")
 }
 
 ///|
-fn credential_paths() -> (String, String) raise CliError {
-  resolve_credential_paths(@async.platform is Windows, @env.get_env_var)
+fn credential_paths() -> (@path.Path, @path.Path) raise CliError {
+  resolve_credential_paths(@env.get_env_var)
 }
 
 ///|
 async fn read_credentials() -> (String, String)? {
   let (_, path) = credential_paths()
-  if !@fs.exists(path) {
+  if !@fs.exists(path.0) {
     return None
   }
-  guard @fs.kind(path, follow_symlink=false) is Regular &&
-    @fs.file_size(path) <= 4096L else {
+  guard @fs.kind(path.0, follow_symlink=false) is Regular &&
+    @fs.file_size(path.0) <= 4096L else {
     raise Invalid(
       "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
     )
   }
   let config : AuthConfig = @json.from_json(
-    @json.parse(@fs.read_file(path).text()),
+    @json.parse(@fs.read_file(path.0).text()),
   ) catch {
     _ =>
       raise Invalid(
@@ -261,8 +217,8 @@ async fn run_auth(
   }
   if action == "logout" {
     let (_, file) = credential_paths()
-    if @fs.exists(file) {
-      @fs.remove(file)
+    if @fs.exists(file.0) {
+      @fs.remove(file.0)
     }
     println("Signed out locally.")
     return
@@ -279,16 +235,16 @@ async fn run_auth(
   let mut saved_path = ""
   if action == "login" {
     let (directory, path) = credential_paths()
-    saved_path = path
-    if @fs.exists(directory) {
-      guard @fs.kind(directory, follow_symlink=false) is Directory else {
+    saved_path = path.0
+    if @fs.exists(directory.0) {
+      guard @fs.kind(directory.0, follow_symlink=false) is Directory else {
         raise Invalid("credential directory must not be a symlink")
       }
     } else {
-      @fs.mkdir(directory, recursive=true, permission=0o700)
+      @fs.mkdir(directory.0, recursive=true, permission=0o700)
     }
     if !(@async.platform is Windows) {
-      @fs.chmod(directory, 0o700)
+      @fs.chmod(directory.0, 0o700)
     }
     guard @env.rand(16) is Some(random) else {
       raise Invalid("secure randomness unavailable")
@@ -297,8 +253,7 @@ async fn run_auth(
     for byte in random {
       suffix.write_string(byte.to_int().to_string(radix=16))
     }
-    let sep = if @async.platform is Windows { "\\" } else { "/" }
-    let temporary = directory + sep + "auth.pending." + suffix.to_string()
+    let temporary = (directory / ("auth.pending." + suffix.to_string())).0
     errdefer (@fs.remove(temporary) catch { _ => () })
     @fs.write_file(
       temporary,
@@ -309,7 +264,7 @@ async fn run_auth(
       create_mode=CreateNew,
       permission=0o600,
     )
-    @fs.rename(temporary, path, replace=true)
+    @fs.rename(temporary, path.0, replace=true)
   }
   if options.flags.get("json").unwrap_or(false) {
     println(user.stringify())
