@@ -1,5 +1,5 @@
 import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler";
-import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion, validRepoPath } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
+import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -797,9 +797,10 @@ function reviewedFileURL(repo: string | undefined, manifest: Manifest, file: Fil
   if (!repo || file.path_error || file.old_mode === "160000" || file.new_mode === "160000") return;
   const deleted = file.status === "D";
   const path = deleted ? file.old_path : file.new_path;
-  if (!validRepoPath(path)) return;
+  const segments = path.split("/");
+  if (path.includes("\\") || segments.some(part => !part || part === "." || part === "..")) return;
   const sha = deleted ? manifest.base_sha : manifest.head_sha;
-  return `${repo}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `${repo}/blob/${sha}/${segments.map(encodeURIComponent).join("/")}`;
 }
 
 function fileURL(host: HTMLElement, options: Options, item: IndexedFile) {
