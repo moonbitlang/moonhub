@@ -1,5 +1,5 @@
 import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler";
-import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
+import { semanticDisplayOrder, reorderNotice, defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -459,8 +459,13 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     }
   }, [result, loading]);
   const hidden = loader.hiddenLines.get(file.id);
-  const doc = useMemo(() => result?.document && {
-    ...result.document, sections: visibleSections(result.document.sections, hidden),
+  const doc = useMemo(() => {
+    const doc = result?.document;
+    if (!doc) return;
+    const sections = doc.kind === "top_level"
+      ? Array.from(semanticDisplayOrder(doc.sections.map(s => s.kind), doc.old_order, doc.new_order), (i: number) => doc.sections[i])
+      : doc.sections;
+    return { ...doc, sections: visibleSections(sections, hidden) };
   }, [result, hidden]);
   const fileSide = file.status === "A" ? "new" : file.status === "D" ? "old" : undefined;
   const retry = () => { setManual(loader); setAttempt(a => a + 1); };
@@ -476,9 +481,9 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     {doc && result && <>
       {!fileSide && doc.old_eol !== doc.new_eol && <p>Line endings: {doc.old_eol} → {doc.new_eol}.</p>}
       {!fileSide && doc.old_final_newline !== doc.new_final_newline && <p>Final newline: {String(doc.old_final_newline ?? "absent")} → {String(doc.new_final_newline ?? "absent")}.</p>}
-      {!fileSide && doc.reordered && <p data-change tabIndex={-1}>Declaration order changed: {doc.old_order.join(" → ")} to {doc.new_order.join(" → ")}</p>}
+      {doc.reordered && <p data-change tabIndex={-1}>{reorderNotice()}</p>}
       {doc.sections.filter(section => section.hunks.length > 0 || section.fallbacks.length > 0).map(section => {
-        const side = fileSide ?? (section.kind === "inserted" ? "new" : section.kind === "deleted" ? "old" : undefined);
+        const side = fileSide;
         const gaps = contextGaps(section);
         const gapRow = (index: number) => {
           const gap = gaps.get(index);
