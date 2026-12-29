@@ -1,6 +1,10 @@
 ///|
 pub let app_module : @moonback.Module = Module(ctx => {
   let config = ctx.config()
+  let metrics = config
+    .get_custom(@web_context.http_metrics_key)
+    .unwrap_or_else(() => @web_context.HttpMetrics::new())
+  ctx.add_middleware(@web_context.http_observability_middleware(metrics))
   ctx.use_(pipeline_dependencies_module)
   guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")
@@ -24,7 +28,16 @@ pub let app_module : @moonback.Module = Module(ctx => {
     "/twirp/github.actions.results.api.v1.CacheService",
     App(cache_rpc_app_module, config~),
   )
-  ctx.mount("/", App(app_main_module, config~))
+  ctx.mount(
+    "/",
+    App(
+      Module(sub => {
+        sub.provide(@web_context.http_metrics_key, metrics)
+        sub.use_(app_main_module)
+      }),
+      config~,
+    ),
+  )
 })
 
 ///|

@@ -78,6 +78,11 @@ async test "all shell breadcrumbs link to existing sections and identify the cur
           ["/-/admin/settings/ssh", "/-/admin/settings/mail"],
         ),
         (
+          "/-/admin/settings/metrics",
+          "Performance",
+          ["/-/admin/settings/ssh", "/-/admin/settings/metrics"],
+        ),
+        (
           "/-/admin/pipelines/providers",
           "Pipeline providers",
           ["/-/admin/settings/ssh", "/-/admin/pipelines/providers"],
