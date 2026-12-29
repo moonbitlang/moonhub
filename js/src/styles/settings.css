@@ -209,15 +209,32 @@
   font-weight: 600;
 }
 .ssh-address-fields:disabled input { color: var(--color-muted); background: var(--color-surface-subtle); }
-.ssh-address-details { display: grid; gap: 16px; margin: 0; }
-.ssh-address-details dt { color: var(--color-muted); font-size: 12px; }
-.ssh-address-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.ssh-address-details, .metrics-overview { display: grid; gap: 16px; margin: 0; }
+.ssh-address-details dt, .metrics-overview dt { color: var(--color-muted); font-size: 12px; }
+.ssh-address-details dd, .metrics-overview dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .ssh-internal-address { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--color-border); }
 .mail-settings { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--color-border); }
 .ssh-internal-address h2, .mail-settings h2 { margin-bottom: 16px; }
 .mail-settings button, .ssh-address-settings button { justify-self: start; }
 .mail-advanced { padding-top: 16px; border-top: 1px solid var(--color-border); }
 .mail-advanced summary { color: var(--color-muted); cursor: pointer; font-size: 13px; font-weight: 500; }
+
+.site-metrics { font-variant-numeric: tabular-nums; }
+.site-metrics .page-heading > :first-child { flex: 1 1 24rem; min-width: 0; }
+.site-metrics .heading-actions { white-space: nowrap; }
+.site-metrics .panel + .panel { margin-top: 28px; }
+.site-metrics .panel > h2 { margin-bottom: 12px; }
+.site-metrics .panel > p { margin-bottom: 12px; }
+.metrics-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.site-metrics td { white-space: nowrap; }
+.site-metrics td code { display: block; min-width: 18ch; white-space: normal; }
+@media (max-width: 1000px) {
+  .metrics-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .metrics-overview { grid-template-columns: 1fr; }
+  .site-metrics td time { display: block; width: 18ch; white-space: normal; }
+}
 
 .provider-access-summary { overflow-wrap: anywhere; }
 .provider-execution-workers { margin-top: 32px; }

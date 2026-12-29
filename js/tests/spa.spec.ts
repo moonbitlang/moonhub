@@ -253,6 +253,33 @@ test('a rejected reply stays available after its thread leaves the current filte
   await expect(body).toHaveValue(draft);
 });
 
+test('performance keeps the slow threshold and section spacing after sorting', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/-/admin/settings/metrics');
+  await hydrated(page);
+  const title = page.getByRole('heading', { name: 'Recent slow requests (≥ 250 ms)' });
+  await expect(title).toBeVisible();
+  await page.getByRole('link', { name: 'P99', exact: true }).click();
+  await expect(page).toHaveURL(/metrics\?sort=p99$/);
+  await expect(title).toBeVisible();
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const trail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
+    expect(await trail.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const hour = page.getByRole('region', { name: 'Hourly latency trend' }).locator('time').first();
+    expect((await hour.boundingBox())!.width).toBeLessThan(width);
+    const sections = await page.locator('main section').evaluateAll(nodes => nodes.map(node => {
+      const { top, bottom } = node.getBoundingClientRect();
+      return { top, bottom };
+    }));
+    expect(sections).toHaveLength(4);
+    for (let i = 1; i < sections.length; i++) {
+      expect(sections[i].top - sections[i - 1].bottom).toBeGreaterThanOrEqual(16);
+    }
+  }
+});
+
 test('header breadcrumbs navigate settings and remain available on mobile', async ({ page }) => {
   await signIn(page);
   const trail = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });

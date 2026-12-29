@@ -450,7 +450,7 @@ html:has(.global-navigation[open]) { overflow: hidden; }
   .mobile-menu-button { display: inline-flex; }
   html[data-ui-enhanced] [hidden][data-sidebar-open] { display: inline-flex !important; }
   .site-header .breadcrumbs { order: 4; grid-column: 1 / -1; overflow-x: auto; }
-  .site-header .breadcrumbs li { flex-shrink: 0; }
+  .site-header .breadcrumbs li:last-child { flex-shrink: 0; }
   .site-header .breadcrumbs a { max-width: 65vw; }
   .account-name, .account-menu > summary > .ui-icon { display: none; }
   .account-menu > summary { min-width: 44px; min-height: 44px; justify-content: center; }
@@ -464,4 +464,8 @@ html:has(.global-navigation[open]) { overflow: hidden; }
     grid-column: 1 / 3;
     gap: 8px;
   }
+}
+@media (max-width: 360px) {
+  .site-header .breadcrumbs { font-size: 13px; }
+  .site-header .breadcrumbs a { padding-inline: 2px; }
 }
