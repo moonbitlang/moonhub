@@ -52,7 +52,10 @@ moonx moonbit-community/gen_version@0.0.3 -i moonhub/moon.mod -o moonhub/cli/ver
 ```
 
 A version-only `moon.mod` bump, including the matching generated CLI version,
-skips the expensive jobs. Other source changes still select their usual jobs.
+selects the Mooncakes package job for publishable modules. Changes to the
+publishable modules, skill or packaging tooling also select that job. It uses
+the latest immutable release as the version baseline, so it checks versions
+already staged on `development` as well as bumps in the PR.
 Dependency changes in `moon.mod` run every affected job. The frontend asset
 build remains in Linux CI because Web route tests consume the generated assets.
 TypeScript and browser checks run in the frontend job, so JavaScript-only changes do
@@ -130,11 +133,12 @@ the Windows runner bundle when the release updates runners. The same
 workflow then publishes the tested images, deploys and verifies the SHA,
 publishes to Mooncakes, and publishes a GitHub Release for that commit. See the
 [CLI release, approval and retry commands](../deploy/github-cd.md#publish-from-the-cli).
-If AMI cold testing fails after production health verification, the next release
+If AMI cold testing or Mooncakes publication fails after production health
+verification, the next application release
 may resume the existing untagged draft when its failed run is complete, its
-candidate is an ancestor of the new candidate, and its only publication failure
-was runner AMI cold testing. The workflow retains the original draft reservation
-and retargets it to the newly tested candidate after production approval.
+candidate is an ancestor of the new candidate, and the failed attempt reached
+the corresponding publication step. The workflow retargets the draft after
+production approval and verification of the new deployment.
 
 The `Mooncakes version` job compares the nine publishable module manifests and
 `skills/moonhub.version` with the last successful release. Changed module versions must
@@ -142,6 +146,11 @@ increase SemVer precedence over the baseline and registry history, including
 yanked versions. An existing version from a partial attempt is accepted after
 verifying its packaged contents. Skill publication also verifies the existing
 registry contents on retry. Modules publish in dependency order before the skill.
+Both Development and Release CI extract the pending Mooncakes ZIPs and run
+the pinned compiler outside the source workspace. The check resolves unchanged
+dependencies through Mooncakes and makes each successfully checked pending ZIP
+available to subsequent modules in a temporary local index and cache. The
+production job repeats the package validation through `moon publish`.
 
 ## Repository settings
 

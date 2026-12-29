@@ -1,6 +1,6 @@
 const { execFileSync } = require('node:child_process');
 const { moduleVersion } = require('./check-mooncakes-version.cjs');
-const { dependencies, modules } = require('./workspace-modules.cjs');
+const { dependencies, modules, published } = require('./workspace-modules.cjs');
 
 const cliManifest = `${modules.cli.directory}/moon.mod`;
 const cliVersion = `${modules.cli.directory}/cli/version.mbt`;
@@ -54,6 +54,15 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
     'ssh.mbt', 'ssh_wbtest.mbt', 'moonhub.mbt', 'moonhub_wbtest.mbt', 'moon.pkg', 'moon.pkg.json',
   ];
   const cliDirectories = ['cli', ...dependencies.cli].map(key => modules[key].directory + '/');
+  const mooncakesDirectories = [...Object.values(published).map(({ directory }) => directory + '/'), 'skills/moonhub/'];
+  const mooncakesInputs = [
+    'moon.work', '.gitignore', '.moonignore', 'README.md', 'skills/moonhub.version',
+    '.github/workflows/development.yml', '.github/workflows/release.yml', '.github/workflows/ci.yml',
+    'deploy/base.Dockerfile', 'deploy/install-moonbit.sh', 'deploy/mooncakes-release.sh',
+    'scripts/check-mooncakes-version.cjs', 'scripts/check-mooncakes-skill-version.cjs',
+    'scripts/check-mooncakes-packages.cjs', 'scripts/github-release.cjs', 'scripts/workspace-modules.cjs',
+    'scripts/development-ci-changes.cjs',
+  ];
   const windowsInputs = [
     '.github/workflows/development.yml', '.github/workflows/ci.yml', 'deploy/base.Dockerfile',
     'scripts/test-windows-cli.ps1', 'scripts/cli-wasm-smoke.cjs', 'scripts/resolve-dependencies.cjs',
@@ -80,6 +89,7 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
       matchesPath(file, frontendDirectories, frontendWorkflow)),
     windows: moonModDependencyChange || source.some(file =>
       matchesPath(file, cliDirectories, windowsInputs)),
+    mooncakes: files.some(file => matchesPath(file, mooncakesDirectories, mooncakesInputs)),
   };
 }
 

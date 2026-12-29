@@ -13,6 +13,7 @@ const {
   publishedPackageMatches,
 } = require('./check-mooncakes-version.cjs');
 const { checkBump: checkMooncakesSkillBump, checkRegistry: checkMooncakesSkillRegistry } = require('./check-mooncakes-skill-version.cjs');
+const { registryDependencies } = require('./check-mooncakes-packages.cjs');
 
 const root = path.resolve(__dirname, '..');
 const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
@@ -142,9 +143,19 @@ test('Mooncakes skill releases use immutable SemVer versions and detect publicat
 
 test('release checks the registry and exact skill contents before and after approval', () => {
   assert.match(ci, /mooncakes-release\.sh check "\$RELEASE_BASELINE"/);
+  assert.match(development, /scripts\/github-release\.cjs package-baseline[\s\S]*mooncakes-release\.sh check "\$RELEASE_BASELINE"/);
   assert.match(releaseWorkflow, /mooncakes-release\.sh publish "\$EXPECTED_BASELINE"/);
   assert.match(mooncakesRelease, /moonx moonbit-community\/skills list --json[\s\S]*--check-registry[\s\S]*diff -ru skills\/moonhub/);
-  assert.match(mooncakesRelease, /if \[\[ "\$mode" == check \]\]; then\n  exit 0\nfi[\s\S]*moonx moonbit-community\/skills --moon-home "\$MOON_HOME" publish skills\/moonhub/);
+  assert.match(mooncakesRelease, /if \[\[ "\$mode" == check \]\]; then[\s\S]*node scripts\/check-mooncakes-packages\.cjs[\s\S]*exit 0\nfi[\s\S]*moonx moonbit-community\/skills --moon-home "\$MOON_HOME" publish skills\/moonhub/);
+});
+
+test('staged registry metadata preserves the packaged dependency pins', () => {
+  assert.deepEqual({ ...registryDependencies('import {\n  "a/b@0.1.0", // comment\n  "x/y@1.0.0-rc.1+build",\n}') }, {
+    'a/b': '0.1.0', 'x/y': '1.0.0-rc.1+build',
+  });
+  assert.deepEqual({ ...registryDependencies('name = "a/b"\n') }, {});
+  assert.throws(() => registryDependencies('import { "a/b", }'), /Expected a versioned registry dependency/);
+  assert.throws(() => registryDependencies('import { "a/b@0.1.0", "a/b@0.1.1", }'), /Duplicate registry dependency/);
 });
 
 test('Mooncakes release retries skip verified uploads and publish the remaining artifacts in order', () => {
@@ -170,6 +181,12 @@ test('Mooncakes release retries skip verified uploads and publish the remaining 
     fs.writeFileSync(path.join(bin, 'moonc'), '#!/bin/sh\necho v1.0.0+test\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh
 if [ "$1" = -p ]; then echo "shared_types domain api diff_protocol io runner_protocol runner_runtime runner cli"; exit 0; fi
+if [ "$1" = scripts/check-mooncakes-packages.cjs ]; then
+  shift 2
+  printf '%s\\n' "$@" > "$CHECKED"
+  test "$FAIL_MODULE" != archive
+  exit $?
+fi
 case "$1 $2" in
   *check-mooncakes-version.cjs" --detect-bump") echo publish=true ;;
   *check-mooncakes-version.cjs" --prepare-publish")
@@ -197,18 +214,21 @@ echo skill >> "$PUBLISHED"
 `, { mode: 0o755 });
     const published = path.join(fixture, 'published');
     const uploaded = path.join(fixture, 'uploaded');
+    const checked = path.join(fixture, 'checked');
     fs.writeFileSync(published, '');
     fs.writeFileSync(uploaded, '');
     const run = (mode, fail = '') => spawnSync('bash', [path.join(root, 'deploy/mooncakes-release.sh'), mode, sha], {
       cwd: source, encoding: 'utf8', env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, GITHUB_WORKSPACE: source,
         RUNNER_TEMP: fixture, MOONCAKES_CREDENTIALS: 'fixture-token', PUBLISHED: published,
-        UPLOADED: uploaded, FAIL_MODULE: fail,
+        UPLOADED: uploaded, CHECKED: checked, FAIL_MODULE: fail,
       },
     });
     const check = run('check');
     assert.equal(check.status, 0, check.stderr);
     assert.equal(fs.readFileSync(published, 'utf8'), '');
+    assert.equal(fs.readFileSync(checked, 'utf8'), Object.values(moonhubModules).map(({ directory }) => directory).join('\n') + '\n');
+    assert.notEqual(run('check', 'archive').status, 0);
     assert.notEqual(run('publish', 'moonhub_runner_protocol').status, 0);
     assert.equal(fs.readFileSync(published, 'utf8'), 'moonhub_shared_types\nmoonhub_domain\nmoonhub_api\nmoonhub_diff_protocol\nmoonhub_io\nmoonhub_runner_protocol\n');
     fs.writeFileSync(published, '');
@@ -537,6 +557,9 @@ test('release drafts prevent competing publication and retries preserve exact re
         assert.fail(`Unexpected request ${method} ${endpoint}`);
       },
     });
+    run('package-baseline', { GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'development' });
+    assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\n`);
+    fs.writeFileSync(output, '');
     run('baseline');
     assert.equal(fs.readFileSync(output, 'utf8'), `sha=${baseline}\nupdate-runners=false\nrunner-platforms=\nrunner-only=false\n`);
     fs.writeFileSync(output, '');
@@ -635,7 +658,8 @@ test('release drafts prevent competing publication and retries preserve exact re
   }
 });
 
-test('release can resume an untagged draft after a verified deployment and runner AMI cold-test failure', () => {
+for (const failedStep of ['Build and cold-test runner AMIs', 'Publish Mooncakes modules and skill']) {
+test('release can resume an untagged draft after verified deployment and ' + failedStep + ' failure', () => {
   const baseline = 'a'.repeat(40);
   const failedCandidate = 'b'.repeat(40);
   const candidate = 'c'.repeat(40);
@@ -654,11 +678,15 @@ test('release can resume an untagged draft after a verified deployment and runne
     ];
     const tags = new Map([[`moonhub-release-${baseline}`, baseline]]);
     const writes = [];
-    const run = mode => release(mode, {
+    let sourceWorkflow = '.github/workflows/release.yml';
+    let sourceHealth = 'success';
+    let sourceStatus = 'completed';
+    const run = (mode, { deferRecovery, ...extra } = {}) => release(mode, {
+      deferRecovery,
       env: { GITHUB_REPOSITORY: 'moonbitlang/moonhub', GITHUB_REF: 'refs/heads/development',
         GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: candidate, GITHUB_OUTPUT: output,
         GITHUB_RUN_ID: '789', GITHUB_SERVER_URL: 'https://github.com', RELEASE_BASELINE_SHA: baseline,
-        EXPECTED_BASELINE: baseline },
+        EXPECTED_BASELINE: baseline, ...extra },
       git: (command, args) => {
         assert.equal(command, 'git');
         if (args[0] === 'merge-base') {
@@ -681,13 +709,17 @@ test('release can resume an untagged draft after a verified deployment and runne
         if (endpoint.endsWith('/deployment-branch-policies')) return [{ branch_policies: [{ name: 'development', type: 'branch' }] }];
         if (endpoint.endsWith('/actions/workflows')) return [{ workflows: [] }];
         if (endpoint.endsWith('/actions/runs/789/approvals')) return [{ state: 'approved', environments: [{ id: 7 }] }];
-        if (endpoint.endsWith('/actions/runs/456')) return {
-          status: 'completed', conclusion: 'failure', event: 'workflow_dispatch',
-          head_branch: 'development', head_sha: failedCandidate,
+        if (endpoint.endsWith('/actions/runs/456') || endpoint.endsWith('/actions/runs/456/attempts/2')) return {
+          status: endpoint.endsWith('/attempts/2') ? 'completed' : sourceStatus,
+          conclusion: 'failure', event: 'workflow_dispatch',
+          head_branch: 'development', head_sha: failedCandidate, path: sourceWorkflow, run_attempt: 2,
         };
-        if (endpoint.endsWith('/actions/runs/456/jobs')) return [{ jobs: [{ name: 'Publish to production', steps: [
-          { name: 'Require verified production health', conclusion: 'success' },
-          { name: 'Build and cold-test runner AMIs', conclusion: 'failure' },
+        if (endpoint.endsWith('/actions/runs/456/attempts/2/jobs')) return [{ jobs: [{ name: 'Publish to production', conclusion: 'failure', steps: [
+          { name: 'Deploy and verify the release SHA', conclusion: 'success' },
+          { name: 'Require verified production health', conclusion: sourceHealth },
+          { name: 'Reserve application release', conclusion: 'success' },
+          { name: failedStep, conclusion: 'failure' },
+          { name: 'Publish GitHub Release', conclusion: 'skipped' },
         ] }] }];
         if (endpoint.endsWith('/releases') && method === 'GET') return [releases];
         if (endpoint.endsWith('/releases/2') && method === 'PATCH') {
@@ -706,19 +738,45 @@ test('release can resume an untagged draft after a verified deployment and runne
       },
     });
 
+    sourceWorkflow = '.github/workflows/other.yml';
+    assert.throws(() => run('check'), /not tied to a completed failed development Release run/);
+    sourceWorkflow = '.github/workflows/release.yml';
+    sourceHealth = 'failure';
+    assert.throws(() => run('check'), /after verified deployment/);
+    sourceHealth = 'success';
+    assert.throws(() => run('check', { RUNNER_ONLY: 'true' }), /pending application release/);
+    tags.set(tag, baseline);
+    assert.throws(() => run('check'), /release tag points to a different commit/);
+    tags.delete(tag);
     run('check');
     assert.deepEqual(writes, []);
+    run('begin', { deferRecovery: true });
+    assert.equal(writes.length, 1);
+    assert.equal(releases[1].tag_name, failedTag);
+    assert.equal(releases[1].target_commitish, failedCandidate);
+    assert.match(releases[1].body, /^Recovery source attempt: 2$/m);
+    const pinnedBody = releases[1].body;
+    releases[1].body += 'Recovery source attempt: 3\n';
+    assert.throws(() => run('check'), /invalid recovery attempt/);
+    releases[1].body = pinnedBody;
+    sourceStatus = 'queued';
+    run('check');
+    run('begin', { deferRecovery: true });
+    assert.equal(writes.length, 1);
     run('begin');
     assert.equal(releases[1].tag_name, tag);
     assert.equal(releases[1].target_commitish, candidate);
-    assert.match(releases[1].body, /Resumed after runner AMI cold-test failure/);
-    assert.equal(writes.length, 1);
-    assert.equal(writes[0].method, 'PATCH');
-    assert.equal(writes[0].endpoint, 'repos/moonbitlang/moonhub/releases/2');
+    assert.match(releases[1].body, failedStep.startsWith('Build')
+      ? /Resumed after runner AMI cold-test failure/ : /Resumed after Mooncakes publication failure/);
+    assert.deepEqual(writes.map(({ method, endpoint }) => [method, endpoint]), [
+      ['PATCH', 'repos/moonbitlang/moonhub/releases/2'],
+      ['PATCH', 'repos/moonbitlang/moonhub/releases/2'],
+    ]);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
 });
+}
 
 test('release publishing requires the tested checkout and uses one immutable tag per attempt', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ecr-publish-'));
@@ -836,7 +894,7 @@ test('development PR cancellation and production serialization have independent 
 test('Development required accepts only checks selected by the successful change detector', () => {
   const gate = development.match(/      - name: Require all development checks to succeed[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(gate);
-  const areas = ['linux', 'postgres', 'frontend', 'windows'];
+  const areas = ['linux', 'postgres', 'frontend', 'mooncakes', 'windows'];
   const jobs = [
     { id: 'linux', area: 'linux', resultVar: 'LINUX_RESULT' },
     { id: 'linux-runner-bundle', area: 'linux', resultVar: 'LINUX_RUNNER_BUNDLE_RESULT' },
@@ -844,6 +902,7 @@ test('Development required accepts only checks selected by the successful change
     { id: 'linux-server', area: 'linux', resultVar: 'LINUX_SERVER_RESULT' },
     { id: 'postgres', area: 'postgres', resultVar: 'POSTGRES_RESULT' },
     { id: 'frontend', area: 'frontend', resultVar: 'FRONTEND_RESULT' },
+    { id: 'mooncakes', area: 'mooncakes', resultVar: 'MOONCAKES_RESULT' },
     { id: 'windows', area: 'windows', resultVar: 'WINDOWS_RESULT' },
   ];
   assert.ok(development.includes('needs: [changes, ' + jobs.map(job => job.id).join(', ') + ']'));
