@@ -15,7 +15,7 @@
   background: var(--color-surface);
   box-shadow: var(--shadow-menu);
 }
-.repo-clone[open] > .repo-clone-panel { animation: menu-pop-in var(--motion-fast) var(--motion-ease); }
+.repo-clone[open] > .repo-clone-panel { animation: panel-fade-in var(--motion-fast) var(--motion-ease); }
 .repo-clone-panel [data-clone-address] + [data-clone-address] { margin-block-start: 10px; }
 .repo-clone-label { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
 .repo-clone-field {
@@ -246,7 +246,6 @@ a.file-link:hover { color: var(--color-accent); }
   background: var(--color-surface);
   box-shadow: var(--shadow-menu);
 }
-.repo-clone[open] > .repo-clone-panel { animation: menu-pop-in var(--motion-fast) var(--motion-ease); }
 @supports (left: anchor(center)) {
   .commit-actions > summary { anchor-name: --commit-actions-trigger; }
   .commit-actions-panel {

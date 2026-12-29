@@ -50,7 +50,7 @@ body {
 }
 ::selection { color: #123866; background: #dbeaff; }
 input, textarea { caret-color: var(--color-accent); }
-a { color: var(--color-accent); text-decoration: none; text-underline-offset: 3px; transition: color var(--motion-fast) var(--motion-ease); }
+a { color: var(--color-accent); text-decoration: none; text-underline-offset: 3px; }
 a:hover { color: var(--color-accent-hover); text-decoration: underline; }
 :is(a, button, summary, input, select, textarea):focus-visible {
   outline: 2px solid var(--color-accent);
@@ -108,11 +108,11 @@ html[data-ui-enhanced] [hidden][data-sidebar-collapse] {
   to { opacity: 1; }
 }
 @keyframes menu-pop-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes menu-pop-up {
-  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
