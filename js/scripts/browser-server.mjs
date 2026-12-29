@@ -57,6 +57,15 @@ try {
   git(['update-ref', 'refs/heads/workspace-feature', diffHead]);
   const singleTree = (files) => git(['mktree'], Object.entries(files).map(([name, value]) =>
     `${name === 'metadata.txt' && value.startsWith('after') ? '100755' : '100644'} blob ${git(['hash-object', '-w', '--stdin'], value)}\t${JSON.stringify(name)}\n`).join(''));
+  const groupedTree = version => {
+    const api = name => singleTree({ 'pkg.generated.mbti': version, [name + '.mbt']: version });
+    const core = git(['mktree'], `040000 tree ${api('calc_rat')}\tcalc_rat\n040000 tree ${api('compute')}\tcompute\n`);
+    const files = singleTree(Object.fromEntries(Array.from({ length: 99 }, (_, i) => [`a-${i}.txt`, version])));
+    return git(['mktree'], git(['ls-tree', files]) + `\n040000 tree ${core}\tcore\n`);
+  };
+  const groupedBase = git(['commit-tree', groupedTree('before'), '-p', 'master', '-m', 'Grouped base']);
+  const groupedHead = git(['commit-tree', groupedTree('after'), '-p', groupedBase, '-m', 'Grouped files']);
+  git(['update-ref', 'refs/heads/moondiff-tree', groupedHead]);
   const historyTree = (guide, child, flags) => {
     const notes = singleTree({ 'child.txt': child });
     const files = singleTree({ '说明 [1].txt': guide, '说明 1.txt': 'unchanged\n', 'flags.txt': flags });

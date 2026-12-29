@@ -246,6 +246,10 @@ file lists, options and selected-file contents.
 
 ## Files changed workspace
 
+The file tree groups `.mbti` paths under **Interfaces** and all remaining paths
+under **Other files**. Empty groups disappear. The tree and code panels share
+one filtered list in manifest page order, including when pages arrive out of order.
+
 The Changes and commit pages share a file tree, continuous diff, local toolbar,
 sticky file headers, Unified/Split layout, and automatic line wrapping. Narrow
 screens use a file drawer; Escape closes it and returns focus. File and change
