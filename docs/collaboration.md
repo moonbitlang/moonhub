@@ -254,8 +254,18 @@ SSH pushes, merges and MR state changes share a per-repository filesystem lock.
 Writes wait up to 15 seconds for an existing writer. This requires local shared
 storage and is not a multi-host HA deployment.
 
-Git receive-pack skips automatic maintenance while handling a push. Schedule
-maintenance separately with push hooks disabled and repository writers paused.
+Git receive-pack skips automatic maintenance while handling a push. Before
+running maintenance, stop admitting repository operations and let active reads
+and writes finish. For routine compaction, disable the push hooks for the
+command and retain unreachable objects:
+
+```sh
+git -C /path/to/repository.git -c core.hooksPath=/dev/null gc --cruft --no-prune
+```
+
+After an interrupted force-push, ref-event recovery may still need the old
+branch tip. Wait for recovery before expiring unreachable objects, and retain
+release tags and MoonHub's internal refs under `refs/moonhub/`.
 
 For non-Docker SSH deployments, install `deploy/hooks/pre-receive` and
 `deploy/hooks/reference-transaction` as executable files in a trusted directory

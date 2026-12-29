@@ -907,8 +907,9 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
     env: pushEnv, input, encoding: 'utf8', timeout: 30000,
   }).trim();
   for (const [key, value] of [
-    ['receive.unpackLimit', '1'], ['maintenance.strategy', 'gc'],
-    ['maintenance.autoDetach', 'false'], ['gc.autoDetach', 'false'], ['gc.autoPackLimit', '1'],
+    ['receive.unpackLimit', '1'], ['receive.autogc', 'true'],
+    ['maintenance.auto', 'true'], ['maintenance.autoDetach', 'false'], ['maintenance.strategy', 'gc'],
+    ['gc.auto', '6700'], ['gc.autoDetach', 'false'], ['gc.autoPackLimit', '1'], ['gc.packRefs', 'true'],
   ]) serverGit(['config', key, value]);
   gitInNewRepo(['push', '-q', 'origin', 'main']);
   const mainSha = serverGit(['rev-parse', 'refs/heads/main']);
