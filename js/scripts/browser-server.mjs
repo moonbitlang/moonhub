@@ -57,6 +57,24 @@ try {
   git(['update-ref', 'refs/heads/workspace-feature', diffHead]);
   const singleTree = (files) => git(['mktree'], Object.entries(files).map(([name, value]) =>
     `${name === 'metadata.txt' && value.startsWith('after') ? '100755' : '100644'} blob ${git(['hash-object', '-w', '--stdin'], value)}\t${JSON.stringify(name)}\n`).join(''));
+  const navigationTree = version => {
+    const src = singleTree({
+      'main.mbt': 'fn main_value() -> Int { ' + (version === 'before' ? 1 : 2) + ' }\n',
+      'pkg.generated.mbti': '// Source interface ' + version + '\n',
+      ...(version === 'before' ? { 'removed.txt': 'Removed fixture content\n' } : {}),
+      [version === 'before' ? '旧 #%.txt' : '新 #%.txt']: 'Renamed fixture content\n',
+    });
+    const tests = singleTree({
+      'pkg.generated.mbti': '// Test interface ' + version + '\n',
+      ...(version === 'after' ? { 'smoke.txt': 'Added fixture content\n' } : {}),
+    });
+    const root = singleTree({ 'README.md': '# File navigation ' + version + '\n' });
+    return git(['mktree'], git(['ls-tree', root]) + '\n040000 tree ' + src + '\tsrc\n040000 tree ' + tests + '\ttests\n');
+  };
+  const navigationBase = git(['commit-tree', navigationTree('before'), '-p', 'master', '-m', 'File navigation base']);
+  const navigationHead = git(['commit-tree', navigationTree('after'), '-p', navigationBase, '-m', 'Compare file navigation']);
+  git(['update-ref', 'refs/heads/file-navigation-base', navigationBase]);
+  git(['update-ref', 'refs/heads/file-navigation', navigationHead]);
   const historyTree = (guide, child, flags) => {
     const notes = singleTree({ 'child.txt': child });
     const files = singleTree({ '说明 [1].txt': guide, '说明 1.txt': 'unchanged\n', 'flags.txt': flags });

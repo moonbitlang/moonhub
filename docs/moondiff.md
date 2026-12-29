@@ -232,8 +232,8 @@ A timeout frees the slot and offers **Retry file**, keeping any previous
 document readable. Only successful responses enter the cache.
 
 The directory loads all manifest pages internally, while
-the server returns up to 100 files per page. The body shows generated `.mbti`
-files first. The directory groups paths in folders.
+the server returns up to 100 files per page. The diff and directory both show
+generated `.mbti` files first. The directory groups consecutive paths in folders.
 Search includes both rename paths. Directory loading and failures remain visible
 until the comparison index is complete. Outside the viewport, file bodies release
 their documents and syntax tokens, retaining a measured-height placeholder.
@@ -251,6 +251,8 @@ sticky file headers, Unified/Split layout, and automatic line wrapping. Narrow
 screens use a file drawer; Escape closes it and returns focus. File and change
 navigation stop at comparison boundaries. Copied links carry fixed comparison,
 file page and opaque file identity; refresh and browser history restore them.
+**View file** opens the file in the repository browser at the compared commit,
+using the base commit for deleted files.
 
 `GET …/diff/files?page=N` in each feature returns `manifest`, with `total_files`
 and original Git numstat counts. Statistics use a bounded, NUL-delimited read

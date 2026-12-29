@@ -122,6 +122,11 @@ pub fn repo_link(repo : @domain.RepoId) -> String {
 }
 
 ///|
+pub fn url_escape_path(s : String) -> String {
+  s.split("/").map(segment => @percent.encode(segment)).join("/")
+}
+
+///|
 pub fn render_repo_nav(
   repo : @domain.RepoId,
   clone_url : String?,

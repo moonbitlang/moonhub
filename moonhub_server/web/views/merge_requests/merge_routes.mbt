@@ -802,6 +802,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   options,
                   base + "/diff" + query,
                   page_url,
+                  repo=scope.repo,
                   view_url~,
                   toolbar_target="mr-diff-toolbar",
                   progress=@collaboration.merge_file_progress(

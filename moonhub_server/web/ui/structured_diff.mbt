@@ -127,6 +127,7 @@ pub fn render_structured_diff(
   options : @diff_protocol.Options,
   endpoint : String,
   page_url : String,
+  repo~ : @domain.RepoId,
   view_url~ : String,
   toolbar_target~ : String = "",
   progress~ : Map[String, @collaboration.FileProgress] = {},
@@ -136,9 +137,10 @@ pub fn render_structured_diff(
   commit~ : String = "",
 ) -> @moonback.Html {
   let query = diff_option_query(options)
+  let repo_url = repo_link(repo)
   Html(b => {
     b <+
-      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-version=\"\{version}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
+      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-repo-url=\"\{repo_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-version=\"\{version}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
     if toolbar_target.is_empty() {
       b <+ "\{render_diff_options(options, view_url)}"
     }
@@ -171,6 +173,16 @@ pub fn render_structured_diff(
       }
       if file.path_error is Some(error) {
         b <+ "<p role=\"alert\">\{error}</p>"
+      } else {
+        let (sha, path, mode) = if file.status == "D" {
+          (manifest.base_sha, file.old_path, file.old_mode)
+        } else {
+          (manifest.head_sha, file.new_path, file.new_mode)
+        }
+        if !sha.is_empty() && mode != "160000" && @domain.valid_repo_path(path) {
+          b <+
+            " <a href=\"\{repo_url}/blob/\{sha}/\{url_escape_path(path)}\">View file</a>"
+        }
       }
       b <+ "</li>"
     }

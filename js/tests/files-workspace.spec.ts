@@ -27,6 +27,53 @@ async function createPR(page: Page, branch = 'workspace-feature', base = 'worksp
   await expect(page.locator('.workspace-toolbar')).toBeVisible();
 }
 function file(page: Page, path: string) { return page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: path }) }).first(); }
+
+test('changed file tree follows diff order and View file opens the compared revision', async ({ page, browser }) => {
+  await login(page);
+  await createPR(page, 'file-navigation', 'file-navigation-base');
+  const changes = page.url();
+  const workspace = page.locator('moonhub-structured-diff');
+  const manifest = JSON.parse((await workspace.getAttribute('data-manifest'))!);
+  const articles = workspace.locator('.workspace-code > article');
+  const tree = workspace.getByRole('navigation', { name: 'Changed files', exact: true });
+  const links = tree.getByRole('link');
+  await expect(articles.locator('.workspace-file-path')).toHaveText([
+    'src/pkg.generated.mbti', 'tests/pkg.generated.mbti', 'README.md', 'src/main.mbt',
+    'src/removed.txt', 'src/旧 #%.txt → src/新 #%.txt', 'tests/smoke.txt',
+  ]);
+  const ids = await articles.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-file-id')));
+  await expect.poll(() => links.evaluateAll(nodes => nodes.map(node => node.id))).toEqual(ids.map(id => 'diff-link-' + id));
+  await expect(tree.locator('[aria-current="location"]')).toHaveAttribute('id', 'diff-link-' + ids[0]);
+
+  const nativeContext = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
+  try {
+    const native = await nativeContext.newPage();
+    await native.goto(changes);
+    for (const [path, sha, encodedPath, content] of [
+      ['src/main.mbt', manifest.head_sha, 'src/main.mbt', 'fn main_value() -> Int { 2 }'],
+      ['tests/smoke.txt', manifest.head_sha, 'tests/smoke.txt', 'Added fixture content'],
+      ['src/removed.txt', manifest.base_sha, 'src/removed.txt', 'Removed fixture content'],
+      ['src/新 #%.txt', manifest.head_sha, 'src/%E6%96%B0%20%23%25.txt', 'Renamed fixture content'],
+    ]) {
+      const href = '/alice/demo/blob/' + sha + '/' + encodedPath;
+      await expect(native.locator('[data-diff-fallback]').getByRole('link', { name: 'View file', exact: true })
+        .and(native.locator('a[href="' + href + '"]'))).toBeVisible();
+      const item = file(page, path);
+      await item.getByLabel('File actions ' + path, { exact: true }).click();
+      await expect(item.getByRole('link', { name: 'Open file link', exact: true })).toHaveAttribute('href', /[?&]file_id=/);
+      const viewFile = item.getByRole('link', { name: 'View file', exact: true });
+      await expect(viewFile).toHaveAttribute('href', href);
+      await viewFile.click();
+      await expect(page).toHaveURL(url => url.pathname === href);
+      await expect(page.locator('.file-content')).toContainText(content);
+      await page.goBack();
+      await expect(page.locator('.workspace-toolbar')).toBeVisible();
+    }
+  } finally {
+    await nativeContext.close();
+  }
+});
+
 async function capture(page: Page, name: string) {
   if (process.env.MOONHUB_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.MOONHUB_SCREENSHOT_DIR, name), fullPage: false });
 }
