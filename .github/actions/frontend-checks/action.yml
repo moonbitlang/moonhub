@@ -4,6 +4,12 @@ inputs:
   repository-navigation-only:
     description: Run only the repository navigation browser tests
     default: 'false'
+  shard-index:
+    description: 1-based Playwright shard index
+    default: ''
+  shard-total:
+    description: Total Playwright shard count
+    default: ''
 runs:
   using: composite
   steps:
@@ -68,11 +74,19 @@ runs:
     - name: Test browser interactions
       env:
         REPOSITORY_NAVIGATION_ONLY: ${{ inputs.repository-navigation-only }}
+        PLAYWRIGHT_SHARD_INDEX: ${{ inputs.shard-index }}
+        PLAYWRIGHT_SHARD_TOTAL: ${{ inputs.shard-total }}
       shell: bash
       run: |
         specs=()
         if [ "$REPOSITORY_NAVIGATION_ONLY" = true ]; then
           specs=(tests/repository-tree-history.spec.ts tests/repository-ux.spec.ts tests/structured-diff.spec.ts tests/files-workspace.spec.ts tests/pr-ux.spec.ts)
+        fi
+        shard_args=()
+        if [ -n "$PLAYWRIGHT_SHARD_INDEX" ] || [ -n "$PLAYWRIGHT_SHARD_TOTAL" ]; then
+          test -n "$PLAYWRIGHT_SHARD_INDEX"
+          test -n "$PLAYWRIGHT_SHARD_TOTAL"
+          shard_args=("--shard=${PLAYWRIGHT_SHARD_INDEX}/${PLAYWRIGHT_SHARD_TOTAL}")
         fi
         node js/scripts/browser-server.mjs > "$RUNNER_TEMP/moonhub-browser-fixture.log" 2>&1 &
         fixture_pid=$!
@@ -89,12 +103,12 @@ runs:
           --env MOONHUB_TEST_URL=http://127.0.0.1:18092 \
           --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace" \
           --workdir /workspace/js "$PLAYWRIGHT_IMAGE" \
-          npm run test:browser -- "${specs[@]}" --reporter=line,html --trace=retain-on-failure
+          npm run test:browser -- "${specs[@]}" "${shard_args[@]}" --reporter=line,html --trace=retain-on-failure
     - name: Upload browser failure evidence
       if: ${{ failure() }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
-        name: browser-failure-evidence-${{ github.run_attempt }}
+        name: browser-failure-evidence-${{ github.run_attempt }}${{ inputs.shard-index != '' && format('-shard-{0}-of-{1}', inputs.shard-index, inputs.shard-total) || '' }}
         path: |
           js/playwright-report/
           js/test-results/

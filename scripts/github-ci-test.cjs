@@ -836,16 +836,26 @@ test('development PR cancellation and production serialization have independent 
 test('Development required accepts only checks selected by the successful change detector', () => {
   const gate = development.match(/      - name: Require all development checks to succeed[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(gate);
-  const jobs = ['linux', 'postgres', 'frontend', 'windows'];
-  assert.ok(development.includes('needs: [changes, ' + jobs.join(', ') + ']'));
+  const areas = ['linux', 'postgres', 'frontend', 'windows'];
+  const jobs = [
+    { id: 'linux', area: 'linux', resultVar: 'LINUX_RESULT' },
+    { id: 'linux-runner', area: 'linux', resultVar: 'LINUX_RUNNER_RESULT' },
+    { id: 'linux-server', area: 'linux', resultVar: 'LINUX_SERVER_RESULT' },
+    { id: 'postgres', area: 'postgres', resultVar: 'POSTGRES_RESULT' },
+    { id: 'frontend', area: 'frontend', resultVar: 'FRONTEND_RESULT' },
+    { id: 'windows', area: 'windows', resultVar: 'WINDOWS_RESULT' },
+  ];
+  assert.ok(development.includes('needs: [changes, ' + jobs.map(job => job.id).join(', ') + ']'));
   const defaults = { CHANGES_RESULT: 'success' };
-  for (const job of jobs) {
-    const name = job.toUpperCase();
+  for (const area of areas) {
+    const name = area.toUpperCase();
     defaults[name + '_ENABLED'] = 'false';
-    defaults[name + '_RESULT'] = 'skipped';
-    assert.ok(development.includes(job + ': ${{ steps.changes.outputs.' + job + ' }}'));
-    assert.ok(development.includes(name + '_ENABLED: ${{ needs.changes.outputs.' + job + ' }}'));
-    assert.ok(development.includes(name + '_RESULT: ${{ needs.' + job + '.result }}'));
+    assert.ok(development.includes(area + ': ${{ steps.changes.outputs.' + area + ' }}'));
+    assert.ok(development.includes(name + '_ENABLED: ${{ needs.changes.outputs.' + area + ' }}'));
+  }
+  for (const job of jobs) {
+    defaults[job.resultVar] = 'skipped';
+    assert.ok(development.includes(job.resultVar + ': ${{ needs.' + job.id + '.result }}'));
   }
   const passes = overrides => spawnSync('bash', ['-e', '-c', gate], {
     env: { ...process.env, ...defaults, ...overrides },
@@ -853,12 +863,16 @@ test('Development required accepts only checks selected by the successful change
   assert.ok(passes({}));
   assert.ok(!passes({ CHANGES_RESULT: 'failure' }));
   for (const job of jobs) {
-    const name = job.toUpperCase();
+    const enabledVar = job.area.toUpperCase() + '_ENABLED';
+    const siblings = jobs.filter(other => other.area === job.area && other.id !== job.id);
     for (const enabled of ['true', 'false', '']) {
       for (const result of results) {
+        const siblingState = Object.fromEntries(
+          siblings.map(other => [other.resultVar, enabled === 'true' ? 'success' : 'skipped']),
+        );
         const expected = enabled === 'true' ? result === 'success' : enabled === 'false' && result === 'skipped';
-        assert.equal(passes({ [name + '_ENABLED']: enabled, [name + '_RESULT']: result }),
-          expected, [job, enabled, result].join(' '));
+        assert.equal(passes({ ...siblingState, [enabledVar]: enabled, [job.resultVar]: result }),
+          expected, [job.id, enabled, result].join(' '));
       }
     }
   }
@@ -907,47 +921,96 @@ test('Shared domain and protocol suites run on all four backends', () => {
   }
 });
 
-test('runner action dependencies are installed before runtime tests', () => {
-  const install = development.indexOf('      - name: Install action runtime test dependencies');
-  const runtimeTests = development.indexOf('      - name: Test VM runner lifecycle');
-  assert.ok(install >= 0 && install < runtimeTests);
-  assert.equal(
-    development.split('npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund').length - 1,
-    1,
-  );
+test('runner action dependencies are installed before runtime and server pipeline tests', () => {
+  const command = 'npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund';
+  const linuxRunner = development.match(/^  linux-runner:\n([\s\S]*?)(?=^  linux-server:)/m)?.[1];
+  const linuxServer = development.match(/^  linux-server:\n([\s\S]*?)(?=^  postgres:)/m)?.[1];
+  assert.ok(linuxRunner && linuxServer);
+  for (const [job, consumer] of [
+    [linuxRunner, '      - name: Test VM runner lifecycle'],
+    [linuxServer, '      - name: Test native Server suite'],
+  ]) {
+    const install = job.indexOf('      - name: Install action runtime test dependencies');
+    const tests = job.indexOf(consumer);
+    assert.ok(install >= 0 && install < tests, consumer);
+    assert.equal(job.split(command).length - 1, 1, consumer);
+  }
 });
 
 test('native CLI CI tests only native packages in each module', () => {
-  const nativeStep = development.match(/      - name: Test native CLI workflow\n        run: \|\n((?:          .+\n)+)/)?.[1];
+  const nativeStep = development.match(/      - name: Test native CLI workflow\n(?:        if: .+\n)?        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(nativeStep);
   assert.match(nativeStep, /moon -C moonhub test --target native --strip --deny-warn -p hackwaly\/moonhub\/cli\n/);
   assert.match(nativeStep, /node scripts\/cli-smoke\.cjs --repository-only/);
   assert.doesNotMatch(nativeStep, /-p hackwaly\/moonhub(?:_server)?\n/);
 });
 
-test('Development Linux runs the complete native Server graph once with the release smoke enabled', () => {
-  const linux = development.match(/^  linux:\n([\s\S]*?)(?=^  postgres:)/m)[1];
-  assert.equal(linux.match(/node scripts\/test-module\.cjs moonhub_server/g)?.length, 1);
-  assert.doesNotMatch(linux, /moon -C moonhub_server test/);
-  assert.match(linux, /name: Test full native Server suite\s+env:\s+MOONHUB_RELEASE_GH: '1'\s+run: node scripts\/test-module\.cjs moonhub_server/);
+test('Development Linux runs the complete native Server graph across shards with the release smoke enabled', () => {
+  const linux = development.match(/^  linux:\n([\s\S]*?)(?=^  linux-runner:)/m)?.[1];
+  const linuxRunner = development.match(/^  linux-runner:\n([\s\S]*?)(?=^  linux-server:)/m)?.[1];
+  const linuxServer = development.match(/^  linux-server:\n([\s\S]*?)(?=^  postgres:)/m)?.[1];
+  assert.ok(linux && linuxRunner && linuxServer);
+  for (const job of [linux, linuxRunner, linuxServer]) {
+    assert.match(job, /needs: changes\s+if: needs\.changes\.outputs\.linux == 'true'/);
+  }
+  assert.ok(linux.includes('moonhub_io test --target native --strip --deny-warn filelock'));
+  assert.ok(linux.includes('scripts/github-ci-test.cjs'));
+  for (const command of ['deploy/package-linux-runner-release.sh', 'runner --filter \'implicit checkout*\'',
+    'runner/actions/dependencies.test.mjs']) {
+    assert.ok(linuxRunner.includes(command), command);
+  }
+  assert.match(linuxServer, /fail-fast: false\s+matrix:\s+shard: \[1, 2, 3\]/);
+  assert.equal(linuxServer.match(/node scripts\/test-module\.cjs moonhub_server --shard \$\{\{ matrix\.shard \}\}\/3/g)?.length, 1);
+  assert.doesNotMatch(linux + linuxRunner + linuxServer, /moon -C moonhub_server test/);
+  assert.match(linuxServer, /name: Test native Server suite\s+env:\s+MOONHUB_RELEASE_GH: '1'\s+run: node scripts\/test-module\.cjs moonhub_server --shard \$\{\{ matrix\.shard \}\}\/3/);
+  assert.match(linuxServer, /name: Test PostgreSQL-backed deployment and release scripts\s+if: matrix\.shard == 2\s+run: \|\s+node --test scripts\/production-deploy-test\.cjs\s+python3 scripts\/runner-release-test\.py/);
+  assert.match(linuxServer, /name: Test native CLI workflow\s+if: matrix\.shard == 3/);
   for (const command of ['npm run build --prefix js', 'cmd/moonhub-diff-worker',
     'moon -C moonhub_server build --target native --strip --deny-warn .',
-    'scripts/start-test-postgres.sh', 'moonhub_io test --target native --strip --deny-warn filelock',
-    'runner --filter \'implicit checkout*\'', 'runner/actions/dependencies.test.mjs']) {
-    assert.ok(linux.includes(command) && linux.indexOf(command) < linux.indexOf('Test full native Server suite'), command);
+    'scripts/start-test-postgres.sh']) {
+    assert.ok(linuxServer.includes(command) && linuxServer.indexOf(command) < linuxServer.indexOf('Test native Server suite'), command);
   }
   const { nativePackageSelectors } = require('./self-check.cjs');
-  const packages = new Set(nativePackageSelectors(root, 'moonhub_server'));
+  const { selectShardPackages } = require('./test-module.cjs');
+  const allPackages = nativePackageSelectors(root, 'moonhub_server');
+  const sharded = [1, 2, 3].map(shard => selectShardPackages(allPackages, `${shard}/3`));
+  const combined = sharded.flat().sort();
+  assert.deepEqual(combined, [...allPackages].sort(), 'server shards must cover every native package once');
+  assert.equal(new Set(combined).size, allPackages.length, 'server shards must be disjoint');
+  const packages = new Set(combined);
   for (const pkg of ['repository', 'database', 'collaboration', 'gitops', 'diff/compute',
     'pipeline/workflow', 'pipeline', 'pipeline/runtime', 'web/context', 'web/views/auth',
     'web/views/repositories', 'web/views/pipelines', 'web/pipeline_api', 'web/mcp', 'web/git_http',
     'web/api/common', 'web/api/native', 'web/api/github', 'web', 'web/views/merge_requests']) {
     assert.ok(packages.has('hackwaly/moonhub_server/' + pkg), pkg);
   }
-  for (const workflow of [linux, ci]) {
+  for (const workflow of [linuxServer, ci]) {
     assert.match(workflow, /MOONHUB_TEST_METRICS=1 bash scripts\/start-test-postgres\.sh/);
     assert.match(workflow, /if: always\(\)(?: && matrix\.check == 'self-check')?\s+run: bash scripts\/postgres-summary\.sh/);
   }
+});
+
+test('disposable test PostgreSQL containers disable crash-recovery durability overhead without touching production compose', () => {
+  const startPg = fs.readFileSync(path.join(root, 'scripts/start-test-postgres.sh'), 'utf8');
+  const compose = fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8');
+  for (const flag of ['max_locks_per_transaction=512', 'fsync=off', 'synchronous_commit=off',
+    'full_page_writes=off', 'checkpoint_timeout=30min', 'max_wal_size=1GB']) {
+    assert.ok(startPg.includes(`-c ${flag}`), flag);
+  }
+  assert.doesNotMatch(compose, /fsync=off|synchronous_commit=off|full_page_writes=off/);
+});
+
+test('frontend Playwright workflow shards evenly across isolated runners while keeping one worker per server', () => {
+  const frontend = fs.readFileSync(path.join(root, '.github/workflows/frontend-checks.yml'), 'utf8');
+  const playwrightConfig = fs.readFileSync(path.join(root, 'js/playwright.config.ts'), 'utf8');
+  assert.match(frontend, /name: Playwright \(\$\{\{ matrix\.shard \}\}\/4\)/);
+  assert.match(frontend, /fail-fast: false\s+matrix:\s+shard: \[1, 2, 3, 4\]/);
+  assert.match(frontend, /shard-index: \$\{\{ matrix\.shard \}\}\s+shard-total: '4'/);
+  assert.match(frontendAction, /shard_args=\("--shard=\$\{PLAYWRIGHT_SHARD_INDEX\}\/\$\{PLAYWRIGHT_SHARD_TOTAL\}"\)/);
+  assert.match(frontendAction, /npm run test:browser -- "\$\{specs\[@\]\}" "\$\{shard_args\[@\]\}"/);
+  assert.match(frontendAction, /name: browser-failure-evidence-\$\{\{ github\.run_attempt \}\}\$\{\{ inputs\.shard-index != '' && format\('-shard-\{0\}-of-\{1\}', inputs\.shard-index, inputs\.shard-total\) \|\| '' \}\}/);
+  assert.match(playwrightConfig, /\bfullyParallel:\s*true\b/);
+  assert.match(playwrightConfig, /\bworkers:\s*1\b/);
 });
 
 test('PostgreSQL summaries count advisory lock queries using the transfer metrics filter', () => {
