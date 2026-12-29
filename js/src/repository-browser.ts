@@ -206,13 +206,16 @@ function mountBranchPicker(picker: HTMLDetailsElement, signal: AbortSignal) {
   query.hidden = false;
   query.value = '';
   query.addEventListener('input', () => filterChoices(query.value), { signal });
-  picker.addEventListener('toggle', () => {
-    if (!picker.open) return;
-    if (query.value) {
+  // Reset before the summary opens the picker. The queued toggle can arrive
+  // after the user has already started typing.
+  picker.querySelector('summary')!.addEventListener('click', () => {
+    if (!picker.open && query.value) {
       query.value = '';
       filterChoices('');
     }
-    query.focus();
+  }, { signal });
+  picker.addEventListener('toggle', () => {
+    if (picker.open) query.focus();
   }, { signal });
   picker.addEventListener('keydown', event => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

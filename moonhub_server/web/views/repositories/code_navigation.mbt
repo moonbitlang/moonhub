@@ -4,9 +4,22 @@ fn render_branch_picker(
   navigation : @gitops.BrowseRevision,
 ) -> @moonback.Html {
   let rev = navigation.rev
+  let selected_label = navigation.refs
+    .iter()
+    .find_first(item => {
+      let (value, label) = item
+      value == rev ||
+      (
+        label.has_prefix("Branch: ") &&
+        !value.has_prefix("refs/") &&
+        rev == "refs/heads/" + value
+      )
+    })
+    .map(item => item.1)
+    .unwrap_or(rev)
   Html(b => {
     b <+
-      "<details class=\"branch-picker\" data-dismissable><summary class=\"button-link secondary-button\"><span class=\"ui-icon\" data-icon=\"git-branch\" aria-hidden=\"true\"></span>\{navigation.refs.iter().find_first(item => item.0 == rev).map(item => item.1).unwrap_or(rev)}</summary><div class=\"branch-picker-panel\"><h3>Switch branches or tags</h3>"
+      "<details class=\"branch-picker\" data-dismissable><summary class=\"button-link secondary-button\"><span class=\"ui-icon\" data-icon=\"git-branch\" aria-hidden=\"true\"></span>\{selected_label}</summary><div class=\"branch-picker-panel\"><h3>Switch branches or tags</h3>"
     if navigation.refs.is_empty() {
       b <+
         "<p class=\"muted\">No branches or tags available. Browse the current revision.</p>"

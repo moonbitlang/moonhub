@@ -52,6 +52,9 @@ test('pull request header links to exact branches and copies their names', async
   await noOverflow(page);
   await source.click();
   await expect(page.locator('.branch-picker > summary')).toHaveText('Branch: feature/context');
+  await page.goBack();
+  await target.click();
+  await expect(page.locator('.branch-picker > summary')).toHaveText('Branch: master');
 });
 
 test('Shift-click across diff hunks preserves the original inline range', async ({ page }) => {

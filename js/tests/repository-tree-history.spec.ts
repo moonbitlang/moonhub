@@ -50,8 +50,16 @@ test('branch picker filters ref names and opens the focused branch or tag', asyn
   await expect(page).toHaveURL(repo + '?rev=refs/tags/feature/context');
   await expect(trigger).toHaveText('Tag: feature/context');
   await page.goto(repo + '/commits');
-  await trigger.click();
-  await query.fill('feature/context');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  // Enter a query in the same task as opening, before the native toggle event.
+  await picker.evaluate(element => {
+    element.querySelector('summary')!.click();
+    const input = element.querySelector<HTMLInputElement>('input[type=search]')!;
+    input.value = 'feature/context';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(query).toBeFocused();
+  await expect(choices).toHaveText(['Branch: feature/context', 'Tag: feature/context']);
   await query.press('Enter');
   await expect(page).toHaveURL(repo + '/commits?rev=refs/heads/feature/context');
 
