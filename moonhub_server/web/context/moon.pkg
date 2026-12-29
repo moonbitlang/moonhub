@@ -16,6 +16,7 @@ import {
   "moonbitlang/async/http",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/percent",
+  "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/moonback",
   "moonbitlang/x/crypto",

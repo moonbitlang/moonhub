@@ -228,6 +228,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
         "users" => ("Users", "/-/admin/settings/users")
         "registration-codes" =>
           ("Registration codes", "/-/admin/settings/registration-codes")
+        "metrics" => ("Performance", "/-/admin/settings/metrics")
         "pipeline-providers" =>
           ("Pipeline providers", "/-/admin/pipelines/providers")
         _ => ("SSH access", "/-/admin/settings/ssh")
@@ -371,7 +372,7 @@ fn render_sidebar(
           "<nav class=\"nav-group context-navigation\" aria-label=\"Account settings\"><p class=\"nav-group-label\">Account</p>\{render_navigation_item("/-/settings/profile", "Profile", "user", active == "profile")}\{render_navigation_item("/-/settings/ssh-keys", "SSH keys", "key", active == "ssh-keys")}\{render_navigation_item("/-/change-password", "Password", "lock", active == "password")}\{render_navigation_item("/-/settings/tokens", "Access tokens", "key", active == "tokens")}</nav>"
       SiteNavigation(active) =>
         b <+
-          "<nav class=\"nav-group context-navigation\" aria-label=\"Site settings\"><p class=\"nav-group-label\">Administration</p>\{render_navigation_item("/-/admin/settings/ssh", "SSH access", "terminal", active == "ssh")}\{render_navigation_item("/-/admin/settings/mail", "Email delivery", "mail", active == "mail")}\{render_navigation_item("/-/admin/settings/users", "Users", "users", active == "users")}\{render_navigation_item("/-/admin/settings/registration-codes", "Registration codes", "key", active == "registration-codes")}\{render_navigation_item("/-/admin/pipelines/providers", "Pipeline providers", "git-commit", active == "pipeline-providers")}</nav>"
+          "<nav class=\"nav-group context-navigation\" aria-label=\"Site settings\"><p class=\"nav-group-label\">Administration</p>\{render_navigation_item("/-/admin/settings/ssh", "SSH access", "terminal", active == "ssh")}\{render_navigation_item("/-/admin/settings/mail", "Email delivery", "mail", active == "mail")}\{render_navigation_item("/-/admin/settings/users", "Users", "users", active == "users")}\{render_navigation_item("/-/admin/settings/registration-codes", "Registration codes", "key", active == "registration-codes")}\{render_navigation_item("/-/admin/settings/metrics", "Performance", "history", active == "metrics")}\{render_navigation_item("/-/admin/pipelines/providers", "Pipeline providers", "git-commit", active == "pipeline-providers")}</nav>"
       _ => ()
     }
     b <+ "</div>"

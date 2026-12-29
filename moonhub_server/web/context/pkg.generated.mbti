@@ -16,6 +16,7 @@ import {
   "moonbitlang/async/http",
   "moonbitlang/async/io",
   "moonbitlang/async/semaphore",
+  "moonbitlang/core/json",
   "moonbitlang/moonback",
 }
 
@@ -74,9 +75,17 @@ pub let git_hook_binary_key : @moonback.TypedKey[String]
 
 pub let git_https_origin_key : @moonback.TypedKey[String?]
 
+pub fn http_method_name(@http.RequestMethod) -> String
+
+pub let http_metrics_key : @moonback.TypedKey[HttpMetrics]
+
+pub fn http_observability_middleware(HttpMetrics) -> @moonback.Middleware
+
 pub fn login_headers(String, String) -> @moonback.Headers
 
 pub fn logout_headers() -> @moonback.Headers
+
+pub fn normalize_route_template(StringView) -> String
 
 pub fn optional_form_value(Map[String, String], String) -> String?
 
@@ -159,6 +168,69 @@ pub(all) struct BrowserAccess {
 pub(all) struct CommitPullRequest {
   number : Int64
   merged_by : @moonhub_domain.UserSummary?
+}
+
+#derive(@json.ToJson)
+pub(all) struct HourlyBucketSnapshot {
+  bucket_start_ms : Int64
+  count : Int64
+  status_5xx : Int64
+  p50_ms : Int64
+  p95_ms : Int64
+  p99_ms : Int64
+  max_ms : Int64
+}
+
+type HttpMetrics
+pub fn HttpMetrics::new(slow_threshold_ms? : Int64, now_wall_ms? : () -> Int64, now_mono_ms? : () -> Int64) -> Self
+pub fn HttpMetrics::record(Self, String, String, Int32, Int64) -> Unit
+pub fn HttpMetrics::reset(Self) -> Unit
+pub fn HttpMetrics::snapshot(Self, sort_by? : String) -> HttpMetricsSnapshot
+
+#derive(@json.ToJson)
+pub(all) struct HttpMetricsSnapshot {
+  started_at_ms : Int64
+  captured_at_ms : Int64
+  uptime_ms : Int64
+  slow_threshold_ms : Int64
+  total_requests : Int64
+  status_2xx : Int64
+  status_3xx : Int64
+  status_4xx : Int64
+  status_5xx : Int64
+  p50_ms : Int64
+  p95_ms : Int64
+  p99_ms : Int64
+  max_ms : Int64
+  tracked_routes : Int32
+  routes : Array[RouteMetricsSnapshot]
+  hourly_buckets : Array[HourlyBucketSnapshot]
+  recent_slow : Array[SlowRequestRecord]
+}
+
+#derive(@json.ToJson)
+pub(all) struct RouteMetricsSnapshot {
+  method_name : String
+  route : String
+  count : Int64
+  status_2xx : Int64
+  status_3xx : Int64
+  status_4xx : Int64
+  status_5xx : Int64
+  p50_ms : Int64
+  p95_ms : Int64
+  p99_ms : Int64
+  max_ms : Int64
+  mean_ms : Int64
+}
+
+#derive(@json.ToJson)
+pub(all) struct SlowRequestRecord {
+  timestamp_ms : Int64
+  method_name : String
+  route : String
+  status : Int32
+  duration_ms : Int64
 }
 
 // Type aliases
