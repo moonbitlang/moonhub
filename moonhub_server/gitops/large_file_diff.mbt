@@ -5,6 +5,10 @@ let git_engine = "git-myers/1"
 const GIT_SOURCE_LIMIT = 33554432
 
 ///|
+// xdiff allocates records for both inputs before emitting any patch bytes.
+const GIT_TOTAL_LINE_LIMIT = 524288
+
+///|
 const PATCH_LIMIT = 1048576
 
 ///|
@@ -349,6 +353,13 @@ async fn parse_git_patch(
 }
 
 ///|
+fn check_git_line_budget(old_count : Int32, new_count : Int32) -> Unit raise {
+  guard old_count + new_count <= GIT_TOTAL_LINE_LIMIT else {
+    raise DiffFailure(TOO_LARGE)
+  }
+}
+
+///|
 async fn git_line_document(
   dir : String,
   file : DiffFile,
@@ -393,6 +404,7 @@ async fn git_line_document(
     }
     [{ id: "0:0", rows, }]
   } else {
+    check_git_line_budget(old.count, new.count)
     let context = options.context_lines.unwrap_or(@diff_protocol.context_lines)
     let args = git_args(
       dir,

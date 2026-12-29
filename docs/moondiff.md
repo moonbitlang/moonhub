@@ -109,6 +109,7 @@ does not import MoonDiff's computation packages.
 | Queue | 16 waiting positions (queued jobs and extra shared callers), 2-second admission wait |
 | MoonDiff source | 1 MiB / 20,000 lines per side |
 | Git fallback source | 32 MiB per side |
+| Git fallback comparison | 524,288 lines across both sides combined |
 | Git fallback patch | 1 MiB |
 | JSON request / result | 16 MiB / 2 MiB |
 | Retained stderr | 64 KiB, then continue draining |
@@ -124,6 +125,14 @@ NUL bytes, line counts and endings across chunk boundaries. For additions and
 deletions the missing side is empty. Renames and mode-only changes keep their
 manifest metadata. Worker errors, oversized results, cancellation and timeouts
 never trigger an extra comparison. Both engines share one execution deadline.
+
+Before the fallback compares two distinct blobs, the server checks their combined
+line count. Git builds per-line indexes for both inputs before producing output,
+so even a tiny patch can be expensive for files with many short lines. The
+524,288-line budget covers two inputs as large as the biggest observed
+sample (251,360 lines each). It limits indexing work without guaranteeing
+a process memory ceiling. Identical blobs and one-sided changes skip this
+check because they do not launch Git Myers.
 
 A successful fallback returns `engine=git-myers/1`, a whole-file document and
 effective Line options with both filters disabled and the requested context.

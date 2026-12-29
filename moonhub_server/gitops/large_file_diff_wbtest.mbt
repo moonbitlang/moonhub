@@ -21,6 +21,22 @@ test "incremental source scan validates split Unicode and line endings" {
 }
 
 ///|
+test "Git line budget bounds both inputs before patch generation" {
+  let half = GIT_TOTAL_LINE_LIMIT / 2
+  check_git_line_budget(251360, 251360)
+  check_git_line_budget(half, half)
+  check_git_line_budget(1, GIT_TOTAL_LINE_LIMIT - 1)
+  for (old, new) in [(half + 1, half), (half, half + 1), (0, GIT_SOURCE_LIMIT)] {
+    try check_git_line_budget(old, new) catch {
+      DiffFailure(TOO_LARGE) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted excessive combined Git input")
+    }
+  }
+}
+
+///|
 async test "Git hunk counts, empty intervals, pairing, empty lines and missing newline" {
   let old : DiffSource = {
     count: 4,
