@@ -124,6 +124,13 @@ check_web_rollout() {
   if [ -n "$STORAGE_FILE" ]; then
     printf 'Use the drained upgrade for Web with an external blob storage configuration.\n' >&2; return 1
   fi
+  installed=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$primary")
+  local schedule_epoch=moonhub_server/web/schedule_epoch.mbt
+  if ! [[ "$installed" =~ ^[a-f0-9]{40}$ ]] ||
+    ! git cat-file -e "$installed:$schedule_epoch" 2>/dev/null ||
+    ! git diff --quiet "$installed" "$RECOVERY_TOOL_REVISION" -- "$schedule_epoch" moonhub_server/pipeline/scheduled_runs.mbt; then
+    printf 'Install matching Web scheduler handoff support with a drained upgrade first.\n' >&2; return 1
+  fi
   build_images
   validate_oidc
   if [ -n "$OIDC_FILE" ]; then

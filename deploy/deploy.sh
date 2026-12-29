@@ -182,25 +182,7 @@ verify_oidc() {
   [ -n "$OIDC_FILE" ] || return 0
   local command=("${compose[@]}" exec -T --user git web)
   if [ "$#" = 1 ]; then command=(docker exec -i --user git "$1"); fi
-  "${command[@]}" node --no-warnings - <<'JS'
-const fs = require('node:fs');
-const crypto = require('node:crypto');
-(async () => {
-  const config = JSON.parse(fs.readFileSync('/run/moonhub/workflow-oidc.json', 'utf8'));
-  const publicKey = crypto.createPublicKey(config.private_key);
-  const kid = crypto.createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('base64url');
-  const request = async path => {
-    const response = await fetch('http://127.0.0.1:8080' + path, {signal:AbortSignal.timeout(10000)});
-    if (!response.ok) throw Error('OIDC endpoint unavailable');
-    return response.json();
-  };
-  const discovery = await request('/.well-known/openid-configuration');
-  const jwks = await request('/-/oidc/jwks');
-  if (discovery.issuer !== config.issuer || discovery.jwks_uri !== config.issuer + '/-/oidc/jwks' ||
-      !jwks.keys.some(key => key.kid === kid && key.alg === 'RS256' && !key.d)) throw Error('OIDC identity mismatch');
-  console.log('Workflow OIDC issuer and signing key verified');
-})().catch(() => { console.error('Workflow OIDC verification failed'); process.exitCode = 1; });
-JS
+  "${command[@]}" node --no-warnings - < "$ROOT/deploy/verify-workflow-oidc.cjs"
 }
 
 validate_compose() {

@@ -142,8 +142,8 @@ pub async fn run_due_schedules(
     let actor_id : @domain.UserId = row.actor_id
     let polled : Int64 = row.polled_minute
     let revision : Int64 = row.scan_revision
-    // A retry can predate this process, but minutes between that failure
-    // and startup were never scanned. Keep the set sparse.
+    // A retry can predate this period of service, but minutes between that
+    // failure and startup were never scanned. Keep the set sparse.
     let branch : String = row.default_branch
     let previous = row.snapshot(branch)
     let mut latest = previous

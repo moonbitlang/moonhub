@@ -3,6 +3,7 @@ import {
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_server/storage",
   "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_io/filelock",
   "moonbitlang/core/string",
   "moonbitlang/core/env",
   "hackwaly/moonhub_server/web/mcp",

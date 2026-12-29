@@ -138,3 +138,70 @@ async test "a live runner keeps its job API credential and reports across Web ha
     })
   })
 }
+
+///|
+async test "overlapping Web starts preserve a due schedule across a minute boundary" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let source =
+      #|on:
+      #|  schedule:
+      #|    - cron: '0 6 * * *'
+      #|jobs:
+      #|  build:
+      #|    runs-on: self-hosted
+      #|    steps:
+      #|      - run: echo due
+    ignore(@test_support.workflow_commit(repo.git_dir(root), source))
+    ignore(@db_test.set_pipeline_branch(pool))
+    let due = 1794463200000L / 60000L
+    @pipeline.set_scheduled_runs(
+      pool,
+      root,
+      actor,
+      repo,
+      true,
+      now_ms=(due - 1L) * 60000L,
+    )
+    @async.with_task_group(_ => {
+      let (primary_epoch, primary, scan_path) = join_schedule_epoch(
+        root,
+        due - 1L,
+      )
+      defer primary.close()
+      let (bridge_epoch, bridge, bridge_scan) = join_schedule_epoch(
+        root,
+        due + 1L,
+      )
+      defer bridge.close()
+      assert_eq(bridge_epoch, primary_epoch)
+      assert_eq(scan_path, bridge_scan)
+      // First let the later process scan, before the old one can publish.
+      @pipeline.run_due_schedules(
+        pool,
+        root,
+        started_minute=bridge_epoch,
+        now_ms=(due + 1L) * 60000L,
+      )
+      @pipeline.run_due_schedules(
+        pool,
+        root,
+        started_minute=primary_epoch,
+        now_ms=(due + 1L) * 60000L,
+      )
+      let ticks = @db_test.schedule_ticks(pool).map(row => (row.minute : Int64))
+      assert_eq(ticks, [due])
+      primary.close()
+      let (replacement_epoch, replacement, _) = join_schedule_epoch(
+        root,
+        due + 2L,
+      )
+      defer replacement.close()
+      assert_eq(replacement_epoch, primary_epoch)
+    })
+    let (cold_epoch, cold, _) = join_schedule_epoch(root, due + 3L)
+    defer cold.close()
+    assert_eq(cold_epoch, due + 3L)
+  })
+}

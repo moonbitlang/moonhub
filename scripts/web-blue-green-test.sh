@@ -86,12 +86,27 @@ docker() {
   esac
 }
 
+git() {
+  if [ "$1" = cat-file ] && [[ "$3" = *:moonhub_server/web/schedule_epoch.mbt ]]; then
+    [ ! -e "$work/legacy-scheduler" ]
+  else
+    command git "$@"
+  fi
+}
+
 reset_primary() {
   printf 'primary\n' > "$work/route"
   printf '%s\n' "$old" > "$work/primary"
 }
 
 reset_primary
+touch "$work/legacy-scheduler"
+set +e
+(set -e; web_blue_green)
+status=$?
+set -e
+[ "$status" -ne 0 ] && [ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
+unlink "$work/legacy-scheduler"
 web_blue_green
 [ "$(cat "$work/primary")" = "$new" ]
 [ "$(cat "$work/route")" = primary ]

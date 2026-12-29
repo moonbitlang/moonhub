@@ -128,9 +128,24 @@ pub async fn serve(config : Config) -> Unit {
         @async.sleep(60000)
       }
     })
+    let (schedule_epoch, schedule_membership, schedule_scan_path) = join_schedule_epoch(
+      config.root,
+      started_minute,
+    )
+    group.add_defer(() => schedule_membership.close())
     group.spawn_bg(no_wait=true, () => {
       for ;; {
-        @pipeline.run_due_schedules(pool, config.root, started_minute~) catch {
+        try {
+          if @gitops.try_file_lock(schedule_scan_path) is Some(scan) {
+            defer scan.close()
+            @pipeline.run_due_schedules(
+              pool,
+              config.root,
+              started_minute=schedule_epoch,
+            )
+          }
+        } catch {
+          err if @async.is_being_cancelled() => raise err
           _ => println("scheduled workflow scan failed; will retry")
         }
         @async.sleep(15000)
