@@ -134,42 +134,51 @@ test "reusable workflows reject moving refs cycles undeclared inputs and wrong t
 }
 
 ///|
-async test "CI required selects release checks, the Windows bundle, and the pinned frontend callee" {
-  let caller = @fs.read_file("../.github/workflows/ci.yml").text()
-  let callee = @fs.read_file("../.github/workflows/frontend-checks.yml").text()
-  let paths = reusable_paths(caller, jobs=["required"]) catch {
-    InvalidWorkflow(message) => fail(message)
-  }
-  assert_eq(paths, [".github/workflows/frontend-checks.yml"])
-  let workflow = parse(caller, jobs=["required"], reusable={
-    ".github/workflows/frontend-checks.yml": callee,
-  }) catch {
+async test "CI required selects the fail-fast release matrix and the Windows bundle" {
+  let source = @fs.read_file("../.github/workflows/ci.yml").text()
+  let workflow = parse(source, jobs=["required"]) catch {
     InvalidWorkflow(message) => fail(message)
   }
   let required = workflow.jobs
     .iter()
     .find_first(job => job.id == "required")
     .unwrap()
-  let release_checks = [
-    "self-check", "docker-ssh", "windows-runner", "windows-runner-bundle", "macos-runner",
-    "frontend", "build-deploy-regressions", "mooncakes-version",
-  ]
-  assert_eq(required.needs.length(), release_checks.length())
-  assert_true(release_checks.all(name => required.needs.contains(name)))
-  let windows = workflow.jobs
+  let bundle = workflow.jobs
     .iter()
-    .find_first(job => job.id == "windows-runner")
+    .find_first(job => job.id == "windows-runner-bundle")
+    .unwrap()
+  let matrix = workflow.jobs.filter(job => job.matrix_group == "checks")
+  assert_eq(workflow.jobs.length(), 9)
+  assert_eq(matrix.map(job => job.matrix["check"]), [
+    Json::string("self-check"),
+    Json::string("docker-ssh"),
+    Json::string("windows-runner"),
+    Json::string("macos-runner"),
+    Json::string("frontend"),
+    Json::string("build-deploy-regressions"),
+    Json::string("mooncakes-version"),
+  ])
+  let matrix_ids = matrix.map(job => job.id)
+  assert_eq(bundle.needs, matrix_ids)
+  assert_eq(required.needs.length(), matrix_ids.length() + 1)
+  assert_true(matrix_ids.all(id => required.needs.contains(id)))
+  assert_true(required.needs.contains(bundle.id))
+  assert_true(matrix.all(job => job.fail_fast))
+  let windows = matrix
+    .iter()
+    .find_first(job => job.name == "Windows runner")
     .unwrap()
   assert_eq(windows.runs_on, ["self-hosted", "windows", "x64", "windows-2025"])
-  let frontend = workflow.jobs
-  .iter()
-  .find_first(job => job.id == "frontend")
-  .unwrap().reusable_call.unwrap()
-  assert_eq(frontend.source, callee)
-  assert_eq(frontend.definition.jobs[0].id, "browser")
-  assert_true(frontend.definition.jobs[0].steps.length() > 10)
-  assert_false(
-    workflow.jobs.any(job => ["deploy", "publish-images"].contains(job.id)),
+  let frontend = matrix
+    .iter()
+    .find_first(job => job.name == "Playwright")
+    .unwrap()
+  assert_true(
+    frontend.steps.any(step => {
+      step.kind is Action(action) &&
+      action.reference.render() == "./.github/actions/frontend-checks" &&
+      step.settings.condition == Some("matrix.check == 'frontend'")
+    }),
   )
 }
 

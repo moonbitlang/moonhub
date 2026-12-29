@@ -22,16 +22,16 @@ on:
     outputs:
       image-artifact:
         description: Tested release image archive artifact ID
-        value: ${{ jobs.docker-ssh.outputs.image-artifact }}
+        value: ${{ jobs.checks.outputs.image-artifact }}
       image-checksum:
         description: SHA-256 checksum of the tested release image archive
-        value: ${{ jobs.docker-ssh.outputs.image-checksum }}
+        value: ${{ jobs.checks.outputs.image-checksum }}
       linux-bundle-checksum:
         description: SHA-256 checksum of the tested Linux runner bundle archive
-        value: ${{ jobs.docker-ssh.outputs.linux-bundle-checksum }}
+        value: ${{ jobs.checks.outputs.linux-bundle-checksum }}
       linux-bundle-artifact:
         description: Tested Linux runner bundle archive artifact ID
-        value: ${{ jobs.docker-ssh.outputs.linux-bundle-artifact }}
+        value: ${{ jobs.checks.outputs.linux-bundle-artifact }}
       windows-artifact:
         description: Tested Windows Server 2025 VM runner artifact ID
         value: ${{ jobs.windows-runner-bundle.outputs.artifact-id }}
@@ -43,18 +43,60 @@ permissions:
   contents: read
 
 jobs:
-  self-check:
-    name: Self-check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - check: self-check
+            name: Self-check
+            os: ubuntu-24.04
+            timeout: 60
+          - check: docker-ssh
+            name: Docker SSH
+            os: ubuntu-24.04
+            timeout: 45
+          - check: windows-runner
+            name: Windows runner
+            os: windows-2025
+            timeout: 45
+          - check: macos-runner
+            name: macOS runner
+            os: macos-15
+            timeout: 20
+          - check: frontend
+            name: Playwright
+            os: ubuntu-24.04
+            timeout: 30
+          - check: build-deploy-regressions
+            name: Build and deployment regressions
+            os: ubuntu-24.04
+            timeout: 15
+          - check: mooncakes-version
+            name: Mooncakes version
+            os: ubuntu-24.04
+            timeout: 10
+    # Only Docker SSH sets these outputs, so siblings cannot overwrite them.
+    outputs:
+      image-artifact: ${{ steps.upload-images.outputs.artifact-id }}
+      image-checksum: ${{ steps.pack-images.outputs.checksum }}
+      linux-bundle-artifact: ${{ steps.upload-linux-bundles.outputs.artifact-id }}
+      linux-bundle-checksum: ${{ steps.pack-images.outputs.linux-bundle-checksum }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          fetch-depth: ${{ matrix.check == 'mooncakes-version' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: matrix.check != 'docker-ssh' && matrix.check != 'frontend'
         with:
           node-version: '24'
+
       - name: Read production MoonBit version
+        if: matrix.check == 'self-check'
         run: |
           node <<'NODE'
           const fs = require('node:fs');
@@ -64,10 +106,12 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_ENV, `MOONBIT_VERSION=${pins[0][1]}\n`);
           NODE
       - name: Install MoonBit
+        if: matrix.check == 'self-check'
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$MOONBIT_VERSION"
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - name: Verify MoonBit version
+        if: matrix.check == 'self-check'
         run: |
           node <<'NODE'
           const assert = require('node:assert/strict');
@@ -76,44 +120,38 @@ jobs:
           assert.equal(actual.split(/\s/)[0], `v${process.env.MOONBIT_VERSION}`, actual);
           NODE
       - name: Start PostgreSQL for isolated test databases
+        if: matrix.check == 'self-check'
         run: |
           npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
           MOONHUB_TEST_METRICS=1 bash scripts/start-test-postgres.sh
       - name: Build and test MoonHub
+        if: matrix.check == 'self-check'
         run: node scripts/self-check.cjs
       - name: Report PostgreSQL performance
-        if: always()
+        if: always() && matrix.check == 'self-check'
         run: bash scripts/postgres-summary.sh
 
-  docker-ssh:
-    name: Docker SSH
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    outputs:
-      image-artifact: ${{ steps.upload-images.outputs.artifact-id }}
-      image-checksum: ${{ steps.pack-images.outputs.checksum }}
-      linux-bundle-artifact: ${{ steps.upload-linux-bundles.outputs.artifact-id }}
-      linux-bundle-checksum: ${{ steps.pack-images.outputs.linux-bundle-checksum }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
       - name: Build production images
+        if: matrix.check == 'docker-ssh'
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
           MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder"
       - name: Exercise the production Web and SSH image
+        if: matrix.check == 'docker-ssh'
         run: |
           export MOONHUB_IMAGE="moonhub:${GITHUB_SHA:0:12}"
           revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MOONHUB_IMAGE")
           test "$revision" = "$GITHUB_SHA"
           MOONHUB_SMOKE_SKIP_BUILD=1 bash scripts/docker-smoke.sh
       - name: Build native Ubuntu runner bundles
+        if: matrix.check == 'docker-ssh'
         run: bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
       - name: Exercise the native Linux VM runner
+        if: matrix.check == 'docker-ssh'
         run: bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
       - name: Package tested release images
+        if: matrix.check == 'docker-ssh'
         id: pack-images
         run: |
           set -o pipefail
@@ -128,6 +166,7 @@ jobs:
           checksum=$(sha256sum "$RUNNER_TEMP/release-images.tar.gz")
           echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.check == 'docker-ssh'
         id: upload-images
         with:
           name: release-images-${{ github.run_attempt }}
@@ -138,7 +177,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         id: upload-linux-bundles
-        if: inputs.update-linux-amis
+        if: matrix.check == 'docker-ssh' && inputs.update-linux-amis
         with:
           name: linux-runner-bundles-${{ github.run_attempt }}
           path: ${{ runner.temp }}/linux-runner-bundles.tar.gz
@@ -146,24 +185,16 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  windows-runner:
-    name: Windows runner
-    runs-on: windows-2025
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
       - name: Test Windows CLI
+        if: matrix.check == 'windows-runner'
         shell: pwsh
         run: ./scripts/test-windows-cli.ps1
       - name: Build Windows worker and task runtime
+        if: matrix.check == 'windows-runner'
         shell: pwsh
         run: ./scripts/build-windows-runner.ps1
       - name: Test Windows paths, shells, actions and process cleanup
+        if: matrix.check == 'windows-runner'
         shell: pwsh
         run: |
           $env:PATH = "$pwd/.tmp/windows-runner/bin;$pwd/.tmp/windows-runner/pwsh;$pwd/.tmp/windows-runner/git/cmd;$pwd/.tmp/windows-runner/git/usr/bin;$env:PATH"
@@ -182,15 +213,17 @@ jobs:
           node scripts/windows-runner-cancellation-test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Runner cancellation tests failed' }
       - name: Test Windows VM job accounts
+        if: matrix.check == 'windows-runner'
         run: node scripts/windows-vm-guest-test.cjs
       - name: Verify MoonBit core with restricted PATH on the Windows VM
+        if: matrix.check == 'windows-runner'
         shell: pwsh
         run: |
           node scripts/windows-moonbit-runtime-smoke.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows VM MoonBit runtime regression failed' }
       - name: Package Windows VM runner
         id: pack-windows
-        if: inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: matrix.check == 'windows-runner' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: pwsh
         run: |
           tar.exe -a -cf windows-vm-runner.zip -C .tmp windows-runner
@@ -199,7 +232,7 @@ jobs:
           [IO.File]::WriteAllText('windows-vm-runner.sha256', "$checksum  windows-vm-runner.zip`n", [Text.Encoding]::ASCII)
       - name: Upload Windows VM runner
         id: upload-windows
-        if: inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: matrix.check == 'windows-runner' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-vm-runner-${{ github.sha }}
@@ -211,10 +244,77 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Build native macOS guest bundle
+        if: matrix.check == 'macos-runner'
+        run: |
+          test "$(uname -m)" = arm64
+          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/install-moonbit.sh"
+          bash "$RUNNER_TEMP/install-moonbit.sh" "$pin"
+          export PATH="$HOME/.moon/bin:$PATH"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          moon update
+          node scripts/resolve-dependencies.cjs
+          python3 scripts/build-macos-runner.py
+      - name: Test native runtime and prepared-slot lifecycle
+        if: matrix.check == 'macos-runner'
+        run: |
+          moon -C moonhub_runner build --strip --deny-warn cmd/moonhub-runner
+          moon -C moonhub_runner_runtime test --strip --deny-warn runner/platform runner
+          moon -C moonhub_runner test --strip --deny-warn provider cmd/moonhub-runner
+          moon -C moonhub_runner_protocol test --strip --deny-warn pipeline/protocol pipeline/environment pipeline/actions
+          moon -C moonhub_io test --strip --deny-warn filelock
+          node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs scripts/macos-guest-test.mjs
+          node --test scripts/macos-runner-lifecycle-test.cjs
+          node scripts/linux-ci-lifecycle.cjs --macos-vm
+          for script in deploy/macos/*.sh; do bash -n "$script"; done
+          plutil -lint deploy/macos/*.plist
+      - name: Package macOS ASG runner
+        if: matrix.check == 'macos-runner' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: COPYFILE_DISABLE=1 tar -czf macos-vm-runner.tar.gz -C .tmp macos-runner
+      - name: Upload macOS ASG runner
+        if: matrix.check == 'macos-runner' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-vm-runner-${{ github.sha }}
+          overwrite: true
+          path: macos-vm-runner.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - uses: ./.github/actions/frontend-checks
+        if: matrix.check == 'frontend'
+
+      - name: Start PostgreSQL for isolated test schemas
+        if: matrix.check == 'build-deploy-regressions'
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          bash scripts/start-test-postgres.sh
+      - name: Test build, deployment and Compose scripts
+        if: matrix.check == 'build-deploy-regressions'
+        run: |
+          node --test \
+            scripts/acceptance-http-proxy-test.mjs \
+            scripts/run-native-test-test.cjs \
+            scripts/apt-config-test.cjs \
+            scripts/base-image-test.cjs \
+            scripts/deploy-script-test.cjs \
+            scripts/github-deploy-test.cjs \
+            scripts/moonbit-install-test.cjs \
+            scripts/production-deploy-test.cjs
+          python3 scripts/runner-release-test.py
+
+      - name: Check Mooncakes modules and skill
+        if: matrix.check == 'mooncakes-version'
+        env:
+          RELEASE_BASELINE: ${{ inputs.baseline }}
+        run: bash deploy/mooncakes-release.sh check "$RELEASE_BASELINE"
+
   windows-runner-bundle:
     name: Pin tested Windows runner artifact
     if: inputs.update-windows-ami
-    needs: windows-runner
+    needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -243,134 +343,22 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  macos-runner:
-    name: macOS runner
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-      - name: Build native macOS guest bundle
-        run: |
-          test "$(uname -m)" = arm64
-          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/install-moonbit.sh"
-          bash "$RUNNER_TEMP/install-moonbit.sh" "$pin"
-          export PATH="$HOME/.moon/bin:$PATH"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-          moon update
-          node scripts/resolve-dependencies.cjs
-          python3 scripts/build-macos-runner.py
-      - name: Test native runtime and prepared-slot lifecycle
-        run: |
-          moon -C moonhub_runner build --strip --deny-warn cmd/moonhub-runner
-          moon -C moonhub_runner_runtime test --strip --deny-warn runner/platform runner
-          moon -C moonhub_runner test --strip --deny-warn provider cmd/moonhub-runner
-          moon -C moonhub_runner_protocol test --strip --deny-warn pipeline/protocol pipeline/environment pipeline/actions
-          moon -C moonhub_io test --strip --deny-warn filelock
-          node --test moonhub_runner_runtime/runner/actions/runtime.test.mjs scripts/macos-guest-test.mjs
-          node --test scripts/macos-runner-lifecycle-test.cjs
-          node scripts/linux-ci-lifecycle.cjs --macos-vm
-          for script in deploy/macos/*.sh; do bash -n "$script"; done
-          plutil -lint deploy/macos/*.plist
-      - name: Package macOS ASG runner
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        run: COPYFILE_DISABLE=1 tar -czf macos-vm-runner.tar.gz -C .tmp macos-runner
-      - name: Upload macOS ASG runner
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: macos-vm-runner-${{ github.sha }}
-          overwrite: true
-          path: macos-vm-runner.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-  frontend:
-    name: Frontend checks
-    uses: ./.github/workflows/frontend-checks.yml
-
-  build-deploy-regressions:
-    name: Build and deployment regressions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-      - name: Start PostgreSQL for isolated test schemas
-        run: |
-          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
-          bash scripts/start-test-postgres.sh
-      - name: Test build, deployment and Compose scripts
-        run: |
-          node --test \
-            scripts/acceptance-http-proxy-test.mjs \
-            scripts/run-native-test-test.cjs \
-            scripts/apt-config-test.cjs \
-            scripts/base-image-test.cjs \
-            scripts/deploy-script-test.cjs \
-            scripts/github-deploy-test.cjs \
-            scripts/moonbit-install-test.cjs \
-            scripts/production-deploy-test.cjs
-          python3 scripts/runner-release-test.py
-
-  mooncakes-version:
-    name: Mooncakes version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-      - name: Check Mooncakes modules and skill
-        env:
-          RELEASE_BASELINE: ${{ inputs.baseline }}
-        run: bash deploy/mooncakes-release.sh check "$RELEASE_BASELINE"
-
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [self-check, docker-ssh, windows-runner, windows-runner-bundle, macos-runner, frontend, build-deploy-regressions, mooncakes-version]
+    needs: [checks, windows-runner-bundle]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require all checks to succeed
         env:
-          SELF_CHECK_RESULT: ${{ needs.self-check.result }}
-          DOCKER_SSH_RESULT: ${{ needs.docker-ssh.result }}
-          WINDOWS_RUNNER_RESULT: ${{ needs.windows-runner.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
           WINDOWS_RUNNER_BUNDLE_RESULT: ${{ needs.windows-runner-bundle.result }}
           UPDATE_WINDOWS_AMI: ${{ inputs.update-windows-ami }}
-          MACOS_RUNNER_RESULT: ${{ needs.macos-runner.result }}
-          FRONTEND_RESULT: ${{ needs.frontend.result }}
-          BUILD_DEPLOY_RESULT: ${{ needs.build-deploy-regressions.result }}
         run: |
-          test "$SELF_CHECK_RESULT" = success
-          test "$DOCKER_SSH_RESULT" = success
-          test "$WINDOWS_RUNNER_RESULT" = success
+          test "$CHECKS_RESULT" = success
           if [ "$UPDATE_WINDOWS_AMI" = true ]; then
             test "$WINDOWS_RUNNER_BUNDLE_RESULT" = success
           else
             test "$WINDOWS_RUNNER_BUNDLE_RESULT" = skipped
           fi
-          test "$MACOS_RUNNER_RESULT" = success
-          test "$FRONTEND_RESULT" = success
-          test "$BUILD_DEPLOY_RESULT" = success
-
-      - name: Require the Mooncakes version check
-        env:
-          MOONCAKES_VERSION_RESULT: ${{ needs.mooncakes-version.result }}
-        run: test "$MOONCAKES_VERSION_RESULT" = success

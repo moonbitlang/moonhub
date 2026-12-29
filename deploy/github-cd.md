@@ -274,8 +274,12 @@ Actions is interrupted, inspect the original SSM command before retrying. Host
 locking serializes deployments even if the workflow is canceled. GitHub workflow
 cancellation does not undo a deployment.
 
+If a release CI check fails, its matrix cancels the remaining parallel checks.
+Rerun the entire workflow to recheck the same candidate and rebuild its tested
+artifacts. Use a new dispatch on `development` when the fix is in a later SHA.
+
 After checking the previous SSM command, use `gh run rerun "$run_id" --repo
-"$repo" --failed` to retry a failed release. The original run retains its SHA.
+"$repo" --failed` to retry a failed production publish job. The original run retains its SHA.
 The approved job uses a fresh ECR batch tag, re-verifies a healthy deployment
 of the same SHA, and resumes Mooncakes publication. Existing module packages
 and skills from a previous attempt must match the packaged content before the

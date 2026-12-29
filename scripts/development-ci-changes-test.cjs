@@ -133,9 +133,9 @@ test('source areas select only their related jobs', () => {
   assert.deepEqual(classifyChangedFiles(['.github/workflows/development.yml']), {
     linux: true, postgres: false, frontend: false, windows: true,
   });
-  assert.deepEqual(classifyChangedFiles(['.github/workflows/frontend-checks.yml']), {
-    linux: true, postgres: false, frontend: true, windows: false,
-  });
+  for (const file of ['.github/workflows/frontend-checks.yml', '.github/actions/frontend-checks/action.yml']) {
+    assert.deepEqual(classifyChangedFiles([file]), { linux: true, postgres: false, frontend: true, windows: false }, file);
+  }
   assert.deepEqual(classifyChangedFiles(['.github/workflows/ci.yml']), {
     linux: true, postgres: false, frontend: false, windows: true,
   });

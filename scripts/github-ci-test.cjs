@@ -16,6 +16,8 @@ const { checkBump: checkMooncakesSkillBump, checkRegistry: checkMooncakesSkillRe
 
 const root = path.resolve(__dirname, '..');
 const ci = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+const frontendWorkflow = fs.readFileSync(path.join(root, '.github/workflows/frontend-checks.yml'), 'utf8');
+const frontendAction = fs.readFileSync(path.join(root, '.github/actions/frontend-checks/action.yml'), 'utf8');
 const releaseWorkflow = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
 const deployDocument = JSON.parse(fs.readFileSync(path.join(root, 'deploy/github-deploy-document.json'), 'utf8'));
 const mooncakesRelease = fs.readFileSync(path.join(root, 'deploy/mooncakes-release.sh'), 'utf8');
@@ -23,43 +25,46 @@ const { release, runnerReleasePlatforms, releaseRequiresApplicationDeployment } 
 const development = fs.readFileSync(path.join(root, '.github/workflows/development.yml'), 'utf8');
 const results = ['success', 'failure', 'cancelled', 'skipped'];
 
-test('the actual aggregate gate rejects every non-success combination', () => {
-  const jobs = ['self-check', 'docker-ssh', 'windows-runner', 'windows-runner-bundle', 'macos-runner', 'frontend', 'build-deploy-regressions'];
-  const variables = ['SELF_CHECK_RESULT', 'DOCKER_SSH_RESULT', 'WINDOWS_RUNNER_RESULT', 'WINDOWS_RUNNER_BUNDLE_RESULT', 'MACOS_RUNNER_RESULT', 'FRONTEND_RESULT', 'BUILD_DEPLOY_RESULT'];
-  const dependencies = ci.match(/name: CI required\n    if: \$\{\{ always\(\) \}\}\n    needs: \[([^\]]+)\]/)?.[1];
-  assert.deepEqual(dependencies?.split(', '), [...jobs, 'mooncakes-version']);
-  for (const [index, job] of jobs.entries()) {
-    assert.ok(ci.includes(`${variables[index]}: \${{ needs.${job}.result }}`), `missing result for ${job}`);
+test('all parallel release checks are in one fail-fast matrix on the candidate SHA', () => {
+  const matrix = ci.match(/^  checks:\n([\s\S]*?)(?=^  windows-runner-bundle:)/m)?.[1];
+  assert.ok(matrix);
+  assert.match(matrix, /strategy:\n      fail-fast: true\n      matrix:\n        include:/);
+  assert.match(matrix, /actions\/checkout@[a-f0-9]+[\s\S]*fetch-depth: .*matrix\.check == 'mooncakes-version' && '0'/);
+  assert.doesNotMatch(matrix, /^\s+(ref|continue-on-error|needs):/m);
+  const checks = {
+    'self-check': /name: Build and test MoonHub\n        if: matrix\.check == 'self-check'\n        run: node scripts\/self-check\.cjs/,
+    'docker-ssh': /name: Exercise the production Web and SSH image\n        if: matrix\.check == 'docker-ssh'/,
+    'windows-runner': /name: Test Windows VM job accounts\n        if: matrix\.check == 'windows-runner'/,
+    'macos-runner': /name: Test native runtime and prepared-slot lifecycle\n        if: matrix\.check == 'macos-runner'/,
+    frontend: /uses: \.\/\.github\/actions\/frontend-checks\n        if: matrix\.check == 'frontend'/,
+    'build-deploy-regressions': /name: Test build, deployment and Compose scripts\n        if: matrix\.check == 'build-deploy-regressions'/,
+    'mooncakes-version': /name: Check Mooncakes modules and skill\n        if: matrix\.check == 'mooncakes-version'[\s\S]*inputs\.baseline[\s\S]*mooncakes-release\.sh check/,
+  };
+  assert.deepEqual([...matrix.matchAll(/^          - check: (\S+)$/gm)].map(match => match[1]), Object.keys(checks));
+  for (const command of Object.values(checks)) assert.match(matrix, command);
+  for (const artifact of ['image-artifact', 'image-checksum', 'linux-bundle-artifact', 'linux-bundle-checksum']) {
+    assert.ok(ci.includes('value: ${{ jobs.checks.outputs.' + artifact + ' }}'));
   }
-  const gate = ci.match(/      - name: Require all checks to succeed[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
-  assert.ok(gate, 'missing aggregate shell gate');
-  const combinations = jobs.flatMap((job, index) => results.map(result => jobs.map((_, other) => other === index ? result : 'success')));
-  for (const combination of combinations) {
-    const result = spawnSync('bash', ['-e', '-c', gate], {
-      env: { ...process.env, ...Object.fromEntries(variables.map((variable, index) => [variable, combination[index]])), UPDATE_WINDOWS_AMI: 'true' },
-      encoding: 'utf8',
-    });
-    const expected = combination.every(value => value === 'success');
-    assert.equal(result.status === 0, expected, combination.join('/'));
-  }
-  const applicationOnly = spawnSync('bash', ['-e', '-c', gate], {
-    env: { ...process.env, ...Object.fromEntries(variables.map((variable, index) => [variable,
-      jobs[index] === 'windows-runner-bundle' ? 'skipped' : 'success'])), UPDATE_WINDOWS_AMI: 'false' },
-    encoding: 'utf8',
-  });
-  assert.equal(applicationOnly.status, 0);
 });
 
-test('production release CI requires the Mooncakes check on the candidate SHA', () => {
-  const job = ci.match(/^  mooncakes-version:\n([\s\S]*?)(?=^  required:)/m)?.[1];
-  assert.ok(job);
-  assert.match(job, /actions\/checkout@[a-f0-9]+[\s\S]*inputs\.baseline[\s\S]*mooncakes-release\.sh check/);
-  assert.doesNotMatch(job, /^\s+(ref|continue-on-error|needs):/m);
-  const gate = ci.match(/- name: Require the Mooncakes version check\n\s+env:\n\s+MOONCAKES_VERSION_RESULT: \$\{\{ needs\.mooncakes-version\.result \}\}\n\s+run: (.+)/)?.[1];
+test('the release gate requires a successful matrix and the conditional Windows bundle', () => {
+  const dependencies = ci.match(/name: CI required\n    if: \$\{\{ always\(\) \}\}\n    needs: \[([^\]]+)\]/)?.[1];
+  assert.equal(dependencies, 'checks, windows-runner-bundle');
+  assert.ok(ci.includes('CHECKS_RESULT: ${{ needs.checks.result }}'));
+  assert.ok(ci.includes('WINDOWS_RUNNER_BUNDLE_RESULT: ${{ needs.windows-runner-bundle.result }}'));
+  assert.match(ci, /windows-runner-bundle:\n    name: Pin tested Windows runner artifact\n    if: inputs\.update-windows-ami\n    needs: checks/);
+  const gate = ci.match(/      - name: Require all checks to succeed[\s\S]*?        run: \|\n((?:          .+\n)+)/)?.[1];
   assert.ok(gate);
-  for (const result of results) {
-    const { status } = spawnSync('bash', ['-c', gate], { env: { ...process.env, MOONCAKES_VERSION_RESULT: result } });
-    assert.equal(status === 0, result === 'success', result);
+  for (const updateWindows of [true, false]) {
+    for (const checks of results) {
+      for (const windows of results) {
+        const { status } = spawnSync('bash', ['-e', '-c', gate], {
+          env: { ...process.env, CHECKS_RESULT: checks, WINDOWS_RUNNER_BUNDLE_RESULT: windows, UPDATE_WINDOWS_AMI: String(updateWindows) },
+        });
+        assert.equal(status === 0, checks === 'success' && windows === (updateWindows ? 'success' : 'skipped'),
+          `updateWindows=${updateWindows} checks=${checks} windows=${windows}`);
+      }
+    }
   }
 });
 
@@ -363,18 +368,16 @@ test('the publisher accepts an already uploaded version only if its package cont
   await assert.rejects(checkMooncakesVersion(moonManifest('0.1.1'), fetchHistory, { publishedPackageMatches }), /must be newer than 0\.1\.3/);
 });
 
-test('additional checks run alongside the standard jobs on the calling commit', () => {
-  for (const job of ['frontend', 'build-deploy-regressions']) {
-    const caller = ci.match(new RegExp(`^  ${job}:\\n([\\s\\S]*?)(?=^  [a-z-]+:)`, 'm'))?.[1];
-    assert.ok(caller, `missing ${job} job`);
-    assert.doesNotMatch(caller, /\b(needs|if|continue-on-error|ref):/, `${job} must run independently on the calling commit and block on failures`);
-  }
-  assert.match(ci, /uses: \.\/\.github\/workflows\/frontend-checks.yml/);
-  const workflow = fs.readFileSync(path.join(root, '.github/workflows/frontend-checks.yml'), 'utf8');
-  assert.match(workflow, /on:\n  workflow_call:/);
-  assert.doesNotMatch(workflow, /^  (push|pull_request|workflow_dispatch):/m);
-  assert.doesNotMatch(workflow, /^\s+(ref|continue-on-error):/m);
-  assert.doesNotMatch(workflow, /secrets: inherit|id-token: write/);
+test('release and development CI share the browser checks on their calling commit', () => {
+  assert.match(development, /uses: \.\/\.github\/workflows\/frontend-checks.yml\n    with:\n      repository-navigation-only: true/);
+  assert.match(frontendWorkflow, /on:\n  workflow_call:/);
+  assert.match(frontendWorkflow, /uses: \.\/\.github\/actions\/frontend-checks[\s\S]*repository-navigation-only:.*inputs\.repository-navigation-only/);
+  assert.match(frontendAction, /default: 'false'[\s\S]*using: composite/);
+  assert.match(frontendAction, /npm run build --prefix js[\s\S]*npm run check --prefix js[\s\S]*npm run test:browser/);
+  assert.match(frontendAction, /name: Upload browser failure evidence\n\s*if: .*failure\(\)/);
+  assert.doesNotMatch(frontendWorkflow, /^  (push|pull_request|workflow_dispatch):/m);
+  assert.doesNotMatch(frontendWorkflow + frontendAction, /^\s+(ref|continue-on-error):/m);
+  assert.doesNotMatch(frontendWorkflow + frontendAction, /secrets: inherit|id-token: write/);
 });
 
 test('runner publication uses AMI and numeric launch template releases independently of application deployment', () => {
@@ -406,8 +409,8 @@ test('runner publication uses AMI and numeric launch template releases independe
   assert.match(releaseWorkflow, /GH_TOKEN: \$\{\{ github\.token \}\}[\s\S]*run: node scripts\/github-release\.cjs finish/);
   assert.doesNotMatch(releaseWorkflow + ci, /compare\/|branches\/development/);
   assert.doesNotMatch(ci + development, /secrets\.(MOONCAKES_CREDENTIALS|RELEASE_APP_PRIVATE_KEY)|id-token: write/);
-  assert.match(ci, /workflow_call:[\s\S]*jobs\.docker-ssh\.outputs\.image-artifact/);
-  assert.match(ci, /linux-bundle-checksum:[\s\S]*linux-bundle-artifact:[\s\S]*sha256sum.*linux-runner-bundles\.tar\.gz[\s\S]*id: upload-linux-bundles[\s\S]*if: inputs\.update-linux-amis/);
+  assert.match(ci, /workflow_call:[\s\S]*jobs\.checks\.outputs\.image-artifact/);
+  assert.match(ci, /linux-bundle-checksum:[\s\S]*linux-bundle-artifact:[\s\S]*sha256sum.*linux-runner-bundles\.tar\.gz[\s\S]*id: upload-linux-bundles[\s\S]*if: matrix\.check == 'docker-ssh' && inputs\.update-linux-amis/);
   assert.match(ci, /Build native Ubuntu runner bundles[\s\S]*package-linux-runner-release\.sh[\s\S]*linux-vm-ci\.sh[\s\S]*Package tested release images[\s\S]*images=\("moonhub:\$release" "moonhub-controller:\$release"\)[\s\S]*docker save/);
   assert.doesNotMatch(ci, /runner-images\.tar\.gz/);
   for (const platform of ['windows', 'macos']) {
@@ -763,9 +766,9 @@ esac
 });
 
 test('CI pin readers accept archived prereleases and reject unpinned versions', () => {
-  const workflows = [ci, fs.readFileSync(path.join(root, '.github/workflows/frontend-checks.yml'), 'utf8')];
+  const workflows = [ci, frontendAction];
   const readers = workflows.map(workflow => {
-    const read = workflow.match(/      - name: Read production MoonBit version[\s\S]*?node <<'NODE'\n([\s\S]*?)          NODE/)?.[1];
+    const read = workflow.match(/- name: Read production MoonBit version[\s\S]*?node <<'NODE'\n([\s\S]*?)^ +NODE$/m)?.[1];
     assert.ok(read);
     return read;
   });
@@ -803,8 +806,8 @@ test('CI pin readers accept archived prereleases and reject unpinned versions', 
 
 test('compiler verification rejects a successful install of the wrong version', () => {
   const pin = fs.readFileSync(path.join(root, 'deploy/base.Dockerfile'), 'utf8').match(/^ARG MOONBIT_VERSION=(.+)$/m)[1];
-  for (const workflow of [ci, fs.readFileSync(path.join(root, '.github/workflows/frontend-checks.yml'), 'utf8')]) {
-    const verify = workflow.match(/      - name: Verify MoonBit version[\s\S]*?node <<'NODE'\n([\s\S]*?)          NODE/)?.[1];
+  for (const workflow of [ci, frontendAction]) {
+    const verify = workflow.match(/- name: Verify MoonBit version[\s\S]*?node <<'NODE'\n([\s\S]*?)^ +NODE$/m)?.[1];
     assert.ok(verify);
     for (const actual of [`v${pin} (date)\n`, 'v0.0.0+wrong (date)\n', 'stable\n', '']) {
       const run = () => vm.runInNewContext(verify, {
@@ -863,14 +866,13 @@ test('Development required accepts only checks selected by the successful change
 
 test('development and release CI run the same pinned Windows CLI checks', () => {
   const pr = development.match(/^  windows:\n([\s\S]+?)(?=^  required:)/m)?.[1];
-  const release = ci.match(/^  windows-runner:\n([\s\S]+?)(?=^  windows-runner-bundle:)/m)?.[1];
+  const release = ci.match(/^  checks:\n([\s\S]+?)(?=^  windows-runner-bundle:)/m)?.[1];
   assert.match(pr, /needs: changes\s+if: needs\.changes\.outputs\.windows == 'true'/);
-  for (const job of [pr, release]) {
-    assert.match(job, /runs-on: windows-2025/);
-    assert.match(job, /shell: pwsh\s+run: \.\/scripts\/test-windows-cli\.ps1/);
-    assert.doesNotMatch(job, /continue-on-error:/);
-  }
-  assert.match(release, /test-windows-cli\.ps1[\s\S]*build-windows-runner\.ps1/);
+  assert.match(pr, /runs-on: windows-2025/);
+  assert.match(pr, /shell: pwsh\s+run: \.\/scripts\/test-windows-cli\.ps1/);
+  assert.match(release, /check: windows-runner\s+name: Windows runner\s+os: windows-2025/);
+  assert.match(release, /name: Test Windows CLI\s+if: matrix\.check == 'windows-runner'\s+shell: pwsh\s+run: \.\/scripts\/test-windows-cli\.ps1\s+- name: Build Windows worker and task runtime\s+if: matrix\.check == 'windows-runner'\s+shell: pwsh\s+run: \.\/scripts\/build-windows-runner\.ps1/);
+  assert.doesNotMatch(pr + release, /continue-on-error:/);
   const script = fs.readFileSync(path.join(root, 'scripts/test-windows-cli.ps1'), 'utf8');
   assert.match(script, /deploy\/base\.Dockerfile[\s\S]*MOONBIT_INSTALL_VERSION = \$pin[\s\S]*moonc -v[\s\S]*-ne "v\$pin"/);
   assert.match(script, /foreach \(\$target in 'native', 'wasm'\)/);
@@ -944,7 +946,7 @@ test('Development Linux runs the complete native Server graph once with the rele
   }
   for (const workflow of [linux, ci]) {
     assert.match(workflow, /MOONHUB_TEST_METRICS=1 bash scripts\/start-test-postgres\.sh/);
-    assert.match(workflow, /if: always\(\)\s+run: bash scripts\/postgres-summary.sh/);
+    assert.match(workflow, /if: always\(\)(?: && matrix\.check == 'self-check')?\s+run: bash scripts\/postgres-summary\.sh/);
   }
 });
 

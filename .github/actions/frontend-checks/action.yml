@@ -1,0 +1,102 @@
+name: Frontend checks
+description: Build browser assets, check TypeScript and test browser interactions
+inputs:
+  repository-navigation-only:
+    description: Run only the repository navigation browser tests
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: js/package-lock.json
+    - name: Read production MoonBit version
+      shell: bash
+      run: |
+        node <<'NODE'
+        const fs = require('node:fs');
+        const assert = require('node:assert/strict');
+        const pins = [...fs.readFileSync('deploy/base.Dockerfile', 'utf8').matchAll(/^ARG MOONBIT_VERSION=(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?\+[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)$/gm)];
+        assert.equal(pins.length, 1, 'Expected one exact production MoonBit pin');
+        fs.appendFileSync(process.env.GITHUB_ENV, `MOONBIT_VERSION=${pins[0][1]}\n`);
+        NODE
+    - name: Install MoonBit
+      shell: bash
+      run: |
+        sh deploy/install-moonbit.sh "$MOONBIT_VERSION"
+        echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+    - name: Verify MoonBit version
+      shell: bash
+      run: |
+        node <<'NODE'
+        const assert = require('node:assert/strict');
+        const { execFileSync } = require('node:child_process');
+        const actual = execFileSync('moonc', ['-v'], { encoding: 'utf8' }).trim();
+        assert.equal(actual.split(/\s/)[0], `v${process.env.MOONBIT_VERSION}`, actual);
+        NODE
+    - name: Resolve MoonBit dependencies
+      shell: bash
+      run: |
+        moon update
+        node scripts/resolve-dependencies.cjs
+    - name: Install frontend dependencies
+      shell: bash
+      run: npm ci --prefix js --no-audit --no-fund
+    - name: Pull the matching Playwright browser image
+      shell: bash
+      run: |
+        version=$(node -p "require('./js/package-lock.json').packages['node_modules/@playwright/test'].version")
+        image="mcr.microsoft.com/playwright:v${version}-noble"
+        docker pull "$image"
+        echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
+    - name: Build frontend assets
+      shell: bash
+      run: npm run build --prefix js
+    - name: Check TypeScript
+      shell: bash
+      run: npm run check --prefix js
+    - name: Build browser fixture server and diff worker
+      shell: bash
+      run: moon -C moonhub_server build --target native --strip --deny-warn . cmd/moonhub-diff-worker
+    - name: Start PostgreSQL for isolated test schemas
+      shell: bash
+      run: |
+        npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+        bash scripts/start-test-postgres.sh
+    - name: Test browser interactions
+      env:
+        REPOSITORY_NAVIGATION_ONLY: ${{ inputs.repository-navigation-only }}
+      shell: bash
+      run: |
+        specs=()
+        if [ "$REPOSITORY_NAVIGATION_ONLY" = true ]; then
+          specs=(tests/repository-tree-history.spec.ts tests/repository-ux.spec.ts tests/structured-diff.spec.ts tests/files-workspace.spec.ts tests/pr-ux.spec.ts)
+        fi
+        node js/scripts/browser-server.mjs > "$RUNNER_TEMP/moonhub-browser-fixture.log" 2>&1 &
+        fixture_pid=$!
+        trap 'kill "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid" 2>/dev/null || true; cat "$RUNNER_TEMP/moonhub-browser-fixture.log"' EXIT
+        ready=0
+        for attempt in $(seq 1 120); do
+          if curl --fail --silent --output /dev/null http://127.0.0.1:18092/-/login; then ready=1; break; fi
+          kill -0 "$fixture_pid" || exit 1
+          sleep 1
+        done
+        test "$ready" = 1
+        docker run --rm --init --ipc=host --network=host \
+          --env CI=true --env PLAYWRIGHT_HTML_OPEN=never \
+          --env MOONHUB_TEST_URL=http://127.0.0.1:18092 \
+          --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace" \
+          --workdir /workspace/js "$PLAYWRIGHT_IMAGE" \
+          npm run test:browser -- "${specs[@]}" --reporter=line,html --trace=retain-on-failure
+    - name: Upload browser failure evidence
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: browser-failure-evidence-${{ github.run_attempt }}
+        path: |
+          js/playwright-report/
+          js/test-results/
+        if-no-files-found: ignore
+        retention-days: 7

@@ -73,7 +73,10 @@ uses PowerShell for setup. The CLI itself requires no PowerShell runtime.
 ## Full release CI
 
 `Release` calls `.github/workflows/ci.yml` using the SHA captured by the
-manual dispatch on `development`.
+manual dispatch on `development`. The seven parallel checks share a GitHub
+Actions fail-fast matrix. A failed check cancels queued and running siblings.
+The optional Windows artifact verification starts after the matrix succeeds.
+
 `Self-check` selects Node 24, installs the exact MoonBit pin and runs
 `node scripts/self-check.cjs`. The script runs the checks, native tests and build
 with `--strip`, followed by storage, Docker and runner lifecycle integration
@@ -97,10 +100,9 @@ See [Windows runner setup](standalone-runner.md#windows-x64-workers) and the
 runtime and prepared-slot lifecycle. Full VM acceptance runs separately on a
 dedicated Apple Silicon host; hosted CI cannot substitute for VM isolation tests.
 
-The additional checks run alongside those four jobs, without waiting for
-Self-check or sharing its build outputs:
+The matrix also runs these checks on separate runners:
 
-- `.github/workflows/frontend-checks.yml` runs TypeScript (`npm run check --prefix js`)
+- `Playwright` runs TypeScript (`npm run check --prefix js`)
   and Playwright in the same Ubuntu 24.04 job. The browser job installs and
   verifies the production MoonBit pin, resolves dependencies, builds browser
   assets, checks TypeScript against the generated MoonBit client declarations,
@@ -115,10 +117,9 @@ Self-check or sharing its build outputs:
   transfer test, including its Node interoperability checks. These use disposable
   local fixtures and do not deploy to production.
 
-The frontend workflow has only a `workflow_call` trigger, so it inherits the
-caller's commit, PR cancellation and deployment gate without creating duplicate
-push/PR runs. Browser tests and build/deployment regressions have independent
-runners; Self-check runs its checks in order.
+The release matrix and the development frontend workflow both call the same
+`.github/actions/frontend-checks` action. The development workflow selects the
+repository navigation tests and the release matrix runs the full browser suite.
 
 ## Release from development
 
@@ -157,8 +158,9 @@ repository's per-module `moon check --deny-warn`, `moon fmt`, and per-module
 selector described in the root README. `--strip` remains an optional local
 speed setting with the pinned compiler.
 `node --test scripts/github-ci-test.cjs` executes the aggregate shell gate for
-all 4,096 combinations of success/failure/cancelled/skipped results, checks the release workflow and approval boundary, exact-SHA publication and
-retry, version verification and concurrency configuration. The existing self-check and deploy
+all 32 combinations of matrix result, Windows bundle result and rollout flag.
+It also checks matrix coverage, the production approval boundary, exact-SHA
+publication and retry, version verification and concurrency configuration. The existing self-check and deploy
 regressions remain applicable. These local checks do not replace real GitHub
 Actions, branch-protection or production acceptance evidence.
 

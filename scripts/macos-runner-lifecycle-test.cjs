@@ -10,12 +10,20 @@ async function scenario(failCleanup = false, remoteImage = false, stopIdle = fal
     const { macGuestHealth } = await import('../deploy/macos/guest.mjs');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-tart-state-')),
       file = path.join(root, 'state.json');
-    fs.writeFileSync(file, JSON.stringify({ vms: {}, prepared: 0, executions: 0, deleted: 0 }));
+    fs.writeFileSync(file, JSON.stringify({ vms: {}, healthAttempts: 0, executions: 0, deleted: 0 }));
     const adapter = path.join(root, 'tart');
     fs.writeFileSync(
       adapter,
       `#!${process.execPath}
-const fs=require('node:fs');const state=JSON.parse(fs.readFileSync(${JSON.stringify(file)}));const args=process.argv.slice(2);const save=()=>fs.writeFileSync(${JSON.stringify(file)},JSON.stringify(state));
+const fs = require('node:fs');
+const file = ${JSON.stringify(file)};
+const state = JSON.parse(fs.readFileSync(file));
+const args = process.argv.slice(2);
+const save = () => {
+  const temp = file + '.' + process.pid;
+  fs.writeFileSync(temp, JSON.stringify(state));
+  fs.renameSync(temp, file);
+};
 const asg=${asg};
 if(args[0]==='--version')console.log('2.41.1');
 else if(args[0]==='list')console.log(JSON.stringify(Object.keys(state.vms).map(Name=>({Name}))));
@@ -27,8 +35,8 @@ else if(args[0]==='set'){}
 else if(args[0]==='run'){if(asg&&(!args.includes('--net-softnet')||!args.includes('@host,169.254.0.0/16')))process.exit(2);state.vms[args[1]].running=true;state.vms[args[1]].pid=process.pid;save();setInterval(()=>{},1000);}
 else if(args[0]==='stop'){try{process.kill(state.vms[args[1]].pid,'SIGKILL')}catch{} state.vms[args[1]].running=false;save();}
 else if(args[0]==='delete'){if(${JSON.stringify(failCleanup)})process.exit(1);delete state.vms[args[1]];state.deleted++;save();}
-else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.prepared++;save();
-  if (!${oldGuest} && state.prepared === 1) process.exit(2);
+else if(args[0]==='exec'&&args.at(-1)==='health'){const vm=state.vms[args[1]];if(!vm?.running||vm.used)process.exit(2);state.healthAttempts++;save();
+  if (state.healthAttempts === 1) process.exit(2);
   const health = ${JSON.stringify(macGuestHealth(asg, '15.7.7', {assignment_version:20,capabilities:['scripts','actions','checkout','moonbit','oidc','api','dependencies','secrets','reports','containers']}))};
   if (${oldGuest}) health.version = 1;
   console.log(JSON.stringify(health));
@@ -227,7 +235,7 @@ else process.exit(2);
       });
       let stopped=false;
       for (let i = 0; i < 550 && !exited && !failure && !drained; i++) {
-        if(asg && !isolated && state().prepared>0 && i>=65) {
+        if(asg && !isolated && state().healthAttempts>0 && i>=65) {
           assert.equal(ready,0);assert.equal(claims,0);isolated=true;
         }
         if(stopIdle && ready>0 && !stopped) { stopped=true;child.kill('SIGINT'); }
@@ -239,10 +247,11 @@ else process.exit(2);
         await closed;
         assert.notEqual(code, 0);
         assert.match(output, /rebuild the Tart guest template/);
+        assert.doesNotMatch(output, /macOS VM prepared_ms=/);
         assert.equal(failed, true);
         assert.equal(ready, 0);
         assert.equal(claims, 0);
-        assert.equal(state().prepared, 1);
+        assert.ok(state().healthAttempts >= 2, 'retried an unavailable health command during boot');
         assert.equal(state().deleted, 1);
         assert.deepEqual(state().vms, {});
       } else if(asg) {
@@ -291,6 +300,6 @@ test('interrupting an idle Mac worker removes its prepared VM', {skip:process.pl
 
 test('macOS ASG worker waits for isolation and exits after deleting one administrator guest', {skip:process.platform !== 'darwin',timeout:60000}, () => scenario(false,false,false,true));
 
-test('incompatible Mac guest fails once before readiness and is deleted',
+test('incompatible Mac guest is rejected before readiness after a transient boot probe failure',
   {skip: process.platform !== 'darwin', timeout: 60000},
   () => scenario(false, false, false, false, true));
