@@ -1,5 +1,41 @@
 import { test, expect } from '@playwright/test';
 
+for (const width of [1440, 390]) {
+  test(`repository filter has one focus ring at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const search = page.getByRole('searchbox', { name: 'Find a repository' });
+    const field = page.locator('.search-field').filter({ has: search });
+    await expect(page.locator('[data-list-total]')).toHaveText('1 repository');
+    await search.click();
+    await expect(field).toHaveCSS('outline-style', 'solid');
+    await expect(search).toHaveCSS('outline-style', 'none');
+    await expect(search).toHaveCSS('box-shadow', 'none');
+    if (width === 390) expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await search.press('Tab');
+    await expect(field).toHaveCSS('outline-style', 'none');
+    await page.keyboard.press('Shift+Tab');
+    await expect(search).toBeFocused();
+    await expect(field).toHaveCSS('outline-style', 'solid');
+    await expect(search).toHaveCSS('outline-style', 'none');
+    await search.fill('no-matching-repository');
+    await expect(page.getByText('No matching repositories.')).toBeVisible();
+    await expect(page.locator('[data-list-total]')).toHaveText('0 repositories');
+    await search.fill('alice/public');
+    await expect(page.locator('[data-list-total]')).toHaveText('1 repository');
+  });
+
+  test(`account links are separated from submit buttons at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ['login', 'register', 'forgot-password', 'reset-password']) {
+      await page.goto('/-/' + path);
+      const button = (await page.locator('.auth-card button[type=submit]').boundingBox())!;
+      const link = (await page.locator('.auth-card > p > a').first().boundingBox())!;
+      expect(link.y - (button.y + button.height), path).toBeGreaterThanOrEqual(12);
+    }
+  });
+}
+
 for (const javaScriptEnabled of [true, false]) {
   for (const width of [1440, 390]) {
     test(`anonymous public browsing at ${width}px with JavaScript ${javaScriptEnabled}`, async ({ browser, baseURL }) => {

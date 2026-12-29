@@ -140,15 +140,15 @@ fn render_site_metrics(
     assets,
     Html(b => {
       b <+
-        $|<div class="page-heading"><div><h1>Performance</h1><p class="page-subtitle">In-process HTTP route latency percentiles (P50 / P95 / P99), status counts, and <code>Server-Timing: app;dur=&lt;ms&gt;</code> response telemetry.</p></div>
-        $|<div class="form-actions"><a class="button-link secondary-button" href="\{SITE_METRICS_JSON_PATH}?sort=\{sort_by}">JSON snapshot</a>
+        $|<div class="page-heading page-heading--actions"><div><h1>Performance</h1><p class="page-subtitle">In-process HTTP route latency percentiles (P50 / P95 / P99), status counts, and <code>Server-Timing: app;dur=&lt;ms&gt;</code> response telemetry.</p></div>
+        $|<div class="heading-actions"><a class="button-link secondary-button" href="\{SITE_METRICS_JSON_PATH}?sort=\{sort_by}">JSON snapshot</a>
         $|<form method="post" action="\{SITE_METRICS_RESET_PATH}"><input type="hidden" name="csrf_token" value="\{csrf}"><button class="secondary-button" type="submit">Reset counters</button></form></div></div>
       if was_reset {
         b <+
           "<p class=\"settings-success\" role=\"status\">Performance counters reset.</p>"
       }
       b <+
-        $|<section class="panel" aria-label="Overview"><h2>Overview</h2><dl class="ssh-address-details">
+        $|<section class="panel" aria-label="Overview"><h2>Overview</h2><dl class="metrics-overview">
         $|<div><dt>Total requests</dt><dd><strong>\{snapshot.total_requests.to_string()}</strong></dd></div>
         $|<div><dt>Overall P50 / P95 / P99</dt><dd><strong>\{snapshot.p50_ms.to_string()} ms</strong> / <strong>\{snapshot.p95_ms.to_string()} ms</strong> / <strong>\{snapshot.p99_ms.to_string()} ms</strong></dd></div>
         $|<div><dt>Peak latency</dt><dd>\{snapshot.max_ms.to_string()} ms</dd></div>
@@ -183,10 +183,10 @@ fn render_site_metrics(
         b <+ "</tbody></table></div></div>"
       }
       b <+
-        "</section><section class=\"panel\" aria-label=\"Recent slow requests\"><h2>Recent slow requests (&ge; \{snapshot.slow_threshold_ms.to_string()} ms)</h2>"
+        "</section><section class=\"panel\" aria-label=\"Recent slow requests\"><h2>Recent slow requests (≥ \{snapshot.slow_threshold_ms.to_string()} ms)</h2>"
       if snapshot.recent_slow.is_empty() {
         b <+
-          "<p class=\"muted\">No requests exceeded \{snapshot.slow_threshold_ms.to_string()} ms since the last reset.</p>"
+          "<p class=\"muted\">No requests took \{snapshot.slow_threshold_ms.to_string()} ms or longer since the last reset.</p>"
       } else {
         b <+
           "<div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th scope=\"col\">Time</th><th scope=\"col\">Route</th><th scope=\"col\">Status</th><th scope=\"col\">Duration</th></tr></thead><tbody>"
@@ -198,6 +198,7 @@ fn render_site_metrics(
       }
       b <+ "</section>"
     }),
+    body_class="site-metrics",
     current_user=Some(actor),
     navigation=SiteNavigation("metrics"),
   )

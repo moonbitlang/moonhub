@@ -59,6 +59,7 @@ async test "performance metrics page and JSON enforce site admin access and emit
       page.headers.get("server-timing").unwrap_or("").contains("app;dur="),
     )
     assert_true(html.contains("<h1>Performance</h1>"))
+    assert_true(html.contains("Recent slow requests (≥ 250 ms)"))
     assert_true(html.contains("href=\"\{SITE_METRICS_PATH}\""))
     assert_true(html.contains("<code>GET /</code>"))
     assert_true(html.contains("<code>GET /:owner/:repo</code>"))
