@@ -245,6 +245,33 @@ pub async fn seed_merge_list_review_requests(
 }
 
 ///|
+pub async fn seed_merge_list_updates(client : @database.Database) -> Unit {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_request
+    #|SET title = CASE WHEN number = 4 THEN 'Review by number' ELSE title END,
+    #|  source_branch = CASE number
+    #|    WHEN 1 THEN 'feature/Fix+UI'
+    #|    WHEN 4 THEN 'feature/search'
+    #|    ELSE source_branch
+    #|  END,
+    #|  target_branch = CASE WHEN number = 54 THEN 'release/Next' ELSE target_branch END,
+    #|  updated_at = CASE WHEN number = 2 THEN '2025-01-02 12:00:00' ELSE '2025-01-01 12:00:00' END
+    #|WHERE repository_id = 1;
+    #|
+    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, created_at)
+    #|SELECT id, 1, 'comment', 'A recent comment', '2025-01-03 12:00:00'
+    #|FROM merge_request
+    #|WHERE repository_id = 1 AND number = 1;
+    #|
+    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, created_at)
+    #|SELECT id, 1, 'comment', 'An older comment with a higher ID', '2025-01-01 18:00:00'
+    #|FROM merge_request
+    #|WHERE repository_id = 1 AND number = 1;
+  client.batch_execute(sql)
+}
+
+///|
 pub struct MergeActivityRowsRow {
   actor_id : Int64
   version : Int64

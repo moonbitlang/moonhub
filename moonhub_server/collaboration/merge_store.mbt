@@ -100,6 +100,7 @@ pub async fn list_merge_requests_with_counts(
   query~ : String,
   author~ : Int64,
   reviewer~ : Int64,
+  recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
   let offset = merge_list_offset(page, query)
   @store.list_merges_with_counts(
@@ -110,6 +111,7 @@ pub async fn list_merge_requests_with_counts(
     author,
     reviewer,
     offset,
+    recently_updated~,
   )
 }
 

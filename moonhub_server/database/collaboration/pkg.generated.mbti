@@ -198,7 +198,7 @@ pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, St
 
 pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64) -> Array[MergeRequest]
 
-pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64) -> (Array[MergeRequest], MergeStatusCounts)
+pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, recently_updated? : Bool) -> (Array[MergeRequest], MergeStatusCounts)
 
 pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
 
