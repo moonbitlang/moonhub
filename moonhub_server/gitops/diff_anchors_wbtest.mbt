@@ -2,12 +2,15 @@
 test "anchor context selects one side within one visible hunk" {
   let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,4 @@\n context\n-old\n+new\n+added\n tail\n"
   assert_eq(
-    anchor_context(patch, "old", 1L, 3L),
+    anchor_context(hunk_lines(patch, "old"), 1L, 3L),
     "1: context\n2: old\n3: tail\n",
   )
-  assert_eq(anchor_context(patch, "new", 2L, 3L), "2: new\n3: added\n")
+  assert_eq(
+    anchor_context(hunk_lines(patch, "new"), 2L, 3L),
+    "2: new\n3: added\n",
+  )
   for side in ["old", "new"] {
-    try ignore(anchor_context(patch, side, 4L, 5L)) catch {
+    try ignore(anchor_context(hunk_lines(patch, side), 4L, 5L)) catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
@@ -16,7 +19,11 @@ test "anchor context selects one side within one visible hunk" {
   }
   try
     ignore(
-      anchor_context(patch + "@@ -4,1 +5,1 @@\n-last\n+next\n", "old", 3L, 4L),
+      anchor_context(
+        hunk_lines(patch + "@@ -4,1 +5,1 @@\n-last\n+next\n", "old"),
+        3L,
+        4L,
+      ),
     )
   catch {
     @domain.BadRequest(_) => ()
@@ -220,5 +227,52 @@ async test "anchors retain exact paths across additions deletions and modified r
     )
     assert_eq(old.context, "2: second\n")
     assert_eq(old.new_path, renamed.new_path)
+  })
+}
+
+///|
+async test "a hundred selections share a rename scan, blob pair and displayed diff" {
+  @test_support.with_repository_test_data((_pool, root) => {
+    let dir = "\{root}/alice/demo.git"
+    let base = branch_sha(dir, "master")
+    let text = [ for i in 1..<101 => "unique line \{i}\n" ].join("")
+    let first = @test_support.merge_test_commit(dir, "feature", base, text)
+    let revision = compare_branches(dir, "feature", "master")
+    let anchor = validate_diff_anchor(
+      dir,
+      revision,
+      None,
+      "README.md",
+      "new",
+      1L,
+      1L,
+    )
+    let anchors = [
+      for i in 1..<101 => {
+        (
+          i.to_int64(),
+          { ..anchor, start_line: i.to_int64(), end_line: i.to_int64(), },
+        )
+      }
+    ]
+    let head = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      first,
+      "extra\n" + text,
+    )
+    let mapped = remap_anchors(dir, base, head, anchors)
+    assert_eq(mapped.length(), 100)
+    for (id, position) in mapped {
+      assert_eq(position.start_line, id + 1L)
+      assert_eq(position.context, "\{id+1L}: unique line \{id}\n")
+    }
+    let binary = @test_support.merge_test_commit(
+      dir,
+      "feature",
+      head,
+      "\u{0000}" + text,
+    )
+    assert_true(remap_anchors(dir, base, binary, anchors).is_empty())
   })
 }

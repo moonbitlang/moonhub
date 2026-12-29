@@ -15,6 +15,8 @@ pub fn restricted_git_args() -> Array[String] {
     "-c",
     "transfer.hideRefs=refs/moonhub/",
     "-c",
+    "receive.hideRefs=refs/pull/",
+    "-c",
     "receive.fsckObjects=true",
     "-c",
     "receive.maxInputSize=\{max_pack_bytes}",

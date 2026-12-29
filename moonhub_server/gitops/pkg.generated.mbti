@@ -14,6 +14,8 @@ import {
 }
 
 // Values
+pub async fn archive_check(String, Int64, Revision, candidate? : String) -> Unit
+
 pub async fn batch_read_utf8_blobs(String, Array[String], max_blob_bytes~ : Int32) -> Array[Result[String, Error]]
 
 pub async fn branch_sha(String, String) -> String
@@ -27,6 +29,12 @@ pub async fn commit_comparison(String, String, object_mode? : GitObjectMode) -> 
 pub async fn compare_branches(String, String, String) -> Revision
 
 pub async fn compare_commits(String, String, String, String) -> Revision
+
+pub async fn compare_if_unique(String, String, String, String) -> Revision?
+
+pub async fn confirm_force_push(String, String, String) -> Bool
+
+pub async fn contains_review_commit(String, Revision, String) -> Bool
 
 pub async fn content_branches(String) -> Array[(String, String)]
 
@@ -50,6 +58,8 @@ pub fn git_args(String, Array[String], object_mode? : GitObjectMode) -> Array[St
 
 pub async fn has_commit_graph(String) -> Bool
 
+pub async fn is_ancestor(String, String, String) -> Bool
+
 pub async fn is_directory(String) -> Bool
 
 pub fn is_merge_queue_branch(String) -> Bool
@@ -68,9 +78,11 @@ pub async fn loose_refs_exceed(String, Int32) -> Bool
 
 pub async fn maintain_browse_indexes(String, pack_refs_threshold? : Int32, force_commit_graph? : Bool, timeout_ms? : Int32) -> Unit
 
+pub async fn matches_test_merge(String, Revision, String) -> Bool
+
 pub async fn merge_git(String, Array[String], input? : String) -> String
 
-pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, author? : GitIdentity, committer? : GitIdentity, author_date? : String, stdout_only? : Bool, strict_utf8? : Bool) -> (Int32, String)
+pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, author? : GitIdentity, committer? : GitIdentity, author_date? : String, stdout_only? : Bool, strict_utf8? : Bool, limit_error? : Error) -> (Int32, String)
 
 pub async fn merged_tree(String, Revision) -> String
 
@@ -78,13 +90,27 @@ pub async fn needs_browse_maintenance(String, pack_refs_threshold? : Int32) -> B
 
 pub async fn prepare_import_refs(String, archive~ : Bool) -> Unit
 
+pub async fn publish_pull_comparison(String, Int64, String, Revision?, Int64, @model.PullRefs, @model.PullRefs, retain_range~ : Bool) -> Unit
+
 pub async fn read_blob(String, String, String) -> String
+
+pub async fn read_pull_refs(String, Int64) -> @model.PullRefs
+
+pub async fn reconcile_pull_archive(String, Map[String, String], apply~ : Bool) -> (Int32, Int32)
+
+pub async fn recover_pull_comparison(String, Int64, Int64, @model.PullRefs, @model.PullRefs, Bool) -> Unit
+
+pub async fn remap_anchors(String, String, String, Array[(Int64, @model.DiffAnchor)]) -> Array[(Int64, @model.DiffAnchor)]
 
 pub async fn resolve_content_commit(String, String?) -> String?
 
 pub async fn resolve_ref(String, String?) -> String
 
 pub async fn resolve_ref_path(String, String, String) -> (String, String)
+
+pub async fn review_ancestry(String, String, String) -> ReviewAncestry?
+
+pub async fn review_diff_hash(String, Revision, retry_errors? : Bool) -> String?
 
 pub async fn revision_commit_count(String, Revision) -> Int64
 
@@ -229,6 +255,12 @@ pub(all) enum PathHistory {
   Found(PathCommit)
 }
 
+pub struct ReviewAncestry {
+  dir : String
+  known : Map[(String, String), Bool]
+}
+pub async fn ReviewAncestry::find_range(Self, String, String, Array[Revision]) -> Revision?
+
 pub(all) struct Revision {
   version : Int64
   target_branch : String
@@ -287,5 +319,7 @@ pub using @moonhub_diff_protocol {type DiffManifest}
 pub using @moonhub_diff_protocol {type DiffSummary}
 
 pub using @moonhub_diff_protocol {type FileDiff}
+
+pub using @model {type PullRefs}
 
 // Traits
