@@ -20,6 +20,8 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${MOONHUB_TEST_METRICS:-}" == 1 ]]; then
     -c pg_stat_statements.track_utility=off -c pg_stat_statements.save=off)
 fi
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
+  --tmpfs /tmp/pgdata-root:rw,size=2g \
+  --env PGDATA=/tmp/pgdata-root/data \
   --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub \
   "postgres:${MOONHUB_TEST_POSTGRES_VERSION:-16}-alpine" \
   "${options[@]}")

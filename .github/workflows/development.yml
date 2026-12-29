@@ -96,8 +96,8 @@ jobs:
             scripts/github-deploy-test.cjs \
             scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
 
-  linux-runner:
-    name: Development Linux runner tests
+  linux-runner-bundle:
+    name: Development Linux VM bundle
     needs: changes
     if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
@@ -125,31 +125,13 @@ jobs:
         run: |
           bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
           bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
-      - name: Install action runtime test dependencies
-        run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
-      - name: Test VM runner lifecycle
-        run: |
-          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
-          moon -C moonhub_runner build --target native --strip --deny-warn cmd/moonhub-runner
-          moon -C moonhub_runner test --target native --strip --deny-warn provider cmd/moonhub-runner
-          node scripts/linux-ci-lifecycle.cjs --linux-vm
-      - name: Test implicit checkout
-        run: moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
-      - name: Test action dependencies
-        run: node --test moonhub_runner_runtime/runner/actions/dependencies.test.mjs
 
-  linux-server:
-    name: Development Server tests (${{ matrix.shard }}/3)
+  linux-runner:
+    name: Development Linux runner tests
     needs: changes
     if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    env:
-      MOONHUB_RELEASE_GH: '1'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -169,14 +151,58 @@ jobs:
         run: |
           moon update
           node scripts/resolve-dependencies.cjs
+      - name: Install action runtime test dependencies
+        run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
+      - name: Test VM runner lifecycle
+        run: |
+          moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner/platform runner
+          moon -C moonhub_runner build --target native --strip --deny-warn cmd/moonhub-runner
+          moon -C moonhub_runner test --target native --strip --deny-warn provider cmd/moonhub-runner
+          node scripts/linux-ci-lifecycle.cjs --linux-vm
+      - name: Test implicit checkout
+        run: moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
+      - name: Test action dependencies
+        run: node --test moonhub_runner_runtime/runner/actions/dependencies.test.mjs
+
+  linux-server:
+    name: Development Server tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      MOONHUB_RELEASE_GH: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - name: Install and verify pinned MoonBit
+        run: |
+          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ -n "$pin" && "$pin" != *$'\n'* ]]
+          sh deploy/install-moonbit.sh "$pin"
+          actual=$("$HOME/.moon/bin/moonc" -v | awk '{print $1}')
+          test "$actual" = "v$pin"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Resolve MoonBit dependencies
+        run: |
+          moon update
+          node scripts/resolve-dependencies.cjs
       - name: Build browser assets for Web tests
         run: |
           npm ci --prefix js --no-audit --no-fund
           npm run build --prefix js
-      - name: Build diff worker for Web test fixtures
-        run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
-      - name: Build server executable for process-backed Web tests
-        run: moon -C moonhub_server build --target native --strip --deny-warn .
+      - name: Build server and diff worker for Web tests
+        run: moon -C moonhub_server build --target native --strip --deny-warn . cmd/moonhub-diff-worker
       - name: Install action runtime test dependencies
         run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
       - name: Start PostgreSQL for isolated test databases
@@ -186,7 +212,7 @@ jobs:
       - name: Test native Server suite
         env:
           MOONHUB_RELEASE_GH: '1'
-        run: node scripts/test-module.cjs moonhub_server --shard ${{ matrix.shard }}/3
+        run: node scripts/test-module.cjs moonhub_server --shard ${{ matrix.shard }}/4
       - name: Test PostgreSQL-backed deployment and release scripts
         if: matrix.shard == 2
         run: |
@@ -266,7 +292,7 @@ jobs:
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [changes, linux, linux-runner, linux-server, postgres, frontend, windows]
+    needs: [changes, linux, linux-runner-bundle, linux-runner, linux-server, postgres, frontend, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -278,6 +304,7 @@ jobs:
           FRONTEND_ENABLED: ${{ needs.changes.outputs.frontend }}
           WINDOWS_ENABLED: ${{ needs.changes.outputs.windows }}
           LINUX_RESULT: ${{ needs.linux.result }}
+          LINUX_RUNNER_BUNDLE_RESULT: ${{ needs.linux-runner-bundle.result }}
           LINUX_RUNNER_RESULT: ${{ needs.linux-runner.result }}
           LINUX_SERVER_RESULT: ${{ needs.linux-server.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
@@ -296,6 +323,7 @@ jobs:
             fi
           }
           check_result "$LINUX_ENABLED" "$LINUX_RESULT"
+          check_result "$LINUX_ENABLED" "$LINUX_RUNNER_BUNDLE_RESULT"
           check_result "$LINUX_ENABLED" "$LINUX_RUNNER_RESULT"
           check_result "$LINUX_ENABLED" "$LINUX_SERVER_RESULT"
           check_result "$POSTGRES_ENABLED" "$POSTGRES_RESULT"
