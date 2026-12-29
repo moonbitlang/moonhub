@@ -15,7 +15,9 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reser
   const manifest = env.RUNNER_MANIFEST_SHA || '';
   const drainOnly = mode === 'drain';
   const runnerOnly = mode === 'runners';
+  const webBlueGreen = env.WEB_BLUE_GREEN === 'true';
   if (!['deploy', 'drain', 'runners'].includes(mode)) throw new Error('Invalid production operation');
+  if (webBlueGreen && (!release || drainOnly || runnerOnly || manifest)) throw new Error('A blue-green Web rollout requires an application release');
   if (drainOnly && (!release || manifest)) throw new Error('A drain operation requires a release without a runner manifest');
   if (imageSource !== 'ec2' && imageSource !== 'ci') throw new Error('Invalid production image source');
   if (!drainOnly && !runnerOnly && (imageSource === 'ci' ? !/^[1-9][0-9]*-[1-9][0-9]*$/.test(imageSet) : imageSet !== '')) {
@@ -28,9 +30,10 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reser
   if (manifest) parameters.RunnerManifest = [manifest];
   if (release && (runnerOnly || manifest)) parameters.RunnerOnly = [String(runnerOnly)];
   if (release) parameters.DrainOnly = [String(drainOnly)];
+  if (webBlueGreen) parameters.WebBlueGreen = ['true'];
   if (release && !drainOnly && !runnerOnly) reserve();
   const sent = aws(['ssm', 'send-command', '--instance-ids', instance, '--document-name', document,
-    '--document-version', release ? '6' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
+    '--document-version', webBlueGreen ? '7' : release ? '6' : imageSet ? '2' : '1', '--parameters', JSON.stringify(parameters),
     '--timeout-seconds', '600', '--comment', `GitHub production ${revision}`]);
   const commandId = sent.Command.CommandId;
   log(`SSM command ${commandId}; commit ${revision}`);
@@ -62,6 +65,9 @@ async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reser
       if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, 'drained=true\n');
       if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `Production workflows drained before release: \`${revision}\`\n\nSSM command: \`${commandId}\`\n`);
       return result;
+    }
+    if (webBlueGreen && !lines.includes(`MOONHUB_WEB_BLUE_GREEN_OK:${revision}`)) {
+      throw new Error('SSM returned success without a blue-green Web verification marker');
     }
     if (manifest && !lines.includes(`MOONHUB_RUNNERS_OK:${revision}:${manifest}`)) {
       throw new Error('SSM returned success without a runner release verification marker');

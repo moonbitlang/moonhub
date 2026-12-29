@@ -6,6 +6,7 @@ release=false
 drain_only=false
 runner_only=false
 runner_manifest=''
+web_blue_green=false
 if [[ ${1:-} == --release ]]; then
   release=true
   shift
@@ -18,6 +19,10 @@ if $release && [[ ${1:-} == --runner-only ]]; then
   runner_only=true
   shift
 fi
+if $release && [[ ${1:-} == --web-blue-green ]]; then
+  web_blue_green=true
+  shift
+fi
 if $release && [[ ${1:-} == --runner-manifest ]]; then
   [[ -z ${2:-} || ${2:-} =~ ^[0-9a-f]{64}$ ]] || { printf 'Invalid runner manifest checksum.\n' >&2; exit 2; }
   runner_manifest=$2
@@ -26,6 +31,9 @@ fi
 $drain_only && [ -n "$runner_manifest" ] && { printf 'A drain-only command cannot carry a runner manifest.\n' >&2; exit 2; }
 $runner_only && [ -z "$runner_manifest" ] && { printf 'A rolling runner refresh requires a manifest.\n' >&2; exit 2; }
 $drain_only && $runner_only && { printf 'A drain-only command cannot refresh runners.\n' >&2; exit 2; }
+if $web_blue_green && { $drain_only || $runner_only || [ -n "$runner_manifest" ]; }; then
+  printf 'Blue-green Web deployment requires an application release.\n' >&2; exit 2
+fi
 [[ $# -ge 1 && $# -le 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { printf 'Expected a full commit SHA.\n' >&2; exit 2; }
 revision=$1
 shift
@@ -41,8 +49,13 @@ log=$(mktemp /var/log/moonhub/deploy-"$revision".XXXXXX)
 exec 3>&1
 runner_source=''
 runner_env_file=''
+restore_checkout=''
 finish() {
   local result=$?
+  if [ "$result" -ne 0 ] && [ -n "$restore_checkout" ] && [ ! -f "$web_rollback" ] &&
+    [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{.State.Health.Status}}' "$MOONHUB_COMPOSE_PROJECT_NAME-web-1")" = "$restore_checkout healthy" ]; then
+    git switch --no-overwrite-ignore --detach "$restore_checkout" || printf 'Could not restore the verified production checkout.\n' >&2
+  fi
   if [ -n "$runner_env_file" ]; then rm -f -- "$runner_env_file" || true; fi
   if [ -n "$runner_source" ]; then rm -rf -- "$runner_source" || true; fi
   tail -c 16000 "$log" >&3
@@ -50,6 +63,8 @@ finish() {
   exit "$result"
 }
 trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 exec >"$log" 2>&1
 cd /srv/moonhub/source
 [ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; exit 1; }
@@ -65,7 +80,7 @@ apply_runner_release() {
       printf 'Runner release remains pending after checkout verification: %s\n' "$pending" >&2
       return 1
     fi
-    if ! verify_deployment "$@"; then
+    if ! verify_deployment "$revision" "${ssh_image:-}" "$@"; then
       printf 'Production health check failed after runner checkout verification.\n' >&2
       python3 deploy/production_runner_release.py recover "$revision" "$runner_manifest" || \
         printf 'Runner recovery requires attention: %s\n' "$pending" >&2
@@ -85,21 +100,36 @@ if [ -n "$runner_manifest" ]; then
 fi
 
 verify_deployment() {
-  local expected_image container service
+  local revision=$1 ssh_image=$2 expected_image container service
+  shift 2
   ./deploy/production.sh status "$@" || return 1
   if [ "$#" = 1 ]; then
     expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${revision:0:12}-ci-$1") || return 1
   fi
   for service in web ssh; do
     container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1
-    [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision" ] || return 1
-    if [ "$#" = 1 ]; then
-      [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ] || return 1
+    if [ "$service" = ssh ] && [ -n "$ssh_image" ]; then
+      [ "$(docker inspect --format '{{.Image}}' "$container")" = "$ssh_image" ] || return 1
+    else
+      [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$revision" ] || return 1
+      if [ "$#" = 1 ]; then
+        [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ] || return 1
+      fi
     fi
     [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
   done
+  if [ -n "$ssh_image" ]; then ./deploy/production.sh check-web-route || return 1; fi
   systemctl is-active --quiet moonhub-runner-controller.service || return 1
   curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
+}
+
+read_deployment_receipt() {
+  local extra
+  read -r deployed batch deployed_ssh extra < "$receipt" || return 1
+  [[ "$deployed" =~ ^[0-9a-f]{40}$ && -z "$extra" ]] || return 1
+  if [ "$batch" = '-' ]; then batch=''; fi
+  [[ -z "$batch" || "$batch" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] &&
+    [[ -z "$deployed_ssh" || "$deployed_ssh" =~ ^sha256:[0-9a-f]{64}$ ]]
 }
 
 wait_for_active_attempts() {
@@ -133,50 +163,31 @@ if ! $runner_only && [ -f "$pending" ] && { [ -z "$runner_manifest" ] || [ "$(jq
 fi
 export GIT_TERMINAL_PROMPT=0
 export GIT_SSH_COMMAND='ssh -F /dev/null -i /etc/moonhub/github_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/moonhub/github_known_hosts'
+receipt=$(git rev-parse --git-path moonhub-verified-deployment)
+web_rollback=${MOONHUB_NGINX_WEB_UPSTREAM_FILE:+$MOONHUB_NGINX_WEB_UPSTREAM_FILE.rollback}
+checkout=$(git rev-parse HEAD)
+if [ -f "$web_rollback" ] && { ! $web_blue_green || [ "$checkout" != "$revision" ]; }; then
+  printf 'Resume the interrupted blue-green Web deployment at %s before changing production.\n' "$checkout" >&2
+  exit 1
+fi
 if $release; then
   git fetch --no-tags origin "$revision"
   test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$revision"
   if $runner_only; then
-    receipt=$(git rev-parse --git-path moonhub-verified-deployment)
-    [ -f "$receipt" ] || { printf 'Runner refresh requires a verified production deployment receipt.\n' >&2; exit 1; }
-    read -r deployed_sha deployed_batch < "$receipt"
-    [[ "$deployed_sha" =~ ^[0-9a-f]{40}$ ]] || { printf 'Invalid verified production deployment receipt.\n' >&2; exit 1; }
+    read_deployment_receipt || { printf 'Runner refresh requires a valid deployment receipt.\n' >&2; exit 1; }
+    deployed_sha=$deployed
+    deployed_batch=$batch
     [ "$(git rev-parse HEAD)" = "$deployed_sha" ] || { printf 'Runner refresh checkout differs from the last verified Web deployment.\n' >&2; exit 1; }
-    if [[ -n "$deployed_batch" ]]; then
-      [[ "$deployed_batch" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid verified production image set.\n' >&2; exit 1; }
-    fi
-    ./deploy/production.sh status ${deployed_batch:+$deployed_batch} || {
+    if ! verify_deployment "$deployed_sha" "$deployed_ssh" ${deployed_batch:+"$deployed_batch"}; then
       printf 'Runner refresh requires the previously verified Web and SSH deployment to remain healthy.\n' >&2
       exit 1
-    }
-    service=''
-    container=''
-    expected_image=''
-    if [[ -n "$deployed_batch" ]]; then
-      expected_image=$(docker image inspect --format '{{.Id}}' "moonhub:${deployed_sha:0:12}-ci-$deployed_batch") || exit 1
     fi
-    for service in web ssh; do
-      container=$MOONHUB_COMPOSE_PROJECT_NAME-$service-1
-      [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$deployed_sha" ] &&
-        [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] || {
-          printf 'Runner refresh found an unhealthy or unverified %s container.\n' "$service" >&2
-          exit 1
-        }
-      if [[ -n "$deployed_batch" ]]; then
-        [ "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_image" ] || {
-          printf 'Runner refresh found a %s container from a different image set.\n' "$service" >&2
-          exit 1
-        }
-      fi
-    done
-    [ "$(systemctl is-active moonhub-runner-controller.service)" = active ] || {
-      printf 'Runner refresh requires an active ASG controller.\n' >&2
-      exit 1
-    }
-    curl --fail --silent --show-error --output /dev/null "${MOONHUB_SERVER:?}/-/login"
     git merge-base --is-ancestor "$deployed_sha" "$revision" || { printf 'Refusing a non-fast-forward runner refresh update.\n' >&2; exit 1; }
   else
     git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward release update.\n' >&2; exit 1; }
+    if $web_blue_green && [ -f "$receipt" ] && read_deployment_receipt && [ "$deployed" != "$revision" ]; then
+      restore_checkout=$deployed
+    fi
     git switch --no-overwrite-ignore --detach "$revision"
   fi
 else
@@ -245,19 +256,14 @@ prepare_deploy_runner_release() {
 }
 
 # An approved rerun can finish publication without replacing healthy services.
-receipt=$(git rev-parse --git-path moonhub-verified-deployment)
-if $release && [[ -f "$receipt" ]] && read -r deployed batch < "$receipt" && [[ "$deployed" == "$revision" ]]; then
-  deployed_images=()
-  if [[ -n "$batch" ]]; then
-    [[ "$batch" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || exit 1
-    deployed_images=("$batch")
-  fi
-  # Bash 3 treats an empty array as unset under nounset.
-  if verify_deployment ${deployed_images[@]+"${deployed_images[@]}"}; then
+if $release && [[ ! -f "$web_rollback" && -f "$receipt" ]] && read_deployment_receipt && [[ "$deployed" == "$revision" ]]; then
+  ssh_image=$deployed_ssh
+  if { ! $web_blue_green || [ -n "$ssh_image" ]; } && verify_deployment "$revision" "$ssh_image" ${batch:+"$batch"}; then
     if [ -n "$runner_manifest" ]; then
       prepare_deploy_runner_release
-      apply_runner_release ${deployed_images[@]+"${deployed_images[@]}"}
+      apply_runner_release ${batch:+"$batch"}
     fi
+    if $web_blue_green; then printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"; fi
     printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
     exit 0
   fi
@@ -266,10 +272,19 @@ fi
 # Prepare images before recording the runner journal or pausing provider claims.
 ./deploy/production.sh prepare-release "$@"
 export MOONHUB_PRODUCTION_IMAGES_PREPARED=1
-wait_for_active_attempts
-prepare_deploy_runner_release
-./deploy/production.sh upgrade "$@"
-if ! verify_deployment "$@"; then
+ssh_image=''
+if $web_blue_green; then
+  ssh_container=$MOONHUB_COMPOSE_PROJECT_NAME-ssh-1
+  ssh_image=$(docker inspect --format '{{.Image}}' "$ssh_container")
+  [[ "$ssh_image" =~ ^sha256:[a-f0-9]{64}$ ]]
+  [ "$(docker inspect --format '{{.State.Health.Status}}' "$ssh_container")" = healthy ]
+  ./deploy/production.sh upgrade-web "$@"
+else
+  wait_for_active_attempts
+  prepare_deploy_runner_release
+  ./deploy/production.sh upgrade "$@"
+fi
+if ! verify_deployment "$revision" "$ssh_image" "$@"; then
   printf 'Production health check failed after the upgrade.\n' >&2
   if [ -n "$runner_manifest" ]; then
     python3 deploy/production_runner_release.py recover "$revision" "$runner_manifest" || \
@@ -278,8 +293,13 @@ if ! verify_deployment "$@"; then
   exit 1
 fi
 if $release; then
-  printf '%s %s\n' "$revision" "${1:-}" > "$receipt.tmp"
+  if $web_blue_green; then
+    printf '%s %s %s\n' "$revision" "${1:--}" "$ssh_image" > "$receipt.tmp"
+  else
+    printf '%s %s\n' "$revision" "${1:-}" > "$receipt.tmp"
+  fi
   mv -f -- "$receipt.tmp" "$receipt"
 fi
 if ! apply_runner_release "$@"; then exit 1; fi
+if $web_blue_green; then printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"; fi
 printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"

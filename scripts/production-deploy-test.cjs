@@ -186,6 +186,10 @@ e['MOONHUB_SPOT_ASG']='spot'; assert '--spot-asg' in m.render(e)
   fs.writeFileSync(path.join(fixture,'deploy/deploy.sh'),`#!${process.execPath}
 const fs=require('node:fs'),{PostgresFixture}=require(${postgresFixture});
 if(process.argv[2]==='status')process.exit(0);
+if(process.argv[2]==='upgrade-web'){
+ fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['web-blue-green'])+String.fromCharCode(10));
+ process.exit(0);
+}
 if(process.argv[2]==='check-upgrade'){
  fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['upgrade-preflight'])+String.fromCharCode(10));
  process.exit(process.env.TEST_PREFLIGHT_FAIL==='1'?9:0);
@@ -329,6 +333,7 @@ const fs=require('node:fs'),a=process.argv.slice(2);
 fs.appendFileSync(process.env.TEST_LOG,JSON.stringify(['systemctl',...a])+String.fromCharCode(10));
 if(a.includes('DropInPaths'))process.exit(0);
 if(a[0]==='show')console.log(fs.existsSync(process.env.TEST_SERVICE_STATE)?fs.readFileSync(process.env.TEST_SERVICE_STATE,'utf8'):'inactive');
+if(a[0]==='is-active')process.exit(fs.existsSync(process.env.TEST_SERVICE_STATE)&&fs.readFileSync(process.env.TEST_SERVICE_STATE,'utf8')==='active'?0:3);
 if(a[0]==='stop')fs.rmSync(process.env.TEST_SERVICE_STATE,{force:true});
 if(a[0]==='start'||a[0]==='restart')fs.writeFileSync(process.env.TEST_SERVICE_STATE,'active');
 `,{mode:0o755});
@@ -349,19 +354,28 @@ else if(a[0]==='autoscaling'){
  console.log(JSON.stringify({AutoScalingGroups:['on','spot'].map(name=>({AutoScalingGroupName:name,DesiredCapacity:process.env.TEST_ASG_BUSY==='1'?1:0,Instances:process.env.TEST_ASG_BUSY==='1'?[{InstanceId:'idle'}]:[]}))}));
 }
 `,{mode:0o755});
-  function runUpgrade(extra={}, args=[]) {
+  function runUpgrade(extra={}, args=[], command='upgrade') {
     fs.writeFileSync(log,'');
     fs.rmSync(marker+'-pulled',{force:true});
     if(extra.TEST_SERVICE_INACTIVE==='1')fs.rmSync(serviceState,{force:true});
     else fs.writeFileSync(serviceState,extra.TEST_SERVICE_ACTIVATING==='1'?'activating':'active');
-    const result=spawnSync('bash',['deploy/production.sh','upgrade',...args],{cwd:fixture,env:{...upgradeEnv,...extra},encoding:'utf8',timeout:30000});
+    const result=spawnSync('bash',['deploy/production.sh',command,...args],{cwd:fixture,env:{...upgradeEnv,...extra},encoding:'utf8',timeout:30000});
     return {...result,calls:fs.readFileSync(log,'utf8').trim().split(String.fromCharCode(10)).filter(Boolean).map(JSON.parse)};
   }
   const paused=()=>upgradeDb.query('SELECT paused FROM pipeline_provider WHERE id=1').rows[0].paused;
+  upgradeDb.query("INSERT INTO pipeline_job_attempt VALUES('running')");
+  const blueGreen=runUpgrade({TEST_ASG_BUSY:'1'}, [], 'upgrade-web');
+  assert.equal(blueGreen.status,0,blueGreen.stdout+blueGreen.stderr);
+  assert.ok(blueGreen.calls.some(a=>a[0]==='web-blue-green'));
+  assert.ok(!blueGreen.calls.some(a=>a.includes('pause-all')||a[0]==='aws'||(a[0]==='systemctl'&&a[1]==='stop')));
+  assert.equal(paused(),false);
+  assert.notEqual(runUpgrade({TEST_CONTROLLER:'changed'}, [], 'upgrade-web').status,0);
+  assert.notEqual(runUpgrade({TEST_SERVICE_INACTIVE:'1'}, [], 'upgrade-web').status,0);
+  upgradeDb.query('DELETE FROM pipeline_job_attempt');
   let upgraded=runUpgrade({TEST_ASG_BUSY:'1'});
   assert.equal(upgraded.status,0,upgraded.stderr);
   assert.equal(paused(),false,'successful upgrade left provider paused');
-  assert.ok(upgraded.calls.some(a=>a[0]==='web-upgrade'));
+  assert.ok(upgraded.calls.some(a=>a[0]==='web-upgrade'), upgraded.stdout + upgraded.stderr);
   const preflightIndex=commandIndex(upgraded.calls, a=>a[0]==='upgrade-preflight');
   const pauseIndex=commandIndex(upgraded.calls, a=>a.includes('pause-all'));
   assert.ok(preflightIndex < pauseIndex);

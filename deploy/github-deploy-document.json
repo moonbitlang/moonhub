@@ -35,6 +35,13 @@
       "default": "false",
       "allowedPattern": "^(true|false)$",
       "interpolationType": "ENV_VAR"
+    },
+    "WebBlueGreen": {
+      "type": "String",
+      "description": "Switch compatible Web images through the provisioned Nginx upstream without draining jobs",
+      "default": "false",
+      "allowedPattern": "^(true|false)$",
+      "interpolationType": "ENV_VAR"
     }
   },
   "mainSteps": [
@@ -48,6 +55,7 @@
           "if [ -n \"${SSM_ImageSet:-}\" ]; then set -- \"$SSM_ImageSet\"; else set --; fi",
           "if [ \"${SSM_DrainOnly:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --drain-only \"$SSM_Revision\"; fi",
           "if [ \"${SSM_RunnerOnly:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --runner-only --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\"; fi",
+          "if [ \"${SSM_WebBlueGreen:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --web-blue-green --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\" \"$@\"; fi",
           "/usr/local/sbin/moonhub-github-deploy --release --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\" \"$@\""
         ]
       }

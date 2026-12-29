@@ -15,6 +15,7 @@ try {
   fs.copyFileSync(path.join(__dirname, 'workspace-modules.cjs'), path.join(root, 'scripts/workspace-modules.cjs'));
   fs.mkdirSync(path.join(root, 'bin'));
   fs.copyFileSync(path.join(__dirname, '../deploy/deploy.sh'), path.join(root, 'deploy/deploy.sh'));
+  fs.copyFileSync(path.join(__dirname, '../deploy/web-blue-green.sh'), path.join(root, 'deploy/web-blue-green.sh'));
   fs.copyFileSync(path.join(__dirname, '../compose.yaml'), path.join(root, 'compose.yaml'));
   fs.copyFileSync(path.join(__dirname, '../deploy/upgrade-identity.cjs'), path.join(root, 'deploy/upgrade-identity.cjs'));
   for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));

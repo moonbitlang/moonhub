@@ -41,6 +41,62 @@ For runner-only changes, drain the affected pool, restore the previous launch-te
 
 Before switching, follow the [database upgrade procedure](../db/README.md) for schemas 84 through 87. If schema 87 commits and a later check fails, retry with the matching image or restore the complete pre-upgrade recovery point before restarting the previous release.
 
+## Blue-green Web upgrades
+
+Use this Release option when old and new Web can share the running PostgreSQL
+schema, repository and artifact storage, and serve the same runner, job API and
+Git protocols. Check the candidate against the installed controller and SSH
+versions as well as the running Web. SSH can be several Web releases behind.
+Review compatibility in both directions before enabling this mode for a SHA so
+rollback can serve writes that have already reached the new Web. Confirm current
+PostgreSQL and volume recovery coverage before approval. This mode runs no
+migration and does not stop writers to make an offline backup. Use the regular
+upgrade for a migration, a controller replacement or a change that requires
+switching Web and SSH together.
+
+Provision these settings on the host before using the Release option.
+
+- Bind the primary and bridge Web ports to loopback. Set `MOONHUB_HTTP_PORT` to
+  the current Compose Web port and `MOONHUB_WEB_BRIDGE_PORT` to a distinct unused
+  port in `production.env`. The host must have capacity for two Web processes.
+- Configure Nginx using [the location example](nginx-web-location.conf.example).
+  Use the managed upstream in every MoonHub Web location, including any
+  dedicated routes for release uploads and Git HTTP traffic. Keep the existing
+  TLS, access rules, timeout and request size settings. Point
+  `MOONHUB_NGINX_WEB_UPSTREAM_FILE` at the root-managed include, initially set
+  to the primary port. The HTTPS virtual host must also accept loopback probes
+  with the normal production hostname and certificate. Keep the probe location
+  loopback-only. Use the Nginx master PID file at `/run/nginx.pid` or configure
+  `MOONHUB_NGINX_PID_FILE`. Avoid separate Nginx restarts or reloads during a
+  handoff. Keep Nginx's unlimited worker shutdown timeout so earlier workers can
+  finish in-flight requests.
+- Install the [updated wrapper and SSM document](github-cd.md#provisioned-production-integration).
+  The Release explicitly requests `web_blue_green=true` for the reviewed SHA.
+
+The host checks the candidate against the running Web revision, verifies the
+shared database identity and Compose settings, and confirms the unchanged
+controller is active. It starts a bridge Web container from the candidate image
+on the second port. After health and OIDC checks, Nginx sends new requests to the
+bridge and drains prior proxy workers before Compose replaces the primary Web.
+Nginx then returns traffic to the healthy primary before removing the bridge.
+Existing runner attempts, API clients and SSH sessions continue during the
+handoff. Cache, upload and Git traffic keep the original hostname and paths.
+
+A failed handoff restores the previous image and route when possible. The host
+keeps the bridge available while recovering the primary. If recovery times out,
+leave the bridge and the rollback receipt beside the Nginx include in place.
+After checking the deployment log and both containers, rerun the same blue-green
+release. It recovers the primary from that receipt before trying the switch
+again. If the shell was forcibly killed and left its directory lock behind,
+verify that the deployment processes have exited before removing the empty
+lock directory. A full upgrade refuses a pending Web recovery. After both handoffs finish,
+verify `MOONHUB_WEB_BLUE_GREEN_OK:<SHA>` and `MOONHUB_DEPLOY_OK:<SHA>` in the run.
+
+Before enabling this mode on a production host, run a long job that uses a job
+token to call the MoonHub API while sending logs and uploading an artifact. In a
+compatible test deployment, switch Web during the job and exercise rollback.
+Verify continuous API access and successful completion of the same attempt.
+
 ## Rollback
 
 Pause the provider and wait for active work and both ASGs to drain to zero. Stop

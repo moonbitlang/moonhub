@@ -218,6 +218,7 @@ jobs:
         run: |
           node --test scripts/production-deploy-test.cjs
           python3 scripts/runner-release-test.py
+          bash scripts/web-blue-green-test.sh
       - name: Test native CLI workflow
         if: matrix.shard == 3
         run: |

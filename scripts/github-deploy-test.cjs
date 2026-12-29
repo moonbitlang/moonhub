@@ -120,6 +120,23 @@ test('application releases use SSM version 6 and omit runner refresh parameters'
   } });
 });
 
+test('blue-green Web release uses SSM version 7 and requires Web route verification', async () => {
+  const releaseEnv = { ...env, MOONHUB_RELEASE: '1', WEB_BLUE_GREEN: 'true' };
+  let reply = success;
+  const deployWeb = () => deploy({ env: releaseEnv, sleep: async () => {}, log: () => {}, aws: args => {
+    if (args[1] !== 'send-command') return reply;
+    assert.equal(args[args.indexOf('--document-version') + 1], '7');
+    assert.deepEqual(JSON.parse(args[args.indexOf('--parameters') + 1]), {
+      Revision: [revision], DrainOnly: ['false'], WebBlueGreen: ['true'],
+    });
+    return { Command: { CommandId: 'command-web-rollout' } };
+  } });
+  await assert.rejects(deployWeb(), /without a blue-green Web verification marker/);
+  reply = { ...success, StandardOutputContent: success.StandardOutputContent + '\nMOONHUB_WEB_BLUE_GREEN_OK:' + revision };
+  await deployWeb();
+  await assert.rejects(deploy({ mode: 'drain', env: releaseEnv, aws: () => assert.fail('called AWS') }), /requires an application release/);
+});
+
 test('release SSM uses v6 for its separately verified drain operation', async () => {
   for (const [mode, expectedDrain] of [['drain', 'true'], ['deploy', 'false']]) {
     const expectedMarker = mode === 'drain' ? `MOONHUB_DRAIN_OK:${revision}` : `MOONHUB_DEPLOY_OK:${revision}`;
@@ -241,8 +258,10 @@ elif sys.argv[1] == 'recover' and os.environ.get('TEST_RECOVER_FAIL') == '1':
     fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh
 case "$*" in
   *node*) if [ "\${TEST_ACTIVE:-0}" = 1 ] && [ ! -f "$TEST_CALLS.busy" ]; then touch "$TEST_CALLS.busy"; echo 1; else echo 0; fi ;;
+  *'org.opencontainers.image.revision'*Health*) echo "\${TEST_WEB_REVISION:-$TEST_REVISION} \${TEST_HEALTH:-healthy}" ;;
   *Health*) echo "\${TEST_HEALTH:-healthy}" ;;
   *'{{.Id}}'*) [ "$5" = "moonhub:$(printf '%.12s' "$TEST_REVISION")-ci-123-2" ] || exit 1; echo image-id ;;
+  *'{{.Image}}'*fixture-ssh-1) echo "\${TEST_SSH_IMAGE_ID:-\${TEST_IMAGE_ID:-image-id}}" ;;
   *'{{.Image}}'*) echo "\${TEST_IMAGE_ID:-image-id}" ;;
   *) echo "$TEST_REVISION" ;;
 esac
@@ -253,8 +272,8 @@ esac
     const output = path.join(root, 'output');
     fs.writeFileSync(output, '');
     const runnerState = path.join(root, 'runner-state');
-    const check = (sha, extra = {}, args = [], release = false, manifest = '', drainOnly = false, runnerOnly = false) => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []),
-      ...(drainOnly ? ['--drain-only'] : []), ...(runnerOnly ? ['--runner-only'] : []), ...(manifest ? ['--runner-manifest', manifest] : []), sha, ...args], { encoding: 'utf8', env: {
+    const check = (sha, extra = {}, args = [], release = false, manifest = '', drainOnly = false, runnerOnly = false, blueGreen = false) => spawnSync('bash', [wrapper, ...(release ? ['--release'] : []),
+      ...(drainOnly ? ['--drain-only'] : []), ...(runnerOnly ? ['--runner-only'] : []), ...(blueGreen ? ['--web-blue-green'] : []), ...(manifest ? ['--runner-manifest', manifest] : []), sha, ...args], { encoding: 'utf8', env: {
       ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: calls, TEST_REVISION: sha, GITHUB_OUTPUT: output,
       TEST_RUNNER_FLAGS: path.join(root, 'runner-flags'),
       MOONHUB_RUNNER_RELEASE_STATE: runnerState, ...extra,
@@ -409,5 +428,33 @@ esac
       assert.match(result.stdout, /Runner release remains pending/);
       assert.doesNotMatch(result.stdout, /MOONHUB_(RUNNERS|DEPLOY)_OK/);
     }
+    fs.unlinkSync(path.join(runnerState, 'pending.json'));
+    const sshImage = 'sha256:' + '9'.repeat(64);
+    const webEnv = { ...runnerEnv, TEST_SSH_IMAGE_ID: sshImage, TEST_ACTIVE: '1' };
+    result = check(advanced, { ...webEnv, TEST_UPGRADE_FAIL: '9', TEST_WEB_REVISION: candidate }, ['123-2'], true, '', false, false, true);
+    assert.equal(result.status, 9, result.stdout + result.stderr);
+    assert.equal(git('rev-parse', 'HEAD'), candidate, 'failure left the candidate source checkout active');
+    assert.equal(fs.readFileSync(receipt, 'utf8'), candidate + ' \n');
+    fs.writeFileSync(calls, '');
+    result = check(advanced, webEnv, ['123-2'], true, '', false, false, true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(result.stdout.includes('MOONHUB_WEB_BLUE_GREEN_OK:' + advanced));
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'prepare-release 123-2\nupgrade-web 123-2\nstatus 123-2\ncheck-web-route\n');
+    assert.equal(fs.readFileSync(receipt, 'utf8'), advanced + ' 123-2 ' + sshImage + '\n');
+    fs.writeFileSync(calls, '');
+    result = check(advanced, webEnv, ['123-3'], true, '', false, false, true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\ncheck-web-route\n');
+    fs.writeFileSync(calls, '');
+    result = check(advanced, webEnv, [], true, digest, false, true);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'status 123-2\ncheck-web-route\nprepare\napply\n');
+    fs.writeFileSync(calls, '');
+    const upstream = path.join(root, 'upstream.inc');
+    fs.writeFileSync(upstream + '.rollback', 'incomplete handoff\n');
+    result = check(advanced, { ...webEnv, MOONHUB_NGINX_WEB_UPSTREAM_FILE: upstream }, [], true);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /Resume the interrupted blue-green Web deployment/);
+    assert.equal(fs.readFileSync(calls, 'utf8'), '');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

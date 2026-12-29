@@ -32,6 +32,16 @@ repo=moonbitlang/moonhub
 gh workflow run release.yml --repo "$repo" --ref development
 ```
 
+For a reviewed, compatible Web-only upgrade on a host with the
+[blue-green upstream configured](production.md#blue-green-web-upgrades), dispatch
+with the Web option. The release still runs full CI, requires production approval,
+and publishes the verified image set. Existing tasks can continue calling the same
+MoonHub API origin throughout the switch.
+
+```sh
+gh workflow run release.yml --repo "$repo" --ref development -f web_blue_green=true
+```
+
 Use the runner refresh input when the production AMI, VM bundle or other
 runner policy changed without a corresponding tracked source change:
 
@@ -93,8 +103,9 @@ gh release view "moonhub-release-$candidate" --repo "$repo" \
   --json isDraft,isImmutable,tagName,url
 ```
 
-The deployment marker confirms the public login endpoint and the Web and SSH
-containers' health and exact image revision. When AMIs are selected, verify
+The deployment marker confirms the public login endpoint, the pinned Web image
+and healthy SSH. A blue-green release also verifies the retained SSH image and
+the selected HTTPS upstream. When AMIs are selected, verify
 the runner publication summary for their AMI IDs and numeric Launch Template
 versions. Existing instances can continue on earlier versions while their
 jobs finish. A pure runner release does not contact Web or SSM. Check
@@ -161,17 +172,19 @@ the baseline for version checks. Verify the setting with
    `/usr/local/sbin/moonhub-github-deploy` with mode `0755`, using an existing
    authorized SSM session or Run Command. Compare its checksum with the reviewed
    file. Complete the [runner release setup](runner-releases.md#one-time-setup).
-   Publish [the tracked SSM document](github-deploy-document.json) as version `6`
-   of `MoonHub-Deploy`. It accepts an empty runner manifest for application-only
+   Keep version `6` of `MoonHub-Deploy` for standard releases. It accepts an empty
+   runner manifest for application-only
    releases, a verified manifest checksum for runner updates, and a separate
-   drain-only operation before deployment:
+   drain-only operation before deployment. The blue-green option uses version
+   `7` of the same document, with the existing inputs and the added
+   `WebBlueGreen` flag. Install the updated wrapper before publishing version `7`.
 
    ```sh
    aws ssm update-document --region us-west-2 --name MoonHub-Deploy \
      --document-version '$LATEST' --document-format JSON \
      --content file://deploy/github-deploy-document.json \
      --query 'DocumentDescription.DocumentVersion' --output text
-   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 6
+   aws ssm get-document --region us-west-2 --name MoonHub-Deploy --document-version 7
    ```
 
    Verify the document against the version pinned by `scripts/github-deploy.cjs`.
@@ -205,7 +218,8 @@ write key revoked. Leave other repositories and their providers unchanged.
 - GitHub environment `production`, allowing the approved `development` release run.
 - Environment variables `AWS_REGION`, `AWS_DEPLOY_INSTANCE_ID` and
   `AWS_DEPLOY_ROLE_ARN`; no stored AWS access keys.
-- SSM command document `MoonHub-Deploy`, version `6` for approved releases.
+- SSM command document `MoonHub-Deploy`, version `6` for standard releases and
+  version `7` for an approved blue-green Web release.
   The role can send only this document to this Web instance and read command
   invocation status. It cannot send arbitrary shell documents or modify IAM.
 - Root-owned `/usr/local/sbin/moonhub-github-deploy`, installed from
@@ -224,7 +238,7 @@ in the checkout's Git directory so a retry can verify an already healthy
 deployment in place. Runner-only refreshes preserve the installed Web checkout
 and use the approved candidate source for runner scripts and image release data.
 
-Application releases run a separate SSM drain command, which waits up to
+Standard application releases run a separate SSM drain command, which waits up to
 95 minutes for active pipeline attempts across repositories. It verifies
 `MOONHUB_DRAIN_OK:<SHA>` before starting deployment. The deployment also checks
 for newly active attempts with a short deadline and pauses every provider,
@@ -236,7 +250,12 @@ controller reads the Launch Template default when it needs capacity and drains
 old-version instances after their active jobs finish. On an application drain
 timeout or refusal, let tasks finish and rerun the original release.
 
-Application GitHub Releases deploy Web and SSH. The runner image role publishes
+Blue-green releases verify the new Web image, the existing SSH image and the
+HTTPS upstream. The deployment receipt records the retained SSH image ID for a
+retry or a subsequent runner-only release. Schema migrations and incompatible
+runner, repository lock or controller changes use the standard drained release.
+
+Standard application GitHub Releases deploy Web and SSH. The runner image role publishes
 ASG AMIs and Launch Template defaults in its independent release step. The
 VM controllers and AMI bundles use the independent runner release step.
 

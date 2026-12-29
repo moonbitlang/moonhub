@@ -16,7 +16,7 @@ REVISION=$(git rev-parse HEAD)
 RELEASE=${REVISION:0:12}
 IMAGE_SET=''
 case "${1:-help}" in
-  pull-release|prepare-release|upgrade|status)
+  pull-release|prepare-release|upgrade|upgrade-web|status)
     [ "$#" -le 2 ] || exit 2
     if [ "$#" = 2 ]; then
       [[ "$2" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid release image set.\n' >&2; exit 2; }
@@ -259,6 +259,10 @@ install_controller() {
 }
 upgrade() {
   clean_checkout
+  if [ -n "${MOONHUB_NGINX_WEB_UPSTREAM_FILE:-}" ] && [ -f "$MOONHUB_NGINX_WEB_UPSTREAM_FILE.rollback" ]; then
+    printf 'Recover the interrupted blue-green Web deployment before a full upgrade.\n' >&2
+    return 1
+  fi
   if [ "${MOONHUB_PRODUCTION_IMAGES_PREPARED:-}" = 1 ]; then
     matching_images || { printf 'Prepared production images are missing or invalid.\n' >&2; return 1; }
   elif [ -n "$IMAGE_SET" ]; then
@@ -327,6 +331,16 @@ upgrade() {
   RESTART_CONTROLLER=0
   printf 'Production checkout %s; Linux VM controller backup %s\n' "$REVISION" "$backup"
 }
+upgrade_web() {
+  clean_checkout
+  matching_images
+  prepare_controller
+  controller_unchanged && systemctl is-active --quiet "$SERVICE" || {
+    printf 'Use the drained upgrade when the installed controller needs replacement.\n' >&2; return 1;
+  }
+  web_deploy upgrade-web
+}
+
 prepare_release() {
   clean_checkout
   if [ -n "$IMAGE_SET" ]; then
@@ -357,9 +371,11 @@ case "${1:-help}" in
   prepare-release) prepare_release ;;
   controller) install_controller ;;
   upgrade) upgrade ;;
+  upgrade-web) upgrade_web ;;
+  check-web-route) web_deploy check-web-route ;;
   status)
     web_deploy status || exit 1
     systemctl show "$SERVICE" -p ActiveState -p SubState
     ;;
-  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | status [IMAGE_SET]\n';;
+  *) printf 'Usage: deploy/production.sh checkout BRANCH | build | publish | pull-release IMAGE_SET | controller | upgrade [IMAGE_SET] | upgrade-web [IMAGE_SET] | status [IMAGE_SET]\n';;
 esac

@@ -50,6 +50,9 @@ REBUILD_BASE=${MOONHUB_BASE_REBUILD:-0}
 OIDC_FILE=${MOONHUB_OIDC_CONFIG_FILE:-}
 STORAGE_FILE=${MOONHUB_STORAGE_CONFIG_FILE:-}
 STORAGE_AWS_DIR=${MOONHUB_STORAGE_AWS_DIR:-}
+WEB_ROLLBACK=${MOONHUB_NGINX_WEB_UPSTREAM_FILE:+$MOONHUB_NGINX_WEB_UPSTREAM_FILE.rollback}
+# shellcheck source=deploy/web-blue-green.sh
+. "$ROOT/deploy/web-blue-green.sh"
 
 compose=(docker compose --env-file /dev/null --project-name "$PROJECT"
   -f "$ROOT/compose.yaml")
@@ -87,6 +90,8 @@ cleanup_lock() {
   return "$status"
 }
 trap cleanup_lock EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 export MOONHUB_IMAGE="$RUNTIME_IMAGE"
 export MOONHUB_ROOT_PASSWORD_FILE="$ROOT_PASSWORD_FILE"
@@ -101,6 +106,8 @@ Usage: deploy/deploy.sh <command>
 
 Commands:
   upgrade   Build first, back up, then switch Web and SSH.
+  upgrade-web Switch compatible Web images through Nginx while serving requests.
+  check-web-route Verify Nginx routes to the primary Web container.
   build     Build application images only; running services are untouched.
   build-base Build the dependency base only, or reuse it if already present.
   backup    Back up the stopped Web and SSH services.
@@ -172,7 +179,9 @@ validate_storage() {
 
 verify_oidc() {
   [ -n "$OIDC_FILE" ] || return 0
-  "${compose[@]}" exec -T --user git web node --no-warnings - <<'JS'
+  local command=("${compose[@]}" exec -T --user git web)
+  if [ "$#" = 1 ]; then command=(docker exec -i --user git "$1"); fi
+  "${command[@]}" node --no-warnings - <<'JS'
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 (async () => {
@@ -272,6 +281,10 @@ start_services() {
 }
 
 upgrade() {
+  if [ -f "$WEB_ROLLBACK" ]; then
+    printf 'Recover the interrupted blue-green Web deployment before a full upgrade.\n' >&2
+    return 1
+  fi
   [ -z "$(git status --porcelain --untracked-files=normal)" ] || {
     printf 'Refusing deployment from a dirty worktree. Commit or stash changes first.\n' >&2
     exit 1
@@ -322,6 +335,8 @@ config() {
 
 case "${1:-upgrade}" in
   upgrade) upgrade ;;
+  upgrade-web) web_blue_green ;;
+  check-web-route) web_route verify primary ;;
   build) build_images ;;
   build-base) ensure_base_image ;;
   backup) backup ;;
