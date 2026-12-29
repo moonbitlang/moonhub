@@ -46,6 +46,23 @@ priv struct MergeComparison {
 }
 
 ///|
+// MR diffs respect Git replacements, while /blob always reads raw objects.
+// Check once for the entire directory, including pages fetched by the browser.
+async fn reviewed_repo_url(git_dir : String, repo : @domain.RepoId) -> String {
+  let refs = @gitops.merge_git(git_dir, [
+    "for-each-ref", "--count=1", "--format=%(objectname)", "refs/replace/",
+  ]) catch {
+    @gitops.Failure(_) | @gitops.InternalFailure(_) => return ""
+    err => raise err
+  }
+  if refs.is_empty() {
+    @web_ui.repo_link(repo)
+  } else {
+    ""
+  }
+}
+
+///|
 async fn[T] with_merge_comparison(
   pool : @database.Database,
   root : String,
@@ -809,7 +826,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   base + "/diff" + query,
                   page_url,
                   view_url~,
-                  repo_url=@web_ui.repo_link(scope.repo),
+                  repo_url=reviewed_repo_url(git_dir, scope.repo),
                   toolbar_target="mr-diff-toolbar",
                   progress=@collaboration.merge_file_progress(
                     pool, scope, actor, mr, manifest,
