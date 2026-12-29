@@ -40,8 +40,6 @@ jobs:
     if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      MOONHUB_RELEASE_GH: '1'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -88,22 +86,6 @@ jobs:
           moon -C moonhub_domain test --target native --strip --deny-warn -p hackwaly/moonhub_domain
           moon -C moonhub_api test --target native --strip --deny-warn -p hackwaly/moonhub_api/v1
           moon -C moonhub_diff_protocol test --target native --strip --deny-warn -p hackwaly/moonhub_diff_protocol
-      - name: Build browser assets for Web tests
-        run: |
-          npm ci --prefix js --no-audit --no-fund
-          npm run build --prefix js
-      - name: Build diff worker for Web test fixtures
-        run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
-      - name: Build server executable for process-backed Web tests
-        run: moon -C moonhub_server build --target native --strip --deny-warn .
-      - name: Test native Linux VM bundle
-        run: |
-          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
-          bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
-      - name: Start PostgreSQL for isolated test databases
-        run: |
-          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
-          MOONHUB_TEST_METRICS=1 bash scripts/start-test-postgres.sh
       - name: Test shared file locking
         run: moon -C moonhub_io test --target native --strip --deny-warn filelock
       - name: Test CI and tooling scripts
@@ -111,9 +93,38 @@ jobs:
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs scripts/id-types-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/development-ci-changes-test.cjs \
-            scripts/github-deploy-test.cjs scripts/production-deploy-test.cjs \
+            scripts/github-deploy-test.cjs \
             scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
-          python3 scripts/runner-release-test.py
+
+  linux-runner:
+    name: Development Linux runner tests
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install and verify pinned MoonBit
+        run: |
+          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ -n "$pin" && "$pin" != *$'\n'* ]]
+          sh deploy/install-moonbit.sh "$pin"
+          actual=$("$HOME/.moon/bin/moonc" -v | awk '{print $1}')
+          test "$actual" = "v$pin"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Resolve MoonBit dependencies
+        run: |
+          moon update
+          node scripts/resolve-dependencies.cjs
+      - name: Test native Linux VM bundle
+        run: |
+          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
+          bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
       - name: Install action runtime test dependencies
         run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
       - name: Test VM runner lifecycle
@@ -126,11 +137,63 @@ jobs:
         run: moon -C moonhub_runner_runtime test --target native --strip --deny-warn runner --filter 'implicit checkout*'
       - name: Test action dependencies
         run: node --test moonhub_runner_runtime/runner/actions/dependencies.test.mjs
-      - name: Test full native Server suite
+
+  linux-server:
+    name: Development Server tests (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      MOONHUB_RELEASE_GH: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install and verify pinned MoonBit
+        run: |
+          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ -n "$pin" && "$pin" != *$'\n'* ]]
+          sh deploy/install-moonbit.sh "$pin"
+          actual=$("$HOME/.moon/bin/moonc" -v | awk '{print $1}')
+          test "$actual" = "v$pin"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Resolve MoonBit dependencies
+        run: |
+          moon update
+          node scripts/resolve-dependencies.cjs
+      - name: Build browser assets for Web tests
+        run: |
+          npm ci --prefix js --no-audit --no-fund
+          npm run build --prefix js
+      - name: Build diff worker for Web test fixtures
+        run: moon -C moonhub_server build --target native --strip --deny-warn cmd/moonhub-diff-worker
+      - name: Build server executable for process-backed Web tests
+        run: moon -C moonhub_server build --target native --strip --deny-warn .
+      - name: Install action runtime test dependencies
+        run: npm ci --prefix moonhub_runner_runtime/runner/actions --ignore-scripts --no-audit --no-fund
+      - name: Start PostgreSQL for isolated test databases
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          MOONHUB_TEST_METRICS=1 bash scripts/start-test-postgres.sh
+      - name: Test native Server suite
         env:
           MOONHUB_RELEASE_GH: '1'
-        run: node scripts/test-module.cjs moonhub_server
+        run: node scripts/test-module.cjs moonhub_server --shard ${{ matrix.shard }}/3
+      - name: Test PostgreSQL-backed deployment and release scripts
+        if: matrix.shard == 2
+        run: |
+          node --test scripts/production-deploy-test.cjs
+          python3 scripts/runner-release-test.py
       - name: Test native CLI workflow
+        if: matrix.shard == 3
         run: |
           moon -C moonhub build --target native --strip --deny-warn cmd/moonhub
           moon -C moonhub test --target native --strip --deny-warn -p hackwaly/moonhub/cli
@@ -203,7 +266,7 @@ jobs:
   required:
     name: Development required
     if: ${{ always() }}
-    needs: [changes, linux, postgres, frontend, windows]
+    needs: [changes, linux, linux-runner, linux-server, postgres, frontend, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -215,6 +278,8 @@ jobs:
           FRONTEND_ENABLED: ${{ needs.changes.outputs.frontend }}
           WINDOWS_ENABLED: ${{ needs.changes.outputs.windows }}
           LINUX_RESULT: ${{ needs.linux.result }}
+          LINUX_RUNNER_RESULT: ${{ needs.linux-runner.result }}
+          LINUX_SERVER_RESULT: ${{ needs.linux-server.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
@@ -231,6 +296,8 @@ jobs:
             fi
           }
           check_result "$LINUX_ENABLED" "$LINUX_RESULT"
+          check_result "$LINUX_ENABLED" "$LINUX_RUNNER_RESULT"
+          check_result "$LINUX_ENABLED" "$LINUX_SERVER_RESULT"
           check_result "$POSTGRES_ENABLED" "$POSTGRES_RESULT"
           check_result "$FRONTEND_ENABLED" "$FRONTEND_RESULT"
           check_result "$WINDOWS_ENABLED" "$WINDOWS_RESULT"

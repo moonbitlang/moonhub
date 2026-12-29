@@ -137,8 +137,29 @@ test('native package selectors include module packages and omit JS-only packages
 });
 
 test('module test entry point rejects module names outside the workspace', () => {
-  const { main } = require('./test-module.cjs');
+  const { main, parseArgs, parseShardSpec, selectShardPackages } = require('./test-module.cjs');
   assert.throws(() => main('unknown'), /Usage: node scripts\/test-module\.cjs/);
+  assert.throws(() => parseArgs(['moonhub_server', '--unknown']), /Usage: node scripts\/test-module\.cjs/);
+  assert.throws(() => parseArgs(['moonhub_server', '--shard']), /Usage: node scripts\/test-module\.cjs/);
+  assert.deepEqual(parseArgs(['moonhub_server', '--update', '--shard', '2/3']), {
+    moduleName: 'moonhub_server', update: true, shard: '2/3',
+  });
+  assert.deepEqual(parseArgs(['--shard=1/3', 'moonhub_server']), {
+    moduleName: 'moonhub_server', update: false, shard: '1/3',
+  });
+  for (const invalid of ['', '0/3', '4/3', '1/0', '-1/3', '1', 'a/b', '1/3/4']) {
+    assert.throws(() => parseShardSpec(invalid), /Invalid --shard value/);
+  }
+  const sample = ['pkg/heavy', 'pkg/m1', 'pkg/m2', 'pkg/m3', 'pkg/s1', 'pkg/s2'];
+  const weights = { 'pkg/heavy': 100, 'pkg/m1': 50, 'pkg/m2': 45, 'pkg/m3': 40, 'pkg/s1': 10, 'pkg/s2': 5 };
+  const shards = [1, 2, 3].map(i => selectShardPackages(sample, `${i}/3`, weights));
+  const reversed = [1, 2, 3].map(i => selectShardPackages([...sample].reverse(), `${i}/3`, weights));
+  assert.deepEqual(shards, reversed, 'LPT sharding must be independent of input ordering');
+  const combined = shards.flat().sort();
+  assert.deepEqual(combined, [...sample].sort(), 'shards must form an exact disjoint partition');
+  assert.equal(new Set(combined).size, sample.length);
+  assert.ok(shards[0].includes('pkg/heavy'));
+  assert.equal(shards[0].includes('pkg/m1'), false, 'heavy package should not share a shard with the second heaviest');
 });
 
 for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+testpin', '1.0.0-rc3+testpin']) for (const mode of ['install', 'failure', 'wrong-version']) {

@@ -6,7 +6,15 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 temporary=$(mktemp -d)
 chmod 700 "$temporary"
-options=(-c max_locks_per_transaction=512)
+# Disposable test container: disable crash-recovery durability overhead.
+options=(
+  -c max_locks_per_transaction=512
+  -c fsync=off
+  -c synchronous_commit=off
+  -c full_page_writes=off
+  -c checkpoint_timeout=30min
+  -c max_wal_size=1GB
+)
 if [[ "${GITHUB_ACTIONS:-}" == true && "${MOONHUB_TEST_METRICS:-}" == 1 ]]; then
   options+=(-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=150000
     -c pg_stat_statements.track_utility=off -c pg_stat_statements.save=off)

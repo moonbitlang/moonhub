@@ -5,6 +5,9 @@ const fixtureURL = `http://127.0.0.1:${process.env.MOONHUB_BROWSER_PORT ?? '1809
 
 export default defineConfig({
   testDir: './tests',
+  // Keep one worker per fixture server while allowing Playwright --shard
+  // to split large spec files evenly across independent CI jobs.
+  fullyParallel: true,
   workers: 1,
   timeout: 30000,
   webServer: externalURL ? undefined : {
