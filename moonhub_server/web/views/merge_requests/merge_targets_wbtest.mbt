@@ -188,3 +188,101 @@ async test "Conversation preserves intermediate source tips and force pushes wit
     assert_false(html.contains("Original comparison unavailable"))
   })
 }
+
+///|
+async test "Web review and merge forms expire after reopen and ready even when all SHAs match" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(dir, "topic", base, "change")
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, actor, "Topic", "", "topic", "master", false,
+    )
+    let path = "/alice/demo/merge-requests/\{mr.number}"
+    let (_, html) = @web_testkit.http_get_path_with_cookie(port, path, cookie)
+    let csrf = @web_testkit.extract_attr(
+      html, "name=\"csrf_token\"", "value=\"",
+    )
+    let (missing, draft) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path + "/review?tab=changes",
+      "csrf_token=\{csrf}&decision=comment&body=Incomplete",
+      cookie,
+    )
+    assert_eq(missing.code, 400)
+    assert_true(draft.contains("Incomplete</textarea>"))
+    assert_true(draft.contains("data-review-stale"))
+    for actions in [["close", "reopen"], ["draft", "ready"]] {
+      let (coords, posted) = review_fixture(pool, scope)
+      let before = @collaboration.require_merge_request(pool, scope, mr.number)
+      for action in actions {
+        let current = @collaboration.require_merge_request(
+          pool,
+          scope,
+          mr.number,
+        )
+        assert_eq(
+          @web_testkit.http_post_path_with_cookie(
+            port,
+            path + "/" + action,
+            "csrf_token=\{csrf}&edit_version=\{current.edit_version}",
+            cookie,
+          ).0.code,
+          303,
+        )
+      }
+      let current = @collaboration.require_merge_request(pool, scope, mr.number)
+      assert_eq(current.head_sha, Some(head))
+      assert_true(current.check_generation > before.check_generation)
+      let (rejected, recovery) = @web_testkit.http_post_path_with_cookie(
+        port,
+        path + "/review?tab=changes&\{coords}",
+        "csrf_token=\{csrf}&\{posted}&decision=comment&body=Old+draft",
+        cookie,
+      )
+      assert_eq(rejected.code, 409)
+      assert_true(recovery.contains("Old draft</textarea>"))
+      assert_true(recovery.contains("data-review-stale"))
+      assert_true(
+        recovery.contains(
+          "name=\"check_generation\" value=\"\{before.check_generation}\"",
+        ),
+      )
+      for action in ["merge", "jump-queue"] {
+        assert_eq(
+          @web_testkit.http_post_path_with_cookie(
+            port,
+            path + "/" + action,
+            "csrf_token=\{csrf}&\{posted}&edit_version=\{before.edit_version}",
+            cookie,
+          ).0.code,
+          409,
+        )
+      }
+      assert_eq(
+        @collaboration.require_merge_request(pool, scope, mr.number).job_status,
+        "",
+      )
+      assert_eq(
+        @collaboration.merge_review_counts(pool, scope, current),
+        (0L, 0L),
+      )
+      assert_true(
+        @collaboration.list_merge_discussions(pool, scope, actor, current, 1L).is_empty(),
+      )
+      assert_eq(@gitops.branch_sha(dir, "master"), base)
+    }
+    assert_eq(
+      @web_testkit.http_post_path_with_cookie(
+        port,
+        path + "/comment",
+        "csrf_token=\{csrf}&body=General",
+        cookie,
+      ).0.code,
+      303,
+    )
+  })
+}

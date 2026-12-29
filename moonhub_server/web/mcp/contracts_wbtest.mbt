@@ -23,6 +23,23 @@ test "all tools publish argument and success schemas" {
       tool.arguments.filter(a => a.required).length(),
     )
     assert_eq(properties.length(), tool.arguments.length())
+    if tool.call
+      is Repository(ReviewMergeRequest | MergeMergeRequest | JumpMergeQueue) {
+      let keys = [
+        "repository", "number", "target", "merge_base_sha", "check_generation",
+      ]
+      if tool.call is Repository(ReviewMergeRequest) {
+        keys.push("commit_id")
+        keys.push("decision")
+      } else {
+        keys.push("sha")
+        keys.push("edit_version")
+      }
+      assert_eq(required.length(), keys.length())
+      for key in keys {
+        assert_true(required.contains(Json(key)), msg=key)
+      }
+    }
     for spec in tool.arguments {
       assert_true(properties.contains(spec.name))
       assert_eq(required.contains(Json(spec.name)), spec.required)
@@ -228,6 +245,9 @@ test "numeric discovery constraints survive descriptions and match operation-spe
       ("merge_merge_request", "edit_version", positive, "9", "01"),
       ("jump_merge_queue", "edit_version", positive, "1", "0"),
       ("set_variable", "version", nonnegative, "0", "-1"),
+      ("review_merge_request", "check_generation", positive, "3", "0"),
+      ("merge_merge_request", "check_generation", positive, "3", "0"),
+      ("jump_merge_queue", "check_generation", positive, "3", "0"),
       ("approve_merge_checks", "check_generation", positive, "1", "0"),
       ("delete_variable", "version", positive, "1", "0"),
       ("list_issues", "page", page, "100000", "100001"),
@@ -256,6 +276,9 @@ test "numeric discovery constraints survive descriptions and match operation-spe
           args[spec.name] = Json("alice/demo")
         }
       }
+    }
+    if name == "review_merge_request" {
+      args["decision"] = "approved"
     }
     if name == "comment_merge_request" {
       args["base_sha"] = Json("a".repeat(40))
