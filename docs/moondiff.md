@@ -265,6 +265,12 @@ or filters.
 are never displayed as zero. The PR response also includes current-user
 `progress`, which is never stored in shared Git caches.
 
+**View file** opens the reviewed version in a new tab. Deletions use the
+base SHA and old path. Other changes, including renames and copies, use the
+head SHA and new path. This link is also available in the server-rendered list.
+Invalid paths and submodules have no link. The file viewer keeps its 256 KiB
+and 2,000-line preview limits and offers a download at that same revision.
+
 PR `POST …/viewed` accepts CSRF token, `version`, optional `commit`, `page`,
 `file_id`, and `viewed=true|false`. This personal operation requires repository
 read access. It resolves the file from the authorized comparison before an

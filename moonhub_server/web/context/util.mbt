@@ -12,6 +12,4 @@ fn decode_url_path(input : String) -> String raise @domain.AppError {
 }
 
 ///|
-pub fn url_escape_path(s : String) -> String {
-  s.split("/").map(segment => @percent.encode(segment)).join("/")
-}
+pub using @web_ui {url_escape_path}

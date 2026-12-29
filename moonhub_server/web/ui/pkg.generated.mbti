@@ -42,7 +42,7 @@ pub fn render_repo_nav(@moonhub_domain.RepoId, String?, https_url? : String?, co
 
 pub fn render_secret_variable_tabs(@moonhub_domain.RepoId, String, Bool) -> @moonback.Html
 
-pub fn render_structured_diff(@moonhub_diff_protocol.DiffManifest, @moonhub_diff_protocol.FileDiff?, @moonhub_diff_protocol.Options, String, String, view_url~ : String, toolbar_target? : String, progress? : Map[String, @hackwaly/moonhub_server/collaboration.FileProgress], viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
+pub fn render_structured_diff(@moonhub_diff_protocol.DiffManifest, @moonhub_diff_protocol.FileDiff?, @moonhub_diff_protocol.Options, String, String, view_url~ : String, repo_url~ : String, toolbar_target? : String, progress? : Map[String, @hackwaly/moonhub_server/collaboration.FileProgress], viewed_url? : String, csrf? : String, version? : String, commit? : String) -> @moonback.Html
 
 pub fn render_team_repositories(@identity.TeamSummary, Array[@repository.TeamRepo], Bool) -> @moonback.Html
 
@@ -57,6 +57,8 @@ pub fn status_badge(String, String, StatusTone, extra_class? : String, icon? : S
 pub fn thread_status_badge(String) -> @moonback.Html
 
 pub fn timestamp(String, relative? : Bool, time_zone? : String?) -> @moonback.Html
+
+pub fn url_escape_path(String) -> String
 
 // Errors
 

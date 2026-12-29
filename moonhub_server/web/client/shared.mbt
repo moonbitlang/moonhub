@@ -42,3 +42,9 @@ pub fn valid_attachment_size(media_type : String, size : Double) -> Bool {
   size <= @domain.MAX_ATTACHMENT_BYTES.to_double() &&
   @domain.valid_attachment_size(media_type, size.to_int64())
 }
+
+///|
+#export_name("validRepoPath")
+pub fn valid_repo_path(path : String) -> Bool {
+  @domain.valid_repo_path(path)
+}

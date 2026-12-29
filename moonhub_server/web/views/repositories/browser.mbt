@@ -379,6 +379,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
             url + "/diff?fixed=1",
             url + "?fixed=1",
             view_url~,
+            repo_url=@web_ui.repo_link(repo),
             toolbar_target="commit-diff-toolbar",
           ),
         ),

@@ -117,6 +117,11 @@ fn render_site_header(
 }
 
 ///|
+pub fn url_escape_path(s : String) -> String {
+  s.split("/").map(segment => @percent.encode(segment)).join("/")
+}
+
+///|
 pub fn repo_link(repo : @domain.RepoId) -> String {
   "/\{repo.path()}"
 }

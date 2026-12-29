@@ -128,6 +128,7 @@ pub fn render_structured_diff(
   endpoint : String,
   page_url : String,
   view_url~ : String,
+  repo_url~ : String,
   toolbar_target~ : String = "",
   progress~ : Map[String, @collaboration.FileProgress] = {},
   viewed_url~ : String = "",
@@ -138,7 +139,7 @@ pub fn render_structured_diff(
   let query = diff_option_query(options)
   Html(b => {
     b <+
-      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-version=\"\{version}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
+      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-repo-url=\"\{repo_url}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-version=\"\{version}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
     if toolbar_target.is_empty() {
       b <+ "\{render_diff_options(options, view_url)}"
     }
@@ -147,6 +148,18 @@ pub fn render_structured_diff(
       let single = file.status == "A" || file.status == "D"
       b <+
         "<li><a href=\"\{page_url}&amp;file_id=\{file.id}&amp;page=\{manifest.page.to_string()}\{query}#diff-code\">\{if single { "" } else { file.status + ": " }}\{if file.new_path.is_empty() { file.old_path } else { file.new_path }}</a>"
+      let (sha, path) = if file.status == "D" {
+        (manifest.base_sha, file.old_path)
+      } else {
+        (manifest.head_sha, file.new_path)
+      }
+      if file.path_error is None &&
+        file.old_mode != "160000" &&
+        file.new_mode != "160000" &&
+        @domain.valid_repo_path(path) {
+        b <+
+          " <a href=\"\{repo_url}/blob/\{sha}/\{url_escape_path(path)}\" target=\"_blank\" rel=\"noopener noreferrer\">View file</a>"
+      }
       if file.stats_status == Some("text") {
         b <+
           " <span title=\"Raw text changes\">+\{(file.additions.unwrap_or(0)).to_string()} −\{(file.deletions.unwrap_or(0)).to_string()}</span>"
