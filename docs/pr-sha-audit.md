@@ -23,10 +23,10 @@ files containing NUL, the scanner with its negative examples, and this report.
 | `RevisionVersion`, `mr.version`, `revision.version` and property variants | 0 | 0 | 0 | 0 |
 | Old ref prefixes including `refs/moonhub/mr/` | 12 | 0 | 0 | 0 |
 | `--version` | 5 | 0 | 92 | 0 |
-| Browser source, browser tests and server-rendered views | 7 | 11 | 343 | 0 |
-| Collaboration, database collaboration, API, MCP and CLI fields | 37 | 3 | 649 | 0 |
+| Browser source, browser tests and server-rendered views | 7 | 11 | 353 | 0 |
+| Collaboration, database collaboration, API, MCP and CLI fields | 38 | 3 | 660 | 0 |
 | Other form names, queries and script payloads | 5 | 0 | 101 | 0 |
-| **Total** | **120** | **14** | **1207** | **0** |
+| **Total** | **121** | **14** | **1228** | **0** |
 
 The first five patterns apply throughout the tree and take precedence over
 overlapping field matches. Counts include multiple tokens on one line.
@@ -56,6 +56,22 @@ a new unqualified field such as a hidden input cannot silently pass.
   disposable repositories. The Docker shell parser reads the five required fields
   from a live merge form. Full container execution requires Docker.
 
+## Review and merge writes
+
+The reviewed changes to browser and client matches cover required metadata
+confirmation, the existing check generation encoded as a decimal string,
+and negative tests for obsolete writes. No write uses a numbered comparison.
+The schema stays at 88. Review, merge and queue jump compare the original
+head SHA, target name, merge base and check generation. Merge and jump
+also compare the edit version. A target tip is optional for an explicit
+browser comparison. Ordinary comments have their own endpoint.
+
+The focused Native and Wasm checks in `scripts/cli-wasm-smoke.cjs` accept
+`--mr-observations-only` and assert zero requests for incomplete input and
+one POST for each complete action. REST, MCP and browser regressions cover
+returning to identical SHAs with a new generation and rejecting stale
+metadata before queue authorization or issue closure.
+
 ## Activity identifiers and historical aliases
 
 In `db/postgres/sha-comparisons.sql`, the upgrade preserves numbered
@@ -69,7 +85,7 @@ its original range. Discussion replies and collaboration events retain
 the entry's identity. Notifications link with `activity=`. The discussion
 filter uses `anchor_version` as a presence check and matches base, head
 and commit SHAs. Comment visibility compares the selected activity's own
-value. The merge form checks head, merge base, target and check generation.
+value. The merge form checks head, target, merge base, check generation and edit version.
 The API, MCP and CLI acceptance tests are listed in the
 [scenario matrix](pr-sha-acceptance.md).
 

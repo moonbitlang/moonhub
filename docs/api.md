@@ -42,15 +42,15 @@ Use full lowercase Git commit IDs in requests.
 
 | Former input or output | Current REST and MCP fields | CLI |
 | --- | --- | --- |
-| MR `version`, source and target | `head.ref`, `head.sha`, `base.ref`, `base.sha`, `merge_base_sha`, `comparison_state` | `mr view N --json` |
+| MR `version`, source and target | `head.ref`, `head.sha`, `base.ref`, `base.sha`, `merge_base_sha`, `comparison_state`, `check_generation`, `edit_version` | `mr view N --json` |
 | Diff with `version` | Omit coordinates for current changes. Pin a range with `base_sha`, `head_sha`, `target` and optional `target_sha`. Add `commit` for a single commit. | `mr diff` or `mr commits` with `--base-sha`, `--head-sha`, `--target`, optional `--target-sha` and `--commit` |
 | General comment with `version` | Send only `body`. Replies also take `discussion`. | `mr comment` or `mr reply --discussion ID` |
 | Inline comment with `version` | Send the observed range and original target, optional commit, `path`, `side`, `start_line`, optional `end_line` and `body`. Structured selections also require `document_id`, `file_id` and `hunk_id`. | `mr inline-comment` with the range flags above |
-| Review with `version` | `commit_id`, `merge_base_sha`, `target`, `decision` and optional `body` | `mr review --commit SHA --merge-base-sha BASE --target BRANCH --decision approved` |
+| Review with `version` | `commit_id`, `merge_base_sha`, `target`, `check_generation`, `decision` and optional `body` | `mr review --commit SHA --merge-base-sha BASE --target BRANCH --check-generation N --decision approved` |
 | Request review with `version` | `reviewer` | `mr request-review --reviewer ID` |
 | Approve execution with `version` | `sha`, `target`, `check_generation` | `mr approve-checks --match-head-commit SHA --target BRANCH --check-generation N` |
 | Wait on `version` | Track `head.sha` and `base.ref`. Resume MCP waits with `sha` and `target`. | `mr checks --wait` |
-| Merge or jump queue with `version` | `sha`, `target`, and `edit_version` for issue closures | `--match-head-commit SHA --target BRANCH --edit-version N` |
+| Merge or jump queue with `version` | `sha`, `target`, `merge_base_sha`, `check_generation`, `edit_version` | `--match-head-commit SHA --target BRANCH --merge-base-sha BASE --check-generation N --edit-version E` |
 
 The start and end of a custom comparison can also be intermediate commits
 in the pull request. Use full commit IDs and the original target branch.
@@ -58,11 +58,23 @@ Supplying `target_sha` narrows the search to that target tip. MoonHub verifies
 membership in saved comparisons of this pull request and rejects tags and
 unrelated commits. The graph search has a 60-second deadline.
 
-The target is the branch name. The base branch tip can differ from the merge
-base. Missing SHAs are null. Inspect the comparison before retrying a rejected
-write, including HTTP 409 for a head mismatch. Keep metadata `edit_version`,
-discussion `state_version` and each comment's own `version` for delete/restore.
-Queue removal still uses `queue_entry`.
+Read the MR once and use `head.sha`, `base.ref`, `merge_base_sha` and
+`check_generation` from that response. The base branch tip (`base.sha`) may
+differ from the merge base. Wait for a current comparison with non-null SHAs.
+Every review decision, including `comment`, needs the full range and generation.
+Use the separate comment endpoint for general conversation. Both merge actions
+also require `edit_version`, even when `closing_issue_numbers` is empty.
+Encode both counters as positive decimal strings.
+
+Missing or invalid fields return HTTP 400 `invalid_request`. For reviews and
+merges, HTTP 409 reports the first applicable conflict, checking
+`stale_head`, `stale_target`, `stale_base`, `stale_generation`,
+`stale_edit_version` (merge actions only), then `stale_comparison` for a
+pending or outdated comparison. Read the MR again and inspect changes before
+making a new decision. Execution approval retains `stale_authorization` for
+generation conflicts. Metadata and lifecycle actions use `edit_version`,
+discussions use `state_version`, comment deletion and restoration use the
+comment's own `version`, and queue removal uses `queue_entry`.
 
 Branch protection accepts optional booleans `dismiss_stale_approvals` (default
 `true`) and `require_last_push_approval` (default `false`). Omission preserves

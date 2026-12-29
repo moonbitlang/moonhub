@@ -55,10 +55,16 @@ keeps that order even if another push reaches the branch before the worker resta
 
 ## CLI
 
+Read `moonhub mr view 12 --json` and inspect the diff, branch, checks and
+`closing_issue_numbers`. Both admission actions require `mr.head.sha`,
+`mr.base.ref`, `mr.merge_base_sha`, `mr.check_generation` and `mr.edit_version`
+from that same result. Choose either merge or jump. A conflict requires a
+fresh inspection before resubmission.
+
 ```sh
 moonhub mr queue --branch main --json
-moonhub mr merge 12 --match-head-commit "$HEAD_SHA" --target main --edit-version 2
-moonhub mr jump-queue 12 --match-head-commit "$HEAD_SHA" --target main --edit-version 2
+moonhub mr merge 12 --match-head-commit "$HEAD_SHA" --target "$TARGET" --merge-base-sha "$BASE_SHA" --check-generation "$GENERATION" --edit-version "$EDIT_VERSION"
+moonhub mr jump-queue 12 --match-head-commit "$HEAD_SHA" --target "$TARGET" --merge-base-sha "$BASE_SHA" --check-generation "$GENERATION" --edit-version "$EDIT_VERSION"
 moonhub mr dequeue 12 --queue-entry 42
 ```
 

@@ -353,7 +353,7 @@ stable `code` and a human-readable `message`. Wait codes are
 `comparison_blocked`, `comparison_unavailable`, `checks_failed`,
 `checks_approval_required`, `merge_in_progress`, `mr_closed`,
 and `mr_merged`. The merge endpoint still checks authorization
-and the observed head SHA and target when a merge is requested.
+and the observed head, target, merge base, check generation and edit version.
 
 ## Repositories
 
@@ -595,10 +595,10 @@ moonhub mr edit 4 --edit-version 1 --title 'Updated title' --body-file descripti
 moonhub mr edit 4 --edit-version 2 --target release/stable
 moonhub mr delete-comment 4 --comment 42 --version 1
 moonhub mr restore-comment 4 --comment 42 --version 1
-moonhub mr review 4 --commit "$HEAD_SHA" --decision approved
+moonhub mr review 4 --commit "$HEAD_SHA" --target "$TARGET" --merge-base-sha "$BASE_SHA" --check-generation "$GENERATION" --decision approved
 moonhub mr request-review 4 --reviewer 12
-moonhub mr approve-checks 4 --match-head-commit "$HEAD_SHA" --target main --check-generation "$GENERATION"
-moonhub mr merge 4 --match-head-commit "$HEAD_SHA"
+moonhub mr approve-checks 4 --match-head-commit "$HEAD_SHA" --target "$TARGET" --check-generation "$GENERATION"
+moonhub mr merge 4 --match-head-commit "$HEAD_SHA" --target "$TARGET" --merge-base-sha "$BASE_SHA" --check-generation "$GENERATION" --edit-version "$EDIT_VERSION"
 moonhub mr close 4 --edit-version 1
 
 moonhub issue list --status open
@@ -741,11 +741,18 @@ Inbox entries expose `discussion_id`/`comment_id` when present; their URLs locat
 the exact discussion/comment even after it moves beyond the first page.
 
 MR state actions also include `draft`, `ready` and `reopen`, each requiring
-`--edit-version`. Always pass the SHA you reviewed to `mr review --commit`.
-For automation also supply the observed `--target` and `--merge-base-sha`.
-For `merge` and `jump-queue`, pass `--match-head-commit` and `--target` to pin both
-inputs. The CLI reads missing coordinates from the MR before sending the write.
-Inspect the new comparison before retrying a stale request.
+`--edit-version`. Before a review, merge or queue jump, run
+`moonhub mr view 4 --json`. Take `HEAD_SHA` from `mr.head.sha`, `TARGET` from
+`mr.base.ref`, `BASE_SHA` from `mr.merge_base_sha`, `GENERATION` from
+`mr.check_generation` and `EDIT_VERSION` from `mr.edit_version` in that result.
+Inspect the full range with
+`moonhub mr diff 4 --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --target "$TARGET" --json`.
+Use those same values for your decision. All four review decisions require
+`--commit`, `--target`, `--merge-base-sha` and `--check-generation`.
+Merge and `jump-queue` use `--match-head-commit` for the head and additionally
+require `--edit-version`. Missing flags cause exit 2 before any HTTP request.
+After a conflict, inspect the new comparison and metadata and make a fresh
+decision. Never combine a prior approval with newly fetched fields.
 
 For merged requests, `moonhub mr view 4` and `moonhub mr list --status merged`
 show the merging user's display name and ID when the server can verify them.
@@ -772,9 +779,8 @@ the description count. Titles, comments and code examples do not count. A relate
 issue link alone does not close an issue. Missing/already closed issues are skipped,
 and failed merges or closing an unmerged MR leave issues open. Check issue
 status/activity after the merge worker completes; submitting a merge only queues
-it. For a nonempty declaration, merge with the observed head and metadata version, for example
-`moonhub mr merge 4 --match-head-commit "$HEAD_SHA" --edit-version 2`. Missing or stale metadata
-confirmation is rejected; reload the MR before retrying. See
+it. Always confirm the metadata you inspected with `--edit-version`, even
+when the declaration is empty. See
 [closing directives](collaboration.md#issues) for full syntax and lifecycle.
 
 Descriptions/comments use `--body-file` (regular UTF-8 file, at most 16 MiB).
@@ -804,9 +810,10 @@ If a successful HTTP response exceeds the CLI limit of 4 MiB, the CLI exits
 with code 1 and reports `response_too_large` with the original HTTP status.
 For write requests, check whether the change took effect before retrying.
 Local errors omit `status` and use `invalid_input`, `token_write_failed`, `timeout`,
-`invalid_response` or `request_failed`. A stale MR, Issue or discussion
-mutation returns HTTP 400 with `stale_version`, so clients can reread the
-affected resource and inspect its version. The API sends no-store responses
+`invalid_response` or `request_failed`. Stale metadata edits, lifecycle
+changes and discussion updates return HTTP 400 with `stale_version`.
+Review, merge and queue jump conflicts return HTTP 409 with a
+[specific conflict code](api.md). Inspect the latest MR before retrying. The API sends no-store responses
 and redacts unexpected server/Git errors. Creating/reviewing/merging through the API
 uses the same business services and per-repository write locks as the browser.
 

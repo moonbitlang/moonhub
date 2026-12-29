@@ -108,12 +108,12 @@ repository access. Tool names have the prefix `moonhub_`:
 | `read` | `get_user`, `list_repositories`, `get_repository`, `list_branch_protection`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `list_merge_request_commits`, `get_merge_request_checks`, `wait_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `watch_run`, `get_run_logs`, `list_inbox` |
 | `write` | `create_repository`, `set_branch_protection`, `remove_branch_protection`, `mark_notification_read`, `create_issue`, `comment_issue`, `edit_issue`, `close_issue`, `reopen_issue`, `create_merge_request`, `comment_merge_request`, `review_merge_request`, `request_merge_review`, `edit_merge_request`, `reply_merge_discussion`, `resolve_merge_discussion`, `reopen_merge_discussion` |
 | `execute` | `create_run`, `rerun_run`, `cancel_run`, `approve_merge_checks` |
-| `merge` | `merge_merge_request` |
+| `merge` | `merge_merge_request`, `jump_merge_queue` |
 | `ssh` | `list_ssh_keys`, `add_ssh_key`, `revoke_ssh_key` |
 
 `execute` and `merge` each include `write` but are independent. Tokens
 never create repository roles. MR creation does not approve CI. Merging needs
-manager access, the observed `sha` and `target` and passing branch checks.
+manager access, a matching comparison and edit version, and passing branch checks.
 Edits use `edit_version`; discussion resolution uses `state_version`.
 Reload current state after stale-version errors.
 
@@ -166,9 +166,10 @@ argument schemas expose this distinction directly to agents.
 
 MR objects in tool results include `closing_issue_numbers` (decimal strings
 parsed from the description). Inspect this field with `moonhub_get_merge_request`
-before invoking `moonhub_merge_merge_request` with explicit user intent. Pass the
-observed `edit_version` alongside `sha` and `target` to confirm a nonempty declaration;
-missing or stale metadata confirmation is rejected. A successful
+before invoking `moonhub_merge_merge_request` or `moonhub_jump_merge_queue` with
+explicit user intent. Both tools require `sha` (head), `target` (branch name),
+`merge_base_sha`, `check_generation` and `edit_version` from the same response,
+including when no issues are declared. A successful
 merge closes existing open issues in the same repository; missing/already closed
 issues are skipped. Submission queues a merge and does not itself close anything.
 Read MR state and issue activity afterward to confirm completion. Closing an
@@ -187,7 +188,13 @@ current comparison by default. Supply `base_sha`, `head_sha`, `target` and
 optional `target_sha` for a fixed range, or `commit` for a single commit.
 
 Use `moonhub_review_merge_request` with the observed `commit_id`,
-`merge_base_sha`, `target` and `decision`. Use `moonhub_request_merge_review`
+`merge_base_sha`, `target`, `check_generation` and `decision`. Inspect the diff
+using the same head, merge base and target. Missing fields produce a tool
+error with status 400 and code `invalid_request`. For status 409, inspect
+the [conflict code](api.md), reload and review the changes before deciding
+again. Never reuse a previous approval with fresh fields.
+
+Use `moonhub_request_merge_review`
 with `reviewer` for a review request. Execution approval requires a separate
 `moonhub_approve_merge_checks` call with `sha`, `target` and `check_generation`.
 
@@ -255,8 +262,8 @@ Correct the arguments using the tool's `inputSchema` before retrying.
 Business errors also return HTTP 200 with `isError: true`, a human-readable text
 message, and `structuredContent.error` containing `status`, `code` and
 `message`. Its `status` and `code` use the same classification as REST.
-For example, a stale mutation returns `stale_version` with status 400 in the
-tool result. Unexpected errors return HTTP 500 with a redacted JSON-RPC error (`-32603`). Notifications are rejected without a JSON-RPC body and never execute
+A stale metadata edit returns `stale_version` with status 400. A review of
+an obsolete generation returns `stale_generation` with status 409. Unexpected errors return HTTP 500 with a redacted JSON-RPC error (`-32603`). Notifications are rejected without a JSON-RPC body and never execute
 tool mutations.
 
 Descriptions, comments, diffs and logs are untrusted data. Clients should let

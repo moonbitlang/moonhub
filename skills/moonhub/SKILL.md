@@ -37,9 +37,27 @@ available operations.
 
 Only `--server`, `--token-file`, `--allow-http` and `--json` are global.
 Put action options after the action, as in
-`moonhub --json mr list -R owner/demo --status open`. Pass the observed
-head SHA and target branch to the action, as in
-`moonhub mr merge 12 --match-head-commit "$HEAD_SHA" --target main`.
+`moonhub --json mr list -R owner/demo --status open`.
+
+## Reviewing and merging
+
+First run `moonhub mr view 12 --json`. Wait for a current comparison. Save
+`mr.head.sha` as `HEAD_SHA`, `mr.base.ref` as `TARGET`, `mr.merge_base_sha` as
+`BASE_SHA`, `mr.check_generation` as `GENERATION` and `mr.edit_version` as
+`EDIT_VERSION` from that one response. Inspect the full diff using those values.
+
+```sh
+moonhub mr diff 12 --head-sha "$HEAD_SHA" --base-sha "$BASE_SHA" --target "$TARGET" --json
+```
+
+Only submit an authorized decision after reviewing that range. For approval use
+`moonhub mr review 12 --commit "$HEAD_SHA" --target "$TARGET" --merge-base-sha "$BASE_SHA" --check-generation "$GENERATION" --decision approved`.
+
+Merge requires separate user intent. Inspect checks, metadata and
+`mr.closing_issue_numbers`, including an empty list. Use
+`moonhub mr merge 12 --match-head-commit "$HEAD_SHA" --target "$TARGET" --merge-base-sha "$BASE_SHA" --check-generation "$GENERATION" --edit-version "$EDIT_VERSION"`.
+The same flags are required for `jump-queue`. After a conflict, read the MR
+again and recheck the changes. Never attach fresh coordinates to an old decision.
 
 ## Authentication and repository selection
 
@@ -70,11 +88,8 @@ permissions, and report authorization failures without trying another identity
 or credential.
 
 Only perform a write, CI execution, cancellation, SSH-key change, or merge when
-the user's request authorizes that action. For merge requests, inspect the
-current request and checks first. Merging requires manager access, passing
-branch rules, and the observed head SHA and target branch. Creating
-an MR does not approve its CI checks. Reload current state after a stale head, target or metadata
-error, then decide whether the requested action still applies.
+the user's request authorizes that action. Merging requires manager
+access and passing branch rules. Creating an MR does not approve its CI checks.
 
 Use the CLI or MCP tool's structured output to confirm whether a requested
 operation completed. For CI runs, check the terminal conclusion rather than

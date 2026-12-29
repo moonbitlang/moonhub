@@ -68,13 +68,10 @@ array of canonical decimal strings parsed from the description. This is the
 declaration, not a record of actual closures: entries may be missing or already
 closed. Read issue status/activity to confirm completion.
 
-When the declaration is nonempty, merge submission requires the MR's observed
-`edit_version` as well as its head SHA and target branch. Description edits do not change
-the head SHA; stale/missing metadata confirmation must not silently close
-newly declared issues. Browser merge forms send all three values. CLI callers pass
-`--edit-version`, and API/MCP callers pass `edit_version`. MRs without closing
-directives require only the head SHA and target branch for a merge; a supplied stale
-`edit_version` is always rejected.
+Every merge and queue jump requires the observed `edit_version`, even for an
+empty declaration. This prevents a later description edit from silently adding
+issue closures to an earlier confirmation. Browser forms include this value,
+CLI callers pass `--edit-version`, and API/MCP callers pass `edit_version`.
 
 ## Merge Requests
 
@@ -105,6 +102,21 @@ omission from an explicit null. Code constructing this public struct directly
 must add the field. Use `None` for legacy data, `Some(Nullable(None))` for an
 unknown merger and `Some(Nullable(Some(user)))` for a known merger. Existing
 clients ignore the additional JSON key.
+
+All formal reviews (including a comment submitted as a review), merges and
+queue jumps must match the observed head SHA, target branch name, merge base
+and check generation. The generation distinguishes a return to the same
+source or target, a close and reopen, and a draft and ready cycle. Title and
+description changes leave the review range intact but require a new merge
+confirmation. Ordinary conversation comments need only a body.
+
+MoonHub compares the submitted values under the repository write lock,
+checks the saved comparison against Git and rechecks the original values
+under the MR row lock before writing. Queue authorization and job creation
+commit together. After a conflict, inspect the updated MR and diff before
+deciding again. A normal target advance permits a review once the comparison
+is current if the merge base stays the same. An explicitly selected
+historical target tip must still match.
 
 Source and target commit IDs identify each comparison. Branch updates
 schedule a background comparison for each affected open MR. The page keeps the
