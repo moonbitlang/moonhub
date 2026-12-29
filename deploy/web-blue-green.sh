@@ -76,8 +76,9 @@ recover_web_rollout() {
     start_primary_web "$previous" || return 1
   fi
   web_route switch primary || return 1
-  finish_web_rollout || return 1
   printf 'Restored the previous Web image and upstream.\n'
+  verify_web_storage "$primary" || return 1
+  finish_web_rollout || return 1
 }
 
 finish_web_rollout() {
@@ -94,6 +95,7 @@ web_settings_digest() {
       sha256sum -- "$MOONHUB_POSTGRES_CONFIG_DIR/postgres.json" "$ROOT_PASSWORD_FILE" &&
       { [ ! -f "$MOONHUB_POSTGRES_CONFIG_DIR/root.crt" ] || sha256sum -- "$MOONHUB_POSTGRES_CONFIG_DIR/root.crt"; } &&
       { [ -z "$OIDC_FILE" ] || sha256sum -- "$OIDC_FILE"; } &&
+      { [ -z "$STORAGE_FILE" ] || sha256sum -- "$STORAGE_FILE"; } &&
       printf '%s\n' "$MOONHUB_SERVER" "$MOONHUB_WEB_BRIDGE_PORT" "$MOONHUB_NGINX_WEB_UPSTREAM_FILE"
   } | sha256sum | cut -d ' ' -f 1
 }
@@ -118,12 +120,17 @@ validate_web_rollout_inputs() {
   }
 }
 
+verify_web_storage() {
+  [ -n "$STORAGE_FILE" ] || return 0
+  docker exec -i --user git "$1" cmp -s /run/moonhub/blob-storage.json - < "$STORAGE_FILE" || {
+    printf 'Web blob storage settings differ from the configured file. Use the drained upgrade.\n' >&2; return 1;
+  }
+  docker exec -i --user git "$1" node --no-warnings - < "$ROOT/deploy/verify-web-storage.cjs"
+}
+
 check_web_rollout() {
   local primary=$PROJECT-web-1 ssh=$PROJECT-ssh-1 container installed configured running expected
   validate_web_rollout_inputs
-  if [ -n "$STORAGE_FILE" ]; then
-    printf 'Use the drained upgrade for Web with an external blob storage configuration.\n' >&2; return 1
-  fi
   installed=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$primary")
   local schedule_epoch=moonhub_server/web/schedule_epoch.mbt
   if ! [[ "$installed" =~ ^[a-f0-9]{40}$ ]] ||
@@ -133,6 +140,8 @@ check_web_rollout() {
     printf 'Install matching Web scheduler handoff support with a drained upgrade first.\n' >&2; return 1
   fi
   build_images
+  validate_storage
+  verify_web_storage "$primary"
   validate_oidc
   if [ -n "$OIDC_FILE" ]; then
     docker exec -i "$primary" cmp -s /run/moonhub/workflow-oidc.json - < "$OIDC_FILE" &&
@@ -149,7 +158,9 @@ check_web_rollout() {
     git diff --quiet "$installed" "$RECOVERY_TOOL_REVISION" -- db moonhub_server/database/schema.mbt \
       moonhub_server/database/db_driver.mbt moonhub_server/repository/locks.mbt moonhub_server/repository/ref_events.mbt \
       moonhub_server/gitops/operations.mbt moonhub_io/filelock moonhub_runner_protocol \
-      compose.yaml 'deploy/compose.*.yaml' deploy/entrypoint.sh || {
+      moonhub_server/storage moonhub_server/pipeline/results moonhub_server/releases \
+      moonhub_server/database/releases moonhub_server/database/pipeline moonhub_server/database/results \
+      deploy/base.Dockerfile compose.yaml 'deploy/compose.*.yaml' deploy/entrypoint.sh Dockerfile || {
       printf 'Use the drained upgrade for compatibility-sensitive changes since %s (%s).\n' "$installed" "$container" >&2; return 1;
     }
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
@@ -181,13 +192,15 @@ web_blue_green() {
   [[ "$candidate" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
   [ "$previous" != "$candidate" ] || return 0
   settings=$(web_settings_digest "$previous")
+  verify_web_storage "$primary"
   printf '%s %s %s %s\n' "$previous" "$candidate" "$RECOVERY_TOOL_REVISION" "$settings" |
     python3 "$ROOT/deploy/production-image-release.py" durable-text --output "$WEB_ROLLBACK"
   if ! {
     start_web_bridge "$bridge" "$candidate" &&
+      verify_web_storage "$bridge" && verify_web_storage "$primary" &&
       [ "$(web_settings_digest "$previous")" = "$settings" ] &&
       web_route switch bridge &&
-      start_primary_web "$candidate" && verify_oidc "$primary" &&
+      start_primary_web "$candidate" && verify_oidc "$primary" && verify_web_storage "$primary" &&
       [ "$(web_settings_digest "$previous")" = "$settings" ] &&
       web_route switch primary &&
       curl --fail --silent --show-error --max-time 10 --output /dev/null "$MOONHUB_SERVER/-/login";

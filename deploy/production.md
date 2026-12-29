@@ -54,8 +54,13 @@ migration and does not stop writers to make an offline backup. Use the regular
 upgrade for a migration, a controller replacement or a change that requires
 switching Web and SSH together. The path checks are conservative, so use a
 drained release to establish the baseline if a guarded file changed even when
-the change was formatting-only. Use the drained upgrade for external blob
-storage or OIDC configuration changes.
+the change was formatting-only. Existing external blob storage works when both
+Web images use the same storage code and read-only Compose binds. Each Web instance checks that it can list one object
+under each configured S3 prefix before receiving traffic. The first
+release with the startup storage snapshot must use a drained upgrade. During
+subsequent blue-green releases keep the storage configuration stable while the
+shared credential provider continues its normal refreshes. Use the drained
+upgrade for storage or OIDC configuration changes.
 
 Provision these settings on the host before using the Release option.
 
@@ -80,8 +85,8 @@ Provision these settings on the host before using the Release option.
   The Release explicitly requests `web_blue_green=true` for the reviewed SHA.
 
 Before reserving a release draft, the host checks the candidate against the
-running Web and SSH revisions, verifies the shared database, OIDC and Compose
-settings, and confirms the unchanged controller is active. The running Web must
+running Web and SSH revisions, verifies the shared database, blob storage, OIDC
+and Compose settings, and confirms the unchanged controller is active. The running Web must
 already support the shared scheduler epoch introduced in this rollout. Install
 that version once with a drained release. Overlapping Web instances then keep
 the same schedule scan start time and take turns scanning on the shared volume.

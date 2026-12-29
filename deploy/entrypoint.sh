@@ -49,6 +49,13 @@ case "${1:-web}" in
       install -m 0600 -o git -g git "$MOONHUB_OIDC_CONFIG" /run/moonhub/workflow-oidc.json
       export MOONHUB_OIDC_CONFIG=/run/moonhub/workflow-oidc.json
     fi
+    if [ -n "${MOONHUB_STORAGE_CONFIG:-}" ]; then
+      [ -f "$MOONHUB_STORAGE_CONFIG" ] && [ ! -L "$MOONHUB_STORAGE_CONFIG" ] || {
+        printf '%s\n' 'Missing or invalid blob storage configuration' >&2; exit 1;
+      }
+      install -m 0600 -o git -g git "$MOONHUB_STORAGE_CONFIG" /run/moonhub/blob-storage.json
+      export MOONHUB_STORAGE_CONFIG=/run/moonhub/blob-storage.json
+    fi
     shift
     exec gosu git moonhub /data/repos --assets /app/assets --host 0.0.0.0 --port 8080 "$@"
     ;;
