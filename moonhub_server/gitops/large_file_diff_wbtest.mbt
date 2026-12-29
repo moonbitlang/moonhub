@@ -48,7 +48,7 @@ async test "Git hunk counts, empty intervals, pairing, empty lines and missing n
   let header = "diff --git a/a b/b\nindex a..b\n--- a/a\n+++ b/b\n"
   let patch = header +
     "@@ -0,0 +1 @@\n+first\n@@ -3,2 +4,2 @@ label\n \n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n"
-  let hunks = parse_git_patch(patch, old, new)
+  let hunks = parse_git_patch(@utf8.encode(patch), old, new)
   assert_eq(hunks.length(), 2)
   assert_true(
     hunks[0].rows is [{ old: None, new: Some({ number: 1, .. }), .. }],
@@ -65,12 +65,137 @@ async test "Git hunk counts, empty intervals, pairing, empty lines and missing n
       "", "@@ -1 +1 @@\n-x\n", "@@ -0 +1 @@\n-x\n+y\n", "@@ -1 +1 @@\n?\n", "@@ -1 +1 @@\n-x\n+y",
       "@@ -1 +1 @@\n-x\n+y\n+z\n", "@@ -4 +4,2 @@\n-a\n+b\n+c\n",
     ] {
-    try ignore(parse_git_patch(header + bad, old, new)) catch {
+    try ignore(parse_git_patch(@utf8.encode(header + bad), old, new)) catch {
       DiffFailure(BAD_PATCH) => ()
       err => raise err
     } noraise {
       _ => fail("accepted malformed patch")
     }
+  }
+}
+
+///|
+async test "Git patch ignores truncated UTF-8 only in the optional hunk heading" {
+  let source : DiffSource = {
+    count: 1,
+    text: None,
+    newline: Some(true),
+    eol: "lf",
+  }
+  let header = b"diff --git a/a b/b\nindex a..b\n--- a/a\n+++ b/b\n"
+  let heading = @utf8.encode("fn " + "中".repeat(26))
+  let patch = header + b"@@ -1 +1 @@ " + heading[:80].to_owned() + b"\n"
+  let hunks = parse_git_patch(
+    patch + @utf8.encode("-before\n+@@ -1 +1 @@ 中文\n"),
+    source,
+    source,
+  )
+  assert_eq(
+    hunks[0].rows[0].new.unwrap().segments[0].text,
+    "@@ -1 +1 @@ 中文",
+  )
+  for
+    malformed in [
+      patch + b"-before\n+@@ -1 +1 @@ \xe4\xb8\n",
+      header + b"@@ -1 +1\xe4\xb8 @@\n-before\n+after\n",
+    ] {
+    try ignore(parse_git_patch(malformed, source, source)) catch {
+      DiffFailure("non-UTF-8 content") => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted invalid UTF-8 outside the heading")
+    }
+  }
+}
+
+///|
+async test "Git inline anchors distinguish failed recomputation from a stale document" {
+  let executor = DiffExecutor::new()
+  let base = "a".repeat(40)
+  let head = "b".repeat(40)
+  let absent = "0".repeat(40)
+  let revision : Revision = {
+    version: 1L,
+    target_branch: "main",
+    source_sha: head,
+    target_sha: base,
+    base_sha: base,
+    merge_tree: "",
+    block_reason: "",
+  }
+  let full = parse_diff_files(
+    @utf8.encode(":000000 100644 \{absent} \{head} A\u{0}file.mbt\u{0}"),
+  )
+  let key = manifest_cache_key("repo", base, head, RespectReplacements)
+  let cached = Manifest(full)
+  executor.cache_result(key, cached, cached.retained_bytes())
+  let file = full.files[0]
+  let options = @diff_protocol.Options::new(
+    mode="line",
+    ignore_tests=false,
+    ignore_comments=false,
+  )
+  let comparison = diff_comparison_id("repo", base, head, RespectReplacements)
+  let id = diff_identity(GitDocumentKey(comparison, file.id, options))
+  let validate = async fn(document_id) {
+    let selection : DiffSelection = {
+      document_id,
+      file_id: file.id,
+      hunk_id: "0:0",
+      page: 1,
+      options,
+    }
+    executor.validate_anchor(
+      "repo",
+      revision,
+      None,
+      selection,
+      file.new_path,
+      "new",
+      1L,
+      1L,
+    )
+  }
+  // Only the manifest is cached. Reject the file request without starting Git.
+  assert_true(executor.slots.try_acquire())
+  executor.waiting = @diff_protocol.queue_limit
+  try ignore(validate(id)) catch {
+    @domain.BadRequest(message~) => {
+      assert_true(message.contains("retry"))
+      assert_true(message.contains("draft"))
+    }
+    err => raise err
+  } noraise {
+    _ => fail("accepted an unavailable diff")
+  }
+  executor.waiting = 0
+  executor.slots.release()
+  // A single added line suffices to exercise the successful Git cache entry.
+  let trace : DiffTrace = {
+    git_key: "git-file:" + id,
+    stage: "patch",
+    engine: git_engine,
+    fallback: Some("source_lines"),
+    patch_bytes: None,
+    reused: false,
+  }
+  let doc = git_line_document(
+    "repo",
+    file,
+    RespectReplacements,
+    { text: None, count: 0, newline: None, eol: "absent", },
+    { text: Some("ok\n"), count: 1, newline: Some(true), eol: "lf", },
+    options,
+    trace,
+  )
+  let value = Document(Json(doc).stringify())
+  executor.cache_result(trace.git_key, value, value.retained_bytes())
+  assert_eq(validate(id).context, "1: ok\n")
+  try ignore(validate("other")) catch {
+    @domain.StaleVersion(_) => ()
+    err => raise err
+  } noraise {
+    _ => fail("accepted a changed document")
   }
 }
 

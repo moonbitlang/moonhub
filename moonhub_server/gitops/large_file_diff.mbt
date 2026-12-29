@@ -257,15 +257,23 @@ fn patch_line(
 // A patch is already byte-bounded. Also bound objects before constructing
 // JSON: even an empty segment with its line fields occupies over 72 bytes.
 async fn parse_git_patch(
-  patch : String,
+  patch : Bytes,
   old : DiffSource,
   new : DiffSource,
 ) -> Array[@diff_protocol.Hunk] {
   let invalid = DiffFailure(BAD_PATCH)
-  guard patch.has_suffix("\n") else { raise invalid }
-  let lines = patch[:patch.length() - 1].split("\n")
+  let mut start = 0
+  fn next_line() -> BytesView? raise {
+    if start == patch.length() {
+      return None
+    }
+    guard patch[start:].find(b"\n") is Some(length) else { raise invalid }
+    let line = patch[start:start + length]
+    start += length + 1
+    Some(line)
+  }
   for prefix in ["diff --git ", "index ", "--- ", "+++ "] {
-    guard lines.next() is Some(line) && line.has_prefix(prefix) else {
+    guard next_line() is Some(line) && diff_text(line).has_prefix(prefix) else {
       raise invalid
     }
   }
@@ -273,11 +281,13 @@ async fn parse_git_patch(
   let mut a = 0
   let mut b = 0
   let mut allocated = 0
-  let mut next = lines.next()
+  let mut next = next_line()
   while next is Some(header) {
-    guard header.has_prefix("@@ -") &&
-      header[3:].split_once(" @@") is Some((ranges, _)) &&
-      ranges.split_once(" ") is Some((left, right)) else {
+    // Git truncates the optional function name by byte count, possibly
+    // splitting a UTF-8 character. Only decode the ranges and patch body.
+    guard header.has_prefix(b"@@ -") &&
+      header[3:].find(b" @@") is Some(length) &&
+      diff_text(header[3:3 + length]).split_once(" ") is Some((left, right)) else {
       raise invalid
     }
     let (x, stop_a) = patch_range(left, "-", old.count)
@@ -293,12 +303,12 @@ async fn parse_git_patch(
     let mut pair = 0
     let mut changed = false
     let mut adding = false
-    next = lines.next()
+    next = next_line()
     while a < stop_a || b < stop_b {
       guard next is Some(line) && !line.is_empty() else { raise invalid }
       let prefix = line[0]
       guard prefix == 32 || prefix == 43 || prefix == 45 else { raise invalid }
-      let text = line[1:].to_owned()
+      let text = diff_text(line[1:])
       if prefix != 43 {
         a += 1
       }
@@ -329,15 +339,15 @@ async fn parse_git_patch(
         changed = true
         adding = true
       }
-      next = lines.next()
+      next = next_line()
       let old_end = prefix != 43 && a == old.count && old.newline == Some(false)
       let new_end = prefix != 45 && b == new.count && new.newline == Some(false)
       guard prefix != 32 || old_end == new_end else { raise invalid }
       if old_end || new_end {
-        guard next is Some(marker) && marker.has_prefix("\\ ") else {
+        guard next is Some(marker) && diff_text(marker).has_prefix("\\ ") else {
           raise invalid
         }
-        next = lines.next()
+        next = next_line()
       }
       if (a + b) % 256 < 2 {
         @async.sleep(0)
@@ -443,7 +453,7 @@ async fn git_line_document(
       // Two different IDs can resolve to the same replacement.
       []
     } else {
-      parse_git_patch(diff_text(patch), old, new)
+      parse_git_patch(patch, old, new)
     }
   }
   {

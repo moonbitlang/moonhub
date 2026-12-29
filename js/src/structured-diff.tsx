@@ -101,11 +101,18 @@ class Loader {
   hiddenLines = new Map<string, Gap[]>();
   expansions = new Map<string, { context: number; previous: number; document: string; gaps: Gap[] }>();
   expansionLimits = new Set<string>();
+  // Keep only the message for a deterministic failure in this comparison and
+  // mode. Navigation and remounts share it without putting errors in the LRU.
+  unavailable = new Map<string, string>();
   scrollOffsets = new Map<string, [number, number]>();
   cache = new Map<string, { value: FileResult; bytes: number }>();
   bytes = 0;
   subscribe(id: string, page: number, context: number, priority: Priority): DiffSubscription<FileResult> {
     const key = `${page}:${id}:${context}`;
+    const unavailable = this.unavailable.get(key);
+    if (unavailable) {
+      return { promise: Promise.reject(new FileLoadError(unavailable, false)), setPriority() {}, release() {} };
+    }
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key); this.cache.set(key, cached);
@@ -113,7 +120,10 @@ class Loader {
     }
     return this.scheduler.subscribe(key, priority, async signal => {
       this.controller.signal.throwIfAborted();
-      const value = await this.fetchFile(id, page, context, signal);
+      const value = await this.fetchFile(id, page, context, signal).catch(error => {
+        if (!signal.aborted && error instanceof FileLoadError && !error.retryable) this.unavailable.set(key, error.message);
+        throw error;
+      });
       signal.throwIfAborted();
       // A conservative retained-memory estimate includes parsed strings and
       // arrays, rather than treating UTF-8 transfer size as heap usage.
@@ -493,6 +503,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
   useLayoutEffect(() => {
     if (ready) onSettled(!!result?.document);
   }, [ready, result, error]);
+  const hidden = loader.hiddenLines.get(file.id);
   const anchor = useRef<{ line: number; top: number; button: HTMLButtonElement; failed?: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!anchor.current || !details.current || loading) return;
@@ -503,8 +514,18 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
       target.focus({ preventScroll: true });
       window.scrollBy(0, target.getBoundingClientRect().top - top);
     }
-  }, [result, loading, limited]);
-  const hidden = loader.hiddenLines.get(file.id);
+  }, [result, loading, limited, hidden]);
+  // A server expansion fetches context for every hunk. Other gaps stay
+  // folded until requested, even though their rows may already be present.
+  const available = useMemo(() => {
+    const lines = new Set<number>();
+    if (hidden?.length && result?.document) {
+      for (const section of result.document.sections) for (const hunk of section.hunks) for (const row of hunk.rows) {
+        if (row.kind === "context" && row.new) lines.add(row.new.number);
+      }
+    }
+    return lines;
+  }, [result, hidden]);
   const doc = useMemo(() => result?.document && {
     ...result.document, sections: visibleSections(result.document.sections, hidden),
   }, [result, hidden]);
@@ -537,19 +558,37 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
             const up = direction === "up";
             const label = direction === "all" ? `Expand file from line ${start} to line ${end}`
               : `Expand file ${direction} from line ${up ? end + 1 : start - 1}`;
-            return <button type="button" aria-label={label} title={label} disabled={loading || limited} onClick={event => {
+            const from = up ? Math.max(start, end - 19) : start;
+            const to = direction === "down" ? Math.min(end, start + 19) : end;
+            const next = Math.min(maxContextLines(), context + 20);
+            const capped = limited || next === context;
+            // When no larger request is possible, still expose any part of
+            // the requested interval already in the current document.
+            let localLine: number | undefined;
+            if (available.size) {
+              for (let i = 0; i <= to - from; i++) {
+                const line = up ? to - i : from + i;
+                if (available.has(line)) localLine ??= line;
+                else if (!capped) { localLine = undefined; break; }
+              }
+            }
+            return <button type="button" aria-label={label} title={label} disabled={loading || (capped && localLine === undefined)} onClick={event => {
               const gaps = loader.hiddenLines.get(file.id) ??
                 doc.sections.flatMap(section => [...contextGaps(section).values()]).sort((a, b) => a.start - b.start);
-              const from = up ? Math.max(start, end - 19) : start;
-              const to = direction === "down" ? Math.min(end, start + 19) : end;
-              const next = Math.min(maxContextLines(), context + 20);
               const button = event.currentTarget;
-              anchor.current = { line: up ? to : from, top: button.getBoundingClientRect().top, button };
-              loader.expansions.set(file.id, { context: next, previous: result.options.context_lines ?? defaultContextLines(),
+              const line = localLine ?? (up ? to : from);
+              anchor.current = { line, top: button.getBoundingClientRect().top, button };
+              const previous = result.options.context_lines ?? defaultContextLines();
+              if (localLine !== undefined) {
+                loader.expansions.delete(file.id);
+                loader.hiddenLines.set(file.id, reveal(gaps, from, to));
+                setContext(previous);
+                return;
+              }
+              loader.expansions.set(file.id, { context: next, previous,
                 document: result.document_id, gaps: reveal(gaps, from, to) });
               setManual(loader);
-              if (context === next) setAttempt(a => a + 1);
-              else setContext(next);
+              setContext(next);
             }}>{up ? "↑" : direction === "down" ? "↓" : "↕"}</button>;
           };
           return <div className="context-gap">
@@ -1307,6 +1346,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         const position = changeTarget.current?.file === item.file.id
           ? changeTarget.current.position : direction > 0 ? -1 : Number.MAX_SAFE_INTEGER;
         const request = navigate(item.file.id, "change");
+        let unavailable = false;
         // Expansion can supersede either the fetch or the DOM wait. Restart
         // against the latest context instead of waiting for an obsolete ID.
         while (!request.signal.aborted) {
@@ -1317,14 +1357,17 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
             if (await waitForFile(host, item.file.id, subscription?.promise ?? Promise.resolve(undefined), request.signal, current) && current()) break;
           } catch (error) {
             if (!request.signal.aborted) {
-              setNotice(error instanceof FileLoadError && !error.retryable ? error.message : "Unable to load the target file. Use Retry file to try again.");
+              // Leave the file's alert in place. Its header can still mark a
+              // rename or binary change, otherwise advance to the next file.
+              if (error instanceof FileLoadError && !error.retryable) { unavailable = true; break; }
+              setNotice("Unable to load the target file. Use Retry file to try again.");
               navigate(item.file.id, "change-error");
             }
             return;
           } finally { subscription?.release(); }
         }
         if (request.signal.aborted || loader.controller.signal.aborted) return;
-        const targets = [...(viewport.nodes.get(item.file.id)?.querySelectorAll<HTMLElement>("[data-change]") ?? [])];
+        const targets = [...(viewport.nodes.get(item.file.id)?.querySelectorAll<HTMLElement>(unavailable ? ":scope > header[data-change]" : "[data-change]") ?? [])];
         const next = direction > 0 ? position + 1 : Math.min(position - 1, targets.length - 1);
         if (next >= 0 && next < targets.length) {
           changeTarget.current = { file: item.file.id, position: next };

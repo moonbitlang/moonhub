@@ -110,6 +110,32 @@ test('320px change navigation uses each file header height and adapts to a wider
   await expectChangePosition(long.locator('tr[data-change]'));
 });
 
+test('change navigation skips non-retryable files in both directions', async ({ page }) => {
+  await login(page);
+  let requests = 0;
+  await page.route('**/commit/*/diff?*', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    if (result.file?.new_path !== 'b.txt') return route.fulfill({ response });
+    requests++;
+    await route.fulfill({ response, json: { ...result, document: null, retryable: false, error: 'File too large' } });
+  });
+  await commit(page, 'moondiff-paths', 'Wrapped diff paths');
+  const first = file(page, 'a-long-filename').locator('tr[data-change]');
+  const failed = file(page, 'b.txt');
+  const next = page.getByRole('button', { name: 'Next change', exact: true });
+  await expect(failed.getByRole('alert')).toHaveText('File too large');
+  await next.click();
+  await expect(first).toBeFocused();
+  await next.click();
+  await expect(file(page, 'c-after-renaming').locator('.workspace-file-header')).toBeFocused();
+  await page.getByRole('button', { name: 'Previous change', exact: true }).click();
+  await expect(first).toBeFocused();
+  await expect(failed.getByRole('alert')).toHaveText('File too large');
+  await expect(failed.getByRole('button', { name: 'Retry file' })).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
 test('390px change navigation clears both paths in a wrapped rename', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page); await commit(page, 'moondiff-paths', 'Wrapped diff paths');
@@ -1187,6 +1213,46 @@ test('commit card preserves messages, links and local context on desktop and mob
   await page.setViewportSize({ width: 1440, height: 1000 });
   await source.locator('.context-gap').nth(1).evaluate(node => node.scrollIntoView({ block: 'center' }));
   await capture(page, 'gap-expanded.png');
+});
+
+test('loaded context remains expandable before and after the request limit', async ({ page }) => {
+  await login(page); await commit(page, 'settings-update', 'Enable settings for !1');
+  const source = file(page, 'settings.txt');
+  const body = source.locator('.structured-file-body');
+  const line = (n: number) => source.getByRole('button', { name: 'new line ' + n, exact: true });
+  const expand = (direction: string, n: number) =>
+    source.getByRole('button', { name: `Expand file ${direction} from line ${n}`, exact: true });
+  await expect(line(16)).toBeVisible();
+  const id = await source.getAttribute('data-file-id');
+  const requests: string[] = [];
+  await page.route(url => url.pathname.endsWith('/diff') && url.searchParams.get('file_id') === id, async route => {
+    const context = new URL(route.request().url()).searchParams.get('context_lines')!;
+    requests.push(context);
+    if (context !== '43') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), document: null, retryable: false, error: 'Too many changes' } });
+  });
+  await expand('down', 16).click();
+  await expect(line(36)).toBeVisible();
+  const documentId = await body.getAttribute('data-document-id');
+  await expand('up', 10).click();
+  await expect(line(9)).toBeFocused();
+  await expect(line(66)).toHaveCount(0);
+  expect(requests).toEqual(['23']);
+  await expand('down', 36).click();
+  await expect(source.getByRole('alert')).toContainText('Cannot expand');
+  await expect(expand('down', 36)).toBeDisabled();
+  await expand('up', 86).click();
+  await expect(line(85)).toBeFocused();
+  await expect(line(66)).toBeVisible();
+  await expect(line(65)).toHaveCount(0);
+  await expect(body).toHaveAttribute('data-document-id', documentId!);
+  await source.getByRole('button', { name: 'Collapse settings.txt' }).click();
+  await source.getByRole('button', { name: 'Expand settings.txt' }).click();
+  await expect(line(66)).toBeVisible();
+  await expect(line(37)).toHaveCount(0);
+  await expect(body).toHaveAttribute('data-document-id', documentId!);
+  expect(requests).toEqual(['23', '43']);
 });
 
 test('large files keep effective line anchors and roll back excessive context', async ({ page }) => {
