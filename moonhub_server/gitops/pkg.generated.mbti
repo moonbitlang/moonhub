@@ -255,12 +255,13 @@ pub struct ReviewAncestry {
 pub async fn ReviewAncestry::find_range(Self, String, String, Array[Revision]) -> Revision?
 
 pub(all) struct Revision {
-  version : Int64
+  range_activity_id : Int64
   target_branch : String
   source_sha : String
   target_sha : String
   base_sha : String
   merge_tree : String
+  review_diff_hash : String?
   block_reason : String
 }
 

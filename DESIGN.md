@@ -300,19 +300,20 @@ authorization and storage behavior.
 
 ### MR review and Changes
 
-Discussion / Commits / Changes are URL-backed. A labeled native version select
-lists real revisions newest first and marks Latest. Historical selections keep
-their warning and version-bound action restrictions. Revision commits and
+Conversation, Commits, Checks and Files changed are URL-backed. The Files
+changed tab offers the full diff, single commits and changes since the last
+review. Preserve the observed SHA range and target branch across navigation.
+Historical comparisons keep their warning and action restrictions. Commit lists and
 preferences use secondary disclosure. Readiness keeps permission reasons beside
 actions. Explain the author's approval restriction when the target branch
 disables self-approval. When that branch explicitly enables it, offer approval
-under the existing version and contributor-access checks.
+after checking the reviewed range and contributor access.
 
-Changes has file navigation, Split/Unified selection and Wrap lines. Desktop
+Files changed has file navigation, Split/Unified selection and Wrap lines. Desktop
 defaults to split; (900px) and below to unified unless manually chosen. Wrap starts
 enabled. File selection expands and jumps to that file. Existing file folding
 and large-diff disclosure remain. The raw patch fallback stays until enhancement
-is ready. Review composition remains beside the selected revision. Draft text
+is ready. Review composition remains beside the selected comparison. Draft text
 survives view navigation through session storage, with unload protection when
 storage is unavailable.
 
@@ -343,7 +344,7 @@ Inbox groups resources before pagination. Rows show current resource status,
 linked title, repository/number and actual unread count. Review/assignment tasks
 are distinct from historical updates; merged/closed resources explicitly identify
 history. Recent activity uses native disclosure with event-specific links and
-actor/version/time metadata, showing its history limit. Mark read is explicit.
+actor, commit and time metadata, showing its history limit. Mark read is explicit.
 The four filters remain one horizontal row on phones. Notification settings is
 a separate view linked from the heading, with a labeled email preference and save
 feedback. Shared subscriptions retain the direct-request/assignment exception.

@@ -64,10 +64,9 @@ async test "MR edit API retargets atomically and returns historical target conte
     assert_true(
       result
       is {
-        "target": String("release"),
+        "base": { "ref": String("release"), .. },
         "title": String("Original"),
         "description": String("Keep description"),
-        "version": String("2"),
         "edit_version": String("2"),
         ..
       },
@@ -85,24 +84,21 @@ async test "MR edit API retargets atomically and returns historical target conte
     )
     let (_, historic) = @web_testkit.api_request(
       port,
-      path + "/diff?version=1",
+      path +
+      "/diff?base_sha=\{mr.merge_base_sha.unwrap()}&head_sha=\{mr.head_sha.unwrap()}&target=master",
       read,
       None,
       prefix="/-/api/v1",
     )
-    assert_true(
-      historic is { "target": String("master"), "version": String("1"), .. },
-    )
+    assert_true(historic is { "target": String("master"), .. })
     let (_, current) = @web_testkit.api_request(
       port,
-      path + "/diff?version=2",
+      path + "/diff",
       read,
       None,
       prefix="/-/api/v1",
     )
-    assert_true(
-      current is { "target": String("release"), "version": String("2"), .. },
-    )
+    assert_true(current is { "target": String("release"), .. })
     let (noop, result) = @web_testkit.api_request(
       port,
       path + "/edit",
@@ -112,7 +108,12 @@ async test "MR edit API retargets atomically and returns historical target conte
     )
     assert_eq(noop, 200)
     assert_true(
-      result is { "edit_version": String("2"), "version": String("2"), .. },
+      result
+      is {
+        "edit_version": String("2"),
+        "base": { "ref": String("release"), .. },
+        ..
+      },
     )
   })
 }

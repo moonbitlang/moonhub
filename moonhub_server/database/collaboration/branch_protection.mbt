@@ -4,6 +4,9 @@ pub struct Rule {
   required_approvals : Int64
   allow_self_approval : Bool
   merge_queue : @v1.MergeQueuePolicy?
+  dismiss_stale_approvals : Bool
+  require_last_push_approval : Bool
+  check_policy : String
 }
 
 ///|
@@ -26,6 +29,9 @@ fn queue_policy(row : @pgclient.Row) -> @v1.MergeQueuePolicy raise {
 ///|
 fn decode_rule(row : @pgclient.Row) -> Rule raise {
   {
+    dismiss_stale_approvals: row.get_name("dismiss_stale_approvals"),
+    require_last_push_approval: row.get_name("require_last_push_approval"),
+    check_policy: row.get_name("check_policy"),
     branch: row.get_name("branch"),
     required_approvals: row.get_name("required_approvals"),
     allow_self_approval: row.get_name("allow_self_approval"),
@@ -62,6 +68,9 @@ pub async fn put_rule(
   approvals : Int64,
   allow_self_approval : Bool,
   merge_queue : @v1.MergeQueuePolicy?,
+  dismiss_stale_approvals : Bool,
+  require_last_push_approval : Bool,
+  check_policy : String,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -77,14 +86,17 @@ pub async fn put_rule(
     #|  queue_minimum_batch,
     #|  queue_maximum_batch,
     #|  queue_batch_wait_minutes,
-    #|  queue_only_passing
+    #|  queue_only_passing, dismiss_stale_approvals, require_last_push_approval, check_policy
     #|)
-    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
     #|ON CONFLICT (repository_id, branch) DO UPDATE
     #|SET
     #|  required_approvals = excluded.required_approvals,
     #|  allow_self_approval = excluded.allow_self_approval,
     #|  merge_queue = excluded.merge_queue,
+    #|  dismiss_stale_approvals = excluded.dismiss_stale_approvals,
+    #|  require_last_push_approval = excluded.require_last_push_approval,
+    #|  check_policy = excluded.check_policy,
     #|  queue_build_concurrency = excluded.queue_build_concurrency,
     #|  queue_timeout_minutes = excluded.queue_timeout_minutes,
     #|  queue_merge_method = excluded.queue_merge_method,
@@ -106,6 +118,9 @@ pub async fn put_rule(
     queue.maximum_batch.0,
     queue.batch_wait_minutes.0,
     queue.only_passing,
+    dismiss_stale_approvals,
+    require_last_push_approval,
+    check_policy,
   ])
 }
 

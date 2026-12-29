@@ -1,11 +1,49 @@
 ///|
-async fn request_comparisons_for_ref(
+// The comparison worker may only observe the final tip of a burst of pushes.
+// Save each confirmed transaction independently of comparison publication.
+async fn record_branch_push(
   tx : @database.DbTransaction,
   repository_id : @domain.RepositoryId,
-  name : BranchName,
+  branch : String,
+  key : String,
+  actor : @domain.UserId?,
+  old_sha : String,
+  new_sha : String,
+  publication_order? : Int64,
+  deploy_key? : Int64,
+  git_dir? : String,
 ) -> Unit {
-  let branch = name.0
+  guard @repo_db.record_latest_push(
+      tx, repository_id, branch, key, actor, old_sha, new_sha, publication_order,
+    )
+    is Some(requests) else {
+    return
+  }
   ignore(@repo_db.request_comparisons(tx, repository_id, branch))
+  // A lost acknowledgement fences prior grants but proves no push.
+  guard !requests.is_empty() && !old_sha.is_empty() && !new_sha.is_empty() else {
+    return
+  }
+  let (kind, before, after) = if old_sha.iter().all(ch => ch == '0') {
+    ("source_restored", None, Some(new_sha))
+  } else if new_sha.iter().all(ch => ch == '0') {
+    ("source_deleted", Some(old_sha), None)
+  } else {
+    let forced = git_dir is Some(dir) &&
+      @gitops.confirm_force_push(dir, old_sha, new_sha)
+    (
+      if forced {
+        "force_push"
+      } else {
+        "source_push"
+      },
+      Some(old_sha),
+      Some(new_sha),
+    )
+  }
+  @repo_db.record_source_push(
+    tx, requests, key, actor, deploy_key, kind, before, after,
+  )
 }
 
 ///|
@@ -15,6 +53,9 @@ async fn record_comparison_refs(
   key : String,
   phase : RefPhase,
   updates : Array[RefUpdate],
+  actor? : @domain.UserId,
+  deploy_key? : Int64,
+  git_dir? : String,
 ) -> Unit {
   for update in updates {
     let reference = update.reference.full_name()
@@ -32,7 +73,17 @@ async fn record_comparison_refs(
       if phase is Committed &&
         matched == 1 &&
         update.reference is Branch(branch) {
-        request_comparisons_for_ref(tx, repository_id, branch)
+        record_branch_push(
+          tx,
+          repository_id,
+          branch.0,
+          key,
+          actor,
+          old_sha,
+          new_sha,
+          deploy_key?,
+          git_dir?,
+        )
       }
     }
   }
@@ -53,7 +104,16 @@ pub async fn recover_comparison_refs_locked(
     for row in @repo_db.list_comparisons(tx, scope.id) {
       let reference : String = row.reference
       if reference.strip_prefix("refs/heads/") is Some(name) {
-        request_comparisons_for_ref(tx, scope.id, BranchName(name.to_owned()))
+        // A lost Git acknowledgement leaves the actor uncertain.
+        record_branch_push(
+          tx,
+          scope.id,
+          name.to_owned(),
+          "uncertain:" + @identity.random_hex(16),
+          None,
+          "",
+          "",
+        )
       }
     }
     ignore(@repo_db.clear_comparisons(tx, scope.id))

@@ -141,7 +141,7 @@ test('PR commits show only titles, group UTC committer dates, copy SHAs and remo
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = await createPR(page);
   await expect(page.getByRole('link', { name: 'Edit title', exact: true })).toBeVisible();
-  await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 3', 'Files changed 4']);
+  await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 3', 'Checks', 'Files changed 4']);
   await page.getByRole('link', { name: /^Commits / }).click();
   const rows = page.locator('.pr-commit-row');
   await expect(rows).toHaveCount(3);
@@ -161,7 +161,7 @@ test('PR commits show only titles, group UTC committer dates, copy SHAs and remo
   await expect(rows.first().getByRole('status')).toContainText('Copy failed.');
   await expect(rows.first().getByRole('link', { name: 'Browse files at this commit' })).toHaveAttribute('href', /\/tree\/[0-9a-f]{40}$/);
   const commitLink = await rows.first().locator('.pr-commit-subject').getAttribute('href');
-  expect(commitLink).toMatch(/version=1&commit=[0-9a-f]{40}&commit_page=1$/);
+  expect(commitLink).toMatch(/target=[^&]+&commit=[0-9a-f]{40}&commit_page=1$/);
   await expect(rows.first().getByRole('status')).toHaveText('', { timeout: 6000 });
   for (const width of [1920, 1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
@@ -176,10 +176,10 @@ test('PR commits show only titles, group UTC committer dates, copy SHAs and remo
   await expect(nativePage.locator('.pr-commit-row details, .pr-commit-row pre')).toHaveCount(0);
   await native.close();
   await page.getByRole('link', { name: /^Conversation/ }).click();
-  await expect(page).toHaveURL(/tab=discussion&version=1$/);
+  await expect(page).toHaveURL(/tab=discussion&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+$/);
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy');
   await page.goBack();
-  await expect(page).toHaveURL(/tab=commits&version=1$/);
+  await expect(page).toHaveURL(/tab=commits&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+$/);
   await expect(rows).toHaveCount(3);
   await rows.first().locator('.pr-commit-subject').click();
   await expect(page).toHaveURL(new URL(commitLink!, url).href);
@@ -364,6 +364,27 @@ test('Review dialog keeps body and decision across tabs, traps focus and recover
   await page.locator('.workspace-toolbar').getByRole('button', { name: 'Review', exact: true }).click();
   await write(page, 'Review draft shared between Conversation and Files changed.');
   await page.locator('.mr-review-form select[name=decision]').selectOption('approved');
+  const saved = await page.evaluate(() => {
+    const prefix = 'moonhub.draft:';
+    const key = Object.keys(sessionStorage).find(key => key.startsWith(prefix + '[') && sessionStorage.getItem(key)?.includes('Review draft shared'))!;
+    const data = sessionStorage.getItem(key)!;
+    const [actor, path, ...range] = JSON.parse(key.slice(prefix.length));
+    if (actor !== document.querySelector<HTMLElement>('.mr-workspace')?.dataset.draftActor) throw new Error('Wrong draft owner');
+    sessionStorage.removeItem(key);
+    sessionStorage.setItem(prefix + JSON.stringify(['another-user', path, ...range]), data);
+    const legacy = prefix + document.querySelector('.account-identity span')!.textContent + ':' + path + ':999999';
+    sessionStorage.setItem(legacy, JSON.stringify({ fields: { body: 'Unmapped historical review' }, at: Date.now() }));
+    return { key, data, legacy };
+  });
+  await page.reload();
+  const recovery = page.locator('details.draft-notice').filter({ hasText: 'Unmapped historical review' });
+  await expect(recovery).toBeVisible();
+  await expect(page.locator('.mr-review-form textarea[name=body]')).toHaveValue('');
+  await expect(page.locator('.mr-review-form select[name=decision]')).toHaveValue('comment');
+  expect(await page.evaluate(key => sessionStorage.getItem(key), saved.legacy)).toContain('Unmapped historical review');
+  await page.evaluate(({ key, data }) => sessionStorage.setItem(key, data), saved);
+  await page.reload();
+  await expect(page.getByRole('dialog', { name: 'Review changes', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: /^Conversation/ }).click();
   await expect(page.locator('.review-composer textarea[name=body]')).toHaveValue('');
@@ -406,7 +427,7 @@ test('Review dialog keeps body and decision across tabs, traps focus and recover
   }
 });
 
-test('a rejected old review cannot silently move its draft to the new version', async ({ page }) => {
+test('a rejected old review cannot silently move its draft to the new target', async ({ page }) => {
   const url = await createPR(page, 'pr-ux-stale');
   const header = await page.request.get(url + '?edit=header');
   const html = await header.text();
@@ -415,22 +436,35 @@ test('a rejected old review cannot silently move its draft to the new version', 
   await page.getByRole('link', { name: /^Files changed/ }).click();
   await page.locator('.workspace-toolbar').getByRole('button', { name: 'Review', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Review changes', exact: true });
-  await write(page, 'This draft belongs to the original version.');
+  await write(page, 'This draft belongs to the original target.');
   await dialog.getByRole('combobox', { name: 'Review', exact: true }).selectOption('approved');
-  const retarget = await page.request.post(url + '/edit-header?tab=discussion&version=1', {
+  const retarget = await page.request.post(url + '/edit-header?tab=discussion', {
     form: { csrf_token: csrf, edit_version: editVersion, title: 'Review a newer target', target: 'master' }, maxRedirects: 0,
   });
   expect(retarget.status()).toBe(303);
   await dialog.getByRole('button', { name: 'Submit review', exact: true }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('This draft belongs to v1.');
-  await expect(dialog.locator('textarea[name=body]')).toHaveValue('This draft belongs to the original version.');
-  await expect(dialog.locator('[name=version]')).toHaveValue('1');
+  await expect(dialog).toContainText('This comparison is no longer current.');
+  await expect(dialog.locator('textarea[name=body]')).toHaveValue('This draft belongs to the original target.');
+  await expect(dialog.locator('[name=target]')).toHaveValue('pr-ux-base');
   await expect(dialog.getByRole('combobox', { name: 'Review', exact: true })).toHaveValue('approved');
   await expect(dialog.getByRole('button', { name: 'Submit review', exact: true })).toBeDisabled();
   await page.goto(url);
   await expect(page.locator('.mr-review-form textarea[name=body]')).toHaveValue('');
-  await expect(page.locator('.mr-review-form [name=version]')).toHaveValue('2');
+  await expect(page.locator('.mr-workspace')).toHaveAttribute('data-draft-range', /&target=master$/);
+  const updated = await (await page.request.get(url + '?edit=header')).text();
+  const returned = await page.request.post(url + '/edit-header?tab=discussion', {
+    form: {
+      csrf_token: csrf, edit_version: updated.match(/name="edit_version" value="(\d+)"/)![1],
+      title: 'Return to the original target', target: 'pr-ux-base',
+    }, maxRedirects: 0,
+  });
+  expect(returned.status()).toBe(303);
+  await page.goto(url + '?tab=changes');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('textarea[name=body]')).toHaveValue('This draft belongs to the original target.');
+  await expect(dialog.getByRole('combobox', { name: 'Review', exact: true })).toHaveValue('comment');
+  await expect(dialog).toContainText('Review context changed');
 });
 
 test('inline server errors reopen the original editor and retain a read-only recovery location', async ({ page }) => {
@@ -440,7 +474,7 @@ test('inline server errors reopen the original editor and retain a read-only rec
   await main.getByRole('button', { name: 'new line 2', exact: true }).click();
   const form = page.locator('[data-inline-form]');
   await expect(form.locator('.CodeMirror')).toBeVisible();
-  const location = await form.evaluate(node => Object.fromEntries([...new FormData(node as HTMLFormElement)].filter(([key]) => ['document_id', 'file_id', 'hunk_id', 'side', 'start_line', 'end_line', 'version', 'mode'].includes(key))));
+  const location = await form.evaluate(node => Object.fromEntries([...new FormData(node as HTMLFormElement)].filter(([key]) => ['document_id', 'file_id', 'hunk_id', 'side', 'start_line', 'end_line', 'base_sha', 'head_sha', 'target', 'target_sha', 'mode'].includes(key))));
   // Native submission bypasses the browser's length guard to exercise the real
   // server rejection and full-page recovery, rather than a mocked error page.
   await form.evaluate(node => {
@@ -469,7 +503,12 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
       });
     }
     const url = await createPR(page, 'pr-ux-inline-missing-file-' + submission.replaceAll(' ', '-'));
-    await page.getByRole('link', { name: /^Files changed/ }).click();
+    const changes = page.getByRole('link', { name: /^Files changed/ });
+    const originalUrl = new URL((await changes.getAttribute('href'))!, url);
+    const recoveryUrl = new URL(originalUrl);
+    recoveryUrl.searchParams.set('commit', '');
+    const changesUrl = recoveryUrl.href;
+    await changes.click();
     const main = page.locator('.structured-file').filter({ has: page.locator('.workspace-file-path', { hasText: 'main.mbt' }) });
     const line = main.getByRole('button', { name: 'new line 2', exact: true });
     await line.click();
@@ -529,7 +568,6 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
       await openChanges;
       await expect(body).toHaveValue(draft);
       let returning: Route | undefined;
-      const changesUrl = url + '?tab=changes&version=1&commit=';
       await page.route(changesUrl, route => { returning = route; }, { times: 1 });
       const confirming = page.waitForEvent('dialog');
       const confirmLeave = backToChanges.click();
@@ -548,7 +586,7 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
     }
     if (submission === 'enhanced') {
       let returning: Route | undefined;
-      await page.route(url + '?tab=changes&version=1&commit=', route => { returning = route; }, { times: 1 });
+      await page.route(changesUrl, route => { returning = route; }, { times: 1 });
       await backToChanges.click();
       await expect.poll(() => returning?.request().method()).toBe('GET');
       await expect(form).toHaveAttribute('inert', '');
@@ -557,11 +595,11 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
       await expect(retry).not.toBeFocused();
       await returning!.continue();
     } else await backToChanges.click();
-    await expect(page).toHaveURL(url + '?tab=changes&version=1&commit=');
+    await expect(page).toHaveURL(changesUrl);
     await expect(body).toHaveValue(draft);
     if (submission === 'native') {
       await page.goBack();
-      await expect(page).toHaveURL(url + '?tab=changes&version=1');
+      await expect(page).toHaveURL(originalUrl.href);
       await expect(body).toHaveValue(draft);
     }
     await composer.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -579,7 +617,7 @@ for (const submission of ['enhanced', 'native', 'native without draft storage'])
 
 
 test('Conversation shows preparation errors without a run and approvals return to checks', async ({ page }) => {
-  const url = await createPR(page, 'pr-ux-checks', 'pr-ux-checks-base');
+  await createPR(page, 'pr-ux-checks', 'pr-ux-checks-base');
   const checks = page.getByRole('region', { name: 'Checks', exact: true });
   await expect.poll(async () => {
     await page.reload();
@@ -587,7 +625,7 @@ test('Conversation shows preparation errors without a run and approvals return t
   }, { timeout: 15000, intervals: [500, 1000] }).toBeGreaterThan(0);
   await expect(checks).toContainText('.github/workflows/review-check.yml');
   await expect(checks).toContainText('Required for merge');
-  await expect(checks.getByRole('link', { name: 'Refresh checks', exact: true })).toHaveAttribute('href', /version=1#pr-checks$/);
+  await expect(checks.getByRole('link', { name: 'Refresh checks', exact: true })).toHaveAttribute('href', /tab=checks&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+#pr-checks$/);
   await expect(checks.locator('a[href*="/pipelines/"]')).toHaveCount(0);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
@@ -596,7 +634,7 @@ test('Conversation shows preparation errors without a run and approvals return t
     await capture(page, `checks-preparation-${width}.png`);
   }
   await checks.getByRole('button', { name: 'Approve and run checks', exact: true }).click();
-  await expect(page).toHaveURL(url + '?tab=discussion&version=1#pr-checks');
+  await expect(page).toHaveURL(/tab=checks&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+#pr-checks$/);
   await expect(checks).toBeInViewport();
 });
 

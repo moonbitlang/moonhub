@@ -31,10 +31,11 @@ async test "MR Changes selects a commit in context and preserves historical revi
     let mr = @collaboration.create_merge_request(
       pool, scope, git_dir, alice, "Commit review", "", "feature", "master", false,
     )
+    let (coords, _) = review_fixture(pool, scope)
     let url = "/alice/demo/merge-requests/1"
     let (status, html) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1",
+      url + "?tab=changes&\{coords}",
       alice_cookie,
     )
     assert_eq(status.code, 200)
@@ -43,7 +44,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
     assert_true(html.contains("+two"))
     let (status, selected) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1&commit=" + second,
+      url + "?tab=changes&\{coords}&commit=" + second,
       alice_cookie,
     )
     assert_eq(status.code, 200)
@@ -55,17 +56,19 @@ async test "MR Changes selects a commit in context and preserves historical revi
     assert_true(
       selected.contains("Files changed <span class=\"pr-tab-count\">1</span>"),
     )
-    assert_true(selected.contains("Reviews apply to this entire version."))
-    assert_true(selected.contains("name=\"version\" value=\"1\""))
+    assert_true(selected.contains("Reviews apply to the full pull request."))
+    assert_true(selected.contains("name=\"head_sha\" value=\""))
     assert_true(selected.contains("id=\"mr-commit\""))
     assert_true(!selected.contains("Pull request details"))
     let (_, commits) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=commits&version=1",
+      url + "?tab=commits&\{coords}",
       alice_cookie,
     )
     assert_true(
-      commits.contains("?tab=changes&amp;version=1&amp;commit=" + second),
+      commits.contains(
+        "?tab=changes&amp;\{escaped_coords(coords)}&amp;commit=" + second,
+      ),
     )
     let tag = @gitops.merge_git(
         git_dir,
@@ -76,7 +79,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       .to_owned()
     let (status, _) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1&commit=" + tag,
+      url + "?tab=changes&\{coords}&commit=" + tag,
       alice_cookie,
     )
     assert_eq(status.code, 404)
@@ -86,16 +89,16 @@ async test "MR Changes selects a commit in context and preserves historical revi
     reconcile_direct_branch_change(pool, root, mr.id)
     let (status, old) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1&commit=" + second,
+      url + "?tab=changes&\{coords}&commit=" + second,
       alice_cookie,
     )
     assert_eq(status.code, 200)
-    assert_true(old.contains("Viewing an older version"))
+    assert_true(old.contains("Viewing a saved comparison"))
     assert_true(old.contains("-one\n+two"))
     for
       query in [
-        "?tab=changes&version=1&commit=" + third,
-        "?tab=changes&version=2&commit=" + base,
+        "?tab=changes&\{coords}&commit=" + third,
+        "?tab=changes&commit=" + base,
       ] {
       let (status, _) = @web_testkit.http_get_path_with_cookie(
         port,
@@ -183,7 +186,8 @@ async test "MR commit pages keep older selections and escape commit subjects" {
         pool, scope, git_dir, alice, "Paged commits", "", "many", "master", false,
       ),
     )
-    let url = "/alice/demo/merge-requests/1?version=1"
+    let (coords, _) = review_fixture(pool, scope)
+    let url = "/alice/demo/merge-requests/1?\{coords}"
     let (status, html) = @web_testkit.http_get_path_with_cookie(
       port,
       url + "&tab=commits",
@@ -233,7 +237,8 @@ async test "large commit subjects do not block all changes or selected small dif
       .trim()
       .to_owned()
     let mut head = first
-    let subject = "中".repeat(8000)
+    let preview = "中".repeat(127) + "🌔"
+    let subject = preview + "中".repeat(8000)
     for i in 0..<90 {
       head = @gitops.merge_git(
           git_dir,
@@ -249,7 +254,8 @@ async test "large commit subjects do not block all changes or selected small dif
         pool, scope, git_dir, alice, "Large metadata", "", "long", "master", false,
       ),
     )
-    let url = "/alice/demo/merge-requests/1?version=1"
+    let (coords, _) = review_fixture(pool, scope)
+    let url = "/alice/demo/merge-requests/1?\{coords}"
     for
       query in [
         "&tab=changes",
@@ -264,6 +270,8 @@ async test "large commit subjects do not block all changes or selected small dif
       )
       assert_eq(status.code, 200)
       assert_true(html.length() < 500000)
+      assert_true(html.contains(preview + "…"))
+      assert_false(html.contains(preview + "中"))
       assert_true(!html.contains("Git output is too large"))
       if query == "&tab=changes" || query == "&tab=changes&commit=" + first {
         assert_true(html.contains("+small patch"))
@@ -317,10 +325,11 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
         pool, scope, dir, actor, "Commit groups", "", "ux", "master", false,
       ),
     )
+    let (coords, _) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/1"
     let (_, html) = @web_testkit.http_get_path_with_cookie(
       port,
-      detail + "?tab=commits&version=1",
+      detail + "?tab=commits&\{coords}",
       cookie,
     )
     assert_true(html.contains("Committed by Committer"))
@@ -367,10 +376,10 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
     reconcile_direct_branch_change(pool, root, 1L)
     let (_, old) = @web_testkit.http_get_path_with_cookie(
       port,
-      detail + "?tab=commits&version=1",
+      detail + "?tab=commits&\{coords}",
       cookie,
     )
-    assert_true(old.contains("Viewing an older version"))
+    assert_true(old.contains("Viewing a saved comparison"))
     assert_true(old.contains("commit=\{commits[0]}&amp;commit_page=1"))
   })
 }

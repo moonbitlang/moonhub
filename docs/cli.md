@@ -16,10 +16,9 @@ Use `--server`, `--token-file`, `--allow-http` and `--json` before the command
 group, between the group and action, or after the action. Put all other
 options after their action, as in `moonhub --json mr list -R owner/demo --status open`.
 
-Use `moonhub --version` or `moonhub -V` to print the CLI version. For resource
-revisions, pass `--version`, `--edit-version` or `--state-version` to the action,
-as in `moonhub mr merge 12 --version 3`. Use `--commit` to select a commit
-within an MR revision.
+Use `moonhub --version` or `moonhub -V` to print the CLI version. See the
+[client upgrade table](api.md#upgrading-merge-request-clients-for-schema-88)
+for MR commands. Use `--commit` to select a commit within an MR.
 
 Run `moonhub help mr merge` or `moonhub mr merge --help` to see the action’s
 options and an example. Invalid syntax exits with code 2 before credential
@@ -90,7 +89,7 @@ its existing sessions. Other accounts' tokens remain valid.
 
 Execution and merge permissions are independent. Tokens do not grant repository
 roles: a contributor with a merge token still cannot merge without existing
-manager authorization. Required approvals and version-bound checks still apply.
+manager authorization. Required approvals and SHA-bound checks still apply.
 MR creation through a write token does not implicitly approve execution; use an
 execute token for **approve-checks**. Existing authorization from an actual manager
 Git push remains valid under the MR check policy.
@@ -332,22 +331,21 @@ moonhub mr checks 17 --wait --timeout 120 --json
 conclusion or 1 for any other terminal conclusion. It also exits 1 if a
 deployment is waiting for approval, with the deployment listed in the JSON
 payload. `mr checks --wait` follows
-the first observed comparison version and exits 0 when it is ready or 1 when
+the first observed head SHA and target branch and exits 0 when it is ready or 1 when
 merge readiness reports a blocker. Review requirements, a draft, and required
 checks awaiting execution approval stop the wait so the caller can act.
-An optional check does not block merging. If branch tips have moved, the command
-waits for the server to record the new comparison and returns `stale_version`
-when it observes a different version. If the current branches cannot be
+An optional check does not block merging. When only the target tip moves, the
+command waits for the current checks. A source change returns `stale_head`
+and a target branch change returns `stale_target`. If the branches cannot be
 compared, the command returns `comparison_unavailable` immediately.
 
 Both commands poll every two seconds and accept a total `--timeout` in seconds
 from 1 to 86400 (default 300). With `--json` the final run or checks payload
 goes to stdout when the watch stops on success, failure, or a blocker. A wait deadline returns a
-`watch_timeout` error on stderr. A revision change returns a `stale_version`
-error on stderr. The wait sends only read requests.
+`watch_timeout` error on stderr. The wait sends only read requests.
 
-`GET /-/api/v1/repos/OWNER/REPO/mrs/NUMBER/checks` reports the comparison
-`version`, the individual `checks`, and `merge_readiness`. Its `status` is
+`GET /-/api/v1/repos/OWNER/REPO/mrs/NUMBER/checks` reports `head`, `base`,
+`candidate_sha`, the individual `checks`, and `merge_readiness`. Its `status` is
 `ready`, `waiting`, or `blocked`. Waiting and blocked responses include a
 stable `code` and a human-readable `message`. Wait codes are
 `comparison_pending` and `checks_pending`. Blocker codes include
@@ -355,7 +353,7 @@ stable `code` and a human-readable `message`. Wait codes are
 `comparison_blocked`, `comparison_unavailable`, `checks_failed`,
 `checks_approval_required`, `merge_in_progress`, `mr_closed`,
 and `mr_merged`. The merge endpoint still checks authorization
-and the observed version when a merge is requested.
+and the observed head SHA and target when a merge is requested.
 
 ## Repositories
 
@@ -410,8 +408,8 @@ moonhub repo log --repo OWNER/NAME --ref SHA --page 2 --json
 
 All four commands accept a read token with access to the repository. Tree, file,
 and log default to the repository HEAD. They accept a branch, a tag, or a full
-commit SHA reachable from a branch or tag, or recorded as the source or target
-of an MR version in the repository. Use the returned `sha` to pin subsequent
+commit SHA reachable from a branch or tag, or authorized for historical reads
+in the same repository. Use the returned `sha` to pin subsequent
 reads. List commands return up to 50 entries per page and report `has_more`.
 Positive page numbers start at 1.
 
@@ -439,7 +437,8 @@ requires a read token. Setting and removing require a write token. The branch
 name is exact and can contain slashes. Rule changes use the same repository lock,
 required checks and audit history as the Web settings.
 
-The rules file sets the full policy. All three fields are required. Approvals
+The rules file requires `required_approvals`, `allow_self_approval` and
+`required_checks`. Omit either optional review policy to keep its saved value. Approvals
 must be the decimal string `"0"` or `"1"`. Use an empty `required_checks` array
 to clear checks. Use `kind: "workflow"` for an entire workflow. A `job` or `check` also requires a name. Omit `merge_queue` to preserve it, pass `null` to disable it or an object to enable it.
 
@@ -447,6 +446,8 @@ to clear checks. Use `kind: "workflow"` for an entire workflow. A `job` or `chec
 {
   "required_approvals": "1",
   "allow_self_approval": false,
+  "dismiss_stale_approvals": true,
+  "require_last_push_approval": false,
   "required_checks": [{"kind":"job","workflow":".github/workflows/ci.yml","name":"tests"}]
 }
 ```
@@ -538,7 +539,7 @@ endpoint uses a separate host, use its advertised clone URL and pass
 `--repo OWNER/NAME` or set `MOONHUB_REPOSITORY`.
 
 `mr checkout` fetches the source branch from the matching origin in a clean
-Git checkout, verifies the fetched commit against the MR's recorded revision,
+Git checkout, verifies the fetched commit against the MR's recorded head SHA,
 and creates a local branch at that commit. The default branch name is
 `mr-NUMBER`. If the source branch moved, wait for MoonHub to update the
 comparison and rerun the command. Any fixes can be pushed explicitly to the
@@ -582,9 +583,10 @@ published `moonhub --help` shows remote client commands.
 moonhub mr list --repo compiler/moonhub
 moonhub mr create --source feature --target master --title 'Add checks' --body-file description.md
 moonhub mr view 4 --json
-moonhub mr diff 4 --version 1 --json
+moonhub mr diff 4 --json
+moonhub mr commits 4 --json
 moonhub mr checks 4 --json
-moonhub mr comment 4 --version 1 --body-file comment.md
+moonhub mr comment 4 --body-file comment.md
 moonhub mr discussions 4 --filter unresolved --json
 moonhub mr reply 4 --discussion 42 --body-file reply.md
 moonhub mr resolve-discussion 4 --discussion 42 --state-version 1
@@ -593,10 +595,10 @@ moonhub mr edit 4 --edit-version 1 --title 'Updated title' --body-file descripti
 moonhub mr edit 4 --edit-version 2 --target release/stable
 moonhub mr delete-comment 4 --comment 42 --version 1
 moonhub mr restore-comment 4 --comment 42 --version 1
-moonhub mr review 4 --version 1 --decision approved
-moonhub mr request-review 4 --version 1 --reviewer 12
-moonhub mr approve-checks 4 --version 1
-moonhub mr merge 4 --version 1
+moonhub mr review 4 --commit "$HEAD_SHA" --decision approved
+moonhub mr request-review 4 --reviewer 12
+moonhub mr approve-checks 4 --match-head-commit "$HEAD_SHA" --target main --check-generation "$GENERATION"
+moonhub mr merge 4 --match-head-commit "$HEAD_SHA"
 moonhub mr close 4 --edit-version 1
 
 moonhub issue list --status open
@@ -644,27 +646,26 @@ ordinary log chunks.
 MR review decisions are `approved`, `changes_requested`, `withdrawn` or `comment`.
 `mr edit` requires `--edit-version` and at least one of `--title`, `--body-file`
 or `--target`. Omitted fields are preserved; an empty body file explicitly clears
-the description. Editing only title/description does not refresh branches, create
-a revision, or reset approvals and checks. The author or a repository team
+the description. Editing only title/description does not refresh branches
+or reset approvals and checks. The author or a repository team
 administrator with repository write access may edit.
 
 Changing `--target` is allowed only for open MRs (including drafts), while no merge
 is queued or running. The branch must exist, differ from the source and leave new
 source commits; another open MR must not already use the same source/target pair.
-A changed target always creates a new comparison version, even when both target
-branches point to the same commit. Reviews and check results from the old version
-no longer count, requested reviews become pending for the new version, and checks
+Retargeting invalidates old approvals and check results even when both
+branches point to the same commit. Requested reviews become pending and checks
 are selected using the new target's protection rules. Plain write requests do not
 grant CI execution permission. Repeating the current target is a no-op unless
 metadata changes. Combined metadata and target edits commit atomically.
 
 The API accepts `target` on `POST /-/api/v1/repos/:owner/:repo/mrs/:number/edit`
 with the observed `edit_version`. Historical diff responses include `target`,
-the branch name saved with that comparison version.
+the branch name saved with that comparison.
 
 `mr view --json` activity entries include stable decimal-string `id` and `actor_id`
 (empty for system activity). Use a plain comment's `id` as `--comment`, and its
-own `version` as `--version`, including for a comment on an older MR revision.
+own `version` as `--version`, including for a comment on an earlier commit.
 Delete/restore requires a write token and either comment authorship or team
 administrator permission. Other members cannot delete another author's comment.
 Review decisions and lifecycle events cannot be deleted with these commands.
@@ -676,54 +677,51 @@ change approvals, checks, or the MR's metadata edit version.
 The MR diff command accepts an optional full lowercase commit SHA:
 
 ```sh
-moonhub mr diff 4 --version 1 --commit <full-commit-sha> --json
+moonhub mr diff 4 --commit "$HEAD_SHA" --json
+moonhub mr diff 4 --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --target main --json
 ```
 
-Without `--commit`, the diff compares the selected version's merge base and
-source. With `--commit`, it compares an MR commit to its first parent (also for
-merge commits); parentless imported commits compare with the empty tree. The
-commit must belong to that saved version's source-minus-target range and name a
-commit object directly (annotated tag, tree and blob IDs are rejected). JSON
-retains `version`/`source_sha`/`target_sha` and adds `comparison` (`all` or
-`commit`), `base_sha`/`head_sha`, nullable `commit_sha` and `parent_count`; the
-latter is zero for an all-changes comparison. The required `--version` keeps
-historical comparisons explicit.
+The default comparison runs from the merge base to the head. To revisit an
+observed range, supply its endpoints and original target name. Include
+`--target-sha` to identify the target tip. With `--commit`, the diff compares
+a commit in the selected comparison to its first parent. A parentless commit
+compares with the empty tree. Use a commit object directly. JSON includes
+`comparison`, `base_sha`, `head_sha`, nullable `commit_sha` and `parent_count`.
 
 Create an inline discussion on a displayed line or range in an MR comparison:
 
 ```sh
-moonhub mr inline-comment 4 --version 1 --path src/main.mbt \
+moonhub mr inline-comment 4 --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --target main --path src/main.mbt \
   --side new --start-line 12 --body-file comment.md
-moonhub mr inline-comment 4 --version 1 --commit <full-commit-sha> \
+moonhub mr inline-comment 4 --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --target main --commit "$HEAD_SHA" \
   --path src/main.mbt --side old --start-line 12 --end-line 16 \
   --body-file comment.md
 ```
 
-`--version` is required. Omit `--commit` for All changes, or pass the full
-lowercase SHA of a commit in the saved version. `--side` is `old` or `new`;
+Omit `--commit` for All changes, or pass the full
+lowercase SHA of a commit in the selected comparison. `--side` is `old` or `new`;
 `--path` must match that side's path. `--end-line` defaults to `--start-line`.
 The inclusive range must contain 1–100 consecutive displayed lines within one
 hunk on one side. Binary files, pure renames and absent diff positions are
 rejected. Creation requires a write token and repository contributor access.
 
 The API endpoint is `POST /-/api/v1/repos/:owner/:repo/mrs/:number/inline-comment`.
-Use JSON strings for `version`, optional `commit`, `path`, `side`,
-`start_line`, `end_line` and `body`. Unlike the CLI option, API `end_line` is
-required even for one line. Structured selection flags `ignore_comments` and
+Use JSON strings for `base_sha`, `head_sha`, `target`, optional `commit`, `path`, `side`,
+`start_line`, `end_line` and `body`. The end line defaults to the start. Structured selection flags `ignore_comments` and
 `ignore_tests` are booleans. Omitted or empty `commit` selects All changes.
 
-Inline discussions retain their saved version, comparison, base/head object IDs,
+Inline discussions retain their original comparison, base/head object IDs,
 old/new paths, side, line range and code context after source updates. They use
 the same reply, resolve/reopen and delete/restore commands as other discussions.
 Discussion JSON has a nullable `anchor`; anchored lists preview up to 512 Unicode
 scalars of saved `context` with `context_truncated`. A single-discussion read
 returns the complete saved snippet, whose code lines are capped at 120 scalars
 plus an ellipsis when truncated. Notification links restore the anchored
-historical Changes view. Reviews still apply to the entire MR version.
+historical Changes view. Reviews still apply to the reviewed comparison.
 
 MR discussions have stable decimal-string IDs. A discussion is rooted in an
-existing comment or review body and keeps the revision where it was opened.
-Replies may be added to an older revision and do not reopen a resolved discussion.
+existing comment or review body and keeps the comparison where it was opened.
+Replies may be added to an older comparison and do not reopen a resolved discussion.
 The `mr discussions` command accepts `--filter all|unresolved|resolved`;
 pass `--discussion <id>` to inspect one thread. Resolving and reopening require
 `--state-version`, which is checked atomically so stale UI actions fail instead
@@ -743,9 +741,11 @@ Inbox entries expose `discussion_id`/`comment_id` when present; their URLs locat
 the exact discussion/comment even after it moves beyond the first page.
 
 MR state actions also include `draft`, `ready` and `reopen`, each requiring
-`--edit-version`. Mutation versions are explicit: the client never automatically
-submits a review or merge against a version the user did not select. Reload the
-MR/Issue after a stale-version response before retrying.
+`--edit-version`. Always pass the SHA you reviewed to `mr review --commit`.
+For automation also supply the observed `--target` and `--merge-base-sha`.
+For `merge` and `jump-queue`, pass `--match-head-commit` and `--target` to pin both
+inputs. The CLI reads missing coordinates from the MR before sending the write.
+Inspect the new comparison before retrying a stale request.
 
 For merged requests, `moonhub mr view 4` and `moonhub mr list --status merged`
 show the merging user's display name and ID when the server can verify them.
@@ -772,8 +772,8 @@ the description count. Titles, comments and code examples do not count. A relate
 issue link alone does not close an issue. Missing/already closed issues are skipped,
 and failed merges or closing an unmerged MR leave issues open. Check issue
 status/activity after the merge worker completes; submitting a merge only queues
-it. For a nonempty declaration, merge with both observed versions, for example
-`moonhub mr merge 4 --version 1 --edit-version 2`. Missing or stale metadata
+it. For a nonempty declaration, merge with the observed head and metadata version, for example
+`moonhub mr merge 4 --match-head-commit "$HEAD_SHA" --edit-version 2`. Missing or stale metadata
 confirmation is rejected; reload the MR before retrying. See
 [closing directives](collaboration.md#issues) for full syntax and lifecycle.
 

@@ -11,10 +11,10 @@ semantic filters. Git still owns immutable comparisons, renames, modes and blobs
 `GET /-/api/v1/repos/:owner/:repo/mrs/:number/diff` retains its patch response
 unless `format=structured` is explicit. Semantic options never affect patches.
 
-Structured requests accept `version`, optional `commit`, `page` (1-based),
+Structured requests accept an optional range (`base_sha`, `head_sha`, `target` and optional `target_sha`), optional `commit`, `page` (1-based),
 `mode=lexical|ast|line`, `ignore_comments=true|false` and
 `ignore_tests=true|false`, and optional `context_lines=0..20000` (default 3). A manifest contains protocol/engine versions,
-`comparison_id`, fixed `base_sha`/`head_sha`, MR `version`, up to 100 `files`
+`comparison_id`, fixed `base_sha`/`head_sha`, up to 100 `files`
 and `has_more`. Generated interface files sort first, then paths sort lexically.
 Filtering never removes files from this list. Git records are parsed as bounded
 NUL-delimited bytes. Each file has an optional `path_error`: non-UTF-8 paths use
@@ -23,7 +23,7 @@ Normal UTF-8 paths retain their existing IDs. If either path is invalid, that
 file returns `document: null` and an error without reading blobs or launching a
 worker. Web and CLI lists show the error. These files have no retry button or
 structured inline comment controls. Other files remain usable. Retain the
-returned MR version and commit selection for later requests.
+original range and commit selection for later requests.
 
 Adding `file_id` selects a file on that manifest page. File IDs are opaque and
 resolved from the authorized comparison, never interpreted as object IDs or
@@ -35,8 +35,8 @@ Cookie-authenticated browser endpoints are owned by their feature packages:
 `/:owner/:repo/commit/:full-sha/diff`.
 
 ```sh
-moonhub mr diff 12 --version 3 --format structured --json
-moonhub mr diff 12 --version 3 --format structured --file-id FILE_ID --mode ast --ignore-tests false
+moonhub mr diff 12 --format structured --json
+moonhub mr diff 12 --format structured --file-id FILE_ID --mode ast --ignore-tests false
 ```
 
 `--page` selects the file page; `--context-lines` selects bounded context for
@@ -59,8 +59,8 @@ newline metadata are independent of hunks, as are Git modes and renames. An
 empty hunk list does not mean that a file did not change.
 
 Structured inline comments submit `document_id`, `file_id`, `hunk_id`,
-`diff_page`, `mode`, `ignore_comments`, `ignore_tests`, `context_lines`, plus the existing
-`version`, optional `commit`, `path`, `side`, `start_line`, `end_line` and `body`.
+`diff_page`, `mode`, `ignore_comments`, `ignore_tests`, `context_lines`, plus
+`base_sha`, `head_sha`, `target`, optional `commit`, `path`, `side`, `start_line`, `end_line` and `body`.
 Use the **effective options** from the file response. CLI flags use hyphens.
 MCP's `moonhub_comment_merge_request` accepts these fields too; specifying
 `path` selects inline discussion creation.
@@ -69,13 +69,13 @@ The server resolves or recomputes the document, verifies its identity and checks
 1–100 consecutive lines on one side within one displayed hunk. An obsolete
 document identity requires refreshing the file while retaining the draft.
 Calls without structured identity retain Git hunk validation. Preparation happens before taking the repository write
-lock; writing rechecks access, MR identity and the saved revision in the lock.
+lock; writing rechecks access, MR identity and the observed range in the lock.
 Old discussion contexts remain readable when filters hide their location.
 
 Discussion/source links resolve the saved anchor against its complete fixed
 comparison. Source links with `code` correct stale/missing `page` and `file_id`;
 notification and post-comment links without a file page also locate the file.
-Explicit pagination without `code` is respected. Redirects retain the version,
+Explicit pagination without `code` is respected. Redirects retain the range,
 commit, discussion, reply and source target, without changing stored comments.
 The server loads the target file and the browser scrolls to the original
 line numbers. Missing files or unavailable manifests leave saved discussion
@@ -278,16 +278,16 @@ these links if the repository has any replacement refs or the check fails.
 Commit diffs always use raw objects. The file viewer keeps its 256 KiB
 and 2,000-line preview limits and offers a download at that same revision.
 
-PR `POST …/viewed` accepts CSRF token, `version`, optional `commit`, `page`,
+PR `POST …/viewed` accepts CSRF token, the comparison coordinates, optional `commit`, `page`,
 `file_id`, and `viewed=true|false`. This personal operation requires repository
 read access. It resolves the file from the authorized comparison before an
 idempotent insert/delete. Marks follow the same path/mode/blob identity across
-PR versions; algorithm and filter changes do not invalidate them. Only explicit
+PR updates; algorithm and filter changes do not invalidate them. Only explicit
 marks count. A successful mark collapses a clean file; drafts and uploads keep
 the editor. Failed saves restore the prior state.
 Commit workspaces do not offer Viewed or PR reviews.
 
-PR `GET …/diff/discussions` pins version/commit/page/file and accepts an `after`
+PR `GET …/diff/discussions` pins the range, commit, page and file and accepts an `after`
 thread-ID cursor. It returns a server-rendered fragment with comparison identity
 and a continuation cursor, in ascending discussion ID order, up to 50 threads.
 `discussion=ID&after=REPLY_ID` pages replies independently in batches of 50.

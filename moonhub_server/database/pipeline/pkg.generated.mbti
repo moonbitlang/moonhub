@@ -15,6 +15,8 @@ pub async fn advance_schedule(@database.DbTransaction, Int64, Int64, String, Sch
 
 pub async fn available_runner_group(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
+pub async fn bind_candidate(@database.Database, Int64, String, String, String, Int64, String) -> Bool
+
 pub async fn cancel_merge_runs(@database.DbTransaction, Int64) -> Int32
 
 pub async fn claim_check(@database.Database, Int64) -> CheckClaim?
@@ -33,7 +35,7 @@ pub async fn current_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTa
 
 pub async fn default_branch(@database.Database, @ids.Id[@ids.RepositoryTag]) -> String
 
-pub async fn defer_check(@database.Database, Int64, Int64, Int64, Int64, Int64) -> Int32
+pub async fn defer_check(@database.Database, CheckClaim) -> Int32
 
 pub async fn defer_event(@database.Database, Int64) -> Int32
 
@@ -55,7 +57,7 @@ pub async fn fail_group(@database.Database, String, Int64) -> Int32
 
 pub async fn fail_ref(@database.Database, String, Int64) -> Int32
 
-pub async fn finish_check(@database.Database, Int64, Int64, Int64, Int64, Int64) -> Int32
+pub async fn finish_check(@database.Database, CheckClaim) -> Int32
 
 pub async fn finish_event(@database.Database, String, Int64) -> Int32
 
@@ -71,6 +73,8 @@ pub async fn has_obsolete_checks(@database.Database, Int64) -> Bool
 
 pub async fn insert_event(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
 
+pub async fn link_push_check(@database.Database, Int64, String, @ids.Id[@ids.UserTag]) -> Bool
+
 pub async fn load_event(@database.Database, Int64) -> WorkflowEvent
 
 pub async fn lock_check_approval(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Unit?
@@ -80,6 +84,8 @@ pub async fn mark_group_started(@database.DbTransaction, String, Int64) -> Int32
 pub async fn may_approve_check(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Unit?
 
 pub async fn merge_workflow_event(@database.Database, Int64) -> String
+
+pub async fn needs_archive(@database.Database, Int64, Int64) -> Bool
 
 pub async fn next_check(@database.Database) -> CheckCandidate?
 
@@ -137,7 +143,9 @@ pub struct CheckCandidate {
 
 pub struct CheckClaim {
   id : Int64
-  current_version : Int64
+  head_sha : String?
+  target_sha : String?
+  target_branch : String
   check_generation : Int64
   comparison_requested : Int64
   checks_poll_after : Int64

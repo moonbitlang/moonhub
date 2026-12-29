@@ -20,7 +20,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
     let mr = @collaboration.create_merge_request(
       pool, scope, git_dir, alice, "Diff API", "", "feature", "master", false,
     )
-    let url = "/repos/alice/demo/mrs/1/diff?version=1"
+    let url = "/repos/alice/demo/mrs/1/diff?page=1"
     let (status, all) = @web_testkit.api_request(
       port,
       url,
@@ -97,6 +97,36 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       prefix="/-/api/v1",
     )
     assert_eq(status, 404)
+    let unrelated = @test_support.merge_test_commit(
+      git_dir, "other", base, "not reviewed\n",
+    )
+    for
+      (start, end, expected) in [
+        (base, first, 200),
+        (first, second, 200),
+        (unrelated, second, 404),
+        (base, unrelated, 404),
+        (base, tag, 404),
+        (tag, second, 404),
+      ] {
+      let (status, comparison) = @web_testkit.api_request(
+        port,
+        url +
+        "&base_sha=\{start}&head_sha=\{end}&target=master&target_sha=\{base}",
+        read,
+        None,
+        prefix="/-/api/v1",
+      )
+      assert_eq(status, expected)
+      if expected == 200 {
+        assert_true(
+          comparison is { "base_sha": String(a), "head_sha": String(b), .. } &&
+          a == start &&
+          b == end,
+        )
+      }
+    }
+    let url = url + "&base_sha=\{base}&head_sha=\{second}&target=master"
     let third = @test_support.merge_test_commit(
       git_dir, "feature", second, "three\n",
     )

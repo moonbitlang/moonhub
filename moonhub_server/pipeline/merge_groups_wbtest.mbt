@@ -68,6 +68,10 @@ async fn poll_queue_fixture(pool : @database.Database, root : String) -> Unit {
 async fn with_queue_fixture(
   policy : @collaboration.MergeQueuePolicy,
   dependent~ : Bool = false,
+  reviewed_deletion~ : Bool = false,
+  dismiss_stale_approvals~ : Bool = true,
+  check_policy~ : String = "candidate",
+  advance_leader~ : Bool = false,
   verify : async (
     @database.Database,
     String,
@@ -84,10 +88,17 @@ async fn with_queue_fixture(
     let dir = protocol_repo.git_dir(root)
     let base = @test_support.workflow_commit(dir, merge_group_workflow)
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
+    let first_parent = if advance_leader {
+      queue_test_commit(
+        dir, "external", base, "external.txt", "included by first",
+      )
+    } else {
+      base
+    }
     let first_sha = queue_test_commit(
       dir,
       "first",
-      base,
+      first_parent,
       "first.txt",
       "first\n",
       author={ name: "Ann", email: "7+ann@users.noreply.moonhub.invalid", },
@@ -106,6 +117,26 @@ async fn with_queue_fixture(
         author={ name: "Bo", email: "8+bo@users.noreply.moonhub.invalid", },
       ),
     )
+    let admin = @identity.active_user_by_name(pool, "admin")
+    if reviewed_deletion {
+      // The second tree only adds second.txt relative to master. Once first
+      // is an ancestor of the target, the same head also deletes first.txt.
+      let tree = @gitops.merge_git(dir, ["rev-parse", "second^{tree}"])
+        .trim()
+        .to_owned()
+      let source = @gitops.create_commit(
+        dir,
+        tree~,
+        parents=[first_sha],
+        message="only second",
+        author=@gitops.system_git_identity,
+        committer=@gitops.system_git_identity,
+        failure_message="fixture",
+      )
+      ignore(
+        @gitops.merge_git(dir, ["update-ref", "refs/heads/second", source]),
+      )
+    }
     @collaboration.save_branch_rule(
       pool,
       scope,
@@ -113,7 +144,11 @@ async fn with_queue_fixture(
       actor,
       "master",
       Protect({
-        approvals: 0L,
+        approvals: if reviewed_deletion {
+          1L
+        } else {
+          0L
+        },
         checks: [
           @collaboration.parse_required_check(
             ".github/workflows/build.yml::job::Required tests",
@@ -122,6 +157,8 @@ async fn with_queue_fixture(
         allow_self_approval: false,
         merge_queue: Set(policy),
       }),
+      check_policy~,
+      dismiss_stale_approvals~,
     )
     let first = @collaboration.create_merge_request(
       pool,
@@ -151,9 +188,12 @@ async fn with_queue_fixture(
 
     }
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 0)
-    @collaboration.enqueue_merge(pool, scope, actor, first, first.version)
-    let admin = @identity.active_user_by_name(pool, "admin")
-    @collaboration.enqueue_merge(pool, scope, admin, second, second.version)
+    if reviewed_deletion {
+      @collaboration.submit_merge_review(pool, admin, first, Approve(""))
+      @collaboration.submit_merge_review(pool, admin, second, Approve(""))
+    }
+    @collaboration.enqueue_merge(pool, scope, dir, actor, first)
+    @collaboration.enqueue_merge(pool, scope, dir, admin, second)
     verify(pool, root, scope, actor, first, second, base)
   }) catch {
     @domain.BadRequest(message~) => fail(message)
@@ -370,7 +410,15 @@ async test "merge queue publishes passing batches at their tested tip" {
     maximum_batch: @v1.Count::new(2L),
     merge_method: "squash",
   }
-  with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
+  with_queue_fixture(policy, check_policy="strict", (
+    pool,
+    root,
+    scope,
+    actor,
+    first,
+    second,
+    base,
+  ) => {
     let dir = protocol_repo.git_dir(root)
     poll_queue_fixture(pool, root)
     poll_queue_fixture(pool, root)
@@ -522,9 +570,9 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
     @collaboration.enqueue_merge(
       pool,
       scope,
+      dir,
       actor,
       second,
-      second.version,
       jump_queue=true,
     )
     let reordered = @collaboration.merge_queue_items(
@@ -599,7 +647,15 @@ async test "merge queue recovers a published batch once after an interrupted dat
     ..@collaboration.MergeQueuePolicy::default(),
     maximum_batch: @v1.Count::new(2L),
   }
-  with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
+  with_queue_fixture(policy, check_policy="strict", (
+    pool,
+    root,
+    scope,
+    actor,
+    first,
+    second,
+    base,
+  ) => {
     let dir = protocol_repo.git_dir(root)
     poll_queue_fixture(pool, root)
     poll_queue_fixture(pool, root)
@@ -641,6 +697,19 @@ async test "merge queue recovers a published batch once after an interrupted dat
         input="start\nupdate refs/heads/master \{tip} \{base}\ncreate refs/moonhub/merges/\{first.id} \{first_sha}\ncreate refs/moonhub/merges/\{second.id} \{tip}\nprepare\ncommit\n",
       ),
     )
+    // A later push must keep its position even if the batch is recorded last.
+    let advanced = queue_test_commit(dir, "master", tip, "later.txt", "later\n")
+    let key = @identity.random_hex(16)
+    for phase in ["prepared", "committed"] {
+      @repository.record_received_transaction(
+        pool,
+        actor,
+        protocol_repo,
+        key,
+        phase,
+        "\{tip} \{advanced} refs/heads/master\n",
+      )
+    }
     ignore(@db_test.disable_site_admin(pool))
     poll_queue_fixture(pool, root)
     poll_queue_fixture(pool, root)
@@ -654,6 +723,10 @@ async test "merge queue recovers a published batch once after an interrupted dat
         merged.merged_sha,
       )
     }
+    assert_eq(@gitops.branch_sha(dir, "master"), advanced)
+    assert_eq(@db_test.ref_events(pool, scope.id).map(e => e.commit_sha), [
+      advanced, tip,
+    ])
     let events = @db_test.merge_push_payloads(pool)
     assert_eq(events.length(), 1)
     assert_true(
@@ -825,7 +898,13 @@ async test "a revoked follower cancels a ready merge batch and can be requeued b
       second.number,
     )
     assert_eq(failed.job_status, "failed")
-    @collaboration.enqueue_merge(pool, scope, actor, failed, failed.version)
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      protocol_repo.git_dir(root),
+      actor,
+      failed,
+    )
     let requeued = @collaboration.merge_queue_items(
       pool,
       scope,

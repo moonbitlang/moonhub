@@ -161,7 +161,7 @@ pub async fn reset_job(tx : @database.DbTransaction, id : Int64) -> Int32 {
     // language = SQL
     #|UPDATE merge_job
     #|SET status = 'pending',
-    #|  result_sha = NULL
+    #|  result_sha = NULL, publication_target_sha = NULL, publication_order = NULL
     #|WHERE merge_request_id = (
     #|  SELECT merge_request_id
     #|  FROM merge_queue_entry
@@ -197,7 +197,11 @@ pub struct BatchEntry {
   id : Int64
   number : Int64
   actor_id : @domain.UserId
-  version : Int64
+  job_id : Int64
+  expected_head_sha : String
+  expected_target_branch : String
+  expected_edit_version : Int64
+  push_current : Bool
 }
 
 ///|
@@ -206,7 +210,11 @@ fn decode_batchentry(row : @pgclient.Row) -> BatchEntry raise {
     id: row.get_name("id"),
     number: row.get_name("number"),
     actor_id: @ids.Id::new(row.get_name("actor_id")),
-    version: row.get_name("version"),
+    job_id: row.get_name("job_id"),
+    expected_head_sha: row.get_name("expected_head_sha"),
+    expected_target_branch: row.get_name("expected_target_branch"),
+    expected_edit_version: row.get_name("expected_edit_version"),
+    push_current: row.get_name("push_current"),
   }
 }
 
@@ -219,7 +227,9 @@ pub async fn batch_entries(
 ) -> Array[BatchEntry] {
   let sql =
     // language = SQL
-    #|SELECT q.id, m.number, j.actor_id, j.version
+    #|SELECT q.id, m.number, j.actor_id, j.job_id, j.expected_head_sha, j.expected_target_branch, j.expected_edit_version,
+    #|  j.expected_push_key IS NOT DISTINCT FROM (SELECT p.source_key FROM repository_last_push p
+    #|    WHERE p.repository_id=m.repository_id AND p.branch=m.source_branch) AS push_current
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN merge_job j ON j.merge_request_id = m.id
@@ -426,13 +436,12 @@ pub async fn published_queue_sources(
   let sql =
     // language = SQL
     #|WITH RECURSIVE published AS (
-    #|  SELECT g.head_sha, g.parent_sha, r.source_sha,
+    #|  SELECT g.head_sha, g.parent_sha, j.expected_head_sha AS source_sha,
     #|         count(*) OVER (PARTITION BY g.head_sha) AS matches
     #|  FROM merge_request m
     #|  JOIN merge_job j ON j.merge_request_id = m.id AND j.status = 'succeeded'
     #|  JOIN merge_queue_entry q ON q.merge_request_id = m.id AND NOT q.active
     #|  JOIN merge_queue_group g ON g.id = q.batch_group_id AND g.entry_id = q.id
-    #|  JOIN merge_revision r ON r.merge_request_id = m.id AND r.version = j.version
     #|  WHERE m.repository_id = $1 AND m.target_branch = $2
     #|    AND m.status = 'merged' AND g.state = 'merged'
     #|    AND g.head_sha = m.merged_sha AND g.head_sha = j.result_sha

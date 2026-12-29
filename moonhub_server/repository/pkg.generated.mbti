@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/database/identity",
+  "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/async",
@@ -77,15 +78,19 @@ pub async fn read_repository_content(@database.Database, String, @moonhub_domain
 
 pub async fn readable_repository_scope(@database.Database, @moonhub_domain.CurrentUser?, @moonhub_domain.RepoId) -> RepositoryScope
 
-pub async fn record_deploy_key_webhook_transaction(@database.Database, RepositoryScope, Int64, String, String, String) -> Unit
+pub async fn reconcile_pull_archive(@database.Database, String, @moonhub_domain.RepoId, apply~ : Bool) -> (Int32, Int32)
 
-pub async fn record_merged_ref(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, previous? : String) -> Unit
+pub async fn record_deploy_key_webhook_transaction(@database.Database, RepositoryScope, Int64, String, String, String, git_dir? : String) -> Unit
 
-pub async fn record_received_transaction(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String, workflow_events? : Bool) -> Unit
+pub async fn record_merged_ref(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, Int64, previous? : String) -> Unit
+
+pub async fn record_received_transaction(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String, workflow_events? : Bool, git_dir? : String) -> Unit
 
 pub async fn recover_comparison_refs_locked(@database.Database, RepositoryScope) -> Unit
 
 pub async fn recover_pipeline_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
+
+pub async fn recover_publication_locked(@database.Database, RepositoryScope, String) -> Unit
 
 pub async fn recover_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
 
@@ -168,6 +173,8 @@ pub async fn try_repository_work_lock(String, @ids.Id[@ids.RepositoryTag]) -> @f
 pub async fn try_repository_write_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock?
 
 pub async fn visible_repositories(@database.Database, @moonhub_domain.CurrentUser?) -> Array[@moonhub_domain.RepoId]
+
+pub async fn with_pull_publication(@database.Database, RepositoryScope, String, Int64, String, @gitops.Revision?, initial? : Bool, retain_range? : Bool, async (@database.DbTransaction) -> Unit) -> Unit
 
 pub async fn[A] with_repository_write(@database.Database, String, @moonhub_domain.CurrentUser, RepositoryScope, async (RepositoryScope, String) -> A) -> A
 

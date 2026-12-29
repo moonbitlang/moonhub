@@ -24,9 +24,16 @@ pub async fn save_branch_rule(
   branch : String,
   mutation : BranchRuleMutation,
   write_token? : String,
+  dismiss_stale_approvals? : Bool,
+  require_last_push_approval? : Bool,
+  check_policy? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
   require_branch_rule_manager(pool, actor, scope)
+  if check_policy is Some(policy) &&
+    !["candidate", "strict", "loose"].contains(policy) {
+    raise @domain.BadRequest(message="invalid branch check policy")
+  }
   let checks = if mutation is Protect(rule) { rule.checks } else { [] }
   guard !@gitops.is_merge_queue_branch(branch) &&
     !branch.is_empty() &&
@@ -102,16 +109,26 @@ pub async fn save_branch_rule(
         raise @domain.Forbidden(message="team owner or admin required")
       }
     }
-    let previous_queue = @store.lock_rule(tx, scope.id, branch).bind(row => {
-      row.merge_queue
-    })
+    let existing = @store.lock_rule(tx, scope.id, branch)
+    let previous_policy = existing
+      .map(row => row.check_policy)
+      .unwrap_or("candidate")
+    let policy = check_policy.unwrap_or(previous_policy)
+    let dismiss_stale = dismiss_stale_approvals.unwrap_or(
+      existing.map(r => r.dismiss_stale_approvals).unwrap_or(true),
+    )
+    let last_push = require_last_push_approval.unwrap_or(
+      existing.map(r => r.require_last_push_approval).unwrap_or(false),
+    )
+    let previous_queue = existing.bind(row => row.merge_queue)
     let merge_queue = if mutation is Protect(rule) {
       rule.merge_queue.apply(previous_queue)
     } else {
       None
     }
     let previous = @store.required_results(tx.reader(), scope.id, branch)
-    let changed = previous.length() != checks.length() ||
+    let changed = policy != previous_policy ||
+      previous.length() != checks.length() ||
       previous.iter().any(path => !checks.contains(path))
     if mutation is Protect(rule) {
       let _ = @store.put_rule(
@@ -121,6 +138,9 @@ pub async fn save_branch_rule(
         rule.approvals,
         rule.allow_self_approval,
         merge_queue,
+        dismiss_stale,
+        last_push,
+        policy,
       )
     } else {
       let _ = @store.delete_rule(tx, scope.id, branch)
@@ -149,7 +169,20 @@ pub async fn save_branch_rule(
         (
           "branch_protected",
           "\{branch}; required approvals: \{rule.approvals}; allow self approval: \{rule.allow_self_approval}; merge queue: \{merge_queue is Some(_)}; checks: " +
-          checks.map(check => check.selector()).join(", "),
+          checks.map(check => check.selector()).join(", ") +
+          (if !dismiss_stale ||
+            last_push ||
+            existing is Some({ dismiss_stale_approvals: false, .. }) ||
+            existing is Some({ require_last_push_approval: true, .. }) {
+            "; dismiss stale approvals: \{dismiss_stale}; require last push approval: \{last_push}"
+          } else {
+            ""
+          }) +
+          (if policy != "candidate" || policy != previous_policy {
+            "; check policy: \{policy}"
+          } else {
+            ""
+          }),
         )
       Remove => ("branch_unprotected", branch)
     }
@@ -190,6 +223,9 @@ pub async fn change_branch_rule(
   branch : String,
   mutation : BranchRuleMutation,
   write_token? : String,
+  dismiss_stale_approvals? : Bool,
+  require_last_push_approval? : Bool,
+  check_policy? : String,
 ) -> Unit {
   require_branch_rule_manager(pool, actor, scope)
   @repository.with_repository_write(pool, root, actor, scope, (scope, git_dir) => {
@@ -201,6 +237,9 @@ pub async fn change_branch_rule(
       branch,
       mutation,
       write_token?,
+      dismiss_stale_approvals?,
+      require_last_push_approval?,
+      check_policy?,
     )
   })
 }
@@ -263,6 +302,9 @@ pub struct BranchRule {
   allow_self_approval : Bool
   checks : Array[@v1.RequiredCheck]
   merge_queue : MergeQueuePolicy?
+  dismiss_stale_approvals : Bool
+  require_last_push_approval : Bool
+  check_policy : String
 }
 
 ///|
@@ -281,6 +323,9 @@ pub async fn branch_rules(
           allow_self_approval: row.allow_self_approval,
           checks: @store.required_results(tx, scope.id, branch),
           merge_queue: row.merge_queue,
+          dismiss_stale_approvals: row.dismiss_stale_approvals,
+          require_last_push_approval: row.require_last_push_approval,
+          check_policy: row.check_policy,
         }
       }
     ]

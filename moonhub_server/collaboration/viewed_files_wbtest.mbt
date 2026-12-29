@@ -45,7 +45,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       ),
     )
     let latest = refresh_merge_request(pool, scope, dir, mr)
-    let revision = merge_revision(pool, latest)
+    let revision = current_comparison(latest)
     let next = executor.manifest(dir, revision.base_sha, revision.source_sha)
     let unchanged = next.files.iter().find_first(f => f.id == file.id).unwrap()
     assert_eq(unchanged.old_blob, file.old_blob)
@@ -68,7 +68,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       ),
     )
     let changed = refresh_merge_request(pool, scope, dir, latest)
-    let changed_revision = merge_revision(pool, changed)
+    let changed_revision = current_comparison(changed)
     let changed_manifest = executor.manifest(
       dir,
       changed_revision.base_sha,

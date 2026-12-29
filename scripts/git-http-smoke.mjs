@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
+import { verifyPullRefs } from './fixtures/pull-refs.cjs';
 
 const run = promisify(execFile);
 process.stdin.setEncoding('utf8');
@@ -167,6 +168,9 @@ subjectAltName = IP:127.0.0.1
   await git(['-C', 'work', '-c', 'protocol.version=2', 'fetch', 'origin'], config.read);
   const fetched = await git(['-C', 'work', 'rev-parse', 'origin/https-feature']);
   assert.equal(fetched, await git(['-C', 'work', 'rev-parse', 'HEAD']));
+  await verifyPullRefs(config.gitDir,
+    (...args) => git(['-C', 'work', ...args], config.read),
+    spec => git(['-C', 'work', 'push', 'origin', spec], config.write, { reject: true }));
   const saved = await fs.readFile(path.join(root, 'work', '.git', 'config'), 'utf8');
   assert.equal(saved.includes(config.read) || saved.includes(config.write), false);
   console.log('GIT_HTTP_OK');

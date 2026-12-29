@@ -24,7 +24,9 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     )
     let api = "/repos/alice/demo/mrs/1"
     let body : Json = {
-      "version": "1",
+      "base_sha": base,
+      "head_sha": head,
+      "target": "master",
       "commit": head,
       "path": "README.md",
       "side": "old",
@@ -79,11 +81,18 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
       landing.headers
       .get("location")
       .unwrap()
-      .contains("tab=changes&version=1&commit=" + head + "&discussion=" + id),
+      .contains(
+        "tab=changes&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&commit=" +
+        head +
+        "&discussion=" +
+        id,
+      ),
     )
     let (status, html) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1&commit=" + head,
+      url +
+      "?tab=changes&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&commit=" +
+      head,
       cookie,
     )
     assert_eq(status.code, 200)
@@ -91,7 +100,8 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     assert_true(html.contains("data-inline-thread"))
     let (_, full) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1",
+      url +
+      "?tab=changes&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}",
       cookie,
     )
     assert_true(!full.contains("Please check this line"))
@@ -141,20 +151,26 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     )
     ignore(@test_support.merge_test_commit(dir, "feature", base, "rewritten\n"))
     let current = @collaboration.refresh_merge_request(pool, scope, dir, mr)
-    assert_eq(current.version, 2L)
+    assert_eq(current.head_sha, Some(@gitops.branch_sha(dir, "feature")))
     let (_, history) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1&commit=" + head + "&discussion=" + id,
+      url +
+      "?tab=changes&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&commit=" +
+      head +
+      "&discussion=" +
+      id,
       cookie,
     )
-    assert_true(history.contains("Viewing an older version"))
+    assert_true(history.contains("Viewing a saved comparison"))
     assert_true(history.contains("2: two"))
     let (status, _) = @web_testkit.api_request(
       port,
       api + "/inline-comment",
       token,
       Some({
-        "version": "1",
+        "base_sha": base,
+        "head_sha": head,
+        "target": "master",
         "path": "README.md",
         "side": "new",
         "start_line": "999",
@@ -166,7 +182,9 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     assert_eq(status, 400)
     let (_, page) = @web_testkit.http_get_path_with_cookie(
       port,
-      url + "?tab=changes&version=1&commit=" + head,
+      url +
+      "?tab=changes&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&commit=" +
+      head,
       cookie,
     )
     let csrf = @web_testkit.extract_attr(
@@ -175,7 +193,7 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
     let (status, _) = @web_testkit.http_post_path_with_cookie(
       port,
       url + "/inline-comment",
-      "version=1&path=README.md&side=new&start_line=1&body=Native",
+      "base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&path=README.md&side=new&start_line=1&body=Native",
       cookie,
     )
     assert_eq(status.code, 403)
@@ -184,7 +202,7 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
       url + "/inline-comment",
       "csrf_token=" +
       csrf +
-      "&version=1&commit=" +
+      "&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&commit=" +
       head +
       "&path=README.md&side=old&start_line=999&end_line=999&body=Keep+my+comment",
       cookie,
@@ -200,7 +218,7 @@ async test "anchored discussions preserve snapshot scope lifecycle and notificat
       url + "/inline-comment",
       "csrf_token=" +
       csrf +
-      "&version=1&commit=" +
+      "&base_sha=\{base}&head_sha=\{head}&target=master&target_sha=\{base}&commit=" +
       head +
       "&path=README.md&side=new&start_line=1&body=Native",
       cookie,

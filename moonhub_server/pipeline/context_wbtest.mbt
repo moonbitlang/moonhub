@@ -139,7 +139,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
       let run = @runtime.list_runs(pool, actor, protocol_repo)[0]
       let context = run.context.unwrap()
       assert_eq(context.event_name, "pull_request")
-      let revision = @collaboration.merge_revision(pool, mr)
+      let revision = @collaboration.current_comparison(mr)
       assert_true(
         context.event.unwrap().get("pull_request")
         is Some(
@@ -161,7 +161,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
       assert_true(context.inputs.is_empty())
       assert_eq(context.sha, run.commit_sha)
       assert_true(
-        context.sha != @collaboration.merge_revision(pool, mr).source_sha,
+        context.sha != @collaboration.current_comparison(mr).source_sha,
       )
       assert_eq(context.head_ref, "feature")
       assert_eq(context.base_ref, "master")
@@ -180,7 +180,7 @@ async test "MR context uses merged candidate and reruns use saved context not li
       // A snapshot rerun must not reconstruct context from mutable presentation
       // fields. Keep revision refs intact so the existing rerun gate stays valid.
       let dir = protocol_repo.git_dir(root)
-      let revision = @collaboration.merge_revision(pool, mr)
+      let revision = @collaboration.current_comparison(mr)
       ignore(
         @gitops.merge_git(dir, [
           "update-ref",
@@ -294,7 +294,7 @@ async test "PR concurrency groups use the captured PR number across source pushe
       )
       poll_merge_checks(pool, root)
       let updated = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.prepare_merge_checks(pool, scope, updated, actor~)
+      @collaboration.prepare_merge_checks(pool, scope, dir, updated, actor~)
       poll_merge_checks(pool, root)
       let fresh = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_true(fresh.id != original.id)

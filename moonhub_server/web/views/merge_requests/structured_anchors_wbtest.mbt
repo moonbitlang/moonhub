@@ -42,7 +42,7 @@ async test "old comment and source links locate later file pages for add delete 
           actor,
           mr,
           dir,
-          1L,
+          Activity(mr.range_activity_id),
           commit,
           path,
           side,
@@ -68,22 +68,21 @@ async test "old comment and source links locate later file pages for add delete 
         )
         targets.push((id, reply, file.id, commit.unwrap_or("")))
       }
-      // All subsequent links refer to a saved version after the branch advances.
-      ignore(
-        @test_support.merge_test_commit(
-          dir,
-          "paged-head",
-          head,
-          "new version\n",
-          preserve_files=true,
-        ),
+      let (coords, _) = review_fixture(pool, scope)
+      // Keep every anchor on its original range after a new source push.
+      let advanced = @test_support.merge_test_commit(
+        dir,
+        "paged-head",
+        head,
+        "new version\n",
+        preserve_files=true,
       )
       let latest = @collaboration.refresh_merge_request(pool, scope, dir, mr)
-      assert_eq(latest.version, 2L)
+      assert_eq(latest.head_sha, Some(advanced))
       let (thread, reply, _, _) = targets[0]
       let (conversation, timeline) = @web_testkit.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1?tab=discussion&version=2&discussion=\{thread}&comment=\{reply}",
+        "/alice/demo/merge-requests/1?tab=discussion&discussion=\{thread}&comment=\{reply}",
         cookie,
       )
       assert_eq(conversation.code, 200)
@@ -91,7 +90,9 @@ async test "old comment and source links locate later file pages for add delete 
         timeline.contains("Conversation <span class=\"pr-tab-count\">8</span>"),
       )
       assert_true(timeline.contains("id=\"comment-\{reply}\""))
-      assert_true(timeline.contains("?tab=changes&amp;version=1"))
+      assert_true(timeline.contains("?tab=changes&amp;commit="))
+      assert_true(timeline.contains("Updating comment positions"))
+      assert_true(timeline.contains(">Refresh</a>"))
       for (id, reply, file_id, commit) in targets {
         for
           suffix in ["&comment=\{reply}", "&code=\{id}&page=1&file_id=\{base}"] {
@@ -102,7 +103,7 @@ async test "old comment and source links locate later file pages for add delete 
           )
           assert_eq(response.code, 303)
           let location = response.headers.get("location").unwrap()
-          assert_true(location.contains("version=1&commit=\{commit}"))
+          assert_true(location.contains("\{coords}&commit=\{commit}"))
           assert_true(location.contains("discussion=\{id}&discussion_page=3"))
           assert_true(location.contains("&commit_page=2&filter=unresolved"))
           assert_true(location.contains("&page=2&file_id=\{file_id}"))
@@ -128,7 +129,7 @@ async test "old comment and source links locate later file pages for add delete 
           ).replace_all(old="&amp;", new="&")
           assert_true(view_url.contains("&page=2&file_id=\{file_id}"))
           assert_true(
-            page_url.contains("?version=1&commit=\{commit}&tab=changes"),
+            page_url.contains("?commit=\{commit}&\{coords}&tab=changes"),
           )
           assert_true(
             page_url.contains(
@@ -174,7 +175,7 @@ async test "old comment and source links locate later file pages for add delete 
         }
         let (response, html) = @web_testkit.http_get_path_with_cookie(
           port,
-          "/alice/demo/merge-requests/1?tab=changes&version=1&commit=\{commit}&discussion=\{id}&page=1",
+          "/alice/demo/merge-requests/1?tab=changes&\{coords}&commit=\{commit}&discussion=\{id}&page=1",
           cookie,
         )
         assert_eq(response.code, 200)
@@ -202,7 +203,7 @@ async test "old comment and source links locate later file pages for add delete 
       }
       let (response, html) = @web_testkit.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1?tab=changes&version=1&discussion=\{id}&code=\{id}&file_id=stale-file",
+        "/alice/demo/merge-requests/1?tab=changes&\{coords}&discussion=\{id}&code=\{id}&file_id=stale-file",
         cookie,
       )
       assert_eq(response.code, 200)

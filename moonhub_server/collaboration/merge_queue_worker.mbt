@@ -2,13 +2,13 @@
 async fn queue_candidate_commit(
   dir : String,
   mr : MergeRequest,
-  source : String,
-  parent : String,
+  revision : MergeRevision,
   actor : @domain.CurrentUser,
   merge_method : String,
   excluded_sources : Array[String]?,
 ) -> String {
-  let revision = @gitops.compare_commits(dir, source, parent, mr.target)
+  let source = revision.source_sha
+  let parent = revision.target_sha
   let tree = @gitops.merged_tree(dir, revision)
   let revision = { ..revision, merge_tree: tree, }
   if merge_method == "merge" {
@@ -179,20 +179,21 @@ async fn prepare_queue_group(
   mr : MergeRequest,
   entry : Int64,
   base : String,
-  parent : String,
   revision : MergeRevision,
   predecessors : Array[String],
   actor : @domain.CurrentUser,
   policy : MergeQueuePolicy,
 ) -> Unit {
+  let parent = revision.target_sha
   let exclusions = if policy.merge_method == "squash" &&
-    base != revision.target_sha {
+    mr.target_sha is Some(original) &&
+    base != original {
     @store.published_queue_sources(
       pool,
       mr.repository_id,
       mr.target,
       base,
-      revision.target_sha,
+      original,
     ).map(published => [..published, ..predecessors])
   } else {
     Some(predecessors)
@@ -200,8 +201,7 @@ async fn prepare_queue_group(
   let sha = queue_candidate_commit(
     dir,
     mr,
-    revision.source_sha,
-    parent,
+    revision,
     actor,
     policy.merge_method,
     exclusions,
@@ -313,16 +313,21 @@ async fn validate_queue_entry(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   actor_id : @domain.UserId,
-  version : Int64,
+  entry : @store.BatchEntry,
   source : String?,
 ) -> (@domain.CurrentUser, MergeRevision) {
   let actor = validate_merging_actor(pool, scope, actor_id)
-  guard mr.status == "open" && !mr.draft && mr.version == version else {
+  guard mr.status == "open" &&
+    !mr.draft &&
+    entry.push_current &&
+    mr.head_sha == Some(entry.expected_head_sha) &&
+    mr.target == entry.expected_target_branch &&
+    mr.edit_version.0 == entry.expected_edit_version else {
     raise @domain.StaleVersion(
       message="The queued pull request changed. Review it and enqueue it again.",
     )
   }
-  let revision = merge_revision(pool, mr)
+  let revision = current_comparison(mr)
   guard source == Some(revision.source_sha) &&
     revision.target_branch == mr.target else {
     raise @domain.StaleVersion(
@@ -337,13 +342,6 @@ async fn validate_queue_entry(
       message="Approval to run workflows for the queued source is no longer valid.",
     )
   }
-  let (approved, blocked) = merge_review_counts(pool, scope, mr)
-  let required = required_merge_approvals(pool, scope, mr.target)
-  guard approved >= required && blocked == 0L else {
-    raise @domain.BadRequest(
-      message="The queued pull request no longer meets the review requirements.",
-    )
-  }
   (actor, revision)
 }
 
@@ -353,6 +351,7 @@ priv struct QueueMerge {
   actor : @domain.UserId
   group : Int64
   entry : Int64
+  job_id : Int64
   sha : String
   source_sha : String
 }
@@ -437,6 +436,120 @@ async fn recover_queue_batch(
 }
 
 ///|
+// One repository and target branch per pass. Only cache immutable object
+// pairs, never branch tips or the result of a policy decision.
+priv struct QueueComparisons {
+  revisions : Map[(String, String), MergeRevision?]
+  hashes : Map[(String, String), String?]
+}
+
+///|
+async fn QueueComparisons::compare(
+  self : QueueComparisons,
+  dir : String,
+  source : String,
+  target : String,
+  branch : String,
+) -> MergeRevision? {
+  let key = (source, target)
+  if self.revisions.get(key) is Some(saved) {
+    return saved
+  }
+  let revision = @gitops.compare_if_unique(dir, source, target, branch)
+  self.revisions[key] = revision
+  revision
+}
+
+///|
+async fn QueueComparisons::matches_review(
+  self : QueueComparisons,
+  dir : String,
+  mr : MergeRequest,
+  revision : MergeRevision,
+) -> Bool {
+  if mr.merge_base_sha == Some(revision.base_sha) {
+    return true
+  }
+  guard mr.review_diff_hash is Some(expected) else { return false }
+  let key = (revision.base_sha, revision.source_sha)
+  if self.hashes.get(key) is Some(hash) {
+    return hash == Some(expected)
+  }
+  let hash = @gitops.review_diff_hash(dir, revision, retry_errors=true)
+  self.hashes[key] = hash
+  hash == Some(expected)
+}
+
+///|
+// Resolve the real target first. Only it can invalidate an approval or
+// violate Strict. A speculative parent can only pause the suffix.
+async fn QueueComparisons::eligible_parent(
+  self : QueueComparisons,
+  pool : @database.Database,
+  dir : String,
+  scope : @repository.RepositoryScope,
+  rule : @store.Rule,
+  base : String,
+  parent : String,
+  mr : MergeRequest,
+  source : String,
+  entry : Int64,
+  actor : @domain.UserId,
+) -> MergeRevision? {
+  let (approved, blocked) = merge_review_counts(pool, scope, mr)
+  let required = if rule.require_last_push_approval {
+    1L
+  } else {
+    rule.required_approvals
+  }
+  if approved < required || blocked > 0L {
+    remove_queue_entry(
+      pool, mr, entry, actor, "The queued pull request no longer meets the review requirements.",
+    )
+    return None
+  }
+  let check_reviews = rule.dismiss_stale_approvals && approved > 0L
+  if check_reviews || rule.check_policy == "strict" {
+    let actual = self.compare(dir, source, base, mr.target)
+    if check_reviews &&
+      !(actual is Some(revision) && self.matches_review(dir, mr, revision)) {
+      pool.with_transaction(tx => {
+        withdraw_queue_entry(
+          tx,
+          mr,
+          entry,
+          actor,
+          "The reviewed changes differ on the latest target. Review and enqueue again.",
+          dequeued=false,
+          stale_reviews=true,
+        )
+      })
+      return None
+    }
+    if rule.check_policy == "strict" &&
+      !(actual is Some(revision) && revision.base_sha == base) {
+      remove_queue_entry(
+        pool, mr, entry, actor, "Update the source branch with the latest target and enqueue the pull request again.",
+      )
+      return None
+    }
+  }
+  let candidate = self.compare(dir, source, parent, mr.target)
+  guard candidate is Some(revision) else {
+    if parent == base {
+      remove_queue_entry(
+        pool, mr, entry, actor, "The source and target need exactly one merge base.",
+      )
+    }
+    return None
+  }
+  if parent != base && check_reviews && !self.matches_review(dir, mr, revision) {
+    return None
+  }
+  Some(revision)
+}
+
+///|
 async fn publish_queue_batch(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -444,7 +557,32 @@ async fn publish_queue_batch(
   target : String,
   base : String,
   batch : Array[QueueMerge],
+  comparisons~ : QueueComparisons = { revisions: Map([]), hashes: Map([]), },
 ) -> Unit {
+  let actual = @gitops.branch_sha(dir, target)
+  guard @store.queue_rule(pool, scope.id, target) is Some(rule) else { return }
+  {
+    let mut parent = actual
+    for item in batch {
+      guard comparisons.eligible_parent(
+          pool,
+          dir,
+          scope,
+          rule,
+          actual,
+          parent,
+          item.mr,
+          item.source_sha,
+          item.entry,
+          item.actor,
+        )
+        is Some(_) else {
+        return
+      }
+      parent = item.sha
+    }
+  }
+  guard actual == base else { return }
   let commands = StringBuilder()
   commands.write_string("start\n")
   let tip = batch[batch.length() - 1].sha
@@ -457,7 +595,7 @@ async fn publish_queue_batch(
       sources.insert(item.mr.source)
     }
     commands.write_string(
-      "create refs/moonhub/merges/\{item.mr.id} \{item.sha}\n",
+      "delete refs/pull/\{item.mr.number}/merge\ncreate refs/moonhub/merges/\{item.mr.id} \{item.sha}\n",
     )
   }
   commands.write_string(
@@ -505,7 +643,8 @@ async fn publish_queue_batch(
           item.sha,
           item.mr.id,
           item.actor,
-          item.mr.version,
+          item.job_id,
+          base,
           queued=true,
         ) ==
         1 else {
@@ -541,7 +680,9 @@ async fn process_merge_queue(
   if recover_queue_batch(pool, scope, dir, branch) {
     return
   }
-  let policy = merge_queue_policy(pool, scope.id, branch)
+  let rule = @store.queue_rule(pool, scope.id, branch)
+  let policy = rule.bind(r => r.merge_queue)
+  let comparisons : QueueComparisons = { revisions: Map([]), hashes: Map([]), }
   let limit = policy
     .map(policy => policy.build_concurrency.0 + policy.maximum_batch.0)
     .unwrap_or(1L)
@@ -570,7 +711,7 @@ async fn process_merge_queue(
     let mr = requests[position]
     let actor_id : @domain.UserId = entry.actor_id
     try {
-      guard policy is Some(policy) else {
+      guard rule is Some(rule) && policy is Some(policy) else {
         raise @domain.BadRequest(
           message="The merge queue was disabled for this branch.",
         )
@@ -587,9 +728,23 @@ async fn process_merge_queue(
         scope,
         mr,
         actor_id,
-        entry.version,
+        entry,
         heads.get(mr.source),
       )
+      // Comparison failures leave the job and approvals available for retry.
+      let candidate = comparisons.eligible_parent(
+        pool,
+        dir,
+        scope,
+        rule,
+        base,
+        parent,
+        mr,
+        revision.source_sha,
+        id,
+        actor_id,
+      )
+      guard candidate is Some(candidate) else { break }
       let group = @store.queue_group(pool, id)
       if group is Some(group) && (group.parent_sha : String) == parent {
         let sha : String = group.head_sha
@@ -618,6 +773,7 @@ async fn process_merge_queue(
             actor: actor_id,
             group: group_id,
             entry: id,
+            job_id: entry.job_id,
             sha,
             source_sha: revision.source_sha,
           })
@@ -642,7 +798,7 @@ async fn process_merge_queue(
           })
         }
         prepare_queue_group(
-          pool, dir, mr, id, base, parent, revision, predecessors, actor, policy,
+          pool, dir, mr, id, base, candidate, predecessors, actor, policy,
         )
         if passing == 0 {
           return
@@ -657,9 +813,7 @@ async fn process_merge_queue(
         remove_queue_entry(pool, mr, id, actor_id, message)
         return
       }
-      @domain.BadRequest(message~)
-      | @domain.StaleVersion(message~)
-      | @gitops.Failure(message~) => {
+      @domain.BadRequest(message~) | @domain.StaleVersion(message~) => {
         if position == 0 {
           remove_queue_entry(pool, mr, id, actor_id, message)
           return
@@ -684,6 +838,7 @@ async fn process_merge_queue(
         branch,
         base,
         batch[:passing].to_owned(),
+        comparisons~,
       )
     }
   } else if !following_pending &&

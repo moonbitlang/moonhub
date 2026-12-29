@@ -48,18 +48,28 @@ test "attachment upload accepts file and repository options" {
 ///|
 test "nested collaboration commands retain global options" {
   let parsed = command().parse(argv=[
-    "mr", "review", "3", "--server", "https://moonhub.example", "--repo", "compiler/moonhub",
-    "--version", "2", "--decision", "approved", "--json",
+    "mr",
+    "review",
+    "3",
+    "--server",
+    "https://moonhub.example",
+    "--repo",
+    "compiler/moonhub",
+    "--commit",
+    "a".repeat(40),
+    "--decision",
+    "approved",
+    "--json",
   ])
   assert_eq(option(parsed, "repo"), None)
-  assert_eq(option(parsed, "version"), None)
+  assert_eq(option(parsed, "commit"), None)
   assert_true(parsed.flags.get("json") == Some(true))
   let (group, options) = parsed.subcommand.unwrap()
   assert_eq(group, "mr")
   let (action, options) = options.subcommand.unwrap()
   assert_eq(action, "review")
   assert_eq(option(options, "repo"), Some("compiler/moonhub"))
-  assert_eq(option(options, "version"), Some("2"))
+  assert_eq(option(options, "commit"), Some("a".repeat(40)))
   assert_eq(option(options, "number"), Some("3"))
 }
 
@@ -170,13 +180,13 @@ test "repository inference compares complete IPv6 hosts across Git transports" {
 }
 
 ///|
-test "MR diff accepts a commit independently of the required revision" {
+test "MR diff accepts a commit without a revision number" {
   let sha = "1234567890abcdef1234567890abcdef12345678"
   let parsed = command().parse(argv=[
-    "mr", "diff", "12", "--version", "3", "--commit", sha, "--json",
+    "mr", "diff", "12", "--commit", sha, "--json",
   ])
   let parsed = parsed.subcommand.unwrap().1.subcommand.unwrap().1
-  assert_eq(option(parsed, "version"), Some("3"))
+  assert_eq(option(parsed, "version"), None)
   assert_eq(option(parsed, "commit"), Some(sha))
 }
 
@@ -205,10 +215,16 @@ test "CLI help discovers closing directives and the merge preview" {
 ///|
 test "CLI merge accepts the observed metadata version to confirm closures" {
   let parsed = command().parse(argv=[
-    "mr", "merge", "1", "--version", "2", "--edit-version", "3",
+    "mr",
+    "merge",
+    "1",
+    "--match-head-commit",
+    "a".repeat(40),
+    "--edit-version",
+    "3",
   ])
   let parsed = parsed.subcommand.unwrap().1.subcommand.unwrap().1
-  assert_eq(option(parsed, "version"), Some("2"))
+  assert_eq(option(parsed, "match-head-commit"), Some("a".repeat(40)))
   assert_eq(option(parsed, "edit-version"), Some("3"))
 }
 
@@ -266,13 +282,26 @@ test "repo listing, MR defaults, checkout and release commands are discoverable"
 test "structured diff and inline comments accept the same bounded context option" {
   for
     args in [
+      ["mr", "diff", "1", "--format", "structured", "--context-lines", "23"],
       [
-        "mr", "diff", "1", "--version", "1", "--format", "structured", "--context-lines",
-        "23",
-      ],
-      [
-        "mr", "inline-comment", "1", "--version", "1", "--path", "a.txt", "--side",
-        "new", "--start-line", "1", "--body-file", "comment.md", "--context-lines",
+        "mr",
+        "inline-comment",
+        "1",
+        "--base-sha",
+        "a".repeat(40),
+        "--head-sha",
+        "b".repeat(40),
+        "--target",
+        "main",
+        "--path",
+        "a.txt",
+        "--side",
+        "new",
+        "--start-line",
+        "1",
+        "--body-file",
+        "comment.md",
+        "--context-lines",
         "23",
       ],
     ] {

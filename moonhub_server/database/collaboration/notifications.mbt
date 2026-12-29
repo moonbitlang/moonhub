@@ -17,7 +17,7 @@ pub async fn inbox(
     #|  FALSE AS is_issue,
     #|  'review_requested' AS kind,
     #|  '' AS actor,
-    #|  m.current_version AS version,
+    #|  m.range_activity_id AS version,
     #|  NULL::bigint AS discussion_id,
     #|  NULL::bigint AS comment_id,
     #|  TRUE AS is_read,

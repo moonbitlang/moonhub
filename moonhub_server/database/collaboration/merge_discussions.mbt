@@ -9,6 +9,8 @@ pub struct Discussion {
   author_id : @domain.UserId?
   reply_count : Int64
   anchor : @model.DiffAnchor?
+  remapping : Bool
+  display_anchor : @model.DiffAnchor?
 }
 
 ///|
@@ -25,6 +27,10 @@ fn decode_discussion(row : @pgclient.Row) -> Discussion raise {
       None => None
     },
     reply_count: row.get_name("reply_count"),
+    remapping: row.get_name("remapping"),
+    display_anchor: (row.get_name("display_anchor") : String?).map(text => {
+      @json.from_json(@json.parse(text))
+    }),
     anchor: (row.get_name("anchor") : String?).map(text => {
       @json.from_json(@json.parse(text))
     }),
@@ -78,26 +84,26 @@ pub async fn list_discussions(
     #|  AND ($2 = 'all' OR d.resolved = $3)
     #|  AND (
     #|    CAST($4 AS BIGINT) = 0
-    #|    OR (
-    #|      d.version = $5
-    #|      AND (d.anchor::jsonb ->> 'base_sha') = $6
-    #|      AND (d.anchor::jsonb ->> 'head_sha') = $7
-    #|      AND (d.anchor::jsonb ->> 'commit_sha') = $8
-    #|    )
+    #|    OR EXISTS (SELECT FROM merge_discussion_position p WHERE p.id=d.id
+    #|      AND (p.anchor::jsonb ->> 'base_sha') = $5
+    #|      AND (p.anchor::jsonb ->> 'head_sha') = $6
+    #|      AND (p.anchor::jsonb ->> 'commit_sha') = $7)
     #|  )
     #|ORDER BY d.id DESC
     #|LIMIT 51
-    #|OFFSET $9
+    #|OFFSET $8
   client
   .query_all(sql, params=[
-    merge_id, filter, resolved, anchor_version, anchor_version, base, head, commit,
-    offset,
+    merge_id, filter, resolved, anchor_version, base, head, commit, offset,
   ])
   .map(decode_discussion)
 }
 
 ///|
 pub struct Activity {
+  before_sha : String?
+  after_sha : String?
+  push_deploy_key_id : Int64?
   id : Int64
   actor_id : @domain.UserId?
   actor : String
@@ -111,6 +117,9 @@ pub struct Activity {
 ///|
 fn decode_activity(row : @pgclient.Row) -> Activity raise {
   {
+    before_sha: row.get_name("before_sha"),
+    after_sha: row.get_name("after_sha"),
+    push_deploy_key_id: row.get_name("push_deploy_key_id"),
     id: row.get_name("id"),
     actor_id: match (row.get_name("actor_id") : Int64?) {
       Some(n) => Some(@ids.Id::new(n))
@@ -428,6 +437,10 @@ let discussion_select : String =
   // language = SQL
   #|SELECT
   #|  d.*,
+  #|  EXISTS (SELECT FROM merge_discussion_remap j WHERE j.merge_request_id=d.merge_request_id
+  #|    AND d.anchor::jsonb->>'commit_sha' = ''
+  #|    AND (d.anchor::jsonb->>'base_sha' <> j.base_sha OR d.anchor::jsonb->>'head_sha' <> j.head_sha)
+  #|    AND d.display_anchor IS NULL) AS remapping,
   #|  COALESCE(u.display_name, '') AS state_actor,
   #|  COALESCE(d.state_changed_at, '') AS changed_at,
   #|  (
@@ -439,3 +452,154 @@ let discussion_select : String =
   #|  ) AS reply_count
   #|FROM merge_discussion d
   #|LEFT JOIN "user" u ON u.id = d.state_actor_id
+
+///|
+pub async fn original_anchors(
+  client : @database.Database,
+  merge_id : Int64,
+) -> Array[(Int64, @model.DiffAnchor)] {
+  let sql =
+    // language = SQL
+    #|SELECT id, anchor FROM merge_discussion WHERE merge_request_id = $1
+    #| AND anchor IS NOT NULL AND anchor::jsonb->>'commit_sha' = ''
+    #|ORDER BY id DESC LIMIT 100
+  client
+  .query_all(sql, params=[merge_id])
+  .map(row => {
+    let text : String = row.get_name("anchor")
+    (row.get_name("id"), @json.from_json(@json.parse(text)))
+  })
+}
+
+///|
+pub async fn schedule_historical_anchor(
+  tx : @database.DbTransaction,
+  id : Int64,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO merge_discussion_remap(merge_request_id,base_sha,head_sha)
+    #|SELECT id,merge_base_sha,head_sha FROM merge_request WHERE id=$1 AND head_sha IS NOT NULL
+    #|ON CONFLICT (merge_request_id) DO UPDATE
+    #|SET token=DEFAULT, failures=0, due_at=DEFAULT, lease_until=NULL,
+    #|    base_sha=excluded.base_sha, head_sha=excluded.head_sha
+  ignore(tx.execute(sql, params=[id]))
+}
+
+///|
+pub struct Remap {
+  id : Int64
+  repository_id : @domain.RepositoryId
+  team_id : Int64
+  owner : String
+  name : String
+  base : String
+  head : String
+  token : Int64
+  failures : Int32
+}
+
+///|
+pub async fn claim_remap(client : @database.Database) -> Remap? {
+  let sql =
+    // language = SQL
+    #|WITH next AS (
+    #|  SELECT j.merge_request_id, r.id AS repository_id, r.team_id, t.name_key, r.name
+    #|  FROM merge_discussion_remap j JOIN merge_request m ON m.id=j.merge_request_id
+    #|  JOIN repository r ON r.id=m.repository_id JOIN team t ON t.id=r.team_id
+    #|  WHERE r.ready AND j.due_at<=statement_timestamp()
+    #|    AND (j.lease_until IS NULL OR j.lease_until<=statement_timestamp())
+    #|    AND m.comparison_state='current' AND m.comparison_processed=m.comparison_requested
+    #|  ORDER BY j.due_at,j.merge_request_id LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+    #|)
+    #|UPDATE merge_discussion_remap j SET token=DEFAULT, lease_until=clock_timestamp()+interval '30 seconds'
+    #|FROM next n WHERE j.merge_request_id=n.merge_request_id
+    #|RETURNING j.*,n.repository_id,n.team_id,n.name_key,n.name
+  client
+  .query_opt(sql)
+  .map(row => Remap::{
+    id: row.get_name("merge_request_id"),
+    repository_id: @ids.Id::new(row.get_name("repository_id")),
+    team_id: row.get_name("team_id"),
+    owner: row.get_name("name_key"),
+    name: row.get_name("name"),
+    base: row.get_name("base_sha"),
+    head: row.get_name("head_sha"),
+    token: row.get_name("token"),
+    failures: row.get_name("failures"),
+  })
+}
+
+///|
+pub async fn defer_remap(
+  client : @database.Database,
+  job : Remap,
+  failed~ : Bool,
+) -> Unit {
+  let retry =
+    // language = SQL
+    #|UPDATE merge_discussion_remap SET lease_until=NULL, token=DEFAULT,
+    #| failures=failures + $3, due_at=clock_timestamp()+interval '1 second'
+    #|WHERE merge_request_id=$1 AND token=$2
+  let abandon =
+    // language = SQL
+    #|DELETE FROM merge_discussion_remap WHERE merge_request_id=$1 AND token=$2
+  if failed && job.failures >= 3 {
+    ignore(client.execute(abandon, params=[job.id, job.token]))
+  } else {
+    ignore(
+      client.execute(retry, params=[
+        job.id,
+        job.token,
+        if failed {
+          1
+        } else {
+          0
+        },
+      ]),
+    )
+  }
+}
+
+///|
+// Lock the PR before consuming its lease. A rollback restores both the job
+// and every display position. A lease reclaimed in the meantime wins.
+pub async fn publish_remap(
+  tx : @database.DbTransaction,
+  job : Remap,
+  positions : Array[(Int64, @model.DiffAnchor)],
+) -> Bool {
+  let lock =
+    // language = SQL
+    #|SELECT id FROM merge_request WHERE id=$1 AND repository_id=$2 AND merge_base_sha=$3 AND head_sha=$4
+    #|  AND comparison_state='current' AND comparison_processed=comparison_requested FOR UPDATE SKIP LOCKED
+  let consume =
+    // language = SQL
+    #|DELETE FROM merge_discussion_remap WHERE merge_request_id=$1 AND token=$2
+    #|  AND base_sha=$3 AND head_sha=$4 AND lease_until>clock_timestamp()
+  let update =
+    // language = SQL
+    #|UPDATE merge_discussion d SET display_anchor=p.anchor
+    #|FROM unnest($2::bigint[], $3::text[]) AS p(id,anchor)
+    #|WHERE d.merge_request_id=$1 AND d.id=p.id AND d.display_anchor IS DISTINCT FROM p.anchor
+  guard tx.query_opt(lock, params=[
+      job.id,
+      job.repository_id.0,
+      job.base,
+      job.head,
+    ])
+    is Some(_) &&
+    tx.execute(consume, params=[job.id, job.token, job.base, job.head]) == 1 else {
+    return false
+  }
+  if !positions.is_empty() {
+    ignore(
+      tx.execute(update, params=[
+        job.id,
+        positions.map(p => p.0),
+        positions.map(p => Json(p.1).stringify()),
+      ]),
+    )
+  }
+  true
+}

@@ -21,7 +21,6 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
       pool,
       admin,
       mr,
-      1L,
       RequestChanges("Review concern"),
     )
     let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id.to_string()
@@ -169,11 +168,11 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
     )
     ignore(@test_support.merge_test_commit(dir, "threads", base, "second\n"))
     let latest = @collaboration.refresh_merge_request(pool, scope, dir, mr)
-    assert_eq(latest.version, 2L)
+    assert_eq(latest.head_sha, Some(@gitops.branch_sha(dir, "threads")))
     let (replied, _) = @web_testkit.http_post_path_with_cookie(
       port,
       route + "/reply",
-      "csrf_token=\{token}&discussion=\{id}&version=1&body=%3Cscript%3Eold%3C%2Fscript%3E",
+      "csrf_token=\{token}&discussion=\{id}&body=%3Cscript%3Eold%3C%2Fscript%3E",
       cookie,
     )
     assert_eq(replied.code, 303)
@@ -196,7 +195,6 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
       result
       is {
         "discussion": {
-          "version": String("1"),
           "state_version": String("3"),
           "reply_count": String("2"),
           ..
@@ -338,7 +336,7 @@ async test "discussion previews bound escaped multibyte list responses and retai
     let body = "中\n\"\\".repeat(4999)
     let mut first_id = 0L
     for _ in 0..<50 {
-      @collaboration.submit_merge_review(pool, alice, mr, 1L, Comment(body))
+      @collaboration.submit_merge_review(pool, alice, mr, Comment(body))
       let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id
       first_id = id
       for _ in 0..<3 {

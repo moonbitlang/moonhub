@@ -7,7 +7,7 @@ pub async fn merge_queue_policy(
   repository_id : @domain.RepositoryId,
   branch : String,
 ) -> MergeQueuePolicy? {
-  @store.find_policy(pool, repository_id, branch)
+  @store.queue_rule(pool, repository_id, branch).bind(rule => rule.merge_queue)
 }
 
 ///|
@@ -66,6 +66,7 @@ async fn withdraw_queue_entry(
   actor : @domain.UserId,
   reason : String,
   dequeued~ : Bool,
+  stale_reviews~ : Bool = false,
 ) -> Unit {
   if !dequeued {
     ignore(@store.fail_group(tx, reason, entry))
@@ -75,7 +76,10 @@ async fn withdraw_queue_entry(
   let changed = @store.deactivate(tx, entry)
   if changed == 1 {
     ignore(@store.fail_queued_job(tx, reason, mr.id))
-    ignore(@store.poll_merge(tx, mr.id))
+    if stale_reviews {
+      ignore(@store.dismiss_approvals(tx, mr.id, "review range changed"))
+    }
+    ignore(@store.poll_merge(tx, mr.id, stale_reviews))
     merge_activity(
       tx,
       mr,

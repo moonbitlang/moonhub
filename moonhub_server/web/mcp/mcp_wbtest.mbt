@@ -158,10 +158,9 @@ async test "MCP edits target branches with version checks and preserves omitted 
         "result": {
           "isError": False,
           "structuredContent": {
-            "target": String("release"),
+            "base": { "ref": String("release"), .. },
             "title": String("Original"),
             "description": String("Keep body"),
-            "version": String("2"),
             "edit_version": String("2"),
             ..
           },
@@ -256,7 +255,7 @@ async test "MCP 2 discovery and tools work without initialization or connection 
     guard first is { "result": { "tools": Array(tools), .. }, .. } else {
       abort("missing tools")
     }
-    assert_eq(tools.length(), 50)
+    assert_eq(tools.length(), 53)
     assert_true(
       tools
       .iter()
@@ -808,7 +807,7 @@ test "MCP rate limiter bounds per-account requests and expires buckets" {
 }
 
 ///|
-async test "MCP merge requests preserve version guards discussions and execution approval" {
+async test "MCP merge requests preserve SHA guards discussions and execution approval" {
   @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
@@ -876,7 +875,7 @@ async test "MCP merge requests preserve version guards discussions and execution
         "result": {
           "isError": False,
           "structuredContent": {
-            "version": String("1"),
+            "head": { "sha": String(_), .. },
             "merge_readiness": {
               "status": String("blocked"),
               "code": String("checks_approval_required"),
@@ -891,7 +890,8 @@ async test "MCP merge requests preserve version guards discussions and execution
     )
     for
       name in [
-        "moonhub_get_merge_request", "moonhub_get_merge_request_diff", "moonhub_list_merge_discussions",
+        "moonhub_get_merge_request", "moonhub_get_merge_request_diff", "moonhub_list_merge_request_commits",
+        "moonhub_list_merge_discussions",
       ] {
       let (status, data) = mcp_tool(port, write, name, {
         "repository": Json("alice/demo"),
@@ -909,7 +909,6 @@ async test "MCP merge requests preserve version guards discussions and execution
       let invalid : Map[String, Json] = {
         "repository": "alice/demo",
         "number": "1",
-        "version": "1",
         "body": "invalid",
       }
       invalid[key] = Json(value)
@@ -921,7 +920,6 @@ async test "MCP merge requests preserve version guards discussions and execution
     let (_, data) = mcp_tool(port, write, "moonhub_comment_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
       "body": Json("Review thread"),
     })
     assert_true(data is { "result": { "isError": False, .. }, .. })
@@ -1016,25 +1014,31 @@ async test "MCP merge requests preserve version guards discussions and execution
     let (_, data) = mcp_tool(port, merge, "moonhub_merge_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(mr.head_sha.unwrap()),
+      "target": Json(mr.target),
     })
     assert_true(data is { "result": { "isError": True, .. }, .. })
     let (status, _) = mcp_tool(port, execute, "moonhub_merge_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(mr.head_sha.unwrap()),
+      "target": Json(mr.target),
     })
     assert_eq(status, 403)
     let (status, _) = mcp_tool(port, merge, "moonhub_approve_merge_checks", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(mr.head_sha.unwrap()),
+      "target": Json(mr.target),
+      "check_generation": Json(mr.check_generation.to_string()),
     })
     assert_eq(status, 403)
     let (_, data) = mcp_tool(port, execute, "moonhub_approve_merge_checks", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("99"),
+      "sha": Json(mr.head_sha.unwrap()),
+      "target": Json(mr.target),
+      "check_generation": Json("99"),
     })
     assert_true(data is { "result": { "isError": True, .. }, .. })
     assert_eq(
@@ -1044,7 +1048,9 @@ async test "MCP merge requests preserve version guards discussions and execution
     let (_, data) = mcp_tool(port, execute, "moonhub_approve_merge_checks", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(mr.head_sha.unwrap()),
+      "target": Json(mr.target),
+      "check_generation": Json(mr.check_generation.to_string()),
     })
     assert_true(data is { "result": { "isError": False, .. }, .. })
     assert_eq(@collaboration.merge_checks(pool, mr)[0].state, "pending")
@@ -1059,10 +1065,14 @@ async test "MCP merge requests preserve version guards discussions and execution
     let (_, data) = mcp_tool(port, merge, "moonhub_merge_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(mr.head_sha.unwrap()),
+      "target": Json(mr.target),
     })
     assert_true(data is { "result": { "isError": True, .. }, .. })
-    assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 1L)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, 1L).head_sha,
+      mr.head_sha,
+    )
     assert_true(
       @collaboration.refresh_next_merge_request(
         pool,
@@ -1070,22 +1080,28 @@ async test "MCP merge requests preserve version guards discussions and execution
         request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
       ),
     )
-    assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 2L)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, 1L).head_sha,
+      Some(@gitops.branch_sha(dir, "mcp-feature")),
+    )
     let (_, data) = mcp_tool(port, write, "moonhub_get_merge_request_diff", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "base_sha": Json(base),
+      "head_sha": Json(mr.head_sha.unwrap()),
+      "target": Json("master"),
     })
     assert_true(
       data
       is {
         "result": {
           "isError": False,
-          "structuredContent": { "version": String("1"), .. },
+          "structuredContent": { "head_sha": String(h), .. },
           ..
         },
         ..
-      },
+      } &&
+      h == mr.head_sha.unwrap(),
     )
   })
 }
@@ -1118,7 +1134,7 @@ async test "MCP discussion detail returns full context and paginates every reply
       actor,
       mr,
       dir,
-      1L,
+      Activity(1L),
       None,
       "README.md",
       "new",
@@ -1657,7 +1673,8 @@ async test "MCP merge submission requires the merge scope and creates the existi
     let (status, data) = mcp_tool(port, merge, "moonhub_merge_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(@gitops.branch_sha(dir, "mcp-merge")),
+      "target": Json("master"),
     })
     assert_eq(status, 200)
     assert_true(data is { "result": { "isError": False, .. }, .. })
@@ -1703,7 +1720,8 @@ async test "MCP structured diff and inline comments use the same fixed document"
         "result": {
           "isError": False,
           "structuredContent": {
-            "version": String("1"),
+            "head_sha": String(head),
+            "base_sha": String(base),
             "files": Array(files),
             ..
           },
@@ -1721,7 +1739,6 @@ async test "MCP structured diff and inline comments use the same fixed document"
     let (_, result) = mcp_tool(port, token, "moonhub_get_merge_request_diff", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
       "format": Json("structured"),
       "file_id": Json(file_id),
       "context_lines": Json("23"),
@@ -1752,7 +1769,9 @@ async test "MCP structured diff and inline comments use the same fixed document"
     let args : Map[String, Json] = {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "base_sha": Json(base),
+      "head_sha": Json(head),
+      "target": Json("master"),
       "body": Json("MCP anchored review"),
       "path": Json("README.md"),
       "side": Json("new"),

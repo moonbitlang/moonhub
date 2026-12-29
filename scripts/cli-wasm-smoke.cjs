@@ -34,7 +34,7 @@ const executable = published || path.join(root, native
 const mock = createCliWasmMockServer({ token });
 const {
   server, requests, checksReads, publicKey, author, issue, sshKey, repository,
-  sha, run, runDetail, unapproved, secretMetadata, delegatedValue,
+  sha, baseSha, comparison, run, runDetail, unapproved, secretMetadata, delegatedValue,
   repositoryPrefix, mirror, mirrorPath,
 } = mock;
 
@@ -149,9 +149,9 @@ async function testHelpAndUsageValidation(base, connection) {
   assert.match(loginHelp.stdout, /Example: moonhub auth login/);
   assert.ok(!loginHelp.stdout.includes('--hunk-id'));
   const mergeHelp = await cli(['help', 'mr', 'merge']);
-  assert.match(mergeHelp.stdout, /--version/);
+  assert.match(mergeHelp.stdout, /--match-head-commit/);
   assert.match(mergeHelp.stdout, /closing_issue_numbers/);
-  assert.match((await cli(['mr', 'merge', '1'], 2)).stderr, /--version/);
+  assert.match((await cli(['mr', 'merge', '1', '--version', '3'], 2)).stderr, /--version/);
   await cli(['issue', 'view'], 2);
   assert.match((await cli(['issue', 'comment', '1'], 2)).stderr, /--body-file/);
   for (const command of ['auth', 'repo', 'ssh-key', 'mr', 'issue', 'ci', 'inbox', 'attachment', 'webhook', 'secret', 'variable']) {
@@ -321,10 +321,10 @@ async function testApiAndRepoProvisioning(base, connection) {
   assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
   await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
   assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/discussions?filter=all&page=1');
-  await cli(['mr', 'merge', '12', '--version', '3', '--edit-version', '2', ...connection], 0,
+  await cli(['mr', 'merge', '12', '--match-head-commit', sha, '--target', 'main', '--edit-version', '2', ...connection], 0,
     { MOONHUB_REPOSITORY: 'fixture/demo' });
   assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/merge');
-  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '3', edit_version: '2' });
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { sha, target: 'main', edit_version: '2' });
   const apiHelp = await cli(['api', '--help']);
   assert.match(apiHelp.stdout, /--input/);
   assert.match(apiHelp.stdout, /moonhub api GET \/user/);
@@ -501,8 +501,8 @@ async function testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost) 
     }
   }
   const mr = {
-    number: '1', title: 'Review', description: '', author, source: 'topic', target: 'main',
-    draft: false, status: 'open', version: '1', edit_version: '1', merged_sha: null,
+    number: '1', title: 'Review', description: '', author, ...comparison,
+    draft: false, status: 'open', edit_version: '1', merged_sha: null,
     merge_status: null, merge_error: null, linked_issue_number: null, closing_issue_numbers: [],
   };
   for (const [changes, fields] of [
@@ -513,12 +513,12 @@ async function testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost) 
     await respond(['issue', 'edit', '1', '--edit-version', '3', ...changes], issue);
     assert.deepEqual(JSON.parse(requests.at(-1).body), { edit_version: '3', ...fields });
   }
-  await respond(['mr', 'comment', '1', '--version', '2', '--body-file', bodyFile], mr);
-  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '2', body: fs.readFileSync(bodyFile, 'utf8') });
-  await respond(['mr', 'review', '1', '--version', '2', '--decision', 'approved'], mr);
-  assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '2', body: '', decision: 'approved' });
+  await respond(['mr', 'comment', '1', '--body-file', bodyFile], mr);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { body: fs.readFileSync(bodyFile, 'utf8') });
+  await respond(['mr', 'review', '1', '--commit', sha, '--target', 'main', '--merge-base-sha', baseSha, '--decision', 'approved'], mr);
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { commit_id: sha, target: 'main', merge_base_sha: baseSha, body: '', decision: 'approved' });
   const detail = {
-    mr, activity: [], checks: [], has_more: false, source_sha: sha, reviewers: [],
+    mr, activity: [], checks: [], has_more: false, reviewers: [],
     review_candidates: [], unresolved_discussions: '0',
   };
   for (const [command, payload] of [['mr', detail], ['issue', { issue, activity: [], has_more: false }]]) {
@@ -670,9 +670,9 @@ async function testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost) 
     await rejectResponse(['ci', 'view', '5'], invalid);
     await rejectResponse(['ci', 'watch', '5'], invalid);
   }
-  const diff = ['mr', 'diff', '1', '--version', '1'];
+  const diff = ['mr', 'diff', '1'];
   const metadata = {
-    version: '1', source_sha: sha, target_sha: sha, target: 'main', comparison: 'all',
+    source_sha: sha, target_sha: sha, target: 'main', comparison: 'all',
     base_sha: sha, head_sha: sha, commit_sha: null, parent_count: 1,
   };
   await rejectResponse(diff, metadata);
@@ -768,13 +768,13 @@ async function testSecretsTokensBranchRulesAndSshKeys(connection, repoArgs) {
   assert.equal(requests.length, beforeDuplicateToken);
   assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
   const ruleFile = path.join(temp, 'branch-policy.json');
-  const rule = { required_approvals: '1', allow_self_approval: false, required_checks: [] };
+  const rule = { required_approvals: '1', allow_self_approval: false, check_policy: 'strict', required_checks: [] };
   const setRule = ['branch-protection', 'set', 'release/stable', '--rules-file', ruleFile, ...connection];
   const beforeRule = requests.length;
   fs.writeFileSync(ruleFile, '[');
   assert.equal(JSON.parse((await cli(setRule, 2)).stderr).error.code, 'invalid_input');
   assert.equal(requests.length, beforeRule);
-  for (const extra of [{ unknown: 1 }, { merge_queue: { unknown: 1 } },
+  for (const extra of [{ check_policy: 'invalid' }, { unknown: 1 }, { merge_queue: { unknown: 1 } },
     { required_checks: [{ kind: 'workflow', workflow: 'a', unknown: true }] }]) {
     fs.writeFileSync(ruleFile, JSON.stringify({ ...rule, ...extra }));
     await cli(setRule, 2);
@@ -855,7 +855,7 @@ async function testWatchesAndErrorHandling(connection) {
     })(),
     ...[
       ['1', '10', 0, 'ready'],
-      ['2', '10', 1, 'stale_version'],
+      ['2', '10', 1, 'stale_head'],
       ['3', '10', 1, 'review_required'],
       ['4', '1', 1, 'watch_timeout'],
     ].map(async ([number, timeout, exitCode, outcome]) => {

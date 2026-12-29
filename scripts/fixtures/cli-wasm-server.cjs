@@ -26,6 +26,10 @@ function createCliWasmMockServer({ token }) {
   });
   const checksReads = new Map();
   const sha = 'a'.repeat(40);
+  const baseSha = 'b'.repeat(40);
+  const coordinates = { head: { ref: 'topic', sha }, base: { ref: 'main', sha: baseSha } };
+  const checksAtHead = { ...coordinates, candidate_sha: null };
+  const comparison = { ...coordinates, merge_base_sha: baseSha, comparison_state: 'ready', check_generation: '1' };
   const run = (number, status, conclusion = null) => ({
     number, run_id: '1', run_attempt: '1', workflow: 'ci.yml', name: 'demo', branch: 'main',
     commit_sha: sha, created_at: 'a', status, conclusion, context: null,
@@ -42,17 +46,17 @@ function createCliWasmMockServer({ token }) {
       state: 'pending', can_review: false, reviews: [],
     }])]],
     ['/mrs/1/checks', [
-      { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
-      { version: '1', checks: [], merge_readiness: { status: 'ready' } },
+      { ...checksAtHead, checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
+      { ...checksAtHead, base: { ref: 'main', sha: 'e'.repeat(40) }, checks: [], merge_readiness: { status: 'ready' } },
     ]],
     ['/mrs/2/checks', [
-      { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
-      { version: '2', checks: [], merge_readiness: { status: 'ready' } },
+      { ...checksAtHead, checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
+      { ...checksAtHead, head: { ref: 'topic', sha: 'c'.repeat(40) }, checks: [], merge_readiness: { status: 'ready' } },
     ]],
-    ['/mrs/3/checks', [{ version: '1', checks: [], merge_readiness: {
+    ['/mrs/3/checks', [{ ...checksAtHead, checks: [], merge_readiness: {
       status: 'blocked', code: 'review_required', message: 'Waiting for a review.',
     } }]],
-    ['/mrs/4/checks', [{ version: '1', checks: [], merge_readiness: {
+    ['/mrs/4/checks', [{ ...checksAtHead, checks: [], merge_readiness: {
       status: 'waiting', code: 'checks_pending', message: 'Checks pending',
     } }]],
   ]);
@@ -109,7 +113,7 @@ function createCliWasmMockServer({ token }) {
       assert.equal(request.method, 'GET');
       response.end(JSON.stringify({ items: [], has_more: false, unresolved_count: '0' }));
     } else if (request.url === repositoryPrefix + '/mrs/12/merge' && request.method === 'POST') {
-      response.end(JSON.stringify({ number: '12', title: 'MR', description: '', author, status: 'open', draft: false, source: 'work', target: 'main', version: '1', edit_version: '1', linked_issue_number: null, closing_issue_numbers: [], merged_sha: null, merge_status: 'pending', merge_error: null }));
+      response.end(JSON.stringify({ number: '12', title: 'MR', description: '', author, status: 'open', draft: false, ...comparison, edit_version: '1', linked_issue_number: null, closing_issue_numbers: [], merged_sha: null, merge_status: 'pending', merge_error: null }));
     } else if (request.url === '/-/api/v1/repos' && request.method === 'POST') {
       const { name } = JSON.parse(requests.at(-1).body);
       response.end(JSON.stringify(repository(name, 'pending')));
@@ -225,6 +229,8 @@ function createCliWasmMockServer({ token }) {
     sshKey,
     repository,
     sha,
+    baseSha,
+    comparison,
     run,
     runDetail,
     unapproved,

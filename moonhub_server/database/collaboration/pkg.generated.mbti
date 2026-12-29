@@ -16,6 +16,8 @@ pub async fn active_user(@database.Database, @ids.Id[@ids.UserTag]) -> Unit?
 
 pub async fn activity(@database.Database, Int64, Int64) -> Array[Activity]
 
+pub async fn activity_ranges(@database.Database, Int64, Array[Int64]) -> Array[Revision]
+
 pub async fn actor_name(@database.Database, @ids.Id[@ids.UserTag]) -> ActorName?
 
 pub async fn advance_checks(@database.DbTransaction, Int64) -> Int32
@@ -30,9 +32,9 @@ pub async fn anchor_counts(@database.Database, Int64, String, String) -> Array[A
 
 pub async fn approvals(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Approvals?
 
-pub async fn approve_execution(@database.DbTransaction, Int64, Int64, String, @ids.Id[@ids.UserTag]) -> Int32
+pub async fn approve_execution(@database.DbTransaction, Int64, Int64, String, @ids.Id[@ids.UserTag], explicit~ : Bool) -> Int32
 
-pub async fn approved_execution(@database.DbTransaction, Int64, Int64, Int64, String) -> Approval?
+pub async fn approved_execution(@database.DbTransaction, Int64, Int64, Int64, String, @ids.Id[@ids.UserTag]?) -> Approval?
 
 pub async fn approved_source(@database.DbReadSnapshot, Int64, Int64, Int64, String) -> Unit?
 
@@ -46,19 +48,15 @@ pub async fn candidate_run(@database.Database, Int64, String, String, @ids.Id[@i
 
 pub async fn check_generation(@database.DbTransaction, Int64) -> Int64
 
-pub async fn check_paths(@database.DbTransaction, Int64, Int64, Int64) -> Array[Workflow]
-
-pub async fn check_review_version(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
-
 pub async fn check_runs(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], String) -> Array[ResultEntry]
+
+pub async fn claim_remap(@database.Database) -> Remap?
 
 pub async fn cleanup_group(@database.Database) -> Cleanup?
 
 pub async fn clear_batch(@database.DbTransaction, Int64) -> Int32
 
 pub async fn clear_checks(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
-
-pub async fn clear_reviews(@database.DbTransaction, Int64) -> Int32
 
 pub async fn close_issue(@database.DbTransaction, Int64) -> Int32
 
@@ -86,13 +84,17 @@ pub async fn count_unresolved(@database.Database, Int64) -> Int64
 
 pub async fn counts(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Counts
 
+pub async fn current_check_inputs(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], MergeRequest) -> String?
+
 pub async fn current_run(@database.Database, Int64, String) -> Run?
 
 pub async fn deactivate(@database.DbTransaction, Int64) -> Int32
 
-pub async fn decisions(@database.Database, Int64, Int64, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag], String) -> Array[Decision]
+pub async fn decisions(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Array[Decision]
 
 pub async fn defer_queue(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn defer_remap(@database.Database, Remap, failed~ : Bool) -> Unit
 
 pub async fn delay_cleanup(@database.Database, Int64) -> Int32
 
@@ -102,15 +104,15 @@ pub async fn delete_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], S
 
 pub async fn delete_work(@database.DbTransaction, Int64) -> Int32
 
-pub async fn details(@database.Database, Int64, Int64, Bool) -> Array[Details]
-
-pub async fn discard_merge(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
+pub async fn details(@database.Database, Int64, String, String, String, String, Bool) -> Array[Details]
 
 pub async fn discussion_state(@database.DbTransaction, Int64, Int64) -> DiscussionState?
 
 pub async fn discussion_version(@database.DbTransaction, Int64, Int64) -> DiscussionVersion?
 
 pub async fn discussions_for_file(@database.Database, Int64, Int64, String, String, String, String) -> Array[Identifier]
+
+pub async fn dismiss_approvals(@database.DbTransaction, Int64, String, only_stale? : Bool) -> Int32
 
 pub async fn due_comparisons(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[MergeRequest]
 
@@ -124,7 +126,7 @@ pub async fn email_enabled(@database.Database, @ids.Id[@ids.UserTag]) -> Bool
 
 pub async fn enabled(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
-pub async fn enqueue_job(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64) -> Int32
+pub async fn enqueue_job(@database.DbTransaction, MergeRequest, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn enqueue_merge(@database.DbTransaction, Int64, Int64) -> Int32
 
@@ -148,13 +150,11 @@ pub async fn find_merge(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) 
 
 pub async fn find_notification(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Unit?
 
-pub async fn find_policy(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> @v1.MergeQueuePolicy?
-
-pub async fn find_version(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
-
 pub async fn finish_comparison(@database.DbTransaction, Int64, String, Int64) -> Int32
 
 pub async fn group_inbox(@database.Database, @ids.Id[@ids.UserTag], String, Int64) -> Array[Inbox]
+
+pub async fn has_context(@database.Database, Int64, Int64, String, String, String, String) -> Bool
 
 pub async fn inbox(@database.Database, @ids.Id[@ids.UserTag], Int64, String) -> Array[Inbox]
 
@@ -162,7 +162,7 @@ pub async fn incomplete_check(@database.Database, Int64, @ids.Id[@ids.Repository
 
 pub async fn insert_activity(@database.DbTransaction, Int64, Int64, String, String, Int64) -> Int64
 
-pub async fn insert_check(@database.DbTransaction, Int64, Int64, Int64, String, Bool) -> Int32
+pub async fn insert_check(@database.DbTransaction, Int64, Int64, String, Bool) -> Int32
 
 pub async fn insert_group(@database.Database, Int64, String, String, String, String, Int64) -> Int32
 
@@ -173,8 +173,6 @@ pub async fn insert_issue_comment(@database.DbTransaction, @ids.Id[@ids.IssueTag
 pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?) -> Int64
 
 pub async fn insert_reply(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64, Int64) -> Int64
-
-pub async fn insert_revision(@database.DbTransaction, Int64, Int64, String, String, String, String, String, String) -> Int32
 
 pub async fn insert_root(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
 
@@ -192,7 +190,11 @@ pub async fn job(@database.Database, Int64) -> JobState?
 
 pub async fn jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[ResultEntry]
 
+pub async fn last_review_sha(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> String?
+
 pub async fn leave_queue(@database.DbTransaction, Int64) -> Int32
+
+pub async fn legacy_range(@database.Database, Int64, Int64) -> Revision?
 
 pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, String, String, String, Int64) -> Array[Discussion]
 
@@ -212,7 +214,9 @@ pub async fn mark_merged(@database.DbTransaction, String, Int64, @ids.Id[@ids.Us
 
 pub async fn mark_read(@database.Database, @ids.Id[@ids.UserTag], Int64) -> Int32
 
-pub async fn merge_checks(@database.Database, Int64, Int64) -> Array[Check]
+pub async fn merge_check_history(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Array[(String, String, Int64)]
+
+pub async fn merge_checks(@database.Database, MergeRequest) -> Array[Check]
 
 pub async fn merge_group(@database.DbTransaction, String, Int64) -> Int32
 
@@ -236,25 +240,31 @@ pub async fn open_issue(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -
 
 pub async fn open_notification(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Inbox?
 
+pub async fn original_anchors(@database.Database, Int64) -> Array[(Int64, @model.DiffAnchor)]
+
 pub async fn poll_branch(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn poll_checks(@database.DbTransaction, Int64) -> Int32
 
-pub async fn poll_merge(@database.DbTransaction, Int64) -> Int32
+pub async fn poll_merge(@database.DbTransaction, Int64, Bool) -> Int32
 
 pub async fn poll_queue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn priority(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int64
 
+pub async fn proposed_number(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int64
+
 pub async fn protected_branch(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
 pub async fn public_counts(@database.Database, String, String) -> Counts?
+
+pub async fn publish_remap(@database.DbTransaction, Remap, Array[(Int64, @model.DiffAnchor)]) -> Bool
 
 pub async fn published_queue_sources(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, String) -> Array[String]?
 
 pub async fn put_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @v1.RequiredCheck) -> Unit
 
-pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?) -> Int32
+pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?, Bool, Bool, String) -> Int32
 
 pub async fn queue_checks(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
 
@@ -264,9 +274,15 @@ pub async fn queue_group(@database.Database, Int64) -> QueueGroup?
 
 pub async fn queue_items(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.QueueItem]
 
-pub async fn queue_merge_check(@database.DbTransaction, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.UserTag], @ids.Id[@ids.MergeCheckTag]) -> Unit
+pub async fn queue_merge_check(@database.DbTransaction, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.UserTag], @ids.Id[@ids.MergeCheckTag]) -> Int32
+
+pub async fn queue_rule(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Rule?
 
 pub async fn queued(@database.Database, Int64) -> Identifier?
+
+pub async fn range_by_sha(@database.Database, Int64, String, String, String, String?) -> Revision?
+
+pub async fn range_contexts(@database.Database, Int64, String, String, String?, Int64, Int64) -> Array[Revision]
 
 pub async fn read_notification(@database.DbTransaction, Int64) -> Int32
 
@@ -274,9 +290,15 @@ pub async fn read_thread(@database.Database, @ids.Id[@ids.UserTag], Int64, Int64
 
 pub async fn readable_counts(@database.Database, @ids.Id[@ids.UserTag], String, String) -> Counts?
 
+pub async fn ready_for_review(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
+
 pub async fn recent_replies(@database.Database, Array[Int64]) -> Array[Activity]
 
+pub async fn reconcile_check_paths(@database.DbTransaction, Int64, Int64) -> Array[Workflow]
+
 pub async fn record_close(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
+
+pub async fn record_comparison_event(@database.DbTransaction, Int64, Bool, Int64) -> Int32
 
 pub async fn record_edit(@database.DbTransaction, @ids.Id[@ids.IssueTag], @ids.Id[@ids.UserTag]) -> Int32
 
@@ -294,11 +316,11 @@ pub async fn replace_comment(@database.DbTransaction, String, String, Int64, Int
 
 pub async fn replies(@database.Database, Int64, Int64) -> Array[Activity]
 
-pub async fn request_check(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64, Int64, Int64, String, Bool) -> Int32
+pub async fn request_check(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64, Int64, String, Bool, Bool) -> Int32
 
 pub async fn request_comparison(@database.Database, Int64) -> Int32
 
-pub async fn request_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag], Int64) -> Int32
+pub async fn request_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn request_review_event(@database.DbTransaction, Int64) -> Int32
 
@@ -308,13 +330,15 @@ pub async fn required_paths(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]
 
 pub async fn required_results(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
 
+pub async fn reserve_range_activity(@database.DbTransaction) -> Int64
+
 pub async fn reset_batch(@database.DbTransaction, Int64) -> Int32
 
 pub async fn reset_job(@database.DbTransaction, Int64) -> Int32
 
 pub async fn resolve(@database.DbTransaction, Bool, @ids.Id[@ids.UserTag], Int64, Int64, @ids.Version[@ids.DiscussionStateTag]) -> Int32
 
-pub async fn retarget(@database.DbTransaction, String, String, String, Int64, Bool, Int64, @ids.Version[@ids.MergeEditTag], Int64) -> Int32
+pub async fn retarget(@database.DbTransaction, String, String, String, Int64, Bool, Int64, @ids.Version[@ids.MergeEditTag], String?) -> Int32
 
 pub async fn retire_check(@database.DbTransaction, Int64) -> Int32
 
@@ -332,7 +356,11 @@ pub async fn roots(@database.Database, Array[Int64]) -> Array[Activity]
 
 pub async fn run_job(@database.Database, Int64) -> Int32
 
-pub async fn save_result(@database.DbTransaction, String, Int64, @ids.Id[@ids.UserTag], Int64, queued~ : Bool) -> Int32
+pub async fn save_comparison(@database.DbTransaction, Int64, String, String, String, String, String, String?) -> Int32
+
+pub async fn save_result(@database.DbTransaction, String, Int64, @ids.Id[@ids.UserTag], Int64, String, queued~ : Bool) -> Int32
+
+pub async fn schedule_historical_anchor(@database.DbTransaction, Int64) -> Unit
 
 pub async fn selected_discussions(@database.Database, Int64, Array[Int64]) -> Array[Discussion]
 
@@ -346,19 +374,17 @@ pub async fn set_issue_status(@database.DbTransaction, String, @ids.Id[@ids.Issu
 
 pub async fn set_merge_status(@database.DbTransaction, String, Int64) -> Int32
 
-pub async fn set_revision(@database.DbTransaction, Int64, Bool, Int64) -> Int32
-
 pub async fn skip_queue_check(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn start_batch(@database.DbTransaction, String, Int64, Int64, Bool, Int64) -> Int32
 
-pub async fn submit_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, String) -> Int32
+pub async fn submit_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
 
 pub async fn subscribe(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Bool) -> Int32
 
 pub async fn subscription(@database.Database, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Subscription?
 
-pub async fn succeed_job(@database.DbTransaction, Int64) -> Int32
+pub async fn succeed_job(@database.DbTransaction, Int64, String, @ids.Id[@ids.UserTag]) -> Int64?
 
 pub async fn thread(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Thread?
 
@@ -384,6 +410,9 @@ pub async fn wait_done(@database.Database, Int64, Int64) -> Bool
 
 // Types and methods
 pub struct Activity {
+  before_sha : String?
+  after_sha : String?
+  push_deploy_key_id : Int64?
   id : Int64
   actor_id : @ids.Id[@ids.UserTag]?
   actor : String
@@ -416,7 +445,11 @@ pub struct BatchEntry {
   id : Int64
   number : Int64
   actor_id : @ids.Id[@ids.UserTag]
-  version : Int64
+  job_id : Int64
+  expected_head_sha : String
+  expected_target_branch : String
+  expected_edit_version : Int64
+  push_current : Bool
 }
 
 pub struct Check {
@@ -426,6 +459,7 @@ pub struct Check {
   conclusion : String
   run_number : @ids.Id[@ids.RunNumberTag]?
   last_error : String
+  candidate_sha : String?
 }
 
 pub struct Cleanup {
@@ -482,6 +516,8 @@ pub struct Discussion {
   author_id : @ids.Id[@ids.UserTag]?
   reply_count : Int64
   anchor : @model.DiffAnchor?
+  remapping : Bool
+  display_anchor : @model.DiffAnchor?
 }
 
 pub struct DiscussionState {
@@ -556,7 +592,11 @@ pub struct Job {
 
 pub struct JobState {
   actor_id : @ids.Id[@ids.UserTag]
-  version : Int64
+  job_id : Int64
+  expected_head_sha : String
+  expected_target_branch : String
+  expected_edit_version : Int64
+  push_current : Bool
   result_sha : String
 }
 
@@ -574,7 +614,14 @@ pub(all) struct MergeRequest {
   target : String
   draft : Bool
   status : String
-  version : Int64
+  range_activity_id : Int64
+  merge_tree_sha : String?
+  review_diff_hash : String?
+  block_reason : String
+  head_sha : String?
+  target_sha : String?
+  merge_base_sha : String?
+  test_merge_sha : String?
   merged_sha : String
   merged_by : @moonhub_domain.UserSummary?
   job_status : String
@@ -649,6 +696,18 @@ pub struct RefActor {
   actor_id : @ids.Id[@ids.UserTag]
 }
 
+pub struct Remap {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  team_id : Int64
+  owner : String
+  name : String
+  base : String
+  head : String
+  token : Int64
+  failures : Int32
+}
+
 pub struct ResultEntry {
   job_id : @ids.Id[@ids.JobTag]
   job_key : String
@@ -674,6 +733,9 @@ pub struct Rule {
   required_approvals : Int64
   allow_self_approval : Bool
   merge_queue : @v1.MergeQueuePolicy?
+  dismiss_stale_approvals : Bool
+  require_last_push_approval : Bool
+  check_policy : String
 }
 
 pub struct Run {

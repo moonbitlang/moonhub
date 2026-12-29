@@ -2,13 +2,14 @@
 pub async fn with_repository_test_app(
   f : async (Int32, @database.Database, String, @http.Cookie, @http.Cookie) -> Unit,
   moondiff~ : Bool = false,
+  legacy~ : Bool = false,
   job_git_binary~ : String = "/usr/local/bin/moonhub",
   diff_executor? : @gitops.DiffExecutor,
   release_origin~ : String = "https://moonhub.test",
   git_https_origin~ : String? = None,
   body_read_started? : @async.Semaphore,
 ) -> Unit {
-  @db_test.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(legacy~, pool => {
     @test_support.with_git_test_repo((root, _) => {
       let cookies = pool.with_transaction(tx => {
         [

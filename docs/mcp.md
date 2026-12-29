@@ -105,15 +105,15 @@ repository access. Tool names have the prefix `moonhub_`:
 
 | Permission | Tool suffixes |
 | --- | --- |
-| `read` | `get_user`, `list_repositories`, `get_repository`, `list_branch_protection`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `get_merge_request_checks`, `wait_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `watch_run`, `get_run_logs`, `list_inbox` |
-| `write` | `create_repository`, `set_branch_protection`, `remove_branch_protection`, `mark_notification_read`, `create_issue`, `comment_issue`, `edit_issue`, `close_issue`, `reopen_issue`, `create_merge_request`, `comment_merge_request`, `edit_merge_request`, `reply_merge_discussion`, `resolve_merge_discussion`, `reopen_merge_discussion` |
+| `read` | `get_user`, `list_repositories`, `get_repository`, `list_branch_protection`, `list_repository_branches`, `get_repository_tree`, `get_repository_file`, `list_repository_commits`, `list_merge_requests`, `get_merge_request`, `get_merge_request_diff`, `list_merge_request_commits`, `get_merge_request_checks`, `wait_merge_request_checks`, `list_merge_discussions`, `list_issues`, `get_issue`, `list_runs`, `get_run`, `watch_run`, `get_run_logs`, `list_inbox` |
+| `write` | `create_repository`, `set_branch_protection`, `remove_branch_protection`, `mark_notification_read`, `create_issue`, `comment_issue`, `edit_issue`, `close_issue`, `reopen_issue`, `create_merge_request`, `comment_merge_request`, `review_merge_request`, `request_merge_review`, `edit_merge_request`, `reply_merge_discussion`, `resolve_merge_discussion`, `reopen_merge_discussion` |
 | `execute` | `create_run`, `rerun_run`, `cancel_run`, `approve_merge_checks` |
 | `merge` | `merge_merge_request` |
 | `ssh` | `list_ssh_keys`, `add_ssh_key`, `revoke_ssh_key` |
 
 `execute` and `merge` each include `write` but are independent. Tokens
 never create repository roles. MR creation does not approve CI. Merging needs
-manager access, an explicitly observed MR version and passing branch checks.
+manager access, the observed `sha` and `target` and passing branch checks.
 Edits use `edit_version`; discussion resolution uses `state_version`.
 Reload current state after stale-version errors.
 
@@ -136,13 +136,16 @@ from the list's decimal-string `id`.
 seconds. Each call polls until it returns a terminal result or `timed_out`.
 For a completed run, read `result.run.conclusion` to determine success.
 Deployment approval returns `blocked`. An MR wait returns `ready` or
-`blocked`; pass the observed `version` on a follow-up wait to detect a
-changed MR comparison. An authorization change interrupts the wait.
+`blocked`; pass the observed `sha` and `target` on a follow-up wait. A new
+head yields `stale_head`, retargeting yields `stale_target`, and advancing only
+the target tip keeps the wait on current checks. An authorization change interrupts the wait.
 
 The branch protection tools require repository team owner or administrator
 access. `moonhub_list_branch_protection` takes `repository`. The set and remove
 tools also require the exact `branch`. Setting preserves an omitted queue and
 requires `required_approvals`, `allow_self_approval` and `required_checks`.
+Optional boolean fields `dismiss_stale_approvals` and
+`require_last_push_approval` preserve saved values when omitted.
 See [Manage branch protection](cli.md#manage-branch-protection) for the policy
 fields and selector syntax.
 
@@ -164,7 +167,7 @@ argument schemas expose this distinction directly to agents.
 MR objects in tool results include `closing_issue_numbers` (decimal strings
 parsed from the description). Inspect this field with `moonhub_get_merge_request`
 before invoking `moonhub_merge_merge_request` with explicit user intent. Pass the
-observed `edit_version` alongside `version` to confirm a nonempty declaration;
+observed `edit_version` alongside `sha` and `target` to confirm a nonempty declaration;
 missing or stale metadata confirmation is rejected. A successful
 merge closes existing open issues in the same repository; missing/already closed
 issues are skipped. Submission queues a merge and does not itself close anything.
@@ -174,16 +177,22 @@ the declarations. See [closing directives](collaboration.md#issues).
 
 `moonhub_edit_merge_request` accepts optional `title`, `description` and `target`;
 at least one must be supplied. Omitted metadata is preserved. A target change is
-allowed only on an open MR with no merge queued/running and creates a new revision
+allowed only on an open MR with no merge queued/running and changes the comparison
 even if both target branches have the same commit. Old reviews and check results
 no longer apply; new checks follow the new target's protection rules. The write
 invocation does not grant execution approval. Retrying the same target with the
 current `edit_version` is a no-op unless metadata also changes.
-`moonhub_get_merge_request_diff` returns the target branch saved with its selected
-revision in `target`, including when an older version is requested.
+`moonhub_get_merge_request_diff` and `moonhub_list_merge_request_commits` use the
+current comparison by default. Supply `base_sha`, `head_sha`, `target` and
+optional `target_sha` for a fixed range, or `commit` for a single commit.
+
+Use `moonhub_review_merge_request` with the observed `commit_id`,
+`merge_base_sha`, `target` and `decision`. Use `moonhub_request_merge_review`
+with `reviewer` for a review request. Execution approval requires a separate
+`moonhub_approve_merge_checks` call with `sha`, `target` and `check_generation`.
 
 `moonhub_comment_merge_request` only posts comments. It rejects review
-decisions. Supply `path`, `side` and `start_line` together for inline comments.
+decisions. Supply the observed range, `path`, `side` and `start_line` for inline comments.
 Omit `end_line` for a single line. Structured diff options require all three
 IDs (`document_id`, `file_id`, `hunk_id`). Issue assignment and branch
 protection use the same [omission and null rules](api.md#native-collaboration-writes)
@@ -198,11 +207,11 @@ Pass `discussion` to `moonhub_list_merge_discussions` to return a full
 bodies. In this mode `page` selects a 50-reply page in chronological order, and
 `has_more` reports whether another reply page exists.
 
-Use `moonhub_get_merge_request_checks` to read a comparison version,
+Use `moonhub_get_merge_request_checks` to read `head`, `base`, `candidate_sha`,
 individual checks, and `merge_readiness` in the same shape as
 [the REST checks endpoint](cli.md#wait-for-ci-and-merge-readiness).
-Poll while readiness is `waiting` and keep the first observed `version`.
-On a version change, inspect the new comparison before proceeding.
+Poll while readiness is `waiting` and track `head.sha` and `base.ref`.
+Inspect a changed comparison before proceeding.
 A `blocked` response includes a stable code and a human-readable reason.
 
 Run details include `run_id`, `run_attempt` and job `attempt_id`, `reused_from`,

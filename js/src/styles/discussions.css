@@ -77,7 +77,7 @@ body:has(.repository-shell) .mr-branch-fields {
   font-size: 12px;
 }
 
-.mr-version-form {
+.mr-comparison-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -86,9 +86,9 @@ body:has(.repository-shell) .mr-branch-fields {
   font-size: 12px;
   margin: 12px 0;
 }
-.mr-version-form input { width: 72px; }
-.mr-version-form select { min-width: 144px; width: auto; max-width: 260px; }
-.mr-version-form label { display: inline; }
+.mr-comparison-form input { width: 72px; }
+.mr-comparison-form select { flex: 1 1 240px; min-width: 0; width: auto; max-width: 100%; }
+.mr-comparison-form label { display: inline; }
 .mr-review-actions {
   display: grid;
   gap: 16px;
@@ -321,5 +321,4 @@ body:has(.repository-shell) .discussion-description {
   .discussion-replies { padding-left: 12px; }
   .mr-discussion > summary { gap: 8px; }
 }
-.mr-comparison-form select { flex: 1 1 240px; min-width: 0; max-width: 100%; }
 .mr-commit-title { overflow-wrap: anywhere; }

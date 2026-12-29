@@ -29,11 +29,12 @@ async test "failed review keeps its body and a missing branch leaves the pull re
       alice,
     )
     assert_eq(created.code, 303)
+    let (_, posted) = review_fixture(pool, scope)
     let detail = created.headers.get("location").unwrap()
     let (empty_review, empty_page) = @web_testkit.http_post_path_with_cookie(
       port,
       detail + "/review",
-      "csrf_token=\{csrf}&version=1&decision=comment&body=+++",
+      "csrf_token=\{csrf}&decision=comment&body=+++",
       alice,
     )
     assert_eq(empty_review.code, 400)
@@ -51,15 +52,15 @@ async test "failed review keeps its body and a missing branch leaves the pull re
     let (stale_review, review_page) = @web_testkit.http_post_path_with_cookie(
       port,
       detail + "/review",
-      "csrf_token=\{csrf}&version=1&decision=approved&body=%3Cdraft%3E",
+      "csrf_token=\{csrf}&\{posted}&decision=approved&body=%3Cdraft%3E",
       alice,
     )
-    assert_eq(stale_review.code, 400)
+    assert_eq(stale_review.code, 409)
     assert_true(review_page.contains("the branches changed"))
     assert_true(review_page.contains("data-review-reopen"))
     assert_true(review_page.contains("data-recovered-review-draft"))
     assert_true(review_page.contains("&lt;draft&gt;</textarea>"))
-    assert_true(review_page.contains("name=\"version\" value=\"1\""))
+    assert_true(review_page.contains("name=\"head_sha\" value=\""))
     assert_true(review_page.contains("Updating branch comparison."))
     assert_true(
       @collaboration.refresh_next_merge_request(
@@ -94,7 +95,7 @@ async test "failed review keeps its body and a missing branch leaves the pull re
     let unchanged = @collaboration.require_merge_request(pool, scope, 1L)
     assert_eq(unchanged.status, "closed")
     assert_eq(unchanged.edit_version, closed.edit_version)
-    assert_eq(unchanged.version, closed.version)
+    assert_eq(unchanged.range_activity_id, closed.range_activity_id)
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/feature", latest]))
     let (reopened, _) = @web_testkit.http_post_path_with_cookie(
       port,
@@ -197,6 +198,7 @@ async test "MR workflow settings and execution approval require current authoriz
       bob,
     )
     assert_eq(created.code, 303, msg=body)
+    let (coords, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/1"
     let (_, member_page) = @web_testkit.http_get_path_with_cookie(
       port, detail, bob,
@@ -217,7 +219,7 @@ async test "MR workflow settings and execution approval require current authoriz
       @web_testkit.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "csrf_token=\{member_csrf}&version=1",
+        "csrf_token=\{member_csrf}&\{posted}",
         bob,
       ).0.code,
       403,
@@ -233,7 +235,7 @@ async test "MR workflow settings and execution approval require current authoriz
       @web_testkit.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "version=1",
+        "\{posted}",
         alice,
       ).0.code,
       403,
@@ -241,7 +243,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let (blocked, current) = @web_testkit.http_post_path_with_cookie(
       port,
       detail + "/merge",
-      "csrf_token=\{manager_csrf}&version=1",
+      "csrf_token=\{manager_csrf}&\{posted}",
       alice,
     )
     assert_eq(blocked.code, 400)
@@ -255,13 +257,13 @@ async test "MR workflow settings and execution approval require current authoriz
       @web_testkit.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "csrf_token=\{manager_csrf}&version=1",
+        "csrf_token=\{manager_csrf}&\{posted}",
         alice,
       ).0.code,
       303,
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
-    let checks_url = detail + "?tab=discussion&version=1"
+    let checks_url = detail + "?tab=discussion&\{coords}"
     let (_, queued) = @web_testkit.http_get_path_with_cookie(
       port, checks_url, alice,
     )
@@ -273,7 +275,7 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(run_page.contains("Pull request #1"))
     assert_true(
       run_page.contains(
-        "/alice/demo/merge-requests/1?tab=discussion&amp;version=1#pr-checks",
+        "/alice/demo/merge-requests/1?tab=checks&amp;\{escaped_coords(coords)}#pr-checks",
       ),
     )
     let run_url = "/alice/demo/pipelines/1"
@@ -328,7 +330,10 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(rollup.contains(">Protocol fixture / coverage</span>"))
     assert_true(rollup.contains("data-state=\"missing\" data-tone=\"failed\""))
     assert_true(rollup.contains("#job-"))
-    assert_true(rollup.contains("?tab=discussion&amp;version=1#pr-checks"))
+    let ordinary = coords.split_once("&target_sha=").unwrap().0.to_owned()
+    assert_true(
+      rollup.contains("?tab=checks&amp;\{escaped_coords(ordinary)}#pr-checks"),
+    )
     assert_false(rollup.contains(rerun_label))
 
     let coordinator = @runtime.Coordinator::new(pool)
@@ -436,10 +441,10 @@ async test "MR workflow settings and execution approval require current authoriz
       @web_testkit.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "csrf_token=\{manager_csrf}&version=1",
+        "csrf_token=\{manager_csrf}&\{posted}",
         alice,
       ).0.code,
-      400,
+      409,
     )
     assert_true(
       @collaboration.refresh_next_merge_request(
@@ -450,10 +455,10 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     let (_, historical) = @web_testkit.http_get_path_with_cookie(
       port,
-      detail + "?version=1",
+      detail + "?\{coords}",
       alice,
     )
-    assert_true(historical.contains("Viewing an older version"))
+    assert_true(historical.contains("Viewing a saved comparison"))
     assert_false(historical.contains(">Approve and run checks</button>"))
     assert_eq(
       @web_testkit.http_get_path_with_cookie(
@@ -507,9 +512,12 @@ async test "automatically discovered workflows appear as optional in the MR page
       pool, scope, dir, actor, "Automatic", "", "feature", "master", false,
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
+    let (coords, _) = review_fixture(pool, scope)
     assert_false(@collaboration.merge_checks(pool, mr)[0].required)
     let (response, page) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1?tab=discussion&version=1", alice,
+      port,
+      "/alice/demo/merge-requests/1?tab=discussion&\{coords}",
+      alice,
     )
     assert_eq(response.code, 200)
     assert_true(page.contains("Optional for merge"))
@@ -526,7 +534,7 @@ async test "automatically discovered workflows appear as optional in the MR page
 }
 
 ///|
-async test "Conversation retains preparation failures without runs and checks actions use versioned anchors" {
+async test "Conversation retains preparation failures without runs and checks actions use SHA anchors" {
   @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -564,6 +572,7 @@ async test "Conversation retains preparation failures without runs and checks ac
       ),
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
+    let (coords, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/1"
     let (_, html) = @web_testkit.http_get_path_with_cookie(port, detail, alice)
     assert_true(html.contains("id=\"pr-checks\""))
@@ -573,20 +582,20 @@ async test "Conversation retains preparation failures without runs and checks ac
     assert_true(html.contains("Refresh checks"))
     assert_true(html.contains("Approve and run checks"))
     assert_true(!html.contains("/pipelines/1"))
-    assert_true(!html.contains(">Checks</a>"))
+    assert_true(html.contains(">Checks</a>"))
     let csrf = @web_testkit.extract_attr(
       html, "name=\"csrf_token\"", "value=\"",
     )
     let (approved, _) = @web_testkit.http_post_path_with_cookie(
       port,
-      detail + "/approve-checks?tab=discussion&version=1",
-      "csrf_token=\{csrf}&version=1",
+      detail + "/approve-checks?tab=discussion&\{coords}",
+      "csrf_token=\{csrf}&\{posted}",
       alice,
     )
     assert_eq(approved.code, 303)
     assert_eq(
       approved.headers.get("location"),
-      Some(detail + "?tab=discussion&version=1#pr-checks"),
+      Some(detail + "?tab=checks&\{coords}#pr-checks"),
     )
     let (_, contributor_page) = @web_testkit.http_get_path_with_cookie(
       port, detail, bob,
@@ -596,7 +605,7 @@ async test "Conversation retains preparation failures without runs and checks ac
 }
 
 ///|
-async test "failed historical review preserves original version and decision in a reopened dialog" {
+async test "failed historical review preserves the reviewed range and decision in a reopened dialog" {
   @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, {
@@ -616,6 +625,7 @@ async test "failed historical review preserves original version and decision in 
         false,
       ),
     )
+    let (coords, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/1"
     let (_, initial) = @web_testkit.http_get_path_with_cookie(
       port, detail, alice,
@@ -629,21 +639,21 @@ async test "failed historical review preserves original version and decision in 
     reconcile_direct_branch_change(pool, root, 1L)
     let (response, html) = @web_testkit.http_post_path_with_cookie(
       port,
-      detail + "/review?tab=changes&version=1",
-      "csrf_token=\{csrf}&version=1&decision=approved&body=%3Cdraft%3E",
+      detail + "/review?tab=changes&\{coords}",
+      "csrf_token=\{csrf}&\{posted}&decision=approved&body=%3Cdraft%3E",
       alice,
     )
-    assert_eq(response.code, 400)
+    assert_eq(response.code, 409)
     assert_true(html.contains("<dialog id=\"mr-review-form\""))
     assert_true(html.contains("data-review-reopen"))
-    assert_true(html.contains("This draft belongs to v1."))
+    assert_true(html.contains("This comparison is no longer current."))
     assert_true(html.contains("&lt;draft&gt;</textarea>"))
-    assert_true(html.contains("name=\"version\" value=\"1\""))
+    assert_true(html.contains("name=\"head_sha\" value=\""))
     assert_true(html.contains("value=\"approved\" selected"))
     assert_true(html.contains("disabled=\"\">Submit review"))
     assert_eq(
       response.headers.get("x-moonhub-recovery-location"),
-      Some(detail + "?tab=changes&version=1"),
+      Some(detail + "?tab=changes&\{coords}"),
     )
   })
 }

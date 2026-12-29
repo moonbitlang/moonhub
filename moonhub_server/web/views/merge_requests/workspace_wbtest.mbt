@@ -14,6 +14,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         pool, scope, dir, actor, "Workspace HTTP", "", "paged-head", "paged-base",
         false,
       )
+      let (coords, posted) = review_fixture(pool, scope)
       let url = "/alice/demo/merge-requests/1"
       let manifest = executor.manifest(dir, base, head, page=2)
       let file = manifest.files
@@ -22,7 +23,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         .unwrap()
       let (index, body) = @web_testkit.http_get_path_with_cookie(
         port,
-        url + "/diff/files?version=1&page=2",
+        url + "/diff/files?\{coords}&page=2",
         cookie,
       )
       assert_eq(index.code, 200)
@@ -30,13 +31,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(body.contains(file.id))
       let (denied, _) = @web_testkit.http_get_path_with_cookie(
         port,
-        url + "/diff/files?version=1",
+        url + "/diff/files?\{coords}",
         outsider,
       )
       assert_eq(denied.code, 404)
       let (_, html) = @web_testkit.http_get_path_with_cookie(
         port,
-        url + "?tab=changes&version=1&page=2",
+        url + "?tab=changes&\{coords}&page=2",
         cookie,
       )
       assert_true(html.contains("data-repo-url=\"/alice/demo\""))
@@ -47,7 +48,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       let token = @web_testkit.extract_attr(
         html, "name=\"csrf_token\"", "value=\"",
       )
-      let form = "version=1&page=2&file_id=\{file.id}&viewed=true&format=json"
+      let form = "\{posted}&page=2&file_id=\{file.id}&viewed=true&format=json"
       let (csrf, _) = @web_testkit.http_post_path_with_cookie(
         port,
         url + "/viewed",
@@ -65,7 +66,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       let (wrong_page, _) = @web_testkit.http_post_path_with_cookie(
         port,
         url + "/viewed",
-        "csrf_token=\{token}&version=1&page=1&file_id=\{file.id}&viewed=true",
+        "csrf_token=\{token}&\{posted}&page=1&file_id=\{file.id}&viewed=true",
         cookie,
       )
       assert_eq(wrong_page.code, 404)
@@ -76,10 +77,10 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         @gitops.diff_options(mode="line", context_lines=23),
       )
       let hunk = result.document.unwrap().sections[0].hunks[0]
-      let rejected_form = "csrf_token=\{token}&version=1&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
+      let rejected_form = "csrf_token=\{token}&\{posted}&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
       let (rejected, recovery) = @web_testkit.http_post_path_with_cookie(
         port,
-        url + "/inline-comment?tab=changes&version=1",
+        url + "/inline-comment?tab=changes&\{coords}",
         rejected_form,
         cookie,
       )
@@ -100,7 +101,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         .replace_all(old="body=+++", new="body=Keep+my+inline+draft")
       let (unavailable, draft) = @web_testkit.http_post_path_with_cookie(
         port,
-        url + "/inline-comment?tab=changes&version=1",
+        url + "/inline-comment?tab=changes&\{coords}",
         missing_file_form,
         cookie,
       )
@@ -113,7 +114,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(
         draft.contains("Saved location: z-add.txt · new lines 1–1"),
       )
-      assert_true(draft.contains("name=\"version\" value=\"1\""))
+      assert_true(draft.contains("name=\"head_sha\" value=\"\{head}\""))
+      assert_true(draft.contains("name=\"base_sha\" value=\"\{base}\""))
+      assert_true(
+        draft.contains(
+          "href=\"\{url}?tab=changes&amp;\{escaped_coords(coords)}&amp;commit=\"",
+        ),
+      )
       assert_true(draft.contains("name=\"file_id\" value=\"\{missing_file}\""))
       assert_true(draft.contains(">Keep my inline draft</textarea>"))
       assert_true(draft.contains(">Back to changes</a>"))
@@ -128,7 +135,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         actor,
         mr,
         dir,
-        1L,
+        Activity(1L),
         None,
         "z-add.txt",
         "new",
@@ -162,7 +169,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         )
       }
       let endpoint = url +
-        "/diff/discussions?version=1&page=2&file_id=" +
+        "/diff/discussions?\{coords}&page=2&file_id=" +
         file.id
       let (threads, fragments) = @web_testkit.http_get_path_with_cookie(
         port, endpoint, cookie,
@@ -221,6 +228,101 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
 }
 
 ///|
+async test "ordinary links and Viewed survive target advances while historical tips remain exact" {
+  let executor = @gitops.DiffExecutor::new()
+  @web_testkit.with_repository_test_app(
+    (port, pool, root, cookie, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let scope = @repository.repository_scope(pool, actor, repo)
+      let dir = repo.git_dir(root)
+      let base = @gitops.branch_sha(dir, "master")
+      let head = @test_support.merge_test_commit(
+        dir, "feature", base, "topic\n",
+      )
+      let mr = @collaboration.create_merge_request(
+        pool, scope, dir, actor, "Target advances", "", "feature", "master", false,
+      )
+      let b = @test_support.merge_test_commit(dir, "master", base, "middle\n")
+      let mid = @collaboration.refresh_merge_request(pool, scope, dir, mr)
+      let path = "/alice/demo/merge-requests/1"
+      let coords = "base_sha=\{base}&head_sha=\{head}&target=master"
+      let (_, html) = @web_testkit.http_get_path_with_cookie(
+        port,
+        path + "?tab=changes",
+        cookie,
+      )
+      let token = @web_testkit.extract_attr(
+        html, "name=\"csrf_token\"", "value=\"",
+      )
+      assert_true(
+        html.contains("?tab=commits&amp;" + escaped_coords(coords) + "\""),
+      )
+      assert_true(
+        html.contains(
+          "data-draft-range=\"&amp;" + escaped_coords(coords) + "\"",
+        ),
+      )
+      assert_false(html.contains("target_sha=" + b))
+      let prepared = @collaboration.prepare_anchored_merge_discussion(
+        pool,
+        scope,
+        actor,
+        mid,
+        dir,
+        Coordinates(base, head, "master", None),
+        None,
+        "README.md",
+        "new",
+        1L,
+        1L,
+        "comment",
+      )
+      ignore(@test_support.merge_test_commit(dir, "master", b, "last\n"))
+      let latest = @collaboration.refresh_merge_request(pool, scope, dir, mid)
+      let (reloaded, _) = @web_testkit.http_get_path_with_cookie(
+        port,
+        path + "?tab=commits&" + coords,
+        cookie,
+      )
+      assert_eq(reloaded.code, 200)
+      let (expired, _) = @web_testkit.http_get_path_with_cookie(
+        port,
+        path + "?tab=changes&" + coords + "&target_sha=" + b,
+        cookie,
+      )
+      assert_eq(expired.code, 404)
+      let (original, _) = @web_testkit.http_get_path_with_cookie(
+        port,
+        path + "?tab=changes&activity=" + mr.range_activity_id.to_string(),
+        cookie,
+      )
+      assert_eq(
+        original.headers.get("location"),
+        Some(path + "?tab=changes&" + coords + "&target_sha=" + base),
+      )
+      let file = executor.manifest(dir, base, head).files
+        .iter()
+        .find_first(f => f.new_path == "README.md")
+        .unwrap()
+      let (saved, _) = @web_testkit.http_post_path_with_cookie(
+        port,
+        path + "/viewed",
+        "csrf_token=\{token}&\{coords}&page=1&file_id=\{file.id}&viewed=true&format=json",
+        cookie,
+      )
+      assert_eq(saved.code, 200)
+      ignore(
+        @collaboration.create_prepared_merge_discussion(
+          pool, scope, actor, latest, prepared,
+        ),
+      )
+    },
+    diff_executor=executor,
+  )
+}
+
+///|
 async test "View file hides raw blob links on replacement-aware MR pages only" {
   @web_testkit.with_repository_test_app(
     (port, pool, root, cookie, _) => {
@@ -261,7 +363,7 @@ async test "View file hides raw blob links on replacement-aware MR pages only" {
       ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
       let (response, html) = @web_testkit.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/\{mr.number}?tab=changes&version=1",
+        "/alice/demo/merge-requests/\{mr.number}?tab=changes&base_sha=\{base}&head_sha=\{head}&target=master",
         cookie,
       )
       assert_eq(response.code, 200, msg=html)

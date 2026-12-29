@@ -78,6 +78,7 @@ async fn with_merge_check_fixture(
   source_workflow~ : String? = None,
   extra_workflows~ : Array[(String, String)] = [],
   required~ : Bool = true,
+  check_policy~ : String = "candidate",
   authorize~ : Bool = true,
 ) -> Unit {
   @test_support.with_repository_test_data((pool, root) => {
@@ -112,6 +113,7 @@ async fn with_merge_check_fixture(
           allow_self_approval: false,
           merge_queue: Clear,
         }),
+        check_policy~,
       )
     }
     let mr = @collaboration.create_merge_request(
@@ -174,7 +176,7 @@ async test "pull request workflows discover without branch rules deduplicate and
           pool,
           scope,
           mr,
-          @collaboration.merge_revision(pool, mr),
+          @collaboration.current_comparison(mr),
         ),
         "",
       )
@@ -217,7 +219,7 @@ async test "pull request execution approval survives discovery but not a new sou
         "awaiting_approval",
       )
       assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
-      @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+      @collaboration.approve_merge_checks(pool, scope, dir, actor, mr)
       poll_merge_checks(pool, root)
       let coordinator = merge_check_provider(pool)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
@@ -231,7 +233,7 @@ async test "pull request execution approval survives discovery but not a new sou
       )
       poll_merge_checks(pool, root)
       let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-      assert_eq(latest.version, mr.version + 1L)
+      assert_true(latest.head_sha != mr.head_sha)
       assert_true(coordinator.runtime.heartbeat(id, token, 1).cancel_requested)
       assert_eq(
         @collaboration.merge_checks(pool, latest)[0].state,
@@ -258,7 +260,7 @@ async test "pull request execution approval survives discovery but not a new sou
       poll_merge_checks(pool, root)
       let pushed = @collaboration.require_merge_request(pool, scope, mr.number)
       assert_eq(@collaboration.merge_checks(pool, pushed)[0].state, "queued")
-      @collaboration.edit_merge_request(pool, scope, actor, pushed, Close)
+      @collaboration.edit_merge_request(pool, scope, actor, pushed, Close(dir))
       poll_merge_checks(pool, root)
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       ignore(
@@ -313,7 +315,7 @@ async test "pull request types filter opening and fire on source update and reop
         @collaboration.merge_checks(pool, updated)[0].state,
         "awaiting_approval",
       )
-      @collaboration.edit_merge_request(pool, scope, actor, updated, Close)
+      @collaboration.edit_merge_request(pool, scope, actor, updated, Close(dir))
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       ignore(
         @collaboration.activate_merge_request(
@@ -331,7 +333,7 @@ async test "pull request types filter opening and fire on source update and reop
         scope,
         mr.number,
       )
-      @collaboration.prepare_merge_checks(pool, scope, reopened, actor~)
+      @collaboration.prepare_merge_checks(pool, scope, dir, reopened, actor~)
       poll_merge_checks(pool, root)
       assert_eq(@collaboration.merge_checks(pool, reopened)[0].state, "queued")
     },
@@ -392,7 +394,7 @@ async test "retargeting cancels old execution and rebuilds required checks with 
       @ids.MergeEditVersion::new(1L),
     )
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
-    assert_eq(current.version, 2L)
+    assert_true(current.target != mr.target)
     poll_merge_checks(pool, root)
     assert_eq(
       @collaboration.merge_checks(pool, current)[0].state,
@@ -412,10 +414,10 @@ async test "retargeting cancels old execution and rebuilds required checks with 
         pool,
         scope,
         current,
-        @collaboration.merge_revision(pool, current),
+        @collaboration.current_comparison(current),
       ).is_empty(),
     )
-    @collaboration.approve_merge_checks(pool, scope, actor, current, 2L)
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, current)
     poll_merge_checks(pool, root)
     let new_run = @runtime.list_runs(pool, actor, protocol_repo)[0]
     assert_true(new_run.number != old_run.number)
@@ -425,8 +427,8 @@ async test "retargeting cancels old execution and rebuilds required checks with 
     assert_true(old_run.context is Some({ base_ref: "master", .. }))
     assert_eq(@collaboration.merge_checks(pool, current)[0].state, "queued")
     assert_eq(
-      @runtime.merge_check_context(pool, actor, protocol_repo, new_run.number).unwrap().version,
-      2L,
+      @runtime.merge_check_context(pool, actor, protocol_repo, new_run.number).unwrap().target_branch,
+      "release",
     )
   })
 }
@@ -465,7 +467,7 @@ async test "retargeting selects the new target required workflows and reports mi
         pool,
         scope,
         mr,
-        @collaboration.merge_revision(pool, mr),
+        @collaboration.current_comparison(mr),
       ),
       "",
     )
@@ -492,13 +494,10 @@ async test "retargeting selects the new target required workflows and reports mi
         pool,
         scope,
         current,
-        @collaboration.merge_revision(pool, current),
+        @collaboration.current_comparison(current),
       ).is_empty(),
     )
-    assert_eq(
-      @collaboration.merge_checks(pool, mr, version=1L)[0].conclusion,
-      "success",
-    )
+    assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "success")
   })
 }
 
@@ -566,15 +565,9 @@ async test "busy repository write lock promptly retries the current merge check"
       ),
     )
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
-    assert_eq(current.version, mr.version + 1L)
-    assert_eq(@collaboration.merge_revision(pool, current).source_sha, next)
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      current,
-      current.version,
-    )
+    assert_true(current.head_sha != mr.head_sha)
+    assert_eq(@collaboration.current_comparison(current).source_sha, next)
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, current)
     {
       let lock = @repository.repository_write_lock(root, protocol_repo)
       defer lock.close()
@@ -604,12 +597,18 @@ async test "busy repository write lock promptly retries the current merge check"
 
 ///|
 async test "busy merge check retry preserves a newer approval's immediate polling" {
-  with_merge_check_fixture((pool, _, scope, actor, mr) => {
+  with_merge_check_fixture((pool, root, scope, actor, mr) => {
     let attempt = {
       ignore(@db_test.reset_check_poll(pool, mr.id))
       @queries.claim_check(pool, mr.id).unwrap()
     }
-    @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+    @collaboration.approve_merge_checks(
+      pool,
+      scope,
+      protocol_repo.git_dir(root),
+      actor,
+      mr,
+    )
     defer_busy_merge_check(pool, attempt)
     let deadline : Int64 = @db_test.check_poll_time(pool, mr.id)
     assert_eq(deadline, 0L)
@@ -630,8 +629,14 @@ async test "completed merge check backs off idle polling and preserves newer app
       ignore(@db_test.reset_check_poll(pool, mr.id))
       @queries.claim_check(pool, mr.id).unwrap()
     }
-    @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
-    advance_merge_check_poll(pool, attempt)
+    @collaboration.approve_merge_checks(
+      pool,
+      scope,
+      protocol_repo.git_dir(root),
+      actor,
+      mr,
+    )
+    ignore(@queries.finish_check(pool, attempt))
     let deadline : Int64 = @db_test.check_poll_time(pool, mr.id)
     assert_eq(deadline, 0L)
   })
@@ -667,6 +672,17 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
           coordinator,
           @identity.active_user_by_name(pool, "admin"),
         )
+        let (assignment, token) = claim_dag_attempt(
+          coordinator, provider_secret,
+        )
+        let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
+        assert_false(
+          coordinator.runtime.start(attempt, token, 1).cancel_requested,
+        )
+        assert_false(
+          coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
+        )
+
         let branch = if unavailable == "target" { mr.target } else { mr.source }
         let previous = @gitops.branch_sha(dir, branch)
         let next = if unavailable == "unrelated" {
@@ -699,17 +715,14 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
           mr.number,
         )
         assert_eq(@collaboration.merge_comparison_status(pending), "pending")
-        let (assignment, token) = claim_dag_attempt(
-          coordinator, provider_secret,
-        )
-        let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
-        assert_false(
-          coordinator.runtime.start(attempt, token, 1).cancel_requested,
-        )
-        assert_false(
-          coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
-        )
-
+        if unavailable != "target" {
+          assert_true(
+            coordinator.runtime.claim(second_provider, claim_request()) is None,
+          )
+          assert_true(
+            coordinator.runtime.heartbeat(attempt, token, 1).cancel_requested,
+          )
+        }
         assert_true(
           @collaboration.refresh_next_merge_request(
             pool,
@@ -730,7 +743,7 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
             "branches_unavailable"
           },
         )
-        assert_eq(missing.version, mr.version)
+        assert_eq(missing.range_activity_id, mr.range_activity_id)
         assert_true(
           @runtime.get_run(
             pool,
@@ -759,13 +772,17 @@ async test "publishing an unavailable MR comparison stops claims and renewals be
             mr.number,
           )
           assert_eq(@collaboration.merge_comparison_status(restored), "current")
-          assert_eq(restored.version, mr.version + 1L)
+          assert_true(restored.head_sha != mr.head_sha)
           assert_eq(
-            @collaboration.merge_revision(pool, restored).source_sha,
+            @collaboration.current_comparison(restored).source_sha,
             restored_sha,
           )
           assert_eq(
-            @collaboration.merge_revision(pool, restored, version=mr.version).source_sha,
+            @collaboration.comparison_for_activity(
+              pool,
+              restored,
+              version=mr.range_activity_id,
+            ).source_sha,
             previous,
           )
           assert_true(
@@ -811,7 +828,7 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
             @db_test.seed_pending_check(
               pool,
               mr.id,
-              mr.version,
+              mr.range_activity_id,
               mr.check_generation,
               path,
               state,
@@ -819,7 +836,7 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
           )
         }
 
-        let revision = @collaboration.merge_revision(pool, mr)
+        let revision = @collaboration.current_comparison(mr)
         let sha = revision.source_sha
         let zero = "0".repeat(sha.length())
         ignore(
@@ -851,15 +868,9 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
         )
         record_merge_check_ref_update(pool, actor, mr.source, zero, sha)
         try
-          @collaboration.approve_merge_checks(
-            pool,
-            scope,
-            actor,
-            mr,
-            mr.version,
-          )
+          @collaboration.approve_merge_checks(pool, scope, dir, actor, mr)
         catch {
-          @domain.BadRequest(_) => ()
+          @domain.StaleVersion(_) => ()
           err => raise err
         } noraise {
           _ => fail("check approval accepted before comparison recovery")
@@ -891,8 +902,8 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
           mr.number,
         )
         assert_eq(@collaboration.merge_comparison_status(restored), "current")
-        assert_eq(restored.version, mr.version)
-        assert_eq(@collaboration.merge_revision(pool, restored).source_sha, sha)
+        assert_eq(restored.range_activity_id, mr.range_activity_id)
+        assert_eq(@collaboration.current_comparison(restored).source_sha, sha)
         assert_true(
           @runtime.get_run(
             pool,
@@ -943,36 +954,34 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
         )
 
         poll_merge_checks(pool, root)
-        let unstarted = @collaboration.merge_checks(pool, restored).filter(check => {
-          check.run_number is None
-        })
-        assert_eq(unstarted.length(), 2)
-        for check in unstarted {
-          assert_eq(check.state, "error")
-          assert_true(check.error.contains("Approve checks again"))
+        assert_true(restored.check_generation > mr.check_generation)
+        let fresh = @collaboration.merge_checks(pool, restored)
+        assert_eq(fresh.length(), 3)
+        // This fixture restores the branch without publishing a workflow
+        // event, so the old execution grant cannot authorize the new batch.
+        for check in fresh {
+          assert_eq(check.state, "awaiting_approval", msg=check.error)
+          assert_true(check.run_number is None)
         }
-        @collaboration.approve_merge_checks(
-          pool,
-          scope,
-          actor,
-          restored,
-          restored.version,
-        )
-        assert_true(
-          @collaboration.merge_checks(pool, restored)
-          .filter(check => check.run_number is None)
-          .all(check => check.state == "pending"),
-        )
-        assert_true(
+        @collaboration.approve_merge_checks(pool, scope, dir, actor, restored)
+        poll_merge_checks(pool, root)
+        for check in @collaboration.merge_checks(pool, restored) {
+          assert_true(check.run_number is Some(n) && n.0 > 3L)
+        }
+        try
           rerun_run(
             pool,
             root,
             actor,
             protocol_repo,
             @runtime.RunNumber::new(1L),
-          ).state
-          is Queued,
-        )
+          )
+        catch {
+          @domain.BadRequest(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("obsolete run was allowed to replace a restored check")
+        }
       },
       extra_workflows=[
         ("running.yml", pull_request_workflow),
@@ -988,13 +997,13 @@ async test "same-SHA recovery fences old runs and requires fresh approval for un
 async test "MR checks pin merged trees and workflows deduplicate and gate actual merges" {
   with_merge_check_fixture((pool, root, scope, actor, mr) => {
     let dir = protocol_repo.git_dir(root)
-    let revision = @collaboration.merge_revision(pool, mr)
+    let revision = @collaboration.current_comparison(mr)
     assert_true(
       @collaboration.merge_blocker(pool, scope, mr, revision).has_prefix(
         "Required check",
       ),
     )
-    try @collaboration.enqueue_merge(pool, scope, actor, mr, mr.version) catch {
+    try @collaboration.enqueue_merge(pool, scope, dir, actor, mr) catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
@@ -1032,7 +1041,7 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
     finish_merge_check(coordinator)
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "success")
     assert_eq(@collaboration.merge_blocker(pool, scope, mr, revision), "")
-    @collaboration.enqueue_merge(pool, scope, actor, mr, mr.version)
+    @collaboration.enqueue_merge(pool, scope, dir, actor, mr)
     assert_true(@collaboration.run_next_merge_job(pool, root))
     let merged = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged", msg=merged.job_error)
@@ -1055,7 +1064,7 @@ async test "MR full reruns can use older attempts without reusing their results"
     let next = rerun_run(pool, root, actor, protocol_repo, previous.number)
     assert_eq(next.commit_sha, previous.commit_sha)
     assert_eq(next.workflow_source, previous.workflow_source)
-    let revision = @collaboration.merge_revision(pool, mr)
+    let revision = @collaboration.current_comparison(mr)
     assert_false(
       @collaboration.merge_blocker(pool, scope, mr, revision).is_empty(),
     )
@@ -1251,12 +1260,12 @@ async test "MR rerun with current runner configuration adopts the new image and 
     assert_eq(rerun.commit_sha, original.commit_sha)
     assert_eq(rerun.workflow_source, original.workflow_source)
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
-    assert_eq(current.version, mr.version)
+    assert_eq(current.range_activity_id, mr.range_activity_id)
     assert_eq(
       @collaboration.merge_checks(pool, current)[0].run_number,
       Some(rerun.number),
     )
-    let revision = @collaboration.merge_revision(pool, current)
+    let revision = @collaboration.current_comparison(current)
     assert_false(
       @collaboration.merge_blocker(pool, scope, current, revision).is_empty(),
     )
@@ -1298,7 +1307,7 @@ async test "MR source changes cancel active checks and need explicit approval fo
     )
     poll_merge_checks(pool, root)
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    assert_eq(latest.version, mr.version + 1L)
+    assert_true(latest.head_sha != mr.head_sha)
     assert_eq(
       @collaboration.merge_checks(pool, latest)[0].state,
       "awaiting_approval",
@@ -1319,40 +1328,20 @@ async test "MR source changes cancel active checks and need explicit approval fo
     ignore(@db_test.add_bob_to_alice(pool))
     let bob = @identity.active_user_by_name(pool, "bob")
     try
-      @collaboration.approve_merge_checks(
-        pool,
-        scope,
-        bob,
-        latest,
-        latest.version,
-      )
+      @collaboration.approve_merge_checks(pool, scope, dir, bob, latest)
     catch {
       @domain.Forbidden(_) => ()
       err => raise err
     } noraise {
       _ => fail("member approved execution")
     }
-    try
-      @collaboration.approve_merge_checks(
-        pool,
-        scope,
-        actor,
-        latest,
-        mr.version,
-      )
-    catch {
+    try @collaboration.approve_merge_checks(pool, scope, dir, actor, mr) catch {
       @domain.StaleVersion(_) => ()
       err => raise err
     } noraise {
       _ => fail("stale approval accepted")
     }
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      latest,
-      latest.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
     poll_merge_checks(pool, root)
     finish_merge_check(coordinator)
     assert_eq(
@@ -1360,7 +1349,7 @@ async test "MR source changes cancel active checks and need explicit approval fo
         pool,
         scope,
         latest,
-        @collaboration.merge_revision(pool, latest),
+        @collaboration.current_comparison(latest),
       ),
       "",
     )
@@ -1374,7 +1363,7 @@ async test "MR draft close and policy changes fence queued checks immediately" {
     let dir = protocol_repo.git_dir(root)
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
-    @collaboration.edit_merge_request(pool, scope, actor, mr, Draft)
+    @collaboration.edit_merge_request(pool, scope, actor, mr, Draft(dir))
     assert_true(
       coordinator.runtime.claim(provider_secret, claim_request()) is None,
     )
@@ -1396,16 +1385,10 @@ async test "MR draft close and policy changes fence queued checks immediately" {
       ),
     )
     let ready = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      ready,
-      ready.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, ready)
     poll_merge_checks(pool, root)
     finish_merge_check(coordinator)
-    @collaboration.edit_merge_request(pool, scope, actor, ready, Close)
+    @collaboration.edit_merge_request(pool, scope, actor, ready, Close(dir))
     let closed = @collaboration.require_merge_request(pool, scope, mr.number)
     ignore(
       @collaboration.activate_merge_request(
@@ -1424,16 +1407,10 @@ async test "MR draft close and policy changes fence queued checks immediately" {
         pool,
         scope,
         reopened,
-        @collaboration.merge_revision(pool, reopened),
+        @collaboration.current_comparison(reopened),
       ).is_empty(),
     )
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      reopened,
-      reopened.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, reopened)
     poll_merge_checks(pool, root)
     @collaboration.save_branch_rule(
       pool,
@@ -1468,7 +1445,7 @@ async test "MR worker and merge worker reject changed target and revoked permiss
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
     finish_merge_check(coordinator)
-    @collaboration.enqueue_merge(pool, scope, actor, mr, mr.version)
+    @collaboration.enqueue_merge(pool, scope, dir, actor, mr)
     let old = @gitops.branch_sha(dir, "master")
     let tree = @gitops.merge_git(dir, ["rev-parse", old + "^{tree}"])
       .trim()
@@ -1487,13 +1464,14 @@ async test "MR worker and merge worker reject changed target and revoked permiss
     )
     poll_merge_checks(pool, root)
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    assert_eq(latest.version, mr.version + 1L)
+    assert_true(latest.target_sha != mr.target_sha)
+    assert_eq(latest.head_sha, mr.head_sha)
     assert_false(
       @collaboration.merge_blocker(
         pool,
         scope,
         latest,
-        @collaboration.merge_revision(pool, latest),
+        @collaboration.current_comparison(latest),
       ).is_empty(),
     )
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
@@ -1502,15 +1480,9 @@ async test "MR worker and merge worker reject changed target and revoked permiss
       protocol_repo,
       @runtime.RunNumber::new(2L),
     )
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      latest,
-      latest.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
     // Exercise revoked authorization on a fresh approved generation.
-    @collaboration.edit_merge_request(pool, scope, actor, latest, Draft)
+    @collaboration.edit_merge_request(pool, scope, actor, latest, Draft(dir))
     let draft = @collaboration.require_merge_request(pool, scope, mr.number)
     ignore(
       @collaboration.activate_merge_request(
@@ -1524,13 +1496,7 @@ async test "MR worker and merge worker reject changed target and revoked permiss
       ),
     )
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      latest,
-      latest.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
     @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
     poll_merge_checks(pool, root)
     assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "error")
@@ -1587,7 +1553,7 @@ async test "MR required workflows fail closed when config is absent and manager 
         pool,
         scope,
         latest,
-        @collaboration.merge_revision(pool, latest),
+        @collaboration.current_comparison(latest),
       ).is_empty(),
     )
     poll_merge_checks(pool, root)
@@ -1610,7 +1576,7 @@ async test "pull request required checks keep the merge gate and target advances
           pool,
           scope,
           mr,
-          @collaboration.merge_revision(pool, mr),
+          @collaboration.current_comparison(mr),
         ).has_prefix("Required check"),
       )
       let target = @gitops.branch_sha(dir, "master")
@@ -1625,7 +1591,8 @@ async test "pull request required checks keep the merge gate and target advances
       ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", next]))
       poll_merge_checks(pool, root)
       let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-      assert_eq(latest.version, mr.version + 1L)
+      assert_true(latest.target_sha != mr.target_sha)
+      assert_eq(latest.head_sha, mr.head_sha)
       assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "queued")
       assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
       finish_merge_check(coordinator)
@@ -1634,7 +1601,7 @@ async test "pull request required checks keep the merge gate and target advances
           pool,
           scope,
           latest,
-          @collaboration.merge_revision(pool, latest),
+          @collaboration.current_comparison(latest),
         ),
         "",
       )
@@ -1671,7 +1638,7 @@ async test "reopening discovers source changes made while closed as reopened the
     (pool, root, scope, actor, mr) => {
       let dir = protocol_repo.git_dir(root)
       poll_merge_checks(pool, root)
-      @collaboration.edit_merge_request(pool, scope, actor, mr, Close)
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Close(dir))
       ignore(
         merge_check_commit(
           dir,
@@ -1698,7 +1665,7 @@ async test "reopening discovers source changes made while closed as reopened the
         scope,
         mr.number,
       )
-      assert_eq(reopened.version, mr.version + 1L)
+      assert_true(reopened.head_sha != mr.head_sha)
       assert_eq(@collaboration.merge_checks(pool, reopened).length(), 1)
       ignore(
         merge_check_commit(
@@ -1803,7 +1770,7 @@ async test "oversized workflow records a preparation error without starving requ
         pool,
         scope,
         mr,
-        @collaboration.merge_revision(pool, mr),
+        @collaboration.current_comparison(mr),
       ),
       "",
     )
@@ -1816,7 +1783,7 @@ async test "reopening observes source before a subsequent push triggers synchron
     (pool, root, scope, actor, mr) => {
       let dir = protocol_repo.git_dir(root)
       poll_merge_checks(pool, root)
-      @collaboration.edit_merge_request(pool, scope, actor, mr, Close)
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Close(dir))
       let closed = @collaboration.require_merge_request(pool, scope, mr.number)
       ignore(
         @collaboration.activate_merge_request(
@@ -1836,7 +1803,7 @@ async test "reopening observes source before a subsequent push triggers synchron
         dir,
         @collaboration.require_merge_request(pool, scope, mr.number),
       )
-      @collaboration.prepare_merge_checks(pool, scope, reopened, actor~)
+      @collaboration.prepare_merge_checks(pool, scope, dir, reopened, actor~)
       ignore(
         merge_check_commit(
           dir,
@@ -1881,7 +1848,7 @@ async test "proposed workflow shell and setup changes are pinned before approval
       let candidate = merge_check_snapshot(
         dir,
         mr,
-        @collaboration.merge_revision(pool, mr),
+        @collaboration.current_comparison(mr),
       )
       assert_eq(
         @gitops.merge_git(dir, [
@@ -1893,7 +1860,7 @@ async test "proposed workflow shell and setup changes are pinned before approval
         read_workflow_source(dir, candidate, ".github/workflows/build.yml"),
         proposed,
       )
-      @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+      @collaboration.approve_merge_checks(pool, scope, dir, actor, mr)
       poll_merge_checks(pool, root)
       let run = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_eq(run.commit_sha, candidate)
@@ -1945,8 +1912,8 @@ async test "proposed workflow shell and setup changes are pinned before approval
       )
       poll_merge_checks(pool, root)
       let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-      assert_eq(latest.version, mr.version + 1L)
-      assert_eq(@collaboration.merge_revision(pool, latest).source_sha, changed)
+      assert_true(latest.head_sha != mr.head_sha)
+      assert_eq(@collaboration.current_comparison(latest).source_sha, changed)
       assert_eq(
         @collaboration.merge_checks(pool, latest)[0].state,
         "awaiting_approval",
@@ -1988,7 +1955,7 @@ async test "invalid source workflow fails preparation without executing the targ
           pool,
           scope,
           mr,
-          @collaboration.merge_revision(pool, mr),
+          @collaboration.current_comparison(mr),
         ).is_empty(),
       )
     },
@@ -2016,13 +1983,7 @@ async test "deleting a required workflow in the source remains a blocking prepar
     )
     poll_merge_checks(pool, root)
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      latest,
-      latest.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
     poll_merge_checks(pool, root)
     let check = @collaboration.merge_checks(pool, latest)[0]
     assert_true(check.required)
@@ -2034,7 +1995,7 @@ async test "deleting a required workflow in the source remains a blocking prepar
         pool,
         scope,
         latest,
-        @collaboration.merge_revision(pool, latest),
+        @collaboration.current_comparison(latest),
       ).is_empty(),
     )
   })
@@ -2061,13 +2022,7 @@ async test "candidate discovery includes source additions and excludes optional 
       assert_eq(checks[0].workflow_path, ".github/workflows/added.yml")
       assert_false(checks[0].required)
       assert_eq(checks[0].state, "awaiting_approval")
-      @collaboration.approve_merge_checks(
-        pool,
-        scope,
-        actor,
-        latest,
-        latest.version,
-      )
+      @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
       poll_merge_checks(pool, root)
       let run = @runtime.list_runs(pool, actor, protocol_repo)[0]
       assert_eq(run.workflow_path, ".github/workflows/added.yml")
@@ -2123,7 +2078,8 @@ async test "simultaneous source and target workflow edits use their merged defin
       )
       poll_merge_checks(pool, root)
       let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-      assert_eq(latest.version, mr.version + 1L)
+      assert_true(latest.target_sha != mr.target_sha)
+      assert_eq(latest.head_sha, mr.head_sha)
       let run = @runtime.list_runs(pool, actor, protocol_repo)[0]
       let merged_workflow = source_workflow.replace_all(
         old="name: Protocol fixture",
@@ -2135,14 +2091,14 @@ async test "simultaneous source and target workflow edits use their merged defin
         read_workflow_source(dir, run.commit_sha, run.workflow_path),
         merged_workflow,
       )
-      assert_eq(@collaboration.merge_revision(pool, latest).target_sha, target)
+      assert_eq(@collaboration.current_comparison(latest).target_sha, target)
       assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "queued")
       assert_false(
         @collaboration.merge_blocker(
           pool,
           scope,
           latest,
-          @collaboration.merge_revision(pool, latest),
+          @collaboration.current_comparison(latest),
         ).is_empty(),
       )
       assert_eq(
@@ -2179,7 +2135,7 @@ async test "conflicting candidate workflow edits cannot publish a run" {
       poll_merge_checks(pool, root)
       let latest = @collaboration.require_merge_request(pool, scope, mr.number)
       assert_false(
-        @collaboration.merge_revision(pool, latest).block_reason.is_empty(),
+        @collaboration.current_comparison(latest).block_reason.is_empty(),
       )
       let check = @collaboration.merge_checks(pool, latest)[0]
       assert_eq(check.state, "error")
@@ -2220,13 +2176,7 @@ async test "required and source-added automatic workflows share the same pinned 
     )
     poll_merge_checks(pool, root)
     let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.approve_merge_checks(
-      pool,
-      scope,
-      actor,
-      latest,
-      latest.version,
-    )
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
     poll_merge_checks(pool, root)
     let runs = @runtime.list_runs(pool, actor, protocol_repo)
     assert_eq(runs.length(), 2)
@@ -2249,7 +2199,7 @@ async test "required and source-added automatic workflows share the same pinned 
       merge_check_snapshot(
         dir,
         latest,
-        @collaboration.merge_revision(pool, latest),
+        @collaboration.current_comparison(latest),
       ),
       runs[0].commit_sha,
     )
@@ -2268,7 +2218,20 @@ async test "MR run reruns preserve saved target workflow despite different candi
       let sha = merge_check_snapshot(
         dir,
         mr,
-        @collaboration.merge_revision(pool, mr),
+        @collaboration.current_comparison(mr),
+      )
+      let inputs = @collaboration.current_comparison(mr)
+      assert_true(pin_merge_check_snapshot(dir, mr, inputs, sha))
+      assert_true(
+        @queries.bind_candidate(
+          pool,
+          mr.id,
+          inputs.source_sha,
+          inputs.target_sha,
+          mr.target,
+          mr.check_generation,
+          sha,
+        ),
       )
       // Use target YAML with a candidate checkout.
       let legacy = pool.with_transaction(tx => {
@@ -2288,7 +2251,7 @@ async test "MR run reruns preserve saved target workflow despite different candi
               workflow_name: "Legacy",
               branch: "feature",
               sha,
-              pin: "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate",
+              pin: "refs/moonhub/pipelines/mr-\{check_id}",
               source: @test_support.single_job_workflow,
               definition: @workflow.parse(@test_support.single_job_workflow),
               repository: scope.repo.path(),
@@ -2325,7 +2288,7 @@ async test "previous successful MR checks cannot replace current execution appro
     @database.initialize_db(pool)
     let current = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(current.check_generation, mr.check_generation + 1L)
-    let revision = @collaboration.merge_revision(pool, current)
+    let revision = @collaboration.current_comparison(current)
     assert_true(
       @collaboration.merge_blocker(pool, scope, current, revision).has_prefix(
         "Required check",
@@ -2340,9 +2303,9 @@ async test "previous successful MR checks cannot replace current execution appro
     @collaboration.approve_merge_checks(
       pool,
       scope,
+      protocol_repo.git_dir(root),
       actor,
       current,
-      current.version,
     )
     poll_merge_checks(pool, root)
     let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -2390,10 +2353,17 @@ async test "named required jobs wait for unresolved names that can collide" {
         }),
       )
       poll_merge_checks(pool, root)
+      let mr = @collaboration.require_merge_request(pool, scope, mr.number)
       let checks = @collaboration.merge_checks(pool, mr)
       assert_eq(checks.length(), 1)
       if checks[0].state == "awaiting_approval" {
-        @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+        @collaboration.approve_merge_checks(
+          pool,
+          scope,
+          protocol_repo.git_dir(root),
+          actor,
+          mr,
+        )
         poll_merge_checks(pool, root)
       }
       let check = @collaboration.merge_checks(pool, mr)[0]
@@ -2402,7 +2372,7 @@ async test "named required jobs wait for unresolved names that can collide" {
       let (first, first_token) = claim_dag_attempt(coordinator, provider_secret)
       assert_eq(first.job.id, "required")
       ignore(complete_output_job(coordinator, first, first_token, Map([])))
-      let revision = @collaboration.merge_revision(pool, mr)
+      let revision = @collaboration.current_comparison(mr)
       let waiting = @collaboration.merge_blocker(pool, scope, mr, revision)
       assert_true(waiting.contains("Waiting for job names"), msg=waiting)
       let (plan, plan_token) = claim_dag_attempt(coordinator, provider_secret)

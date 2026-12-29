@@ -1,5 +1,5 @@
 ///|
-async test "schema 87 rejects other versions and preserves native flags on reopen" {
+async test "schema 88 rejects other versions and preserves native flags on reopen" {
   let set_schema_version_sql =
     // language = SQL
     #|UPDATE moonhub_schema
@@ -58,8 +58,8 @@ async test "schema 87 rejects other versions and preserves native flags on reope
       postgres_config=@db_test.test_database_config(group),
     )
     defer db.close()
-    initialize_db(db)
-    for version in [80L, 81L, 82L, 83L, 88L] {
+    @db_test.install_legacy_schema(db)
+    for version in [80L, 81L, 82L, 83L, 89L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -77,9 +77,9 @@ async test "schema 87 rejects other versions and preserves native flags on reope
       _ => fail("accepted schema 85 before migration")
     }
     db.batch_execute(update_moonhub_schema_sql)
-    initialize_db(db)
+    initialize_db(db, pr_ref_evidence=@db_test.fixture_pr_evidence(db))
     assert_true(db.query_one(select_admin_flag_sql).get_name("is_site_admin"))
-    assert_eq(@db_test.schema_version(db), 87L)
+    assert_eq(@db_test.schema_version(db), 88L)
     let flags = db.query_one(select_repository_sql)
     let repo_id : @domain.RepositoryId = @domain.RepositoryId::new(
       flags.get_name("id"),
@@ -139,7 +139,7 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 }
 
 ///|
-async test "schema 87 rolls back failed backfill and preserves only unambiguous historical mergers" {
+async test "schema 88 rolls back failed backfill and preserves only unambiguous historical mergers" {
   let legacy =
     // language = SQL
     #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;
@@ -166,10 +166,12 @@ async test "schema 87 rolls back failed backfill and preserves only unambiguous 
   let remove =
     // language = SQL
     #|DELETE FROM merge_activity WHERE kind = 'merged'
-  @db_test.with_ssh_test_db(fresh=true, pool => {
+  @db_test.with_ssh_test_db(legacy=true, pool => {
     pool.batch_execute(legacy)
     ignore(@db_test.disable_site_admin(pool))
-    try initialize_db(pool) catch {
+    try
+      initialize_db(pool, pr_ref_evidence=@db_test.fixture_pr_evidence(pool))
+    catch {
       @pgclient.Database(detail) => assert_eq(detail.code, Some("23514"))
       err => raise err
     } noraise {
@@ -177,10 +179,10 @@ async test "schema 87 rolls back failed backfill and preserves only unambiguous 
     }
     assert_eq(@db_test.schema_version(pool), 86L)
     pool.batch_execute(retry)
-    initialize_db(pool)
+    initialize_db(pool, pr_ref_evidence=@db_test.fixture_pr_evidence(pool))
     pool.batch_execute(remove)
     initialize_db(pool)
-    assert_eq(@db_test.schema_version(pool), 87L)
+    assert_eq(@db_test.schema_version(pool), 88L)
     assert_eq(
       pool
       .query_all(mergers)
@@ -192,5 +194,111 @@ async test "schema 87 rolls back failed backfill and preserves only unambiguous 
       }),
       [(1L, 3L), (10L, 3L)],
     )
+  })
+}
+
+///|
+async test "schema 87 reviews retain original ranges without reviving old approvals" {
+  let seed =
+    // language = SQL
+    #|UPDATE moonhub_schema SET version = 87;
+    #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, current_version)
+    #|VALUES (1, 1, 1, 'Historical', 'topic', 'main', 2);
+    #|INSERT INTO merge_revision (merge_request_id, version, source_sha, target_sha, base_sha, target_branch)
+    #|SELECT 1, i, repeat('a',40), repeat('b',40), repeat('c',40), 'main' FROM generate_series(1,2) i;
+    #|INSERT INTO merge_review VALUES (1,3,1,'approved'),(1,1,2,'withdrawn')
+  let decisions =
+    // language = SQL
+    #|SELECT decision, commit_sha, merge_base_sha, submitted_at IS NULL AS unknown_time
+    #|FROM merge_review WHERE user_id = 3 ORDER BY id
+  @db_test.with_ssh_test_db(legacy=true, pool => {
+    pool.batch_execute(seed)
+    initialize_db(pool, pr_ref_evidence=@db_test.fixture_pr_evidence(pool))
+    initialize_db(pool)
+    let rows = pool.query_all(decisions)
+    assert_eq(rows.length(), 2)
+    assert_eq((rows[0].get_name("decision") : String), "approved")
+    assert_eq((rows[0].get_name("commit_sha") : String), "a".repeat(40))
+    assert_eq((rows[0].get_name("merge_base_sha") : String), "c".repeat(40))
+    assert_true(rows[0].get_name("unknown_time"))
+    assert_eq((rows[1].get_name("decision") : String), "dismissed")
+  })
+}
+
+///|
+async test "schema 87 rejects uncertain publication and preserves reconciled pending jobs on retry" {
+  let seed =
+    // language = SQL
+    #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch,
+    #|                           current_version, edit_version)
+    #|VALUES (1, 42, 1, 'Queued', 'topic', 'main', 2, 7);
+    #|INSERT INTO merge_revision (merge_request_id, version, source_sha, target_sha, base_sha, target_branch)
+    #|SELECT 1, i, repeat('a',40), repeat('b',40), repeat('c',40), 'main' FROM generate_series(1,2) i;
+    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, version) VALUES (1,1,'opened',1);
+    #|INSERT INTO merge_job (merge_request_id, actor_id, version, status, result_sha)
+    #|VALUES (1,3,2,'running',repeat('e',40));
+    #|INSERT INTO merge_queue_entry (merge_request_id, priority) VALUES (1,12)
+  let events =
+    // language = SQL
+    #|SELECT json_build_array((SELECT count(*) FROM collaboration_event),
+    #|  (SELECT count(*) FROM pipeline_workflow_event),(SELECT count(*) FROM webhook_event))::text AS counts
+  let pending =
+    // language = SQL
+    #|UPDATE merge_job SET status='pending'
+  let stale =
+    // language = SQL
+    #|UPDATE merge_job SET result_sha=NULL, version=1
+  let reconciled =
+    // language = SQL
+    #|UPDATE merge_job SET version=2
+  let intent =
+    // language = SQL
+    #|SELECT j.job_id, j.actor_id, j.expected_head_sha, j.expected_target_branch, j.expected_edit_version,
+    #|       q.id, q.priority, (SELECT count(*) FROM merge_legacy_range) AS ranges
+    #|FROM merge_job j JOIN merge_queue_entry q USING (merge_request_id)
+    #|WHERE j.status='pending' AND j.result_sha IS NULL AND j.publication_target_sha IS NULL
+    #|  AND j.publication_order IS NULL AND q.active
+  @db_test.with_ssh_test_db(legacy=true, pool => {
+    pool.batch_execute(seed)
+    let before : String = pool.query_one(events).get_name("counts")
+    let legacy = schema_catalog(pool)
+    // Reverting to pending alone cannot disprove publication. Even identical
+    // SHAs cannot authorize an older job until its intent is reconciled.
+    for next in [pending, stale, reconciled] {
+      try
+        initialize_db(pool, pr_ref_evidence=@db_test.fixture_pr_evidence(pool))
+      catch {
+        @pgclient.Database(detail) => {
+          assert_eq(detail.code, Some("23514"))
+          assert_true(detail.message.contains("Reconcile merge job"))
+        }
+        err => raise err
+      } noraise {
+        _ => fail("accepted an unreconciled schema 87 merge job")
+      }
+      assert_eq(@db_test.schema_version(pool), 87L)
+      assert_eq(schema_catalog(pool), legacy)
+      pool.batch_execute(next)
+    }
+    initialize_db(pool, pr_ref_evidence=@db_test.fixture_pr_evidence(pool))
+    let job = pool.query_one(intent)
+    let id : Int64 = job.get_name("job_id")
+    assert_true(id > 0L)
+    assert_eq((job.get_name("actor_id") : Int64), 3L)
+    assert_eq((job.get_name("expected_head_sha") : String), "a".repeat(40))
+    assert_eq((job.get_name("expected_target_branch") : String), "main")
+    assert_eq((job.get_name("expected_edit_version") : Int64), 7L)
+    assert_eq((job.get_name("id") : Int64), 1L)
+    assert_eq((job.get_name("priority") : Int64), 12L)
+    assert_eq((job.get_name("ranges") : Int64), 2L)
+    initialize_db(pool)
+    assert_eq(@db_test.schema_version(pool), 88L)
+    assert_eq((pool.query_one(intent).get_name("job_id") : Int64), id)
+    assert_eq((pool.query_one(events).get_name("counts") : String), before)
+    @async.with_task_group(group => {
+      let fresh = @db_test.open_test_database(group, fresh=true)
+      defer fresh.close()
+      assert_eq(schema_catalog(pool), schema_catalog(fresh))
+    })
   })
 }

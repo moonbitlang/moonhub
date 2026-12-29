@@ -297,3 +297,52 @@ test "pipeline writes reject invalid field types and versions" {
     )
   }
 }
+
+///|
+test "MR code actions pin SHAs and reject legacy versions even alongside new fields" {
+  let sha = Json::string("a".repeat(40))
+  let base = Json::string("b".repeat(40))
+  assert_true(
+    (decode_write({ "sha": sha, "target": "main" }) : @v1.MergeRequestAction?)
+    is Some(_),
+  )
+  assert_true(
+    (
+      decode_write({ "sha": sha, "target": "main", "version": "9" }) :
+      @v1.MergeRequestAction?)
+    is None,
+  )
+  assert_true(
+    (
+      decode_write({
+        "commit_id": sha,
+        "merge_base_sha": base,
+        "target": "main",
+        "decision": "approved",
+      }) : @v1.ReviewRequest?)
+    is Some(_),
+  )
+  assert_true(
+    (
+      decode_write({ "version": "2", "decision": "approved" }) :
+      @v1.ReviewRequest?)
+    is None,
+  )
+  assert_true(
+    (decode_write({ "body": "hello" }) : @v1.MergeComment?) is Some(_),
+  )
+  assert_true(
+    (decode_write({ "version": "1", "body": "hello" }) : @v1.MergeComment?)
+    is None,
+  )
+  assert_true(
+    (
+      decode_write({ "sha": sha, "target": "main", "check_generation": "2" }) :
+      @v1.ApproveChecks?)
+    is Some(_),
+  )
+  assert_true(
+    (decode_write({ "sha": sha, "target": "main" }) : @v1.ApproveChecks?)
+    is None,
+  )
+}

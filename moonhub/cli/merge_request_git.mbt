@@ -201,16 +201,15 @@ async fn checkout_merge_request(
     allow_http~,
   )
   let detail : @v1.MergeRequestDetail = decode_response(result)
-  guard detail.source_sha.0 is Some(commit) else {
+  guard detail.mr.head.sha.0 is Some(commit) else {
     raise Invalid("this MR has no recorded comparison to check out")
   }
-  let source = detail.mr.source
   let sha = commit.0.0
   guard (sha.length() == 40 || sha.length() == 64) &&
     sha.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
     raise InvalidResponse
   }
-  let reference = "refs/heads/" + source
+  let reference = "refs/pull/" + number + "/head"
   ignore(local_git(["check-ref-format", reference], "invalid MR source branch"))
   let details = decode_response(request(server, token, base, None, allow_http~))
   require_matching_git_origin(repo, server, details, push=false)

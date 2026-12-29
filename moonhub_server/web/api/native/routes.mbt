@@ -409,6 +409,7 @@ let routes_module : @moonback.Module = Module(ctx => {
       )
       let body : @v1.CreateMergeRequest = read_request(
         req,
+        reject_code_version=true,
         body_limit=markdown_request_limit,
       )
       @dto.mr_response(
@@ -432,15 +433,6 @@ let routes_module : @moonback.Module = Module(ctx => {
         scope,
         @common.number(@web_context.required_param(req, "number", "MR")),
       )
-      let source_sha = if mr.version == 0L {
-        None
-      } else {
-        Some(
-          @v1.CommitId::parse(
-            @collaboration.merge_revision(pool, mr).source_sha,
-          ),
-        )
-      }
       let rows = @collaboration.list_merge_activity(pool, mr, @common.page(req))
       let compact = @dto.compact_mr(
         mr,
@@ -449,7 +441,6 @@ let routes_module : @moonback.Module = Module(ctx => {
       )
       @v1.MergeRequestDetail::{
         mr: compact.mr,
-        source_sha: Nullable(source_sha),
         reviewers: @collaboration.review_requests(pool, actor, scope, mr),
         review_candidates: @collaboration.review_candidates(
           pool, actor, scope, mr,
@@ -515,86 +506,113 @@ let routes_module : @moonback.Module = Module(ctx => {
       }
     }),
   )
-  ctx.get(
-    "/repos/:owner/:repo/mrs/:number/diff",
-    api_handler(req => {
-      let (actor, scope, _) = repository_api_actor(pool, req, "read")
-      let mr = @collaboration.require_merge_request(
-        pool,
-        scope,
-        @common.number(@web_context.required_param(req, "number", "MR")),
-      )
-      let selected = @common.number(
-        req.query().get("version").unwrap_or(mr.version.to_string()),
-      )
-      let revision = @collaboration.merge_revision(pool, mr, version=selected)
-      let (reader, git_dir) = @repository.open_repository_read(
-        pool,
-        root,
-        Some(actor),
-        scope,
-      )
-      defer reader.close()
-      let comparison = @gitops.revision_comparison(
-        git_dir,
-        revision,
-        req.query().get("commit").filter(value => !value.is_empty()),
-      )
-      let format = req.query().get("format").unwrap_or("patch")
-      guard format == "patch" || format == "structured" else {
-        raise @domain.BadRequest(message="invalid diff format")
-      }
-      let metadata = @dto.diff_metadata(
-        revision.version,
-        source_sha=revision.source_sha,
-        target_sha=revision.target_sha,
-        target=revision.target_branch,
-        base_sha=comparison.base_sha,
-        head_sha=comparison.head_sha,
-        commit=comparison.commit.map(c => c.hash),
-        parent_count=comparison.parent_count,
-      )
-      if format == "structured" {
-        let result = diff_executor.structured(
+  for operation in ["diff", "commits"] {
+    ctx.get(
+      "/repos/:owner/:repo/mrs/:number/" + operation,
+      api_handler(req => {
+        let (actor, scope, _) = repository_api_actor(pool, req, "read")
+        let mr = @collaboration.require_merge_request(
+          pool,
+          scope,
+          @common.number(@web_context.required_param(req, "number", "MR")),
+        )
+        let query = req.query()
+        let (reader, git_dir) = @repository.open_repository_read(
+          pool,
+          root,
+          Some(actor),
+          scope,
+        )
+        defer reader.close()
+        let revision = if query.get("version") is Some(legacy) {
+          guard ["base_sha", "head_sha", "target", "target_sha"].all(key => {
+            query.get(key) is None
+          }) else {
+            raise @domain.BadRequest(message="ambiguous comparison coordinates")
+          }
+          @collaboration.legacy_merge_range(pool, mr, @common.number(legacy))
+        } else {
+          @commands.mr_range(
+            git_dir,
+            pool,
+            mr,
+            query.get("base_sha"),
+            query.get("head_sha"),
+            query.get("target"),
+            query.get("target_sha"),
+          )
+        }
+        let comparison = @gitops.revision_comparison(
           git_dir,
+          revision,
+          req.query().get("commit").filter(value => !value.is_empty()),
+        )
+        let format = req.query().get("format").unwrap_or("patch")
+        guard format == "patch" || format == "structured" else {
+          raise @domain.BadRequest(message="invalid diff format")
+        }
+        let metadata = @dto.diff_metadata(
+          source_sha=revision.source_sha,
+          target_sha=revision.target_sha,
+          target=revision.target_branch,
+          base_sha=comparison.base_sha,
+          head_sha=comparison.head_sha,
+          commit=comparison.commit.map(c => c.hash),
+          parent_count=comparison.parent_count,
+        )
+        if operation == "commits" {
+          let content = @commands.mr_commits(
+            git_dir,
+            revision,
+            comparison,
+            @common.page(req),
+          )
+          ignore(repository_api_actor(pool, req, "read"))
+          @repository.require_repository_read(pool, Some(actor), scope)
+          return (@v1.DiffResponse::{ metadata, content, } : &ToJson)
+        }
+        if format == "structured" {
+          let result = diff_executor.structured(
+            git_dir,
+            comparison.base_sha,
+            comparison.head_sha,
+            @web_context.structured_diff_options(req),
+            page=@web_context.diff_page(req),
+            file_id=req.query().get("file_id").unwrap_or(""),
+          )
+          ignore(repository_api_actor(pool, req, "read"))
+          @repository.require_repository_read(pool, Some(actor), scope)
+          return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
+        }
+        let patch = @gitops.merge_git(git_dir, [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--find-renames",
+          "--unified=3",
+          "--no-color",
           comparison.base_sha,
           comparison.head_sha,
-          @web_context.structured_diff_options(req),
-          page=@web_context.diff_page(req),
-          file_id=req.query().get("file_id").unwrap_or(""),
-        )
-        ignore(repository_api_actor(pool, req, "read"))
+          "--",
+        ])
         @repository.require_repository_read(pool, Some(actor), scope)
-        return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
-      }
-      let patch = @gitops.merge_git(git_dir, [
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--find-renames",
-        "--unified=3",
-        "--no-color",
-        comparison.base_sha,
-        comparison.head_sha,
-        "--",
-      ])
-      @repository.require_repository_read(pool, Some(actor), scope)
-      (
-        @v1.DiffResponse::{ metadata, content: @v1.PatchContent::{ patch, }, } :
-        &ToJson)
-    }),
-  )
+        (
+          @v1.DiffResponse::{ metadata, content: @v1.PatchContent::{ patch, }, } :
+          &ToJson)
+      }),
+    )
+  }
   ctx.get(
     "/repos/:owner/:repo/mrs/:number/checks",
     api_handler(req => {
       let (actor, scope, _) = repository_api_actor(pool, req, "read")
-      let (version, checks, readiness) = @collaboration.observe_merge_checks(
+      let (mr, checks, readiness) = @collaboration.observe_merge_checks(
         pool,
         actor,
         scope,
         @common.number(@web_context.required_param(req, "number", "MR")),
       )
-      @dto.merge_checks_response(version, checks, readiness)
+      @dto.merge_checks_response(mr, checks, readiness)
     }),
   )
   ctx.post(
@@ -617,24 +635,43 @@ let routes_module : @moonback.Module = Module(ctx => {
       let body_limit = markdown_request_limit
       let id = @common.number(@web_context.required_param(req, "number", "MR"))
       let op : @commands.MergeAction = match action {
-        "inline-comment" => Inline(read_request(req, body_limit~))
-        "reply" => Reply(read_request(req, body_limit~))
-        "resolve-discussion" => Resolve(read_request(req, body_limit~))
-        "reopen-discussion" => ReopenDiscussion(read_request(req, body_limit~))
-        "edit" => Edit(read_request(req, body_limit~))
-        "dequeue" => Dequeue(read_request(req, body_limit~))
+        "inline-comment" =>
+          Inline(read_request(req, body_limit~, reject_code_version=true))
+        "reply" =>
+          Reply(read_request(req, body_limit~, reject_code_version=true))
+        "resolve-discussion" =>
+          Resolve(read_request(req, body_limit~, reject_code_version=true))
+        "reopen-discussion" =>
+          ReopenDiscussion(
+            read_request(req, body_limit~, reject_code_version=true),
+          )
+        "edit" => Edit(read_request(req, body_limit~, reject_code_version=true))
+        "dequeue" =>
+          Dequeue(read_request(req, body_limit~, reject_code_version=true))
         "delete-comment" => DeleteComment(read_request(req, body_limit~))
         "restore-comment" => RestoreComment(read_request(req, body_limit~))
-        "review" => Review(read_request(req, body_limit~))
-        "comment" => Comment(read_request(req, body_limit~))
-        "request-review" => Invite(read_request(req, body_limit~))
-        "merge" => Merge(read_request(req, body_limit~))
-        "jump-queue" => Jump(read_request(req, body_limit~))
-        "approve-checks" => ApproveChecks(read_request(req, body_limit~))
-        "close" => Close(read_request(req, body_limit~))
-        "reopen" => Reopen(read_request(req, body_limit~))
-        "ready" => Ready(read_request(req, body_limit~))
-        "draft" => Draft(read_request(req, body_limit~))
+        "review" =>
+          Review(read_request(req, body_limit~, reject_code_version=true))
+        "comment" =>
+          Comment(read_request(req, body_limit~, reject_code_version=true))
+        "request-review" =>
+          Invite(read_request(req, body_limit~, reject_code_version=true))
+        "merge" =>
+          Merge(read_request(req, body_limit~, reject_code_version=true))
+        "jump-queue" =>
+          Jump(read_request(req, body_limit~, reject_code_version=true))
+        "approve-checks" =>
+          ApproveChecks(
+            read_request(req, body_limit~, reject_code_version=true),
+          )
+        "close" =>
+          Close(read_request(req, body_limit~, reject_code_version=true))
+        "reopen" =>
+          Reopen(read_request(req, body_limit~, reject_code_version=true))
+        "ready" =>
+          Ready(read_request(req, body_limit~, reject_code_version=true))
+        "draft" =>
+          Draft(read_request(req, body_limit~, reject_code_version=true))
         _ => raise @domain.BadRequest(message="unsupported MR action")
       }
       match

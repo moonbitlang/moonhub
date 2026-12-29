@@ -999,7 +999,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [composerOpen, setComposerOpen] = useState(false);
   const [composer] = useState(() => document.querySelector<HTMLDivElement>("#inline-composer") ?? undefined);
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [comparisonControls] = useState(() => [...document.querySelectorAll<HTMLFormElement>(".mr-version-form")]);
+  const [comparisonControls] = useState(() => [...document.querySelectorAll<HTMLFormElement>(".mr-comparison-form")]);
   const [navigationBusy, setNavigationBusy] = useState(false);
   const personalChanges = useRef(new Set<string>());
   const filePages = useRef(new Map<string, number>());
@@ -1331,7 +1331,14 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       return remaining;
     });
     try {
-      const data = new URLSearchParams({ csrf_token: host.dataset.csrf!, version: host.dataset.version!, commit: host.dataset.commit ?? "", page: String(item.page), file_id: item.file.id, viewed: String(state), format: "json" });
+      const data = new URLSearchParams({ csrf_token: host.dataset.csrf!, commit: host.dataset.commit ?? "", page: String(item.page), file_id: item.file.id, viewed: String(state), format: "json" });
+      const range = new URL(host.dataset.endpoint!, location.href).searchParams;
+      for (const key of ["head_sha", "base_sha", "target", "target_sha"]) {
+        const value = range.get(key);
+        if (key === "target_sha" && value === null) continue;
+        if (!value) throw new Error("Reload the comparison before marking a file viewed.");
+        data.set(key, value);
+      }
       const response = await fetch(host.dataset.viewedUrl!, { method: "POST", body: data, cache: "no-store", signal: indexController.current?.signal });
       if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) throw new Error("Unable to save Viewed. Your previous state was restored; retry.");
       const saved: { file_id?: string; viewed?: boolean } = await response.json();

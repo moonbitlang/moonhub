@@ -160,7 +160,7 @@ test('MR inline drafts keep their document and source coordinates across mode ch
   await page.getByRole('link', { name: /^Conversation(?: \d+)?$/ }).click();
   // The header is shared by both tabs. Wait for the discussion page to
   // replace the diff before returning to the draft.
-  await expect(page).toHaveURL(/tab=discussion&version=1$/);
+  await expect(page).toHaveURL(/tab=discussion&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+$/);
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('main .structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.structured-toolbar')).toHaveCount(0);
@@ -1195,7 +1195,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   const anchored = new URL(page.url());
   await page.getByRole('button', { name: 'AST', exact: true }).click();
-  for (const key of ['version', 'commit', 'page', 'file_id', 'discussion', 'code']) {
+  for (const key of ['base_sha', 'head_sha', 'target', 'target_sha', 'commit', 'page', 'file_id', 'discussion', 'code']) {
     expect(new URL(page.url()).searchParams.get(key)).toBe(anchored.searchParams.get(key));
   }
   expect(new URL(page.url()).hash).toBe(anchored.hash);
@@ -1320,7 +1320,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} pagination retains o
   const manifest = JSON.parse((await host.getAttribute('data-manifest'))!);
   expect(manifest.files).toHaveLength(100);
   expect(manifest.has_more).toBe(true);
-  const identity: Record<string, string> = kind === 'MR' ? { version: '1', commit: '' } : { fixed: '1' };
+  const identity: Record<string, string> = kind === 'MR' ? { base_sha: manifest.base_sha, head_sha: manifest.head_sha, commit: '' } : { fixed: '1' };
   await page.evaluate(() => history.replaceState({ ...history.state, retained: 'view state' }, '', location.href));
   const historyBefore = await page.evaluate(() => ({ state: history.state, length: history.length }));
   let pageRequests = 0;
@@ -1408,7 +1408,7 @@ for (const kind of ['commit', 'MR'] as const) test(`${kind} native mode and filt
   url.searchParams.set('page', '2');
   if (kind === 'MR') {
     const manifest = JSON.parse((await page.locator('moonhub-structured-diff').getAttribute('data-manifest'))!);
-    url.searchParams.set('version', '1'); url.searchParams.set('commit', manifest.head_sha);
+    url.searchParams.set('commit', manifest.head_sha);
     url.searchParams.set('discussion_page', '3'); url.searchParams.set('commit_page', '2'); url.searchParams.set('filter', 'unresolved');
   }
   const context = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });

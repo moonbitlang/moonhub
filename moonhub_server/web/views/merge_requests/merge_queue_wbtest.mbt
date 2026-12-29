@@ -31,6 +31,7 @@ async test "branch protection and pull request forms configure, display and remo
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, actor, "Queued pull request", "", "queued", "master", false,
     )
+    let (_, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/\{mr.number}"
     let (_, before) = @web_testkit.http_get_path_with_cookie(
       port, detail, alice,
@@ -39,7 +40,7 @@ async test "branch protection and pull request forms configure, display and remo
     let merge_csrf = @web_testkit.extract_attr(
       before, "name=\"csrf_token\"", "value=\"",
     )
-    let fields = "csrf_token=\{merge_csrf}&version=1&edit_version=1"
+    let fields = "csrf_token=\{merge_csrf}&\{posted}&edit_version=1"
     assert_eq(
       @web_testkit.http_post_path_with_cookie(
         port,
@@ -75,7 +76,7 @@ async test "branch protection and pull request forms configure, display and remo
       @web_testkit.http_post_path_with_cookie(
         port,
         detail + "/merge",
-        "csrf_token=\{merge_csrf}&version=1&edit_version=1",
+        "csrf_token=\{merge_csrf}&\{posted}&edit_version=1",
         alice,
       ).0.code,
       303,

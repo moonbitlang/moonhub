@@ -32,14 +32,33 @@ The queue evaluates required workflow paths and `::job::` or `::check::` selecto
 
 A source update removes its obsolete entry. Closing a pull request or converting it to draft also removes it from the queue. A conflict, failed requirement, timeout or removal invalidates dependent candidates, and their active workflow runs are cancelled. A target advance rebuilds candidates whose parent is no longer correct. When the target advances to an already-tested queue commit, the next candidate can retain its results. Temporary branches disappear after their groups leave the queue, while retained pipeline runs keep their immutable checkout snapshots.
 
-Each merge batch atomically verifies source refs and moves the target to the tested tip. Git receipts allow the worker to finish recording merges after an interruption. A batch updates the target once and emits one push event.
+Before building, reusing or publishing a candidate, the queue checks the
+reviewed range against both the live target and the candidate's parent.
+With stale dismissal enabled, a changed merge base requires an identical
+full diff. If the live target changes the diff or equivalence cannot be
+established, the queue dismisses stale approvals, removes the entry,
+invalidates dependent candidates and requests a fresh comparison. Git
+execution errors stop publication and leave the entry available for retry.
+
+If only an unpublished predecessor changes the range, the affected entry
+and its followers wait. The passing prefix can still publish under the
+batch size and wait rules. If that predecessor fails or leaves the queue,
+the follower can keep its approval. This applies to Strict, Loose and
+Candidate checks. Strict also requires each source to contain the live
+target. Disabling stale dismissal leaves that requirement and the latest
+pusher rule in effect.
+
+Each batch atomically verifies source refs and moves the target to the
+tested tip. The tip job reserves the order of the batch's single push
+event before Git updates the refs. [Receipt recovery](collaboration.md#recovery)
+keeps that order even if another push reaches the branch before the worker restarts.
 
 ## CLI
 
 ```sh
 moonhub mr queue --branch main --json
-moonhub mr merge 12 --version 3 --edit-version 2
-moonhub mr jump-queue 12 --version 3 --edit-version 2
+moonhub mr merge 12 --match-head-commit "$HEAD_SHA" --target main --edit-version 2
+moonhub mr jump-queue 12 --match-head-commit "$HEAD_SHA" --target main --edit-version 2
 moonhub mr dequeue 12 --queue-entry 42
 ```
 
@@ -73,14 +92,14 @@ commits do not inherit signatures or verification status.
 
 MoonHub builds the contribution list once, when it creates a squash candidate.
 Reuse and crash recovery preserve the tested commit. A rebuild starts with the
-queued revision's source and excludes the candidate parent and each earlier
+queue entry's expected head and excludes the candidate parent and each earlier
 entry's validated original source. This excludes shared commits even if a
 squash or rebase changed their IDs. Reordering and removal change that prefix.
 
 After part of the queue publishes, the worker follows the selected merged
-groups from the current target back to the revision's saved target. Each link
+groups from the current target back to the entry's saved target. Each link
 must match the repository, branch, successful job result and MR merged SHA.
-The job version identifies the original source even if its branch moved.
+The job’s expected head SHA identifies the original source even if its branch moved.
 A gap, ambiguity, unavailable Git object or more than 100 predecessors disables
 automatic attribution for that candidate and logs a diagnostic without email.
 An ordinary target push can cause such a gap. No schema migration is required.

@@ -10,7 +10,7 @@ pub(all) struct CommentDetail {
   kind : String
   body : String
   body_truncated : Bool
-  version : RevisionVersion
+  version : Count
   created_at : String
   discussion_id : Nullable[ResourceId]
 }
@@ -28,7 +28,6 @@ pub(all) struct DiscussionMutationResult {
 #derive(ToJson, FromJson)
 pub(all) struct DiscussionSummary {
   id : ResourceId
-  version : RevisionVersion
   resolved : Bool
   state_version : DiscussionStateVersion
   root : CommentPreview
@@ -40,7 +39,6 @@ pub(all) struct DiscussionSummary {
 #derive(ToJson, FromJson)
 pub(all) struct DiscussionDetail {
   id : ResourceId
-  version : RevisionVersion
   resolved : Bool
   state_version : DiscussionStateVersion
   state_actor : String
@@ -107,7 +105,6 @@ pub impl @json.FromJson for Comparison with fn from_json(json, path) {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct DiffMetadata {
-  version : Version
   source_sha : CommitId
   target_sha : CommitId
   target : String
@@ -176,7 +173,10 @@ pub impl[T : @json.FromJson] @json.FromJson for DiffResponse[T] with fn from_jso
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct InlineComment {
-  version : Version
+  target_sha : CommitId?
+  base_sha : CommitId
+  head_sha : CommitId
+  target : String
   body : String
   commit : String?
   path : String
@@ -196,9 +196,9 @@ pub(all) struct InlineComment {
 ///|
 pub impl WriteRequest for InlineComment with fn fields() {
   [
-    "version", "body", "commit", "path", "side", "start_line", "end_line", "document_id",
-    "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests",
-    "context_lines",
+    "base_sha", "head_sha", "target", "target_sha", "body", "commit", "path", "side",
+    "start_line", "end_line", "document_id", "file_id", "hunk_id", "diff_page", "mode",
+    "ignore_comments", "ignore_tests", "context_lines",
   ]
 }
 

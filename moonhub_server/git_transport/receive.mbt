@@ -83,7 +83,13 @@ pub async fn http_receive_hook(
   }
   if phase != "check" {
     @repository.record_received_transaction(
-      pool, actor, repo, push_id, phase, updates,
+      pool,
+      actor,
+      repo,
+      push_id,
+      phase,
+      updates,
+      git_dir=".",
     )
   }
 }

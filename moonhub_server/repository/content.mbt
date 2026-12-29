@@ -201,11 +201,9 @@ async fn resolve_content_ref(
   if sha is None && revision is Some(value) && @gitops.valid_commit_sha(value) {
     // MR history already exposes these exact commits to repository readers.
     // Scope the lookup to recorded revisions because Git also retains other data.
-    let recorded = @repo_db.find_merge_revision(pool, scope.id, value)
+    let recorded = @repo_db.find_pull_request_commit(pool, scope.id, value)
       is Some(_)
-    if recorded &&
-      @gitops.commit_at_ref(git_dir, value, object_mode=RawObjects) ==
-      Some(value) {
+    if recorded {
       return Some(value)
     }
   }
@@ -213,4 +211,23 @@ async fn resolve_content_ref(
     raise @domain.NotFound(message="repository revision not found")
   }
   sha
+}
+
+///|
+// Offline maintenance. Use the same write lock as the comparison and CI
+// publishers, and resolve both repository identity and consumers under it.
+pub async fn reconcile_pull_archive(
+  pool : @database.Database,
+  root : String,
+  repo : @domain.RepoId,
+  apply~ : Bool,
+) -> (Int32, Int32) {
+  let lock = repository_write_lock(root, repo)
+  defer lock.close()
+  guard @repo_db.local_id(pool, repo.owner, repo.name) is Some(row) else {
+    raise @domain.NotFound(message="repository is not registered or ready")
+  }
+  let dir = resolve_repository_dir(root, repo)
+  let objects = @repo_db.archive_objects(pool, row.id)
+  @gitops.reconcile_pull_archive(dir, objects, apply~)
 }

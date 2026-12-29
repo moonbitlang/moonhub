@@ -19,18 +19,17 @@ pub async fn seed_event_webhook(client : @database.Database) -> Unit {
     #|  title,
     #|  source_branch,
     #|  target_branch,
-    #|  current_version
+    #|  range_activity_id
     #|)
     #|VALUES (1, 1, 2, 1, 'Change', 'source', 'master', 1);
     #|
-    #|INSERT INTO merge_revision (merge_request_id, version, source_sha, target_sha, base_sha)
-    #|VALUES (1, 1, repeat('a', 40), repeat('b', 40), repeat('c', 40));
+    #|UPDATE merge_request SET head_sha=repeat('a',40),target_sha=repeat('b',40),merge_base_sha=repeat('c',40) WHERE id=1;
     #|
     #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, version)
     #|VALUES (1, 1, 'edit', 1);
     #|
-    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, version)
-    #|VALUES (1, 2, 1, 1);
+    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by)
+    #|VALUES (1, 2, 1);
     #|
     #|INSERT INTO repository_deploy_key (id, repository_id, title, public_key, fingerprint, creator_id)
     #|VALUES (1, 1, 'test', 'fixture', 'fixture', 1);

@@ -133,13 +133,13 @@ pub fn render_structured_diff(
   progress~ : Map[String, @collaboration.FileProgress] = {},
   viewed_url~ : String = "",
   csrf~ : String = "",
-  version~ : String = "",
+  range_fields~ : @moonback.Html = Html(_ => ()),
   commit~ : String = "",
 ) -> @moonback.Html {
   let query = diff_option_query(options)
   Html(b => {
     b <+
-      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-repo-url=\"\{repo_url}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-version=\"\{version}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
+      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-repo-url=\"\{repo_url}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
     if toolbar_target.is_empty() {
       b <+ "\{render_diff_options(options, view_url)}"
     }
@@ -178,7 +178,7 @@ pub fn render_structured_diff(
           .map(entry => entry.viewed)
           .unwrap_or(false)
         b <+
-          "<form method=\"post\" action=\"\{viewed_url}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version}\"><input type=\"hidden\" name=\"commit\" value=\"\{commit}\"><input type=\"hidden\" name=\"page\" value=\"\{manifest.page.to_string()}\"><input type=\"hidden\" name=\"file_id\" value=\"\{file.id}\"><input type=\"hidden\" name=\"mode\" value=\"\{options.mode}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{options.ignore_comments.to_string()}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{options.ignore_tests.to_string()}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{options.context_lines.unwrap_or(@diff_protocol.context_lines).to_string()}\"><input type=\"hidden\" name=\"viewed\" value=\"\{(!viewed).to_string()}\"><button type=\"submit\">\{if viewed { "Mark unviewed" } else { "Mark viewed" }}</button></form>"
+          "<form method=\"post\" action=\"\{viewed_url}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">\{range_fields}<input type=\"hidden\" name=\"commit\" value=\"\{commit}\"><input type=\"hidden\" name=\"page\" value=\"\{manifest.page.to_string()}\"><input type=\"hidden\" name=\"file_id\" value=\"\{file.id}\"><input type=\"hidden\" name=\"mode\" value=\"\{options.mode}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{options.ignore_comments.to_string()}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{options.ignore_tests.to_string()}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{options.context_lines.unwrap_or(@diff_protocol.context_lines).to_string()}\"><input type=\"hidden\" name=\"viewed\" value=\"\{(!viewed).to_string()}\"><button type=\"submit\">\{if viewed { "Mark unviewed" } else { "Mark viewed" }}</button></form>"
       }
       if !single && file.old_mode != file.new_mode {
         b <+ " · Mode: \{file.old_mode} → \{file.new_mode}"

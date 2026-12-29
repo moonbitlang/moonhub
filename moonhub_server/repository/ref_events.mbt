@@ -45,12 +45,21 @@ pub async fn record_received_transaction(
   phase : String,
   updates : String,
   workflow_events~ : Bool = true,
+  git_dir? : String,
 ) -> Unit {
   let scope = repository_scope(pool, actor, repo)
   guard ref_phase(source_key, phase) is Some(phase) else { return }
   pool.with_transaction(tx => {
     let updates = parse_ref_updates(tx, scope.id, phase, updates)
-    record_comparison_refs(tx, scope.id, source_key, phase, updates)
+    record_comparison_refs(
+      tx,
+      scope.id,
+      source_key,
+      phase,
+      updates,
+      actor=actor.id,
+      git_dir?,
+    )
     record_mirror_refs(tx, scope.id, source_key, phase, updates)
     record_webhook_refs(tx, scope, User(actor.id), source_key, phase, updates)
     let enabled : Bool = @repo_db.requires_push(tx, scope.id)
@@ -110,9 +119,19 @@ pub async fn record_merged_ref(
   merge_id : Int64,
   branch : String,
   sha : String,
+  publication_order : Int64,
   previous~ : String = "",
 ) -> Unit {
-  request_comparisons_for_ref(tx, repository_id, BranchName(branch))
+  record_branch_push(
+    tx,
+    repository_id,
+    branch,
+    "merge:" + merge_id.to_string(),
+    Some(actor_id),
+    previous,
+    sha,
+    publication_order~,
+  )
   ignore(
     @repo_db.merged_ref(
       tx,
@@ -123,6 +142,7 @@ pub async fn record_merged_ref(
       sha,
       "refs/moonhub/merges/" + merge_id.to_string(),
       repository_id,
+      publication_order,
     ),
   )
 }
@@ -133,6 +153,7 @@ pub async fn recover_ref_events_locked(
   scope : RepositoryScope,
   git_dir : String,
 ) -> Unit {
+  recover_publication_locked(pool, scope, git_dir)
   recover_comparison_refs_locked(pool, scope)
   recover_mirror_refs_locked(pool, scope, git_dir)
   recover_webhook_refs_locked(pool, scope, git_dir)

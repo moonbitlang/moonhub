@@ -13,7 +13,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
       pool, scope, dir, alice, "Comments", "", "comments", "master", false,
     )
     ignore(@db_test.grant_team_membership(pool, scope.team_id, bob.id))
-    submit_merge_review(pool, alice, mr, 1L, Comment("Redundant text"))
+    submit_merge_review(pool, alice, mr, Comment("Redundant text"))
     let comment = list_merge_activity(pool, mr, 1L)[0]
     assert_eq(comment.actor_id, Some(alice.id))
     try
@@ -32,7 +32,7 @@ async test "comment deletion is scoped reversible and cannot change review decis
     } noraise {
       _ => fail("wrong comment revision accepted")
     }
-    submit_merge_review(pool, admin, mr, 1L, Approve("Reviewed"))
+    submit_merge_review(pool, admin, mr, Approve("Reviewed"))
     let approval = list_merge_activity(pool, mr, 1L)[0]
     try
       set_merge_comment_deleted(pool, scope, admin, mr, approval.id, 1L, true)
@@ -63,9 +63,9 @@ async test "comment deletion is scoped reversible and cannot change review decis
     // Use the comment revision even after the MR has advanced or closed.
     ignore(@test_support.merge_test_commit(dir, "comments", base, "updated\n"))
     let latest = refresh_merge_request(pool, scope, dir, mr)
-    assert_eq(latest.version, 2L)
+    assert_true(latest.range_activity_id != mr.range_activity_id)
     set_merge_comment_deleted(pool, scope, alice, latest, comment.id, 1L, true)
-    edit_merge_request(pool, scope, alice, latest, Close)
+    edit_merge_request(pool, scope, alice, latest, Close(dir))
     let closed = require_merge_request(pool, scope, mr.number)
     set_merge_comment_deleted(pool, scope, alice, closed, comment.id, 1L, false)
     assert_eq(

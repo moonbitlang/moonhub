@@ -1,9 +1,9 @@
 ///|
-pub async fn find_policy(
+pub async fn queue_rule(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
   branch : String,
-) -> @v1.MergeQueuePolicy? {
+) -> Rule? {
   let sql =
     // language = SQL
     #|SELECT *
@@ -11,7 +11,7 @@ pub async fn find_policy(
     #|WHERE repository_id = $1
     #|  AND branch = $2
     #|  AND merge_queue = TRUE
-  client.query_opt(sql, params=[repository_id.0, branch]).map(queue_policy)
+  client.query_opt(sql, params=[repository_id.0, branch]).map(decode_rule)
 }
 
 ///|
@@ -207,7 +207,7 @@ pub async fn fail_queued_job(
     #|UPDATE merge_job
     #|SET
     #|  status = 'failed',
-    #|  result_sha = NULL,
+    #|  result_sha = NULL, publication_target_sha = NULL, publication_order = NULL,
     #|  last_error = $1,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE merge_request_id = $2
@@ -218,14 +218,17 @@ pub async fn fail_queued_job(
 pub async fn poll_merge(
   tx : @database.DbTransaction,
   merge_id : Int64,
+  refresh : Bool,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE merge_request
-    #|SET comparison_poll_after = 0,
+    #|SET comparison_requested = CASE WHEN $2 THEN GREATEST(comparison_requested, comparison_processed + 1)
+    #|  ELSE comparison_requested END,
+    #|  comparison_poll_after = 0,
     #|  checks_poll_after = 0
     #|WHERE id = $1
-  tx.execute(sql, params=[merge_id])
+  tx.execute(sql, params=[merge_id, refresh])
 }
 
 ///|
@@ -256,6 +259,8 @@ pub async fn approved_source(
     // language = SQL
     #|SELECT a.user_id
     #|FROM merge_execution_approval a
+    #|JOIN merge_request m ON m.id = a.merge_request_id AND m.target_branch = a.target_branch
+    #|  AND m.check_generation = a.generation AND m.head_sha = a.source_sha
     #|JOIN "user" u ON u.id = a.user_id
     #|LEFT JOIN team_member tm ON tm.user_id = u.id
     #|  AND tm.team_id = $1

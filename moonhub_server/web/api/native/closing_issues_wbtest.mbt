@@ -82,10 +82,36 @@ async test "MR API exposes closing declarations through create read edit list an
     )
     assert_eq(status, 200)
     assert_true(data is { "closing_issue_numbers": [String("2")], .. })
+    let head = @gitops.branch_sha(dir, "closing")
+    let base = @gitops.branch_sha(dir, "master")
+    assert_true(base != head)
+    let (status, error) = @web_testkit.api_request(
+      port,
+      "/repos/alice/demo/mrs/1/merge",
+      token,
+      Some({ "sha": base, "target": "master", "edit_version": "2" }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(status, 409)
+    assert_true(error is { "error": { "code": String("stale_head"), .. }, .. })
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, 1L).job_status,
+      "",
+    )
+    assert_false(@collaboration.run_next_merge_job(pool, root))
+    assert_eq(@gitops.branch_sha(dir, "master"), base)
+    assert_eq(@gitops.branch_sha(dir, "closing"), head)
+    for number in [first, second] {
+      let issue = @collaboration.require_issue(pool, scope, number)
+      assert_eq(issue.status, "open")
+      assert_eq(issue.edit_version.0, 1L)
+    }
     for
       body in (
-        [{ "version": "1" }, { "version": "1", "edit_version": "1" }] :
-        Array[Json]) {
+        [
+          { "sha": head, "target": "master" },
+          { "sha": head, "target": "master", "edit_version": "1" },
+        ] : Array[Json]) {
       let (status, _) = @web_testkit.api_request(
         port,
         "/repos/alice/demo/mrs/1/merge",
@@ -99,7 +125,7 @@ async test "MR API exposes closing declarations through create read edit list an
       port,
       "/repos/alice/demo/mrs/1/merge",
       token,
-      Some({ "version": "1", "edit_version": "2" }),
+      Some({ "sha": head, "target": "master", "edit_version": "2" }),
       prefix="/-/api/v1",
     )
     assert_eq(status, 200)

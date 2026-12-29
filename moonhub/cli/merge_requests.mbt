@@ -5,10 +5,25 @@ fn mr_command() -> @argparse.Command {
     num_args=@argparse.ValueRange::single(),
     about="Merge request number.",
   )
-  let version = @argparse.OptionArg(
-    "version",
-    required=true,
-    about="Observed MR version from mr view --json.",
+  let match_head = @argparse.OptionArg(
+    "match-head-commit",
+    about="Require this full head SHA. By default read and pin the current head.",
+  )
+  let base_sha = @argparse.OptionArg(
+    "base-sha",
+    about="Start of the observed comparison.",
+  )
+  let head_sha = @argparse.OptionArg(
+    "head-sha",
+    about="End of the observed comparison.",
+  )
+  let target_sha = @argparse.OptionArg(
+    "target-sha",
+    about="Original target tip for a saved comparison.",
+  )
+  let expected_target = @argparse.OptionArg(
+    "target",
+    about="Observed target branch.",
   )
   let confirmation = @argparse.OptionArg(
     "edit-version",
@@ -41,7 +56,7 @@ fn mr_command() -> @argparse.Command {
   let diff_options = [
     @argparse.OptionArg(
       "commit",
-      about="Full lowercase commit SHA within the saved MR revision.",
+      about="Full lowercase commit SHA within the MR comparison.",
     ),
     @argparse.OptionArg(
       "file-id",
@@ -122,22 +137,42 @@ fn mr_command() -> @argparse.Command {
       @argparse.Command(
         "view",
         about=(
-          #|Show version, edit_version, activity and closing_issue_numbers.
+          #|Show head, base, edit_version, activity and closing_issue_numbers.
           #|Example: moonhub mr view 12 --page 2 --json
         ),
         positionals=[number],
         options=[repo_option(), page_option()],
       ),
       @argparse.Command(
-        "diff",
+        "commits",
         about=(
-          #|Show changes in an observed revision or a single commit.
-          #|Example: moonhub mr diff 12 --version 3
+          #|List the commits in the current or saved comparison.
+          #|Example: moonhub mr commits 12 --json
         ),
         positionals=[number],
         options=[
           repo_option(),
-          version,
+          base_sha,
+          head_sha,
+          expected_target,
+          target_sha,
+          page_option(),
+          @argparse.OptionArg("commit", about="Only show this commit."),
+        ],
+      ),
+      @argparse.Command(
+        "diff",
+        about=(
+          #|Show changes in the full comparison or a single commit.
+          #|Example: moonhub mr diff 12
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          base_sha,
+          head_sha,
+          expected_target,
+          target_sha,
           page_option(),
           @argparse.OptionArg(
             "format",
@@ -164,29 +199,38 @@ fn mr_command() -> @argparse.Command {
         flags=[
           @argparse.FlagArg(
             "wait",
-            about="Wait for the current revision to become ready or blocked.",
+            about="Wait for the current head to become ready or blocked.",
           ),
         ],
       ),
       @argparse.Command(
         "comment",
         about=(
-          #|Post a comment on the observed revision.
-          #|Example: moonhub mr comment 12 --version 3 --body-file comment.md
+          #|Post a general comment on the merge request.
+          #|Example: moonhub mr comment 12 --body-file comment.md
         ),
         positionals=[number],
-        options=[repo_option(), version, body_file_option(required=true)],
+        options=[repo_option(), body_file_option(required=true)],
       ),
       @argparse.Command(
         "review",
         about=(
-          #|Review the observed revision with a write token.
-          #|Example: moonhub mr review 12 --version 3 --decision approved
+          #|Review the observed head with a write token.
+          #|Example: moonhub mr review 12 --commit "$HEAD_SHA" --decision approved
         ),
         positionals=[number],
         options=[
           repo_option(),
-          version,
+          @argparse.OptionArg(
+            "commit",
+            required=true,
+            about="Full SHA you reviewed.",
+          ),
+          @argparse.OptionArg(
+            "merge-base-sha",
+            about="Merge base you reviewed.",
+          ),
+          expected_target,
           @argparse.OptionArg(
             "decision",
             required=true,
@@ -199,12 +243,11 @@ fn mr_command() -> @argparse.Command {
         "request-review",
         about=(
           #|Request a review from an eligible account.
-          #|Example: moonhub mr request-review 12 --version 3 --reviewer 7
+          #|Example: moonhub mr request-review 12 --reviewer 7
         ),
         positionals=[number],
         options=[
           repo_option(),
-          version,
           @argparse.OptionArg(
             "reviewer",
             required=true,
@@ -216,10 +259,10 @@ fn mr_command() -> @argparse.Command {
         "merge",
         about=(
           #|Queue a merge request for merging. Check closing_issue_numbers for Closes directives first.
-          #|Example: moonhub mr merge 12 --version 3
+          #|Example: moonhub mr merge 12 --match-head-commit "$HEAD_SHA"
         ),
         positionals=[number],
-        options=[repo_option(), version, confirmation],
+        options=[repo_option(), match_head, expected_target, confirmation],
       ),
       @argparse.Command(
         "queue",
@@ -240,10 +283,10 @@ fn mr_command() -> @argparse.Command {
         "jump-queue",
         about=(
           #|Move an eligible merge request to the front of its queue.
-          #|Example: moonhub mr jump-queue 12 --version 3
+          #|Example: moonhub mr jump-queue 12 --match-head-commit "$HEAD_SHA"
         ),
         positionals=[number],
-        options=[repo_option(), version, confirmation],
+        options=[repo_option(), match_head, expected_target, confirmation],
       ),
       @argparse.Command(
         "dequeue",
@@ -265,10 +308,27 @@ fn mr_command() -> @argparse.Command {
         "approve-checks",
         about=(
           #|Authorize checks with an execute token and manager access.
-          #|Example: moonhub mr approve-checks 12 --version 3
+          #|Example: moonhub mr approve-checks 12 --match-head-commit "$HEAD_SHA" --target main --check-generation 1
         ),
         positionals=[number],
-        options=[repo_option(), version],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "match-head-commit",
+            required=true,
+            about="Head SHA to authorize.",
+          ),
+          @argparse.OptionArg(
+            "target",
+            required=true,
+            about="Reviewed target branch.",
+          ),
+          @argparse.OptionArg(
+            "check-generation",
+            required=true,
+            about="Observed execution authorization generation.",
+          ),
+        ],
       ),
       @argparse.Command(
         "close",
@@ -381,12 +441,15 @@ fn mr_command() -> @argparse.Command {
         "inline-comment",
         about=(
           #|Comment on lines in the observed diff.
-          #|Example: moonhub mr inline-comment 12 --version 3 --path main.mbt --side new --start-line 10 --body-file comment.md
+          #|Example: moonhub mr inline-comment 12 --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --target main --path main.mbt --side new --start-line 10 --body-file comment.md
         ),
         positionals=[number],
         options=[
           repo_option(),
-          version,
+          base_sha,
+          head_sha,
+          expected_target,
+          target_sha,
           body_file_option(required=true),
           @argparse.OptionArg(
             "path",
@@ -478,6 +541,12 @@ async fn run_mr(
       merge_request=true,
     )
   }
+  let observe = async fn() -> @v1.MergeRequestResponse {
+    let detail : @v1.MergeRequestDetail = decode_response(
+      request(server, token, "\{base}/mrs/\{id}", None, allow_http~),
+    )
+    detail.mr
+  }
   let (path, body) : (String, Json?) = match action {
     "list" =>
       (
@@ -485,14 +554,16 @@ async fn run_mr(
         None,
       )
     "view" => ("\{base}/mrs/\{id}?page=\{page_number(options)}", None)
-    "diff" =>
+    "diff" | "commits" =>
       (
-        "\{base}/mrs/\{id}/diff?version=\{decimal(required(options, "version"))}" +
+        "\{base}/mrs/\{id}/\{action}?page=" +
+        page_number(options) +
         option(options, "commit")
         .map(commit => "&commit=" + escape(commit))
         .unwrap_or("") +
         [
-          "format", "file-id", "mode", "ignore-comments", "ignore-tests", "context-lines",
+          "base-sha", "head-sha", "target", "target-sha", "format", "file-id", "mode",
+          "ignore-comments", "ignore-tests", "context-lines",
         ]
         .iter()
         .filter_map(name => {
@@ -501,9 +572,7 @@ async fn run_mr(
           })
         })
         .collect()
-        .join("") +
-        "&page=" +
-        page_number(options),
+        .join(""),
         None,
       )
     "checks" => ("\{base}/mrs/\{id}/checks", None)
@@ -529,7 +598,12 @@ async fn run_mr(
         })
       }
       let input : @v1.InlineComment = {
-        version: contract_option(options, "version"),
+        base_sha: contract_option(options, "base-sha"),
+        target_sha: option(options, "target-sha").map(_ => {
+          contract_option(options, "target-sha")
+        }),
+        head_sha: contract_option(options, "head-sha"),
+        target: required(options, "target"),
         commit: option(options, "commit"),
         path: required(options, "path"),
         side: required(options, "side"),
@@ -599,30 +673,43 @@ async fn run_mr(
     "comment" =>
       (
         "\{base}/mrs/\{id}/comment",
-        Some(
-          ToJson::to_json(@v1.MergeComment::{
-            version: contract_option(options, "version"),
-            body: read_body(options),
-          }),
-        ),
+        Some(ToJson::to_json(@v1.MergeComment::{ body: read_body(options), })),
       )
-    "review" =>
-      (
-        "\{base}/mrs/\{id}/review",
-        Some(
-          ToJson::to_json(@v1.ReviewRequest::{
-            version: contract_option(options, "version"),
-            decision: contract_option(options, "decision"),
-            body: Some(read_body(options)),
-          }),
-        ),
-      )
+    "review" => {
+      let commit_id : @v1.CommitId = contract_option(options, "commit")
+      let decision : @v1.ReviewDecision = contract_option(options, "decision")
+      let (target, merge_base_sha) = if option(options, "target")
+        is Some(target) &&
+        option(options, "merge-base-sha") is Some(_) {
+        (target, contract_option(options, "merge-base-sha"))
+      } else {
+        let mr = observe()
+        guard mr.merge_base_sha.0 is Some(base_sha) else {
+          raise Invalid("comparison unavailable")
+        }
+        (
+          option(options, "target").unwrap_or(mr.base.reference),
+          if option(options, "merge-base-sha") is Some(_) {
+            contract_option(options, "merge-base-sha")
+          } else {
+            base_sha
+          },
+        )
+      }
+      let input : @v1.ReviewRequest = {
+        commit_id,
+        merge_base_sha,
+        target,
+        decision,
+        body: Some(read_body(options)),
+      }
+      ("\{base}/mrs/\{id}/review", Some(ToJson::to_json(input)))
+    }
     "request-review" =>
       (
         "\{base}/mrs/\{id}/request-review",
         Some(
           ToJson::to_json(@v1.RequestReviewer::{
-            version: contract_option(options, "version"),
             reviewer: contract_option(options, "reviewer"),
           }),
         ),
@@ -642,8 +729,22 @@ async fn run_mr(
         ),
       )
     "merge" | "jump-queue" => {
+      let pinned : @v1.CommitId? = option(options, "match-head-commit").map(_ => {
+        contract_option(options, "match-head-commit")
+      })
+      let expected = option(options, "target")
+      let (sha, target) = if pinned is Some(sha) && expected is Some(target) {
+        (sha, target)
+      } else {
+        let mr = observe()
+        guard mr.head.sha.0 is Some(head) else {
+          raise Invalid("head unavailable")
+        }
+        (pinned.unwrap_or(head), expected.unwrap_or(mr.base.reference))
+      }
       let input : @v1.MergeRequestAction = {
-        version: contract_option(options, "version"),
+        sha,
+        target,
         edit_version: if option(options, "edit-version") is Some(_) {
           Some(contract_option(options, "edit-version"))
         } else {
@@ -657,7 +758,9 @@ async fn run_mr(
         "\{base}/mrs/\{id}/\{action}",
         Some(
           ToJson::to_json(@v1.ApproveChecks::{
-            version: contract_option(options, "version"),
+            sha: contract_option(options, "match-head-commit"),
+            target: required(options, "target"),
+            check_generation: contract_option(options, "check-generation"),
           }),
         ),
       )
@@ -695,6 +798,17 @@ async fn run_mr(
           println(
             "\{item.id.0}\t!\{item.number.0}\t\{item.state.to_string()}\t\{terminal_text(item.title)}\t\{terminal_text(item.candidate_sha)}",
           )
+        }
+        return 0
+      }
+    }
+    "commits" => {
+      let page : @v1.DiffResponse[@v1.PageResponse[@v1.CommitSummary]] = decode_response(
+        result,
+      )
+      if !json {
+        for item in page.content.items {
+          println("\{item.sha.0.0}\t\{terminal_text(item.subject)}")
         }
         return 0
       }

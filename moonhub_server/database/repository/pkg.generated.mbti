@@ -4,7 +4,6 @@ package "hackwaly/moonhub_server/database/repository"
 import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/ids",
 }
 
@@ -19,6 +18,8 @@ pub async fn active_merge(@database.DbReadSnapshot, Int64) -> Unit?
 
 pub async fn active_run(@database.DbReadSnapshot, Int64) -> Unit?
 
+pub async fn archive_objects(@database.Database, Int64) -> Map[String, String]
+
 pub async fn attachment_link(@database.DbTransaction, Document, String, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
 
 pub async fn begin_transfer(@database.DbTransaction, Int64, Int64, String) -> Int32
@@ -31,7 +32,11 @@ pub async fn clear_comparisons(@database.DbTransaction, @ids.Id[@ids.RepositoryT
 
 pub async fn clear_host_check(@database.DbTransaction, Int64) -> Int32
 
+pub async fn clear_publication(@database.DbTransaction, Int64) -> Unit
+
 pub async fn clear_transfer(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int32
+
+pub async fn commit_publication(@database.DbTransaction, Int64) -> Unit
 
 pub async fn confirm_host(@database.DbTransaction, String, @ids.Id[@ids.UserTag], Int64) -> Int32
 
@@ -77,9 +82,9 @@ pub async fn find_job(@database.Database, Int64, String) -> RepositoryJob?
 
 pub async fn find_key(@database.Database, Int64?) -> Unit?
 
-pub async fn find_merge_revision(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
-
 pub async fn find_name(@database.Database, Int64, String) -> Unit?
+
+pub async fn find_pull_request_commit(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
 pub async fn find_resource_owner(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
 
@@ -111,7 +116,7 @@ pub async fn insert_attempt(@database.DbTransaction, Int64, Int64) -> Int64
 
 pub async fn insert_key(@database.DbTransaction, Int64, String, String) -> Int32
 
-pub async fn insert_publication(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, String, @model.ReleasePublication) -> Unit
+pub async fn insert_publication(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, String, @hackwaly/moonhub_server/repository/model.ReleasePublication) -> Unit
 
 pub async fn linked_markdown(@database.DbTransaction, Document, @ids.Id[@ids.RepositoryTag], Int64) -> Array[Markdown]
 
@@ -125,9 +130,11 @@ pub async fn local_id(@database.Database, String, String) -> Identifier?
 
 pub async fn local_name(@database.Database, Int64) -> Name?
 
+pub async fn lock_publication(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Publication?
+
 pub async fn lookup_scope(@database.Database, @ids.Id[@ids.RepositoryTag], String, String) -> Scope?
 
-pub async fn merged_ref(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, String, String, @ids.Id[@ids.RepositoryTag]) -> Int32
+pub async fn merged_ref(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, String, String, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
 
 pub async fn mirror_active(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Active?
 
@@ -169,6 +176,8 @@ pub async fn prepare_comparison(@database.DbTransaction, @ids.Id[@ids.Repository
 
 pub async fn prepare_mirror_ref(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String) -> Int32
 
+pub async fn prepare_publication(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, @hackwaly/moonhub_server/gitops/model.PullRefs, @hackwaly/moonhub_server/gitops/model.PullRefs) -> Int64
+
 pub async fn prepare_ref(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, String) -> Int32
 
 pub async fn prepare_webhook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]?, Int64?, String, String, String, String) -> Int32
@@ -202,6 +211,10 @@ pub async fn ready_names(@database.Database) -> Array[Name]
 pub async fn record_audit(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String) -> Unit
 
 pub async fn record_comment_change(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, Int64, Int64, Bool, String) -> Unit
+
+pub async fn record_latest_push(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, @ids.Id[@ids.UserTag]?, String, String, Int64?) -> Array[Int64]?
+
+pub async fn record_source_push(@database.DbTransaction, Array[Int64], String, @ids.Id[@ids.UserTag]?, Int64?, String, String?, String?) -> Unit
 
 pub async fn recover_mirror_ref(@database.Database, String, Int64) -> Int32
 
@@ -395,6 +408,14 @@ pub struct PendingMirror {
 pub struct PublicScope {
   id : @ids.Id[@ids.RepositoryTag]
   team_id : Int64
+}
+
+pub struct Publication {
+  id : Int64
+  number : Int64
+  before : @hackwaly/moonhub_server/gitops/model.PullRefs
+  after : @hackwaly/moonhub_server/gitops/model.PullRefs
+  committed : Bool
 }
 
 pub struct RefEvent {

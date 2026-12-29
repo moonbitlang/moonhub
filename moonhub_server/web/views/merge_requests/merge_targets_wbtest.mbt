@@ -23,6 +23,7 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, actor, "Retarget", "", "feature", "master", false,
     )
+    let (coords, posted) = review_fixture(pool, scope)
     let path = "/alice/demo/merge-requests/" + mr.number.to_string()
     let (_, html) = @web_testkit.http_get_path_with_cookie(
       port,
@@ -51,19 +52,19 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     assert_true(error.contains("role=\"alert\""))
     assert_true(error.contains("value=\"missing\" selected"))
     assert_eq(
-      @collaboration.require_merge_request(pool, scope, mr.number).version,
-      1L,
+      @collaboration.require_merge_request(pool, scope, mr.number).target,
+      "master",
     )
     let (body_saved, _) = @web_testkit.http_post_path_with_cookie(
       port,
-      path + "/edit-body?tab=discussion&version=1",
+      path + "/edit-body?tab=discussion&\{coords}",
       "csrf_token=\{token}&description=%23+Body+heading&edit_version=1",
       cookie,
     )
     assert_eq(body_saved.code, 303)
     let (stale, stale_html) = @web_testkit.http_post_path_with_cookie(
       port,
-      path + "/edit-header?tab=discussion&version=1",
+      path + "/edit-header?tab=discussion&\{coords}",
       "csrf_token=\{token}&title=Retained+title&target=release&edit_version=1",
       cookie,
     )
@@ -96,7 +97,7 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     assert_true(latest.contains("Body heading"))
     let (_, old) = @web_testkit.http_get_path_with_cookie(
       port,
-      path + "?version=1",
+      path + "?\{coords}",
       cookie,
     )
     assert_true(
@@ -107,7 +108,7 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     assert_false(old.contains("action=\"\{path}/retarget\""))
     let (cleared, _) = @web_testkit.http_post_path_with_cookie(
       port,
-      path + "/edit-body?tab=discussion&version=2",
+      path + "/edit-body?tab=discussion",
       "csrf_token=\{token}&description=&edit_version=3",
       cookie,
     )
@@ -115,6 +116,75 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     let updated = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(updated.title, "Retained title")
     assert_eq(updated.description, "")
-    assert_eq(updated.version, 2L)
+    assert_eq(updated.head_sha, mr.head_sha)
+    assert_eq(updated.target, "release")
+    let (returned, _) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path + "/retarget",
+      "csrf_token=\{token}&target=master&edit_version=\{updated.edit_version}",
+      cookie,
+    )
+    assert_eq(returned.code, 303)
+    let (stale, recovery) = @web_testkit.http_post_path_with_cookie(
+      port,
+      path + "/review?tab=changes&\{coords}",
+      "csrf_token=\{token}&\{posted}&decision=approved&body=Original",
+      cookie,
+    )
+    assert_eq(stale.code, 409)
+    assert_true(recovery.contains("Original</textarea>"))
+    assert_true(recovery.contains("data-review-stale"))
+  })
+}
+
+///|
+async test "Conversation preserves intermediate source tips and force pushes without a new comparison" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(dir, "topic", base, "first")
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, actor, "Topic", "", "topic", "master", false,
+    )
+    let next = @test_support.merge_test_commit(dir, "topic", head, "next")
+    for (old, new) in [(head, next), (next, head)] {
+      if new == head {
+        ignore(
+          @gitops.merge_git(dir, ["update-ref", "refs/heads/topic", head, next]),
+        )
+      }
+      let key = @identity.random_hex(16)
+      for phase in ["prepared", "committed"] {
+        @repository.record_received_transaction(
+          pool,
+          actor,
+          repo,
+          key,
+          phase,
+          "\{old} \{new} refs/heads/topic\n",
+          workflow_events=false,
+          git_dir=dir,
+        )
+      }
+    }
+    let (response, html) = @web_testkit.http_get_path_with_cookie(
+      port,
+      "/alice/demo/merge-requests/\{mr.number}?tab=discussion",
+      cookie,
+    )
+    assert_eq(response.code, 200)
+    assert_true(html.contains("Pushed to the source branch"))
+    assert_true(html.contains("Force-pushed the source branch"))
+    for (old, new) in [(head, next), (next, head)] {
+      assert_true(
+        html.contains(
+          "<code title=\"\{old}\">\{short_sha(old)}</code> → <code title=\"\{new}\">\{short_sha(new)}</code>",
+        ),
+      )
+    }
+    assert_false(html.contains("Original comparison unavailable"))
   })
 }

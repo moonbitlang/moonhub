@@ -21,7 +21,6 @@ test "decimal strings retain precision and enforce each range" {
   assert_true((decode(zero) : @v1.Version?) is None)
   assert_true((decode(zero) : @v1.EditVersion?) is None)
   assert_true((decode(zero) : @v1.DiscussionStateVersion?) is None)
-  assert_true((decode(zero) : @v1.RevisionVersion?) is Some(_))
   assert_true((decode(zero) : @v1.WriteVersion?) is Some(_))
   assert_true((decode(zero) : @v1.Cursor?) is Some(_))
   assert_true((decode(zero) : @v1.Page?) is None)
@@ -145,10 +144,12 @@ test "merge job, metadata and linked issue fields are independent" {
     "description": "Closes #8",
     "author": { "id": "8", "display_name": "Alice" },
     "status": "open",
-    "source": "topic",
-    "target": "main",
+    "head": { "ref": "topic", "sha": null },
+    "base": { "ref": "main", "sha": null },
+    "merge_base_sha": null,
+    "comparison_state": "pending",
+    "check_generation": "1",
     "draft": false,
-    "version": "0",
     "edit_version": "7",
     "linked_issue_number": "3",
     "closing_issue_numbers": ["8"],
@@ -183,7 +184,7 @@ test "merge job, metadata and linked issue fields are independent" {
     assert_true((decode(value) : @v1.MergeRequestResponse?) is None)
   }
   fields["merged_by"] = { "id": "2", "display_name": "Bob" }
-  fields["version"] = Json("4")
+  fields["check_generation"] = Json("4")
   fields["merge_status"] = Json("pending")
   fields["future"] = Json::boolean(true)
   let queued : @v1.MergeRequestResponse = @json.from_json(value)

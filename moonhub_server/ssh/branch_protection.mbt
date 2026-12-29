@@ -31,10 +31,17 @@ pub async fn record_ref_transaction(
         source_key,
         phase,
         updates,
+        git_dir=".",
       )
     DeployKey(id) =>
       @repository.record_deploy_key_webhook_transaction(
-        pool, scope, id, source_key, phase, updates,
+        pool,
+        scope,
+        id,
+        source_key,
+        phase,
+        updates,
+        git_dir=".",
       )
   }
 }

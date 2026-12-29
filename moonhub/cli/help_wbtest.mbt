@@ -47,22 +47,31 @@ test "every action has one parseable example and equivalent help forms" {
     assert_true(cli.parse_outcome(argv~) is Parsed(_), msg=help)
     count += 1
   }
-  assert_eq(count, 91)
+  assert_eq(count, 92)
 }
 
 ///|
-test "root version requests stop parsing and revisions belong to the action" {
+test "root version requests stop parsing and merge takes an observed SHA" {
   for argv in [["--version"], ["-V"], ["--version", "3", "mr", "merge", "12"]] {
     guard command().parse_outcome(argv~) is Version(text) else {
       fail("missing version")
     }
     assert_eq(text, "moonhub \{MODULE_VERSION}")
   }
-  let root = command().parse(argv=["mr", "merge", "12", "--version", "3"])
+  let root = command().parse(argv=[
+    "mr",
+    "merge",
+    "12",
+    "--match-head-commit",
+    "a".repeat(40),
+  ])
   assert_eq(option(root, "version"), None)
   assert_eq(
-    option(root.subcommand.unwrap().1.subcommand.unwrap().1, "version"),
-    Some("3"),
+    option(
+      root.subcommand.unwrap().1.subcommand.unwrap().1,
+      "match-head-commit",
+    ),
+    Some("a".repeat(40)),
   )
 }
 
@@ -108,7 +117,7 @@ test "syntax is rejected before authentication or HTTP" {
       ["mr", "list", "--version", "3"],
       ["auth", "status", "--page", "2"],
       ["issue", "view"],
-      ["mr", "merge", "1"],
+      ["mr", "merge", "1", "--version", "2"],
       ["ci", "run", "--branch", "main"],
       ["variable", "delete"],
       [

@@ -11,47 +11,65 @@ pub async fn refresh_merge_request(
     return mr
   }
   let comparison = @gitops.compare_branches(git_dir, mr.source, mr.target)
-  let mut source_changed = false
-  if mr.version > 0L {
-    let previous = merge_revision(pool, mr)
-    source_changed = previous.source_sha != comparison.source_sha
+  let previous = if mr.head_sha is Some(_) {
+    Some(current_comparison(mr))
+  } else {
+    None
+  }
+  if previous is Some(previous) {
     if previous.source_sha == comparison.source_sha &&
       previous.target_sha == comparison.target_sha &&
       previous.target_branch == mr.target {
       // Bind a pending reopen to the first observed source, even when its
       // refs are unchanged. A later push must become synchronize independently
       // of when the Pipeline worker next discovers workflows.
+      @repository.recover_publication_locked(pool, scope, git_dir)
       pool.with_transaction(tx => finish_comparison(tx, mr, "current"))
-      return mr
+      return require_merge_request(pool, scope, mr.number)
     }
   }
-  let revision = prepare_merge_revision(git_dir, mr, comparison)
-  pool.with_transaction(tx => {
-    record_merge_revision(tx, mr, revision, source_changed)
+  let revision = calculate_comparison(git_dir, comparison)
+  with_comparison_change(pool, scope, git_dir, mr, Some(revision), tx => {
+    publish_comparison_state(tx, mr, revision, previous)
     finish_comparison(tx, mr, "current")
   })
   require_merge_request(pool, scope, mr.number)
 }
 
 ///|
-async fn record_merge_revision(
+async fn publish_comparison_state(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   revision : MergeRevision,
-  source_changed : Bool,
+  previous : MergeRevision?,
 ) -> Unit {
-  insert_merge_revision(tx, mr, revision)
-  let version = revision.version
-  let _ = @store.set_revision(tx, version, source_changed, mr.id)
+  let source_changed = previous is Some(old) &&
+    old.source_sha != revision.source_sha
+  let same_range = previous is Some(old) &&
+    !source_changed &&
+    old.target_branch == revision.target_branch &&
+    old.base_sha == revision.base_sha
+  let range_activity_id = if same_range {
+    mr.range_activity_id
+  } else {
+    @store.reserve_range_activity(tx)
+  }
+  save_comparison(tx, mr, revision)
+  ignore(
+    @store.record_comparison_event(tx, range_activity_id, source_changed, mr.id),
+  )
+  if same_range {
+    return
+  }
   merge_activity(
     tx,
-    { ..mr, version, },
-    if mr.version == 0L {
+    { ..mr, range_activity_id, },
+    if mr.head_sha is None {
       Some(mr.author_id)
     } else {
       None
     },
-    if mr.version == 0L {
+    if mr.head_sha is None {
       "opened"
     } else {
       "updated"
@@ -60,20 +78,70 @@ async fn record_merge_revision(
 }
 
 ///|
-async fn prepare_merge_revision(
-  git_dir : String,
+async fn with_comparison_change(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  dir : String,
   mr : MergeRequest,
-  comparison : @gitops.Revision,
-) -> MergeRevision {
-  let revision = calculate_merge_revision(git_dir, mr, comparison)
-  pin_merge_revision(git_dir, mr, revision)
-  revision
+  revision : MergeRevision?,
+  remove_candidate~ : Bool = false,
+  actor? : @domain.CurrentUser,
+  write : async (@database.DbTransaction) -> Unit,
+) -> Unit {
+  async fn apply_change(tx : @database.DbTransaction) -> Unit {
+    if actor is Some(user) {
+      ignore(
+        @repository.repository_scope_tx(tx, user, scope.repo, operation=Write),
+      )
+      guard user.id == mr.author_id ||
+        @identity.can_manage_team_tx(tx, user, scope.team_id) else {
+        raise @domain.Forbidden(
+          message="only the author or a team administrator may edit this merge request",
+        )
+      }
+    }
+    let live = @store.lock_merge(tx, scope.id, mr.id)
+    guard live.repository_id == scope.id &&
+      same_review_range(mr, live) &&
+      mr.target_sha == live.target_sha &&
+      mr.edit_version == live.edit_version &&
+      mr.job_status == live.job_status &&
+      mr.status == live.status else {
+      raise @domain.StaleVersion(
+        message="merge request changed; reload before saving",
+      )
+    }
+    write(tx)
+  }
+  if revision is None && !remove_candidate {
+    if actor is Some(_) {
+      @repository.recover_publication_locked(pool, scope, dir)
+    }
+    pool.with_transaction(apply_change)
+    return
+  }
+  let retain_range = revision is Some(r) &&
+    (
+      mr.head_sha != Some(r.source_sha) ||
+      mr.merge_base_sha != Some(r.base_sha) ||
+      mr.target != r.target_branch
+    )
+  @repository.with_pull_publication(
+    pool,
+    scope,
+    dir,
+    mr.number,
+    mr.source,
+    revision,
+    initial=mr.head_sha is None && revision is Some(_),
+    retain_range~,
+    apply_change,
+  )
 }
 
 ///|
-async fn calculate_merge_revision(
+async fn calculate_comparison(
   git_dir : String,
-  mr : MergeRequest,
   comparison : @gitops.Revision,
 ) -> MergeRevision {
   let (tree, reason) = (@gitops.merged_tree(git_dir, comparison), "") catch {
@@ -82,50 +150,29 @@ async fn calculate_merge_revision(
   }
   {
     ..comparison,
-    version: mr.version + 1L,
+    range_activity_id: 0L,
     merge_tree: tree,
+    review_diff_hash: @gitops.review_diff_hash(git_dir, comparison),
     block_reason: reason,
   }
 }
 
 ///|
-// Keep reviewed objects reachable even after branch deletion or force-push.
-async fn pin_merge_revision(
-  git_dir : String,
-  mr : MergeRequest,
-  revision : MergeRevision,
-) -> Unit {
-  let tree = if revision.merge_tree.is_empty() {
-    ""
-  } else {
-    "update refs/moonhub/mr/\{mr.id}/\{revision.version}/tree \{revision.merge_tree}\n"
-  }
-  ignore(
-    @gitops.merge_git(
-      git_dir,
-      ["update-ref", "--stdin"],
-      input="start\nverify refs/heads/\{mr.source} \{revision.source_sha}\nverify refs/heads/\{revision.target_branch} \{revision.target_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{revision.version}/source \{revision.source_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{revision.version}/target \{revision.target_sha}\n\{tree}prepare\ncommit\n",
-    ),
-  )
-}
-
-///|
-async fn insert_merge_revision(
+async fn save_comparison(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   revision : MergeRevision,
 ) -> Unit {
   ignore(
-    @store.insert_revision(
+    @store.save_comparison(
       tx,
       mr.id,
-      revision.version,
-      revision.target_branch,
       revision.source_sha,
       revision.target_sha,
       revision.base_sha,
       revision.merge_tree,
       revision.block_reason,
+      revision.review_diff_hash,
     ),
   )
 }
@@ -168,50 +215,58 @@ pub async fn create_merge_request(
   guard comparison.source_sha != comparison.base_sha else {
     raise @domain.BadRequest(message="source branch has no new commits")
   }
-  let number : Int64 = pool.with_transaction(tx => {
-    guard @store.existing_merge(tx, scope.id, source, target) is None else {
-      raise @domain.BadRequest(
-        message="an open merge request already exists for these branches",
+  let revision = calculate_comparison(git_dir, comparison)
+  let number = @store.proposed_number(pool, scope.id)
+  @repository.with_pull_publication(
+    pool,
+    scope,
+    git_dir,
+    number,
+    source,
+    Some(revision),
+    initial=true,
+    tx => {
+      ignore(
+        @repository.repository_scope_tx(tx, actor, scope.repo, operation=Write),
       )
-    }
-    let row = @store.next_merge(tx, scope.id)
-    let number : Int64 = row.number
-    let id : Int64 = @store.insert_merge(
-      tx,
-      scope.id,
-      number,
-      actor.id,
-      title,
-      description,
-      source,
-      target,
-      draft,
-      issue_id,
-    )
-    @attachments.replace_references(
-      tx,
-      scope.id,
-      actor.id,
-      MergeRequest(id),
-      description,
-    )
-    number
-  })
-  // A failed initial comparison must not leave an invisible duplicate reservation.
-  errdefer @async.protect_from_cancel(() => {
-    let _ = @store.discard_merge(pool, scope.id, number)
-  })
-  let mr = require_merge_request(pool, scope, number)
-  let revision = prepare_merge_revision(git_dir, mr, comparison)
-  pool.with_transaction(tx => {
-    record_merge_revision(tx, mr, revision, false)
-    finish_comparison(tx, mr, "current")
-  })
+      guard @store.existing_merge(tx, scope.id, source, target) is None else {
+        raise @domain.BadRequest(
+          message="an open merge request already exists for these branches",
+        )
+      }
+      let row = @store.next_merge(tx, scope.id)
+      guard row.number == number else {
+        raise @domain.StaleVersion(message="merge request number changed")
+      }
+      let id : Int64 = @store.insert_merge(
+        tx,
+        scope.id,
+        number,
+        actor.id,
+        title,
+        description,
+        source,
+        target,
+        draft,
+        issue_id,
+      )
+      @attachments.replace_references(
+        tx,
+        scope.id,
+        actor.id,
+        MergeRequest(id),
+        description,
+      )
+      let mr = @store.lock_merge(tx, scope.id, id)
+      publish_comparison_state(tx, mr, revision, None)
+      finish_comparison(tx, mr, "current")
+    },
+  )
   let created = require_merge_request(pool, scope, number)
   if authorize_checks {
-    prepare_merge_checks(pool, scope, created, actor~)
+    prepare_merge_checks(pool, scope, git_dir, created, actor~)
   } else {
-    prepare_merge_checks(pool, scope, created)
+    prepare_merge_checks(pool, scope, git_dir, created)
   }
   created
 }
@@ -306,78 +361,77 @@ pub async fn update_merge_request(
   guard comparison.source_sha != comparison.base_sha else {
     raise @domain.BadRequest(message="source branch has no new commits")
   }
-  let previous = merge_revision(pool, current)
-  let (tree, reason) = (@gitops.merged_tree(git_dir, comparison), "") catch {
-    @domain.BadRequest(message~) | @gitops.Failure(message~) => ("", message)
-    err => raise err
-  }
-  let version = current.version + 1L
-  let revision = {
-    ..comparison,
-    version,
-    merge_tree: tree,
-    block_reason: reason,
-  }
-  pin_merge_revision(git_dir, current, revision)
-  pool.with_transaction(tx => {
-    guard @store.conflicting_merge(
+  let previous = current_comparison(current)
+  let revision = calculate_comparison(git_dir, comparison)
+  with_comparison_change(
+    pool,
+    scope,
+    git_dir,
+    current,
+    Some(revision),
+    actor~,
+    tx => {
+      let range_activity_id = @store.reserve_range_activity(tx)
+      guard @store.conflicting_merge(
+          tx,
+          scope.id,
+          current.source,
+          target,
+          current.id,
+        )
+        is None else {
+        raise @domain.BadRequest(
+          message="another open merge request already uses these branches",
+        )
+      }
+      let changed = @store.retarget(
+        tx,
+        target,
+        title,
+        description,
+        range_activity_id,
+        previous.source_sha != comparison.source_sha,
+        current.id,
+        expected,
+        current.head_sha,
+      )
+      guard changed == 1 else {
+        raise @domain.StaleVersion(
+          message="merge request changed; reload before saving",
+        )
+      }
+      save_comparison(tx, current, revision)
+      ignore(@store.dismiss_approvals(tx, current.id, "target branch changed"))
+      finish_comparison(tx, current, "current")
+      @attachments.replace_references(
         tx,
         scope.id,
-        current.source,
-        target,
-        current.id,
+        actor.id,
+        MergeRequest(current.id),
+        description,
       )
-      is None else {
-      raise @domain.BadRequest(
-        message="another open merge request already uses these branches",
+      merge_activity(
+        tx,
+        { ..current, target, range_activity_id, },
+        Some(actor.id),
+        "retargeted",
+        body="Changed target branch from `\{current.target}` to `\{target}`.",
       )
-    }
-    let changed = @store.retarget(
-      tx,
-      target,
-      title,
-      description,
-      version,
-      previous.source_sha != comparison.source_sha,
-      current.id,
-      expected,
-      current.version,
-    )
-    guard changed == 1 else {
-      raise @domain.StaleVersion(
-        message="merge request changed; reload before saving",
-      )
-    }
-    insert_merge_revision(tx, current, revision)
-    finish_comparison(tx, current, "current")
-    @attachments.replace_references(
-      tx,
-      scope.id,
-      actor.id,
-      MergeRequest(current.id),
-      description,
-    )
-    merge_activity(
-      tx,
-      { ..current, target, version, },
-      Some(actor.id),
-      "retargeted",
-      body="Changed target branch from `\{current.target}` to `\{target}`.",
-    )
-  })
+    },
+  )
   let updated = require_merge_request(pool, scope, current.number)
   if authorize_checks {
-    prepare_merge_checks(pool, scope, updated, actor~)
+    prepare_merge_checks(pool, scope, git_dir, updated, actor~)
   } else {
-    prepare_merge_checks(pool, scope, updated)
+    prepare_merge_checks(pool, scope, git_dir, updated)
   }
 }
 
 ///|
 pub(all) enum MergeEdit {
   Edit(String, String)
-  Close
-  Draft
+  Close(String)
+  Draft(String)
 }
 
 ///|
@@ -406,7 +460,7 @@ pub async fn edit_merge_request(
   }
   let expected = expected.unwrap_or(mr.edit_version)
   let mr = require_merge_request(pool, scope, mr.number)
-  let queue_entry : Int64? = if action is (Close | Draft) &&
+  let queue_entry : Int64? = if action is (Close(_) | Draft(_)) &&
     mr.job_status == "pending" {
     @store.queued(pool, mr.id).map(row => row.id)
   } else {
@@ -420,7 +474,7 @@ pub async fn edit_merge_request(
     expected,
     closing_queued=queue_entry is Some(_),
   )
-  pool.with_transaction(tx => {
+  async fn change(tx : @database.DbTransaction) -> Unit {
     if queue_entry is Some(entry) {
       withdraw_queue_entry(
         tx,
@@ -432,12 +486,26 @@ pub async fn edit_merge_request(
       )
     }
     write_merge_request_edit(tx, scope, actor, mr, Modify(action))
-  })
+  }
+  match action {
+    Close(dir) | Draft(dir) =>
+      with_comparison_change(
+        pool,
+        scope,
+        dir,
+        mr,
+        None,
+        actor~,
+        remove_candidate=true,
+        change,
+      )
+    Edit(_, _) => pool.with_transaction(change)
+  }
 }
 
 ///|
-// Call under the repository write lock. Validate and pin the comparison before
-// changing status, then commit the state change and its revision together.
+// Call under the repository write lock. The status, remap scheduling
+// and comparison share the same publication decision.
 pub async fn activate_merge_request(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -449,8 +517,8 @@ pub async fn activate_merge_request(
 ) -> MergeRequest {
   require_merge_editor(pool, scope, actor, mr, expected)
   let comparison = @gitops.compare_branches(git_dir, mr.source, mr.target)
-  let previous = if mr.version > 0L {
-    Some(merge_revision(pool, mr))
+  let previous = if mr.head_sha is Some(_) {
+    Some(current_comparison(mr))
   } else {
     None
   }
@@ -458,19 +526,13 @@ pub async fn activate_merge_request(
     Some(value) if value.source_sha == comparison.source_sha &&
       value.target_sha == comparison.target_sha &&
       value.target_branch == comparison.target_branch => None
-    _ => Some(prepare_merge_revision(git_dir, mr, comparison))
+    _ => Some(calculate_comparison(git_dir, comparison))
   }
   require_merge_editor(pool, scope, actor, mr, expected)
-  pool.with_transaction(tx => {
+  with_comparison_change(pool, scope, git_dir, mr, revision, actor~, tx => {
     write_merge_request_edit(tx, scope, actor, mr, Activate(activation))
     if revision is Some(revision) {
-      record_merge_revision(
-        tx,
-        mr,
-        revision,
-        previous is Some(previous) &&
-        previous.source_sha != comparison.source_sha,
-      )
+      publish_comparison_state(tx, mr, revision, previous)
     }
     finish_comparison(tx, mr, "current")
   })
@@ -502,17 +564,17 @@ async fn write_merge_request_edit(
         description,
       )
     }
-    Modify(Draft) | Activate(MarkReady) => {
+    Modify(Draft(_)) | Activate(MarkReady) => {
       guard mr.status == "open" && mr.draft == (action is Activate(MarkReady)) else {
         raise @domain.BadRequest(
           message="merge request is not in the expected draft state",
         )
       }
-      let _ = @store.set_draft(tx, action is Modify(Draft), mr.id)
+      let _ = @store.set_draft(tx, action is Modify(Draft(_)), mr.id)
     }
-    Modify(Close) | Activate(Reopen) => {
+    Modify(Close(_)) | Activate(Reopen) => {
       guard mr.status ==
-        (if action is Modify(Close) { "open" } else { "closed" }) else {
+        (if action is Modify(Close(_)) { "open" } else { "closed" }) else {
         raise @domain.BadRequest(
           message="merge request is not in the expected open or closed state",
         )
@@ -527,7 +589,7 @@ async fn write_merge_request_edit(
       }
       let _ = @store.set_merge_status(
         tx,
-        if action is Modify(Close) {
+        if action is Modify(Close(_)) {
           "closed"
         } else {
           "open"
@@ -538,7 +600,7 @@ async fn write_merge_request_edit(
   }
   let _ = @store.advance_edit(tx, mr.id)
   if !(action is Modify(Edit(_, _))) {
-    let _ = @store.clear_reviews(tx, mr.id)
+    let _ = @store.dismiss_approvals(tx, mr.id, "pull request state changed")
     ignore(@store.advance_checks(tx, mr.id))
   }
   if action is Activate(Reopen) {
@@ -550,8 +612,8 @@ async fn write_merge_request_edit(
     Some(actor.id),
     match action {
       Modify(Edit(_, _)) => "edit"
-      Modify(Close) => "close"
-      Modify(Draft) => "draft"
+      Modify(Close(_)) => "close"
+      Modify(Draft(_)) => "draft"
       Activate(MarkReady) => "ready"
       Activate(Reopen) => "reopen"
     },
@@ -571,7 +633,6 @@ pub async fn submit_merge_review(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  version : Int64,
   review : MergeReview,
 ) -> Unit {
   let (decision, body) = match review {
@@ -586,13 +647,15 @@ pub async fn submit_merge_review(
     guard allowed else {
       raise @domain.Forbidden(message="repository contributor access required")
     }
+    let observed = mr
     let mr = @store.lock_merge(tx, mr.repository_id, mr.id)
     guard body.length() <= 20000 else {
       raise @domain.BadRequest(message="comment is too long")
     }
-    guard version == mr.version else {
+    guard same_review_range(observed, mr) &&
+      (review is Comment(_) || observed.check_generation == mr.check_generation) else {
       raise @domain.StaleVersion(
-        message="the branches changed; reload and review the current version",
+        message="the branches changed; reload and review the current comparison",
       )
     }
     if review is Comment(_) {
@@ -615,7 +678,13 @@ pub async fn submit_merge_review(
           message="authors may only approve when self approval is enabled for the target branch",
         )
       }
-      let _ = @store.submit_review(tx, mr.id, actor.id, version, decision)
+    }
+    if mr.head_sha is Some(_) {
+      guard @store.submit_review(tx, mr.id, actor.id, decision) == 1 else {
+        raise @domain.StaleVersion(message="review comparison unavailable")
+      }
+    } else if !(review is Comment(_)) {
+      raise @domain.StaleVersion(message="review comparison unavailable")
     }
     merge_activity(tx, mr, Some(actor.id), decision, body~)
   })
@@ -627,15 +696,7 @@ pub async fn merge_review_counts(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
 ) -> (Int64, Int64) {
-  let rows = @store.decisions(
-    pool,
-    scope.team_id,
-    mr.id,
-    mr.version,
-    mr.author_id,
-    mr.repository_id,
-    mr.target,
-  )
+  let rows = @store.decisions(pool, scope.id, mr.id)
   let mut approved = 0L
   let mut blocked = 0L
   for row in rows {
@@ -688,7 +749,9 @@ pub async fn merge_blocker(
 ///|
 /// Report the background comparison state alongside the saved revision.
 pub fn merge_comparison_status(mr : MergeRequest) -> String {
-  if mr.status != "open" {
+  if mr.head_sha is None && mr.comparison_state == "current" {
+    "pending"
+  } else if mr.status != "open" {
     "current"
   } else if mr.comparison_requested != mr.comparison_processed {
     "pending"
@@ -698,22 +761,21 @@ pub fn merge_comparison_status(mr : MergeRequest) -> String {
 }
 
 ///|
-/// Called under the repository write lock before a version-bound decision.
+/// Called under the repository write lock before approving or publishing a comparison.
 pub async fn require_current_merge_comparison(
   pool : @database.Database,
   git_dir : String,
   mr : MergeRequest,
-  expected : Int64,
 ) -> Unit {
-  guard mr.version > 0L && expected == mr.version else {
+  guard mr.head_sha is Some(_) else {
     raise @domain.StaleVersion(
-      message="the branches changed; reload and review the current version",
+      message="the branches changed; reload and review the current comparison",
     )
   }
   if mr.status != "open" {
     return
   }
-  let revision = merge_revision(pool, mr)
+  let revision = current_comparison(mr)
   let heads = @gitops.branch_shas(git_dir, [mr.source, mr.target])
   let source = heads.get(mr.source)
   let target = heads.get(mr.target)
@@ -728,7 +790,7 @@ pub async fn require_current_merge_comparison(
       )
     }
     raise @domain.StaleVersion(
-      message="the branches changed; reload and review the current version",
+      message="the branches changed; reload and review the current comparison",
     )
   }
 }
@@ -780,7 +842,7 @@ async fn merge_readiness(
   if blocked > 0L {
     return Blocked(
       code="changes_requested",
-      message="Changes have been requested for this version.",
+      message="Changes have been requested.",
     )
   }
   let required = required_merge_approvals(pool, scope, mr.target)
@@ -799,9 +861,9 @@ async fn merge_readiness(
 pub async fn enqueue_merge(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
+  git_dir : String,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  version : Int64,
   edit_version~ : @ids.MergeEditVersion? = None,
   jump_queue~ : Bool = false,
   authorize_queue_checks~ : Bool = false,
@@ -810,14 +872,16 @@ pub async fn enqueue_merge(
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }
+  let observed = mr
   let mr = require_merge_request(pool, scope, mr.number)
   require_mutable_merge(mr)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="team owner or admin required to merge")
   }
-  guard version == mr.version else {
+  guard same_review_range(observed, mr) &&
+    observed.check_generation == mr.check_generation else {
     raise @domain.StaleVersion(
-      message="branches changed; review the current version before merging",
+      message="branches changed; review the current comparison before merging",
     )
   }
   // Description changes do not create a code revision. Bind issue-closing
@@ -834,13 +898,14 @@ pub async fn enqueue_merge(
       message="edit_version is required to confirm closing_issue_numbers before merging",
     )
   }
-  let revision = merge_revision(pool, mr)
+  let revision = current_comparison(mr)
   let blocked = merge_blocker(pool, scope, mr, revision)
   guard blocked.is_empty() else { raise @domain.BadRequest(message=blocked) }
   if merge_queue_policy(pool, scope.id, mr.target) is Some(_) {
     prepare_merge_checks(
       pool,
       scope,
+      git_dir,
       mr,
       actor?=if authorize_queue_checks { Some(actor) } else { None },
     )
@@ -852,7 +917,7 @@ pub async fn enqueue_merge(
         message="the target branch does not have a merge queue",
       )
     }
-    let changed = @store.enqueue_job(tx, mr.id, actor.id, mr.version)
+    let changed = @store.enqueue_job(tx, mr, actor.id)
     guard changed == 1 else {
       raise @domain.BadRequest(message="a merge is already in progress")
     }

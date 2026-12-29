@@ -18,12 +18,15 @@ async test "PostgreSQL webhook and workflow payloads decode with their original 
         "merge_request" => {
           let event : @database.MergeEvent = @json.from_json(payload)
           assert_eq(event.merge_request.source_sha.0, Some("a".repeat(40)))
+          assert_eq(event.merge_request.merge_base_sha.0, Some("c".repeat(40)))
+          assert_eq(event.activity.head_sha.0, event.merge_request.source_sha.0)
           assert_true(event.activity.discussion_id.0 is None)
           assert_true(event.merge_request.merged_sha.0 is None)
         }
         "review" => {
           let event : @database.ReviewRequestEvent = @json.from_json(payload)
           assert_eq(event.reviewer_id, "2")
+          assert_eq(event.merge_request.head_sha.0, Some("a".repeat(40)))
         }
         "push" => {
           let event : @database.PushEvent = @json.from_json(payload)

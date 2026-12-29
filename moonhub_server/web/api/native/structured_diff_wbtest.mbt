@@ -14,7 +14,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       let mr = @collaboration.create_merge_request(
         pool, scope, dir, actor, "Structured", "", "feature", "master", false,
       )
-      let url = "/repos/alice/demo/mrs/1/diff?version=1"
+      let url = "/repos/alice/demo/mrs/1/diff?page=1"
       let (status, legacy) = @web_testkit.api_request(
         port,
         url + "&mode=invalid",
@@ -37,7 +37,7 @@ async test "structured diff preserves patch compatibility permissions and valida
         manifest,
       )
       assert_eq(page.content.protocol, "moonhub-diff/1")
-      assert_eq(page.metadata.version.0, 1L)
+      assert_eq(page.metadata.base_sha.0.0, base)
       let file_id = page.content.files
         .iter()
         .find_first(f => f.new_path == "README.md")
@@ -57,7 +57,9 @@ async test "structured diff preserves patch compatibility permissions and valida
       let document_id = detail.content.document_id
       let hunk_id = detail.content.document.unwrap().sections[0].hunks[0].id
       let body : Map[String, Json] = {
-        "version": Json("1"),
+        "base_sha": Json(base),
+        "head_sha": Json(mr.head_sha.unwrap()),
+        "target": Json("master"),
         "path": Json("README.md"),
         "side": Json("new"),
         "start_line": Json("1"),
@@ -137,26 +139,26 @@ async test "structured diff preserves patch compatibility permissions and valida
       )
       assert_eq(status, 400)
       let (page, html) = @web_testkit.http_get_path_with_cookie(
-        port, "/alice/demo/merge-requests/1?tab=changes&version=1", cookie,
+        port, "/alice/demo/merge-requests/1?tab=changes", cookie,
       )
       assert_eq(page.code, 200)
       assert_true(html.contains("<moonhub-structured-diff"))
       let (page, html) = @web_testkit.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1?tab=changes&version=1&file_id=" + file_id,
+        "/alice/demo/merge-requests/1?tab=changes&file_id=" + file_id,
         cookie,
       )
       assert_eq(page.code, 200)
       assert_true(html.contains("new 1: changed"))
       let (page, response) = @web_testkit.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1/diff?version=1&file_id=" + file_id,
+        "/alice/demo/merge-requests/1/diff?file_id=" + file_id,
         cookie,
       )
       assert_eq(page.code, 200)
       assert_eq(page.headers.get("Cache-Control"), Some("no-store"))
       assert_true(response.contains(document_id))
-      assert_eq(mr.version, 1L)
+      assert_eq(mr.range_activity_id, 1L)
       // Cache results never bypass revocation of repository access.
       ignore(@db_test.remove_team_member(pool, scope.team_id, actor.id))
       let (status, _) = @web_testkit.api_request(
@@ -205,7 +207,9 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
       )
       let document = reference.document.unwrap()
       let body : Json = {
-        "version": "1",
+        "base_sha": base,
+        "head_sha": head,
+        "target": "master",
         "path": "README.md",
         "side": "new",
         "start_line": "1",
@@ -285,7 +289,7 @@ async test "manifest admission failures return retryable HTTP responses and keep
         actor,
         mr,
         dir,
-        1L,
+        Activity(1L),
         None,
         "README.md",
         "new",
@@ -313,7 +317,7 @@ async test "manifest admission failures return retryable HTTP responses and keep
       )
       for
         path in [
-          "/alice/demo/merge-requests/1/diff?version=1",
+          "/alice/demo/merge-requests/1/diff",
           "/alice/demo/commit/\{head}/diff",
         ] {
         let (response, _) = @web_testkit.http_get_path_with_cookie(
@@ -352,7 +356,7 @@ async test "non UTF8 Git paths are isolated in API and server rendered file list
           false,
         ),
       )
-      let url = "/repos/alice/demo/mrs/1/diff?version=1&format=structured"
+      let url = "/repos/alice/demo/mrs/1/diff?format=structured"
       let (status, manifest) = @web_testkit.api_request(
         port,
         url,

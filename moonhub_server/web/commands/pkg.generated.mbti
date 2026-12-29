@@ -24,9 +24,16 @@ pub async fn create_repository(@database.Database, String, @moonhub_domain.Curre
 
 pub fn[T : @json.FromJson] decode(Map[String, @json.Json]) -> T raise
 
+pub async fn mr_commits(String, @gitops.Revision, @gitops.RevisionComparison, Int64) -> @v1.PageResponse[@v1.CommitSummary]
+
+pub async fn mr_range(String, @database.Database, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String?, String?, String?, String?) -> @gitops.Revision
+
 pub async fn protect_branch(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String, @v1.SetBranchProtection?) -> @v1.ProtectionResult
 
 // Errors
+pub(all) suberror MergeConflict {
+  MergeConflict(code~ : String, message~ : String)
+}
 
 // Types and methods
 pub(all) enum IssueAction {
@@ -50,7 +57,7 @@ pub(all) enum MergeOperation[InlineInput] {
   Merge(@v1.MergeRequestAction)
   Jump(@v1.MergeRequestAction)
   Dequeue(@v1.DequeueMerge)
-  ApproveChecks(@v1.VersionRequest)
+  ApproveChecks(@v1.ApproveChecks)
   Reopen(@v1.ChangeStatus)
   Close(@v1.ChangeStatus)
   Draft(@v1.ChangeStatus)

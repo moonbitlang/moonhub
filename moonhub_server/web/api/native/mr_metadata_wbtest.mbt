@@ -36,7 +36,6 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
       pool,
       admin,
       initial,
-      1L,
       Approve("Reviewed"),
     )
     let initial_generation : Int64 = @db_test.check_generation(pool, initial.id)
@@ -78,7 +77,7 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
         "title": String("English title"),
         "description": String("Keep me"),
         "edit_version": String("2"),
-        "version": String("1"),
+        "head": { "sha": String(_), .. },
         ..
       },
     )
@@ -120,7 +119,7 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
     )
     let latest = @collaboration.require_merge_request(pool, scope, 1L)
     assert_eq(@collaboration.merge_review_counts(pool, scope, latest).0, 1L)
-    assert_eq(latest.version, initial.version)
+    assert_eq(latest.range_activity_id, initial.range_activity_id)
     {
       let generation : Int64 = @db_test.check_generation(pool, initial.id)
       assert_eq(generation, initial_generation)
@@ -138,7 +137,7 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
       port,
       path + "/comment",
       contributor_token,
-      Some({ "version": "1", "body": "Duplicate review" }),
+      Some({ "body": "Duplicate review" }),
       prefix="/-/api/v1",
     )
     assert_eq(commented, 200)
