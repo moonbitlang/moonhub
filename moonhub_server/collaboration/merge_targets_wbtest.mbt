@@ -301,3 +301,119 @@ async test "retarget failures preserve metadata and draft and conflict compariso
     assert_eq(require_merge_request(pool, scope, mr.number).target, "conflict")
   })
 }
+
+///|
+async test "same SHA target round trip fences the original review and execution grant" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let dir = repo.git_dir(root)
+    let author = @identity.active_user_by_name(pool, "alice")
+    let reviewer = @identity.active_user_by_name(pool, "admin")
+    let scope = @repository.repository_scope(pool, author, repo)
+    let base = @gitops.branch_sha(dir, "master")
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/release", base]))
+    ignore(@test_support.merge_test_commit(dir, "feature", base, "topic"))
+    save_branch_rule(
+      pool,
+      scope,
+      dir,
+      author,
+      "master",
+      Protect({
+        approvals: 1L,
+        checks: [],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
+    )
+    let original = create_merge_request(
+      pool, scope, dir, author, "Same tips", "", "feature", "master", false,
+    )
+    approve_merge_checks(pool, scope, dir, author, original)
+    submit_merge_review(pool, reviewer, original, Approve(""))
+    let mut current = original
+    for target in ["release", "master"] {
+      update_merge_request(
+        pool,
+        scope,
+        dir,
+        author,
+        current,
+        current.title,
+        "",
+        target,
+        current.edit_version,
+      )
+      let changed = require_merge_request(pool, scope, original.number)
+      assert_eq(changed.head_sha, original.head_sha)
+      assert_eq(changed.target_sha, Some(base))
+      assert_true(changed.check_generation > current.check_generation)
+      assert_eq(merge_review_counts(pool, scope, changed), (0L, 0L))
+      assert_eq(
+        merge_list_metadata(pool, scope, [changed])[changed.id].approvals,
+        0L,
+      )
+      assert_eq(
+        comparison_for_activity(
+          pool,
+          changed,
+          version=current.range_activity_id,
+        ).target_branch,
+        current.target,
+      )
+      assert_eq(
+        required_merge_approvals(pool, scope, changed.target),
+        if target == "master" {
+          1L
+        } else {
+          0L
+        },
+      )
+      current = changed
+    }
+    try submit_merge_review(pool, reviewer, original, Approve("")) catch {
+      @domain.StaleVersion(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted pre-retarget approval")
+    }
+    try approve_merge_checks(pool, scope, dir, author, original) catch {
+      @domain.StaleVersion(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted pre-retarget execution approval")
+    }
+    assert_true(
+      merge_readiness(pool, scope, current, Some(current_comparison(current)))
+      is Blocked(code="review_required", ..),
+    )
+    submit_merge_review(pool, reviewer, current, RequestChanges("block"))
+    submit_merge_review(pool, reviewer, current, Approve("fixed"))
+    submit_merge_review(pool, reviewer, current, Comment("follow-up"))
+    assert_eq(merge_review_counts(pool, scope, current), (1L, 0L))
+    assert_true(
+      merge_readiness(pool, scope, current, Some(current_comparison(current)))
+      is Ready,
+    )
+    submit_merge_review(pool, reviewer, current, Withdraw("withdraw"))
+    assert_eq(merge_review_counts(pool, scope, current), (0L, 0L))
+    assert_eq(
+      merge_list_metadata(pool, scope, [current])[current.id].approvals,
+      0L,
+    )
+    assert_true(
+      merge_readiness(pool, scope, current, Some(current_comparison(current)))
+      is Blocked(code="review_required", ..),
+    )
+    try enqueue_merge(pool, scope, dir, author, current) catch {
+      @domain.BadRequest(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("queued after the only approval was withdrawn")
+    }
+    assert_eq(list_merge_activity(pool, current, 1L).map(a => a.kind), [
+      "withdrawn", "comment", "approved", "changes_requested", "retargeted", "retargeted",
+      "approved", "checks_approved", "opened",
+    ])
+  })
+}
