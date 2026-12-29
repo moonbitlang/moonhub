@@ -19,6 +19,17 @@ button, .button-link, .repo-clone summary {
   cursor: pointer;
   vertical-align: middle;
   text-decoration: none;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease),
+    transform 90ms var(--motion-ease);
+}
+button:where(:enabled:not([aria-disabled="true"]):active),
+.button-link:active,
+.repo-clone summary:active {
+  transform: translateY(1px);
 }
 button:where(:enabled:hover), .button-link:hover, .repo-clone summary:hover {
   color: #fff;
@@ -130,6 +141,9 @@ input, select, textarea {
   color: var(--color-text);
   font-size: 14px;
   line-height: 20px;
+  transition:
+    border-color var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
 }
 input::placeholder, textarea::placeholder { color: var(--color-subtle); opacity: 1; }
 input:where(:not([type="checkbox"], [type="radio"])):focus, select:focus, textarea:focus {
@@ -181,6 +195,7 @@ form[data-auto-submit][data-enhanced] .no-js-submit { display: none; }
   display: flex;
   list-style: none;
   cursor: pointer;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 .row-menu[open] > summary,
 .row-menu > summary:focus-visible { background: var(--color-surface-hover); }
@@ -197,8 +212,11 @@ form[data-auto-submit][data-enhanced] .no-js-submit { display: none; }
   background: var(--color-surface);
   border-radius: 6px;
   box-shadow: var(--shadow-menu);
+  transform-origin: top right;
 }
-.row-menu[data-open-up] .row-menu-panel { top: auto; bottom: calc(100% + 5px); }
+.row-menu[open] > .row-menu-panel { animation: menu-pop-in var(--motion-fast) var(--motion-ease); }
+.row-menu[data-open-up] .row-menu-panel { top: auto; bottom: calc(100% + 5px); transform-origin: bottom right; }
+.row-menu[open][data-open-up] > .row-menu-panel { animation: menu-pop-up var(--motion-fast) var(--motion-ease); }
 .row-menu-panel > form { display: block; margin: 0; }
 .row-menu-panel :is(a, button) {
   display: flex;
@@ -215,6 +233,9 @@ form[data-auto-submit][data-enhanced] .no-js-submit { display: none; }
   font: inherit;
   text-align: left;
   text-decoration: none;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
   --spinner-color: var(--color-accent);
 }
 .row-menu-panel :is(a, button):is(:hover, :focus-visible):where(:not(:disabled, [aria-disabled="true"])) {

@@ -8,6 +8,11 @@ test "public browser assets use immutable caching" {
     asset_cache_control("custom-elements-Cba53Qon.js"),
     "public, max-age=31536000, immutable",
   )
+  assert_eq(
+    asset_content_type("m-plus-code-latin-latin-abc.woff2"),
+    "font/woff2",
+  )
+  assert_eq(asset_content_type("fallback.woff"), "font/woff")
 }
 
 ///|
@@ -23,6 +28,8 @@ async test "serves browser assets from mounted assets app" {
     defer task.cancel()
     let port = server.addr.port()
     let html = @web_testkit.rendered_commit_page(port)
+    assert_false(html.contains("fonts.googleapis.com"))
+    assert_false(html.contains("fonts.gstatic.com"))
     let stylesheet_path = @web_testkit.extract_attr(
       html, "<link rel=\"stylesheet\"", "href=\"",
     )
@@ -34,7 +41,24 @@ async test "serves browser assets from mounted assets app" {
       stylesheet_response.headers.get("content-type")
       is Some("text/css; charset=utf-8"),
     )
-    assert_true(stylesheet_body.text().contains(".site-header"))
+    let stylesheet_text = stylesheet_body.text()
+    assert_true(stylesheet_text.contains(".site-header"))
+    let font_prefix = "/assets/m-plus-code-latin-vietnamese-"
+    let font_start = stylesheet_text.find(font_prefix).unwrap()
+    let font_end = font_start +
+      stylesheet_text[font_start:].find(".woff2").unwrap() +
+      6
+    let font_url = stylesheet_text[font_start:font_end].to_owned()
+    let (font_response, font_body) = @http.get(
+      "http://127.0.0.1:\{port}\{font_url}",
+    )
+    assert_eq(font_response.code, 200)
+    assert_true(font_response.headers.get("content-type") is Some("font/woff2"))
+    assert_true(
+      font_response.headers.get("cache-control")
+      is Some("public, max-age=31536000, immutable"),
+    )
+    assert_true(font_body.binary().has_prefix(b"wOF2"))
     let asset_path = custom_elements_tsx_asset_path(
       load_entry_to_asset_path_map(@fs.realpath(@web_testkit.test_assets_root)),
     )

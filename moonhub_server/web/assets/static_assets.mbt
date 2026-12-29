@@ -39,6 +39,8 @@ fn asset_content_type(path : String) -> String {
     [.., .. ".jpg"] | [.., .. ".jpeg"] => "image/jpeg"
     [.., .. ".gif"] => "image/gif"
     [.., .. ".ico"] => "image/x-icon"
+    [.., .. ".woff2"] => "font/woff2"
+    [.., .. ".woff"] => "font/woff"
     [.., .. ".wasm"] => "application/wasm"
     [.., .. ".pdf"] => "application/pdf"
     _ => "application/octet-stream"

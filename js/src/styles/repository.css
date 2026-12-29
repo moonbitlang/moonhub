@@ -26,6 +26,7 @@ body:has(.repository-shell) .site-header { border-bottom: 0; }
   inset: 8px 0;
   border-radius: 6px;
   background: transparent;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 .repository-tabs .nav-item:hover { background: transparent; }
 .repository-tabs .nav-item:hover::before { background: var(--color-nav-hover); }
@@ -39,6 +40,12 @@ body:has(.repository-shell) .site-header { border-bottom: 0; }
   right: 0;
   border-radius: 6px;
   background: var(--color-tab-underline);
+  transform-origin: center;
+  animation: tab-indicator-in var(--motion-base) var(--motion-ease);
+}
+@keyframes tab-indicator-in {
+  from { opacity: 0; transform: scaleX(0.65); }
+  to { opacity: 1; transform: none; }
 }
 .repository-tabs .nav-item[aria-current] { background: transparent; font-weight: 600; }
 body:has(.repository-shell) .brand-area { width: auto; flex-basis: auto; padding-left: 4px; }
@@ -166,7 +173,9 @@ body:has(.repository-shell) .release-row .status-badge { margin-bottom: 12px; }
   border-radius: 5px;
   background: var(--color-surface-subtle);
   font-weight: 600;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
+.release-assets > summary:hover { background: var(--color-surface-hover); }
 .release-assets[open] > summary { border-radius: 5px 5px 0 0; }
 .release-assets ul { margin: 0; padding: 0 16px; list-style: none; }
 .release-assets li {

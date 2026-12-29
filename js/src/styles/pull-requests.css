@@ -21,6 +21,10 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   color: var(--color-muted);
   border: 1px dashed var(--color-border);
   border-radius: 6px;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
 }
 .mr-title-edit:hover { background: var(--color-surface-subtle); color: var(--color-text); }
 @media (max-width: 600px) {
@@ -82,7 +86,9 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   padding: 12px 14px;
   border: 1px solid var(--color-border);
   border-radius: 6px;
+  transition: border-color var(--motion-fast) var(--motion-ease);
 }
+.pr-conversation-timeline .mr-discussion:focus-within { border-color: var(--color-accent); }
 .pr-conversation-timeline .mr-event-heading { justify-content: flex-start; }
 .pr-conversation-timeline .mr-event-heading time { margin: 0 auto 0 0; width: auto; white-space: nowrap; }
 .pr-conversation-timeline .mr-comment { padding-top: 0; }
