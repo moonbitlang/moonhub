@@ -179,6 +179,8 @@ test "stored merge blockers allow only known public messages" {
   assert_eq(@domain.public_merge_block_reason(""), "")
   let conflict = "branches have conflicts; resolve them locally and push the source branch"
   assert_eq(@domain.public_merge_block_reason(conflict), conflict)
+  let busy = "repository is busy; retry after the current push or merge"
+  assert_eq(@domain.public_merge_block_reason(busy), busy)
   assert_eq(
     @domain.public_merge_block_reason(@web_testkit.private_error_test_detail),
     @domain.merge_error_message,

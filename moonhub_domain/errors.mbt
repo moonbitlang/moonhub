@@ -27,6 +27,7 @@ pub fn public_merge_block_reason(reason : String) -> String {
     ""
     | "source commits are already included in the target branch"
     | "branches have conflicts; resolve them locally and push the source branch"
+    | "repository is busy; retry after the current push or merge"
     | "Git output is too large; narrow the change or inspect it locally"
     | "Git operation timed out; try again or inspect the branches locally" =>
       reason
