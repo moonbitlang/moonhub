@@ -115,7 +115,7 @@ fn credential_child(directory : @path.Path, name : String) -> @path.Path {
 }
 
 ///|
-fn credential_file() -> String raise CliError {
+fn credential_paths() -> (@path.Path, String) raise CliError {
   let windows = @async.platform is Windows
   let keys = if windows {
     ["XDG_CONFIG_HOME", "LOCALAPPDATA", "USERPROFILE", "APPDATA", "HOME"]
@@ -142,7 +142,7 @@ fn credential_file() -> String raise CliError {
       _ => root
     }
     let directory = credential_child(root, "moonhub")
-    return credential_child(directory, "auth.json").to_string()
+    return (directory, credential_child(directory, "auth.json").to_string())
   }
   raise Invalid(
     "Set an absolute credential directory using " + keys.join(" or "),
@@ -150,19 +150,38 @@ fn credential_file() -> String raise CliError {
 }
 
 ///|
+async fn credential_directory_exists(directory : @path.Path) -> Bool {
+  let kind = @fs.kind(directory.to_string(), follow_symlink=false) catch {
+    err if @async.is_being_cancelled() => raise err
+    @os_error.OSError(_) as err if err.is_ENOENT() => return false
+    _ =>
+      raise Invalid(
+        "Cannot inspect the local credential directory; check its permissions",
+      )
+  }
+  guard kind is Directory else {
+    raise Invalid(
+      "Choose a local credential directory. Symlinks, junctions and regular files are unsupported.",
+    )
+  }
+  true
+}
+
+///|
 async fn read_credentials() -> (String, String)? {
-  let path = credential_file()
+  let (directory, path) = credential_paths()
+  if !credential_directory_exists(directory) {
+    return None
+  }
   let invalid = Invalid(
     "invalid credential file; run auth login --server SERVER --token-file FILE to replace it, or auth logout to clear it",
   )
   let data = try {
-    if !@fs.exists(path) {
-      return None
+    let kind = @fs.kind(path, follow_symlink=false) catch {
+      @os_error.OSError(_) as err if err.is_ENOENT() => return None
+      err => raise err
     }
-    guard @fs.kind(path, follow_symlink=false) is Regular &&
-      @fs.file_size(path) <= 4096L else {
-      raise invalid
-    }
+    guard kind is Regular && @fs.file_size(path) <= 4096L else { raise invalid }
     @fs.read_file(path).binary()
   } catch {
     err if @async.is_being_cancelled() => raise err
@@ -179,17 +198,18 @@ async fn read_credentials() -> (String, String)? {
 }
 
 ///|
-async fn save_credentials(path : String, config : AuthConfig) -> Unit {
-  let directory = @path.Path(path).dirname()
+async fn save_credentials(
+  directory : @path.Path,
+  path : String,
+  config : AuthConfig,
+) -> Unit {
   let dir = directory.to_string()
-  if @fs.exists(dir) {
-    guard @fs.kind(dir, follow_symlink=false) is Directory else {
-      raise Invalid(
-        "Choose a local credential directory that is neither a symlink nor a regular file",
-      )
-    }
-  } else {
+  // The directory may have changed while the server verified the token.
+  if !credential_directory_exists(directory) {
     @fs.mkdir(dir, recursive=true, permission=0o700)
+    guard credential_directory_exists(directory) else {
+      raise Invalid("Local credential directory disappeared during login")
+    }
   }
   // MoonBit's standard library has no API for setting Windows ACLs.
   // The credential directory and auth.json inherit permissions on Windows.
@@ -283,13 +303,15 @@ async fn run_auth(
     return
   }
   if action == "logout" {
-    let file = credential_file()
-    @fs.remove(file, allow_missing=true) catch {
-      err if @async.is_being_cancelled() => raise err
-      _ =>
-        raise Invalid(
-          "Cannot remove local credentials; check the config directory and write permissions",
-        )
+    let (directory, file) = credential_paths()
+    if credential_directory_exists(directory) {
+      @fs.remove(file, allow_missing=true) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ =>
+          raise Invalid(
+            "Cannot remove local credentials; check the config directory and write permissions",
+          )
+      }
     }
     println("Signed out locally.")
     return
@@ -300,7 +322,9 @@ async fn run_auth(
     return
   }
   let destination = if action == "login" {
-    Some(credential_file())
+    let (directory, path) = credential_paths()
+    ignore(credential_directory_exists(directory))
+    Some((directory, path))
   } else {
     None
   }
@@ -308,8 +332,8 @@ async fn run_auth(
   let user = request(server, token, "/user", None, allow_http~)
   let (user, account) : (Json, @v1.CurrentUserResponse) = checked_output(user)
   guard !account.username.is_empty() else { raise InvalidResponse }
-  if destination is Some(path) {
-    save_credentials(path, { server, token, }) catch {
+  if destination is Some((directory, path)) {
+    save_credentials(directory, path, { server, token, }) catch {
       err if @async.is_being_cancelled() => raise err
       Invalid(_) as err => raise err
       _ =>
@@ -324,7 +348,7 @@ async fn run_auth(
     println(
       "Signed in to \{server} as \{terminal_text(account.username)} (account ID \{account.id.0}).",
     )
-    if destination is Some(path) {
+    if destination is Some((_, path)) {
       let permissions = if @async.platform is Windows {
         "inherited Windows permissions"
       } else {

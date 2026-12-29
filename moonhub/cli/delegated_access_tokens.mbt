@@ -12,6 +12,11 @@ impl @json.FromJson for RepositoryToken with fn from_json(json, path) {
 }
 
 ///|
+priv suberror TokenOutputError {
+  TokenWriteFailed(String)
+}
+
+///|
 fn token_command() -> @argparse.Command {
   @argparse.Command(
     "create",
@@ -65,6 +70,7 @@ async fn issue_repository_access_token(
     mode=WriteOnly,
     create_mode=CreateNew,
     permission=0o600,
+    sync=Data,
   ) catch {
     err if @async.is_being_cancelled() => raise err
     _ =>
@@ -72,35 +78,38 @@ async fn issue_repository_access_token(
         "cannot create --output file; choose a new path in a writable directory",
       )
   }
-  errdefer (@fs.remove(path) catch { _ => () })
-  defer output.close()
-  let result = request(
-    server,
-    token,
-    "/repos/" + repo.path() + "/access-tokens",
-    Some(ToJson::to_json(input)),
-    allow_http~,
-  )
-  let issued : @v1.IssuedRepositoryToken[RepositoryToken] = decode_response(
-    result,
-  )
-  guard issued.repository == repo.path() &&
-    issued.permission == input.permission else {
-    raise InvalidResponse
-  }
-  check_token(issued.token.0)
-  output.write(issued.token.0 + "\n") catch {
-    err if @async.is_being_cancelled() => raise err
-    _ =>
-      raise Invalid(
-        "Token issued but could not write --output; check local storage and revoke the token in account settings",
-      )
-  }
   let metadata : @v1.RepositoryTokenMetadata = {
-    id: issued.id,
-    repository: issued.repository,
-    permission: issued.permission,
-    expires_at: issued.expires_at,
+    // Close the handle before removing a failed output on Windows.
+    errdefer (@fs.remove(path) catch { _ => () })
+    defer output.close()
+    let result = request(
+      server,
+      token,
+      "/repos/" + repo.path() + "/access-tokens",
+      Some(ToJson::to_json(input)),
+      allow_http~,
+    )
+    let issued : @v1.IssuedRepositoryToken[RepositoryToken] = decode_response(
+      result,
+    )
+    guard issued.repository == repo.path() &&
+      issued.permission == input.permission else {
+      raise InvalidResponse
+    }
+    check_token(issued.token.0)
+    output.write(issued.token.0 + "\n") catch {
+      err if @async.is_being_cancelled() => raise err
+      _ =>
+        raise TokenWriteFailed(
+          "Token ID \{issued.id.0} was issued but could not be written to --output. Revoke it in Account > Access tokens before trying again.",
+        )
+    }
+    {
+      id: issued.id,
+      repository: issued.repository,
+      permission: issued.permission,
+      expires_at: issued.expires_at,
+    }
   }
   if options.flags.get("json").unwrap_or(false) {
     println(OutputPolicy::TokenMetadata(metadata).prepare().stringify())

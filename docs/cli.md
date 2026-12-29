@@ -104,14 +104,22 @@ moonhub auth status
 moonhub auth logout
 ```
 
-Login verifies the token and replaces the credential file atomically.
-On Linux and macOS it uses `$XDG_CONFIG_HOME/moonhub/auth.json`, falling back
+Login checks the destination before contacting the server. After verifying the
+token, it creates the credential directory if needed, checks it again and
+replaces the credential file atomically. Login, saved credential reads and
+logout reject symlinks, Windows junctions and regular files at the `moonhub`
+directory path. This includes dangling links. Keep the configuration root
+private. The Wasm filesystem API cannot prevent another process from replacing
+the directory between a check and the next file operation.
+
+On Linux and macOS the CLI uses `$XDG_CONFIG_HOME/moonhub/auth.json`, falling back
 to `$HOME/.config/moonhub/auth.json` when `XDG_CONFIG_HOME` is unset or empty.
+The filesystem resolves symlinks in the parent path before any following `..`.
 The `moonhub` directory uses mode `0700` and the file uses `0600`.
 Explicit server and token credentials bypass saved state, so login can repair a
 damaged credential file without first reading it.
-This is a plaintext credential file, so keep it private. Logout removes the local
-file; server revocation remains a separate action.
+Logout removes the local plaintext file and succeeds if the directory or file
+is already missing. Revoke the token separately on the server.
 
 For automation, use `MOONHUB_SERVER` and `MOONHUB_TOKEN`, or `--token-file`, without
 saving credentials. Tokens are never accepted as command-line values. Saved tokens
@@ -192,6 +200,13 @@ minutes, capped by its parent's expiry. Revoking the parent or deleting the
 repository invalidates the token. The token can also be revoked in
 **Account > Access tokens**. Its repository access still depends on the
 issuing account's current access.
+
+If the CLI cannot create the output file, it exits 2 (`invalid_input`) before
+requesting a token. If the server issues a token and the write fails, the CLI
+exits 1 (`token_write_failed`) and tries to remove the incomplete file. The
+error gives the token ID without revealing the token. Revoke that ID in
+**Account > Access tokens** before trying again. The CLI never retries issuance
+automatically.
 
 Repository tokens start with `mhr_`. They support repository metadata and
 content reads, MR reads, and issue reads. The `write` permission additionally
@@ -788,7 +803,7 @@ older servers that omit the code, the CLI uses a status-based fallback.
 If a successful HTTP response exceeds the CLI limit of 4 MiB, the CLI exits
 with code 1 and reports `response_too_large` with the original HTTP status.
 For write requests, check whether the change took effect before retrying.
-Local errors omit `status` and use `invalid_input`, `timeout`,
+Local errors omit `status` and use `invalid_input`, `token_write_failed`, `timeout`,
 `invalid_response` or `request_failed`. A stale MR, Issue or discussion
 mutation returns HTTP 400 with `stale_version`, so clients can reread the
 affected resource and inspect its version. The API sends no-store responses

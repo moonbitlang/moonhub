@@ -106,7 +106,7 @@ const server = http.createServer(async (request, response) => {
   if (request.headers.authorization !== 'Bearer ' + token) {
     response.writeHead(401).end(JSON.stringify({ error: { message: 'unauthorized' } }));
   } else if (nextResponse !== undefined) {
-    assert.ok(request.url.startsWith(repositoryPrefix));
+    assert.ok(request.url.startsWith(repositoryPrefix) || request.url === '/-/api/v1/user');
     response.end(nextResponse);
     nextResponse = undefined;
   } else if (request.url === '/-/api/v1/fixture?value=a%20b&value=c%26d') {
@@ -271,7 +271,7 @@ function assertPermissions(file, mode) {
   }
 }
 
-async function cli(args, expected = 0, extraEnv = {}, gitBash = false) {
+async function cli(args, expected = 0, extraEnv = {}, { gitBash, failWrites } = {}) {
   const command = native ? executable : published ? 'moonx' : 'moonrun';
   const argv = native ? [...args] : [executable, '--', ...args];
   let program = command;
@@ -279,6 +279,10 @@ async function cli(args, expected = 0, extraEnv = {}, gitBash = false) {
     const git = execFileSync('where.exe', ['git.exe'], { encoding: 'utf8' }).split(/\r?\n/)[0];
     program = path.resolve(path.dirname(git), '..', 'bin', 'bash.exe');
     argv.unshift('--noprofile', '--norc', '-c', 'MSYS_NO_PATHCONV=1 "$@"', 'bash', command);
+  } else if (failWrites) {
+    // Let CreateNew succeed, but return EFBIG on the first regular file write.
+    program = 'bash';
+    argv.unshift('--noprofile', '--norc', '-c', 'trap "" XFSZ && ulimit -f 0 && exec "$@"', 'bash', command);
   }
   const child = spawn(program, argv, {
     cwd: temp, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -412,7 +416,7 @@ async function main() {
   ];
   if (windows) {
     locations.push([noLocal, path.join(temp, 'AppData/Local')], [noProfile, env.APPDATA]);
-    await cli(['api', 'GET', '/user', '--allow-http', '--json'], 0, {}, true);
+    await cli(['api', 'GET', '/user', '--allow-http', '--json'], 0, {}, { gitBash: true });
   }
   for (const [overrides, directory] of locations) {
     const file = path.join(directory, 'moonhub/auth.json');
@@ -422,6 +426,13 @@ async function main() {
     assert.equal(fs.existsSync(file), false);
   }
   if (!windows) {
+    // A regular file in the parent path produces ENOTDIR, not a missing login.
+    const before = requests.length;
+    for (const args of [login, status, ['auth', 'logout', '--json']]) {
+      const result = await cli(args, 2, { XDG_CONFIG_HOME: tokenFile });
+      assert.match(JSON.parse(result.stderr).error.message, /Cannot inspect the local credential directory/);
+    }
+    assert.equal(requests.length, before);
     for (const key of ['XDG_CONFIG_HOME', 'HOME']) {
       const root = path.join(temp, key);
       const actual = path.join(root, 'actual');
@@ -464,10 +475,43 @@ async function main() {
   const failedSave = await cli(login, 2, { XDG_CONFIG_HOME: blocked });
   assert.match(JSON.parse(failedSave.stderr).error.message, /save local credentials/);
   assert.deepEqual(fs.readdirSync(path.join(blocked, 'moonhub')), ['auth.json']);
-  const linked = path.join(temp, 'linked');
-  fs.mkdirSync(linked);
-  fs.symlinkSync(path.dirname(credentials), path.join(linked, 'moonhub'), windows ? 'junction' : 'dir');
-  assert.match((await cli(login, 2, { XDG_CONFIG_HOME: linked })).stderr, /symlink/);
+  const missingConfig = { XDG_CONFIG_HOME: path.join(temp, 'missing') };
+  assert.match((await cli(status, 2, missingConfig)).stderr, /No MoonHub server/);
+  await cli(['auth', 'logout'], 0, missingConfig);
+  nextResponse = '{}';
+  assert.equal(JSON.parse((await cli(login, 1, missingConfig)).stderr).error.code, 'invalid_response');
+  assert.equal(fs.existsSync(missingConfig.XDG_CONFIG_HOME), false);
+
+  const linkType = windows ? 'junction' : 'dir';
+  const originalLogin = fs.statSync(credentials);
+  for (const kind of ['linked', 'dangling', 'file']) {
+    const root = path.join(temp, kind);
+    const directory = path.join(root, 'moonhub');
+    const overrides = { XDG_CONFIG_HOME: root };
+    fs.mkdirSync(root);
+    if (kind === 'file') fs.writeFileSync(directory, 'keep');
+    else fs.symlinkSync(kind === 'linked' ? path.dirname(credentials) : path.join(root, 'absent'), directory, linkType);
+    const before = requests.length;
+    for (const args of [login, status, ['auth', 'logout', '--json']]) {
+      const { error } = JSON.parse((await cli(args, 2, overrides)).stderr);
+      assert.equal(error.code, 'invalid_input');
+      assert.match(error.message, /credential directory.*symlink/i);
+    }
+    assert.equal(requests.length, before);
+    await cli(['auth', 'status', ...connection], 0, overrides);
+    if (kind === 'file') assert.equal(fs.readFileSync(directory, 'utf8'), 'keep');
+    else assert.ok(fs.lstatSync(directory).isSymbolicLink());
+    assert.equal(fs.existsSync(path.join(root, 'absent')), false);
+  }
+  const swapped = path.join(temp, 'swapped');
+  fs.mkdirSync(path.join(swapped, 'moonhub'), { recursive: true });
+  server.once('request', () => {
+    fs.rmdirSync(path.join(swapped, 'moonhub'));
+    fs.symlinkSync(path.dirname(credentials), path.join(swapped, 'moonhub'), linkType);
+  });
+  assert.match((await cli(login, 2, { XDG_CONFIG_HOME: swapped })).stderr, /symlink/i);
+  assert.equal(fs.statSync(credentials).ino, originalLogin.ino);
+  await checkLogin(credentials);
   await cli(['--json', 'inbox', '--allow-http']);
   assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
   await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
@@ -883,6 +927,20 @@ async function main() {
   assert.equal(wrongToken.stdout, '');
   assert.equal(JSON.parse(wrongToken.stderr).error.code, 'invalid_response');
   assert.equal(fs.existsSync(delegatedFile), false);
+  if (process.platform === 'linux' && !published) {
+    for (const json of [true, false]) {
+      const before = requests.length;
+      const { stdout, stderr } = await cli(json ? issueToken : issueToken.slice(0, -1), 1, {}, { failWrites: true });
+      assert.equal(stdout, '');
+      assert.equal(requests.length, before + 1);
+      assert.equal(requests.at(-1).url, repositoryPrefix + '/access-tokens');
+      assert.equal(fs.existsSync(delegatedFile), false);
+      const message = json ? JSON.parse(stderr).error.message : stderr;
+      if (json) assert.deepEqual(JSON.parse(stderr), { error: { code: 'token_write_failed', message } });
+      assert.match(message, /token ID 9/i);
+      assert.match(message, /revoke.*Account > Access tokens/i);
+    }
+  }
   const issued = await cli(issueToken);
   assert.ok(!issued.stdout.includes(delegatedValue));
   assert.ok(!issued.stderr.includes(delegatedValue));
@@ -892,7 +950,7 @@ async function main() {
   assertPermissions(delegatedFile, 0o600);
   await cli(issueToken.slice(0, -1).map(arg => arg === delegatedFile ? delegatedFile + '.text' : arg));
   const beforeDuplicateToken = requests.length;
-  await cli(issueToken, 2);
+  assert.equal(JSON.parse((await cli(issueToken, 2)).stderr).error.code, 'invalid_input');
   assert.equal(requests.length, beforeDuplicateToken);
   assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
   const ruleFile = path.join(temp, 'branch-policy.json');

@@ -1,16 +1,33 @@
 const { execFileSync } = require('node:child_process');
+const { moduleVersion } = require('./check-mooncakes-version.cjs');
 const { dependencies, modules } = require('./workspace-modules.cjs');
 
+const cliManifest = `${modules.cli.directory}/moon.mod`;
+const cliVersion = `${modules.cli.directory}/cli/version.mbt`;
+
+function checkCliVersion(head, run) {
+  // A local build can regenerate version.mbt and hide an incomplete commit.
+  const read = file => run('git', ['cat-file', 'blob', `${head}:${file}`], { encoding: 'utf8' });
+  try {
+    const { version } = moduleVersion(read(cliManifest), modules.cli.name);
+    if (read(cliVersion) !== `const MODULE_VERSION = "${version}"\n`) {
+      throw new Error(`Expected exactly the generated constant for ${version}`);
+    }
+  } catch (cause) {
+    throw new Error(`Check ${cliManifest} and regenerate ${cliVersion} with ` +
+      `moonx moonbit-community/gen_version@0.0.3 -i ${cliManifest} -o ${cliVersion}`, { cause });
+  }
+}
+
 function changedFiles(base, head, run = execFileSync) {
-  return run('git', ['diff', '--name-only', '-z', base, head], { encoding: 'utf8' })
+  return run('git', ['diff', '--name-only', '--no-renames', '-z', base, head], { encoding: 'utf8' })
     .split('\0').filter(Boolean);
 }
 
-function moonModOnlyChanges(base, head, run = execFileSync) {
-  const paths = changedFiles(base, head, run);
+function moonModOnlyChanges(base, head, run = execFileSync, paths = changedFiles(base, head, run)) {
   const manifests = paths.filter(file => file === 'moon.mod' || file.endsWith('/moon.mod'));
   if (!manifests.length) return false;
-  const diff = run('git', ['diff', '--unified=0', base, head, '--', ...manifests], { encoding: 'utf8' });
+  const diff = run('git', ['diff', '--unified=0', '--no-renames', base, head, '--', ...manifests], { encoding: 'utf8' });
   const files = diff.split(/^diff --git /m).slice(1);
   return files.length === manifests.length && files.every(file => {
     const edits = file.split('\n').filter(line => /^[+-]/.test(line) && !line.startsWith('+++') && !line.startsWith('---'));
@@ -64,11 +81,14 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
 }
 
 function classifyDiff(base, head, run = execFileSync) {
+  checkCliVersion(head, run);
   const files = changedFiles(base, head, run);
-  const versionOnlyMoonMod = moonModOnlyChanges(base, head, run);
+  const versionOnlyMoonMod = moonModOnlyChanges(base, head, run, files);
   const hasMoonManifest = files.some(file => file === 'moon.mod' || file.endsWith('/moon.mod'));
   const workspaceChange = files.includes('moon.work');
-  return classifyChangedFiles(files, {
+  const sources = versionOnlyMoonMod && files.includes(cliManifest)
+    ? files.filter(file => file !== cliVersion) : files;
+  return classifyChangedFiles(sources, {
     moonModDependencyChange: (hasMoonManifest && !versionOnlyMoonMod) || workspaceChange,
   });
 }

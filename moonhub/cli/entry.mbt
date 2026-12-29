@@ -28,6 +28,7 @@ fn cli_error(code : String, message : String, status : Int32?) -> Json {
 async fn print_json_error(err : Error) -> Int32 {
   let (code, message, status, exit_code) = match err {
     Invalid(message) => ("invalid_input", message, None, 2)
+    TokenWriteFailed(message) => ("token_write_failed", message, None, 1)
     InvalidResponse =>
       ("invalid_response", "invalid API JSON response", None, 1)
     InvalidHttpResponse(status) =>
@@ -140,10 +141,15 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
 ///|
 async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
   run() catch {
+    err if @async.is_being_cancelled() => raise err
     err if json => print_json_error(err)
     Invalid(message) => {
       @stdio.stderr.write("moonhub: \{message}\n")
       2
+    }
+    TokenWriteFailed(message) => {
+      @stdio.stderr.write("moonhub: \{message}\n")
+      1
     }
     InvalidResponse | InvalidHttpResponse(_) => {
       @stdio.stderr.write("moonhub: invalid API JSON response\n")

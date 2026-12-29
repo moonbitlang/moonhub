@@ -6,16 +6,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { changedFiles, classifyChangedFiles, classifyDiff, moonModOnlyChanges } = require('./development-ci-changes.cjs');
 
-test('a version-only moon.mod change skips every expensive development job', () => {
+function writeCliVersion(fixture, version) {
+  fs.mkdirSync(path.join(fixture, 'moonhub/cli'), { recursive: true });
+  fs.writeFileSync(path.join(fixture, 'moonhub/moon.mod'), `name = "hackwaly/moonhub"\nversion = "${version}"\n`);
+  fs.writeFileSync(path.join(fixture, 'moonhub/cli/version.mbt'), `const MODULE_VERSION = "${version}"\n`);
+}
+
+test('both Git diff queries disable rename detection for manifest changes', () => {
   const run = (_command, args) => {
+    assert.ok(args.includes('--no-renames'));
     if (args[1] === '--name-only') return 'moon.mod\0';
-    if (args.at(-1) === 'moon.mod') return 'diff --git a/moon.mod b/moon.mod\n-version = "0.1.1"\n+version = "0.1.2"\n';
-    return '-version = "0.1.1"\n+version = "0.1.2"\n';
+    assert.equal(args.at(-1), 'moon.mod');
+    return 'diff --git a/moon.mod b/moon.mod\n-version = "0.1.1"\n+version = "0.1.2"\n';
   };
   assert.equal(moonModOnlyChanges('base', 'head', run), true);
-  assert.deepEqual(classifyDiff('base', 'head', run), {
-    linux: false, postgres: false, frontend: false, windows: false,
-  });
 });
 
 test('Git paths retain non-ASCII characters, spaces and newlines for job selection', () => {
@@ -25,6 +29,9 @@ test('Git paths retain non-ASCII characters, spaces and newlines for job selecti
   try {
     git('init', '-q');
     git('config', 'core.quotePath', 'true');
+    git('config', 'diff.renames', 'true');
+    writeCliVersion(fixture, '0.1.1');
+    git('add', 'moonhub');
     const paths = ['moonhub/cli/登录.mbt', 'moonhub_server/web/a b.mbt', ' docs/guide.md'];
     if (process.platform !== 'win32') paths.push('moonhub_server/database/a\nb.mbt');
     for (const file of paths) {
@@ -37,6 +44,68 @@ test('Git paths retain non-ASCII characters, spaces and newlines for job selecti
       assert.deepEqual(changedFiles(base, head, run), [file]);
       assert.deepEqual(classifyDiff(base, head, run), classifyChangedFiles([file]), file);
     }
+    const base = git('write-tree');
+    const moved = ['moonhub_server/database/登录 file.mbt', 'moonhub_domain/a b.mbt'];
+    for (const [index, file] of moved.entries()) {
+      fs.mkdirSync(path.dirname(path.join(fixture, file)), { recursive: true });
+      git('mv', '--', paths[index], file);
+    }
+    const head = git('write-tree');
+    assert.deepEqual(changedFiles(base, head, run).sort(), [...paths.slice(0, 2), ...moved].sort());
+    assert.deepEqual(classifyDiff(base, head, run), {
+      linux: true, postgres: true, frontend: true, windows: true,
+    });
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('the checked tree must contain exactly the generated CLI version, even if the working tree is repaired', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ci-version-'));
+  const run = (command, args, options) => execFileSync(command, args, { ...options, cwd: fixture, stdio: 'pipe' });
+  const git = (...args) => run('git', args, { encoding: 'utf8' }).trim();
+  try {
+    git('init', '-q');
+    git('config', 'core.autocrlf', 'false');
+    writeCliVersion(fixture, '0.1.1');
+    git('add', '.');
+    const base = git('write-tree');
+    const file = path.join(fixture, 'moonhub/cli/version.mbt');
+    const manifest = path.join(fixture, 'moonhub/moon.mod');
+    const version = '0.1.2-rc.1+build';
+    for (const change of [
+      () => fs.unlinkSync(file),
+      () => fs.unlinkSync(manifest),
+      () => fs.writeFileSync(file, 'const MODULE_VERSION = "0.1.1"\n'),
+      () => fs.appendFileSync(file, 'const EXTRA = 1\n'),
+      () => fs.appendFileSync(file, '\n'),
+      () => fs.appendFileSync(manifest, 'version = "0.1.3"\n'),
+    ]) {
+      writeCliVersion(fixture, version);
+      change();
+      git('add', '-A');
+      const head = git('write-tree');
+      writeCliVersion(fixture, version);
+      assert.throws(() => classifyDiff(base, head, run), /regenerate moonhub\/cli\/version\.mbt.*gen_version/);
+    }
+    git('add', '.');
+    const synced = git('write-tree');
+    fs.writeFileSync(file, 'uncommitted change\n');
+    assert.deepEqual(classifyDiff(base, synced, run), {
+      linux: false, postgres: false, frontend: false, windows: false,
+    });
+    for (const source of ['moonhub_server/database/query.mbt', 'moonhub/cli/auth.mbt']) {
+      fs.mkdirSync(path.dirname(path.join(fixture, source)), { recursive: true });
+      fs.writeFileSync(path.join(fixture, source), 'source\n');
+      git('add', source);
+      assert.deepEqual(classifyDiff(base, git('write-tree'), run), classifyChangedFiles([source]));
+      git('read-tree', synced);
+    }
+    fs.appendFileSync(manifest, 'import { "moonbitlang/async@0.22.9" }\n');
+    git('add', 'moonhub/moon.mod');
+    assert.deepEqual(classifyDiff(base, git('write-tree'), run), {
+      linux: true, postgres: true, frontend: true, windows: true,
+    });
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
@@ -121,12 +190,12 @@ test('the classifier handles a merge-commit PR head and writes outputs for a ver
     git('init', '-q', '-b', 'development');
     git('config', 'user.name', 'Development CI test');
     git('config', 'user.email', 'development-ci@example.invalid');
-    fs.writeFileSync(path.join(fixture, 'moon.mod'), 'name = "hackwaly/moonhub"\nversion = "0.1.1"\n');
-    git('add', 'moon.mod');
+    writeCliVersion(fixture, '0.1.1');
+    git('add', 'moonhub');
     git('commit', '-qm', 'base');
     const base = git('rev-parse', 'HEAD');
     git('switch', '-q', '-c', 'pull-request');
-    fs.writeFileSync(path.join(fixture, 'moon.mod'), 'name = "hackwaly/moonhub"\nversion = "0.1.2"\n');
+    writeCliVersion(fixture, '0.1.2');
     git('commit', '-qam', 'bump package version');
     git('switch', '-q', 'development');
     git('merge', '--no-ff', '-qm', 'pull request merge', 'pull-request');
@@ -140,7 +209,7 @@ test('the classifier handles a merge-commit PR head and writes outputs for a ver
       path.resolve(__dirname, 'development-ci-changes.cjs'), base, head,
     ], { cwd: fixture, encoding: 'utf8' });
     assert.equal(cliOutput, 'linux=false\npostgres=false\nfrontend=false\nwindows=false\n');
-    fs.writeFileSync(path.join(fixture, 'moon.mod'), 'name = "hackwaly/moonhub"\nversion = "0.1.3"\n');
+    writeCliVersion(fixture, '0.1.3');
     git('commit', '-qam', 'another package version');
     fs.writeFileSync(path.join(fixture, 'README.md'), 'also changed\n');
     git('add', 'README.md');
@@ -155,9 +224,8 @@ test('the classifier handles a merge-commit PR head and writes outputs for a ver
     assert.deepEqual(classifyDiff(base, git('rev-parse', 'HEAD'), run), {
       linux: true, postgres: false, frontend: false, windows: false,
     });
-    const manifest = fs.readFileSync(path.join(fixture, 'moon.mod'), 'utf8');
-    fs.writeFileSync(path.join(fixture, 'moon.mod'), manifest + 'import = { "moonbitlang/x@0.5.9" }\n');
-    git('add', 'moon.mod');
+    fs.appendFileSync(path.join(fixture, 'moonhub/moon.mod'), 'import = { "moonbitlang/x@0.5.9" }\n');
+    git('add', 'moonhub/moon.mod');
     git('commit', '-qm', 'change package dependencies');
     assert.deepEqual(classifyDiff(base, git('rev-parse', 'HEAD'), run), {
       linux: true, postgres: true, frontend: true, windows: true,
