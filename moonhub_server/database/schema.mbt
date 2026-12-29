@@ -1,6 +1,6 @@
 ///|
-// language = SQL
 let select_moonhub_schema_sql : String =
+  // language = SQL
   #|SELECT version
   #|FROM moonhub_schema
 
@@ -42,8 +42,8 @@ pub async fn require_current_schema(pool : Database) -> Unit {
 /// Refuse startup before serving or starting workers when old identities
 /// collide with system mounts. Preserve data for the documented offline recovery.
 async fn require_namespace_policy(client : DbReadSnapshot) -> Unit {
-  // language = SQL
   let sql =
+    // language = SQL
     #|SELECT name_key
     #|FROM team
     #|UNION
