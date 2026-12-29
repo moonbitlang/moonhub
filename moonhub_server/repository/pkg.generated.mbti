@@ -31,7 +31,7 @@ pub async fn confirm_mirror_host(@database.Database, String, @moonhub_domain.Cur
 
 pub async fn create_empty_repository(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, SshAddressConfig, write_token~ : String) -> @v1.RepositoryResponse
 
-pub async fn create_managed_repository(@database.Database, String, @moonhub_domain.RepoId, String, Bool) -> Unit
+pub async fn create_managed_repository(@database.Database, String, @moonhub_domain.RepoId, String, Bool, archive_imported_refs? : Bool) -> Unit
 
 pub let default_mirror_config : MirrorConfig
 

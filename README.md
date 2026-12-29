@@ -226,6 +226,11 @@ After activating the root account, create an `alice` team and register the fixtu
 moon run moonhub_server -- repo-create alice/demo --root testdata/repos --import
 ```
 
+For existing mirrors, plain `--import` leaves Git untouched and rejects reserved
+refs. To preserve upstream PRs under hidden refs and free their numbers, use
+`moonhub repo-create alice/demo --import --archive-imported-refs`. The SSH
+import worker archives them automatically before publication.
+
 Then open these pages in a browser:
 
 - <http://127.0.0.1:8080/>

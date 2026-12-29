@@ -73,6 +73,8 @@ pub async fn merged_tree(String, Revision) -> String
 
 pub async fn needs_browse_maintenance(String, pack_refs_threshold? : Int32) -> Bool
 
+pub async fn prepare_import_refs(String, archive~ : Bool) -> Unit
+
 pub async fn read_blob(String, String, String) -> String
 
 pub async fn resolve_content_commit(String, String?) -> String?

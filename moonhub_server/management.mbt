@@ -127,6 +127,11 @@ fn management_commands() -> Array[@argparse.Command] {
       positionals=[PositionArg("repository")],
       flags=[
         FlagArg(
+          "archive-imported-refs",
+          long="archive-imported-refs",
+          about="Move reserved refs into refs/moonhub/imported/ before registration (requires --import).",
+        ),
+        FlagArg(
           "import",
           long="import",
           about="Register an existing bare repository without changing its Git data.",
@@ -385,6 +390,9 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
           repo,
           cli_value(options, "visibility"),
           options.flags.get("import").unwrap_or(false),
+          archive_imported_refs=options.flags
+            .get("archive-imported-refs")
+            .unwrap_or(false),
         )
         println("Registered \{repo.path()}")
       }
