@@ -81,6 +81,7 @@ async fn bounded_process(
   input : String,
   limit : Int32,
   keep_prefix~ : Bool = false,
+  consume? : async (Bytes) -> Unit,
 ) -> Bytes {
   let (stdin, writer) = @process.write_to_process()
   defer writer.close()
@@ -118,15 +119,21 @@ async fn bounded_process(
       }
     })
     let bytes : Array[Byte] = []
-    while reader.read_some(max_len=8192) is Some(chunk) {
-      guard bytes.length() + chunk.length() <= limit else {
+    let mut read = 0
+    while reader.read_some(max_len=65536) is Some(chunk) {
+      read += chunk.length()
+      guard read <= limit else {
         if keep_prefix {
           bytes.append(chunk[:limit - bytes.length()].to_array())
           group.return_immediately(Bytes::from_array(bytes))
         }
         raise DiffFailure("output limit exceeded")
       }
-      bytes.append(chunk.to_array())
+      if consume is Some(scan) {
+        scan(chunk)
+      } else {
+        bytes.append(chunk.to_array())
+      }
     }
     guard child.wait() == 0 else {
       raise DiffFailure("diff subprocess failed; retry or select line mode")
@@ -206,6 +213,7 @@ async fn DiffExecutor::compute_cached(
   key : String,
   phase : String,
   load : async () -> DiffCacheValue,
+  trace? : DiffTrace,
 ) -> DiffCacheValue {
   if self.cached(key, phase) is Some(value) {
     return value
@@ -233,6 +241,11 @@ async fn DiffExecutor::compute_cached(
     self.next_task_id += 1L
     let state = {
       id: self.next_task_id,
+      keys: if trace is Some(t) {
+        [key, t.git_key]
+      } else {
+        [key]
+      },
       waiters: 1,
       finished: false,
       cleaned: @async.Semaphore(1, initial_value=0),
@@ -243,7 +256,7 @@ async fn DiffExecutor::compute_cached(
         if acquired {
           self.slots.release()
         }
-        self.forget_inflight(key, state)
+        self.forget_inflight(state)
         state.finished = true
         state.cleaned.release()
       }
@@ -274,7 +287,7 @@ async fn DiffExecutor::compute_cached(
         guard started < queue_deadline else { raise queue_timeout }
         started
       }
-      self.compute(key, phase, queued_at, started, load)
+      self.compute(key, phase, queued_at, started, load, trace~)
     })
     self.inflight[key] = (state, result)
     (state, result)
@@ -289,7 +302,7 @@ async fn DiffExecutor::compute_cached(
     if state.waiters == 0 && !state.finished {
       // Lazy.wait has already cancelled its worker. Detach before yielding so a
       // new caller cannot join the dying task, then wait for resource cleanup.
-      self.forget_inflight(key, state)
+      self.forget_inflight(state)
       @async.protect_from_cancel(() => state.cleaned.acquire())
     }
   }
@@ -298,6 +311,7 @@ async fn DiffExecutor::compute_cached(
 
 ///|
 priv struct DiffInFlight {
+  keys : Array[String]
   id : Int64
   mut waiters : Int32
   mut finished : Bool
@@ -307,11 +321,12 @@ priv struct DiffInFlight {
 ///|
 fn DiffExecutor::forget_inflight(
   self : DiffExecutor,
-  key : String,
   state : DiffInFlight,
 ) -> Unit {
-  if self.inflight.get(key) is Some((current, _)) && current.id == state.id {
-    self.inflight.remove(key)
+  for key in state.keys {
+    if self.inflight.get(key) is Some((current, _)) && current.id == state.id {
+      self.inflight.remove(key)
+    }
   }
 }
 
@@ -324,6 +339,7 @@ async fn DiffExecutor::compute(
   queued_at : Int64,
   started : Int64,
   load : async () -> DiffCacheValue,
+  trace~ : DiffTrace?,
 ) -> DiffCacheValue {
   self.queued_ms += started - queued_at
   let mut termination = "cancelled"
@@ -336,6 +352,7 @@ async fn DiffExecutor::compute(
       queue_ms=(started - queued_at).to_string(),
       execution_ms=(@async.now() - started).to_string(),
       termination~,
+      trace?,
     )
   }
   errdefer {
@@ -367,7 +384,17 @@ async fn DiffExecutor::compute(
     }
   }
   termination = "success"
-  self.cache_result(key, value, size)
+  guard @async.now() - started < self.deadline_ms.to_int64() else {
+    termination = "timeout"
+    raise DiffFailure("diff timed out; retry shortly")
+  }
+  if trace is Some(t) && t.fallback is Some(_) {
+    if !t.reused {
+      self.cache_result(t.git_key, value, size)
+    }
+  } else {
+    self.cache_result(key, value, size)
+  }
   self.completed += 1
   value
 }

@@ -3,6 +3,10 @@
 priv struct DiffObservation {
   event : String
   phase : String
+  engine : String?
+  fallback : String?
+  failure_stage : String?
+  patch_bytes : Int32?
   cache : String?
   coalesced : Bool?
   queue_ms : String?
@@ -117,10 +121,32 @@ fn DiffExecutor::observe_diff(
   queue_ms? : String,
   execution_ms? : String,
   termination? : String,
+  trace? : DiffTrace,
+  engine? : String,
 ) -> Unit {
   (self.observe)(
     ToJson::to_json(DiffObservation::{
       event: "diff",
+      engine: if trace is Some(t) {
+        Some(t.engine)
+      } else {
+        engine
+      },
+      fallback: if trace is Some(t) {
+        t.fallback
+      } else {
+        None
+      },
+      patch_bytes: if trace is Some(t) {
+        t.patch_bytes
+      } else {
+        None
+      },
+      failure_stage: if trace is Some(t) && termination != Some("success") {
+        Some(t.stage)
+      } else {
+        None
+      },
       phase,
       cache,
       coalesced,
@@ -151,7 +177,18 @@ fn DiffExecutor::cached(
   guard self.cache.remove_and_get(key) is Some(entry) else { return None }
   self.cache[key] = entry
   self.cache_hits += 1
-  self.observe_diff(phase, cache="hit")
+  let engine = if phase == "file" {
+    Some(
+      if key.has_prefix("git-file:") {
+        git_engine
+      } else {
+        @diff_protocol.engine_version
+      },
+    )
+  } else {
+    None
+  }
+  self.observe_diff(phase, cache="hit", engine?)
   Some(entry.0)
 }
 

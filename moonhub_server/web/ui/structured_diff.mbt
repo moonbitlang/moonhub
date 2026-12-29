@@ -30,6 +30,10 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
       b <+ "<p role=\"alert\">\{error}</p>"
     }
     if result.document is Some(document) {
+      if result.engine == "git-myers/1" {
+        b <+
+          "<p><strong>Large file</strong> · Showing a line diff. Semantic comparison and filters are unavailable for this file.</p>"
+      }
       if document.ignore_reason is Some(reason) {
         b <+
           "<p class=\"filtered-file\">\{if reason == "TestFile" { "Test changes are hidden. Turn off “Ignore tests” to show them." } else { "Filters hide these changes. Select Line to see the original comparison." }}</p>"
@@ -60,6 +64,9 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
           b <+
             "<details open><summary>\{section.old_context.unwrap_or(section.new_context.unwrap_or("Changes"))}\{if section.old_context is Some(old) && section.new_context is Some(new) && old != new { " → " + new } else { "" }}</summary>"
           for reason in section.fallbacks {
+            if reason == "large_file" {
+              continue
+            }
             b <+ "<p>Fallback: \{reason}</p>"
           }
         }

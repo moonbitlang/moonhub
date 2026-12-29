@@ -6,6 +6,7 @@ priv enum DiffIdentity {
   Comparison(String, String, String, GitObjectMode)
   ManifestKey(String)
   DocumentKey(String, String, @diff_protocol.Options)
+  GitDocumentKey(String, String, @diff_protocol.Options)
 }
 
 ///|
@@ -17,6 +18,14 @@ impl ToJson for DiffIdentity with fn to_json(self) {
     Comparison(dir, base, head, RespectReplacements) => [dir, base, head]
     Comparison(dir, base, head, RawObjects) => [dir, base, head, "raw-objects"]
     ManifestKey(comparison) => [@diff_protocol.protocol_version, comparison]
+    GitDocumentKey(comparison, file, options) =>
+      [
+        @diff_protocol.protocol_version,
+        git_engine,
+        comparison,
+        file,
+        options.to_json(),
+      ]
     DocumentKey(comparison, file, options) =>
       [
         @diff_protocol.protocol_version,
@@ -70,29 +79,6 @@ pub fn diff_options(
 }
 
 ///|
-async fn diff_blob(
-  git_dir : String,
-  blob : String,
-  mode : String,
-  object_mode : GitObjectMode,
-) -> String? {
-  if mode == "000000" {
-    return None
-  }
-  guard mode != "160000" else { raise DiffFailure("submodule") }
-  let source = diff_text(
-    bounded_process(
-      "git",
-      git_args(git_dir, ["cat-file", "blob", blob], object_mode~),
-      "",
-      @diff_protocol.source_limit,
-    ),
-  )
-  guard !source.contains("\u{0000}") else { raise DiffFailure("binary file") }
-  Some(source)
-}
-
-///|
 pub async fn DiffExecutor::file(
   self : DiffExecutor,
   git_dir : String,
@@ -115,63 +101,108 @@ pub async fn DiffExecutor::file(
   guard manifest.files.iter().find_first(f => f.id == file_id) is Some(file) else {
     raise @domain.NotFound(message="file is not on this comparison page")
   }
+  let context_lines = options.context_lines.unwrap_or(
+    @diff_protocol.context_lines,
+  )
+  guard context_lines >= 0 && context_lines <= @diff_protocol.line_limit else {
+    raise @domain.BadRequest(message="invalid context lines")
+  }
+  let line_options = @diff_protocol.Options::new(
+    mode="line",
+    ignore_comments=false,
+    ignore_tests=false,
+    context_lines~,
+  )
   let options = if options.mode == "line" ||
     !(file.old_path.has_suffix(".mbt") || file.new_path.has_suffix(".mbt")) {
-    @diff_protocol.Options::new(
-      mode="line",
-      ignore_comments=false,
-      ignore_tests=false,
-      context_lines=options.context_lines.unwrap_or(
-        @diff_protocol.context_lines,
-      ),
-    )
+    line_options
   } else {
     options
   }
   let document_id = diff_identity(
     DocumentKey(manifest.comparison_id, file.id, options),
   )
-  let (document, error) = if file.path_error is Some(message) {
-    (None, Some(message))
+  let git_id = diff_identity(
+    GitDocumentKey(manifest.comparison_id, file.id, line_options),
+  )
+  let git_key = "git-file:" + git_id
+  let key = "file:" + document_id
+  let trace = DiffTrace::{
+    git_key,
+    engine: @diff_protocol.engine_version,
+    stage: "queue",
+    fallback: None,
+    patch_bytes: None,
+    reused: false,
+  }
+  let (document, error, retryable) = if file.path_error is Some(message) {
+    (None, Some(message), Some(false))
   } else {
     try {
-      let document = self.execute(document_id, () => {
-        let old_source = diff_blob(
-          git_dir,
-          file.old_blob,
-          file.old_mode,
-          object_mode,
-        )
-        let new_source = diff_blob(
-          git_dir,
-          file.new_blob,
-          file.new_mode,
-          object_mode,
-        )
-        {
-          protocol: @diff_protocol.protocol_version,
-          old_path: file.old_path,
-          new_path: file.new_path,
-          old_source,
-          new_source,
-          options,
-        }
-      })
-      (Some(document), None)
+      let candidate = if self.cache.contains(git_key) ||
+        self.inflight.contains(git_key) {
+        git_key
+      } else {
+        key
+      }
+      let value = self.compute_cached(
+        candidate,
+        "file",
+        () => {
+          self.load_file(
+            key, git_dir, file, object_mode, options, line_options, trace,
+          )
+        },
+        trace~,
+      )
+      guard value is Document(serialized) else {
+        raise DiffFailure("invalid diff cache entry")
+      }
+      let document : @diff_protocol.Document = @json.from_json(
+        @json.parse(serialized),
+      )
+      (Some(document), None, None)
     } catch {
-      DiffFailure(message) => (None, Some(message))
-      _ => (None, Some("diff failed; retry or select line mode"))
+      DiffFailure(
+        "result limit exceeded"
+        | "output limit exceeded"
+        | TOO_MANY_CHANGES,
+      ) => (None, Some(TOO_MANY_CHANGES), Some(false))
+      DiffFailure(message) =>
+        (
+          None,
+          Some(message),
+          Some(
+            !(message
+            is (TOO_LARGE | "binary file" | "non-UTF-8 content" | "submodule")),
+          ),
+        )
+      _ => (None, Some("diff failed; retry or select line mode"), Some(true))
     }
   }
+  let git = document is Some({ engine, .. }) && engine == git_engine
   {
     protocol: @diff_protocol.protocol_version,
-    engine: @diff_protocol.engine_version,
+    engine: if git {
+      git_engine
+    } else {
+      @diff_protocol.engine_version
+    },
     comparison_id: manifest.comparison_id,
-    document_id,
+    document_id: if git {
+      git_id
+    } else {
+      document_id
+    },
     file,
-    options,
+    options: if git {
+      line_options
+    } else {
+      options
+    },
     document,
     error,
+    retryable,
   }
 }
 

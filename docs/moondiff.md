@@ -107,7 +107,9 @@ does not import MoonDiff's computation packages.
 | `MOONHUB_DIFF_CACHE_BYTES` | 33554432 (32 MiB retained-memory estimate; 0 disables caching) |
 | `MOONHUB_WEB_MOONDIFF` | `true`; `false` restores Git patch pages |
 | Queue | 16 waiting positions (queued jobs and extra shared callers), 2-second admission wait |
-| Source | 1 MiB / 20,000 lines per side |
+| MoonDiff source | 1 MiB / 20,000 lines per side |
+| Git fallback source | 32 MiB per side |
+| Git fallback patch | 1 MiB |
 | JSON request / result | 16 MiB / 2 MiB |
 | Retained stderr | 64 KiB, then continue draining |
 | Shared manifest / file LRU | Capacity budget only; no entry-count limit |
@@ -115,6 +117,26 @@ does not import MoonDiff's computation packages.
 | Commit metadata including message | 2 MiB, 5 seconds |
 | Branches pointing at the commit | 64 KiB, 5 seconds, display up to 100 |
 | Default context / graph budget | 3 / 3,000,000 |
+
+After admission, one Git batch checks both blob sizes. Sources over either
+MoonDiff limit use Git Myers line comparison. The scanner checks text encoding,
+NUL bytes, line counts and endings across chunk boundaries. For additions and
+deletions the missing side is empty. Renames and mode-only changes keep their
+manifest metadata. Worker errors, oversized results, cancellation and timeouts
+never trigger an extra comparison. Both engines share one execution deadline.
+
+A successful fallback returns `engine=git-myers/1`, a whole-file document and
+effective Line options with both filters disabled and the requested context.
+The toolbar continues to apply the chosen mode to other files. For a given
+comparison, file and context all requested modes reuse the same Git document
+identity and hunk IDs. Only the effective key enters the cache. The original
+MoonDiff document key encoding remains unchanged.
+
+File responses always include nullable `document` and `error`. The optional
+`retryable` flag is false for unsupported inputs, files over the source budget
+and excessive patches or results. Transient failures and older errors without
+this flag allow retry. If expanding context exceeds a limit, the browser keeps
+the last successful document and its folded ranges across virtualized remounts.
 
 Compose forwards all five environment settings to the Web container. For the
 production deployment, set overrides in the operator-owned
@@ -216,6 +238,8 @@ count as cache hits. All events include the decimal-string
 counts are recorded once per shared calculation. Byte counts and the
 eviction/skip totals are decimal strings to preserve Int64 precision. Skips count successful results that cannot
 be retained, including when caching is disabled; replacement is not an eviction.
+File calculation logs include the engine, fallback reason, patch byte count
+and failure stage when available. They exclude file contents and paths.
 No persistent process pool is used.
 
 PR and commit views run up to two file requests at once. File and comment
@@ -287,7 +311,7 @@ algorithm and filters. Context participates in worker requests, effective option
 document identity, caches, comment forms and anchor validation. Token declarations
 already shown in full have no ineffective expansion control. Failed expansion
 retains readable content. Failed file results, including HTTP 200 computation
-errors and responses without a document, are not cached; Retry file requests
+errors and responses without a document, are not cached. For transient errors, Retry file requests
 the selected context again. Successful results retain the bounded cache and
 in-flight request sharing.
 

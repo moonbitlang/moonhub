@@ -1188,3 +1188,29 @@ test('commit card preserves messages, links and local context on desktop and mob
   await source.locator('.context-gap').nth(1).evaluate(node => node.scrollIntoView({ block: 'center' }));
   await capture(page, 'gap-expanded.png');
 });
+
+test('large files keep effective line anchors and roll back excessive context', async ({ page }) => {
+  await login(page);
+  await createPR(page, 'moondiff-large', 'moondiff-large-base');
+  const source = file(page, 'large.mbt');
+  const body = source.locator('.structured-file-body');
+  await expect(body).toHaveAttribute('data-mode', 'line');
+  await expect(source.getByText('Large file', { exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const id = await body.getAttribute('data-document-id');
+  await source.getByRole('button', { name: 'new line 20001', exact: true }).click();
+  const form = page.locator('[data-inline-form]');
+  await expect(form.locator('[name=mode]')).toHaveValue('line');
+  await expect(form.locator('[name=ignore_tests]')).toHaveValue('false');
+  await page.route('**/diff?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('context_lines') !== '23') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), document: null, retryable: false, error: 'Too many changes' } });
+  });
+  await source.locator('.context-gap button').first().click();
+  await expect(source.getByRole('alert')).toContainText('Cannot expand');
+  await expect(source.getByText('Retry file')).toHaveCount(0);
+  await expect(body).toHaveAttribute('data-document-id', id!);
+  await expect(form.locator('[name=document_id]')).toHaveValue(id!);
+  await expect(source.getByRole('button', { name: 'new line 20001', exact: true })).toBeVisible();
+});
