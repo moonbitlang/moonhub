@@ -137,7 +137,7 @@ test('native package selectors include module packages and omit JS-only packages
 });
 
 test('module test entry point rejects module names outside the workspace', () => {
-  const { main, parseArgs, parseShardSpec, selectShardPackages } = require('./test-module.cjs');
+  const { expandShardTargets, main, parseArgs, parseShardSpec, selectShardPackages } = require('./test-module.cjs');
   assert.throws(() => main('unknown'), /Usage: node scripts\/test-module\.cjs/);
   assert.throws(() => parseArgs(['moonhub_server', '--unknown']), /Usage: node scripts\/test-module\.cjs/);
   assert.throws(() => parseArgs(['moonhub_server', '--shard']), /Usage: node scripts\/test-module\.cjs/);
@@ -160,6 +160,16 @@ test('module test entry point rejects module names outside the workspace', () =>
   assert.equal(new Set(combined).size, sample.length);
   assert.ok(shards[0].includes('pkg/heavy'));
   assert.equal(shards[0].includes('pkg/m1'), false, 'heavy package should not share a shard with the second heaviest');
+
+  const repoRoot = path.resolve(__dirname, '..');
+  const { nativePackageSelectors } = require('./self-check.cjs');
+  const serverSelectors = nativePackageSelectors(repoRoot, 'moonhub_server');
+  const expanded = expandShardTargets(repoRoot, 'moonhub_server', serverSelectors);
+  assert.ok(expanded.targets.includes('.'));
+  assert.equal(expanded.targets.includes('pipeline'), false, 'pipeline should expand to per-file targets');
+  assert.ok(expanded.targets.some(target => target === 'pipeline/merge_checks_wbtest.mbt'));
+  const serverShards = [1, 2, 3, 4].map(i => selectShardPackages(expanded.targets, `${i}/4`, expanded.weights));
+  assert.deepEqual(serverShards.flat().sort(), [...expanded.targets].sort());
 });
 
 for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+testpin', '1.0.0-rc3+testpin']) for (const mode of ['install', 'failure', 'wrong-version']) {
