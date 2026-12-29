@@ -55,9 +55,12 @@ upgrade for a migration, a controller replacement or a change that requires
 switching Web and SSH together. The path checks are conservative, so use a
 drained release to establish the baseline if a guarded file changed even when
 the change was formatting-only. Existing external blob storage works when both
-Web images use the same storage code and read-only Compose binds. Keep the
-storage configuration and AWS profile directory stable through cutover and
-rollback. Use the drained upgrade for storage or OIDC changes.
+Web images use the same storage code and read-only Compose binds. Each Web instance checks that it can list one object
+under each configured S3 prefix before receiving traffic. The first
+release with the startup storage snapshot must use a drained upgrade. During
+subsequent blue-green releases keep the storage configuration stable while the
+shared credential provider continues its normal refreshes. Use the drained
+upgrade for storage or OIDC configuration changes.
 
 Provision these settings on the host before using the Release option.
 

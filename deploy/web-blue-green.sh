@@ -43,7 +43,7 @@ start_web_bridge() {
       --publish "127.0.0.1:$MOONHUB_WEB_BRIDGE_PORT:8080" web &&
       docker update --restart unless-stopped "$bridge" >/dev/null || return 1
   fi
-  verify_web_image "$bridge" "$image" && verify_oidc "$bridge" && verify_web_storage "$bridge"
+  verify_web_image "$bridge" "$image" && verify_oidc "$bridge"
 }
 
 remove_web_bridge() {
@@ -76,8 +76,9 @@ recover_web_rollout() {
     start_primary_web "$previous" || return 1
   fi
   web_route switch primary || return 1
-  finish_web_rollout || return 1
   printf 'Restored the previous Web image and upstream.\n'
+  verify_web_storage "$primary" || return 1
+  finish_web_rollout || return 1
 }
 
 finish_web_rollout() {
@@ -88,17 +89,6 @@ finish_web_rollout() {
   fi
 }
 
-storage_credentials_digest() (
-  cd -- "$STORAGE_AWS_DIR" || return 1
-  # Pin regular files in the shared credential bind, including credential_process helpers.
-  local unsupported
-  unsupported=$(find . ! -type d ! -type f -print -quit) || return 1
-  if [ -n "$unsupported" ]; then
-    printf 'Storage credentials must not contain symlinks or special files.\n' >&2; return 1
-  fi
-  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --
-)
-
 web_settings_digest() {
   {
     MOONHUB_IMAGE="$1" "${compose[@]}" config --format json &&
@@ -106,7 +96,6 @@ web_settings_digest() {
       { [ ! -f "$MOONHUB_POSTGRES_CONFIG_DIR/root.crt" ] || sha256sum -- "$MOONHUB_POSTGRES_CONFIG_DIR/root.crt"; } &&
       { [ -z "$OIDC_FILE" ] || sha256sum -- "$OIDC_FILE"; } &&
       { [ -z "$STORAGE_FILE" ] || sha256sum -- "$STORAGE_FILE"; } &&
-      { [ -z "$STORAGE_AWS_DIR" ] || storage_credentials_digest; } &&
       printf '%s\n' "$MOONHUB_SERVER" "$MOONHUB_WEB_BRIDGE_PORT" "$MOONHUB_NGINX_WEB_UPSTREAM_FILE"
   } | sha256sum | cut -d ' ' -f 1
 }
@@ -133,9 +122,10 @@ validate_web_rollout_inputs() {
 
 verify_web_storage() {
   [ -n "$STORAGE_FILE" ] || return 0
-  docker exec -i --user git "$1" cmp -s /run/secrets/blob_storage - < "$STORAGE_FILE" || {
+  docker exec -i --user git "$1" cmp -s /run/moonhub/blob-storage.json - < "$STORAGE_FILE" || {
     printf 'Web blob storage settings differ from the configured file. Use the drained upgrade.\n' >&2; return 1;
   }
+  docker exec -i --user git "$1" node --no-warnings - < "$ROOT/deploy/verify-web-storage.cjs"
 }
 
 check_web_rollout() {
@@ -152,7 +142,6 @@ check_web_rollout() {
   build_images
   validate_storage
   verify_web_storage "$primary"
-  if [ -n "$STORAGE_AWS_DIR" ]; then storage_credentials_digest > /dev/null; fi
   validate_oidc
   if [ -n "$OIDC_FILE" ]; then
     docker exec -i "$primary" cmp -s /run/moonhub/workflow-oidc.json - < "$OIDC_FILE" &&
@@ -170,8 +159,8 @@ check_web_rollout() {
       moonhub_server/database/db_driver.mbt moonhub_server/repository/locks.mbt moonhub_server/repository/ref_events.mbt \
       moonhub_server/gitops/operations.mbt moonhub_io/filelock moonhub_runner_protocol \
       moonhub_server/storage moonhub_server/pipeline/results moonhub_server/releases \
-      moonhub_server/database/releases moonhub_server/database/pipeline \
-      compose.yaml 'deploy/compose.*.yaml' deploy/entrypoint.sh Dockerfile || {
+      moonhub_server/database/releases moonhub_server/database/pipeline moonhub_server/database/results \
+      deploy/base.Dockerfile compose.yaml 'deploy/compose.*.yaml' deploy/entrypoint.sh Dockerfile || {
       printf 'Use the drained upgrade for compatibility-sensitive changes since %s (%s).\n' "$installed" "$container" >&2; return 1;
     }
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ] || return 1
@@ -203,10 +192,12 @@ web_blue_green() {
   [[ "$candidate" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
   [ "$previous" != "$candidate" ] || return 0
   settings=$(web_settings_digest "$previous")
+  verify_web_storage "$primary"
   printf '%s %s %s %s\n' "$previous" "$candidate" "$RECOVERY_TOOL_REVISION" "$settings" |
     python3 "$ROOT/deploy/production-image-release.py" durable-text --output "$WEB_ROLLBACK"
   if ! {
     start_web_bridge "$bridge" "$candidate" &&
+      verify_web_storage "$bridge" && verify_web_storage "$primary" &&
       [ "$(web_settings_digest "$previous")" = "$settings" ] &&
       web_route switch bridge &&
       start_primary_web "$candidate" && verify_oidc "$primary" && verify_web_storage "$primary" &&

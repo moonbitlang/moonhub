@@ -75,8 +75,9 @@ purge historical object versions or bypass retention locks.
 
 For the tracked Compose deployment, set an absolute host path in
 `MOONHUB_STORAGE_CONFIG_FILE`; `deploy/deploy.sh` automatically adds the Web-only,
-read-only [storage overlay](../deploy/compose.storage.yaml). The host file and SDK bridge are
-validated offline with `moonhub storage-check` before the service switch and included in recovery backups. For a
+read-only [storage overlay](../deploy/compose.storage.yaml). The container
+copies the mounted configuration to a private file at startup and reads that
+copy until restart. The host file and SDK bridge are validated offline with `moonhub storage-check` before the service switch and included in recovery backups. For a
 custom Compose invocation, include that overlay explicitly. The image installs
 the SDK bridge; local development needs `npm ci --prefix moonhub_server/storage/s3 --ignore-scripts`.
 `MOONHUB_STORAGE_NODE` and `MOONHUB_S3_HELPER` can override the server executable

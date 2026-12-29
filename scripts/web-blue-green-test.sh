@@ -59,7 +59,18 @@ web_route() {
 
 docker() {
   case "$1 $2" in
-    'exec -i') [ ! -f "$work/storage-mismatch" ] && cmp -s "$STORAGE_FILE" -; return ;;
+    'exec -i')
+      if [ "$6" = cmp ]; then
+        [ "$7" = -s ] && [ "$8" = /run/moonhub/blob-storage.json ] &&
+          [ ! -f "$work/storage-mismatch" ] && cmp -s "$STORAGE_FILE" -
+      elif [ "$6" = node ]; then
+        cat >/dev/null && [ ! -f "$work/storage-unavailable" ] &&
+          { [ "$5" != fixture-web-bridge ] || [ ! -f "$work/storage-denied" ]; }
+      else
+        return 1
+      fi
+      return
+      ;;
     'image inspect') printf '%s\n' "$new"; return ;;
     'container inspect') [ -f "$work/bridge" ]; return ;;
     'update --restart') touch "$work/restart-policy"; return ;;
@@ -150,18 +161,20 @@ status=$?
 set -e
 [ "$status" -ne 0 ] && [ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
 unlink "$work/storage-mismatch"
-ln -s config "$STORAGE_AWS_DIR/symlink"
-set +e
-(set -e; web_blue_green)
-status=$?
-set -e
-[ "$status" -ne 0 ] && [ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
-unlink "$STORAGE_AWS_DIR/symlink"
+touch "$work/storage-denied"
+if web_blue_green; then exit 1; fi
+[ "$(cat "$work/primary")" = "$old" ] && [ "$(cat "$work/route")" = primary ] && [ ! -e "$WEB_ROLLBACK" ]
+unlink "$work/storage-denied"
 MOONHUB_WEB_DEFER_FINALIZE=1 web_blue_green
-printf 'drift\n' >> "$STORAGE_AWS_DIR/config"
+printf '{}\n' > "$STORAGE_FILE"
 if recover_web_rollout; then exit 1; fi
 [ "$(cat "$work/primary")" = "$new" ] && [ -e "$WEB_ROLLBACK" ]
-printf 'profile\n' > "$STORAGE_AWS_DIR/config"
+printf '{"artifacts":"fixture"}\n' > "$STORAGE_FILE"
+printf 'renewed credential\n' > "$STORAGE_AWS_DIR/config"
+touch "$work/storage-unavailable"
+if recover_web_rollout; then exit 1; fi
+[ "$(cat "$work/primary")" = "$old" ] && [ "$(cat "$work/route")" = primary ] && [ -e "$WEB_ROLLBACK" ]
+unlink "$work/storage-unavailable"
 recover_web_rollout
 [ "$(cat "$work/primary")" = "$old" ] && [ ! -e "$WEB_ROLLBACK" ]
 printf 'Web rollout cutover, rollback and recovery passed.\n'
