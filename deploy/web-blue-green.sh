@@ -128,7 +128,8 @@ check_web_rollout() {
   local schedule_epoch=moonhub_server/web/schedule_epoch.mbt
   if ! [[ "$installed" =~ ^[a-f0-9]{40}$ ]] ||
     ! git cat-file -e "$installed:$schedule_epoch" 2>/dev/null ||
-    ! git diff --quiet "$installed" "$RECOVERY_TOOL_REVISION" -- "$schedule_epoch" moonhub_server/pipeline/scheduled_runs.mbt; then
+    ! git diff --quiet "$installed" "$RECOVERY_TOOL_REVISION" -- "$schedule_epoch" moonhub_server/web/server.mbt \
+      moonhub_server/pipeline/scheduled_runs.mbt; then
     printf 'Install matching Web scheduler handoff support with a drained upgrade first.\n' >&2; return 1
   fi
   build_images

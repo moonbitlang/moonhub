@@ -15,6 +15,8 @@ PROBES = (
     ('GET', '/-/login', 200),
     ('GET', '/api/v3/repos/moonhub-probe/absent/actions/runs/1/jobs', 401),
     ('GET', '/-/runner-api/v1/attempts/1/source', 401),
+    ('GET', '/-/ci-source/1/moonhub-probe/absent.git/info/refs?service=git-upload-pack', 401),
+    ('POST', '/-/ci-source/1/moonhub-probe/absent.git/git-upload-pack', 415),
     ('POST', '/-/runner-api/v1/attempts/1/heartbeat', 401),
     ('POST', '/-/runner-api/v1/attempts/1/logs', 401),
     ('POST', '/twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact', 401),
@@ -152,8 +154,10 @@ def switch(path, port, origin, timeout):
         if process_info(master_path) != master_info:
             raise RuntimeError('Nginx master changed during the upstream switch')
         if probe(origin, port, *PROBES[0]) and workers_use_generation(master, generation):
-            if not all(probe(origin, port, *request) for request in PROBES[1:]):
-                raise RuntimeError(f'A job API route does not use the upstream on port {port}')
+            for request in PROBES[1:]:
+                if not probe(origin, port, *request):
+                    method, path, _ = request
+                    raise RuntimeError(f'{method} {path} did not verify upstream port {port}')
             for old in path.parent.glob(path.name + '.generation-*'):
                 if old != generation_path:
                     old.unlink()

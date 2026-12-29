@@ -84,17 +84,17 @@ running Web and SSH revisions, verifies the shared database, OIDC and Compose
 settings, and confirms the unchanged controller is active. The running Web must
 already support the shared scheduler epoch introduced in this rollout. Install
 that version once with a drained release. Overlapping Web instances then keep
-the same schedule scan start time and take turns scanning on the shared volume. A refusal at this
-stage leaves the draft free for a drained dispatch. The check prepares images
-from the approved SHA and restores the source checkout. Deployment rechecks
-eligibility before routing traffic. It starts a bridge Web container from the candidate image
-on the second port. After checking health and all configured OIDC public signing
-keys, Nginx sends new requests to the bridge and drains prior proxy workers
-before Compose replaces the primary Web.
-Nginx verifies the upstream on the login, runner, job API, artifact and cache
-routes before each old backend is retired. After Nginx returns traffic to the
-healthy primary, the release verifies health and records the deployment receipt
-before removing the bridge.
+the same schedule scan start time and take turns scanning on the shared volume.
+A refusal at this stage leaves the draft free for a drained dispatch. The check
+prepares images from the approved SHA and restores the source checkout. Deployment
+rechecks eligibility before routing traffic. It starts a bridge Web container
+from the candidate image on the second port. After checking health and all
+configured OIDC public signing keys, Nginx sends new requests to the bridge and
+drains prior proxy workers before Compose replaces the primary Web.
+Nginx verifies the upstream on the login, runner, job API, CI Git checkout,
+artifact and cache routes before each old backend is retired. After Nginx
+returns traffic to the healthy primary, the release verifies health and records
+the deployment receipt before removing the bridge.
 Existing runner attempts, API clients and SSH sessions continue during the
 handoff. Cache, upload and Git traffic keep the original hostname and paths.
 

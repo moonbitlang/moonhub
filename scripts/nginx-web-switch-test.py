@@ -30,7 +30,7 @@ def wait_until(predicate):
 def app(name, finish):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            self.send_error(401)
+            self.send_error(415 if self.path.startswith('/-/ci-source/') else 401)
 
         def do_PUT(self):
             self.send_error(401)
@@ -155,16 +155,21 @@ http {{
         assert is_serving('new')
         subprocess.run([*command, 'switch', 'primary'], check=True, env=env)
         assert is_serving('old')
-        pinned_api = f'''location ^~ /api/v3/ {{
-            proxy_pass http://127.0.0.1:{primary.server_port};
-            add_header X-MoonHub-Web-Upstream $moonhub_probe_upstream always;
-        }}'''
-        config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', pinned_api))
-        rejected = subprocess.run([*command, 'switch', 'bridge'], env=env, capture_output=True, text=True)
-        assert rejected.returncode != 0 and 'A job API route does not use the upstream' in rejected.stderr, rejected.stderr
-        config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', ''))
-        subprocess.run([*command, 'switch', 'primary'], check=True, env=env)
-        assert is_serving('old')
+        for prefix, probe in [
+            ('/api/v3/', 'GET /api/v3/repos/moonhub-probe'),
+            ('/-/ci-source/', 'GET /-/ci-source/1/moonhub-probe'),
+            ('/-/ci-source/1/moonhub-probe/absent.git/git-upload-pack', 'POST /-/ci-source/1/moonhub-probe'),
+        ]:
+            pinned_route = f"""location ^~ {prefix} {{
+                proxy_pass http://127.0.0.1:{primary.server_port};
+                add_header X-MoonHub-Web-Upstream $moonhub_probe_upstream always;
+            }}"""
+            config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', pinned_route))
+            rejected = subprocess.run([*command, 'switch', 'bridge'], env=env, capture_output=True, text=True)
+            assert rejected.returncode != 0 and probe in rejected.stderr, rejected.stderr
+            config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', ''))
+            subprocess.run([*command, 'switch', 'primary'], check=True, env=env)
+            assert is_serving('old')
         print('Nginx switched and rolled back authenticated API traffic without interrupting the old response.')
 
 
