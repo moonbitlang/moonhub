@@ -105,9 +105,12 @@ moonhub auth logout
 ```
 
 Login verifies the token before saving it under
-`$XDG_CONFIG_HOME/moonhub/auth.json`, or `$HOME/.config/moonhub/auth.json`.
-An unset or empty `XDG_CONFIG_HOME` falls back to `$HOME/.config`.
-The directory uses mode 0700 and the file 0600; login replaces the file atomically.
+`$XDG_CONFIG_HOME/moonhub/auth.json`, or `$HOME/.config/moonhub/auth.json`
+(on Windows: `%XDG_CONFIG_HOME%\moonhub\auth.json`, `%APPDATA%\moonhub\auth.json`,
+or `%USERPROFILE%\.config\moonhub\auth.json`).
+An unset or empty `XDG_CONFIG_HOME` falls back to `$HOME/.config` on Unix, or
+`%APPDATA%` (then `%USERPROFILE%\.config` or `%HOME%\.config`) on Windows.
+On Unix, the directory uses mode 0700 and the file 0600; login replaces the file atomically.
 Explicit server and token credentials bypass saved state, so login can repair a
 damaged credential file without first reading it.
 This is a plaintext credential file, so keep it private. Logout removes the local

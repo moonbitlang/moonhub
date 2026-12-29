@@ -337,6 +337,24 @@ async function main() {
   if (process.platform !== 'win32') {
     assert.equal(fs.statSync(path.dirname(credentials)).mode & 0o777, 0o700);
     assert.equal(fs.statSync(credentials).mode & 0o777, 0o600);
+  } else {
+    const appData = path.join(temp, 'appdata');
+    const appDataEnv = { XDG_CONFIG_HOME: '', HOME: '', APPDATA: appData, USERPROFILE: path.join(temp, 'unused-profile') };
+    assert.equal(JSON.parse((await cli([...setupCommands[0], '--json'], 0, appDataEnv)).stdout).username, 'fixture');
+    const appDataCreds = path.join(appData, 'moonhub', 'auth.json');
+    assert.equal(JSON.parse(fs.readFileSync(appDataCreds, 'utf8')).server, base);
+    assert.equal(JSON.parse((await cli(['auth', 'status', '--allow-http', '--json'], 0, appDataEnv)).stdout).username, 'fixture');
+    await cli(['auth', 'logout'], 0, appDataEnv);
+    assert.ok(!fs.existsSync(appDataCreds));
+
+    const userProfile = path.join(temp, 'profile');
+    const profileEnv = { XDG_CONFIG_HOME: '', HOME: '', APPDATA: '', USERPROFILE: userProfile };
+    assert.equal(JSON.parse((await cli([...setupCommands[0], '--json'], 0, profileEnv)).stdout).username, 'fixture');
+    const profileCreds = path.join(userProfile, '.config', 'moonhub', 'auth.json');
+    assert.equal(JSON.parse(fs.readFileSync(profileCreds, 'utf8')).server, base);
+    assert.equal(JSON.parse((await cli(['auth', 'status', '--allow-http', '--json'], 0, profileEnv)).stdout).username, 'fixture');
+    await cli(['auth', 'logout'], 0, profileEnv);
+    assert.ok(!fs.existsSync(profileCreds));
   }
   assert.equal(JSON.parse((await cli(['auth', 'status', '--allow-http', '--json'])).stdout).username, 'fixture');
   await cli(['--json', 'inbox', '--allow-http']);
@@ -724,7 +742,9 @@ async function main() {
   assert.deepEqual(JSON.parse(issued.stdout), { id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00' });
   assert.deepEqual(JSON.parse(requests.at(-1).body), { name: 'review', permission: 'read', minutes: '60' });
   assert.equal(fs.readFileSync(delegatedFile, 'utf8'), delegatedValue + '\n');
-  assert.equal(fs.statSync(delegatedFile).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(delegatedFile).mode & 0o777, 0o600);
+  }
   await cli(issueToken.slice(0, -1).map(arg => arg === delegatedFile ? delegatedFile + '.text' : arg));
   const beforeDuplicateToken = requests.length;
   await cli(issueToken, 2);

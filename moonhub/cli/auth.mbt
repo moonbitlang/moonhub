@@ -73,19 +73,114 @@ fn setup_instructions(server : String) -> String {
 }
 
 ///|
-fn credential_file() -> String raise CliError {
-  let root = @env.get_env_var("XDG_CONFIG_HOME")
-    .filter(value => !value.is_empty())
-    .unwrap_or_else(() => @env.get_env_var("HOME").unwrap_or(".") + "/.config")
-  guard root.has_prefix("/") else {
-    raise Invalid("HOME or XDG_CONFIG_HOME must name an absolute directory")
+fn is_windows_absolute_dir(path : StringView) -> Bool {
+  match path {
+    ['A'..<='Z' | 'a'..<='z', ':', '\\' | '/', ..] => true
+    ['\\', '\\', .. rest] | ['/', '/', .. rest] => {
+      let normalized = rest.to_owned().replace_all(old="/", new="\\")
+      guard normalized.split_once("\\") is Some((server, after_server)) else {
+        return false
+      }
+      if server.is_empty() || server == "." || server == ".." || server == "?" {
+        return false
+      }
+      let share = match after_server.split_once("\\") {
+        Some((name, _)) => name
+        None => after_server
+      }
+      !share.is_empty() && share != "." && share != ".."
+    }
+    _ => false
   }
-  root + "/moonhub/auth.json"
+}
+
+///|
+fn normalize_windows_dir(path : String) -> String {
+  let normalized = path.replace_all(old="/", new="\\")
+  let trimmed = normalized.trim_end(chars="\\").to_owned()
+  match trimmed {
+    ['A'..<='Z' | 'a'..<='z', ':'] => trimmed + "\\"
+    _ => trimmed
+  }
+}
+
+///|
+fn join_windows(base : String, child : String) -> String {
+  if base.has_suffix("\\") {
+    base + child
+  } else {
+    base + "\\" + child
+  }
+}
+
+///|
+fn resolve_credential_paths(
+  is_windows : Bool,
+  get_env : (String) -> String?,
+) -> (String, String) raise CliError {
+  let non_empty = (name : String) => {
+    get_env(name).filter(value => !value.is_empty())
+  }
+  if is_windows {
+    let invalid = "XDG_CONFIG_HOME, APPDATA, USERPROFILE or HOME must name an absolute directory"
+    let root = match non_empty("XDG_CONFIG_HOME") {
+      Some(value) => {
+        guard is_windows_absolute_dir(value) else { raise Invalid(invalid) }
+        normalize_windows_dir(value)
+      }
+      None =>
+        match non_empty("APPDATA") {
+          Some(value) => {
+            guard is_windows_absolute_dir(value) else { raise Invalid(invalid) }
+            normalize_windows_dir(value)
+          }
+          None => {
+            let home = match non_empty("USERPROFILE") {
+              Some(value) => Some(value)
+              None => non_empty("HOME")
+            }
+            match home {
+              Some(value) => {
+                guard is_windows_absolute_dir(value) else {
+                  raise Invalid(invalid)
+                }
+                join_windows(normalize_windows_dir(value), ".config")
+              }
+              None => raise Invalid(invalid)
+            }
+          }
+        }
+    }
+    let directory = join_windows(root, "moonhub")
+    return (directory, join_windows(directory, "auth.json"))
+  }
+  let invalid = "HOME or XDG_CONFIG_HOME must name an absolute directory"
+  let root = match non_empty("XDG_CONFIG_HOME") {
+    Some(value) => {
+      guard value.has_prefix("/") else { raise Invalid(invalid) }
+      value.trim_end(chars="/").to_owned()
+    }
+    None =>
+      match non_empty("HOME") {
+        Some(value) => {
+          guard value.has_prefix("/") else { raise Invalid(invalid) }
+          value.trim_end(chars="/").to_owned() + "/.config"
+        }
+        None => raise Invalid(invalid)
+      }
+  }
+  let directory = root + "/moonhub"
+  (directory, directory + "/auth.json")
+}
+
+///|
+fn credential_paths() -> (String, String) raise CliError {
+  resolve_credential_paths(@async.platform is Windows, @env.get_env_var)
 }
 
 ///|
 async fn read_credentials() -> (String, String)? {
-  let path = credential_file()
+  let (_, path) = credential_paths()
   if !@fs.exists(path) {
     return None
   }
@@ -165,7 +260,7 @@ async fn run_auth(
     return
   }
   if action == "logout" {
-    let file = credential_file()
+    let (_, file) = credential_paths()
     if @fs.exists(file) {
       @fs.remove(file)
     }
@@ -181,10 +276,10 @@ async fn run_auth(
   let user = request(server, token, "/user", None, allow_http~)
   let (user, account) : (Json, @v1.CurrentUserResponse) = checked_output(user)
   guard !account.username.is_empty() else { raise InvalidResponse }
+  let mut saved_path = ""
   if action == "login" {
-    let path = credential_file()
-    // Derive the parent without string trimming's character-set semantics.
-    let directory = path[:path.length() - 10].to_owned()
+    let (directory, path) = credential_paths()
+    saved_path = path
     if @fs.exists(directory) {
       guard @fs.kind(directory, follow_symlink=false) is Directory else {
         raise Invalid("credential directory must not be a symlink")
@@ -192,7 +287,9 @@ async fn run_auth(
     } else {
       @fs.mkdir(directory, recursive=true, permission=0o700)
     }
-    @fs.chmod(directory, 0o700)
+    if !(@async.platform is Windows) {
+      @fs.chmod(directory, 0o700)
+    }
     guard @env.rand(16) is Some(random) else {
       raise Invalid("secure randomness unavailable")
     }
@@ -200,7 +297,8 @@ async fn run_auth(
     for byte in random {
       suffix.write_string(byte.to_int().to_string(radix=16))
     }
-    let temporary = directory + "/auth.pending." + suffix.to_string()
+    let sep = if @async.platform is Windows { "\\" } else { "/" }
+    let temporary = directory + sep + "auth.pending." + suffix.to_string()
     errdefer (@fs.remove(temporary) catch { _ => () })
     @fs.write_file(
       temporary,
@@ -220,9 +318,11 @@ async fn run_auth(
       "Signed in to \{server} as \{terminal_text(account.username)} (account ID \{account.id.0}).",
     )
     if action == "login" {
-      println(
-        "Credentials saved to \{credential_file()} with private permissions.",
-      )
+      if @async.platform is Windows {
+        println("Credentials saved to \{saved_path}.")
+      } else {
+        println("Credentials saved to \{saved_path} with private permissions.")
+      }
       println(
         "Next: moonhub mr list --repo OWNER/NAME (with moonx, keep the same package prefix).",
       )
