@@ -1,5 +1,5 @@
 import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler";
-import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
+import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion, validRepoPath } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -793,6 +793,15 @@ function waitForFile(host: HTMLElement, id: string, request: Promise<FileResult 
   });
 }
 
+function reviewedFileURL(repo: string | undefined, manifest: Manifest, file: File) {
+  if (!repo || file.path_error || file.old_mode === "160000" || file.new_mode === "160000") return;
+  const deleted = file.status === "D";
+  const path = deleted ? file.old_path : file.new_path;
+  if (!validRepoPath(path)) return;
+  const sha = deleted ? manifest.base_sha : manifest.head_sha;
+  return `${repo}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 function fileURL(host: HTMLElement, options: Options, item: IndexedFile) {
   const url = optionsURL(host.dataset.pageUrl!, options);
   url.searchParams.set("page", String(item.page)); url.searchParams.set("file_id", item.file.id);
@@ -825,7 +834,8 @@ function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link:
 // Restored drafts have a directory target and selection but no navigation signal.
 type FileTarget = { id: string; signal?: AbortSignal };
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, retryStats }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats }: {
+  sourceURL?: string;
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
   threads: Thread[]; selection?: Selection; composer?: HTMLDivElement; notice: string;
@@ -906,7 +916,10 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
       {file.stats_status === "unavailable" && <button type="button" onClick={() => { void retryStats(item); }}>Retry statistics</button>}
       <button type="button" className="workspace-copy" aria-label={`Copy path ${pathOf(file)}`} onClick={() => { void navigator.clipboard?.writeText(pathOf(file)).then(() => setError("Path copied.")).catch(() => setError("Unable to copy path.")); }}>Copy path</button>
       {viewed && <label className="workspace-viewed"><input type="checkbox" checked={viewedValue} disabled={saving} onChange={() => { void setViewed(); }} />Viewed</label>}
-      <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div><a href={link}>Open file link</a><button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
+      <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div>
+        {sourceURL && <a href={sourceURL} target="_blank" rel="noopener noreferrer" onClick={event => { event.currentTarget.closest("details")!.open = false; }}>View file</a>}
+        <a href={link}>Open file link</a>
+        <button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {viewedError && <p role="status" className="workspace-file-notice">{viewedError}</p>}
@@ -1414,6 +1427,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
             if (viewport.request?.kind !== "change") viewport.release();
             setContexts(previous => new Map(previous).set(item.file.id, context));
           }}
+          sourceURL={reviewedFileURL(host.dataset.repoUrl, manifest, item.file)}
           onSettled={onSettled} jump={jumpFile} link={fileURL(host, options, item).href} />)}
       </div>
     </div>

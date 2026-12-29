@@ -95,6 +95,19 @@ try {
   ].join('\n') + '\n';
   const lineLinksCommit = git(['commit-tree', singleTree({ 'line-links.md': lineLinks }), '-p', 'master', '-m', 'Preview source line links']);
   git(['update-ref', 'refs/heads/preview-line-links', lineLinksCommit]);
+  const reviewedTree = changed => {
+    const child = singleTree({
+      '中文 #100%+.txt': changed ? 'current content' : 'original content',
+      [changed ? 'added.txt' : 'removed.txt']: changed ? 'added content' : 'deleted content',
+      [changed ? 'renamed.txt' : 'old.txt']: 'moved content',
+      'long.txt': 'x\n'.repeat(2001) + (changed ? 'after' : 'before'),
+    });
+    return git(['mktree'], `040000 tree ${child}\tsrc\n` + (changed ? `160000 commit ${diffBase}\tsubmodule\n` : ''));
+  };
+  const reviewedBase = git(['commit-tree', reviewedTree(false), '-p', 'master', '-m', 'Reviewed base']);
+  const reviewedHead = git(['commit-tree', reviewedTree(true), '-p', reviewedBase, '-m', 'Reviewed source files']);
+  git(['update-ref', 'refs/heads/reviewed-base', reviewedBase]);
+  git(['update-ref', 'refs/heads/reviewed-files', reviewedHead]);
   const contextTree = changed => singleTree({
     'api_test.mbt': 'test "enabled" { assert_true(true) }\n' + (changed ? 'test "disabled" { assert_false(false) }\n' : ''),
     'settings.txt': Array.from({ length: 120 }, (_, i) => 'setting_' + (i + 1) + ' = ' + (changed && [12, 88].includes(i) ? 'on' : 'off')).join('\n') + '\n',

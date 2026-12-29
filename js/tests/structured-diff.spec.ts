@@ -1145,6 +1145,7 @@ test('byte-only paths stay isolated and later-page comments survive source links
   for (const file of invalid) {
     const view = page.locator(`#diff-file-${file.id}`);
     await expect(view.getByRole('alert')).toContainText('non-UTF-8 path');
+    await expect(view.locator('.workspace-file-menu a[target=_blank]')).toHaveCount(0);
     await expect(view.getByRole('button', { name: 'Retry file' })).toHaveCount(0);
     await expect(view.locator('[data-source-line]')).toHaveCount(0);
     expect(fileRequests).not.toContain(file.id);
@@ -1563,4 +1564,56 @@ test('directory follows has_more without totals, retries mismatches and aborts o
   await expect(page.locator('body')).toHaveAttribute('data-directory', 'pending');
   await host.evaluate(node => node.remove());
   await expect(page.locator('body')).toHaveAttribute('data-directory', 'aborted');
+});
+
+for (const kind of ['commit', 'MR']) test(`View file opens the reviewed side and encoded path for a ${kind}`, async ({ page, browser }) => {
+  test.setTimeout(60000);
+  await login(page);
+  if (kind === 'commit') {
+    await page.goto('/alice/demo/commits?rev=reviewed-files');
+    await commitLink(page, 'Reviewed source files').click();
+  } else {
+    await page.goto('/alice/demo/merge-requests/new');
+    await page.getByLabel('Compare branch', { exact: true }).selectOption('reviewed-files');
+    await page.getByLabel('Base branch', { exact: true }).selectOption('reviewed-base');
+    await page.getByLabel('Title', { exact: true }).fill('Reviewed file URLs');
+    await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
+    await page.getByRole('link', { name: /^Files changed(?: \d+)?$/ }).click();
+  }
+  const host = page.locator('moonhub-structured-diff');
+  await expect(host).toHaveAttribute('data-repo-url', '/alice/demo');
+  const manifest = JSON.parse((await host.getAttribute('data-manifest'))!);
+  const original = page.url();
+  const native = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const fallback = await native.newPage();
+  await fallback.goto(original);
+  const nativeLinks = fallback.locator('[data-diff-fallback]').getByRole('link', { name: 'View file', exact: true });
+  await expect(nativeLinks).toHaveCount(5);
+  await expect(diffFile(page, 'submodule').locator('.workspace-file-menu a[target=_blank]')).toHaveCount(0);
+  for (const [name, content] of [
+    ['中文 #100%+.txt', 'current content'], ['added.txt', 'added content'], ['removed.txt', 'deleted content'],
+    ['renamed.txt', 'moved content'], ['long.txt', ''],
+  ]) {
+    const path = 'src/' + name;
+    const sha = name === 'removed.txt' ? manifest.base_sha : manifest.head_sha;
+    const url = `/alice/demo/blob/${sha}/src/${encodeURIComponent(name)}`;
+    const menu = diffFile(page, path).locator('.workspace-file-menu');
+    await menu.locator('summary').click();
+    await expect(menu.locator('a, button')).toHaveText(['View file', 'Open file link', 'Copy file link']);
+    const link = menu.getByRole('link', { name: 'View file' });
+    await expect(link).toHaveAttribute('href', url);
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(fallback.locator(`[data-diff-fallback] a[href="${url}"][target=_blank]`)).toHaveText('View file');
+    const [source] = await Promise.all([page.context().waitForEvent('page', { timeout: 8000 }), link.click()]);
+    await expect(menu).not.toHaveAttribute('open', '');
+    await expect(source).toHaveURL(new URL(url, original).href);
+    if (content) await expect(source.locator('moonhub-file-view')).toContainText(content);
+    else {
+      await expect(source.locator('.file-content')).toContainText('2,000 lines');
+      await expect(source.getByRole('link', { name: 'Download file' })).toHaveAttribute('href', url + '?download=1');
+    }
+    await source.close();
+    await expect(page).toHaveURL(original);
+  }
+  await native.close();
 });
