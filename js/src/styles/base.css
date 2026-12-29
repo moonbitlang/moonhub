@@ -29,6 +29,9 @@
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --sidebar-width: 224px;
   --header-height: 56px;
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #b4beca transparent; }
@@ -100,6 +103,18 @@ html[data-ui-enhanced] [hidden][data-sidebar-collapse] {
   border-radius: 4px;
 }
 .skip-link:focus { transform: none; }
+@keyframes panel-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes menu-pop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes menu-pop-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

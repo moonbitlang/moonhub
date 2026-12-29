@@ -15,6 +15,7 @@
   background: var(--color-surface);
   box-shadow: var(--shadow-menu);
 }
+.repo-clone[open] > .repo-clone-panel { animation: panel-fade-in var(--motion-fast) var(--motion-ease); }
 .repo-clone-panel [data-clone-address] + [data-clone-address] { margin-block-start: 10px; }
 .repo-clone-label { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
 .repo-clone-field {
@@ -55,13 +56,16 @@
   border-radius: 8px;
   box-shadow: var(--shadow-menu);
 }
-.branch-picker-panel { width: min(320px, calc(100vw - 40px)); }
+.branch-picker-panel { width: min(320px, calc(100vw - 40px)); transform-origin: top left; }
+.branch-picker[open] > .branch-picker-panel { animation: menu-pop-in var(--motion-fast) var(--motion-ease); }
+.file-finder[open] > .file-finder-panel { animation: panel-fade-in var(--motion-fast) var(--motion-ease); }
 .branch-picker-panel a, .file-finder-results a, .directory-navigation :is(a, .directory-file-name) {
   display: block;
   padding: 8px;
   border-radius: 4px;
   color: var(--color-text);
   overflow-wrap: anywhere;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 .branch-picker-panel a:hover, .file-finder-results a:hover, .directory-navigation a:hover {
   background: var(--color-surface-subtle);
@@ -139,6 +143,8 @@
 }
 .file-link .ui-icon { --icon-size: 16px; color: #6486ad; }
 .file-table table { min-width: 0; table-layout: fixed; }
+.file-table tbody tr { transition: background-color var(--motion-fast) var(--motion-ease); }
+.file-table tbody tr:hover { background: var(--color-surface-subtle); }
 .file-table td, .file-table th { padding-block: 10px; }
 .file-table td:first-child code { overflow-wrap: anywhere; }
 .file-name-column { width: 35%; }
