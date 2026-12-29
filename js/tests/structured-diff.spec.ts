@@ -401,11 +401,11 @@ for (const width of [1440, 390]) for (const mode of ['line', 'lexical']) test(`s
   await expect(file.locator('table.unified')).toContainText('END-after');
 });
 
-async function blockScrollPage(page: Page, kind: 'commit' | 'MR' = 'commit') {
+async function blockScrollPage(page: Page, kind: 'commit' | 'MR' = 'commit', branch = 'moondiff-scroll') {
   await login(page);
   if (kind === 'MR') {
     await page.goto('/alice/demo/merge-requests/new');
-    await page.getByLabel('Compare branch', { exact: true }).selectOption('moondiff-scroll');
+    await page.getByLabel('Compare branch', { exact: true }).selectOption(branch);
     await page.getByLabel('Base branch', { exact: true }).selectOption('moondiff-scroll-base');
     await page.getByLabel('Title', { exact: true }).fill('Block scrolling review');
     await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
@@ -485,6 +485,43 @@ for (const width of [1440, 390]) test(`split block scrollbars share offsets acro
     await expect(oneSide.locator('.structured-scrollbar.new')).toBeVisible({ visible: newVisible });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('same-title declarations retain separate split scroll offsets through remount and selection', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.route('**/diff?*', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    if (result.file?.new_path === 'grouped.mbt') {
+      for (const section of result.document.sections) section.old_context = section.new_context = 'async';
+    }
+    await route.fulfill({ response, json: result });
+  });
+  await blockScrollPage(page, 'MR', 'moondiff-scroll-same-title');
+  const file = diffFile(page, 'grouped.mbt');
+  await file.scrollIntoViewIfNeeded();
+  const bars = file.getByRole('region', { name: /^grouped\.mbt · async: (Old|New) code horizontal scroll$/ });
+  await expect(bars).toHaveCount(4);
+  const offsets = [80, 120, 160, 200];
+  const read = () => bars.evaluateAll(nodes => nodes.map(node => node.scrollLeft));
+  await bars.evaluateAll((nodes, values) => nodes.forEach((node, i) => { node.scrollLeft = values[i]; }), offsets);
+  await expect.poll(read).toEqual(offsets);
+
+  // Force viewport eviction before a line selection pins the file.
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement)?.blur();
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    document.querySelector('.workspace-code')!.append(spacer);
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect(file.locator('.workspace-file-placeholder')).toHaveCount(1);
+  await file.scrollIntoViewIfNeeded();
+  await expect.poll(read).toEqual(offsets);
+  const line = file.getByRole('button', { name: 'new line 3', exact: true });
+  await line.click();
+  await expect(line).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(read).toEqual(offsets);
 });
 
 test('split block scrolling handles wheel, keyboard, collapse, zoom, resize and reset', async ({ page }) => {

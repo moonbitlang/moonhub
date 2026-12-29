@@ -208,6 +208,7 @@ try {
   const scrollHead = git(['commit-tree', singleTree(scrollFiles('after')), '-p', scrollBase, '-m', 'MoonDiff block scrolling']);
   git(['update-ref', 'refs/heads/moondiff-scroll-base', scrollBase]);
   git(['update-ref', 'refs/heads/moondiff-scroll', scrollHead]);
+  git(['update-ref', 'refs/heads/moondiff-scroll-same-title', scrollHead]);
   git(['update-ref', 'refs/heads/review-expanded-context', scrollHead]);
   const pathTree = version => singleTree({
     'a-long-filename-that-wraps-across-several-lines-in-the-mobile-diff-workspace.txt': `one\ntwo\nthree\n${version}\nfive\nsix\nseven\n`,
