@@ -167,7 +167,14 @@ test "credential paths resolve and validate via core/path on active platform" {
         },
         { "APPDATA": "C:relative", "USERPROFILE": "C:\\Users\\alice" },
         { "USERPROFILE": "C:" },
+        { "XDG_CONFIG_HOME": "\\config" },
+        { "XDG_CONFIG_HOME": "/config" },
         { "XDG_CONFIG_HOME": "1:\\config" },
+        { "XDG_CONFIG_HOME": "\\\\" },
+        { "XDG_CONFIG_HOME": "\\\\server" },
+        { "XDG_CONFIG_HOME": "\\\\server\\" },
+        { "XDG_CONFIG_HOME": "\\\\.\\pipe" },
+        { "XDG_CONFIG_HOME": "\\\\?\\C:\\Users\\alice" },
       ] {
       try resolve_credential_paths(lookup_env(env)) catch {
         Invalid(message) =>
@@ -202,6 +209,22 @@ test "credential paths resolve and validate via core/path on active platform" {
     assert_eq(
       resolve_credential_paths(lookup_env({ "HOME": "/" })),
       (@path.Path("/.config/moonhub"), @path.Path("/.config/moonhub/auth.json")),
+    )
+    assert_eq(
+      resolve_credential_paths(
+        lookup_env({ "XDG_CONFIG_HOME": "/home/alice/link/../settings" }),
+      ),
+      (
+        @path.Path("/home/alice/link/../settings/moonhub"),
+        @path.Path("/home/alice/link/../settings/moonhub/auth.json"),
+      ),
+    )
+    assert_eq(
+      resolve_credential_paths(lookup_env({ "HOME": "/home/alice/link/.." })),
+      (
+        @path.Path("/home/alice/link/../.config/moonhub"),
+        @path.Path("/home/alice/link/../.config/moonhub/auth.json"),
+      ),
     )
     for
       env in [

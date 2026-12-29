@@ -115,14 +115,32 @@ fn select_credential_root(
 }
 
 ///|
+fn is_fully_qualified_windows_path(path : @path.Path) -> Bool {
+  match path.normalize().0 {
+    ['A'..<='Z' | 'a'..<='z', ':', '\\', ..] => true
+    ['\\', '\\', '.' | '?', ..] => false
+    ['\\', '\\', ..] => true
+    _ => false
+  }
+}
+
+///|
 fn resolve_credential_paths(
   get_env : (String) -> String?,
 ) -> (@path.Path, @path.Path) raise CliError {
   let is_windows = @async.platform is Windows
   let (base, append_dot_config) = select_credential_root(is_windows, get_env)
   let base_path = @path.Path(base)
-  guard base_path.is_absolute() else {
-    raise invalid_credential_dir(is_windows)
+  if !is_windows {
+    guard base_path.is_absolute() else { raise invalid_credential_dir(false) }
+    // Preserve symlink + ".." resolution semantics on Unix instead of lexically normalizing.
+    let trimmed = base.trim_end(chars="/").to_owned()
+    let root = if append_dot_config { trimmed + "/.config" } else { trimmed }
+    let directory = root + "/moonhub"
+    return (@path.Path(directory), @path.Path(directory + "/auth.json"))
+  }
+  guard base_path.is_absolute() && is_fully_qualified_windows_path(base_path) else {
+    raise invalid_credential_dir(true)
   }
   let root = if append_dot_config { base_path / ".config" } else { base_path }
   let directory = root / "moonhub"
@@ -253,7 +271,7 @@ async fn run_auth(
     for byte in random {
       suffix.write_string(byte.to_int().to_string(radix=16))
     }
-    let temporary = (directory / ("auth.pending." + suffix.to_string())).0
+    let temporary = "\{directory.0}\{@path.sep}auth.pending.\{suffix}"
     errdefer (@fs.remove(temporary) catch { _ => () })
     @fs.write_file(
       temporary,
