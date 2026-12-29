@@ -106,6 +106,14 @@ let merge_list_rows_sql : String =
   #|  AND m.status = $5
 
 ///|
+let merge_list_newest_page_sql : String =
+  // language = SQL
+  $|\{merge_list_rows_sql}
+  #|ORDER BY m.number DESC
+  #|LIMIT 51
+  #|OFFSET $6
+
+///|
 pub async fn list_merges(
   client : @database.Database,
   repository_id : @domain.RepositoryId,
@@ -115,14 +123,8 @@ pub async fn list_merges(
   reviewer : Int64,
   offset : Int64,
 ) -> Array[MergeRequest] {
-  let sql =
-    // language = SQL
-    $|\{merge_list_rows_sql}
-    #|ORDER BY m.number DESC
-    #|LIMIT 51
-    #|OFFSET $6
   client
-  .query_all(sql, params=[
+  .query_all(merge_list_newest_page_sql, params=[
     repository_id.0,
     query,
     author,
@@ -160,6 +162,22 @@ pub async fn list_merges_with_counts(
   offset : Int64,
   recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
+  // A separate statement keeps the default order indexable in reusable plans.
+  let (page_sql, order_by) = if recently_updated {
+    let updated_page_sql =
+      // language = SQL
+      #|SELECT m.*,
+      $|  \{merge_last_updated} AS sort_updated_at
+      #|FROM (
+      $|  \{merge_list_rows_sql}
+      #|) AS m
+      #|ORDER BY sort_updated_at DESC, m.number DESC
+      #|LIMIT 51
+      #|OFFSET $6
+    (updated_page_sql, "page.sort_updated_at DESC, page.number DESC")
+  } else {
+    (merge_list_newest_page_sql, "page.number DESC")
+  }
   let sql =
     // language = SQL
     #|WITH counts AS (
@@ -173,16 +191,9 @@ pub async fn list_merges_with_counts(
     #|SELECT page.*, counts.*
     #|FROM counts
     #|LEFT JOIN (
-    #|  SELECT m.*,
-    $|    CASE WHEN $7::boolean THEN \{merge_last_updated} END AS sort_updated_at
-    #|  FROM (
-    $|    \{merge_list_rows_sql}
-    #|  ) AS m
-    #|  ORDER BY sort_updated_at DESC, m.number DESC
-    #|  LIMIT 51
-    #|  OFFSET $6
+    $|  \{page_sql}
     #|) AS page ON TRUE
-    #|ORDER BY page.sort_updated_at DESC, page.number DESC
+    $|ORDER BY \{order_by}
   let rows = client.query_all(sql, params=[
     repository_id.0,
     query,
@@ -190,7 +201,6 @@ pub async fn list_merges_with_counts(
     reviewer,
     status,
     offset,
-    recently_updated,
   ])
   let counts = rows[0]
   let merges = rows.filter_map(row => {
