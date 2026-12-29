@@ -76,7 +76,9 @@ location ~ ^/api/v3/repos/[^/]+/[^/]+/releases/[0-9]+/assets$ {
 
 Preserve the existing TLS/proxy headers and application limits. Apply the same
 bounded rule to `/-/api/v1/repos/.../releases/ID/assets` if clients use that native
-API prefix.
+API prefix. For [blue-green Web upgrades](../deploy/production.md#blue-green-web-upgrades),
+point both upload locations at the managed upstream and add its probe header as
+shown in the [Nginx configuration example](../deploy/nginx-web-location.conf.example).
 
 ## APIs and CLI
 

@@ -363,6 +363,15 @@ else if(a[0]==='autoscaling'){
     return {...result,calls:fs.readFileSync(log,'utf8').trim().split(String.fromCharCode(10)).filter(Boolean).map(JSON.parse)};
   }
   const paused=()=>upgradeDb.query('SELECT paused FROM pipeline_provider WHERE id=1').rows[0].paused;
+  for (const pending of ['moonhub-web-preflight-checkout', 'moonhub-web-rollout']) {
+    const journal = path.join(fixture, '.git', pending);
+    fs.writeFileSync(journal, 'interrupted release\n');
+    const blocked = runUpgrade();
+    assert.notEqual(blocked.status, 0);
+    assert.match(blocked.stderr, /Recover the interrupted blue-green Web deployment/);
+    assert.deepEqual(blocked.calls, []);
+    fs.unlinkSync(journal);
+  }
   upgradeDb.query("INSERT INTO pipeline_job_attempt VALUES('running')");
   const blueGreen=runUpgrade({TEST_ASG_BUSY:'1'}, [], 'upgrade-web');
   assert.equal(blueGreen.status,0,blueGreen.stdout+blueGreen.stderr);

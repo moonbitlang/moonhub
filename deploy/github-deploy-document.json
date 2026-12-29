@@ -42,6 +42,13 @@
       "default": "false",
       "allowedPattern": "^(true|false)$",
       "interpolationType": "ENV_VAR"
+    },
+    "WebBlueGreenPreflight": {
+      "type": "String",
+      "description": "Prepare the exact Web image and verify eligibility without a traffic switch",
+      "default": "false",
+      "allowedPattern": "^(true|false)$",
+      "interpolationType": "ENV_VAR"
     }
   },
   "mainSteps": [
@@ -52,9 +59,11 @@
         "timeoutSeconds": "7200",
         "runCommand": [
           "set -eu",
+          "if [ \"${SSM_WebBlueGreenPreflight:-false}\" = true ]; then test \"${SSM_WebBlueGreen:-false}:${SSM_DrainOnly:-false}:${SSM_RunnerOnly:-false}:${SSM_RunnerManifest:-}\" = 'true:false:false:'; fi",
           "if [ -n \"${SSM_ImageSet:-}\" ]; then set -- \"$SSM_ImageSet\"; else set --; fi",
           "if [ \"${SSM_DrainOnly:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --drain-only \"$SSM_Revision\"; fi",
           "if [ \"${SSM_RunnerOnly:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --runner-only --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\"; fi",
+          "if [ \"${SSM_WebBlueGreenPreflight:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --web-blue-green --preflight \"$SSM_Revision\" \"$@\"; fi",
           "if [ \"${SSM_WebBlueGreen:-false}\" = true ]; then exec /usr/local/sbin/moonhub-github-deploy --release --web-blue-green --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\" \"$@\"; fi",
           "/usr/local/sbin/moonhub-github-deploy --release --runner-manifest \"${SSM_RunnerManifest:-}\" \"$SSM_Revision\" \"$@\""
         ]

@@ -177,7 +177,8 @@ the baseline for version checks. Verify the setting with
    releases, a verified manifest checksum for runner updates, and a separate
    drain-only operation before deployment. The blue-green option uses version
    `7` of the same document, with the existing inputs and the added
-   `WebBlueGreen` flag. Install the updated wrapper before publishing version `7`.
+   `WebBlueGreen` and `WebBlueGreenPreflight` flags. Install the updated wrapper
+   before publishing version `7`.
 
    ```sh
    aws ssm update-document --region us-west-2 --name MoonHub-Deploy \
@@ -250,8 +251,10 @@ controller reads the Launch Template default when it needs capacity and drains
 old-version instances after their active jobs finish. On an application drain
 timeout or refusal, let tasks finish and rerun the original release.
 
-Blue-green releases verify the new Web image, the existing SSH image and the
-HTTPS upstream. The deployment receipt records the retained SSH image ID for a
+Blue-green releases run an approved SSM preflight and verify the pinned SHA
+marker before reserving a draft. The switch verifies the new Web image, the
+existing SSH image and the HTTPS upstream on the job API routes. The deployment
+receipt records the retained SSH image ID for a
 retry or a subsequent runner-only release. Schema migrations and incompatible
 runner, repository lock or controller changes use the standard drained release.
 
@@ -304,8 +307,8 @@ of the same SHA, and resumes Mooncakes publication. Existing module packages
 and skills from a previous attempt must match the packaged content before the
 workflow accepts them. After approval, the eligibility check reads existing
 release records. A new draft is created after the images are ready and the
-drain succeeds, immediately before sending the production deployment command.
-Failures in image preparation or drain leave no new draft. Once reserved, the
+drain or blue-green preflight succeeds, immediately before sending the production
+deployment command. Failures before this point leave no new draft. Once reserved, the
 release blocks a newer SHA while its original run is active. After that run
 finishes, only the runner AMI cold-test recovery described above can retarget
 the untagged draft to a descendant candidate. The draft links to the workflow

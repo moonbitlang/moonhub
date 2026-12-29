@@ -1,9 +1,14 @@
+# Add this map at http scope so the actual upstream is visible to loopback probes:
+# map $remote_addr $moonhub_probe_upstream {
+#     default "";
+#     127.0.0.1 $upstream_addr;
+# }
+
 # Include these directives in the MoonHub HTTPS server block.
 # Initialize moonhub-web-upstream.inc with the active primary Web port:
 #   set $moonhub_web_upstream http://127.0.0.1:18080;
-#   set $moonhub_web_port 18080;
-# Use proxy_pass $moonhub_web_upstream in every location that forwards to Web,
-# including any dedicated locations for release uploads or Git HTTP traffic.
+# Use proxy_pass $moonhub_web_upstream and the probe header in every location
+# that forwards to Web, including dedicated locations for release uploads or Git.
 include /etc/nginx/moonhub-web-upstream.inc;
 
 location / {
@@ -15,14 +20,5 @@ location / {
     proxy_set_header Connection "";
     proxy_request_buffering off;
     proxy_buffering off;
-}
-
-location = /-/deployment-probe {
-    allow 127.0.0.1;
-    deny all;
-    proxy_pass $moonhub_web_upstream/-/login;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_cache off;
-    add_header X-MoonHub-Web-Port $moonhub_web_port always;
+    add_header X-MoonHub-Web-Upstream $moonhub_probe_upstream always;
 }

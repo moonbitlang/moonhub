@@ -50,7 +50,7 @@ REBUILD_BASE=${MOONHUB_BASE_REBUILD:-0}
 OIDC_FILE=${MOONHUB_OIDC_CONFIG_FILE:-}
 STORAGE_FILE=${MOONHUB_STORAGE_CONFIG_FILE:-}
 STORAGE_AWS_DIR=${MOONHUB_STORAGE_AWS_DIR:-}
-WEB_ROLLBACK=${MOONHUB_NGINX_WEB_UPSTREAM_FILE:+$MOONHUB_NGINX_WEB_UPSTREAM_FILE.rollback}
+WEB_ROLLBACK=$(git rev-parse --git-path moonhub-web-rollout)
 # shellcheck source=deploy/web-blue-green.sh
 . "$ROOT/deploy/web-blue-green.sh"
 
@@ -107,6 +107,7 @@ Usage: deploy/deploy.sh <command>
 Commands:
   upgrade   Build first, back up, then switch Web and SSH.
   upgrade-web Switch compatible Web images through Nginx while serving requests.
+  check-upgrade-web Verify that a prepared release qualifies for a blue-green switch.
   check-web-route Verify Nginx routes to the primary Web container.
   build     Build application images only; running services are untouched.
   build-base Build the dependency base only, or reuse it if already present.
@@ -207,7 +208,7 @@ validate_compose() {
 }
 
 validate_upgrade() {
-  local ids target web live candidate network postgres
+  local ids target web live candidate network postgres ssh_identity
   target=$("${compose[@]}" config --format json | jq -ce '{
     data: .volumes.data.name, keys: .volumes["ssh-host-keys"].name,
     network: .networks.default.name,
@@ -238,6 +239,12 @@ validate_upgrade() {
     else error("Web and SSH must both use PostgreSQL and match the configured mounts. Check MOONHUB_POSTGRES_CONFIG_DIR, MOONHUB_DATA_VOLUME and MOONHUB_SSH_KEYS_VOLUME against the restored upgrade.env.")
     end')
   live=$(docker exec -i --user git "$web" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
+  if [ "$1" = blue-green ]; then
+    ssh_identity=$(docker exec -i --user git "$PROJECT-ssh-1" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs") || return 1
+    [ "$ssh_identity" = "$live" ] || {
+      printf 'Running Web and SSH resolve different PostgreSQL databases. Use the drained upgrade.\n' >&2; return 1;
+    }
+  fi
   candidate=$(docker run --rm -i --pull never --network "$network" \
     --mount "type=bind,src=$postgres,dst=/run/secrets/moonhub-postgres,readonly" \
     "$RUNTIME_IMAGE" node --no-warnings - < "$ROOT/deploy/upgrade-identity.cjs")
@@ -281,7 +288,7 @@ start_services() {
 }
 
 upgrade() {
-  if [ -f "$WEB_ROLLBACK" ]; then
+  if [ -f "$WEB_ROLLBACK" ] || [ -f "$(git rev-parse --git-path moonhub-web-preflight-checkout)" ]; then
     printf 'Recover the interrupted blue-green Web deployment before a full upgrade.\n' >&2
     return 1
   fi
@@ -336,6 +343,9 @@ config() {
 case "${1:-upgrade}" in
   upgrade) upgrade ;;
   upgrade-web) web_blue_green ;;
+  check-upgrade-web) check_web_rollout ;;
+  recover-web) if [ -f "$WEB_ROLLBACK" ]; then validate_web_rollout_inputs; recover_web_rollout; fi ;;
+  finalize-web) web_route verify primary; finish_web_rollout ;;
   check-web-route) web_route verify primary ;;
   build) build_images ;;
   build-base) ensure_base_image ;;

@@ -3,6 +3,8 @@ set -Eeuo pipefail
 umask 077
 ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
+WEB_ROLLBACK=$(git rev-parse --git-path moonhub-web-rollout)
+WEB_PREFLIGHT_CHECKOUT=$(git rev-parse --git-path moonhub-web-preflight-checkout)
 SETTINGS=${MOONHUB_PRODUCTION_ENV_FILE:-$ROOT/deploy/production.env}
 [ -f "$SETTINGS" ] || { printf 'Missing production settings: %s\n' "$SETTINGS" >&2; exit 1; }
 set -a
@@ -12,11 +14,9 @@ set +a
 : "${MOONHUB_COMPOSE_PROJECT_NAME:?}" "${MOONHUB_AWS_REGION:?}"
 PROJECT=$MOONHUB_COMPOSE_PROJECT_NAME
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 1
-REVISION=$(git rev-parse HEAD)
-RELEASE=${REVISION:0:12}
 IMAGE_SET=''
 case "${1:-help}" in
-  pull-release|prepare-release|upgrade|upgrade-web|status)
+  pull-release|prepare-release|upgrade|upgrade-web|check-upgrade-web|status)
     [ "$#" -le 2 ] || exit 2
     if [ "$#" = 2 ]; then
       [[ "$2" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] || { printf 'Invalid release image set.\n' >&2; exit 2; }
@@ -24,9 +24,6 @@ case "${1:-help}" in
     fi
     ;;
 esac
-IMAGE_TAG=$RELEASE${IMAGE_SET:+-ci-$IMAGE_SET}
-WEB_IMAGE=moonhub:$IMAGE_TAG
-CONTROLLER_IMAGE=moonhub-controller:$IMAGE_TAG
 SERVICE=moonhub-runner-controller.service
 STATE=${MOONHUB_CONTROLLER_STATE_DIR:-/var/lib/moonhub-runner/controller}
 TOKEN=${MOONHUB_REGISTRATION_TOKEN_FILE:-/etc/moonhub-runner/registration-token}
@@ -65,6 +62,11 @@ LOCK=${MOONHUB_PRODUCTION_LOCK_DIR:-/run/lock/$PROJECT-production.lock}
 # kernel releases the lock even when a timed-out operation cannot run traps.
 exec 8>>"$LOCK"
 flock -n 8 || { printf 'Another production operation is running: %s\n' "$LOCK" >&2; exit 1; }
+REVISION=$(git rev-parse HEAD)
+RELEASE=${REVISION:0:12}
+IMAGE_TAG=$RELEASE${IMAGE_SET:+-ci-$IMAGE_SET}
+WEB_IMAGE=moonhub:$IMAGE_TAG
+CONTROLLER_IMAGE=moonhub-controller:$IMAGE_TAG
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -257,12 +259,15 @@ install_controller() {
   systemctl restart "$SERVICE"
   systemctl show "$SERVICE" -p ActiveState -p SubState
 }
-upgrade() {
-  clean_checkout
-  if [ -n "${MOONHUB_NGINX_WEB_UPSTREAM_FILE:-}" ] && [ -f "$MOONHUB_NGINX_WEB_UPSTREAM_FILE.rollback" ]; then
-    printf 'Recover the interrupted blue-green Web deployment before a full upgrade.\n' >&2
+require_no_web_rollout() {
+  if [ -f "$WEB_ROLLBACK" ] || [ -f "$WEB_PREFLIGHT_CHECKOUT" ]; then
+    printf 'Recover the interrupted blue-green Web deployment before changing production.\n' >&2
     return 1
   fi
+}
+upgrade() {
+  clean_checkout
+  require_no_web_rollout
   if [ "${MOONHUB_PRODUCTION_IMAGES_PREPARED:-}" = 1 ]; then
     matching_images || { printf 'Prepared production images are missing or invalid.\n' >&2; return 1; }
   elif [ -n "$IMAGE_SET" ]; then
@@ -333,12 +338,15 @@ upgrade() {
 }
 upgrade_web() {
   clean_checkout
+  if [ "$1" = upgrade-web ] && [ -f "$WEB_PREFLIGHT_CHECKOUT" ]; then
+    printf 'Recover the interrupted blue-green Web preflight before deployment.\n' >&2; return 1;
+  fi
   matching_images
   prepare_controller
   controller_unchanged && systemctl is-active --quiet "$SERVICE" || {
     printf 'Use the drained upgrade when the installed controller needs replacement.\n' >&2; return 1;
   }
-  web_deploy upgrade-web
+  web_deploy "$1"
 }
 
 prepare_release() {
@@ -354,6 +362,7 @@ case "${1:-help}" in
   checkout)
     [ "$#" = 2 ] || exit 2
     clean_checkout
+    require_no_web_rollout
     git check-ref-format --branch "$2" >/dev/null
     origin=$(git remote get-url origin)
     if [[ "$origin" = /* ]] && [ -d "$origin" ]; then
@@ -369,10 +378,10 @@ case "${1:-help}" in
   publish) publish ;;
   pull-release) [ -n "$IMAGE_SET" ] || exit 2; pull_release ;;
   prepare-release) prepare_release ;;
-  controller) install_controller ;;
+  controller) require_no_web_rollout; install_controller ;;
   upgrade) upgrade ;;
-  upgrade-web) upgrade_web ;;
-  check-web-route) web_deploy check-web-route ;;
+  upgrade-web|check-upgrade-web) upgrade_web "$1" ;;
+  check-web-route|recover-web|finalize-web) web_deploy "$1" ;;
   status)
     web_deploy status || exit 1
     systemctl show "$SERVICE" -p ActiveState -p SubState

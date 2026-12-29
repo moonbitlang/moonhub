@@ -52,7 +52,10 @@ rollback can serve writes that have already reached the new Web. Confirm current
 PostgreSQL and volume recovery coverage before approval. This mode runs no
 migration and does not stop writers to make an offline backup. Use the regular
 upgrade for a migration, a controller replacement or a change that requires
-switching Web and SSH together.
+switching Web and SSH together. The path checks are conservative, so use a
+drained release to establish the baseline if a guarded file changed even when
+the change was formatting-only. Use the drained upgrade for external blob
+storage or OIDC configuration changes.
 
 Provision these settings on the host before using the Release option.
 
@@ -62,34 +65,50 @@ Provision these settings on the host before using the Release option.
 - Configure Nginx using [the location example](nginx-web-location.conf.example).
   Use the managed upstream in every MoonHub Web location, including any
   dedicated routes for release uploads and Git HTTP traffic. Keep the existing
-  TLS, access rules, timeout and request size settings. Point
+  TLS, access rules, timeout and request size settings. Use the example map and
+  response header so a loopback request identifies the upstream that actually
+  served it. Point
   `MOONHUB_NGINX_WEB_UPSTREAM_FILE` at the root-managed include, initially set
   to the primary port. The HTTPS virtual host must also accept loopback probes
-  with the normal production hostname and certificate. Keep the probe location
-  loopback-only. Use the Nginx master PID file at `/run/nginx.pid` or configure
-  `MOONHUB_NGINX_PID_FILE`. Avoid separate Nginx restarts or reloads during a
+  with the normal production hostname and certificate. Use the Nginx master
+  PID file at `/run/nginx.pid` or configure `MOONHUB_NGINX_PID_FILE`.
+  The root deployment script must be able to inspect Nginx worker file
+  descriptors via Linux procfs. Avoid separate Nginx restarts or reloads during a
   handoff. Keep Nginx's unlimited worker shutdown timeout so earlier workers can
   finish in-flight requests.
 - Install the [updated wrapper and SSM document](github-cd.md#provisioned-production-integration).
   The Release explicitly requests `web_blue_green=true` for the reviewed SHA.
 
-The host checks the candidate against the running Web revision, verifies the
-shared database identity and Compose settings, and confirms the unchanged
-controller is active. It starts a bridge Web container from the candidate image
+Before reserving a release draft, the host checks the candidate against the
+running Web and SSH revisions, verifies the shared database, OIDC and Compose
+settings, and confirms the unchanged controller is active. A refusal at this
+stage leaves the draft free for a drained dispatch. The check prepares images
+from the approved SHA and restores the source checkout. Deployment rechecks
+eligibility before routing traffic. It starts a bridge Web container from the candidate image
 on the second port. After health and OIDC checks, Nginx sends new requests to the
 bridge and drains prior proxy workers before Compose replaces the primary Web.
-Nginx then returns traffic to the healthy primary before removing the bridge.
+Nginx verifies the upstream on the login, runner, job API, artifact and cache
+routes before each old backend is retired. After Nginx returns traffic to the
+healthy primary, the release verifies health and records the deployment receipt
+before removing the bridge.
 Existing runner attempts, API clients and SSH sessions continue during the
 handoff. Cache, upload and Git traffic keep the original hostname and paths.
 
 A failed handoff restores the previous image and route when possible. The host
 keeps the bridge available while recovering the primary. If recovery times out,
-leave the bridge and the rollback receipt beside the Nginx include in place.
+leave the bridge and the rollback receipt in the production checkout's Git
+directory in place.
 After checking the deployment log and both containers, rerun the same blue-green
-release. It recovers the primary from that receipt before trying the switch
-again. If the shell was forcibly killed and left its directory lock behind,
+release. It recovers the primary using the local journaled images before
+preparing a new image set or checking the controller. To recover without
+retrying publication, run `./deploy/production.sh recover-web` from the same
+production checkout. Leave the deployment settings and OIDC file in place until recovery
+finishes. If the shell was forcibly killed and left its directory lock behind,
 verify that the deployment processes have exited before removing the empty
-lock directory. A full upgrade refuses a pending Web recovery. After both handoffs finish,
+lock directory. Resolve a pending Web rollout before changing the checkout,
+replacing the controller or restoring an offline backup. For a restore of the
+same project, set `MOONHUB_DEPLOY_LOCK_DIR` to its production deployment lock.
+After both handoffs finish,
 verify `MOONHUB_WEB_BLUE_GREEN_OK:<SHA>` and `MOONHUB_DEPLOY_OK:<SHA>` in the run.
 
 Before enabling this mode on a production host, run a long job that uses a job

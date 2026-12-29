@@ -7,6 +7,7 @@ drain_only=false
 runner_only=false
 runner_manifest=''
 web_blue_green=false
+web_preflight=false
 if [[ ${1:-} == --release ]]; then
   release=true
   shift
@@ -22,6 +23,10 @@ fi
 if $release && [[ ${1:-} == --web-blue-green ]]; then
   web_blue_green=true
   shift
+  if [[ ${1:-} == --preflight ]]; then
+    web_preflight=true
+    shift
+  fi
 fi
 if $release && [[ ${1:-} == --runner-manifest ]]; then
   [[ -z ${2:-} || ${2:-} =~ ^[0-9a-f]{64}$ ]] || { printf 'Invalid runner manifest checksum.\n' >&2; exit 2; }
@@ -50,11 +55,28 @@ exec 3>&1
 runner_source=''
 runner_env_file=''
 restore_checkout=''
+preflight_checkout=''
+checkout_lock_held=false
+take_checkout_lock() {
+  if ! $checkout_lock_held; then
+    exec 8>>"$production_lock"
+    flock -n 8 || { printf 'Another production operation is running: %s\n' "$production_lock" >&2; return 1; }
+    checkout_lock_held=true
+  fi
+}
+release_checkout_lock() {
+  exec 8>&-
+  checkout_lock_held=false
+}
 finish() {
   local result=$?
-  if [ "$result" -ne 0 ] && [ -n "$restore_checkout" ] && [ ! -f "$web_rollback" ] &&
+  if [ -n "$preflight_checkout" ]; then
+    if ! take_checkout_lock || ! git switch --no-overwrite-ignore --detach "$preflight_checkout" || ! rm -- "$preflight_journal"; then result=1; fi
+    if [ "$result" -eq 0 ]; then printf 'MOONHUB_WEB_BLUE_GREEN_PREFLIGHT_OK:%s\n' "$revision"; fi
+  elif [ "$result" -ne 0 ] && [ -n "$restore_checkout" ] && [ ! -f "$web_rollback" ] &&
     [ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{.State.Health.Status}}' "$MOONHUB_COMPOSE_PROJECT_NAME-web-1")" = "$restore_checkout healthy" ]; then
-    git switch --no-overwrite-ignore --detach "$restore_checkout" || printf 'Could not restore the verified production checkout.\n' >&2
+    take_checkout_lock && git switch --no-overwrite-ignore --detach "$restore_checkout" ||
+      printf 'Could not restore the verified production checkout.\n' >&2
   fi
   if [ -n "$runner_env_file" ]; then rm -f -- "$runner_env_file" || true; fi
   if [ -n "$runner_source" ]; then rm -rf -- "$runner_source" || true; fi
@@ -72,6 +94,18 @@ cd /srv/moonhub/source
 set -a
 . deploy/production.env
 set +a
+preflight_journal=$(git rev-parse --git-path moonhub-web-preflight-checkout)
+# Serialize checkout and unfinished-preflight repair with direct production
+# operations. Child production commands take the same lock independently.
+production_lock=${MOONHUB_PRODUCTION_LOCK_DIR:-/run/lock/$MOONHUB_COMPOSE_PROJECT_NAME-production.lock}
+take_checkout_lock
+[ -z "$(git status --porcelain --untracked-files=normal)" ] || { printf 'Refusing dirty source checkout.\n' >&2; exit 1; }
+if [ -f "$preflight_journal" ]; then
+  read -r interrupted_checkout < "$preflight_journal"
+  [[ "$interrupted_checkout" =~ ^[a-f0-9]{40}$ ]] || { printf 'Invalid Web preflight checkout receipt.\n' >&2; exit 1; }
+  git switch --no-overwrite-ignore --detach "$interrupted_checkout"
+  rm -- "$preflight_journal"
+fi
 export MOONHUB_RUNNER_RELEASE_STATE=${MOONHUB_RUNNER_RELEASE_STATE:-/var/lib/moonhub-runner/releases}
 apply_runner_release() {
   if [ -n "$runner_manifest" ]; then
@@ -149,6 +183,7 @@ wait_for_active_attempts() {
 }
 
 if $drain_only; then
+  release_checkout_lock
   wait_for_active_attempts
   printf 'MOONHUB_DRAIN_OK:%s\n' "$revision"
   exit 0
@@ -164,7 +199,7 @@ fi
 export GIT_TERMINAL_PROMPT=0
 export GIT_SSH_COMMAND='ssh -F /dev/null -i /etc/moonhub/github_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/moonhub/github_known_hosts'
 receipt=$(git rev-parse --git-path moonhub-verified-deployment)
-web_rollback=${MOONHUB_NGINX_WEB_UPSTREAM_FILE:+$MOONHUB_NGINX_WEB_UPSTREAM_FILE.rollback}
+web_rollback=$(git rev-parse --git-path moonhub-web-rollout)
 checkout=$(git rev-parse HEAD)
 if [ -f "$web_rollback" ] && { ! $web_blue_green || [ "$checkout" != "$revision" ]; }; then
   printf 'Resume the interrupted blue-green Web deployment at %s before changing production.\n' "$checkout" >&2
@@ -174,6 +209,7 @@ if $release; then
   git fetch --no-tags origin "$revision"
   test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$revision"
   if $runner_only; then
+    release_checkout_lock
     read_deployment_receipt || { printf 'Runner refresh requires a valid deployment receipt.\n' >&2; exit 1; }
     deployed_sha=$deployed
     deployed_batch=$batch
@@ -185,10 +221,31 @@ if $release; then
     git merge-base --is-ancestor "$deployed_sha" "$revision" || { printf 'Refusing a non-fast-forward runner refresh update.\n' >&2; exit 1; }
   else
     git merge-base --is-ancestor HEAD "$revision" || { printf 'Refusing a non-fast-forward release update.\n' >&2; exit 1; }
-    if $web_blue_green && [ -f "$receipt" ] && read_deployment_receipt && [ "$deployed" != "$revision" ]; then
+    if $web_preflight; then
+      # The installed wrapper may preflight from a checkout older than this helper.
+      python3 - "$preflight_journal" "$checkout" <<'PY'
+import os, sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+temporary = path.with_suffix('.tmp')
+with temporary.open('w') as receipt:
+    receipt.write(sys.argv[2] + '\n')
+    receipt.flush()
+    os.fsync(receipt.fileno())
+temporary.replace(path)
+directory = os.open(path.parent, os.O_RDONLY)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
+PY
+      preflight_checkout=$checkout
+    elif $web_blue_green && [ -f "$receipt" ] && read_deployment_receipt && [ "$deployed" != "$revision" ]; then
       restore_checkout=$deployed
     fi
     git switch --no-overwrite-ignore --detach "$revision"
+    release_checkout_lock
   fi
 else
   # SSM document versions 1 and 2 retain the former production push contract.
@@ -212,6 +269,7 @@ else
     git switch -c "$branch"
   fi
   git merge --ff-only "$revision"
+  release_checkout_lock
 fi
 
 if $runner_only; then
@@ -255,21 +313,41 @@ prepare_deploy_runner_release() {
   fi
 }
 
+if $web_preflight; then
+  # Retry may find traffic on the journaled bridge or a completed cutover.
+  # The deployment command rechecks and recovers under the host locks.
+  if [ -f "$web_rollback" ] ||
+    { [ -f "$receipt" ] && read_deployment_receipt && [ "$deployed" = "$revision" ] &&
+      [ -n "$deployed_ssh" ] && verify_deployment "$revision" "$deployed_ssh" ${batch:+"$batch"}; }; then
+    exit 0
+  fi
+  ./deploy/production.sh prepare-release "$@"
+  ./deploy/production.sh check-upgrade-web "$@"
+  exit 0
+fi
+
 # An approved rerun can finish publication without replacing healthy services.
-if $release && [[ ! -f "$web_rollback" && -f "$receipt" ]] && read_deployment_receipt && [[ "$deployed" == "$revision" ]]; then
+if $release && [[ -f "$receipt" ]] && read_deployment_receipt && [[ "$deployed" == "$revision" ]]; then
   ssh_image=$deployed_ssh
-  if { ! $web_blue_green || [ -n "$ssh_image" ]; } && verify_deployment "$revision" "$ssh_image" ${batch:+"$batch"}; then
+  if { { $web_blue_green && [ -n "$ssh_image" ]; } || { ! $web_blue_green && [ -z "$ssh_image" ]; }; } &&
+    verify_deployment "$revision" "$ssh_image" ${batch:+"$batch"}; then
     if [ -n "$runner_manifest" ]; then
       prepare_deploy_runner_release
       apply_runner_release ${batch:+"$batch"}
     fi
-    if $web_blue_green; then printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"; fi
+    if $web_blue_green; then
+      if [ -f "$web_rollback" ]; then ./deploy/production.sh finalize-web; fi
+      printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"
+    fi
     printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
     exit 0
   fi
 fi
 
 # Prepare images before recording the runner journal or pausing provider claims.
+if $web_blue_green && [ -f "$web_rollback" ]; then
+  ./deploy/production.sh recover-web
+fi
 ./deploy/production.sh prepare-release "$@"
 export MOONHUB_PRODUCTION_IMAGES_PREPARED=1
 ssh_image=''
@@ -278,7 +356,7 @@ if $web_blue_green; then
   ssh_image=$(docker inspect --format '{{.Image}}' "$ssh_container")
   [[ "$ssh_image" =~ ^sha256:[a-f0-9]{64}$ ]]
   [ "$(docker inspect --format '{{.State.Health.Status}}' "$ssh_container")" = healthy ]
-  ./deploy/production.sh upgrade-web "$@"
+  MOONHUB_WEB_DEFER_FINALIZE=1 ./deploy/production.sh upgrade-web "$@"
 else
   wait_for_active_attempts
   prepare_deploy_runner_release
@@ -286,6 +364,9 @@ else
 fi
 if ! verify_deployment "$revision" "$ssh_image" "$@"; then
   printf 'Production health check failed after the upgrade.\n' >&2
+  if $web_blue_green; then
+    ./deploy/production.sh recover-web || printf 'Web rollout recovery needs attention: %s\n' "$web_rollback" >&2
+  fi
   if [ -n "$runner_manifest" ]; then
     python3 deploy/production_runner_release.py recover "$revision" "$runner_manifest" || \
       printf 'Runner recovery requires attention: %s\n' "$pending" >&2
@@ -294,12 +375,16 @@ if ! verify_deployment "$revision" "$ssh_image" "$@"; then
 fi
 if $release; then
   if $web_blue_green; then
-    printf '%s %s %s\n' "$revision" "${1:--}" "$ssh_image" > "$receipt.tmp"
+    printf '%s %s %s\n' "$revision" "${1:--}" "$ssh_image" |
+      python3 deploy/production-image-release.py durable-text --output "$receipt"
   else
     printf '%s %s\n' "$revision" "${1:-}" > "$receipt.tmp"
+    mv -f -- "$receipt.tmp" "$receipt"
   fi
-  mv -f -- "$receipt.tmp" "$receipt"
 fi
 if ! apply_runner_release "$@"; then exit 1; fi
-if $web_blue_green; then printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"; fi
+if $web_blue_green; then
+  if [ -f "$web_rollback" ]; then ./deploy/production.sh finalize-web; fi
+  printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"
+fi
 printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"

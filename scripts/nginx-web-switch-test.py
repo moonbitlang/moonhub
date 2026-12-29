@@ -29,6 +29,12 @@ def wait_until(predicate):
 
 def app(name, finish):
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_error(401)
+
+        def do_PUT(self):
+            self.send_error(401)
+
         def do_GET(self):
             if self.path == '/-/login':
                 self.send_response(200)
@@ -78,30 +84,40 @@ def main():
                         '-keyout', key, '-out', ca], check=True, capture_output=True)
         origin = f'https://127.0.0.1:{port}'
         include = temp / 'upstream.inc'
-        include.write_text(f'set $moonhub_web_upstream http://127.0.0.1:{primary.server_port};\n'
-                           f'set $moonhub_web_port {primary.server_port};\n')
+        include.write_text(f'set $moonhub_web_upstream http://127.0.0.1:{primary.server_port};\n')
         locations = (ROOT / 'deploy/nginx-web-location.conf.example').read_text().replace(
             '/etc/nginx/moonhub-web-upstream.inc', str(include))
         config = temp / 'nginx.conf'
-        config.write_text(f'''
+        config_template = f'''
 worker_processes 2;
 error_log {temp}/nginx.log;
 pid {temp}/nginx.pid;
 events {{ worker_connections 64; }}
 http {{
     access_log off;
+    client_body_temp_path {temp}/client_temp;
+    proxy_temp_path {temp}/proxy_temp;
+    fastcgi_temp_path {temp}/fastcgi_temp;
+    uwsgi_temp_path {temp}/uwsgi_temp;
+    scgi_temp_path {temp}/scgi_temp;
+    map $remote_addr $moonhub_probe_upstream {{
+        default "";
+        127.0.0.1 $upstream_addr;
+    }}
     server {{
         listen 127.0.0.1:{port} ssl;
         ssl_certificate {ca};
         ssl_certificate_key {key};
         {locations}
+        ADDITIONAL_LOCATIONS
     }}
 }}
-''')
+'''
+        config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', ''))
         executable = shutil.which('nginx')
         assert executable, 'Install Nginx before running the Web cutover test'
         wrapper = temp / 'nginx'
-        wrapper.write_text(f'#!/bin/sh\nexec "{executable}" -p "{temp}" -c "{config}" "$@"\n')
+        wrapper.write_text(f'#!/bin/sh\nexec "{executable}" -e stderr -p "{temp}" -c "{config}" "$@"\n')
         wrapper.chmod(0o700)
         command = [str(wrapper), '-g', 'daemon off;']
         nginx = subprocess.Popen(command)
@@ -137,6 +153,16 @@ http {{
                 assert stream.read() == b'end'
                 assert switch.wait(timeout=10) == 0
         assert is_serving('new')
+        subprocess.run([*command, 'switch', 'primary'], check=True, env=env)
+        assert is_serving('old')
+        pinned_api = f'''location ^~ /api/v3/ {{
+            proxy_pass http://127.0.0.1:{primary.server_port};
+            add_header X-MoonHub-Web-Upstream $moonhub_probe_upstream always;
+        }}'''
+        config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', pinned_api))
+        rejected = subprocess.run([*command, 'switch', 'bridge'], env=env, capture_output=True, text=True)
+        assert rejected.returncode != 0 and 'A job API route does not use the upstream' in rejected.stderr, rejected.stderr
+        config.write_text(config_template.replace('ADDITIONAL_LOCATIONS', ''))
         subprocess.run([*command, 'switch', 'primary'], check=True, env=env)
         assert is_serving('old')
         print('Nginx switched and rolled back authenticated API traffic without interrupting the old response.')
