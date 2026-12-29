@@ -1,9 +1,12 @@
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { nativePackageSelectors } = require('./self-check.cjs');
 
 const modules = new Set(require('./workspace-modules.cjs').directories);
 const DEFAULT_PACKAGE_WEIGHT = 1;
+const TEST_BLOCK_PATTERN = /^[ \t]*(?:async[ \t]+)?test\b/gm;
+const splitPackageFiles = new Set(['hackwaly/moonhub_server/pipeline']);
 
 // Relative duration weights (seconds) measured across moonhub_server native packages
 // so LPT sharding keeps CI matrix jobs balanced around the heaviest package.
@@ -74,7 +77,7 @@ function selectShardPackages(selectors, shardSpec, weights = serverPackageWeight
   const { index, total } = parseShardSpec(shardSpec);
   const unique = [...new Set(selectors)].sort(compareStrings);
   if (total === 1) return unique;
-  const weighted = unique
+  const toWeighted = items => items
     .map(selector => {
       const candidate = weights && Object.prototype.hasOwnProperty.call(weights, selector)
         ? weights[selector] : DEFAULT_PACKAGE_WEIGHT;
@@ -82,16 +85,83 @@ function selectShardPackages(selectors, shardSpec, weights = serverPackageWeight
       return { selector, weight };
     })
     .sort((a, b) => (b.weight - a.weight) || compareStrings(a.selector, b.selector));
+  // Distribute split test-file targets first so serial per-package binaries
+  // (e.g. pipeline) balance evenly across shards before placing whole packages.
+  const fileTargets = unique.filter(selector => selector.endsWith('.mbt') || selector.endsWith('.mbt.md'));
+  const packageTargets = unique.filter(selector => !selector.endsWith('.mbt') && !selector.endsWith('.mbt.md'));
   const buckets = Array.from({ length: total }, () => ({ load: 0, packages: [] }));
-  for (const item of weighted) {
-    let best = 0;
-    for (let i = 1; i < buckets.length; i++) {
-      if (buckets[i].load < buckets[best].load) best = i;
+  for (const group of [toWeighted(fileTargets), toWeighted(packageTargets)]) {
+    for (const item of group) {
+      let best = 0;
+      for (let i = 1; i < buckets.length; i++) {
+        if (buckets[i].load < buckets[best].load) best = i;
+      }
+      buckets[best].load += item.weight;
+      buckets[best].packages.push(item.selector);
     }
-    buckets[best].load += item.weight;
-    buckets[best].packages.push(item.selector);
   }
   return buckets[index - 1].packages.sort(compareStrings);
+}
+
+function modulePackagePrefix(root, moduleName) {
+  const manifest = fs.readFileSync(path.join(root, moduleName, 'moon.mod'), 'utf8');
+  const match = /^name\s*=\s*"([^"]+)"/m.exec(manifest);
+  if (!match) {
+    throw new Error(`Missing module name in ${moduleName}/moon.mod`);
+  }
+  return match[1];
+}
+
+function selectorToTargetPath(selector, prefix) {
+  if (selector === prefix) return '.';
+  if (selector.startsWith(prefix + '/')) return selector.slice(prefix.length + 1);
+  throw new Error(`Selector ${selector} does not belong to module ${prefix}`);
+}
+
+function discoverPackageTestFiles(root, moduleName, relDir) {
+  const dir = path.join(root, moduleName, relDir);
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const discovered = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const name = entry.name;
+    if (!name.endsWith('.mbt') && !name.endsWith('.mbt.md')) continue;
+    const content = fs.readFileSync(path.join(dir, name), 'utf8');
+    const count = name.endsWith('.mbt.md')
+      ? 1
+      : (content.match(TEST_BLOCK_PATTERN) || []).length;
+    if (count > 0) {
+      discovered.push({
+        target: relDir === '.' ? name : `${relDir}/${name}`,
+        weight: Math.max(2, Math.round(count * 0.85)),
+      });
+    }
+  }
+  return discovered.sort((a, b) => compareStrings(a.target, b.target));
+}
+
+function expandShardTargets(root, moduleName, selectors, baseWeights = serverPackageWeights) {
+  const prefix = modulePackagePrefix(root, moduleName);
+  const targets = [];
+  const weights = {};
+  for (const selector of [...new Set(selectors)].sort(compareStrings)) {
+    const relDir = selectorToTargetPath(selector, prefix);
+    if (splitPackageFiles.has(selector)) {
+      const files = discoverPackageTestFiles(root, moduleName, relDir);
+      if (files.length > 0) {
+        for (const file of files) {
+          targets.push(file.target);
+          weights[file.target] = file.weight;
+        }
+        continue;
+      }
+    }
+    targets.push(relDir);
+    if (baseWeights && Object.prototype.hasOwnProperty.call(baseWeights, selector)) {
+      weights[relDir] = baseWeights[selector];
+    }
+  }
+  return { targets, weights };
 }
 
 function parseArgs(argv) {
@@ -125,18 +195,23 @@ function main(moduleName, update = false, shard = null) {
   }
   const root = path.resolve(__dirname, '..');
   const allSelectors = nativePackageSelectors(root, moduleName);
-  const selectors = shard === null ? allSelectors : selectShardPackages(allSelectors, shard);
-  if (shard !== null) {
-    console.log(`Running ${moduleName} shard ${shard}: ${selectors.length}/${allSelectors.length} native packages`);
-    if (selectors.length === 0) {
+  let targetArgs;
+  if (shard === null) {
+    targetArgs = ['-p', ...allSelectors];
+  } else {
+    const { targets, weights } = expandShardTargets(root, moduleName, allSelectors);
+    const selected = selectShardPackages(targets, shard, weights);
+    console.log(`Running ${moduleName} shard ${shard}: ${selected.length}/${targets.length} native targets`);
+    if (selected.length === 0) {
       process.exitCode = 0;
       return;
     }
+    targetArgs = selected;
   }
   const result = spawnSync('moon', [
     '-C', moduleName, 'test', '--target', 'native', '--strip', '--deny-warn',
     ...(update ? ['--update'] : []),
-    '-p', ...selectors,
+    ...targetArgs,
   ], { cwd: root, stdio: 'inherit' });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
@@ -153,4 +228,14 @@ if (require.main === module) {
   }
 }
 
-module.exports = { main, modules, parseArgs, parseShardSpec, selectShardPackages, serverPackageWeights };
+module.exports = {
+  discoverPackageTestFiles,
+  expandShardTargets,
+  main,
+  modules,
+  parseArgs,
+  parseShardSpec,
+  selectShardPackages,
+  serverPackageWeights,
+  splitPackageFiles,
+};

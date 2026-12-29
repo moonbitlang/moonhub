@@ -47,30 +47,26 @@ runs:
       run: |
         moon update
         node scripts/resolve-dependencies.cjs
-    - name: Install frontend dependencies
-      shell: bash
-      run: npm ci --prefix js --no-audit --no-fund
-    - name: Pull the matching Playwright browser image
+    - name: Prepare frontend assets, fixture server and Playwright image
       shell: bash
       run: |
         version=$(node -p "require('./js/package-lock.json').packages['node_modules/@playwright/test'].version")
         image="mcr.microsoft.com/playwright:v${version}-noble"
-        docker pull "$image"
         echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
-    - name: Build frontend assets
-      shell: bash
-      run: npm run build --prefix js
-    - name: Check TypeScript
-      shell: bash
-      run: npm run check --prefix js
-    - name: Build browser fixture server and diff worker
-      shell: bash
-      run: moon -C moonhub_server build --target native --strip --deny-warn . cmd/moonhub-diff-worker
-    - name: Start PostgreSQL for isolated test schemas
-      shell: bash
-      run: |
+        docker pull "$image" > "$RUNNER_TEMP/playwright-pull.log" 2>&1 &
+        pull_pid=$!
+        trap 'kill "$pull_pid" 2>/dev/null || true' EXIT
+        npm ci --prefix js --no-audit --no-fund
+        npm run build --prefix js
+        npm run check --prefix js
+        moon -C moonhub_server build --target native --strip --deny-warn . cmd/moonhub-diff-worker
         npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
         bash scripts/start-test-postgres.sh
+        if ! wait "$pull_pid"; then
+          cat "$RUNNER_TEMP/playwright-pull.log" >&2
+          exit 1
+        fi
+        trap - EXIT
     - name: Test browser interactions
       env:
         REPOSITORY_NAVIGATION_ONLY: ${{ inputs.repository-navigation-only }}
