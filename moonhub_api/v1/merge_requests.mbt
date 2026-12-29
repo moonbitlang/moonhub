@@ -140,6 +140,7 @@ pub(all) struct ReviewRequest {
   commit_id : CommitId
   merge_base_sha : CommitId
   target : String
+  check_generation : Version
   decision : ReviewDecision
   body : String?
 }
@@ -164,7 +165,9 @@ pub(all) struct RequestReviewer {
 pub(all) struct MergeRequestAction {
   sha : CommitId
   target : String
-  edit_version : EditVersion?
+  merge_base_sha : CommitId
+  check_generation : Version
+  edit_version : EditVersion
 }
 
 ///|
@@ -227,7 +230,9 @@ pub impl WriteRequest for MergeComment with fn fields() {
 
 ///|
 pub impl WriteRequest for ReviewRequest with fn fields() {
-  ["commit_id", "merge_base_sha", "target", "decision", "body"]
+  [
+    "commit_id", "merge_base_sha", "target", "check_generation", "decision", "body",
+  ]
 }
 
 ///|
@@ -247,7 +252,7 @@ pub impl WriteRequest for ChangeComment with fn fields() {
 
 ///|
 pub impl WriteRequest for MergeRequestAction with fn fields() {
-  ["sha", "target", "edit_version"]
+  ["sha", "target", "merge_base_sha", "check_generation", "edit_version"]
 }
 
 ///|

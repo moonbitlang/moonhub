@@ -46,7 +46,7 @@ pub async fn dequeue_merge(@database.Database, @repository.RepositoryScope, Stri
 
 pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, MergeEdit, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit
 
-pub async fn enqueue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, edit_version? : @ids.Version[@ids.MergeEditTag]?, jump_queue? : Bool, authorize_queue_checks? : Bool) -> Unit
+pub async fn enqueue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, ObservedMerge, target_sha? : String, merge_token? : String, jump_queue? : Bool, authorize_queue_checks? : Bool) -> Unit
 
 pub async fn inbox_groups(@database.Database, @moonhub_domain.CurrentUser, String, Int64) -> Array[InboxGroup]
 
@@ -178,7 +178,9 @@ pub fn start_merge_comparison_worker(@database.Database, String, @async.TaskGrou
 
 pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
-pub async fn submit_merge_review(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, MergeReview) -> Unit
+pub async fn submit_merge_comment(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String) -> Unit
+
+pub async fn submit_merge_review(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, ObservedReviewRange, MergeReview, target_sha? : String, write_token? : String) -> Unit
 
 pub async fn thread_subscription(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, Int64, Bool) -> ThreadSubscription
 
@@ -193,6 +195,9 @@ pub async fn update_merge_request(@database.Database, @repository.RepositoryScop
 pub async fn[A] with_range_retry(async () -> A) -> A
 
 // Errors
+pub(all) suberror ObservationConflict {
+  ObservationConflict(field~ : ObservationField, message~ : String)
+}
 
 // Types and methods
 pub(all) struct BranchProtection {
@@ -358,6 +363,27 @@ pub(all) enum MergeReview {
   RequestChanges(String)
   Withdraw(String)
   Comment(String)
+}
+
+pub(all) enum ObservationField {
+  Head
+  Target
+  Base
+  Generation
+  EditVersion
+  Comparison
+}
+
+pub(all) struct ObservedMerge {
+  range : ObservedReviewRange
+  edit_version : @ids.Version[@ids.MergeEditTag]
+}
+
+pub(all) struct ObservedReviewRange {
+  head_sha : String
+  target : String
+  merge_base_sha : String
+  check_generation : Int64
 }
 
 type PreparedDiscussion

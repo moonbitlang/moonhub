@@ -103,6 +103,7 @@ async test "user API token authentication scope repository isolation and version
             "version": "1",
             "commit_id": head,
             "merge_base_sha": base,
+            "check_generation": "1",
             "target": "master",
             "decision": "approved",
           },
@@ -127,6 +128,7 @@ async test "user API token authentication scope repository isolation and version
       Some({
         "commit_id": head,
         "merge_base_sha": base,
+        "check_generation": "1",
         "target": "master",
         "decision": "approved",
       }),
@@ -140,6 +142,7 @@ async test "user API token authentication scope repository isolation and version
       Some({
         "commit_id": base,
         "merge_base_sha": base,
+        "check_generation": "1",
         "target": "master",
         "decision": "approved",
       }),
@@ -294,7 +297,13 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       port,
       "/repos/alice/demo/mrs/1/merge",
       merge,
-      Some({ "sha": mr.head_sha.unwrap(), "target": mr.target }),
+      Some({
+        "sha": mr.head_sha.unwrap(),
+        "target": mr.target,
+        "merge_base_sha": mr.merge_base_sha.unwrap(),
+        "check_generation": mr.check_generation.to_string(),
+        "edit_version": mr.edit_version.to_string(),
+      }),
       prefix="/-/api/v1",
     )
     assert_eq(gated, 400)

@@ -631,34 +631,73 @@ pub(all) enum MergeReview {
 ///|
 pub async fn submit_merge_review(
   pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  actor : @domain.CurrentUser,
+  number : Int64,
+  observed : ObservedReviewRange,
+  review : MergeReview,
+  target_sha? : String,
+  write_token? : String,
+) -> Unit {
+  guard @repository.can_access_repository(pool, actor, scope.repo, Write) else {
+    raise @domain.Forbidden(message="repository contributor access required")
+  }
+  let mr = require_merge_request(pool, scope, number)
+  observed.validate(mr, target_sha?)
+  verify_observed_refs(pool, git_dir, mr)
+  persist_review(pool, actor, mr, Formal(observed, review), write_token?)
+}
+
+///|
+pub async fn submit_merge_comment(
+  pool : @database.Database,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  review : MergeReview,
+  body : String,
 ) -> Unit {
-  let (decision, body) = match review {
-    Approve(text) => ("approved", text)
-    RequestChanges(text) => ("changes_requested", text)
-    Withdraw(text) => ("withdrawn", text)
-    Comment(text) => ("comment", text)
+  persist_review(pool, actor, mr, Conversation(body))
+}
+
+///|
+priv enum ReviewSubmission {
+  Conversation(String)
+  Formal(ObservedReviewRange, MergeReview)
+}
+
+///|
+async fn persist_review(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  submission : ReviewSubmission,
+  write_token? : String,
+) -> Unit {
+  let (decision, body) = match submission {
+    Formal(_, Approve(text)) => ("approved", text)
+    Formal(_, RequestChanges(text)) => ("changes_requested", text)
+    Formal(_, Withdraw(text)) => ("withdrawn", text)
+    Formal(_, Comment(text)) | Conversation(text) => ("comment", text)
   }
   pool.with_transaction(tx => {
-    let allowed = @store.review_access(tx, mr.repository_id, actor.id)
-      is Some(_)
-    guard allowed else {
+    if write_token is Some(token) {
+      let current = @identity.authenticate_access_token_tx(tx, token, "write")
+      guard current.id == actor.id else {
+        raise @domain.Forbidden(message="reviewer changed")
+      }
+    }
+    guard @store.review_access(tx, mr.repository_id, actor.id) is Some(_) else {
       raise @domain.Forbidden(message="repository contributor access required")
     }
-    let observed = mr
+    let verified_tip = mr.target_sha
     let mr = @store.lock_merge(tx, mr.repository_id, mr.id)
+    if submission is Formal(range, _) {
+      range.validate(mr, target_sha?=verified_tip)
+    }
     guard body.length() <= 20000 else {
       raise @domain.BadRequest(message="comment is too long")
     }
-    guard same_review_range(observed, mr) &&
-      (review is Comment(_) || observed.check_generation == mr.check_generation) else {
-      raise @domain.StaleVersion(
-        message="the branches changed; reload and review the current comparison",
-      )
-    }
-    if review is Comment(_) {
+    if submission is Conversation(_) || submission is Formal(_, Comment(_)) {
       guard !body.trim().is_empty() else {
         raise @domain.BadRequest(message="comment cannot be empty")
       }
@@ -671,7 +710,7 @@ pub async fn submit_merge_review(
       }
       guard actor.id != mr.author_id ||
         (
-          review is Approve(_) &&
+          submission is Formal(_, Approve(_)) &&
           @store.allow_self(tx, mr.repository_id, mr.target) is Some(_)
         ) else {
         raise @domain.Forbidden(
@@ -681,10 +720,11 @@ pub async fn submit_merge_review(
     }
     if mr.head_sha is Some(_) {
       guard @store.submit_review(tx, mr.id, actor.id, decision) == 1 else {
-        raise @domain.StaleVersion(message="review comparison unavailable")
+        raise ObservationConflict(
+          field=Comparison,
+          message="Review comparison unavailable.",
+        )
       }
-    } else if !(review is Comment(_)) {
-      raise @domain.StaleVersion(message="review comparison unavailable")
     }
     merge_activity(tx, mr, Some(actor.id), decision, body~)
   })
@@ -863,55 +903,44 @@ pub async fn enqueue_merge(
   scope : @repository.RepositoryScope,
   git_dir : String,
   actor : @domain.CurrentUser,
-  mr : MergeRequest,
-  edit_version~ : @ids.MergeEditVersion? = None,
+  number : Int64,
+  observed : ObservedMerge,
+  target_sha? : String,
+  merge_token? : String,
   jump_queue~ : Bool = false,
   authorize_queue_checks~ : Bool = false,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
-  guard mr.repository_id == scope.id else {
-    raise @domain.NotFound(message="merge request not found")
-  }
-  let observed = mr
-  let mr = require_merge_request(pool, scope, mr.number)
-  require_mutable_merge(mr)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(message="team owner or admin required to merge")
   }
-  guard same_review_range(observed, mr) &&
-    observed.check_generation == mr.check_generation else {
-    raise @domain.StaleVersion(
-      message="branches changed; review the current comparison before merging",
-    )
-  }
-  // Description changes do not create a code revision. Bind issue-closing
-  // side effects to metadata the merger explicitly observed, including clients
-  // that inspected an MR before its first closing directive was added.
-  if edit_version is Some(expected) {
-    guard expected == mr.edit_version else {
-      raise @domain.StaleVersion(
-        message="merge request metadata changed; reload closing_issue_numbers and edit_version before merging",
-      )
-    }
-  } else if !closing_issue_numbers(mr.description).is_empty() {
-    raise @domain.BadRequest(
-      message="edit_version is required to confirm closing_issue_numbers before merging",
-    )
-  }
+  let mr = require_merge_request(pool, scope, number)
+  observed.range.validate(mr, edit_version=observed.edit_version, target_sha?)
+  verify_observed_refs(pool, git_dir, mr)
+  require_mutable_merge(mr)
   let revision = current_comparison(mr)
   let blocked = merge_blocker(pool, scope, mr, revision)
   guard blocked.is_empty() else { raise @domain.BadRequest(message=blocked) }
-  if merge_queue_policy(pool, scope.id, mr.target) is Some(_) {
-    prepare_merge_checks(
-      pool,
-      scope,
-      git_dir,
-      mr,
-      actor?=if authorize_queue_checks { Some(actor) } else { None },
-    )
-  }
   pool.with_transaction(tx => {
+    if merge_token is Some(token) {
+      let current = @identity.authenticate_access_token_tx(tx, token, "merge")
+      guard current.id == actor.id else {
+        raise @domain.Forbidden(message="merge operator changed")
+      }
+    }
+    guard @identity.can_manage_team_tx(tx, actor, scope.team_id) else {
+      raise @domain.Forbidden(message="team owner or admin required to merge")
+    }
+    // Lock the branch before the MR, as in branch policy updates. Queue
+    // authorization and job insertion must roll back together on conflict.
     let queued = @store.queue_enabled(tx, scope.id, mr.target) is Some(_)
+    let mr = @store.lock_merge(tx, scope.id, mr.id)
+    observed.range.validate(
+      mr,
+      edit_version=observed.edit_version,
+      target_sha=revision.target_sha,
+    )
+    require_mutable_merge(mr)
     guard !jump_queue || queued else {
       raise @domain.BadRequest(
         message="the target branch does not have a merge queue",
@@ -922,6 +951,20 @@ pub async fn enqueue_merge(
       raise @domain.BadRequest(message="a merge is already in progress")
     }
     if queued {
+      prepare_merge_checks_tx(
+        tx,
+        scope,
+        git_dir,
+        mr,
+        revision,
+        if authorize_queue_checks {
+          Some(actor.id)
+        } else {
+          None
+        },
+        [],
+        false,
+      )
       guard queue_execution_approved(
         tx.reader(),
         scope.team_id,

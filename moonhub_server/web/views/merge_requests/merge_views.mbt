@@ -15,19 +15,20 @@ fn render_review_composer(
   recovered~ : Map[String, String] = Map([]),
   error~ : String? = None,
 ) -> @moonback.Html {
-  let observed = if submitted is Some(_) && recovered.contains("head_sha") {
+  let formal = tab == "changes" ||
+    (submitted is Some(_) && recovered.contains("decision"))
+  // Never pair a recovered review decision with newly read coordinates.
+  let recovering = formal && submitted is Some(_)
+  let observed = if recovering {
     Some(ReviewRange::of_form(recovered))
   } else {
     selected
   }
-  let generation = recovered
-    .get("check_generation")
-    .unwrap_or(mr.check_generation.to_string())
-  let formal = tab == "changes" ||
-    (
-      submitted is Some(_) &&
-      recovered.get("decision").unwrap_or("comment") != "comment"
-    )
+  let generation = if recovering {
+    recovered.get("check_generation").unwrap_or("")
+  } else {
+    mr.check_generation.to_string()
+  }
   let stale = formal &&
     (
       !current_range(revision, mr) ||
@@ -76,15 +77,19 @@ fn render_review_composer(
           "<p class=\"settings-notice\" role=\"alert\">This comparison is no longer current. Your text is preserved. Open the current changes to start a new review.</p>"
       }
       b <+
-        "<form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review?tab=\{tab}\{observed.map(r => r.query()).unwrap_or("")}\""
+        "<form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/\{if formal { "review" } else { "comment" }}?tab=\{tab}\{observed.map(r => r.query()).unwrap_or("")}\""
       if !formal {
         b <+ " id=\"pr-comment-form\""
       }
       if submitted is Some(_) {
         b <+ " data-recovered-review-draft"
       }
-      b <+
-        "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">\{if formal { observed.map(r => r.fields()).unwrap_or(Html(_ => ())) } else { Html(_ => ()) }}<input type=\"hidden\" name=\"check_generation\" value=\"\{generation}\"><label class=\"field\">"
+      b <+ "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">"
+      if formal {
+        b <+
+          "\{observed.map(r => r.fields()).unwrap_or(Html(_ => ()))}<input type=\"hidden\" name=\"check_generation\" value=\"\{generation}\">"
+      }
+      b <+ "<label class=\"field\">"
       if formal {
         b <+ "<span>Comment</span>"
       }
@@ -95,8 +100,7 @@ fn render_review_composer(
       b <+
         " rows=\"\{if formal { "6" } else { "5" }}\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label>"
       if !formal {
-        b <+
-          "<input type=\"hidden\" name=\"decision\" value=\"comment\"></form><div class=\"comment-actions\">"
+        b <+ "</form><div class=\"comment-actions\">"
         if !stale && state_action is Some(action) {
           b <+ "\{action}"
         }

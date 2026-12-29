@@ -67,10 +67,10 @@ let repository_arg : ArgumentSpec = required(
 )
 
 ///|
-let merge_confirmation_arg : ArgumentSpec = optional(
+let merge_confirmation_arg : ArgumentSpec = required(
   "edit_version",
   Edit,
-  description="Observed MR metadata version as a canonical decimal string. Required when closing_issue_numbers is nonempty, to confirm the issue closures inspected with moonhub_get_merge_request. Stale metadata is rejected.",
+  description="Observed MR metadata version as a canonical decimal string. Confirm closing_issue_numbers from the same moonhub_get_merge_request result, even when empty. Stale metadata is rejected.",
 )
 
 ///|
@@ -223,13 +223,23 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(JumpMergeQueue),
       outputs: [MergeRequestResponse],
-      description: "Add an eligible merge request to the front of the queue. Requires explicit user intent to merge.",
+      description: "Add an eligible merge request to the front of the queue using the same observed comparison and edit_version as merge. Requires explicit user intent to merge.",
       permission: "merge",
       arguments: [
         repository_arg,
         required("number", Positive),
         required("sha", Sha),
         required("target", Text),
+        required(
+          "merge_base_sha",
+          Sha,
+          description="Merge base of the inspected comparison.",
+        ),
+        required(
+          "check_generation",
+          Version,
+          description="Generation from the same observation as sha and target.",
+        ),
         merge_confirmation_arg,
       ],
     },
@@ -496,7 +506,7 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(ReviewMergeRequest),
       outputs: [MergeRequestResponse],
-      description: "Submit a review of the observed commit, merge base and target branch.",
+      description: "Submit a review using commit_id, merge_base_sha, target and check_generation from one observation. Inspect the diff again after a conflict.",
       permission: "write",
       arguments: [
         repository_arg,
@@ -504,6 +514,11 @@ fn tool_catalog() -> Array[Tool] {
         required("commit_id", Sha),
         required("merge_base_sha", Sha),
         required("target", Text),
+        required(
+          "check_generation",
+          Version,
+          description="Generation observed with the reviewed commit, target and merge base.",
+        ),
         required(
           "decision",
           Choice(["approved", "changes_requested", "withdrawn", "comment"]),
@@ -700,13 +715,23 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(MergeMergeRequest),
       outputs: [MergeRequestResponse],
-      description: "Submit an MR merge for the observed head and target, subject to branch rules and checks. Successful merge closes existing open same-repository issues declared by Closes/Fixes/Resolves #123 in description; inspect closing_issue_numbers and pass the observed edit_version to confirm closures. Requires explicit user intent to merge.",
+      description: "Submit an MR merge for the observed head, target, merge base and generation, subject to branch rules and checks. Successful merge closes existing open same-repository issues declared by Closes/Fixes/Resolves #123 in description; inspect closing_issue_numbers and pass the observed edit_version to confirm closures. Requires explicit user intent to merge.",
       permission: "merge",
       arguments: [
         repository_arg,
         required("number", Positive),
         required("sha", Sha),
         required("target", Text),
+        required(
+          "merge_base_sha",
+          Sha,
+          description="Merge base of the inspected comparison.",
+        ),
+        required(
+          "check_generation",
+          Version,
+          description="Generation from the same observation as sha and target.",
+        ),
         merge_confirmation_arg,
       ],
     },

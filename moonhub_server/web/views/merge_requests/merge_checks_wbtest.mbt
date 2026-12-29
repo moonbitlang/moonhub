@@ -33,8 +33,8 @@ async test "failed review keeps its body and a missing branch leaves the pull re
     let detail = created.headers.get("location").unwrap()
     let (empty_review, empty_page) = @web_testkit.http_post_path_with_cookie(
       port,
-      detail + "/review",
-      "csrf_token=\{csrf}&decision=comment&body=+++",
+      detail + "/comment",
+      "csrf_token=\{csrf}&body=+++",
       alice,
     )
     assert_eq(empty_review.code, 400)
@@ -243,7 +243,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let (blocked, current) = @web_testkit.http_post_path_with_cookie(
       port,
       detail + "/merge",
-      "csrf_token=\{manager_csrf}&\{posted}",
+      "csrf_token=\{manager_csrf}&\{posted}&edit_version=1",
       alice,
     )
     assert_eq(blocked.code, 400)

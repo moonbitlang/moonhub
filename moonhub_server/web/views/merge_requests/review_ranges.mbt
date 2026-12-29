@@ -149,22 +149,34 @@ fn preserved_range(query : @moonback.QueryParams) -> String {
 }
 
 ///|
-// A range is immutable for reads. Writes recheck the observed review content
-// and target name after taking the repository lock, including on retries.
-fn require_review_range(
+fn form_review_range(
+  form : Map[String, String],
+) -> @collaboration.ObservedReviewRange raise {
+  {
+    head_sha: form.get("head_sha").unwrap_or(""),
+    target: form.get("target").unwrap_or(""),
+    merge_base_sha: form.get("base_sha").unwrap_or(""),
+    check_generation: @web_context.positive_resource_number(
+      form.get("check_generation").unwrap_or(""),
+    ),
+  }
+}
+
+///|
+fn require_check_authorization(
   mr : @collaboration.MergeRequest,
   form : Map[String, String],
 ) -> Unit raise {
-  guard mr.head_sha is Some(_) else {
-    raise @domain.BadRequest(message="Comparison unavailable.")
+  let observed = form_review_range(form)
+  guard @gitops.valid_commit_sha(observed.head_sha) &&
+    !observed.target.is_empty() else {
+    raise @domain.BadRequest(message="Choose a head SHA and target branch.")
   }
-  let current = @collaboration.current_comparison(mr)
-  let range = ReviewRange::of_form(form)
-  guard range.base_sha == current.base_sha &&
-    range.head_sha == current.source_sha &&
-    range.target == mr.target &&
-    (range.target_sha is None || range.target_sha == mr.target_sha) &&
-    form.get("check_generation") == Some(mr.check_generation.to_string()) else {
+  guard Some(observed.head_sha) == mr.head_sha &&
+    observed.target == mr.target &&
+    observed.check_generation == mr.check_generation &&
+    (!form.contains("base_sha") || form.get("base_sha") == mr.merge_base_sha) &&
+    (!form.contains("target_sha") || form.get("target_sha") == mr.target_sha) else {
     raise @domain.StaleVersion(
       message="The reviewed code or target has changed. Review the current comparison before submitting.",
     )

@@ -190,8 +190,17 @@ async test "comparison worker recovers temporary pins and preserves saved versio
       merge_readiness(pool, scope, missing, Some(current_comparison(missing)))
       is Blocked(code="comparison_unavailable", ..),
     )
-    try enqueue_merge(pool, scope, dir, alice, missing) catch {
-      @domain.BadRequest(_) => ()
+    try
+      enqueue_merge(
+        pool,
+        scope,
+        dir,
+        alice,
+        missing.number,
+        observed_merge(missing),
+      )
+    catch {
+      ObservationConflict(field=Comparison, ..) => ()
       err => raise err
     } noraise {
       _ => fail("queued an unavailable comparison")
@@ -265,7 +274,7 @@ async test "a coalesced source round trip cannot authorize an old job or check g
       pool, scope, dir, owner, "Topic", "", "topic", "master", false,
     )
     approve_merge_checks(pool, scope, dir, owner, mr)
-    enqueue_merge(pool, scope, dir, owner, mr)
+    enqueue_merge(pool, scope, dir, owner, mr.number, observed_merge(mr))
     let next = @test_support.merge_test_commit(dir, "topic", head, "second")
     let key = @identity.random_hex(16)
     record_comparison_test_push(

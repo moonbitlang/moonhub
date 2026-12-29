@@ -102,7 +102,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
       @web_testkit.http_post_path_with_cookie(
         port,
         detail + "/merge",
-        "csrf_token=\{token}&\{posted}",
+        "csrf_token=\{token}&\{posted}&edit_version=1",
         bob,
       ).0.code,
       403,

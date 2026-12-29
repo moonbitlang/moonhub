@@ -331,10 +331,9 @@ test "wire example for MergeQueuePolicy" {
 test "wire example for MergeRequestAction" {
   check_fixture(
     (
-      #|{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","edit_version":"1"}
+      #|{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","merge_base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","check_generation":"2","edit_version":"1"}
     ),
     value => (decode(value) : @v1.MergeRequestAction?) is Some(_),
-    optional=["edit_version"],
   )
 }
 
@@ -453,7 +452,7 @@ test "wire example for RequestReviewer" {
 test "wire example for ReviewRequest" {
   check_fixture(
     (
-      #|{"commit_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","merge_base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"main","decision":"approved","body":""}
+      #|{"commit_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","merge_base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"main","check_generation":"2","decision":"approved","body":""}
     ),
     value => (decode(value) : @v1.ReviewRequest?) is Some(_),
     optional=["body"],

@@ -34,8 +34,16 @@ async test "MR API preserves omitted metadata and deletes only authorized plain 
     let initial = @collaboration.require_merge_request(pool, scope, 1L)
     @collaboration.submit_merge_review(
       pool,
+      scope,
+      dir,
       admin,
-      initial,
+      initial.number,
+      {
+        head_sha: initial.head_sha.unwrap(),
+        target: initial.target,
+        merge_base_sha: initial.merge_base_sha.unwrap(),
+        check_generation: initial.check_generation,
+      },
       Approve("Reviewed"),
     )
     let initial_generation : Int64 = @db_test.check_generation(pool, initial.id)

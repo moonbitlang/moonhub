@@ -19,8 +19,16 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
     )
     @collaboration.submit_merge_review(
       pool,
+      scope,
+      dir,
       admin,
-      mr,
+      mr.number,
+      {
+        head_sha: mr.head_sha.unwrap(),
+        target: mr.target,
+        merge_base_sha: mr.merge_base_sha.unwrap(),
+        check_generation: mr.check_generation,
+      },
       RequestChanges("Review concern"),
     )
     let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id.to_string()
@@ -336,7 +344,7 @@ async test "discussion previews bound escaped multibyte list responses and retai
     let body = "中\n\"\\".repeat(4999)
     let mut first_id = 0L
     for _ in 0..<50 {
-      @collaboration.submit_merge_review(pool, alice, mr, Comment(body))
+      @collaboration.submit_merge_comment(pool, alice, mr, body)
       let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id
       first_id = id
       for _ in 0..<3 {

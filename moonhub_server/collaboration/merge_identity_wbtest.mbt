@@ -118,7 +118,7 @@ async test "disabled merger blocks publication and a new job uses its own actor 
     let mr = create_merge_request(
       pool, scope, dir, admin, "Change", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, dir, admin, mr)
+    enqueue_merge(pool, scope, dir, admin, mr.number, observed_merge(mr))
     @db_test.set_user_status(pool, admin.id, "disabled")
     assert_true(run_next_merge_job(pool, root))
     assert_eq(@gitops.branch_sha(dir, "master"), base)
@@ -140,7 +140,14 @@ async test "disabled merger blocks publication and a new job uses its own actor 
       ]),
       "admin|\{admin.id.0}+admin@users.noreply.moonhub.invalid|alice|\{alice.id.0}+alice@users.noreply.moonhub.invalid",
     )
-    enqueue_merge(pool, scope, dir, alice, failed)
+    enqueue_merge(
+      pool,
+      scope,
+      dir,
+      alice,
+      failed.number,
+      observed_merge(failed),
+    )
     assert_true(run_next_merge_job(pool, root))
     let merged = require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged", msg=merged.job_error)
@@ -169,7 +176,7 @@ async test "direct merge publication rechecks a disabled actor after preparing t
     let mr = create_merge_request(
       pool, scope, dir, admin, "Change", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, dir, admin, mr)
+    enqueue_merge(pool, scope, dir, admin, mr.number, observed_merge(mr))
     assert_eq(@store.run_job(pool, mr.id), 1)
     let job = @store.job(pool, mr.id).unwrap()
     let (actor, revision) = validate_merge_job(
@@ -249,7 +256,7 @@ async test "merge batch publication drops a demoted operator and invalidates onl
       let mr = create_merge_request(
         pool, scope, dir, actor, branch, "", branch, "master", false,
       )
-      enqueue_merge(pool, scope, dir, actor, mr)
+      enqueue_merge(pool, scope, dir, actor, mr.number, observed_merge(mr))
       let entry = @store.queued(pool, mr.id).unwrap().id
       prepare_queue_group(
         pool,
@@ -285,7 +292,15 @@ async test "merge batch publication drops a demoted operator and invalidates onl
       assert_eq(@store.queue_group(pool, item.entry) is Some(_), i == 0)
     }
     let failed = require_merge_request(pool, scope, batch[1].mr.number)
-    enqueue_merge(pool, scope, dir, admin, failed, authorize_queue_checks=true)
+    enqueue_merge(
+      pool,
+      scope,
+      dir,
+      admin,
+      failed.number,
+      observed_merge(failed),
+      authorize_queue_checks=true,
+    )
     assert_eq(@store.job(pool, failed.id).unwrap().actor_id, admin.id)
   })
 }
@@ -321,7 +336,7 @@ async test "strict publication retries Git errors and rejects a target advance a
     let mr = create_merge_request(
       pool, scope, dir, actor, "Strict", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, dir, actor, mr)
+    enqueue_merge(pool, scope, dir, actor, mr.number, observed_merge(mr))
     let entry = @store.queued(pool, mr.id).unwrap().id
     prepare_queue_group(
       pool,
@@ -406,8 +421,16 @@ async test "queue accepts a new merge base with an identical full diff and retri
       pool, scope, dir, actor, "Equivalent", "", "feature", "master", false,
     )
     assert_eq(mr.merge_base_sha, Some(base))
-    submit_merge_review(pool, reviewer, mr, Approve(""))
-    enqueue_merge(pool, scope, dir, actor, mr)
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
+    enqueue_merge(pool, scope, dir, actor, mr.number, observed_merge(mr))
     ignore(
       @gitops.merge_git(dir, ["update-ref", "refs/heads/master", advanced, base]),
     )

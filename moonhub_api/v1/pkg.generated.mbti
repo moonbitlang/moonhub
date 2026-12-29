@@ -810,7 +810,9 @@ pub impl @json.ToJson for MergeReadiness
 pub(all) struct MergeRequestAction {
   sha : CommitId
   target : String
-  edit_version : @ids.Version[@ids.MergeEditTag]?
+  merge_base_sha : CommitId
+  check_generation : @ids.Version[@ids.ResourceTag]
+  edit_version : @ids.Version[@ids.MergeEditTag]
 }
 pub impl WriteRequest for MergeRequestAction
 
@@ -1133,6 +1135,7 @@ pub(all) struct ReviewRequest {
   commit_id : CommitId
   merge_base_sha : CommitId
   target : String
+  check_generation : @ids.Version[@ids.ResourceTag]
   decision : ReviewDecision
   body : String?
 }

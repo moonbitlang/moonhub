@@ -1,4 +1,23 @@
 ///|
+fn observed_range(
+  mr : @collaboration.MergeRequest,
+) -> @collaboration.ObservedReviewRange {
+  {
+    head_sha: mr.head_sha.unwrap(),
+    target: mr.target,
+    merge_base_sha: mr.merge_base_sha.unwrap(),
+    check_generation: mr.check_generation,
+  }
+}
+
+///|
+fn observed_merge(
+  mr : @collaboration.MergeRequest,
+) -> @collaboration.ObservedMerge {
+  { range: observed_range(mr), edit_version: mr.edit_version, }
+}
+
+///|
 let merge_group_workflow : String =
   #|name: Merge candidate
   #|on:
@@ -189,11 +208,41 @@ async fn with_queue_fixture(
     }
     assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 0)
     if reviewed_deletion {
-      @collaboration.submit_merge_review(pool, admin, first, Approve(""))
-      @collaboration.submit_merge_review(pool, admin, second, Approve(""))
+      @collaboration.submit_merge_review(
+        pool,
+        scope,
+        dir,
+        admin,
+        first.number,
+        observed_range(first),
+        Approve(""),
+      )
+      @collaboration.submit_merge_review(
+        pool,
+        scope,
+        dir,
+        admin,
+        second.number,
+        observed_range(second),
+        Approve(""),
+      )
     }
-    @collaboration.enqueue_merge(pool, scope, dir, actor, first)
-    @collaboration.enqueue_merge(pool, scope, dir, admin, second)
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      dir,
+      actor,
+      first.number,
+      observed_merge(first),
+    )
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      dir,
+      admin,
+      second.number,
+      observed_merge(second),
+    )
     verify(pool, root, scope, actor, first, second, base)
   }) catch {
     @domain.BadRequest(message~) => fail(message)
@@ -572,7 +621,8 @@ async test "jumping and removing a queue entry invalidates old builds and deadli
       scope,
       dir,
       actor,
-      second,
+      second.number,
+      observed_merge(second),
       jump_queue=true,
     )
     let reordered = @collaboration.merge_queue_items(
@@ -903,7 +953,8 @@ async test "a revoked follower cancels a ready merge batch and can be requeued b
       scope,
       protocol_repo.git_dir(root),
       actor,
-      failed,
+      failed.number,
+      observed_merge(failed),
     )
     let requeued = @collaboration.merge_queue_items(
       pool,
@@ -1017,7 +1068,14 @@ async test "strict queue removes stale sources after green builds and accepts an
     )
     @collaboration.prepare_merge_checks(pool, scope, dir, updated, actor~)
     poll_merge_checks(pool, root)
-    @collaboration.enqueue_merge(pool, scope, dir, actor, updated)
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      dir,
+      actor,
+      updated.number,
+      observed_merge(updated),
+    )
     assert_eq(
       @collaboration.merge_queue_items(pool, scope, Some(actor), "master").length(),
       1,

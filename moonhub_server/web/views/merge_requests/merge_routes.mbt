@@ -25,6 +25,7 @@ priv enum MergeFormAction {
   EditBody
   RequestReview
   Dequeue
+  Comment
   Review
   Merge
   JumpQueue
@@ -1196,6 +1197,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       "edit-body" => Direct(EditBody)
       "request-review" => Direct(RequestReview)
       "dequeue" => Direct(Dequeue)
+      "comment" => Direct(Comment)
       "review" => Direct(Review)
       "merge" => Direct(Merge)
       "jump-queue" => Direct(JumpQueue)
@@ -1428,49 +1430,54 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 form.get("queue_entry").unwrap_or(""),
               ),
             )
+          Direct(Comment) =>
+            @collaboration.submit_merge_comment(
+              pool,
+              actor,
+              mr,
+              form.get("body").unwrap_or(""),
+            )
           Direct(Review) => {
             let body = form.get("body").unwrap_or("")
             let review : @collaboration.MergeReview = match
-              form.get("decision").unwrap_or("comment") {
+              form.get("decision").unwrap_or("") {
               "approved" => Approve(body)
               "changes_requested" => RequestChanges(body)
               "withdrawn" => Withdraw(body)
               "comment" => Comment(body)
               _ => raise @domain.BadRequest(message="invalid review decision")
             }
-            // The Files changed composer submits a review even for Comment.
-            // Only a general conversation comment is independent of the range.
-            if !(review is Comment(_)) ||
-              form.contains("head_sha") ||
-              req.query().get("tab") == Some("changes") {
-              require_review_range(mr, form)
-              @collaboration.require_current_merge_comparison(pool, git_dir, mr)
-            }
-            @collaboration.submit_merge_review(pool, actor, mr, review)
+            @collaboration.submit_merge_review(
+              pool,
+              scope,
+              git_dir,
+              actor,
+              number,
+              form_review_range(form),
+              review,
+              target_sha?=form.get("target_sha"),
+            )
           }
-          Direct(Merge | JumpQueue | ApproveChecks) => {
-            require_review_range(mr, form)
+          Direct(ApproveChecks) => {
+            require_check_authorization(mr, form)
             @collaboration.require_current_merge_comparison(pool, git_dir, mr)
-            if action is Direct(ApproveChecks) {
-              @collaboration.approve_merge_checks(
-                pool, scope, git_dir, actor, mr,
-              )
-            } else {
-              @collaboration.enqueue_merge(
-                pool,
-                scope,
-                git_dir,
-                actor,
-                mr,
-                jump_queue=action is Direct(JumpQueue),
-                authorize_queue_checks=true,
-                edit_version=form
-                  .get("edit_version")
-                  .map(@web_context.positive_resource_number)
-                  .map(@ids.MergeEditVersion::new),
-              )
-            }
+            @collaboration.approve_merge_checks(pool, scope, git_dir, actor, mr)
           }
+          Direct(Merge | JumpQueue) =>
+            @collaboration.enqueue_merge(
+              pool,
+              scope,
+              git_dir,
+              actor,
+              number,
+              {
+                range: form_review_range(form),
+                edit_version: form_edit_version(form),
+              },
+              target_sha?=form.get("target_sha"),
+              jump_queue=action is Direct(JumpQueue),
+              authorize_queue_checks=true,
+            )
           Direct(Ready | Reopen) => {
             let updated = @collaboration.activate_merge_request(
               pool,
@@ -1509,7 +1516,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         }
       })
     }) catch {
-      @domain.Forbidden(message~) if action is Direct(Review) => {
+      @domain.Forbidden(message~) if action is Direct(Review | Comment) => {
         send_merge_detail(
           req,
           res,
@@ -1525,7 +1532,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.StaleVersion(message~) if action
+      @collaboration.ObservationConflict(message~, ..)
+      | @domain.StaleVersion(message~) if action
         is Direct(Merge | JumpQueue | ApproveChecks | Review) => {
         send_merge_detail(
           req,
@@ -1534,7 +1542,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           scope,
           number,
           Some(message),
-          if action is Direct(Review) {
+          if action is Direct(Review | Comment) {
             Some(form.get("body").unwrap_or(""))
           } else {
             None
@@ -1549,8 +1557,16 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       @domain.BadRequest(message~)
       | @domain.StaleVersion(message~)
       | @gitops.Failure(message~) if action
-        is Direct(Merge | JumpQueue | ApproveChecks | Review | Ready | Reopen) => {
-        let review_body = if action is Direct(Review) {
+        is Direct(
+          Merge
+          | JumpQueue
+          | ApproveChecks
+          | Review
+          | Comment
+          | Ready
+          | Reopen,
+        ) => {
+        let review_body = if action is Direct(Review | Comment) {
           Some(form.get("body").unwrap_or(""))
         } else {
           None
@@ -1565,7 +1581,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           review_body,
           None,
           "",
-          if action is Direct(Review) {
+          if action is Direct(Review | Comment) {
             form
           } else {
             Map([])

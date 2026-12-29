@@ -63,89 +63,106 @@ pub async fn prepare_merge_checks(
   pool.with_transaction(tx => {
     let generation = @store.check_generation(tx, mr.id)
     guard generation == mr.check_generation else { return }
-    // A recorded push may grant fresh permission, but cannot resolve an
-    // ambiguous target left by the schema 87 migration.
-    let explicit = manager is Some(_)
-    let requester = if explicit {
-      manager
-    } else {
-      @store.ref_actor(
-        tx,
-        scope.team_id,
-        scope.id,
-        mr.source,
-        revision.source_sha,
-      ).map(row => row.actor_id)
+    prepare_merge_checks_tx(
+      tx, scope, git_dir, mr, revision, manager, workflows, reapprove,
+    )
+  })
+}
+
+///|
+async fn prepare_merge_checks_tx(
+  tx : @database.DbTransaction,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  mr : MergeRequest,
+  revision : MergeRevision,
+  manager : @domain.UserId?,
+  workflows : Array[String],
+  reapprove : Bool,
+) -> Unit {
+  let generation = mr.check_generation
+  // A recorded push may grant fresh permission, but cannot resolve an
+  // ambiguous target left by the schema 87 migration.
+  let explicit = manager is Some(_)
+  let requester = if explicit {
+    manager
+  } else {
+    @store.ref_actor(
+      tx,
+      scope.team_id,
+      scope.id,
+      mr.source,
+      revision.source_sha,
+    ).map(row => row.actor_id)
+  }
+  let approved_by = if requester is Some(user_id) &&
+    @store.approve_execution(
+      tx,
+      mr.id,
+      generation,
+      revision.source_sha,
+      user_id,
+      explicit~,
+    ) ==
+    1 {
+    requester
+  } else {
+    // A conflict can mean an inactive grant. Reuse only a valid approval
+    // for this target, preferring the requester on a repeated approval.
+    @store.approved_execution(
+      tx,
+      scope.team_id,
+      mr.id,
+      generation,
+      revision.source_sha,
+      requester,
+    ).map(row => row.requested_by_user_id)
+  }
+  let paths = @store.required_paths(tx, scope.id, mr.target)
+  let required : Array[String] = paths.map(row => row.workflow_path)
+  let selected = required.copy()
+  for path in workflows {
+    if !selected.contains(path) {
+      selected.push(path)
     }
-    let approved_by = if requester is Some(user_id) &&
-      @store.approve_execution(
+  }
+  for row in @store.reconcile_check_paths(tx, mr.id, generation) {
+    let path : String = row.workflow_path
+    if !selected.contains(path) {
+      selected.push(path)
+    }
+  }
+  let mut inserted = false
+  for path in selected {
+    if @store.insert_check(
         tx,
         mr.id,
         generation,
-        revision.source_sha,
-        user_id,
-        explicit~,
+        path,
+        !required.contains(path),
       ) ==
       1 {
-      requester
-    } else {
-      // A conflict can mean an inactive grant. Reuse only a valid approval
-      // for this target, preferring the requester on a repeated approval.
-      @store.approved_execution(
-        tx,
-        scope.team_id,
-        mr.id,
-        generation,
-        revision.source_sha,
-        requester,
-      ).map(row => row.requested_by_user_id)
+      inserted = true
     }
-    let paths = @store.required_paths(tx, scope.id, mr.target)
-    let required : Array[String] = paths.map(row => row.workflow_path)
-    let selected = required.copy()
-    for path in workflows {
-      if !selected.contains(path) {
-        selected.push(path)
-      }
-    }
-    for row in @store.reconcile_check_paths(tx, mr.id, generation) {
-      let path : String = row.workflow_path
-      if !selected.contains(path) {
-        selected.push(path)
-      }
-    }
-    let mut inserted = false
-    for path in selected {
-      if @store.insert_check(
+    if approved_by is Some(approved_by) {
+      ignore(
+        @store.request_check(
           tx,
+          approved_by,
           mr.id,
           generation,
           path,
-          !required.contains(path),
-        ) ==
-        1 {
-        inserted = true
-      }
-      if approved_by is Some(approved_by) {
-        ignore(
-          @store.request_check(
-            tx,
-            approved_by,
-            mr.id,
-            generation,
-            path,
-            explicit,
-            reapprove && explicit,
-          ),
-        )
-      }
+          explicit,
+          reapprove && explicit,
+        ),
+      )
     }
-    // Every new row owns its inputs, even when a conflict prevents creation
-    // of a candidate. Pin once per batch before the transaction can commit.
-    if inserted {
-      @gitops.archive_check(git_dir, mr.number, revision)
-    }
-  })
+  }
+  // Every new row owns its inputs, even when a conflict prevents creation
+  // of a candidate. Pin once per batch before the transaction can commit.
+  if inserted {
+    @gitops.archive_check(git_dir, mr.number, revision)
+  }
 }
 
 ///|

@@ -136,7 +136,7 @@ async test "merge request HTTP routes enforce CSRF roles and current revision" {
     let (stale, _) = @web_testkit.http_post_path_with_cookie(
       port,
       path + "/merge",
-      "csrf_token=\{token}&\{posted.replace_all(old="head_sha=",new="head_sha=0")}",
+      "csrf_token=\{token}&\{posted.replace_all(old=mr.head_sha.unwrap(),new="0".repeat(40))}&edit_version=1",
       alice,
     )
     assert_eq(stale.code, 409)
@@ -149,8 +149,8 @@ async test "merge request HTTP routes enforce CSRF roles and current revision" {
     assert_eq(self_review.code, 403)
     let (commented, _) = @web_testkit.http_post_path_with_cookie(
       port,
-      "/alice/demo/merge-requests/1/review",
-      "csrf_token=\{token}&decision=comment&body=%3Cscript%3Ebad%3C%2Fscript%3E",
+      "/alice/demo/merge-requests/1/comment",
+      "csrf_token=\{token}&body=%3Cscript%3Ebad%3C%2Fscript%3E",
       alice,
     )
     assert_eq(commented.code, 303)
@@ -167,7 +167,7 @@ async test "merge request HTTP routes enforce CSRF roles and current revision" {
     let (queued, _) = @web_testkit.http_post_path_with_cookie(
       port,
       "/alice/demo/merge-requests/1/merge",
-      "csrf_token=\{token}&\{posted}",
+      "csrf_token=\{token}&\{posted}&edit_version=1",
       alice,
     )
     assert_eq(queued.code, 303)
@@ -426,11 +426,12 @@ async test "pull request branch summaries distinguish open closed and merged req
       alice,
     )
     assert_eq(retargeted.code, 303)
+    let updated = @collaboration.require_merge_request(pool, scope, mr.number)
     let (_, posted) = review_fixture(pool, scope)
     let (queued, _) = @web_testkit.http_post_path_with_cookie(
       port,
       detail + "/merge",
-      "csrf_token=\{csrf}&\{posted}",
+      "csrf_token=\{csrf}&\{posted}&edit_version=\{updated.edit_version}",
       alice,
     )
     assert_eq(queued.code, 303)
@@ -500,12 +501,7 @@ async test "MR descriptions discussion roots and replies link local references" 
       pool, scope, git_dir, actor, "References", "See #34 and !12", "feature", "master",
       false,
     )
-    @collaboration.submit_merge_review(
-      pool,
-      actor,
-      mr,
-      Comment("Related #56 and !78"),
-    )
+    @collaboration.submit_merge_comment(pool, actor, mr, "Related #56 and !78")
     let root = @collaboration.list_merge_discussions(pool, scope, actor, mr, 1L)[0]
     ignore(
       @collaboration.reply_merge_discussion(
@@ -547,12 +543,7 @@ async test "conversation cursor pages chronological roots and preserves old repl
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, alice, "Timeline", "", "feature", "master", false,
     )
-    @collaboration.submit_merge_review(
-      pool,
-      alice,
-      mr,
-      Comment("First comment"),
-    )
+    @collaboration.submit_merge_comment(pool, alice, mr, "First comment")
     let first = @collaboration.list_merge_activity(pool, mr, 1L)[0].id
     let reply = @collaboration.reply_merge_discussion(
       pool, scope, alice, mr, first, "First reply",

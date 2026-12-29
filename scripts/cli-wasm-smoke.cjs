@@ -109,6 +109,33 @@ async function cli(args, expected = 0, extraEnv = {}, { gitBash, failWrites } = 
   return { stdout, stderr };
 }
 
+async function checkObservedWrites(connection) {
+  const flags = ['--target', 'main', '--merge-base-sha', baseSha, '--check-generation', '7'];
+  const observed = { target: 'main', merge_base_sha: baseSha, check_generation: '7' };
+  const repo = ['--repo', 'fixture/demo', ...connection];
+  for (const action of ['review', 'merge', 'jump-queue']) {
+    const review = action === 'review';
+    const args = ['mr', action, '12', ...(review
+      ? ['--commit', sha, '--decision', 'approved']
+      : ['--match-head-commit', sha, '--edit-version', '2'])];
+    const before = requests.length;
+    await cli([...args, ...repo], 2);
+    assert.equal(requests.length, before, action + ' must fail locally without coordinates');
+    mock.setNextResponse(JSON.stringify({
+      number: '12', title: 'MR', description: '', author, status: 'open', draft: false,
+      ...comparison, check_generation: '7', edit_version: '2', linked_issue_number: null,
+      closing_issue_numbers: [], merged_sha: null, merge_status: null, merge_error: null,
+    }));
+    await cli([...args, ...flags, ...repo]);
+    assert.equal(requests.length, before + 1, action + ' must not fetch coordinates');
+    assert.equal(requests.at(-1).method, 'POST');
+    assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/' + action);
+    assert.deepEqual(JSON.parse(requests.at(-1).body), review
+      ? { ...observed, commit_id: sha, body: '', decision: 'approved' }
+      : { ...observed, sha, edit_version: '2' });
+  }
+}
+
 async function testHelpAndUsageValidation(base, connection) {
   const help = await cli(['--help']);
   assert.ok(help.stdout.includes(`MoonHub CLI ${version}:`), help.stdout);
@@ -321,10 +348,7 @@ async function testApiAndRepoProvisioning(base, connection) {
   assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
   await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
   assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/discussions?filter=all&page=1');
-  await cli(['mr', 'merge', '12', '--match-head-commit', sha, '--target', 'main', '--edit-version', '2', ...connection], 0,
-    { MOONHUB_REPOSITORY: 'fixture/demo' });
-  assert.equal(requests.at(-1).url, repositoryPrefix + '/mrs/12/merge');
-  assert.deepEqual(JSON.parse(requests.at(-1).body), { sha, target: 'main', edit_version: '2' });
+  await checkObservedWrites(connection);
   const apiHelp = await cli(['api', '--help']);
   assert.match(apiHelp.stdout, /--input/);
   assert.match(apiHelp.stdout, /moonhub api GET \/user/);
@@ -515,8 +539,6 @@ async function testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost) 
   }
   await respond(['mr', 'comment', '1', '--body-file', bodyFile], mr);
   assert.deepEqual(JSON.parse(requests.at(-1).body), { body: fs.readFileSync(bodyFile, 'utf8') });
-  await respond(['mr', 'review', '1', '--commit', sha, '--target', 'main', '--merge-base-sha', baseSha, '--decision', 'approved'], mr);
-  assert.deepEqual(JSON.parse(requests.at(-1).body), { commit_id: sha, target: 'main', merge_base_sha: baseSha, body: '', decision: 'approved' });
   const detail = {
     mr, activity: [], checks: [], has_more: false, reviewers: [],
     review_candidates: [], unresolved_discussions: '0',
@@ -893,6 +915,11 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
   const connection = ['--server', base, '--token-file', tokenFile, '--allow-http', '--json'];
+  if (process.argv.includes('--mr-observations-only')) {
+    await checkObservedWrites(connection);
+    console.log(runtime + ' CLI observed MR writes passed.');
+    return;
+  }
   const repoArgs = ['--repo', 'fixture/demo', ...connection];
 
   await testHelpAndUsageValidation(base, connection);

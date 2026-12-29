@@ -24,14 +24,7 @@ async test "recovering a merge must preserve the latest confirmed pusher after a
         "master",
         false,
       )
-      enqueue_merge(
-        pool,
-        scope,
-        git_dir,
-        alice,
-        mr,
-        edit_version=Some(mr.edit_version),
-      )
+      enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
       // Abort database finalization after Git publishes the receipt.
       @db_test.reject_issue_closure(pool)
       try run_next_merge_job(pool, root) catch {
@@ -87,7 +80,15 @@ async test "recovering a merge must preserve the latest confirmed pusher after a
       let second = create_merge_request(
         pool, scope, git_dir, author, "Publish", "", "master", "release", false,
       )
-      submit_merge_review(pool, reviewer, second, Approve(""))
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        reviewer,
+        second.number,
+        observed_range(second),
+        Approve(""),
+      )
       let expected = if round_trip { 0L } else { 1L }
       assert_eq(merge_review_counts(pool, scope, second), (expected, 0L))
       assert_true(run_next_merge_job(pool, root))
@@ -106,7 +107,15 @@ async test "recovering a merge must preserve the latest confirmed pusher after a
       )
       if round_trip {
         let refreshed = refresh_merge_request(pool, scope, git_dir, current)
-        submit_merge_review(pool, admin, refreshed, Approve(""))
+        submit_merge_review(
+          pool,
+          scope,
+          git_dir,
+          admin,
+          refreshed.number,
+          observed_range(refreshed),
+          Approve(""),
+        )
         assert_eq(merge_review_counts(pool, scope, refreshed), (0L, 0L))
       } else {
         let events = @db_test.ref_events(pool, scope.id)
@@ -166,7 +175,9 @@ async test "schema 87 ambiguous execution grant needs explicit reapproval before
       assert_eq(merge_checks(pool, mr).map(c => c.state), [
         "awaiting_approval", "awaiting_approval",
       ])
-      try enqueue_merge(pool, scope, dir, alice, mr) catch {
+      try
+        enqueue_merge(pool, scope, dir, alice, mr.number, observed_merge(mr))
+      catch {
         @domain.Forbidden(_) => ()
         err => raise err
       } noraise {
@@ -212,7 +223,7 @@ async test "schema 87 ambiguous execution grant needs explicit reapproval before
         Some("master"),
         Some("old-target"),
       ])
-      enqueue_merge(pool, scope, dir, alice, mr)
+      enqueue_merge(pool, scope, dir, alice, mr.number, observed_merge(mr))
       assert_true(@store.queued(pool, mr.id) is Some(_))
     })
   })

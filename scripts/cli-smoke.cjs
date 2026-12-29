@@ -348,8 +348,13 @@ async function main() {
   cookie = undefined;
   await form('/-/login', { name_key: 'reviewer', password });
   const reviewToken = await tokenFile('write', 'reviewer');
-  cli(['mr', 'review', '1', '--decision', 'approved', '--commit', source], reviewToken);
-  cli(['mr', 'review', '1', '--decision', 'approved', '--commit', initial], reviewToken, 1);
+  const rangeFlags = mr => ['--target', mr.base.ref, '--merge-base-sha', mr.merge_base_sha, '--check-generation', mr.check_generation];
+  const reviewArgs = mr => ['mr', 'review', mr.number, '--decision', 'approved', '--commit', mr.head.sha, ...rangeFlags(mr)];
+  const mergeArgs = mr => ['mr', 'merge', mr.number, '--match-head-commit', mr.head.sha, ...rangeFlags(mr), '--edit-version', mr.edit_version];
+  const reviewed = cli(['mr', 'view', '1']).mr;
+  cli(['mr', 'review', '1', '--decision', 'approved', '--commit', source], reviewToken, 2);
+  cli(reviewArgs(reviewed), reviewToken);
+  cli(reviewArgs({ ...reviewed, head: { sha: initial } }), reviewToken, 1);
   assert.equal(cli(['inbox', 'list']).items.length, 1);
   const notification = cli(['inbox', 'list']).items[0];
   cli(['inbox', 'read', notification.id]);
@@ -362,10 +367,11 @@ async function main() {
   assert.deepEqual(closingMR.closing_issue_numbers, [closingIssue.number]);
   assert.equal(closingMR.head.sha, observedMR.head.sha);
   assert.equal(closingMR.merged_by, null);
-  cli(['mr', 'merge', '1', '--match-head-commit', source], write, 1);
-  cli(['mr', 'merge', '1', '--match-head-commit', source], merge, 1);
-  cli(['mr', 'merge', '1', '--match-head-commit', source, '--edit-version', observedMR.edit_version], merge, 1);
-  cli(['mr', 'merge', '1', '--match-head-commit', source, '--edit-version', closingMR.edit_version], merge);
+  cli(mergeArgs(closingMR), write, 1);
+  cli(['mr', 'merge', '1', '--match-head-commit', source], merge, 2);
+  assert.equal(JSON.parse(cli(mergeArgs(observedMR), merge, 1).stderr).error.code, 'stale_edit_version');
+  assert.equal(cli(['issue', 'view', closingIssue.number]).issue.status, 'open');
+  cli(mergeArgs(closingMR), merge);
   await until(() => query('SELECT status FROM merge_request')[0].status === 'merged', 'CLI merge did not complete');
   const mergedMR = cli(['mr', 'view', '1']).mr;
   const merger = query(`SELECT id::text, display_name FROM "user" WHERE name_key = 'root'`)[0];
@@ -821,6 +827,15 @@ async function main() {
   cli(['mr', 'edit', retargetMR.number, '--target', 'retarget-base', '--edit-version', '1'], write, 1);
   assert.equal(cli(['mr', 'diff', retargetMR.number, '--base-sha', retargetMR.merge_base_sha, '--head-sha', retargetMR.head.sha, '--target', retargetMR.base.ref, '--target-sha', retargetMR.base.sha]).target, 'retarget-base');
   assert.equal(cli(['mr', 'edit', retargetMR.number, '--target', 'retarget-release', '--edit-version', '2']).edit_version, '2');
+  for (const code of ['stale_target', 'stale_generation']) {
+    if (code === 'stale_generation') {
+      cli(['mr', 'edit', retargetMR.number, '--target', 'retarget-base', '--edit-version', retargeted.edit_version]);
+    }
+    assert.equal(JSON.parse(cli(reviewArgs(retargetMR), reviewToken, 1).stderr).error.code, code);
+    assert.equal(JSON.parse(cli(mergeArgs(retargetMR), merge, 1).stderr).error.code, code);
+    assert.equal(git(['rev-parse', 'retarget-base']), initial);
+    assert.equal(git(['rev-parse', 'retarget-release']), initial);
+  }
   cookie = rootCookie;
   const tokenPage = await (await fetch(base + '/-/settings/tokens', { headers: { Cookie: cookie } })).text();
   const csrf = tokenPage.match(/name="csrf_token" value="([^"]+)"/)[1];

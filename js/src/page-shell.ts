@@ -424,7 +424,8 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     const inline = form.hasAttribute('data-inline-form');
     const comment = Boolean(form.closest('.review-composer'));
     const suffix = (discussion ? `:discussion:${discussion}` : '') + (comment ? ':comment' : '') + (inline ? ':commit:' + (fieldValue('commit') ?? '') : '');
-    const path = action.origin + action.pathname;
+    // Conversation drafts were saved under /review before comments got a separate endpoint.
+    const path = action.origin + (comment ? action.pathname.replace(/\/comment$/, '/review') : action.pathname);
     const keys = ['base_sha', 'head_sha', 'target'];
     const comparison = new URLSearchParams(workspace?.dataset.draftRange?.slice(1));
     const coordinates = keys.map(name => fieldValue(name) ?? action.searchParams.get(name) ?? comparison.get(name) ?? '');

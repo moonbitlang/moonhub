@@ -161,7 +161,20 @@ pub async fn change_mr(
 ) -> MergeResult {
   @collaboration.with_range_retry(() => {
     apply_mr_change(pool, root, scope, actor, token, id, executor, action)
-  })
+  }) catch {
+    @collaboration.ObservationConflict(field~, message~) => {
+      let code = match field {
+        Head => "stale_head"
+        Target => "stale_target"
+        Base => "stale_base"
+        Generation => "stale_generation"
+        EditVersion => "stale_edit_version"
+        Comparison => "stale_comparison"
+      }
+      raise MergeConflict(code~, message~)
+    }
+    err => raise err
+  }
 }
 
 ///|
@@ -222,37 +235,23 @@ async fn apply_mr_change(
     ApproveChecks(_) => "execute"
     _ => "write"
   }
-  let comparison = match action {
-    Merge(x) | Jump(x) => Some((x.sha, x.target))
-    ApproveChecks(x) => Some((x.sha, x.target))
-    Review(x) => Some((x.commit_id, x.target))
-    _ => None
-  }
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     let actor = @identity.authenticate_access_token(pool, token, permission)
     let mr = @collaboration.require_merge_request(pool, scope, id)
-    if comparison is Some((sha, target)) {
-      guard mr.head_sha == Some(sha.0.0) else {
+    if action is ApproveChecks(grant) {
+      guard mr.head_sha == Some(grant.sha.0.0) else {
         raise MergeConflict(
           code="stale_head",
           message="The pull request head changed. Review the new head before retrying.",
         )
       }
-      guard mr.target == target else {
+      guard mr.target == grant.target else {
         raise MergeConflict(
           code="stale_target",
           message="The pull request target changed. Confirm the target before retrying.",
         )
       }
-      if action is Review(review) &&
-        mr.merge_base_sha != Some(review.merge_base_sha.0.0) {
-        raise MergeConflict(
-          code="stale_base",
-          message="The reviewed comparison changed. Review the new range before retrying.",
-        )
-      }
-      if action is ApproveChecks(grant) &&
-        mr.check_generation != grant.check_generation.0 {
+      if mr.check_generation != grant.check_generation.0 {
         raise MergeConflict(
           code="stale_authorization",
           message="Execution authorization changed. Confirm the new check generation.",
@@ -348,19 +347,27 @@ async fn apply_mr_change(
           x.version.0,
           action is DeleteComment(_),
         )
-      Comment(x) =>
-        @collaboration.submit_merge_review(pool, actor, mr, Comment(x.body))
+      Comment(x) => @collaboration.submit_merge_comment(pool, actor, mr, x.body)
       Review(x) =>
         @collaboration.submit_merge_review(
           pool,
+          scope,
+          dir,
           actor,
-          mr,
+          id,
+          {
+            head_sha: x.commit_id.0.0,
+            target: x.target,
+            merge_base_sha: x.merge_base_sha.0.0,
+            check_generation: x.check_generation.0,
+          },
           match x.decision {
             Approved => Approve(x.body.unwrap_or(""))
             ChangesRequested => RequestChanges(x.body.unwrap_or(""))
             Withdrawn => Withdraw(x.body.unwrap_or(""))
             Comment => Comment(x.body.unwrap_or(""))
           },
+          write_token=token,
         )
       Invite(x) =>
         @collaboration.request_merge_review(pool, actor, scope, mr, x.reviewer)
@@ -379,9 +386,18 @@ async fn apply_mr_change(
           scope,
           dir,
           actor,
-          mr,
+          id,
+          {
+            range: {
+              head_sha: x.sha.0.0,
+              target: x.target,
+              merge_base_sha: x.merge_base_sha.0.0,
+              check_generation: x.check_generation.0,
+            },
+            edit_version: x.edit_version,
+          },
           jump_queue=action is Jump(_),
-          edit_version=x.edit_version,
+          merge_token=token,
         )
       ApproveChecks(_) =>
         @collaboration.approve_merge_checks(pool, scope, dir, actor, mr)

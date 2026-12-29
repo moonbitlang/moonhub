@@ -156,15 +156,20 @@ async test "issue-closing merge requires the observed metadata version even when
     )
     let current = require_merge_request(pool, scope, original.number)
     assert_eq(current.range_activity_id, original.range_activity_id)
-    for expected in [None, Some(original.edit_version)] {
-      try
-        enqueue_merge(pool, scope, dir, alice, current, edit_version=expected)
-      catch {
-        @domain.BadRequest(_) | @domain.StaleVersion(_) => ()
-        err => raise err
-      } noraise {
-        _ => fail("merge accepted unseen closing directives")
-      }
+    try
+      enqueue_merge(
+        pool,
+        scope,
+        dir,
+        alice,
+        original.number,
+        observed_merge(original),
+      )
+    catch {
+      ObservationConflict(field=EditVersion, ..) => ()
+      err => raise err
+    } noraise {
+      _ => fail("merge accepted unseen closing directives")
     }
     assert_eq(
       require_merge_request(pool, scope, original.number).job_status,
@@ -176,8 +181,8 @@ async test "issue-closing merge requires the observed metadata version even when
       scope,
       dir,
       alice,
-      current,
-      edit_version=Some(current.edit_version),
+      current.number,
+      observed_merge(current),
     )
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_issue(pool, scope, number).status, "closed")
@@ -226,14 +231,7 @@ async test "successful merge closes declared issues with activity versions and n
       issue=linked,
     )
     assert_eq(require_issue(pool, scope, first).status, "open")
-    enqueue_merge(
-      pool,
-      scope,
-      dir,
-      admin,
-      mr,
-      edit_version=Some(mr.edit_version),
-    )
+    enqueue_merge(pool, scope, dir, admin, mr.number, observed_merge(mr))
     assert_eq(require_issue(pool, scope, first).status, "open")
     assert_true(run_next_merge_job(pool, root))
     let merged = require_merge_request(pool, scope, mr.number)
@@ -326,8 +324,8 @@ async test "MR edits replace closing directives and failed or closed MRs leave i
       scope,
       dir,
       alice,
-      current,
-      edit_version=Some(current.edit_version),
+      current.number,
+      observed_merge(current),
     )
     ignore(@test_support.merge_test_commit(dir, "fix", source, "changed\n"))
     assert_true(run_next_merge_job(pool, root))
@@ -348,8 +346,8 @@ async test "MR edits replace closing directives and failed or closed MRs leave i
       scope,
       dir,
       alice,
-      current,
-      edit_version=Some(current.edit_version),
+      current.number,
+      observed_merge(current),
     )
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_issue(pool, scope, original).status, "open")
@@ -378,14 +376,7 @@ async test "issue closure rolls back with merge finalization and recovery comple
       "master",
       false,
     )
-    enqueue_merge(
-      pool,
-      scope,
-      dir,
-      alice,
-      mr,
-      edit_version=Some(mr.edit_version),
-    )
+    enqueue_merge(pool, scope, dir, alice, mr.number, observed_merge(mr))
     @db_test.reject_issue_closure(pool)
     try run_next_merge_job(pool, root) catch {
       _ => ()

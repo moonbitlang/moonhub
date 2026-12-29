@@ -112,8 +112,6 @@ function createCliWasmMockServer({ token }) {
     } else if (request.url === repositoryPrefix + '/mrs/12/discussions?filter=all&page=1') {
       assert.equal(request.method, 'GET');
       response.end(JSON.stringify({ items: [], has_more: false, unresolved_count: '0' }));
-    } else if (request.url === repositoryPrefix + '/mrs/12/merge' && request.method === 'POST') {
-      response.end(JSON.stringify({ number: '12', title: 'MR', description: '', author, status: 'open', draft: false, ...comparison, edit_version: '1', linked_issue_number: null, closing_issue_numbers: [], merged_sha: null, merge_status: 'pending', merge_error: null }));
     } else if (request.url === '/-/api/v1/repos' && request.method === 'POST') {
       const { name } = JSON.parse(requests.at(-1).body);
       response.end(JSON.stringify(repository(name, 'pending')));

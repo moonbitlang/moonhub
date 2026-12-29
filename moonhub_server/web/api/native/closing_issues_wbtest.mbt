@@ -89,7 +89,13 @@ async test "MR API exposes closing declarations through create read edit list an
       port,
       "/repos/alice/demo/mrs/1/merge",
       token,
-      Some({ "sha": base, "target": "master", "edit_version": "2" }),
+      Some({
+        "sha": base,
+        "target": "master",
+        "merge_base_sha": base,
+        "check_generation": "1",
+        "edit_version": "2",
+      }),
       prefix="/-/api/v1",
     )
     assert_eq(status, 409)
@@ -107,25 +113,53 @@ async test "MR API exposes closing declarations through create read edit list an
       assert_eq(issue.edit_version.0, 1L)
     }
     for
-      body in (
+      (body, expected) in (
         [
-          { "sha": head, "target": "master" },
-          { "sha": head, "target": "master", "edit_version": "1" },
-        ] : Array[Json]) {
-      let (status, _) = @web_testkit.api_request(
+          (
+            {
+              "sha": head,
+              "target": "master",
+              "merge_base_sha": base,
+              "check_generation": "1",
+            },
+            400,
+          ),
+          (
+            {
+              "sha": head,
+              "target": "master",
+              "merge_base_sha": base,
+              "check_generation": "1",
+              "edit_version": "1",
+            },
+            409,
+          ),
+        ] : Array[(Json, Int32)]) {
+      let (status, error) = @web_testkit.api_request(
         port,
         "/repos/alice/demo/mrs/1/merge",
         token,
         Some(body),
         prefix="/-/api/v1",
       )
-      assert_eq(status, 400)
+      assert_eq(status, expected)
+      if expected == 409 {
+        assert_true(
+          error is { "error": { "code": "stale_edit_version", .. }, .. },
+        )
+      }
     }
     let (status, data) = @web_testkit.api_request(
       port,
       "/repos/alice/demo/mrs/1/merge",
       token,
-      Some({ "sha": head, "target": "master", "edit_version": "2" }),
+      Some({
+        "sha": head,
+        "target": "master",
+        "merge_base_sha": base,
+        "check_generation": "1",
+        "edit_version": "2",
+      }),
       prefix="/-/api/v1",
     )
     assert_eq(status, 200)

@@ -55,6 +55,12 @@ test "nested collaboration commands retain global options" {
     "https://moonhub.example",
     "--repo",
     "compiler/moonhub",
+    "--target",
+    "main",
+    "--merge-base-sha",
+    "b".repeat(40),
+    "--check-generation",
+    "2",
     "--commit",
     "a".repeat(40),
     "--decision",
@@ -218,6 +224,12 @@ test "CLI merge accepts the observed metadata version to confirm closures" {
     "mr",
     "merge",
     "1",
+    "--target",
+    "main",
+    "--merge-base-sha",
+    "b".repeat(40),
+    "--check-generation",
+    "2",
     "--match-head-commit",
     "a".repeat(40),
     "--edit-version",
@@ -309,5 +321,36 @@ test "structured diff and inline comments accept the same bounded context option
     let (_, group) = parsed.subcommand.unwrap()
     let (_, action) = group.subcommand.unwrap()
     assert_eq(option(action, "context-lines"), Some("23"))
+  }
+}
+
+///|
+test "MR review and queue actions require every observed field locally" {
+  for action in ["review", "merge", "jump-queue"] {
+    let flags = [
+      ("--target", "main"),
+      ("--merge-base-sha", "b".repeat(40)),
+      ("--check-generation", "2"),
+    ]
+    if action == "review" {
+      flags.push(("--commit", "a".repeat(40)))
+      flags.push(("--decision", "approved"))
+    } else {
+      flags.push(("--match-head-commit", "a".repeat(40)))
+      flags.push(("--edit-version", "3"))
+    }
+    for (missing, _) in flags {
+      let argv = ["mr", action, "12"]
+      for (key, value) in flags {
+        if key != missing {
+          argv.push(key)
+          argv.push(value)
+        }
+      }
+      assert_true(
+        command().parse_outcome(argv~) is Failed(_),
+        msg=action + " " + missing,
+      )
+    }
   }
 }

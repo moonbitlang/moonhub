@@ -1003,7 +1003,16 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
         "Required check",
       ),
     )
-    try @collaboration.enqueue_merge(pool, scope, dir, actor, mr) catch {
+    try
+      @collaboration.enqueue_merge(
+        pool,
+        scope,
+        dir,
+        actor,
+        mr.number,
+        observed_merge(mr),
+      )
+    catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
@@ -1041,7 +1050,14 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
     finish_merge_check(coordinator)
     assert_eq(@collaboration.merge_checks(pool, mr)[0].conclusion, "success")
     assert_eq(@collaboration.merge_blocker(pool, scope, mr, revision), "")
-    @collaboration.enqueue_merge(pool, scope, dir, actor, mr)
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      dir,
+      actor,
+      mr.number,
+      observed_merge(mr),
+    )
     assert_true(@collaboration.run_next_merge_job(pool, root))
     let merged = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged", msg=merged.job_error)
@@ -1445,7 +1461,14 @@ async test "MR worker and merge worker reject changed target and revoked permiss
     poll_merge_checks(pool, root)
     let coordinator = merge_check_provider(pool)
     finish_merge_check(coordinator)
-    @collaboration.enqueue_merge(pool, scope, dir, actor, mr)
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      dir,
+      actor,
+      mr.number,
+      observed_merge(mr),
+    )
     let old = @gitops.branch_sha(dir, "master")
     let tree = @gitops.merge_git(dir, ["rev-parse", old + "^{tree}"])
       .trim()

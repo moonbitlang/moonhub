@@ -375,7 +375,20 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
       value.contains(head) &&
       value.contains("opened"),
     )
-    @collaboration.submit_merge_review(pool, admin, mr, Approve("Reviewed"))
+    @collaboration.submit_merge_review(
+      pool,
+      scope,
+      dir,
+      admin,
+      mr.number,
+      {
+        head_sha: mr.head_sha.unwrap(),
+        target: mr.target,
+        merge_base_sha: mr.merge_base_sha.unwrap(),
+        check_generation: mr.check_generation,
+      },
+      Approve("Reviewed"),
+    )
     assert_eq(deliveries(pool, actor, repo, id)[0].kind, "review")
     let prepared = @collaboration.prepare_anchored_merge_discussion(
       pool,
@@ -411,7 +424,15 @@ async test "MR discussion reviews merge pushes and pipeline completion emit tran
       value.contains("Reply body") &&
       value.contains("discussion_id"),
     )
-    @collaboration.enqueue_merge(pool, scope, dir, actor, mr)
+    @collaboration.enqueue_merge(pool, scope, dir, actor, mr.number, {
+      range: {
+        head_sha: mr.head_sha.unwrap(),
+        target: mr.target,
+        merge_base_sha: mr.merge_base_sha.unwrap(),
+        check_generation: mr.check_generation,
+      },
+      edit_version: mr.edit_version,
+    })
     assert_true(@collaboration.run_next_merge_job(pool, root))
     let merged = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged")

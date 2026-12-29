@@ -266,7 +266,8 @@ async test "merged PR emits an independent closed workflow at the merge commit" 
         scope,
         protocol_repo.git_dir(root),
         actor,
-        mr,
+        mr.number,
+        observed_merge(mr),
       )
       assert_true(@collaboration.run_next_merge_job(pool, root))
       let merged = @collaboration.require_merge_request(pool, scope, mr.number)

@@ -1,4 +1,19 @@
 ///|
+fn observed_range(mr : MergeRequest) -> ObservedReviewRange {
+  {
+    head_sha: mr.head_sha.unwrap(),
+    target: mr.target,
+    merge_base_sha: mr.merge_base_sha.unwrap(),
+    check_generation: mr.check_generation,
+  }
+}
+
+///|
+fn observed_merge(mr : MergeRequest) -> ObservedMerge {
+  { range: observed_range(mr), edit_version: mr.edit_version, }
+}
+
+///|
 async test "merge requests require version-bound approval and publish a two-parent merge" {
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -31,28 +46,42 @@ async test "merge requests require version-bound approval and publish a two-pare
         merge_queue: Clear,
       }),
     )
-    try enqueue_merge(pool, scope, git_dir, alice, mr) catch {
+    try
+      enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
+    catch {
       @domain.BadRequest(_) | @gitops.Failure(_) => ()
       err => raise err
     } noraise {
       _ => fail("merged without required approval")
     }
-    try submit_merge_review(pool, alice, mr, Approve("")) catch {
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        alice,
+        mr.number,
+        observed_range(mr),
+        Approve(""),
+      )
+    catch {
       @domain.Forbidden(_) => ()
       err => raise err
     } noraise {
       _ => fail("author approved their own MR")
     }
-    submit_merge_review(pool, admin, mr, Approve("Reviewed"))
-    enqueue_merge(pool, scope, git_dir, alice, mr)
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Approve("Reviewed"),
+    )
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     try
-      enqueue_merge(
-        pool,
-        scope,
-        git_dir,
-        alice,
-        require_merge_request(pool, scope, 1L),
-      )
+      enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     catch {
       @domain.BadRequest(_) | @gitops.Failure(_) => ()
       err => raise err
@@ -113,7 +142,17 @@ async test "self approval is branch scoped, opt in, and counts only while enable
       }),
     )
     assert_false(merge_self_approval_allowed(pool, mr))
-    try submit_merge_review(pool, alice, mr, Approve("")) catch {
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        alice,
+        mr.number,
+        observed_range(mr),
+        Approve(""),
+      )
+    catch {
       @domain.Forbidden(_) => ()
       err => raise err
     } noraise {
@@ -157,7 +196,17 @@ async test "self approval is branch scoped, opt in, and counts only while enable
         pool, scope, git_dir, alice, "Other target", "", "feature", branch, false,
       )
       assert_false(merge_self_approval_allowed(pool, other))
-      try submit_merge_review(pool, alice, other, Approve("")) catch {
+      try
+        submit_merge_review(
+          pool,
+          scope,
+          git_dir,
+          alice,
+          other.number,
+          observed_range(other),
+          Approve(""),
+        )
+      catch {
         @domain.Forbidden(_) => ()
         err => raise err
       } noraise {
@@ -165,14 +214,32 @@ async test "self approval is branch scoped, opt in, and counts only while enable
       }
     }
     for decision in [MergeReview::RequestChanges(""), MergeReview::Withdraw("")] {
-      try submit_merge_review(pool, alice, mr, decision) catch {
+      try
+        submit_merge_review(
+          pool,
+          scope,
+          git_dir,
+          alice,
+          mr.number,
+          observed_range(mr),
+          decision,
+        )
+      catch {
         @domain.Forbidden(_) => ()
         err => raise err
       } noraise {
         _ => fail("author submitted a non-approval review decision")
       }
     }
-    submit_merge_review(pool, alice, mr, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
     assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
     assert_eq(merge_list_metadata(pool, scope, [mr])[mr.id].approvals, 1L)
     assert_eq(merge_blocker(pool, scope, mr, current_comparison(mr)), "")
@@ -197,7 +264,9 @@ async test "self approval is branch scoped, opt in, and counts only while enable
         "another team member",
       ),
     )
-    try enqueue_merge(pool, scope, git_dir, alice, mr) catch {
+    try
+      enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
+    catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
@@ -218,7 +287,7 @@ async test "self approval is branch scoped, opt in, and counts only while enable
       }),
     )
     assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
-    enqueue_merge(pool, scope, git_dir, alice, mr)
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     save_branch_rule(
       pool,
       scope,
@@ -250,7 +319,14 @@ async test "self approval is branch scoped, opt in, and counts only while enable
         merge_queue: Clear,
       }),
     )
-    enqueue_merge(pool, scope, git_dir, alice, failed)
+    enqueue_merge(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      failed.number,
+      observed_merge(failed),
+    )
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_merge_request(pool, scope, mr.number).status, "merged")
   })
@@ -284,8 +360,16 @@ async test "push invalidates approvals and stale queued merges never overwrite b
         merge_queue: Clear,
       }),
     )
-    submit_merge_review(pool, admin, mr, Approve(""))
-    enqueue_merge(pool, scope, git_dir, alice, mr)
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     let second = @test_support.merge_test_commit(
       git_dir, "feature", first, "two\n",
     )
@@ -305,14 +389,39 @@ async test "push invalidates approvals and stale queued merges never overwrite b
       comparison_for_activity(pool, latest, version=1L).source_sha,
       first,
     )
-    try submit_merge_review(pool, admin, mr, Approve("")) catch {
-      @domain.StaleVersion(_) => ()
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        admin,
+        mr.number,
+        observed_range(mr),
+        Approve(""),
+      )
+    catch {
+      ObservationConflict(..) => ()
       err => raise err
     } noraise {
       _ => fail("accepted review of a stale version")
     }
-    submit_merge_review(pool, admin, latest, Approve(""))
-    enqueue_merge(pool, scope, git_dir, alice, latest)
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      latest.number,
+      observed_range(latest),
+      Approve(""),
+    )
+    enqueue_merge(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      latest.number,
+      observed_merge(latest),
+    )
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_merge_request(pool, scope, mr.number).status, "merged")
   })
@@ -367,11 +476,27 @@ async test "drafts conflicts and changes requested block merges" {
       ),
     )
     let mr = require_merge_request(pool, scope, mr.number)
-    submit_merge_review(pool, admin, mr, RequestChanges("Please change this"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      RequestChanges("Please change this"),
+    )
     assert_true(
       merge_blocker(pool, scope, mr, current_comparison(mr)).contains("Changes"),
     )
-    submit_merge_review(pool, admin, mr, Withdraw(""))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Withdraw(""),
+    )
     assert_eq(merge_blocker(pool, scope, mr, current_comparison(mr)), "")
     ignore(
       @test_support.merge_test_commit(
@@ -381,7 +506,9 @@ async test "drafts conflicts and changes requested block merges" {
     let mr = refresh_merge_request(pool, scope, git_dir, mr)
     assert_eq(mr.range_activity_id, 1L)
     assert_true(current_comparison(mr).block_reason.contains("conflicts"))
-    try enqueue_merge(pool, scope, git_dir, alice, mr) catch {
+    try
+      enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
+    catch {
       @domain.BadRequest(_) | @gitops.Failure(_) => ()
       err => raise err
     } noraise {
@@ -404,7 +531,7 @@ async test "merge execution rechecks permissions and deleted source branches" {
     let mr = create_merge_request(
       pool, scope, git_dir, alice, "Permissions", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, git_dir, alice, mr)
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     {
       let _ = @db_test.remove_alice_membership(pool)
     }
@@ -417,13 +544,7 @@ async test "merge execution rechecks permissions and deleted source branches" {
     {
       let _ = @db_test.restore_alice_membership(pool)
     }
-    enqueue_merge(
-      pool,
-      scope,
-      git_dir,
-      alice,
-      require_merge_request(pool, scope, mr.number),
-    )
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     ignore(
       @gitops.merge_git(git_dir, ["update-ref", "-d", "refs/heads/feature"]),
     )
@@ -458,7 +579,7 @@ async test "merge recovery uses its atomic receipt even after a later target pus
     let mr = create_merge_request(
       pool, scope, git_dir, alice, "Recover", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, git_dir, alice, mr)
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     let revision = current_comparison(mr)
     let local_admin = @identity.active_user_by_name(pool, "admin")
     assert_eq(local_admin.id, foreign.id)
@@ -678,8 +799,22 @@ async test "two queued merge requests cannot overwrite the same target" {
     let second = create_merge_request(
       pool, scope, git_dir, alice, "Second", "", "two", "master", false,
     )
-    enqueue_merge(pool, scope, git_dir, alice, first)
-    enqueue_merge(pool, scope, git_dir, alice, second)
+    enqueue_merge(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      first.number,
+      observed_merge(first),
+    )
+    enqueue_merge(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      second.number,
+      observed_merge(second),
+    )
     @async.with_task_group(group => {
       let one = group.spawn(() => run_next_merge_job(pool, root))
       let two = group.spawn(() => run_next_merge_job(pool, root))
@@ -719,7 +854,15 @@ async test "draft and reopen cannot erase requests for changes" {
     let mr = create_merge_request(
       pool, scope, git_dir, alice, "Review gate", "", "reviewed", "master", false,
     )
-    submit_merge_review(pool, admin, mr, RequestChanges("Needs changes"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      RequestChanges("Needs changes"),
+    )
     edit_merge_request(pool, scope, alice, mr, Draft(git_dir))
     let current = require_merge_request(pool, scope, mr.number)
     ignore(
@@ -775,7 +918,7 @@ async test "mismatched merge receipts fail closed without blocking other queued 
     let mr = create_merge_request(
       pool, scope, git_dir, alice, "Receipt", "", "mismatch", "master", false,
     )
-    enqueue_merge(pool, scope, git_dir, alice, mr)
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     {
       let _ = @db_test.mark_merge_running(pool, base, mr.id)
     }
@@ -822,8 +965,24 @@ async test "self approvals retain version, contributor and independent review ga
         merge_queue: Clear,
       }),
     )
-    submit_merge_review(pool, alice, mr, Approve(""))
-    submit_merge_review(pool, admin, mr, RequestChanges("Please fix"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      RequestChanges("Please fix"),
+    )
     assert_eq(merge_review_counts(pool, scope, mr), (1L, 1L))
     assert_eq(merge_list_metadata(pool, scope, [mr])[mr.id].approvals, 1L)
     let other = @repository.repository_scope(pool, alice, {
@@ -845,20 +1004,48 @@ async test "self approvals retain version, contributor and independent review ga
       merge_list_metadata(pool, scope, [latest])[latest.id].approvals,
       0L,
     )
-    try submit_merge_review(pool, alice, mr, Approve("")) catch {
-      @domain.StaleVersion(_) => ()
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        alice,
+        mr.number,
+        observed_range(mr),
+        Approve(""),
+      )
+    catch {
+      ObservationConflict(..) => ()
       err => raise err
     } noraise {
       _ => fail("stale self approval accepted")
     }
-    submit_merge_review(pool, alice, latest, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      latest.number,
+      observed_range(latest),
+      Approve(""),
+    )
     ignore(@db_test.remove_team_member(pool, scope.team_id, alice.id))
     assert_eq(merge_review_counts(pool, scope, latest).0, 0L)
     assert_eq(
       merge_list_metadata(pool, scope, [latest])[latest.id].approvals,
       0L,
     )
-    try submit_merge_review(pool, alice, latest, Approve("")) catch {
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        alice,
+        latest.number,
+        observed_range(latest),
+        Approve(""),
+      )
+    catch {
       @domain.Forbidden(_) => ()
       err => raise err
     } noraise {
@@ -923,8 +1110,16 @@ async test "approval follows the reviewed range and never revives after a force 
     let mr = create_merge_request(
       pool, scope, dir, actor, "Range", "", "feature", "master", false,
     )
-    submit_merge_review(pool, reviewer, mr, Approve("reviewed"))
-    submit_merge_review(pool, reviewer, mr, Comment("follow-up"))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      mr.number,
+      observed_range(mr),
+      Approve("reviewed"),
+    )
+    submit_merge_comment(pool, reviewer, mr, "follow-up")
     let executor = @gitops.DiffExecutor::new()
     let manifest = executor.manifest(dir, base, head)
     let file = manifest.files
@@ -1035,10 +1230,26 @@ async test "latest push approval follows the pusher even with CI disabled, inclu
       dismiss_stale_approvals=false,
     )
     assert_eq(required_merge_approvals(pool, scope, "master"), 1L)
-    submit_merge_review(pool, admin, mr, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
     assert_eq(merge_review_counts(pool, scope, mr), (0L, 0L))
     assert_eq(merge_list_metadata(pool, scope, [mr])[mr.id].approvals, 0L)
-    submit_merge_review(pool, owner, mr, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      owner,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
     assert_eq(merge_review_counts(pool, scope, mr), (1L, 0L))
     assert_eq(merge_list_metadata(pool, scope, [mr])[mr.id].approvals, 1L)
     let other = @test_support.merge_test_commit(dir, "topic", head, "next")
@@ -1054,13 +1265,29 @@ async test "latest push approval follows the pusher even with CI disabled, inclu
       require_merge_request(pool, scope, mr.number),
     )
     assert_eq(merge_review_counts(pool, scope, current), (0L, 0L))
-    submit_merge_review(pool, admin, current, Comment("looks good"))
+    submit_merge_comment(pool, admin, current, "looks good")
     assert_eq(merge_review_counts(pool, scope, current), (0L, 0L))
     assert_eq(merge_list_metadata(pool, scope, [current])[mr.id].approvals, 0L)
-    submit_merge_review(pool, admin, current, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      admin,
+      current.number,
+      observed_range(current),
+      Approve(""),
+    )
     assert_eq(merge_review_counts(pool, scope, current), (1L, 0L))
     assert_eq(merge_list_metadata(pool, scope, [current])[mr.id].approvals, 1L)
-    submit_merge_review(pool, admin, current, Withdraw(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      admin,
+      current.number,
+      observed_range(current),
+      Withdraw(""),
+    )
     assert_eq(merge_review_counts(pool, scope, current), (0L, 0L))
     assert_eq(merge_list_metadata(pool, scope, [current])[mr.id].approvals, 0L)
   })
@@ -1079,7 +1306,15 @@ async test "approval compares complete changes and respects opt out of stale dis
     let mr = create_merge_request(
       pool, scope, dir, owner, "Topic", "", "topic", "master", false,
     )
-    submit_merge_review(pool, reviewer, mr, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
     let amended = @test_support.merge_test_commit(dir, "topic", head, "same")
     let same = refresh_merge_request(pool, scope, dir, mr)
     assert_eq(merge_review_counts(pool, scope, same), (1L, 0L))
@@ -1141,7 +1376,15 @@ async test "coalesced source round trips permanently dismiss approvals before an
         merge_queue: Clear,
       }),
     )
-    submit_merge_review(pool, reviewer, mr, Approve("approved"))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      mr.number,
+      observed_range(mr),
+      Approve("approved"),
+    )
     assert_eq(merge_review_counts(pool, scope, mr), (1L, 0L))
     let b = @test_support.merge_test_commit(dir, "topic", a, "changed")
     record_comparison_test_push(pool, scope, owner, "topic", a, b)
@@ -1157,7 +1400,15 @@ async test "coalesced source round trips permanently dismiss approvals before an
     let amended = require_merge_request(pool, scope, mr.number)
     assert_eq(amended.head_sha, Some(c))
     assert_eq(merge_review_counts(pool, scope, amended), (0L, 0L))
-    submit_merge_review(pool, reviewer, amended, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      amended.number,
+      observed_range(amended),
+      Approve(""),
+    )
     let d = @test_support.merge_test_commit(dir, "topic", c, "first")
     let key = @identity.random_hex(16)
     for _ in 0..<2 {
@@ -1180,7 +1431,15 @@ async test "coalesced source round trips permanently dismiss approvals before an
       require_merge_request(pool, scope, mr.number),
     )
     assert_eq(merge_review_counts(pool, scope, restored), (0L, 0L))
-    submit_merge_review(pool, reviewer, restored, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      restored.number,
+      observed_range(restored),
+      Approve(""),
+    )
     record_comparison_test_push(
       pool,
       scope,

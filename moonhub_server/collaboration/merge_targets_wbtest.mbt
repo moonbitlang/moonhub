@@ -28,7 +28,15 @@ async test "retargeting identical commits versions reviews and merges only the n
       }),
     )
     request_merge_review(pool, actor, scope, mr, reviewer.id)
-    submit_merge_review(pool, reviewer, mr, Approve("Approved old target"))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      mr.number,
+      observed_range(mr),
+      Approve("Approved old target"),
+    )
     let prepared = prepare_anchored_merge_discussion(
       pool,
       scope,
@@ -117,20 +125,46 @@ async test "retargeting identical commits versions reviews and merges only the n
     } noraise {
       _ => fail("stale edit accepted")
     }
-    try enqueue_merge(pool, scope, dir, actor, mr) catch {
-      @domain.StaleVersion(_) => ()
+    try
+      enqueue_merge(pool, scope, dir, actor, mr.number, observed_merge(mr))
+    catch {
+      ObservationConflict(..) => ()
       err => raise err
     } noraise {
       _ => fail("old revision accepted")
     }
-    try enqueue_merge(pool, scope, dir, actor, current) catch {
+    try
+      enqueue_merge(
+        pool,
+        scope,
+        dir,
+        actor,
+        current.number,
+        observed_merge(current),
+      )
+    catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {
       _ => fail("old approval counted for new target")
     }
-    submit_merge_review(pool, reviewer, current, Approve("Approved new target"))
-    enqueue_merge(pool, scope, dir, actor, current)
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      current.number,
+      observed_range(current),
+      Approve("Approved new target"),
+    )
+    enqueue_merge(
+      pool,
+      scope,
+      dir,
+      actor,
+      current.number,
+      observed_merge(current),
+    )
     try
       update_merge_request(
         pool,
@@ -330,7 +364,15 @@ async test "same SHA target round trip fences the original review and execution 
       pool, scope, dir, author, "Same tips", "", "feature", "master", false,
     )
     approve_merge_checks(pool, scope, dir, author, original)
-    submit_merge_review(pool, reviewer, original, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      original.number,
+      observed_range(original),
+      Approve(""),
+    )
     let mut current = original
     for target in ["release", "master"] {
       update_merge_request(
@@ -371,8 +413,18 @@ async test "same SHA target round trip fences the original review and execution 
       )
       current = changed
     }
-    try submit_merge_review(pool, reviewer, original, Approve("")) catch {
-      @domain.StaleVersion(_) => ()
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        dir,
+        reviewer,
+        original.number,
+        observed_range(original),
+        Approve(""),
+      )
+    catch {
+      ObservationConflict(..) => ()
       err => raise err
     } noraise {
       _ => fail("accepted pre-retarget approval")
@@ -387,15 +439,39 @@ async test "same SHA target round trip fences the original review and execution 
       merge_readiness(pool, scope, current, Some(current_comparison(current)))
       is Blocked(code="review_required", ..),
     )
-    submit_merge_review(pool, reviewer, current, RequestChanges("block"))
-    submit_merge_review(pool, reviewer, current, Approve("fixed"))
-    submit_merge_review(pool, reviewer, current, Comment("follow-up"))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      current.number,
+      observed_range(current),
+      RequestChanges("block"),
+    )
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      current.number,
+      observed_range(current),
+      Approve("fixed"),
+    )
+    submit_merge_comment(pool, reviewer, current, "follow-up")
     assert_eq(merge_review_counts(pool, scope, current), (1L, 0L))
     assert_true(
       merge_readiness(pool, scope, current, Some(current_comparison(current)))
       is Ready,
     )
-    submit_merge_review(pool, reviewer, current, Withdraw("withdraw"))
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      reviewer,
+      current.number,
+      observed_range(current),
+      Withdraw("withdraw"),
+    )
     assert_eq(merge_review_counts(pool, scope, current), (0L, 0L))
     assert_eq(
       merge_list_metadata(pool, scope, [current])[current.id].approvals,
@@ -405,7 +481,16 @@ async test "same SHA target round trip fences the original review and execution 
       merge_readiness(pool, scope, current, Some(current_comparison(current)))
       is Blocked(code="review_required", ..),
     )
-    try enqueue_merge(pool, scope, dir, author, current) catch {
+    try
+      enqueue_merge(
+        pool,
+        scope,
+        dir,
+        author,
+        current.number,
+        observed_merge(current),
+      )
+    catch {
       @domain.BadRequest(_) => ()
       err => raise err
     } noraise {

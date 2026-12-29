@@ -28,9 +28,17 @@ async test "review requests are idempotent across source pushes and separate fro
     assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
     assert_eq(unread_notification_count(pool, alice), 0L)
     assert_eq(merge_review_counts(pool, scope, mr).0, 0L)
-    submit_merge_review(pool, admin, mr, Comment("A question"))
+    submit_merge_comment(pool, admin, mr, "A question")
     assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
-    submit_merge_review(pool, admin, mr, RequestChanges("Please fix"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      RequestChanges("Please fix"),
+    )
     assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
     assert_true(
       inbox_items(pool, alice, "unread", 1L)
@@ -70,9 +78,24 @@ async test "review requests are idempotent across source pushes and separate fro
       2L,
     )
     assert_eq(unread_notification_count(pool, admin), count)
-    submit_merge_review(pool, admin, latest, Approve(""))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      latest.number,
+      observed_range(latest),
+      Approve(""),
+    )
     assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
-    enqueue_merge(pool, scope, git_dir, alice, latest)
+    enqueue_merge(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      latest.number,
+      observed_merge(latest),
+    )
     assert_true(run_next_merge_job(pool, root))
     assert_true(
       inbox_items(pool, admin, "unread", 1L)
@@ -307,7 +330,15 @@ async test "an administrator requesting review participates in the subsequent di
       false,
     )
     request_merge_review(pool, alice, scope, mr, bob.id)
-    submit_merge_review(pool, bob, mr, Approve("First review"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      bob,
+      mr.number,
+      observed_range(mr),
+      Approve("First review"),
+    )
     assert_true(
       !thread_subscription(pool, admin, scope, mr.id, false).subscribed,
     )
@@ -316,7 +347,15 @@ async test "an administrator requesting review participates in the subsequent di
       thread_subscription(pool, admin, scope, mr.id, false).subscribed,
     )
     assert_eq(unread_notification_count(pool, admin), 0L)
-    submit_merge_review(pool, bob, mr, Approve("Reviewed"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      bob,
+      mr.number,
+      observed_range(mr),
+      Approve("Reviewed"),
+    )
     assert_eq(inbox_items(pool, admin, "unread", 1L)[0].kind, "approved")
     assert_eq(inbox_items(pool, alice, "unread", 1L)[0].kind, "approved")
   })

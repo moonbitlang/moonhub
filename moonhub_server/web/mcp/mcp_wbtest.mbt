@@ -1016,6 +1016,9 @@ async test "MCP merge requests preserve SHA guards discussions and execution app
       "number": Json("1"),
       "sha": Json(mr.head_sha.unwrap()),
       "target": Json(mr.target),
+      "merge_base_sha": Json(mr.merge_base_sha.unwrap()),
+      "check_generation": Json(mr.check_generation.to_string()),
+      "edit_version": Json("2"),
     })
     assert_true(data is { "result": { "isError": True, .. }, .. })
     let (status, _) = mcp_tool(port, execute, "moonhub_merge_merge_request", {
@@ -1023,6 +1026,9 @@ async test "MCP merge requests preserve SHA guards discussions and execution app
       "number": Json("1"),
       "sha": Json(mr.head_sha.unwrap()),
       "target": Json(mr.target),
+      "merge_base_sha": Json(mr.merge_base_sha.unwrap()),
+      "check_generation": Json(mr.check_generation.to_string()),
+      "edit_version": Json("2"),
     })
     assert_eq(status, 403)
     let (status, _) = mcp_tool(port, merge, "moonhub_approve_merge_checks", {
@@ -1067,6 +1073,9 @@ async test "MCP merge requests preserve SHA guards discussions and execution app
       "number": Json("1"),
       "sha": Json(mr.head_sha.unwrap()),
       "target": Json(mr.target),
+      "merge_base_sha": Json(mr.merge_base_sha.unwrap()),
+      "check_generation": Json(mr.check_generation.to_string()),
+      "edit_version": Json("2"),
     })
     assert_true(data is { "result": { "isError": True, .. }, .. })
     assert_eq(
@@ -1674,6 +1683,9 @@ async test "MCP merge submission requires the merge scope and creates the existi
       "repository": Json("alice/demo"),
       "number": Json("1"),
       "sha": Json(@gitops.branch_sha(dir, "mcp-merge")),
+      "merge_base_sha": Json(@gitops.branch_sha(dir, "master")),
+      "check_generation": Json("1"),
+      "edit_version": Json("1"),
       "target": Json("master"),
     })
     assert_eq(status, 200)

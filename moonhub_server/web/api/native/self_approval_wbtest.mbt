@@ -22,6 +22,7 @@ async test "MR API self approval shares branch policy without granting execution
     let body : Json = {
       "commit_id": mr.head_sha.unwrap(),
       "merge_base_sha": mr.merge_base_sha.unwrap(),
+      "check_generation": mr.check_generation.to_string(),
       "target": mr.target,
       "decision": "approved",
     }
@@ -88,6 +89,7 @@ async test "MR API self approval shares branch policy without granting execution
           Some({
             "commit_id": mr.head_sha.unwrap(),
             "merge_base_sha": mr.merge_base_sha.unwrap(),
+            "check_generation": mr.check_generation.to_string(),
             "target": mr.target,
             "decision": decision,
           }),
