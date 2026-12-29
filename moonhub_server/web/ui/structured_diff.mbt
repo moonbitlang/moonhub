@@ -153,7 +153,8 @@ pub fn render_structured_diff(
       } else {
         (manifest.head_sha, file.new_path)
       }
-      if file.path_error is None &&
+      if !repo_url.is_empty() &&
+        file.path_error is None &&
         file.old_mode != "160000" &&
         file.new_mode != "160000" &&
         @domain.valid_repo_path(path) {
