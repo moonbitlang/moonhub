@@ -333,3 +333,25 @@ async test "successful invitation submission returns to its list with distinct a
     assert_true(body.contains("data-delivery=\"pending\">Queued"))
   })
 }
+
+///|
+async test "anonymous homepage sets data-ui-enhanced before first paint to prevent filter-bar CLS" {
+  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+    ignore(@db_test.make_repository_public(pool))
+    let (response, html) = @web_testkit.http_get_path(port, "/")
+    assert_eq(response.code, 200)
+    assert_true(
+      html.contains(
+        "id=\"sidebar-preference\">document.documentElement.dataset.uiEnhanced='true';try{if(false&&localStorage.getItem('moonhub.sidebar')==='collapsed')",
+      ),
+      msg=html,
+    )
+    assert_true(html.contains("data-filter-control"), msg=html)
+    assert_true(
+      html.contains(
+        "onerror=\"document.documentElement.removeAttribute(&#39;data-ui-enhanced&#39;);document.documentElement.removeAttribute(&#39;data-sidebar-collapsed&#39;)\"",
+      ),
+      msg=html,
+    )
+  })
+}
