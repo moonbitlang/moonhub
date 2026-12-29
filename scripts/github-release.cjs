@@ -227,7 +227,10 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
         // Later attempts of the original run can be queued while this deployment is active.
         // Preserve the exact eligible attempt without changing the draft's candidate.
         const body = draft.body.trimEnd() + `\n\nRecovery source attempt: ${attempt}\n`;
-        const updated = api(`${repo}/releases/${draft.id}`, { method: 'PATCH', body: { body } });
+        // GitHub can assign an untagged placeholder when a draft PATCH omits its tag.
+        const updated = api(`${repo}/releases/${draft.id}`, {
+          method: 'PATCH', body: { body, tag_name: draft.tag_name, target_commitish: draft.target_commitish },
+        });
         assert.ok(updated.draft && updated.id === draft.id && updated.tag_name === draft.tag_name &&
           updated.target_commitish === draft.target_commitish && !updated.assets?.length && updated.body === body,
         'GitHub did not preserve the pending draft and its recovery attempt');
