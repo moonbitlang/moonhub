@@ -38,7 +38,8 @@ available operations.
 Only `--server`, `--token-file`, `--allow-http` and `--json` are global.
 Put action options after the action, as in
 `moonhub --json mr list -R owner/demo --status open`. Pass the observed
-revision to the action, as in `moonhub mr merge 12 --version 3`.
+head SHA and target branch to the action, as in
+`moonhub mr merge 12 --match-head-commit "$HEAD_SHA" --target main`.
 
 ## Authentication and repository selection
 
@@ -71,8 +72,8 @@ or credential.
 Only perform a write, CI execution, cancellation, SSH-key change, or merge when
 the user's request authorizes that action. For merge requests, inspect the
 current request and checks first. Merging requires manager access, passing
-branch rules, and the current version expected by the CLI or MCP tool. Creating
-an MR does not approve its CI checks. Reload current state after a stale-version
+branch rules, and the observed head SHA and target branch. Creating
+an MR does not approve its CI checks. Reload current state after a stale head, target or metadata
 error, then decide whether the requested action still applies.
 
 Use the CLI or MCP tool's structured output to confirm whether a requested

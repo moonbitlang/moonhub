@@ -1,6 +1,6 @@
 name = "hackwaly/moonhub"
 
-version = "0.3.2"
+version = "0.4.0"
 
 readme = "README.md"
 
@@ -16,7 +16,7 @@ import {
   "moonbitlang/async@0.22.9",
   "hackwaly/moonhub_shared_types@0.1.0",
   "hackwaly/moonhub_domain@0.1.1",
-  "hackwaly/moonhub_api@0.1.1",
+  "hackwaly/moonhub_api@0.2.0",
   "hackwaly/moonhub_diff_protocol@0.1.0",
   "hackwaly/moonhub_io@0.1.0",
 }
