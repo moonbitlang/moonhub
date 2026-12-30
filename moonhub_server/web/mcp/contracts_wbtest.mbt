@@ -36,130 +36,6 @@ test "all tools publish argument and success schemas" {
 }
 
 ///|
-async test "REST and MCP share issue data and distinguish omitted and cleared assignments" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
-    let alice = @identity.active_user_by_name(pool, "alice")
-    let write = @identity.create_access_token(pool, alice, "write", "write", 1)
-    let path = "/repos/alice/demo/issues"
-    let (status, issue) = @web_testkit.api_request(
-      port,
-      path,
-      write,
-      Some({ "title": "assign", "assignee": alice.id.to_string() }),
-      prefix="/-/api/v1",
-    )
-    assert_eq(status, 200)
-    guard issue
-      is {
-        "number": String(number),
-        "assignee": { "id": String(id), .. },
-        "edit_version": String(version),
-        ..
-      } else {
-      fail("assignment missing")
-    }
-    assert_eq(id, alice.id.to_string())
-    let (_, detail) = mcp_tool(port, write, "moonhub_get_issue", {
-      "repository": "alice/demo",
-      "number": number,
-    })
-    assert_true(
-      detail
-      is { "result": { "structuredContent": { "issue": other, .. }, .. }, .. } &&
-      other == issue,
-    )
-    let edit = path + "/" + number + "/edit"
-    let (_, renamed) = @web_testkit.api_request(
-      port,
-      edit,
-      write,
-      Some({ "edit_version": version, "title": "renamed" }),
-      prefix="/-/api/v1",
-    )
-    guard renamed
-      is {
-        "assignee": { "id": String(same), .. },
-        "edit_version": String(next),
-        ..
-      } else {
-      fail("lost assignment")
-    }
-    assert_eq(same, id)
-    let (_, cleared) = mcp_tool(port, write, "moonhub_edit_issue", {
-      "repository": "alice/demo",
-      "number": number,
-      "edit_version": next,
-      "assignee": null,
-    })
-    assert_true(
-      cleared
-      is { "result": { "structuredContent": { "assignee": Null, .. }, .. }, .. },
-    )
-    let (bad, _) = @web_testkit.api_request(
-      port,
-      path + "?assigned=invalid",
-      write,
-      None,
-      prefix="/-/api/v1",
-    )
-    assert_eq(bad, 400)
-    let (bad, _) = @web_testkit.api_request(
-      port,
-      path,
-      write,
-      Some({ "title": "bad", "assignee": "0" }),
-      prefix="/-/api/v1",
-    )
-    assert_eq(bad, 400)
-  })
-}
-
-///|
-/// Check the subset of JSON Schema emitted by output_schema, including nested
-/// required keys and every element of arrays returned by HTTP tools.
-fn conforms(schema : Json, value : Json) -> Bool {
-  guard schema is Object(rules) else { return false }
-  if rules.get("enum") is Some(Array(options)) {
-    return options.contains(value)
-  }
-  if rules.get("anyOf") is Some(Array(options)) {
-    return options.iter().any(option => conforms(option, value))
-  }
-  match (rules.get("type"), value) {
-    (Some(String("object")), Object(fields)) => {
-      if rules.get("required") is Some(Array(keys)) {
-        for key in keys {
-          guard key is String(k) && fields.contains(k) else { return false }
-        }
-      }
-      if rules.get("properties") is Some(Object(properties)) {
-        for key, child in properties {
-          if fields.get(key) is Some(v) && !conforms(child, v) {
-            return false
-          }
-        }
-      }
-      if rules.get("additionalProperties") is Some(child) {
-        for _, v in fields {
-          if !conforms(child, v) {
-            return false
-          }
-        }
-      }
-      true
-    }
-    (Some(String("array")), Array(items)) =>
-      rules.get("items") is Some(child) &&
-      items.iter().all(item => conforms(child, item))
-    (Some(String("integer")), Number(n, ..)) => n == n.to_int64().to_double()
-    (Some(String("boolean")), True | False)
-    | (Some(String("string")), String(_))
-    | (Some(String("null")), Null) => true
-    _ => false
-  }
-}
-
-///|
 test "all 50 output schemas accept encoded responses, alternative branches and tool errors" {
   let error = ToJson::to_json(@v1.ToolErrorResponse::{
     error: { status: 403, code: "forbidden", message: "Denied", },
@@ -172,25 +48,35 @@ test "all 50 output schemas accept encoded responses, alternative branches and t
     assert_eq(variants.length(), tool.outputs.length() + 1)
     for i, output in tool.outputs {
       let example = output.encoded_example()
-      guard conforms(variants[i], example) else { fail(tool.call.name()) }
+      guard @http_test.conforms(variants[i], example) else {
+        fail(tool.call.name())
+      }
       guard example is Object(fields) else { fail(tool.call.name()) }
       for key, _ in fields {
         let missing = fields.copy()
         missing.remove(key)
-        guard !conforms(variants[i], Json::object(missing)) else {
+        guard !@http_test.conforms(variants[i], Json::object(missing)) else {
           fail(tool.call.name() + " missing " + key)
         }
       }
     }
-    assert_true(conforms(schema, error))
+    assert_true(@http_test.conforms(schema, error))
     assert_false(
-      conforms(schema, { "error": { "message": "missing status and code" } }),
+      @http_test.conforms(schema, {
+        "error": { "message": "missing status and code" },
+      }),
     )
-    assert_false(conforms(schema, { "items": [false], "has_more": false }))
+    assert_false(
+      @http_test.conforms(schema, { "items": [false], "has_more": false }),
+    )
     if tool.call.name() == "moonhub_watch_run" ||
       tool.call.name() == "moonhub_wait_merge_request_checks" {
-      assert_false(conforms(schema, { "status": "blocked", "result": null }))
-      assert_true(conforms(schema, { "status": "timed_out", "result": null }))
+      assert_false(
+        @http_test.conforms(schema, { "status": "blocked", "result": null }),
+      )
+      assert_true(
+        @http_test.conforms(schema, { "status": "timed_out", "result": null }),
+      )
     }
   }
 }

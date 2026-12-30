@@ -1,6 +1,8 @@
 ///|
 async test "provider access forms preserve selected grants and require administrator CSRF" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, cookie) => {
+  @page_test.with_test_app(pipeline_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let cookie = sessions.admin
     let coordinator = @runtime.Coordinator::new(pool)
     let admin = @identity.active_user_by_name(pool, "admin")
     let token = "a".repeat(64)
@@ -14,31 +16,27 @@ async test "provider access forms preserve selected grants and require administr
     let route = "/-/admin/pipelines/providers/" +
       provider.id.to_string() +
       "/access"
-    let (page, body) = @web_testkit.http_get_path_with_cookie(
-      port, route, cookie,
-    )
+    let (page, body) = @http_test.http_get_path_with_cookie(port, route, cookie)
     assert_eq(page.code, 200)
     assert_eq(page.headers.get("cache-control"), Some("no-store"))
     assert_true(body.contains("value=\"selected\" selected"))
     assert_true(body.contains("value=\"alice/demo\""))
-    let csrf = @web_testkit.extract_attr(
-      body, "name=\"csrf_token\"", "value=\"",
-    )
-    let (denied, _) = @web_testkit.http_get_path_with_cookie(port, route, alice)
+    let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+    let (denied, _) = @http_test.http_get_path_with_cookie(port, route, alice)
     assert_eq(denied.code, 403)
-    let (denied_post, _) = @web_testkit.http_post_path_with_cookie(
+    let (denied_post, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&scope=all",
       alice,
     )
     assert_eq(denied_post.code, 403)
-    let (missing_csrf, _) = @web_testkit.http_post_path_with_cookie(
+    let (missing_csrf, _) = @http_test.http_post_path_with_cookie(
       port, route, "scope=all", cookie,
     )
     assert_eq(missing_csrf.code, 403)
     for invalid in ["unknown", ""] {
-      let (response, _) = @web_testkit.http_post_path_with_cookie(
+      let (response, _) = @http_test.http_post_path_with_cookie(
         port,
         route,
         "csrf_token=" + csrf + "&scope=" + invalid,
@@ -50,7 +48,7 @@ async test "provider access forms preserve selected grants and require administr
         @runtime.ProviderScope::parse("selected"),
       )
     }
-    let (invalid, invalid_body) = @web_testkit.http_post_path_with_cookie(
+    let (invalid, invalid_body) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&scope=selected&repositories=alice/%3Cbad%3E",
@@ -60,7 +58,7 @@ async test "provider access forms preserve selected grants and require administr
     assert_true(invalid_body.contains("value=\"alice/&lt;bad&gt;\""))
     assert_eq(coordinator.list_providers(admin)[0].repositories, ["alice/demo"])
     coordinator.set_provider_paused(admin, provider.id, true)
-    let (shared, _) = @web_testkit.http_post_path_with_cookie(
+    let (shared, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&scope=all&repositories=alice/demo",
@@ -71,7 +69,7 @@ async test "provider access forms preserve selected grants and require administr
     assert_eq(current.scope, @runtime.ProviderScope::parse("all"))
     assert_true(current.repositories.is_empty())
     assert_true(current.paused)
-    let (_, listing) = @web_testkit.http_get_path_with_cookie(
+    let (_, listing) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/pipelines/providers?scope_saved=1", cookie,
     )
     assert_true(listing.contains("Provider access saved."))
@@ -95,7 +93,7 @@ async test "provider access forms preserve selected grants and require administr
       })
       is None,
     )
-    let (selected, _) = @web_testkit.http_post_path_with_cookie(
+    let (selected, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&scope=selected&repositories=alice/public",
@@ -106,14 +104,14 @@ async test "provider access forms preserve selected grants and require administr
       "alice/public",
     ])
     coordinator.revoke_provider(admin, provider.id)
-    let (revoked, _) = @web_testkit.http_post_path_with_cookie(
+    let (revoked, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&scope=all",
       cookie,
     )
     assert_eq(revoked.code, 404)
-    let (_, revoked_list) = @web_testkit.http_get_path_with_cookie(
+    let (_, revoked_list) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/pipelines/providers", cookie,
     )
     assert_false(revoked_list.contains(route))
@@ -122,16 +120,15 @@ async test "provider access forms preserve selected grants and require administr
 
 ///|
 async test "create provider supports explicit shared scope and defaults to selected" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, cookie) => {
+  @page_test.with_test_app(pipeline_module, (port, pool, sessions) => {
+    let cookie = sessions.admin
     let coordinator = @runtime.Coordinator::new(pool)
     let admin = @identity.active_user_by_name(pool, "admin")
-    let (_, body) = @web_testkit.http_get_path_with_cookie(
+    let (_, body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/pipelines/providers", cookie,
     )
-    let csrf = @web_testkit.extract_attr(
-      body, "name=\"csrf_token\"", "value=\"",
-    )
-    let (invalid, invalid_body) = @web_testkit.http_post_path_with_cookie(
+    let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+    let (invalid, invalid_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/pipelines/providers",
       "csrf_token=" + csrf + "&name=preserved&labels=linux&scope=all",
@@ -141,7 +138,7 @@ async test "create provider supports explicit shared scope and defaults to selec
     assert_true(invalid_body.contains("value=\"preserved\""))
     assert_true(invalid_body.contains("value=\"all\" selected"))
     for fields in ["&name=selected", "&name=shared&scope=all"] {
-      let (created, _) = @web_testkit.http_post_path_with_cookie(
+      let (created, _) = @http_test.http_post_path_with_cookie(
         port,
         "/-/admin/pipelines/providers",
         "csrf_token=" + csrf + "&labels=self-hosted,linux" + fields,
@@ -158,8 +155,10 @@ async test "create provider supports explicit shared scope and defaults to selec
 ///|
 async test "pipeline page explains no grant then no provider contact without leaking grants" {
   @test_support.with_git_test_repo((root, _) => {
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, alice, _, _) => {
+    @page_test.with_test_app(
+      pipeline_module,
+      (port, pool, sessions) => {
+        let alice = sessions.alice
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         ignore(
           @test_support.workflow_commit(
@@ -182,7 +181,7 @@ async test "pipeline page explains no grant then no provider contact without lea
           ["self-hosted", "linux"],
           [{ owner: "alice", name: "public", }],
         )
-        let (response, body) = @web_testkit.http_get_path_with_cookie(
+        let (response, body) = @http_test.http_get_path_with_cookie(
           port, "/alice/demo/pipelines/1", alice,
         )
         assert_eq(response.code, 200)
@@ -197,7 +196,7 @@ async test "pipeline page explains no grant then no provider contact without lea
           @runtime.ProviderScope::parse("all"),
           [],
         )
-        let (_, updated) = @web_testkit.http_get_path_with_cookie(
+        let (_, updated) = @http_test.http_get_path_with_cookie(
           port, "/alice/demo/pipelines/1", alice,
         )
         assert_true(

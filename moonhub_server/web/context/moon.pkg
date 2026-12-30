@@ -1,5 +1,6 @@
 import {
   "hackwaly/moonhub_server/database/test_support" @db_test,
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
 } for "wbtest"
 
 import {
@@ -27,10 +28,7 @@ import {
 }
 
 import {
-  "hackwaly/moonhub_server/collaboration",
-  "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/web/assets" @web_assets,
-  "hackwaly/moonhub_server/web/testkit" @web_testkit,
   "moonbitlang/async/fs",
 } for "wbtest"
 

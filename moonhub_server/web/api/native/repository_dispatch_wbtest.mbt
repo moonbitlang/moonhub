@@ -1,6 +1,6 @@
 ///|
 async test "repository dispatch requires execution authority snapshots payload and deduplicates across repeated native requests" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     ignore(@db_test.restore_default_branch(pool))
@@ -24,16 +24,10 @@ async test "repository dispatch requires execution authority snapshots payload a
     }
     let route = "/repos/alice/demo/dispatches"
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        write,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, write, Some(body), prefix="/-/api/v1").0,
       403,
     )
-    let (status, accepted) = @web_testkit.api_request(
+    let (status, accepted) = @http_test.api_request(
       port,
       route,
       execute,
@@ -53,7 +47,7 @@ async test "repository dispatch requires execution authority snapshots payload a
     assert_eq(response.code, 200)
     assert_eq(@json.parse(client.read_all().text()), accepted)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         execute,
@@ -77,7 +71,7 @@ async test "repository dispatch requires execution authority snapshots payload a
       is Some({ "flag": true, "items": ["one", 2], .. }),
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         execute,
@@ -89,7 +83,7 @@ async test "repository dispatch requires execution authority snapshots payload a
     assert_true(@pipeline.run_next_workflow_event(pool, root))
     assert_eq(@runtime.list_runs(pool, actor, repo).length(), 1)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         execute,

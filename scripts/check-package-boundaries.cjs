@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
+const { fixture, webTestViolations } = require('./web-test-boundaries.cjs');
+require('./web-test-boundaries-test.cjs');
 const db = require('./database-boundaries.cjs');
 require('./database-boundaries-test.cjs');
 const root = path.resolve(__dirname, '..');
@@ -59,8 +61,9 @@ const packageRules = {
       'diff/compute', 'git_transport', 'gitops', 'identity', 'mail', 'pipeline',
       'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'pipeline/workflow',
       'releases', 'repository', 'ssh', 'storage', 'test_support', 'web', 'web/api/common',
-      'web/api/github', 'web/api/native', 'web/assets', 'web/client', 'web/context',
+      'web/api/github', 'web/api/native', 'web/assembly', 'web/assets', 'web/client', 'web/context',
       'web/commands', 'web/dto', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/spa', 'web/testkit',
+      'web/testkit/http', 'web/testkit/page', 'web/testkit/repository', 'web/testkit/browser',
       'web/ui', 'web/views/account', 'web/views/attachments', 'web/views/auth',
       'web/views/issues', 'web/views/merge_requests', 'web/views/namespaces',
       'web/views/notifications', 'web/views/pipelines', 'web/views/releases',
@@ -119,7 +122,7 @@ const packageRules = {
       web: [
         'attachments', 'collaboration', 'config', 'database', 'domain', 'gitops', 'identity',
         'mail', 'pipeline', 'pipeline/oidc', 'pipeline/results', 'pipeline/runtime', 'releases',
-        'repository', 'storage', 'web/api/github', 'web/api/native', 'web/assets', 'web/client',
+        'repository', 'storage', 'web/api/github', 'web/api/native', 'web/assembly', 'web/assets', 'web/client',
         'web/context', 'web/git_http', 'web/mcp', 'web/pipeline_api', 'web/views/account',
         'web/views/attachments', 'web/views/auth', 'web/views/issues', 'web/views/merge_requests',
         'web/views/namespaces', 'web/views/notifications', 'web/views/pipelines',
@@ -177,11 +180,17 @@ const packageRules = {
         'domain', 'database', 'identity', 'repository', 'pipeline', 'pipeline/runtime', 'pipeline/results', 'pipeline/protocol',
         'pipeline/environment', 'web/assets', 'web/context', 'web/ui',
       ],
+      'web/assembly': ['web/assets', 'web/context', 'collaboration', 'identity', 'repository'],
       'web/testkit': [
-        'database/test_support',
-        'domain', 'database', 'gitops', 'identity', 'repository', 'releases', 'test_support', 'web',
-        'web/context', 'web/views/repositories',
+        'database/test_support', 'domain', 'database', 'identity', 'repository',
+        'web/context', 'web/testkit/http',
       ],
+      'web/testkit/http': [],
+      'web/testkit/page': [
+        'database', 'repository', 'web/context', 'web/assembly', 'web/testkit',
+      ],
+      'web/testkit/repository': ['web/assembly', 'pipeline/runtime', 'releases', 'database', 'gitops', 'test_support', 'web/context', 'web/testkit'],
+      'web/testkit/browser': ['web/assembly', 'gitops', 'releases', 'web/context', 'web/testkit'],
     },
   },
   runner: {
@@ -216,7 +225,7 @@ const packageRules = {
   io: { allowed: ['filelock', 'client'], edges: {} },
 };
 
-const failures = [];
+const failures = webTestViolations(graphs.server);
 for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
   const graph = graphs[moduleKey];
   const local = packages[moduleKey];
@@ -239,7 +248,7 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     if (local.has(edge.to) && production && !rules.edges[from]?.includes(target.rel)) {
       failures.push(`${moduleName}/${from || '(root)'} must not import ${target.rel || '(root)'} in production`);
     }
-    if (production && local.has(edge.to) && ['test_support', 'web/testkit'].includes(target.rel) && from !== 'web/testkit') {
+    if (production && local.has(edge.to) && target.rel === 'test_support' && !fixture(from)) {
       failures.push(`${moduleName}/${from || '(root)'} must not import test fixtures in production`);
     }
     const external = {

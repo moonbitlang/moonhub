@@ -1,6 +1,6 @@
 ///|
 async test "branch protection API enforces scopes and applies complete policies" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, alice, "read", "read", 1)
@@ -23,11 +23,11 @@ async test "branch protection API enforces scopes and applies complete policies"
       ],
     }
     assert_eq(
-      @web_testkit.api_request(port, endpoint, "", None, prefix="/-/api/v1").0,
+      @http_test.api_request(port, endpoint, "", None, prefix="/-/api/v1").0,
       401,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         endpoint,
         member_token,
@@ -38,7 +38,7 @@ async test "branch protection API enforces scopes and applies complete policies"
     )
     ignore(@db_test.add_bob_to_alice(pool))
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         endpoint,
         member_token,
@@ -48,7 +48,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         target,
         member_token,
@@ -58,7 +58,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         target,
         member_token,
@@ -69,17 +69,11 @@ async test "branch protection API enforces scopes and applies complete policies"
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        target,
-        read,
-        Some(rule),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, target, read, Some(rule), prefix="/-/api/v1").0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         target,
         read,
@@ -89,7 +83,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       ).0,
       403,
     )
-    let (status, empty) = @web_testkit.api_request(
+    let (status, empty) = @http_test.api_request(
       port,
       endpoint,
       read,
@@ -108,7 +102,7 @@ async test "branch protection API enforces scopes and applies complete policies"
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, alice, "Protected target", "", "feature", branch, false,
     )
-    let (status, created) = @web_testkit.api_request(
+    let (status, created) = @http_test.api_request(
       port,
       target,
       write,
@@ -119,7 +113,7 @@ async test "branch protection API enforces scopes and applies complete policies"
     assert_true(
       created is { "branch": String("release/stable"), "protected": True, .. },
     )
-    let (status, listed) = @web_testkit.api_request(
+    let (status, listed) = @http_test.api_request(
       port,
       endpoint,
       read,
@@ -164,7 +158,7 @@ async test "branch protection API enforces scopes and applies complete policies"
     assert_true(generation > mr.check_generation)
 
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         target,
         write,
@@ -174,7 +168,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       400,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         endpoint + "?branch=release%00stable",
         write,
@@ -184,7 +178,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       400,
     )
     assert_eq(
-      @web_testkit.api_request(port, endpoint, read, None, prefix="/-/api/v1").1,
+      @http_test.api_request(port, endpoint, read, None, prefix="/-/api/v1").1,
       listed,
     )
     let replacement : Json = {
@@ -195,7 +189,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       ],
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         target,
         write,
@@ -205,7 +199,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         target + "&branch=master",
         write,
@@ -216,7 +210,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       400,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         endpoint + "?branch=release%FFstable",
         write,
@@ -225,7 +219,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       ).0,
       400,
     )
-    let (_, replaced) = @web_testkit.api_request(
+    let (_, replaced) = @http_test.api_request(
       port,
       endpoint,
       read,
@@ -252,7 +246,7 @@ async test "branch protection API enforces scopes and applies complete policies"
         ..
       },
     )
-    let (status, removed) = @web_testkit.api_request(
+    let (status, removed) = @http_test.api_request(
       port,
       target,
       write,
@@ -265,7 +259,7 @@ async test "branch protection API enforces scopes and applies complete policies"
       removed is { "branch": String("release/stable"), "protected": False, .. },
     )
     assert_eq(
-      @web_testkit.api_request(port, endpoint, read, None, prefix="/-/api/v1").1,
+      @http_test.api_request(port, endpoint, read, None, prefix="/-/api/v1").1,
       empty,
     )
     @collaboration.check_received_ref_rules(pool, scope, update)
@@ -285,8 +279,9 @@ async test "branch protection API enforces scopes and applies complete policies"
 ///|
 async test "branch protection checks token revocation at the policy write" {
   let started = @async.Semaphore(1, initial_value=0)
-  @web_testkit.with_repository_test_app(
-    (port, pool, _, _, _) => {
+  @web_testkit.with_server(
+    native_test_module,
+    (port, pool, _) => {
       let alice = @identity.active_user_by_name(pool, "alice")
       let token = @identity.create_access_token(
         pool, alice, "writer", "write", 1,
@@ -310,7 +305,7 @@ async test "branch protection checks token revocation at the policy write" {
         401,
       )
       let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
-      let (_, rules) = @web_testkit.api_request(
+      let (_, rules) = @http_test.api_request(
         port,
         endpoint,
         read,
@@ -325,7 +320,7 @@ async test "branch protection checks token revocation at the policy write" {
 
 ///|
 async test "merge queue API preserves rules across older clients and binds removal to the entry" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(
       pool, alice, "queue settings", "write", 1,
@@ -353,20 +348,14 @@ async test "merge queue API preserves rules across older clients and binds remov
       "maximum_batch": 2,
     }
     assert_eq(
-      @web_testkit.api_request(port, endpoint, write, Some(Json(rule)), prefix~).0,
+      @http_test.api_request(port, endpoint, write, Some(Json(rule)), prefix~).0,
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        endpoint,
-        write,
-        Some(Json(fields)),
-        prefix~,
-      ).0,
+      @http_test.api_request(port, endpoint, write, Some(Json(fields)), prefix~).0,
       200,
     )
-    let (_, configuration) = @web_testkit.api_request(
+    let (_, configuration) = @http_test.api_request(
       port,
       "/repos/alice/demo/branch-protection",
       read,
@@ -415,11 +404,11 @@ async test "merge queue API preserves rules across older clients and binds remov
     let mr_path = "/repos/alice/demo/mrs/\{mr.number}"
     let body : Json? = Some({ "version": mr.version.to_string() })
     assert_eq(
-      @web_testkit.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
+      @http_test.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         mr_path + "/approve-checks",
         execute,
@@ -429,11 +418,11 @@ async test "merge queue API preserves rules across older clients and binds remov
       200,
     )
     assert_eq(
-      @web_testkit.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
+      @http_test.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
       200,
     )
     let queue = "/repos/alice/demo/merge-queue?branch=master"
-    let (status, payload) = @web_testkit.api_request(
+    let (status, payload) = @http_test.api_request(
       port,
       queue,
       read,
@@ -450,14 +439,14 @@ async test "merge queue API preserves rules across older clients and binds remov
     }
     let body : Json? = Some({ "queue_entry": entry })
     assert_eq(
-      @web_testkit.api_request(port, mr_path + "/dequeue", read, body, prefix~).0,
+      @http_test.api_request(port, mr_path + "/dequeue", read, body, prefix~).0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(port, mr_path + "/dequeue", write, body, prefix~).0,
+      @http_test.api_request(port, mr_path + "/dequeue", write, body, prefix~).0,
       200,
     )
-    let (stale, error) = @web_testkit.api_request(
+    let (stale, error) = @http_test.api_request(
       port,
       mr_path + "/dequeue",
       write,
@@ -469,7 +458,7 @@ async test "merge queue API preserves rules across older clients and binds remov
       error is { "error": { "code": String("stale_version"), .. }, .. },
     )
     assert_true(
-      @web_testkit.api_request(port, queue, read, None, prefix~).1
+      @http_test.api_request(port, queue, read, None, prefix~).1
       is { "items": [], .. },
     )
   })

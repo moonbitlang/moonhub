@@ -67,7 +67,12 @@ executable. The CLI does not depend on server or runner modules.
 | `web/views/*` | Feature-specific routes, request handling, rendering and HTTP tests |
 | `database/test_support` | Disposable PostgreSQL databases, typed test data and database error simulation |
 | `test_support` | Git fixtures, mock import transport, SMTP server and cross-component setup |
-| `web/testkit` | Shared HTTP clients, cookies and application fixtures for Web tests |
+| `web/assembly` | HTTP middleware order, asset providers and repository authorization policy |
+| `web/testkit` | Per-test PostgreSQL, named sessions, listener and application lifetime |
+| `web/testkit/http` | HTTP clients, form tokens, headers and response parsing |
+| `web/testkit/page` | Explicit page modules with production middleware |
+| `web/testkit/repository` | Disposable Git clones and optional Git, Diff, Release and machine API services |
+| `web/testkit/browser` | Read-only public repository catalog with an explicit access policy |
 
 The page packages are grouped by feature, not by individual URL:
 
@@ -97,7 +102,12 @@ web/
     pipelines/
     releases/
     notifications/
+  assembly/
   testkit/
+    http/
+    page/
+    repository/
+    browser/
 ```
 
 Each `views/*` directory has its own `moon.pkg` and tests. Related list, detail,
@@ -200,17 +210,28 @@ driver and row representation are opaque outside `database`. Collaboration
 queries return typed results; routes and views do not construct SQL or decode
 database rows. SQL select fragments and row decoders remain package-private.
 
-Page packages depend on business services and shared Web infrastructure, never
-on other page packages or the application composition package in production.
-Shared rendering belongs in `web/ui`, not in a sibling page package.
+Page packages depend on business services and shared Web infrastructure.
+They cannot depend on sibling pages or the full application, including through
+test helpers. Shared rendering belongs in `web/ui`. API adapters are likewise
+independent. Cross-page and cross-protocol HTTP tests live in `web/*_wbtest.mbt`.
+Only those tests assemble the production `app_module`.
 
-Production packages never import `database/test_support`, `test_support` or
-`web/testkit`. Use test imports for these packages. Both fixture packages can
-use `database/test_support` as `@db_test`. The Web testkit also reuses
-`test_support`. Business tests do not import Web packages or start an
-HTTP server. Tests that exercise routes, cookies, CSRF or HTML live beside their
-page feature, even when they span services. HTTP fixtures can compose the full
-application to exercise integrations without coupling production page packages.
+Production packages never import `database/test_support`, `test_support` or any
+`web/testkit` package. Use test imports for fixtures. Within fixture source,
+only `test_support` and the root `web/testkit` may use `database/test_support`
+as `@db_test`. Business tests do not import Web packages or start an HTTP server.
+
+Feature tests pass a Moonback module to `@page_test.with_test_app`. Its callback
+receives the port, database and a fresh `TestSessions` with `alice`, `bob` and
+`admin` cookies. The page fixture installs the same metrics, security headers,
+error handling, authentication, login gate and repository authorization policy
+as production. Use the seeded database alone for ordinary issue operations.
+For writes to Git, pass `@page_test.pages(feature)` or a protocol module to
+`@repo_test.with_repository_test_app`. It owns one private clone per invocation.
+The read-only browser fixture is limited to a seeded public catalog. Permission
+tests use authenticated fixtures and exercise the actual access policy.
+See [Web test measurement and migration](web-testing.md) for the inventory,
+resource guard and focused validation commands.
 
 Check the compiler-resolved graph (including test import kinds) with:
 
@@ -425,7 +446,7 @@ The frontend build generates the ignored `assets/` directory and icon CSS.
 Web tests need these assets; build them after cloning and rebuild after changing
 frontend sources or dependencies. Business package tests do not need them.
 
-The shared fixtures create in-memory databases and temporary Git repositories.
+The shared fixtures use disposable PostgreSQL databases and create temporary Git repositories on demand.
 Service tests do not need a configured deployment. HTTP tests use ephemeral
 loopback ports. Tests retain existing authorization, initialization, concurrency,
 recovery and error-redaction coverage, plus DI failure/isolation checks and
@@ -464,7 +485,7 @@ An injected Release service lets GraphQL initialize without a repository root.
 MCP has its own assembly. Configured service instances retain their clocks and
 storage settings; adapter initialization obtains resources through `ctx.require`.
 Cross-protocol integration tests live in `web`; shared HTTP test requests in
-`web/testkit` always specify the prefix.
+`web/testkit/http` always specify the prefix.
 
 Runtime's Checks interface accepts `CheckRunWrite` and returns `CheckRun` or
 `CheckRunPage`, with an Int64 total. Results returns `ArtifactSummary` values

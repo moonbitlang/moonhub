@@ -1,6 +1,6 @@
 ///|
 async test "secret API requires write scope and repository management returns metadata only and rejects stale writes" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, alice, "read", "read", 1)
@@ -14,17 +14,11 @@ async test "secret API requires write scope and repository management returns me
       "version": "0",
     }
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        read,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, read, Some(body), prefix="/-/api/v1").0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         outside,
@@ -33,7 +27,7 @@ async test "secret API requires write scope and repository management returns me
       ).0,
       404,
     )
-    let (status, result) = @web_testkit.api_request(
+    let (status, result) = @http_test.api_request(
       port,
       route,
       write,
@@ -44,7 +38,7 @@ async test "secret API requires write scope and repository management returns me
     assert_true(result is { "name": String("TOKEN"), .. })
     assert_true(!result.stringify().contains("api-private-value"))
     assert_true(!(result is { "value": _, .. }))
-    let (_, listed) = @web_testkit.api_request(
+    let (_, listed) = @http_test.api_request(
       port,
       "/repos/alice/demo/secrets",
       read,
@@ -53,19 +47,13 @@ async test "secret API requires write scope and repository management returns me
     )
     assert_true(!listed.stringify().contains("api-private-value"))
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        write,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, write, Some(body), prefix="/-/api/v1").0,
       409,
     )
     guard result is { "version": String(version), .. } else {
       fail("missing revision")
     }
-    let (saved, rotated) = @web_testkit.api_request(
+    let (saved, rotated) = @http_test.api_request(
       port,
       route,
       write,
@@ -79,7 +67,7 @@ async test "secret API requires write scope and repository management returns me
     )
     assert_eq(saved, 200)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/delete",
         write,
@@ -92,7 +80,7 @@ async test "secret API requires write scope and repository management returns me
       fail("missing revision")
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/delete",
         write,
@@ -108,8 +96,9 @@ async test "secret API requires write scope and repository management returns me
 async test "secret API binds scope before reading a delayed JSON body" {
   for rebuild in [false, true] {
     let started = @async.Semaphore(1, initial_value=0)
-    @web_testkit.with_repository_test_app(
-      (port, pool, root, _, _) => {
+    @repo_test.with_repository_test_app(
+      native_test_module,
+      (port, pool, root, _) => {
         let actor = @identity.active_user_by_name(pool, "alice")
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         let scope = @repository.repository_scope(pool, actor, repo)
@@ -122,7 +111,7 @@ async test "secret API binds scope before reading a delayed JSON body" {
           "workflow": ".github/workflows/build.yml",
           "version": "0",
         }
-        let (response, body) = @web_testkit.partial_body_request(
+        let (response, body) = @http_test.partial_body_request(
           port,
           "/-/api/v1/repos/alice/demo/secrets/TOKEN",
           payload.stringify(),

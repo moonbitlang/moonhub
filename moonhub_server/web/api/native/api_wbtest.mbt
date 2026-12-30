@@ -1,6 +1,12 @@
 ///|
 async test "user API token authentication scope repository isolation and version bound writes" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice_cookie, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice_cookie = sessions.alice
     let alice = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")
     let bob = @identity.active_user_by_name(pool, "bob")
@@ -12,7 +18,7 @@ async test "user API token authentication scope repository isolation and version
     let outsider = @identity.create_access_token(
       pool, bob, "outside", "read", 1,
     )
-    let (status, _) = @web_testkit.api_request(
+    let (status, _) = @http_test.api_request(
       port,
       "/user",
       read,
@@ -20,7 +26,7 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(status, 200)
-    let (outside, outside_error) = @web_testkit.api_request(
+    let (outside, outside_error) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs",
       outsider,
@@ -31,11 +37,11 @@ async test "user API token authentication scope repository isolation and version
     assert_true(
       outside_error is { "error": { "code": String("not_found"), .. }, .. },
     )
-    let (cookie, _) = @web_testkit.http_get_path_with_cookie(
+    let (cookie, _) = @http_test.http_get_path_with_cookie(
       port, "/-/api/v1/user", alice_cookie,
     )
     assert_eq(cookie.code, 401)
-    let (denied, denied_error) = @web_testkit.api_request(
+    let (denied, denied_error) = @http_test.api_request(
       port,
       "/repos/alice/demo/issues",
       read,
@@ -46,7 +52,7 @@ async test "user API token authentication scope repository isolation and version
     assert_true(
       denied_error is { "error": { "code": String("forbidden"), .. }, .. },
     )
-    let (created, json) = @web_testkit.api_request(
+    let (created, json) = @http_test.api_request(
       port,
       "/repos/alice/demo/issues",
       write,
@@ -55,7 +61,7 @@ async test "user API token authentication scope repository isolation and version
     )
     assert_eq(created, 200)
     assert_true(json is { "number": String("1"), .. })
-    let (stale_issue, issue_error) = @web_testkit.api_request(
+    let (stale_issue, issue_error) = @http_test.api_request(
       port,
       "/repos/alice/demo/issues/1/close",
       write,
@@ -75,7 +81,7 @@ async test "user API token authentication scope repository isolation and version
         "cli\n",
       ),
     )
-    let (created, mr) = @web_testkit.api_request(
+    let (created, mr) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs",
       write,
@@ -84,7 +90,7 @@ async test "user API token authentication scope repository isolation and version
     )
     assert_eq(created, 200)
     assert_true(mr is { "version": String("1"), .. })
-    let (approved, _) = @web_testkit.api_request(
+    let (approved, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/review",
       reviewer,
@@ -92,7 +98,7 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(approved, 200)
-    let (stale, error) = @web_testkit.api_request(
+    let (stale, error) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/review",
       reviewer,
@@ -103,7 +109,7 @@ async test "user API token authentication scope repository isolation and version
     assert_true(
       error is { "error": { "code": String("stale_version"), .. }, .. },
     )
-    let (execute_denied, _) = @web_testkit.api_request(
+    let (execute_denied, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/approve-checks",
       write,
@@ -111,7 +117,7 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(execute_denied, 403)
-    let (merge_denied, _) = @web_testkit.api_request(
+    let (merge_denied, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/merge",
       write,
@@ -119,7 +125,7 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(merge_denied, 403)
-    let (unknown_field, _) = @web_testkit.api_request(
+    let (unknown_field, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/issues",
       write,
@@ -127,7 +133,7 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(unknown_field, 400)
-    let (inbox, _) = @web_testkit.api_request(
+    let (inbox, _) = @http_test.api_request(
       port,
       "/inbox",
       write,
@@ -140,7 +146,7 @@ async test "user API token authentication scope repository isolation and version
       alice,
       @identity.access_tokens(pool, alice)[0].id,
     )
-    let (revoked, revoked_error) = @web_testkit.api_request(
+    let (revoked, revoked_error) = @http_test.api_request(
       port,
       "/user",
       write,
@@ -156,7 +162,7 @@ async test "user API token authentication scope repository isolation and version
 
 ///|
 async test "write tokens cannot implicitly approve MR execution and cancelled runs stay authorized" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, alice, "write", "write", 1)
     let execute = @identity.create_access_token(
@@ -196,7 +202,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         merge_queue: Clear,
       }),
     )
-    let (created, _) = @web_testkit.api_request(
+    let (created, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs",
       write,
@@ -219,7 +225,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     let (status, checks) = pool.with_transaction(tx => {
       tx.lock(Schedule(1L))
       @async.with_timeout(5000, () => {
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           checks_path,
           read,
@@ -242,7 +248,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    let (gated, _) = @web_testkit.api_request(
+    let (gated, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/merge",
       merge,
@@ -250,7 +256,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       prefix="/-/api/v1",
     )
     assert_eq(gated, 400)
-    let (approved, _) = @web_testkit.api_request(
+    let (approved, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/approve-checks",
       execute,
@@ -258,7 +264,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       prefix="/-/api/v1",
     )
     assert_eq(approved, 200)
-    let (_, checks) = @web_testkit.api_request(
+    let (_, checks) = @http_test.api_request(
       port,
       checks_path,
       read,
@@ -279,7 +285,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     ignore(
       @db_test.fail_workflow_check(pool, mr.id, ".github/workflows/verify.yml"),
     )
-    let (_, checks) = @web_testkit.api_request(
+    let (_, checks) = @http_test.api_request(
       port,
       checks_path,
       read,
@@ -298,7 +304,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       },
     )
     ignore(@db_test.succeed_workflow_checks(pool, mr.id))
-    let (_, checks) = @web_testkit.api_request(
+    let (_, checks) = @http_test.api_request(
       port,
       checks_path,
       read,
@@ -330,7 +336,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       "committed",
       updates,
     )
-    let (_, checks) = @web_testkit.api_request(
+    let (_, checks) = @http_test.api_request(
       port,
       checks_path,
       read,
@@ -385,7 +391,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
       ),
     )
-    let (_, checks) = @web_testkit.api_request(
+    let (_, checks) = @http_test.api_request(
       port,
       checks_path,
       read,
@@ -405,7 +411,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       },
     )
 
-    let (created, run) = @web_testkit.api_request(
+    let (created, run) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       execute,
@@ -427,7 +433,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    let (_, detail) = @web_testkit.api_request(
+    let (_, detail) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/" + number,
       execute,
@@ -444,7 +450,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    let (cancelled, _) = @web_testkit.api_request(
+    let (cancelled, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/\{number}/cancel",
       execute,
@@ -452,7 +458,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       prefix="/-/api/v1",
     )
     assert_eq(cancelled, 200)
-    let (rerun, again) = @web_testkit.api_request(
+    let (rerun, again) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/\{number}/rerun",
       execute,
@@ -467,7 +473,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       again is { "run_id": String(id), "run_attempt": "2", .. } &&
       id == public_id,
     )
-    let (_, history) = @web_testkit.api_request(
+    let (_, history) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/" + number,
       execute,
@@ -477,7 +483,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     assert_true(
       history is { "attempts": Array(attempts), .. } && attempts.length() == 2,
     )
-    let (invalid, _) = @web_testkit.api_request(
+    let (invalid, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/" + number + "/rerun",
       execute,
@@ -490,7 +496,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
 
 ///|
 async test "optional pull request discovery cannot turn API write permission into execution authority" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
     let execute = @identity.create_access_token(
@@ -517,7 +523,7 @@ async test "optional pull request discovery cannot turn API write permission int
       ),
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs",
         write,
@@ -533,7 +539,7 @@ async test "optional pull request discovery cannot turn API write permission int
       "awaiting_approval",
     )
     assert_true(@runtime.list_runs(pool, actor, repo).is_empty())
-    let (status, json) = @web_testkit.api_request(
+    let (status, json) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/checks",
       write,
@@ -551,7 +557,7 @@ async test "optional pull request discovery cannot turn API write permission int
       },
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs/1/approve-checks",
         write,
@@ -561,7 +567,7 @@ async test "optional pull request discovery cannot turn API write permission int
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs/1/approve-checks",
         execute,
@@ -578,7 +584,7 @@ async test "optional pull request discovery cannot turn API write permission int
 
 ///|
 async test "API reopen observes closed source updates before a later push synchronizes" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -598,7 +604,7 @@ async test "API reopen observes closed source updates before a later push synchr
       preserve_files=true,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs",
         write,
@@ -612,7 +618,7 @@ async test "API reopen observes closed source updates before a later push synchr
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs/1/close",
         write,
@@ -630,7 +636,7 @@ async test "API reopen observes closed source updates before a later push synchr
     )
     ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/api"]))
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs/1/reopen",
         write,
@@ -647,7 +653,7 @@ async test "API reopen observes closed source updates before a later push synchr
       @gitops.merge_git(dir, ["update-ref", "refs/heads/api", closed_source]),
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs/1/reopen",
         write,

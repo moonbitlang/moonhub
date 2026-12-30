@@ -1,6 +1,6 @@
 ///|
 async test "job PR metadata and owned check writes enforce scopes commit identity lifetime on the compatibility surface" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(github_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, actor, repo)
@@ -79,7 +79,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
         assert_eq(a.version, 20)
       }
       for prefix in ["/api/v3"] {
-        let (status, _) = @web_testkit.api_request(
+        let (status, _) = @http_test.api_request(
           port,
           "/repos/alice/demo/pulls/" + mr.number.to_string(),
           token,
@@ -94,7 +94,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           "status": "in_progress",
           "output": { "title": "Coverage", "summary": "## report " + token },
         }
-        let (status, created) = @web_testkit.api_request(
+        let (status, created) = @http_test.api_request(
           port,
           "/repos/alice/demo/check-runs",
           token,
@@ -117,7 +117,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           let check_id = check_id.to_int64()
           assert_false(created.stringify().contains(token))
           let route = "/repos/alice/demo/check-runs/" + check_id.to_string()
-          let (status, unchanged) = @web_testkit.api_request(
+          let (status, unchanged) = @http_test.api_request(
             port,
             route,
             token,
@@ -153,7 +153,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
                 false,
               ),
             ] {
-            let (status, changed) = @web_testkit.api_request(
+            let (status, changed) = @http_test.api_request(
               port,
               route,
               token,
@@ -204,7 +204,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
               },
             ] {
             assert_eq(
-              @web_testkit.api_request(
+              @http_test.api_request(
                 port,
                 route,
                 token,
@@ -217,7 +217,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           }
 
           assert_eq(
-            @web_testkit.api_request(
+            @http_test.api_request(
               port,
               "/repos/alice/demo/check-runs/" + check_id.to_string(),
               token,
@@ -228,7 +228,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             200,
           )
 
-          let (_, completed) = @web_testkit.api_request(
+          let (_, completed) = @http_test.api_request(
             port,
             route,
             token,
@@ -247,7 +247,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           )
           // Omitted conclusion keeps the old value; explicit empty clears it.
           assert_eq(
-            @web_testkit.api_request(
+            @http_test.api_request(
               port,
               route,
               token,
@@ -257,7 +257,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             ).0,
             422,
           )
-          let (status, restarted) = @web_testkit.api_request(
+          let (status, restarted) = @http_test.api_request(
             port,
             route,
             token,
@@ -269,7 +269,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           assert_true(
             restarted is { "status": "in_progress", "conclusion": Null, .. },
           )
-          let (_, completed) = @web_testkit.api_request(
+          let (_, completed) = @http_test.api_request(
             port,
             route,
             token,
@@ -281,7 +281,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             completed is { "status": "completed", "conclusion": "success", .. },
           )
           assert_eq(
-            @web_testkit.api_request(
+            @http_test.api_request(
               port,
               "/repos/alice/demo/check-runs",
               token,
@@ -291,7 +291,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             422,
           )
           assert_eq(
-            @web_testkit.api_request(
+            @http_test.api_request(
               port,
               "/repos/bob/demo/check-runs",
               token,
@@ -300,7 +300,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             ).0,
             403,
           )
-          let (listed, checks) = @web_testkit.api_request(
+          let (listed, checks) = @http_test.api_request(
             port,
             "/repos/alice/demo/commits/" + sha + "/check-runs",
             token,
@@ -312,7 +312,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
           if i == 0 {
             for j in 1..<100 {
               assert_eq(
-                @web_testkit.api_request(
+                @http_test.api_request(
                   port,
                   "/repos/alice/demo/check-runs",
                   token,
@@ -323,7 +323,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
               )
             }
             assert_eq(
-              @web_testkit.api_request(
+              @http_test.api_request(
                 port,
                 "/repos/alice/demo/check-runs",
                 token,
@@ -332,7 +332,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
               ).0,
               422,
             )
-            let (status, last) = @web_testkit.api_request(
+            let (status, last) = @http_test.api_request(
               port,
               "/repos/alice/demo/commits/" +
               sha +
@@ -354,7 +354,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
             first_token = token
           } else {
             assert_eq(
-              @web_testkit.api_request(
+              @http_test.api_request(
                 port,
                 "/repos/alice/demo/check-runs/" + first_check.to_string(),
                 token,
@@ -390,7 +390,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
       )
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/pulls/" + mr.number.to_string(),
         first_token,
@@ -401,7 +401,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
       401,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/check-runs/" + first_check.to_string(),
         first_token,
@@ -420,7 +420,7 @@ async test "job PR metadata and owned check writes enforce scopes commit identit
 
 ///|
 async test "workflow job API returns matrix names and real failures to an actions read job" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(github_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let workflow =
@@ -487,7 +487,7 @@ async test "workflow job API returns matrix names and real failures to an action
               execution_id: execution,
             }).token
           assert_eq(
-            @web_testkit.api_request(port, path, token, None, prefix="/api/v3").0,
+            @http_test.api_request(port, path, token, None, prefix="/api/v3").0,
             403,
           )
           expired = token
@@ -506,7 +506,7 @@ async test "workflow job API returns matrix names and real failures to an action
           version: 1,
           execution_id: execution,
         }).token
-      let (status, results) = @web_testkit.api_request(
+      let (status, results) = @http_test.api_request(
         port,
         path,
         token,
@@ -543,7 +543,7 @@ async test "workflow job API returns matrix names and real failures to an action
           ..
         },
       )
-      let (status, page) = @web_testkit.api_request(
+      let (status, page) = @http_test.api_request(
         port,
         path + "?page=2&per_page=1",
         token,
@@ -571,11 +571,11 @@ async test "workflow job API returns matrix names and real failures to an action
         ),
       )
       assert_eq(
-        @web_testkit.api_request(port, path, expired, None, prefix="/api/v3").0,
+        @http_test.api_request(port, path, expired, None, prefix="/api/v3").0,
         401,
       )
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           path.replace_all(old="/alice/", new="/bob/"),
           token,

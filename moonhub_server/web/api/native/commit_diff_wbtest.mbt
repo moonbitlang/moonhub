@@ -1,6 +1,6 @@
 ///|
 async test "MR diff API exposes full and per-commit comparison identities with repository scope" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let git_dir = "\{root}/alice/demo.git"
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
@@ -21,7 +21,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       pool, scope, git_dir, alice, "Diff API", "", "feature", "master", false,
     )
     let url = "/repos/alice/demo/mrs/1/diff?version=1"
-    let (status, all) = @web_testkit.api_request(
+    let (status, all) = @http_test.api_request(
       port,
       url,
       read,
@@ -39,7 +39,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       } &&
       value == base,
     )
-    let (status, selected) = @web_testkit.api_request(
+    let (status, selected) = @http_test.api_request(
       port,
       url + "&commit=" + second,
       read,
@@ -72,7 +72,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       .trim()
       .to_owned()
     for commit in [base, tag, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
-      let (status, _) = @web_testkit.api_request(
+      let (status, _) = @http_test.api_request(
         port,
         url + "&commit=" + commit,
         read,
@@ -81,7 +81,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       )
       assert_eq(status, 404)
     }
-    let (status, _) = @web_testkit.api_request(
+    let (status, _) = @http_test.api_request(
       port,
       url + "&commit=HEAD",
       read,
@@ -89,7 +89,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       prefix="/-/api/v1",
     )
     assert_eq(status, 400)
-    let (status, _) = @web_testkit.api_request(
+    let (status, _) = @http_test.api_request(
       port,
       url + "&commit=" + second,
       outside,
@@ -101,7 +101,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       git_dir, "feature", second, "three\n",
     )
     ignore(@collaboration.refresh_merge_request(pool, scope, git_dir, mr))
-    let (status, _) = @web_testkit.api_request(
+    let (status, _) = @http_test.api_request(
       port,
       url + "&commit=" + third,
       read,
@@ -109,7 +109,7 @@ async test "MR diff API exposes full and per-commit comparison identities with r
       prefix="/-/api/v1",
     )
     assert_eq(status, 404)
-    let (status, selected) = @web_testkit.api_request(
+    let (status, selected) = @http_test.api_request(
       port,
       url + "&commit=" + first,
       read,

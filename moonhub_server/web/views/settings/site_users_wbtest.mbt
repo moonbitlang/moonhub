@@ -1,15 +1,18 @@
 ///|
 async test "site administrators grant access to an existing user from site settings" {
-  @web_testkit.with_ssh_settings_app((port, _, alice, bob, admin) => {
+  @page_test.with_test_app(site_settings_module, (port, _, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
+    let admin = sessions.admin
     let path = "/-/admin/settings/users"
     let promotion = path + "/2/promote"
-    let (settings, sidebar) = @web_testkit.http_get_path_with_cookie(
+    let (settings, sidebar) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/ssh", admin,
     )
     assert_eq(settings.code, 200)
     assert_true(sidebar.contains("href=\"\{path}\""))
 
-    let (lookup, result) = @web_testkit.http_get_path_with_cookie(
+    let (lookup, result) = @http_test.http_get_path_with_cookie(
       port,
       path + "?username=bob",
       admin,
@@ -20,15 +23,15 @@ async test "site administrators grant access to an existing user from site setti
     assert_true(result.contains("<code>@bob</code>"))
     assert_true(result.contains("action=\"\{promotion}\""))
     assert_true(result.contains("Make site administrator"))
-    let csrf = @web_testkit.extract_attr(
+    let csrf = @http_test.extract_attr(
       result, "name=\"csrf_token\"", "value=\"",
     )
-    let (before, _) = @web_testkit.http_get_path_with_cookie(
+    let (before, _) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/ssh", bob,
     )
     assert_eq(before.code, 403)
 
-    let (saved, _) = @web_testkit.http_post_path_with_cookie(
+    let (saved, _) = @http_test.http_post_path_with_cookie(
       port,
       promotion,
       "csrf_token=\{csrf}",
@@ -37,7 +40,7 @@ async test "site administrators grant access to an existing user from site setti
     assert_eq(saved.code, 303)
     let location = saved.headers.get("location").unwrap()
     assert_eq(location, path + "?username=bob&granted=1")
-    let (confirmed, body) = @web_testkit.http_get_path_with_cookie(
+    let (confirmed, body) = @http_test.http_get_path_with_cookie(
       port, location, admin,
     )
     assert_eq(confirmed.code, 200)
@@ -45,18 +48,18 @@ async test "site administrators grant access to an existing user from site setti
     assert_true(body.contains("<code>@bob</code>"))
     assert_true(!body.contains("Make site administrator"))
 
-    let (repeated, _) = @web_testkit.http_post_path_with_cookie(
+    let (repeated, _) = @http_test.http_post_path_with_cookie(
       port,
       promotion,
       "csrf_token=\{csrf}",
       admin,
     )
     assert_eq(repeated.code, 303)
-    let (after, _) = @web_testkit.http_get_path_with_cookie(
+    let (after, _) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/ssh", bob,
     )
     assert_eq(after.code, 200)
-    let (unrelated, _) = @web_testkit.http_get_path_with_cookie(
+    let (unrelated, _) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/ssh", alice,
     )
     assert_eq(unrelated.code, 403)
@@ -65,19 +68,21 @@ async test "site administrators grant access to an existing user from site setti
 
 ///|
 async test "site administrator grants require the correct session and an active target" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, admin) => {
+  @page_test.with_test_app(site_settings_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let admin = sessions.admin
     let path = "/-/admin/settings/users"
     let promotion = path + "/2/promote"
-    let (anonymous, _) = @web_testkit.http_get_path(port, path)
+    let (anonymous, _) = @http_test.http_get_path(port, path)
     assert_eq(anonymous.code, 303)
-    let (forbidden, _) = @web_testkit.http_get_path_with_cookie(
+    let (forbidden, _) = @http_test.http_get_path_with_cookie(
       port,
       path + "?username=bob",
       alice,
     )
     assert_eq(forbidden.code, 403)
     let alice_csrf = @web_context.form_csrf_token(alice.value, promotion)
-    let (denied, _) = @web_testkit.http_post_path_with_cookie(
+    let (denied, _) = @http_test.http_post_path_with_cookie(
       port,
       promotion,
       "csrf_token=\{alice_csrf}",
@@ -85,7 +90,7 @@ async test "site administrator grants require the correct session and an active 
     )
     assert_eq(denied.code, 403)
 
-    let (missing, message) = @web_testkit.http_get_path_with_cookie(
+    let (missing, message) = @http_test.http_get_path_with_cookie(
       port,
       path + "?username=unknown",
       admin,
@@ -93,20 +98,20 @@ async test "site administrator grants require the correct session and an active 
     assert_eq(missing.code, 200)
     assert_true(message.contains("No active user found."))
     assert_true(!message.contains("Make site administrator"))
-    let (_, other_target) = @web_testkit.http_get_path_with_cookie(
+    let (_, other_target) = @http_test.http_get_path_with_cookie(
       port,
       path + "?username=alice",
       admin,
     )
-    let other_csrf = @web_testkit.extract_attr(
+    let other_csrf = @http_test.extract_attr(
       other_target, "name=\"csrf_token\"", "value=\"",
     )
-    let (_, result) = @web_testkit.http_get_path_with_cookie(
+    let (_, result) = @http_test.http_get_path_with_cookie(
       port,
       path + "?username=bob",
       admin,
     )
-    let csrf = @web_testkit.extract_attr(
+    let csrf = @http_test.extract_attr(
       result, "name=\"csrf_token\"", "value=\"",
     )
     let other_session = pool.with_transaction(tx => {
@@ -120,7 +125,7 @@ async test "site administrator grants require the correct session and an active 
         (other_csrf, admin),
         (csrf, other_session),
       ] {
-      let (rejected, _) = @web_testkit.http_post_path_with_cookie(
+      let (rejected, _) = @http_test.http_post_path_with_cookie(
         port,
         promotion,
         "csrf_token=\{token}",
@@ -130,14 +135,14 @@ async test "site administrator grants require the correct session and an active 
     }
     assert_true(!@identity.active_user_by_name(pool, "bob").is_site_admin)
     @db_test.set_user_status(pool, @db_test.bob_id, "disabled")
-    let (inactive, _) = @web_testkit.http_post_path_with_cookie(
+    let (inactive, _) = @http_test.http_post_path_with_cookie(
       port,
       promotion,
       "csrf_token=\{csrf}",
       admin,
     )
     assert_eq(inactive.code, 404)
-    let (_, disabled) = @web_testkit.http_get_path_with_cookie(
+    let (_, disabled) = @http_test.http_get_path_with_cookie(
       port,
       path + "?username=bob",
       admin,

@@ -67,7 +67,7 @@ async test "a live runner keeps its job API credential and reports across Web ha
       let config = @moonback.Config(custom=[
         @moonback.Config::custom(@web_context.config_root, root),
         @moonback.Config::custom(
-          @web_context.config_assets_root, @web_testkit.test_assets_root,
+          @web_context.config_assets_root, @http_test.test_assets_root,
         ),
         @moonback.Config::custom(@web_context.config_db_pool, pool),
       ])

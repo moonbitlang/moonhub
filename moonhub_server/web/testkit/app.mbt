@@ -2,63 +2,10 @@
 pub let test_repo_root : String = "../testdata/repos"
 
 ///|
-pub let test_assets_root : String = "../assets"
-
-///|
-pub let test_auth_name_key : String = "moonhub_test_root"
-
-///|
-pub let test_auth_password : String = "initialPassword123"
-
-///|
-pub let browser_app_module : @moonback.Module = Module(ctx => {
-  let config = ctx.config()
-  ctx.mount("/\{@domain.PUBLIC_ASSETS_OWNER}", App(@web.assets_module, config~))
-  ctx.mount(
-    "/",
-    App(
-      Module(ctx => {
-        ctx.use_(@web.browser_resources_module)
-        let asset_path_map = ctx.require(@web_context.asset_paths_key)
-        let root = ctx.require(@web_context.config_root)
-        ctx.provide(@web_context.diff_executor_key, @gitops.DiffExecutor::new())
-        ctx.provide(@web_context.diff_enabled_key, false)
-        ctx.provide(@web_context.tree_history_key, @gitops.TreeHistory::new())
-        // The read-only browser fixture supplies the same app-scoped release
-        // dependency as production, with a disposable public repository catalog.
-        let pool = ctx.config().get_custom(@web_context.config_db_pool).unwrap()
-        let repositories = @gitops.list_repositories(root)
-        for repo in repositories {
-          @db_test.seed_browser_repository_entry(pool, repo.owner, repo.name)
-        }
-        ctx.provide(
-          @web_context.release_service_key,
-          @releases.Service::new(pool, root),
-        )
-        ctx.provide(@web_context.config_db_pool, pool)
-        ctx.provide(@web_context.browser_access_key, {
-          repositories: _ => @gitops.list_repositories(root),
-          personal_owner: _ => None,
-          clone_url: _ => None,
-          manager: (_, _) => false,
-          commit_pull_requests: (_, _) => Map([]),
-          repository_open_counts: (_, _) => (0L, 0L),
-        })
-        ctx.add_middleware(@web_context.app_error_middleware(asset_path_map))
-        ctx.use_(@repository_views.index_module)
-        ctx.provide(@web_context.git_https_origin_key, None)
-        ctx.use_(@repository_views.repo_browser_module)
-      }),
-      config~,
-    ),
-  )
-})
-
-///|
 pub async fn[G] test_app_config(
   group : @async.TaskGroup[G],
   repo_root~ : String = test_repo_root,
-  assets_root~ : String = test_assets_root,
+  assets_root~ : String = @http_test.test_assets_root,
 ) -> @moonback.Config {
   let pool = @db_test.open_test_database(group)
   group.add_defer(() => pool.close())
@@ -70,150 +17,110 @@ pub async fn[G] test_app_config(
 }
 
 ///|
-pub async fn rendered_blob_page(port : Int32) -> String {
-  let (response, body) = @http.get(
-    "http://127.0.0.1:\{port}/alice/demo/blob/master/src/main.mbt",
-  )
-  assert_eq(response.code, 200)
-  body.text()
-}
-
-///|
-pub fn extract_attr(html : String, marker : String, attr : String) -> String {
-  if html.find(marker) is Some(marker_start) {
-    let attr_start = marker_start + html[marker_start:].find(attr).unwrap()
-    let value_start = attr_start + attr.length()
-    let value_end = value_start + html[value_start:].find("\"").unwrap()
-    html[value_start:value_end].to_owned()
-  } else {
-    abort("missing marker")
-  }
-}
-
-///|
-pub async fn rendered_commit_page(port : Int32) -> String {
-  let commits = @gitops.list_commits(
-    "\{test_repo_root}/alice/demo.git",
-    "master",
-  )
-  let (response, body) = @http.get(
-    "http://127.0.0.1:\{port}/alice/demo/commit/\{commits[0].hash}",
-  )
-  assert_eq(response.code, 200)
-  body.text()
-}
-
-///|
-pub async fn http_head(port : Int32, path : String) -> @http.Response {
-  let client = @http.Client("http://127.0.0.1:\{port}")
-  defer client.close()
-  client..request(Head, path).end_request()
-}
-
-///|
-pub async fn http_get_path(
-  port : Int32,
-  path : String,
-) -> (@http.Response, String) {
-  let client = @http.Client("http://127.0.0.1:\{port}")
-  defer client.close()
-  let response = client..request(Get, path).end_request()
-  (response, client.read_all().text())
-}
-
-///|
-pub async fn http_get_path_with_cookie(
-  port : Int32,
-  path : String,
-  cookie : @http.Cookie,
-) -> (@http.Response, String) {
-  let client = @http.Client("http://127.0.0.1:\{port}")
-  defer client.close()
-  let response = client.get(path, extra_headers={
-    "Cookie": "\{cookie.name}=\{cookie.value}",
-  })
-  (response, client.read_all().text())
-}
-
-///|
-pub async fn http_post_path_with_cookie(
-  port : Int32,
-  path : String,
-  body : String,
-  cookie : @http.Cookie,
-) -> (@http.Response, String) {
-  let client = @http.Client("http://127.0.0.1:\{port}")
-  defer client.close()
-  let response = client.post(path, body, extra_headers={
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Cookie": "\{cookie.name}=\{cookie.value}",
-  })
-  (response, client.read_all().text())
-}
-
-///|
-pub async fn login_test_user(
-  port : Int32,
-  name_key : String,
-  password : String,
-) -> @http.Cookie {
-  let client = @http.Client("http://127.0.0.1:\{port}")
-  defer client.close()
-  let response = client.post(
-    "/-/login",
-    "name_key=\{name_key}&password=\{password}",
-    extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-  )
-  client.skip_response_body()
-  assert_eq(response.code, 303)
-  guard response.cookies.get(0) is Some(cookie) else {
-    abort("missing session cookie")
-  }
-  cookie
-}
-
-///|
-pub async fn with_production_test_app(
-  f : async (@moonback.App, Int32, @database.Database) -> Unit,
-) -> Unit {
-  @db_test.database_test_slot.acquire()
-  defer @db_test.database_test_slot.release()
-  @async.with_task_group(group => {
-    let pool = @db_test.open_test_database(group) catch {
-      err => abort("database open failed: \{(err : Error)}")
-    }
-    defer pool.close()
-    @db_test.reset_auth_test_data(pool) catch {
-      err => abort("reset auth test data failed: \{err}")
-    }
-    @identity.ensure_root_invitation(pool, {
-      name_key: test_auth_name_key,
-      initial_password: test_auth_password,
-    }) catch {
-      err => abort("ensure root invitation failed: \{err}")
-    }
-    let app = @moonback.App(
-      @web.app_module,
-      config=@moonback.Config(custom=[
-        @moonback.Config::custom(@web_context.config_root, test_repo_root),
-        @moonback.Config::custom(
-          @web_context.config_assets_root, test_assets_root,
-        ),
-        @moonback.Config::custom(@web_context.config_db_pool, pool),
-      ]),
-    )
-    defer app.close()
-    let server = @moonback.listen(port=0)
-    let task = group.spawn(() => app.serve(server))
-    defer task.cancel()
-    f(app, server.addr.port(), pool) catch {
-      err => abort("production app test failed: \{err}")
-    }
-  })
-}
-
-///|
 pub async fn latest_invited_admin_outbox_id(pool : @database.Database) -> Int64 {
   let row = @db_test.browser_invitation_mail(pool)
   row.id
+}
+
+///|
+pub(all) struct TestSessions {
+  alice : @http.Cookie
+  bob : @http.Cookie
+  admin : @http.Cookie
+}
+
+///|
+pub async fn with_server(
+  module_ : @moonback.Module,
+  f : async (Int32, @database.Database, TestSessions) -> Unit,
+  repo_root~ : String = test_repo_root,
+  addresses~ : @repository.SshAddressConfig = @repository.no_ssh_address_config,
+  import_config~ : @repository.RepoImportConfig? = None,
+  mirror_config~ : @repository.MirrorConfig = @repository.default_mirror_config,
+  body_read_started? : @async.Semaphore,
+  configure~ : (Int32) -> Array[@moonback.CustomConfigEntry] raise = _ => [],
+) -> Unit {
+  @db_test.with_ssh_test_db(pool => {
+    let sessions = pool.with_transaction(tx => {
+      async fn session(id : Int64) -> @http.Cookie {
+        @web_context.session_cookie(
+          @identity.create_session_token(tx, @domain.UserId::new(id)),
+        )
+      }
+      TestSessions::{
+        alice: session(1L),
+        bob: session(2L),
+        admin: session(3L),
+      }
+    })
+    let listener = @moonback.listen(port=0)
+    defer listener.close()
+    let port = listener.addr.port()
+    let custom = configure(port)
+    custom.push(@moonback.Config::custom(@web_context.config_root, repo_root))
+    custom.push(
+      @moonback.Config::custom(
+        @web_context.config_assets_root, @http_test.test_assets_root,
+      ),
+    )
+    custom.push(@moonback.Config::custom(@web_context.config_db_pool, pool))
+    custom.push(
+      @moonback.Config::custom(@web_context.config_mirror, mirror_config),
+    )
+    custom.push(
+      @moonback.Config::custom(@web_context.config_ssh_addresses, addresses),
+    )
+    if import_config is Some(config) {
+      custom.push(
+        @moonback.Config::custom(@web_context.config_repo_import, config),
+      )
+    }
+    let app = @moonback.App(
+      @moonback.Module(ctx => {
+        if body_read_started is Some(started) {
+          ctx.add_middleware(
+            @moonback.Middleware(next => {
+              (req, res) => {
+                if req.headers.get("X-Moonhub-Test-Partial-Body") == Some("1") {
+                  req.ctx.set_userdata(@web_context.body_read_observer, () => {
+                    started.release()
+                  })
+                }
+                next(req, res)
+              }
+            }),
+          )
+        }
+        ctx.use_(module_)
+      }),
+      config=@moonback.Config(custom~),
+    )
+    defer app.close()
+    @async.with_task_group(group => {
+      let task = group.spawn(() => app.serve(listener, take_ownership=false))
+      defer task.cancel()
+      f(port, pool, sessions)
+    })
+  })
+}
+
+///|
+pub async fn seed_browser_catalog(
+  pool : @database.Database,
+  repos : Array[@domain.RepoId],
+) -> Unit {
+  for repo in repos {
+    @db_test.seed_browser_repository_entry(pool, repo.owner, repo.name)
+  }
+}
+
+///|
+pub fn[T] require_config(
+  config : @moonback.Config,
+  key : @moonback.TypedKey[T],
+) -> T raise {
+  guard config.get_custom(key) is Some(value) else {
+    raise @domain.BadRequest(message="missing " + key.name())
+  }
+  value
 }

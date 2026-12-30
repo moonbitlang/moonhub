@@ -1,0 +1,16 @@
+import {
+  "hackwaly/moonhub_server/web/assembly",
+  "hackwaly/moonhub_server/web/context" @web_context,
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/repository",
+  "moonbitlang/moonback",
+}
+
+supported_targets = "native"
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/http",
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
+} for "wbtest"

@@ -1,6 +1,6 @@
 ///|
 async test "SSH key API requires its own token permission and scopes keys to the account" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")
     let token = @identity.create_access_token(pool, alice, "ssh", "ssh", 1)
@@ -11,7 +11,7 @@ async test "SSH key API requires its own token permission and scopes keys to the
       "public_key": @test_support.test_ssh_public_key,
     }
     assert_eq(
-      @web_testkit.api_request(port, endpoint, "", None, prefix="/-/api/v1").0,
+      @http_test.api_request(port, endpoint, "", None, prefix="/-/api/v1").0,
       401,
     )
     for permission in ["read", "write", "execute", "merge"] {
@@ -19,17 +19,11 @@ async test "SSH key API requires its own token permission and scopes keys to the
         pool, alice, permission, permission, 1,
       )
       assert_eq(
-        @web_testkit.api_request(
-          port,
-          endpoint,
-          other,
-          None,
-          prefix="/-/api/v1",
-        ).0,
+        @http_test.api_request(port, endpoint, other, None, prefix="/-/api/v1").0,
         403,
       )
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           endpoint,
           other,
@@ -40,11 +34,11 @@ async test "SSH key API requires its own token permission and scopes keys to the
       )
     }
     assert_eq(
-      @web_testkit.api_request(port, "/user", token, None, prefix="/-/api/v1").0,
+      @http_test.api_request(port, "/user", token, None, prefix="/-/api/v1").0,
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos",
         token,
@@ -54,7 +48,7 @@ async test "SSH key API requires its own token permission and scopes keys to the
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         endpoint,
         token,
@@ -63,7 +57,7 @@ async test "SSH key API requires its own token permission and scopes keys to the
       ).0,
       400,
     )
-    let (status, created) = @web_testkit.api_request(
+    let (status, created) = @http_test.api_request(
       port,
       endpoint,
       token,
@@ -82,7 +76,7 @@ async test "SSH key API requires its own token permission and scopes keys to the
     }
     assert_true(fingerprint.has_prefix("SHA256:"))
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         endpoint,
         token,
@@ -91,7 +85,7 @@ async test "SSH key API requires its own token permission and scopes keys to the
       ).0,
       400,
     )
-    let (_, keys) = @web_testkit.api_request(
+    let (_, keys) = @http_test.api_request(
       port,
       endpoint,
       token,
@@ -102,7 +96,7 @@ async test "SSH key API requires its own token permission and scopes keys to the
       keys is { "items": [{ "id": String(found), "revoked_at": Null, .. }], .. } &&
       found == id,
     )
-    let (_, other_keys) = @web_testkit.api_request(
+    let (_, other_keys) = @http_test.api_request(
       port,
       endpoint,
       outsider,
@@ -113,16 +107,10 @@ async test "SSH key API requires its own token permission and scopes keys to the
     let revoke = "\{endpoint}/\{id}/revoke"
     let empty = Some(Json::empty_object())
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        revoke,
-        outsider,
-        empty,
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, revoke, outsider, empty, prefix="/-/api/v1").0,
       404,
     )
-    let (status, revoked) = @web_testkit.api_request(
+    let (status, revoked) = @http_test.api_request(
       port,
       revoke,
       token,
@@ -134,10 +122,10 @@ async test "SSH key API requires its own token permission and scopes keys to the
       revoked is { "id": String(found), "revoked": True, .. } && found == id,
     )
     assert_eq(
-      @web_testkit.api_request(port, revoke, token, empty, prefix="/-/api/v1").0,
+      @http_test.api_request(port, revoke, token, empty, prefix="/-/api/v1").0,
       404,
     )
-    let (_, keys) = @web_testkit.api_request(
+    let (_, keys) = @http_test.api_request(
       port,
       endpoint,
       token,
@@ -155,15 +143,16 @@ async test "SSH key API requires its own token permission and scopes keys to the
 ///|
 async test "SSH key enrollment rechecks a token revoked during the request body" {
   let started = @async.Semaphore(1, initial_value=0)
-  @web_testkit.with_repository_test_app(
-    (port, pool, _, _, _) => {
+  @web_testkit.with_server(
+    native_test_module,
+    (port, pool, _) => {
       let alice = @identity.active_user_by_name(pool, "alice")
       let token = @identity.create_access_token(pool, alice, "ssh", "ssh", 1)
       let payload : Json = {
         "title": "Laptop",
         "public_key": @test_support.test_ssh_public_key,
       }
-      let (response, _) = @web_testkit.partial_body_request(
+      let (response, _) = @http_test.partial_body_request(
         port,
         "/-/api/v1/user/ssh-keys",
         payload.stringify(),

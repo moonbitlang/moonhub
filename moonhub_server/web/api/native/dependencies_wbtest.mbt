@@ -1,6 +1,6 @@
 ///|
 async test "dependency grant APIs require administrators and never return download credentials" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let admin = @identity.active_user_by_name(pool, "admin")
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
@@ -18,7 +18,7 @@ async test "dependency grant APIs require administrators and never return downlo
       "version": "0",
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         ordinary,
@@ -28,26 +28,14 @@ async test "dependency grant APIs require administrators and never return downlo
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        token,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, token, Some(body), prefix="/-/api/v1").0,
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        token,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, token, Some(body), prefix="/-/api/v1").0,
       409,
     )
-    let (status, listed) = @web_testkit.api_request(
+    let (status, listed) = @http_test.api_request(
       port,
       route,
       token,
@@ -58,7 +46,7 @@ async test "dependency grant APIs require administrators and never return downlo
     assert_true(listed.stringify().contains("private/action"))
     assert_true(!listed.stringify().contains("private-download-value"))
     assert_eq(
-      @web_testkit.api_request(port, route, ordinary, None, prefix="/-/api/v1").0,
+      @http_test.api_request(port, route, ordinary, None, prefix="/-/api/v1").0,
       403,
     )
     let remove : Json = {
@@ -69,7 +57,7 @@ async test "dependency grant APIs require administrators and never return downlo
       "delete": true,
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         token,
@@ -79,7 +67,7 @@ async test "dependency grant APIs require administrators and never return downlo
       200,
     )
     assert_true(
-      @web_testkit.api_request(port, route, token, None, prefix="/-/api/v1").1
+      @http_test.api_request(port, route, token, None, prefix="/-/api/v1").1
       is { "items": Array(items), .. } &&
       items.is_empty(),
     )

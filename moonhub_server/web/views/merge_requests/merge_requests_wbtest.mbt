@@ -1,120 +1,8 @@
 ///|
-async test "merge request HTTP routes enforce CSRF roles and current revision" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
-    let git_dir = "\{root}/alice/demo.git"
-    ignore(
-      @test_support.merge_test_commit(
-        git_dir,
-        "feature",
-        @gitops.branch_sha(git_dir, "master"),
-        "source\n",
-      ),
-    )
-    let (forbidden, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests", bob,
-    )
-    assert_eq(forbidden.code, 404)
-    let (page, html) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/new", alice,
-    )
-    assert_eq(page.code, 200)
-    let token = @web_testkit.extract_attr(
-      html, "name=\"csrf_token\"", "value=\"",
-    )
-    let form = "title=Review&source=feature&target=master"
-    let (invalid, _) = @web_testkit.http_post_path_with_cookie(
-      port, "/alice/demo/merge-requests", form, alice,
-    )
-    assert_eq(invalid.code, 403)
-    let (created, body) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/demo/merge-requests",
-      "csrf_token=\{token}&\{form}",
-      alice,
-    )
-    assert_eq(created.code, 303, msg=body)
-    let (detail, html) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1", alice,
-    )
-    assert_eq(detail.code, 200)
-    assert_true(detail.headers.get("cache-control") is Some("no-store"))
-    assert_true(html.contains("Review"))
-    let token = @web_testkit.extract_attr(
-      html, "name=\"csrf_token\"", "value=\"",
-    )
-    let (self_review, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/demo/merge-requests/1/review",
-      "csrf_token=\{token}&version=1&decision=approved",
-      alice,
-    )
-    assert_eq(self_review.code, 403)
-    let (commented, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/demo/merge-requests/1/review",
-      "csrf_token=\{token}&version=1&decision=comment&body=%3Cscript%3Ebad%3C%2Fscript%3E",
-      alice,
-    )
-    assert_eq(commented.code, 303)
-    let (_, discussion) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1", alice,
-    )
-    assert_true(discussion.contains("&lt;script&gt;bad&lt;/script&gt;"))
-    assert_true(!discussion.contains("<script>bad</script>"))
-    let (changes, diff) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1?tab=changes", alice,
-    )
-    assert_eq(changes.code, 200)
-    assert_true(diff.contains("data-inline-review=\"\"><pre data-patch=\"\">"))
-    let (queued, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/demo/merge-requests/1/merge",
-      "csrf_token=\{token}&version=1",
-      alice,
-    )
-    assert_eq(queued.code, 303)
-    assert_true(@collaboration.run_next_merge_job(pool, root))
-    let (_, merged) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo/merge-requests/1", alice,
-    )
-    assert_true(merged.contains("Merged as"))
-    let actor = @identity.active_user_by_name(pool, "alice")
-    let credit = "data-merged-by=\"\{actor.id.to_string()}\">Merged by \{actor.display_name} (@alice)"
-    assert_true(merged.contains(credit))
-    let other = @identity.active_user_by_name(pool, "bob")
-    @identity.update_profile(pool, actor, other.display_name, None)
-    let renamed = "data-merged-by=\"\{actor.id.to_string()}\">Merged by \{other.display_name} (@alice)"
-    let sha = @gitops.branch_sha(git_dir, "master")
-    for
-      route in [
-        "merge-requests/1",
-        "merge-requests?status=merged",
-        "commits",
-        "commit/\{sha}",
-      ] {
-      let (response, page) = @web_testkit.http_get_path_with_cookie(
-        port,
-        "/alice/demo/" + route,
-        alice,
-      )
-      assert_eq(response.code, 200)
-      assert_eq(page.split(renamed).count(), 2, msg=route)
-      assert_false(page.contains("@users.noreply.moonhub.invalid"))
-    }
-    let source = @gitops.branch_sha(git_dir, "feature")
-    let (_, page) = @web_testkit.http_get_path_with_cookie(
-      port,
-      "/alice/demo/commit/" + source,
-      alice,
-    )
-    assert_true(page.contains("/merge-requests/1"))
-    assert_false(page.contains("data-merged-by="))
-  })
-}
-
-///|
 async test "pull request status tabs count all matching rows independently of pagination" {
-  @web_testkit.with_repository_test_app((port, pool, _, alice, bob) => {
+  @page_test.with_test_app(merge_pages, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
     @db_test.seed_repository_issues(pool)
     ignore(@db_test.add_bob_to_alice(pool))
     @db_test.seed_merge_list_review_requests(pool)
@@ -131,7 +19,7 @@ async test "pull request status tabs count all matching rows independently of pa
         ("?status=closed&q=pr+54&mine=reviews", bob, [0, 0, 1]),
         ("?mine=reviews", bob, [1, 0, 1]),
       ] {
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port,
         list + suffix,
         cookie,
@@ -146,7 +34,7 @@ async test "pull request status tabs count all matching rows independently of pa
         )
       }
     }
-    let (_, html) = @web_testkit.http_get_path_with_cookie(
+    let (_, html) = @http_test.http_get_path_with_cookie(
       port,
       list + "?q=fixture+pr&mine=author&page=2",
       alice,
@@ -163,7 +51,8 @@ async test "pull request status tabs count all matching rows independently of pa
 
 ///|
 async test "pull request list searches titles, exact numbers, and both branch names" {
-  @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
+  @page_test.with_test_app(merge_pages, (port, pool, sessions) => {
+    let alice = sessions.alice
     @db_test.seed_repository_issues(pool)
     @db_test.seed_merge_list_updates(pool)
     let list = "/alice/demo/merge-requests"
@@ -176,7 +65,7 @@ async test "pull request list searches titles, exact numbers, and both branch na
         ("?q=FIX%2Bui", "Fixture PR 1", "open", 1),
         ("?status=closed&q=LEASE%2Fnext", "Fixture PR 54", "closed", 1),
       ] {
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port,
         list + suffix,
         alice,
@@ -196,12 +85,13 @@ async test "pull request list searches titles, exact numbers, and both branch na
 
 ///|
 async test "pull request list sorts by updates and preserves filters across pages" {
-  @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
+  @page_test.with_test_app(merge_pages, (port, pool, sessions) => {
+    let alice = sessions.alice
     @db_test.seed_repository_issues(pool)
     @db_test.seed_merge_list_updates(pool)
     let list = "/alice/demo/merge-requests"
     let filters = "?status=open&q=feature&mine=author"
-    let (default_response, newest) = @web_testkit.http_get_path_with_cookie(
+    let (default_response, newest) = @http_test.http_get_path_with_cookie(
       port,
       list + filters,
       alice,
@@ -210,7 +100,7 @@ async test "pull request list sorts by updates and preserves filters across page
     assert_true(newest.contains("Fixture PR 53</a>"))
     assert_false(newest.contains("Fixture PR 1</a>"))
     let order = filters + "&sort=updated"
-    let (response, recent) = @web_testkit.http_get_path_with_cookie(
+    let (response, recent) = @http_test.http_get_path_with_cookie(
       port,
       list + order,
       alice,
@@ -235,7 +125,7 @@ async test "pull request list sorts by updates and preserves filters across page
         "\">merged <span",
       ),
     )
-    let (next, older) = @web_testkit.http_get_path_with_cookie(
+    let (next, older) = @http_test.http_get_path_with_cookie(
       port,
       list + forward,
       alice,
@@ -256,7 +146,14 @@ async test "pull request list sorts by updates and preserves filters across page
 
 ///|
 async test "pull request branch summaries distinguish open closed and merged requests" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
     ignore(@db_test.add_bob_to_alice(pool))
     let author = @identity.active_user_by_name(pool, "bob")
     let scope = @repository.repository_scope(pool, author, {
@@ -271,7 +168,7 @@ async test "pull request branch summaries distinguish open closed and merged req
       pool, scope, dir, author, "Review", "", "feature", "master", false,
     )
     let detail = "/alice/demo/merge-requests/\{mr.number}"
-    let (open, html) = @web_testkit.http_get_path_with_cookie(port, detail, bob)
+    let (open, html) = @http_test.http_get_path_with_cookie(port, detail, bob)
     assert_eq(open.code, 200)
     assert_true(
       html.contains("class=\"mr-branch-summary\">Bob wants to merge "),
@@ -286,17 +183,15 @@ async test "pull request branch summaries distinguish open closed and merged req
         "href=\"/alice/demo?rev=refs/heads/master\"><code>master</code></a>",
       ),
     )
-    let csrf = @web_testkit.extract_attr(
-      html, "name=\"csrf_token\"", "value=\"",
-    )
-    let (closed, _) = @web_testkit.http_post_path_with_cookie(
+    let csrf = @http_test.extract_attr(html, "name=\"csrf_token\"", "value=\"")
+    let (closed, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/close",
       "csrf_token=\{csrf}&edit_version=\{mr.edit_version}",
       bob,
     )
     assert_eq(closed.code, 303)
-    let (response, html) = @web_testkit.http_get_path_with_cookie(
+    let (response, html) = @http_test.http_get_path_with_cookie(
       port, detail, bob,
     )
     assert_eq(response.code, 200)
@@ -305,22 +200,20 @@ async test "pull request branch summaries distinguish open closed and merged req
     )
     assert_true(html.contains(" · Closed without merging</p>"))
     let closed = @collaboration.require_merge_request(pool, scope, mr.number)
-    let (reopened, _) = @web_testkit.http_post_path_with_cookie(
+    let (reopened, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/reopen",
       "csrf_token=\{csrf}&edit_version=\{closed.edit_version}",
       bob,
     )
     assert_eq(reopened.code, 303)
-    let (response, html) = @web_testkit.http_get_path_with_cookie(
+    let (response, html) = @http_test.http_get_path_with_cookie(
       port, detail, alice,
     )
     assert_eq(response.code, 200)
-    let csrf = @web_testkit.extract_attr(
-      html, "name=\"csrf_token\"", "value=\"",
-    )
+    let csrf = @http_test.extract_attr(html, "name=\"csrf_token\"", "value=\"")
     let reopened = @collaboration.require_merge_request(pool, scope, mr.number)
-    let (retargeted, _) = @web_testkit.http_post_path_with_cookie(
+    let (retargeted, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/retarget",
       "csrf_token=\{csrf}&target=release&edit_version=\{reopened.edit_version}",
@@ -328,7 +221,7 @@ async test "pull request branch summaries distinguish open closed and merged req
     )
     assert_eq(retargeted.code, 303)
     let updated = @collaboration.require_merge_request(pool, scope, mr.number)
-    let (queued, _) = @web_testkit.http_post_path_with_cookie(
+    let (queued, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/merge",
       "csrf_token=\{csrf}&version=\{updated.version}",
@@ -336,7 +229,7 @@ async test "pull request branch summaries distinguish open closed and merged req
     )
     assert_eq(queued.code, 303)
     assert_true(@collaboration.run_next_merge_job(pool, root))
-    let (response, html) = @web_testkit.http_get_path_with_cookie(
+    let (response, html) = @http_test.http_get_path_with_cookie(
       port, detail, alice,
     )
     assert_eq(response.code, 200)
@@ -353,7 +246,7 @@ async test "pull request branch summaries distinguish open closed and merged req
     )
     ignore(@gitops.merge_git(dir, ["tag", "feature", master]))
     ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/feature"]))
-    let (response, html) = @web_testkit.http_get_path_with_cookie(
+    let (response, html) = @http_test.http_get_path_with_cookie(
       port,
       detail + "?version=1",
       alice,
@@ -382,7 +275,13 @@ async test "pull request branch summaries distinguish open closed and merged req
 
 ///|
 async test "MR descriptions discussion roots and replies link local references" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let cookie = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, {
       owner: "alice",
@@ -419,7 +318,7 @@ async test "MR descriptions discussion roots and replies link local references" 
         "Reply #90 and !21",
       ),
     )
-    let (response, html) = @web_testkit.http_get_path_with_cookie(
+    let (response, html) = @http_test.http_get_path_with_cookie(
       port, "/alice/demo/merge-requests/1", cookie,
     )
     assert_eq(response.code, 200)
@@ -435,7 +334,13 @@ async test "MR descriptions discussion roots and replies link local references" 
 
 ///|
 async test "conversation cursor pages chronological roots and preserves old reply permalinks" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let cookie = sessions.alice
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let alice = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, alice, repo)
@@ -477,16 +382,14 @@ async test "conversation cursor pages chronological roots and preserves old repl
     )
     reconcile_direct_branch_change(pool, root, mr.id)
     let url = "/alice/demo/merge-requests/1"
-    let (_, newest) = @web_testkit.http_get_path_with_cookie(port, url, cookie)
+    let (_, newest) = @http_test.http_get_path_with_cookie(port, url, cookie)
     assert_true(
       newest.contains("Conversation <span class=\"pr-tab-count\">53</span>"),
     )
     assert_true(newest.contains("Updated branches"))
     assert_false(newest.contains("First comment"))
-    let cursor = @web_testkit.extract_attr(
-      newest, "&amp;before=", "&amp;before=",
-    )
-    let (_, older) = @web_testkit.http_get_path_with_cookie(
+    let cursor = @http_test.extract_attr(newest, "&amp;before=", "&amp;before=")
+    let (_, older) = @http_test.http_get_path_with_cookie(
       port,
       url + "?before=" + cursor,
       cookie,
@@ -494,7 +397,7 @@ async test "conversation cursor pages chronological roots and preserves old repl
     assert_true(older.contains("First comment"))
     assert_true(older.contains("First reply"))
     assert_false(older.contains("Comment number 51."))
-    let (_, linked) = @web_testkit.http_get_path_with_cookie(
+    let (_, linked) = @http_test.http_get_path_with_cookie(
       port,
       url + "?discussion=\{first}&comment=\{reply}",
       cookie,

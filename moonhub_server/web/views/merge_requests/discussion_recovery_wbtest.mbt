@@ -1,6 +1,12 @@
 ///|
 async test "failed discussion actions show the current thread and retain the reply" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, repo)
@@ -13,11 +19,9 @@ async test "failed discussion actions show the current thread and retain the rep
       pool, scope, dir, actor, "Discussion", "", "feature", "master", false,
     )
     let detail = "/alice/demo/merge-requests/\{mr.number}"
-    let (_, page) = @web_testkit.http_get_path_with_cookie(port, detail, alice)
-    let csrf = @web_testkit.extract_attr(
-      page, "name=\"csrf_token\"", "value=\"",
-    )
-    let (created, _) = @web_testkit.http_post_path_with_cookie(
+    let (_, page) = @http_test.http_get_path_with_cookie(port, detail, alice)
+    let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
+    let (created, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/inline-comment",
       "csrf_token=\{csrf}&version=1&path=README.md&side=new&start_line=1&end_line=1&body=Root+comment",
@@ -35,10 +39,10 @@ async test "failed discussion actions show the current thread and retain the rep
     let state = "csrf_token=\{csrf}&discussion=\{id}&state_version=1"
     let resolve = detail + "/resolve-discussion"
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(port, resolve, state, alice).0.code,
+      @http_test.http_post_path_with_cookie(port, resolve, state, alice).0.code,
       303,
     )
-    let (conflict, current) = @web_testkit.http_post_path_with_cookie(
+    let (conflict, current) = @http_test.http_post_path_with_cookie(
       port, resolve, state, alice,
     )
     assert_eq(conflict.code, 400)
@@ -49,7 +53,7 @@ async test "failed discussion actions show the current thread and retain the rep
     assert_true(current.contains("name=\"state_version\" value=\"2\""))
     assert_false(current.contains("class=\"error-page\""))
     let reply = "csrf_token=\{csrf}&discussion=\{id}&version=1&body=Keep+my+reply+%5Bfile%5D%28%2Falice%2Fdemo%2Fattachments%2Fmissing%29"
-    let (invalid, retained) = @web_testkit.http_post_path_with_cookie(
+    let (invalid, retained) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/reply",
       reply,
@@ -68,7 +72,7 @@ async test "failed discussion actions show the current thread and retain the rep
       ),
     )
     assert_false(retained.contains("class=\"error-page\""))
-    let (conversation_error, conversation) = @web_testkit.http_post_path_with_cookie(
+    let (conversation_error, conversation) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/reply?tab=discussion&version=1",
       reply,
@@ -86,7 +90,7 @@ async test "failed discussion actions show the current thread and retain the rep
         ">Keep my reply [file](/alice/demo/attachments/missing)</textarea>",
       ),
     )
-    let (reload, thread) = @web_testkit.http_get_path_with_cookie(
+    let (reload, thread) = @http_test.http_get_path_with_cookie(
       port, thread_url, alice,
     )
     assert_eq(reload.code, 200)

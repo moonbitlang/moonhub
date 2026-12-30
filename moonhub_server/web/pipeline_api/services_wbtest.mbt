@@ -18,3 +18,14 @@ fn test_services(
     oidc: @oidc.Service::new(pool, oidc?, clock~),
   }
 }
+
+///|
+let runner_test_module : @moonback.Module = @repo_test.mount(
+  "/-/runner-api/v1",
+  Module(ctx => {
+    let pool = ctx.require(@web_context.config_db_pool)
+    ctx.provide(@web_context.pipeline_results_key, @results.Service::new(pool))
+    ctx.provide(@web_context.pipeline_oidc_key, @oidc.Service::new(pool))
+    ctx.use_(runner_api_module)
+  }),
+)

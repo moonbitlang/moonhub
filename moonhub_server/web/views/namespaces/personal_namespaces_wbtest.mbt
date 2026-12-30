@@ -1,7 +1,10 @@
 ///|
 async test "a personal namespace is not a team anywhere in the product" {
-  @web_testkit.with_ssh_settings_app((port, _, alice, bob, admin) => {
-    let (response, body) = @web_testkit.http_get_path_with_cookie(
+  @page_test.with_test_app(namespace_module, (port, _, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
+    let admin = sessions.admin
+    let (response, body) = @http_test.http_get_path_with_cookie(
       port, "/-/teams", alice,
     )
     assert_eq(response.code, 200)
@@ -9,7 +12,7 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_true(body.contains("href=\"/workshop\""))
     assert_true(!body.contains("href=\"/alice\""))
     assert_true(!body.contains(">Personal</td>"))
-    let (bob_page, bob_body) = @web_testkit.http_get_path_with_cookie(
+    let (bob_page, bob_body) = @http_test.http_get_path_with_cookie(
       port, "/-/teams", bob,
     )
     assert_eq(bob_page.code, 200)
@@ -17,7 +20,7 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_true(!bob_body.contains("href=\"/workshop\""))
     // Team membership and invitations stay private to members while the
     // default repository listing remains readable without management controls.
-    let (outside_repos, outside_repos_body) = @web_testkit.http_get_path_with_cookie(
+    let (outside_repos, outside_repos_body) = @http_test.http_get_path_with_cookie(
       port, "/workshop", bob,
     )
     assert_eq(outside_repos.code, 200)
@@ -26,11 +29,11 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_true(!outside_repos_body.contains(">Invitations<"))
     assert_true(!outside_repos_body.contains("/workshop/-/repositories/new"))
     for path in ["/workshop?tab=members", "/workshop?tab=invitations"] {
-      let (outside, _) = @web_testkit.http_get_path_with_cookie(port, path, bob)
+      let (outside, _) = @http_test.http_get_path_with_cookie(port, path, bob)
       assert_eq(outside.code, 403, msg=path)
     }
     // The namespace home lists repositories and no team management.
-    let (home, home_body) = @web_testkit.http_get_path_with_cookie(
+    let (home, home_body) = @http_test.http_get_path_with_cookie(
       port, "/alice", alice,
     )
     assert_eq(home.code, 200)
@@ -40,13 +43,13 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_true(!home_body.contains("Invite member"))
     assert_true(!home_body.contains("aria-label=\"Team\""))
     // A visitor reads the same namespace without management actions.
-    let (visitor, visitor_body) = @web_testkit.http_get_path_with_cookie(
+    let (visitor, visitor_body) = @http_test.http_get_path_with_cookie(
       port, "/alice", bob,
     )
     assert_eq(visitor.code, 200)
     assert_true(!visitor_body.contains("/alice/-/repositories/new"))
     // An organization team keeps its member and invitation views.
-    let (team_page, team_body) = @web_testkit.http_get_path_with_cookie(
+    let (team_page, team_body) = @http_test.http_get_path_with_cookie(
       port, "/workshop?tab=members", alice,
     )
     assert_eq(team_page.code, 200)
@@ -56,13 +59,13 @@ async test "a personal namespace is not a team anywhere in the product" {
       path in [
         "/alice/-/invitations", "/alice/-/invitations/1/revoke", "/alice/-/invitations/1/resend",
       ] {
-      let (denied, _) = @web_testkit.http_post_path_with_cookie(
+      let (denied, _) = @http_test.http_post_path_with_cookie(
         port, path, "email=guest@example.com&name_key=guest&display_name=Guest",
         alice,
       )
       assert_eq(denied.code, 404, msg=path)
     }
-    let (credentials, _) = @web_testkit.http_post_path_with_cookie(
+    let (credentials, _) = @http_test.http_post_path_with_cookie(
       port,
       "/alice/-/invitations/1/credentials",
       "csrf_token=\{@web_context.form_csrf_token(admin.value, "invitation-credentials:1")}",
@@ -70,7 +73,7 @@ async test "a personal namespace is not a team anywhere in the product" {
     )
     assert_eq(credentials.code, 404)
     // The same endpoints keep working for an organization team.
-    let (org_invite, _) = @web_testkit.http_post_path_with_cookie(
+    let (org_invite, _) = @http_test.http_post_path_with_cookie(
       port, "/workshop/-/invitations", "email=bob&role=member", alice,
     )
     assert_eq(org_invite.code, 303)

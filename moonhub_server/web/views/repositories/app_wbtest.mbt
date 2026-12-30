@@ -30,7 +30,7 @@ async test "serves slash branches and tags in repository URLs" {
     )
     @async.with_task_group(group => {
       let app = @moonback.App(
-        @web_testkit.browser_app_module,
+        read_only_browser,
         config=@web_testkit.test_app_config(group, repo_root=root),
       )
       defer app.close()
@@ -43,7 +43,7 @@ async test "serves slash branches and tags in repository URLs" {
           branch, "release/v1", "releases/v2", "refs/tags/releases/stable", "master",
           "HEAD", commit,
         ] {
-        let (response, body) = @web_testkit.http_get_path(
+        let (response, body) = @http_test.http_get_path(
           port,
           "/alice/demo/blob/\{rev}/src/main.mbt",
         )
@@ -54,20 +54,20 @@ async test "serves slash branches and tags in repository URLs" {
           ),
         )
         assert_true(body.contains("println(\"hi\")"))
-        let (response, body) = @web_testkit.http_get_path(
+        let (response, body) = @http_test.http_get_path(
           port,
           "/alice/demo/tree/\{rev}",
         )
         assert_eq(response.code, 200, msg=body)
         assert_true(body.contains("/alice/demo/tree/\{rev}/src"))
-        let (response, body) = @web_testkit.http_get_path(
+        let (response, body) = @http_test.http_get_path(
           port,
           "/alice/demo/tree/\{rev}/src",
         )
         assert_eq(response.code, 200, msg=body)
         assert_true(body.contains("/alice/demo/blob/\{rev}/src/main.mbt"))
       }
-      let (response, body) = @web_testkit.http_get_path(
+      let (response, body) = @http_test.http_get_path(
         port,
         "/alice/demo?rev=\{branch}",
       )
@@ -81,7 +81,7 @@ async test "serves slash branches and tags in repository URLs" {
           (release, release, release),
           (head, head, head),
         ] {
-        let (response, body) = @web_testkit.http_get_path(
+        let (response, body) = @http_test.http_get_path(
           port,
           "/alice/demo/commits?rev=\{rev}&page=2",
         )
@@ -108,26 +108,26 @@ async test "serves slash branches and tags in repository URLs" {
         assert_eq(body.contains("Branch only"), tip == head)
         assert_eq(body.contains("Release only"), tip == release)
       }
-      let (response, _) = @web_testkit.http_get_path(
+      let (response, _) = @http_test.http_get_path(
         port, "/alice/demo?rev=missing/branch",
       )
       assert_eq(response.code, 404)
-      let (response, _) = @web_testkit.http_get_path(
+      let (response, _) = @http_test.http_get_path(
         port,
         "/alice/demo/blob/\{branch}/missing.mbt",
       )
       assert_eq(response.code, 404)
-      let (response, _) = @web_testkit.http_get_path(
+      let (response, _) = @http_test.http_get_path(
         port,
         "/alice/demo/blob/\{branch}",
       )
       assert_eq(response.code, 404)
-      let (response, _) = @web_testkit.http_get_path(
+      let (response, _) = @http_test.http_get_path(
         port,
         "/alice/demo/blob/\{branch}/../README.md",
       )
       assert_eq(response.code, 400)
-      let (response, _) = @web_testkit.http_get_path(
+      let (response, _) = @http_test.http_get_path(
         port, "/alice/demo/blob/releases/v20/src/main.mbt",
       )
       assert_eq(response.code, 404)
@@ -138,7 +138,7 @@ async test "serves slash branches and tags in repository URLs" {
           "refs/heads/\{branch}",
         ]),
       )
-      let (response, body) = @web_testkit.http_get_path(port, "/alice/demo")
+      let (response, body) = @http_test.http_get_path(port, "/alice/demo")
       assert_eq(response.code, 200, msg=body)
       assert_true(body.contains("/alice/demo/blob/\{branch}/README.md"))
     })
@@ -149,7 +149,7 @@ async test "serves slash branches and tags in repository URLs" {
 async test "invalid route params return bad request" {
   @async.with_task_group(group => {
     let app = @moonback.App(
-      @web_testkit.browser_app_module,
+      read_only_browser,
       config=@web_testkit.test_app_config(group),
     )
     defer app.close()
@@ -157,9 +157,7 @@ async test "invalid route params return bad request" {
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
     let port = server.addr.port()
-    let (response, body) = @web_testkit.http_get_path(
-      port, "/alice/demo/tree/.",
-    )
+    let (response, body) = @http_test.http_get_path(port, "/alice/demo/tree/.")
     assert_eq(response.code, 400)
     assert_true(body.contains("invalid revision"))
   })
@@ -169,7 +167,7 @@ async test "invalid route params return bad request" {
 async test "missing repositories return not found" {
   @async.with_task_group(group => {
     let app = @moonback.App(
-      @web_testkit.browser_app_module,
+      read_only_browser,
       config=@web_testkit.test_app_config(group),
     )
     defer app.close()
@@ -177,7 +175,7 @@ async test "missing repositories return not found" {
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
     let port = server.addr.port()
-    let (response, body) = @web_testkit.http_get_path(port, "/alice/missing")
+    let (response, body) = @http_test.http_get_path(port, "/alice/missing")
     assert_eq(response.code, 404)
     assert_true(body.contains("repository not found"))
   })
@@ -187,7 +185,7 @@ async test "missing repositories return not found" {
 async test "missing git resources return not found" {
   @async.with_task_group(group => {
     let app = @moonback.App(
-      @web_testkit.browser_app_module,
+      read_only_browser,
       config=@web_testkit.test_app_config(group),
     )
     defer app.close()
@@ -195,17 +193,17 @@ async test "missing git resources return not found" {
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
     let port = server.addr.port()
-    let (blob_response, blob_body) = @web_testkit.http_get_path(
+    let (blob_response, blob_body) = @http_test.http_get_path(
       port, "/alice/demo/blob/master/missing.mbt",
     )
     assert_eq(blob_response.code, 404)
     assert_true(blob_body.contains("file not found"))
-    let (tree_response, tree_body) = @web_testkit.http_get_path(
+    let (tree_response, tree_body) = @http_test.http_get_path(
       port, "/alice/demo/tree/master/missing",
     )
     assert_eq(tree_response.code, 404)
     assert_true(tree_body.contains("tree not found"))
-    let (commit_response, commit_body) = @web_testkit.http_get_path(
+    let (commit_response, commit_body) = @http_test.http_get_path(
       port, "/alice/demo/commit/not-a-real-commit",
     )
     assert_eq(commit_response.code, 404)
@@ -217,7 +215,7 @@ async test "missing git resources return not found" {
 async test "blob page includes rich file custom element" {
   @async.with_task_group(group => {
     let app = @moonback.App(
-      @web_testkit.browser_app_module,
+      read_only_browser,
       config=@web_testkit.test_app_config(group),
     )
     defer app.close()
@@ -225,7 +223,7 @@ async test "blob page includes rich file custom element" {
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
     let port = server.addr.port()
-    let html = @web_testkit.rendered_blob_page(port)
+    let html = @http_test.rendered_blob_page(port)
     assert_true(html.contains("println(\"hi\")"))
     assert_true(html.contains("<moonhub-file-view>"))
     assert_true(
@@ -239,7 +237,7 @@ async test "blob page includes rich file custom element" {
 async test "commit page includes rich diff custom element" {
   @async.with_task_group(group => {
     let app = @moonback.App(
-      @web_testkit.browser_app_module,
+      read_only_browser,
       config=@web_testkit.test_app_config(group),
     )
     defer app.close()
@@ -247,7 +245,7 @@ async test "commit page includes rich diff custom element" {
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
     let port = server.addr.port()
-    let html = @web_testkit.rendered_commit_page(port)
+    let html = @browser_test.rendered_commit_page(port)
     assert_true(html.contains("<moonhub-commit-diff>"))
     assert_true(html.contains("<pre data-patch=\"\">diff --git "))
     assert_true(html.contains("files changed"))

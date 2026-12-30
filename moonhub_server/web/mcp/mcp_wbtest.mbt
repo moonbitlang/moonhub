@@ -1,66 +1,4 @@
 ///|
-fn mcp_request(
-  rpc_method : String,
-  params : Map[String, Json],
-  id~ : Json = Json(1),
-  version~ : String = "2026-07-28",
-) -> Json {
-  params["_meta"] = {
-    "io.modelcontextprotocol/protocolVersion": version,
-    "io.modelcontextprotocol/clientCapabilities": {},
-    "io.modelcontextprotocol/clientInfo": {
-      "name": "moonhub-tests",
-      "version": "1",
-    },
-  }
-  { "jsonrpc": "2.0", "id": id, "method": rpc_method, "params": Json(params) }
-}
-
-///|
-async fn mcp_http(
-  port : Int32,
-  token : String,
-  body : Json,
-  overrides~ : Array[(String, String)] = [],
-) -> (Int32, Json) {
-  let headers : @http.Headers = {
-    "Authorization": "Bearer " + token,
-    "Content-Type": "application/json",
-    "Accept": "application/json, text/event-stream",
-    "MCP-Protocol-Version": "2026-07-28",
-  }
-  if body is { "method": String(rpc_method), "params": Object(params), .. } {
-    headers["Mcp-Method"] = rpc_method
-    if params.get("name") is Some(String(name)) {
-      headers["Mcp-Name"] = name
-    }
-    if params.get("_meta")
-      is Some(
-        { "io.modelcontextprotocol/protocolVersion": String(version), .. },
-      ) {
-      headers["MCP-Protocol-Version"] = version
-    }
-  }
-  for (key, value) in overrides {
-    headers[@http.CaseInsensitiveString(key)] = value
-  }
-  let client = @http.Client("http://127.0.0.1:\{port}")
-  defer client.close()
-  let response = client.post("/-/mcp", body.stringify(), extra_headers=headers)
-  assert_eq(response.headers.get("cache-control"), Some("no-store"))
-  assert_eq(response.headers.get("mcp-session-id"), None)
-  let text = client.read_all().text()
-  (
-    response.code,
-    if text.is_empty() {
-      Json::null()
-    } else {
-      @json.parse(text)
-    },
-  )
-}
-
-///|
 async fn mcp_http_raw(
   port : Int32,
   token : String,
@@ -101,15 +39,18 @@ async fn mcp_tool(
   name : String,
   args : Map[String, Json],
 ) -> (Int32, Json) {
-  let result = mcp_http(
+  let result = @http_test.mcp_http(
     port,
     token,
-    mcp_request("tools/call", { "name": Json(name), "arguments": Json(args) }),
+    @http_test.mcp_request("tools/call", {
+      "name": Json(name),
+      "arguments": Json(args),
+    }),
   )
   if result.1 is { "result": { "structuredContent": data, .. }, .. } {
     for tool in tool_catalog() {
       if tool.call.name() == name &&
-        !conforms(ToJson::to_json(tool.output_schema()), data) {
+        !@http_test.conforms(ToJson::to_json(tool.output_schema()), data) {
         fail("output schema mismatch for " + name)
       }
     }
@@ -119,7 +60,7 @@ async fn mcp_tool(
 
 ///|
 async test "MCP edits target branches with version checks and preserves omitted metadata" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(
       pool, actor, "retarget", "write", 1,
@@ -199,7 +140,7 @@ async test "MCP edits target branches with version checks and preserves omitted 
 
 ///|
 async test "MCP 2 discovery and tools work without initialization or connection state" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let read = @identity.create_access_token(pool, actor, "mcp-read", "read", 1)
     let (status, data) = mcp_tool(port, read, "moonhub_get_user", Map([]))
@@ -217,10 +158,10 @@ async test "MCP 2 discovery and tools work without initialization or connection 
         ..
       },
     )
-    let (status, discovery) = mcp_http(
+    let (status, discovery) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("server/discover", Map([]), id=Json("discovery")),
+      @http_test.mcp_request("server/discover", Map([]), id=Json("discovery")),
     )
     assert_eq(status, 200)
     assert_true(
@@ -245,13 +186,17 @@ async test "MCP 2 discovery and tools work without initialization or connection 
         ..
       },
     )
-    let (status, first) = mcp_http(
+    let (status, first) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("tools/list", Map([])),
+      @http_test.mcp_request("tools/list", Map([])),
     )
     assert_eq(status, 200)
-    let (_, second) = mcp_http(port, read, mcp_request("tools/list", Map([])))
+    let (_, second) = @http_test.mcp_http(
+      port,
+      read,
+      @http_test.mcp_request("tools/list", Map([])),
+    )
     assert_eq(first, second)
     guard first is { "result": { "tools": Array(tools), .. }, .. } else {
       abort("missing tools")
@@ -286,10 +231,10 @@ async test "MCP 2 discovery and tools work without initialization or connection 
     assert_eq(status, 200)
     let (status, _) = mcp_tool(port, read, "moonhub_list_inbox", Map([]))
     assert_eq(status, 200)
-    let (status, encoded) = mcp_http(
+    let (status, encoded) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("tools/call", { "name": Json("moonhub_get_user") }),
+      @http_test.mcp_request("tools/call", { "name": Json("moonhub_get_user") }),
       overrides=[
         (
           "Mcp-Name",
@@ -305,7 +250,7 @@ async test "MCP 2 discovery and tools work without initialization or connection 
 
 ///|
 async test "MCP validates metadata mirrored headers versions and request IDs independently" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let read = @identity.create_access_token(
       pool,
       @identity.active_user_by_name(pool, "alice"),
@@ -320,10 +265,10 @@ async test "MCP validates metadata mirrored headers versions and request IDs ind
         ("Mcp-Method", ""),
         ("Mcp-Method", "tools/list, tools/list"),
       ] {
-      let (status, data) = mcp_http(
+      let (status, data) = @http_test.mcp_http(
         port,
         read,
-        mcp_request("tools/list", Map([])),
+        @http_test.mcp_request("tools/list", Map([])),
         overrides=[(header, value)],
       )
       assert_eq(status, 400)
@@ -336,10 +281,10 @@ async test "MCP validates metadata mirrored headers versions and request IDs ind
         },
       )
     }
-    let (status, data) = mcp_http(
+    let (status, data) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("tools/list", Map([]), version="1900-01-01"),
+      @http_test.mcp_request("tools/list", Map([]), version="1900-01-01"),
     )
     assert_eq(status, 400)
     assert_true(
@@ -363,7 +308,7 @@ async test "MCP validates metadata mirrored headers versions and request IDs ind
     )
     assert_eq(status, 200)
     assert_true(exact_decimal_id is { "id": Number(1, ..), .. })
-    let (status, data) = mcp_http(
+    let (status, data) = @http_test.mcp_http(
       port,
       read,
       { "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} },
@@ -371,53 +316,65 @@ async test "MCP validates metadata mirrored headers versions and request IDs ind
     )
     assert_eq(status, 400)
     assert_true(data is { "error": { "code": Number(-32602, ..), .. }, .. })
-    let (status, _) = mcp_http(
+    let (status, _) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("tools/list", { "cursor": Json("bad") }),
+      @http_test.mcp_request("tools/list", { "cursor": Json("bad") }),
     )
     assert_eq(status, 400)
-    let (status, data) = mcp_http(
+    let (status, data) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("initialize", Map([])),
+      @http_test.mcp_request("initialize", Map([])),
     )
     assert_eq(status, 404)
     assert_true(data is { "error": { "code": Number(-32601, ..), .. }, .. })
     for value in [Json::null(), Json(true), Json(1.5)] {
-      let (status, _) = mcp_http(
+      let (status, _) = @http_test.mcp_http(
         port,
         read,
-        mcp_request("tools/list", Map([]), id=value),
+        @http_test.mcp_request("tools/list", Map([]), id=value),
       )
       assert_eq(status, 400)
     }
-    let (status, data) = mcp_http(
+    let (status, data) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("tools/list", Map([]), id=@json.parse("9007199254740993")),
+      @http_test.mcp_request(
+        "tools/list",
+        Map([]),
+        id=@json.parse("9007199254740993"),
+      ),
     )
     assert_eq(status, 400)
     assert_true(data is { "error": { "code": Number(-32600, ..), .. }, .. })
-    let (status, data) = mcp_http(
+    let (status, data) = @http_test.mcp_http(
       port,
       read,
-      mcp_request("tools/list", Map([]), id=Json("9007199254740993")),
+      @http_test.mcp_request("tools/list", Map([]), id=Json("9007199254740993")),
     )
     assert_eq(status, 200)
     assert_true(data is { "id": String("9007199254740993"), .. })
-    let (status, _) = mcp_http(port, read, [mcp_request("tools/list", Map([]))])
+    let (status, _) = @http_test.mcp_http(port, read, [
+      @http_test.mcp_request("tools/list", Map([])),
+    ])
     assert_eq(status, 400)
     for value in ["other", "=?base64?%%%%?="] {
-      let (status, _) = mcp_http(
+      let (status, _) = @http_test.mcp_http(
         port,
         read,
-        mcp_request("tools/call", { "name": Json("moonhub_get_user") }),
+        @http_test.mcp_request("tools/call", {
+          "name": Json("moonhub_get_user"),
+        }),
         overrides=[("Mcp-Name", value)],
       )
       assert_eq(status, 400)
     }
-    let (status, _) = mcp_http(port, read, mcp_request("tools/list", Map([])))
+    let (status, _) = @http_test.mcp_http(
+      port,
+      read,
+      @http_test.mcp_request("tools/list", Map([])),
+    )
     assert_eq(status, 200)
   })
 }
@@ -469,7 +426,7 @@ test "MCP raw IDs distinguish top-level escaped keys nested data and exact decim
 
 ///|
 async test "MCP rejects rounded fractional numeric IDs before mutations" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
     for
@@ -498,11 +455,12 @@ async test "MCP rejects rounded fractional numeric IDs before mutations" {
 
 ///|
 async test "MCP authentication origin and media checks reject before business operations" {
-  @web_testkit.with_repository_test_app((port, pool, _, cookie, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, sessions) => {
+    let cookie = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     let read = @identity.create_access_token(pool, actor, "mcp", "read", 1)
-    let request = mcp_request("tools/list", Map([]))
-    let (status, data) = mcp_http(port, "invalid", request)
+    let request = @http_test.mcp_request("tools/list", Map([]))
+    let (status, data) = @http_test.mcp_http(port, "invalid", request)
     assert_eq(status, 401)
     assert_true(
       data
@@ -514,16 +472,16 @@ async test "MCP authentication origin and media checks reject before business op
         ("Origin", "null"),
         ("Sec-Fetch-Site", "cross-site"),
       ] {
-      let (status, _) = mcp_http(port, read, request, overrides=[
+      let (status, _) = @http_test.mcp_http(port, read, request, overrides=[
         (header, value),
       ])
       assert_eq(status, 403)
     }
-    let (status, _) = mcp_http(port, read, request, overrides=[
+    let (status, _) = @http_test.mcp_http(port, read, request, overrides=[
       ("Content-Type", "text/plain"),
     ])
     assert_eq(status, 415)
-    let (status, _) = mcp_http(port, read, request, overrides=[
+    let (status, _) = @http_test.mcp_http(port, read, request, overrides=[
       ("Accept", "application/json"),
     ])
     assert_eq(status, 406)
@@ -544,14 +502,14 @@ async test "MCP authentication origin and media checks reject before business op
       actor,
       @identity.access_tokens(pool, actor)[0].id,
     )
-    let (status, _) = mcp_http(port, read, request)
+    let (status, _) = @http_test.mcp_http(port, read, request)
     assert_eq(status, 401)
   })
 }
 
 ///|
 async test "MCP issue mutations reuse repository access and optimistic concurrency" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let read = @identity.create_access_token(pool, actor, "reader", "read", 1)
     let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
@@ -696,7 +654,7 @@ async test "MCP issue mutations reuse repository access and optimistic concurren
 
 ///|
 async test "MCP malformed tool calls and notifications cannot mutate repository state" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let write = @identity.create_access_token(
       pool,
       @identity.active_user_by_name(pool, "alice"),
@@ -704,10 +662,10 @@ async test "MCP malformed tool calls and notifications cannot mutate repository 
       "write",
       1,
     )
-    let (bad, protocol) = mcp_http(
+    let (bad, protocol) = @http_test.mcp_http(
       port,
       write,
-      mcp_request("tools/call", {
+      @http_test.mcp_request("tools/call", {
         "name": "moonhub_create_issue",
         "arguments": [],
       }),
@@ -761,7 +719,7 @@ async test "MCP malformed tool calls and notifications cannot mutate repository 
         )
       }
     }
-    let (status, data) = mcp_http(port, write, {
+    let (status, data) = @http_test.mcp_http(port, write, {
       "jsonrpc": "2.0",
       "method": "tools/call",
       "params": {
@@ -809,7 +767,7 @@ test "MCP rate limiter bounds per-account requests and expires buckets" {
 
 ///|
 async test "MCP merge requests preserve version guards discussions and execution approval" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
     let execute = @identity.create_access_token(
@@ -1092,7 +1050,7 @@ async test "MCP merge requests preserve version guards discussions and execution
 
 ///|
 async test "MCP discussion detail returns full context and paginates every reply" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let read = @identity.create_access_token(pool, actor, "reader", "read", 1)
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -1241,279 +1199,8 @@ async test "MCP discussion detail returns full context and paginates every reply
 }
 
 ///|
-async test "MCP CI tools create query cancel rerun and reject out of scope log reads" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
-    let actor = @identity.active_user_by_name(pool, "alice")
-    let execute = @identity.create_access_token(
-      pool, actor, "executor", "execute", 1,
-    )
-    let outsider = @identity.create_access_token(
-      pool,
-      @identity.active_user_by_name(pool, "bob"),
-      "outsider",
-      "read",
-      1,
-    )
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-    let dir = repo.git_dir(root)
-    let base = @test_support.workflow_commit(
-      dir,
-      @test_support.single_job_workflow.replace_all(
-        old="workflow_dispatch",
-        new="pull_request",
-      ),
-    )
-    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
-    let (_, data) = mcp_tool(port, execute, "moonhub_create_run", {
-      "repository": Json("alice/demo"),
-      "branch": Json("master"),
-      "workflow": Json(".github/workflows/build.yml"),
-      "jobs": ["build"],
-    })
-    guard data
-      is {
-        "result": {
-          "isError": False,
-          "structuredContent": { "number": String(number), .. },
-          ..
-        },
-        ..
-      } else {
-      fail("run missing")
-    }
-    let (_, watched) = mcp_tool(port, execute, "moonhub_watch_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-      "timeout": Json("1"),
-    })
-    assert_true(
-      watched
-      is {
-        "result": {
-          "isError": False,
-          "structuredContent": {
-            "status": String("timed_out"),
-            "result": {
-              "run": { "status": String("queued" | "running"), .. },
-              ..
-            },
-            ..
-          },
-          ..
-        },
-        ..
-      },
-      msg=watched.stringify(),
-    )
-    let (_, rejected_wait) = mcp_tool(port, execute, "moonhub_watch_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-      "timeout": Json("26"),
-    })
-    assert_true(
-      rejected_wait
-      is {
-        "result": {
-          "isError": True,
-          "structuredContent": {
-            "error": { "status": Number(400, ..), .. },
-            ..
-          },
-          ..
-        },
-        ..
-      },
-      msg=rejected_wait.stringify(),
-    )
-    let coordinator = @runtime.Coordinator::new(pool)
-    let provider_token = @identity.random_hex(32)
-    let attempt_token = @identity.random_hex(32)
-    ignore(
-      coordinator.create_provider(
-        @identity.active_user_by_name(pool, "admin"),
-        "mcp-test-provider",
-        provider_token,
-        ["self-hosted", "linux"],
-        [repo],
-      ),
-    )
-    let assignment = coordinator
-      .claim(provider_token, {
-        environments: None,
-        version: 1,
-        runner_os: None,
-        assignment_version: 20,
-        capabilities: [
-          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
-          "secrets", "reports", "containers",
-        ],
-        request_id: @identity.random_hex(16),
-        attempt_token,
-      })
-      .unwrap()
-    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
-    ignore(coordinator.start(attempt, attempt_token, 1))
-    ignore(
-      coordinator.append_log(attempt, attempt_token, {
-        version: 1,
-        sequence: "1",
-        step_id: "check",
-        stream: "stdout",
-        text: "MCP log output\n",
-      }),
-    )
-    let (_, logs) = mcp_tool(port, execute, "moonhub_get_run_logs", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-      "attempt": Json(assignment.attempt_id),
-    })
-    assert_true(
-      logs
-      is {
-        "result": {
-          "isError": False,
-          "structuredContent": {
-            "chunks": [{ "text": String("MCP log output\n"), .. }],
-            "has_more": False,
-            "complete": False,
-            ..
-          },
-          ..
-        },
-        ..
-      },
-    )
-    let (_, data) = mcp_tool(port, execute, "moonhub_get_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-    })
-    assert_true(
-      data
-      is {
-        "result": {
-          "isError": False,
-          "structuredContent": {
-            "run": { "run_id": String(_), "run_attempt": String(_), .. },
-            "jobs": [
-              {
-                "attempt_id": String(_),
-                "actual_conclusion": _,
-                "reused_from": _,
-                ..
-              },
-              ..,
-            ],
-            ..
-          },
-          ..
-        },
-        ..
-      },
-    )
-    let (status, rest) = @web_testkit.api_request(
-      port,
-      "/repos/alice/demo/runs/" + number,
-      execute,
-      None,
-      prefix="/-/api/v1",
-    )
-    assert_eq(status, 200)
-    guard rest is Object(full) &&
-      full.get("run") is Some(Object(identity)) &&
-      full.get("jobs") is Some(Array(jobs)) else {
-      fail("invalid run detail")
-    }
-    for key in ["attempts", "deployments"] {
-      assert_true(full.contains(key))
-      full.remove(key)
-    }
-    assert_true(identity.contains("context"))
-    identity.remove("context")
-    for job in jobs {
-      guard job is Object(fields) else { fail("invalid job") }
-      for key in ["environment", "scheduling_error"] {
-        assert_true(fields.contains(key))
-        fields.remove(key)
-      }
-    }
-    assert_true(
-      data is { "result": { "structuredContent": compact, .. }, .. } &&
-      compact == rest,
-    )
-    let (_, data) = mcp_tool(port, execute, "moonhub_list_runs", {
-      "repository": Json("alice/demo"),
-    })
-    assert_true(
-      data
-      is {
-        "result": {
-          "isError": False,
-          "structuredContent": { "items": [_, ..], .. },
-          ..
-        },
-        ..
-      },
-    )
-    let (_, data) = mcp_tool(port, outsider, "moonhub_get_run_logs", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-      "attempt": Json("1"),
-    })
-    assert_true(data is { "result": { "isError": True, .. }, .. })
-    let (_, data) = mcp_tool(port, execute, "moonhub_get_run_logs", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-      "attempt": Json("999"),
-    })
-    assert_true(data is { "result": { "isError": True, .. }, .. })
-    let (_, data) = mcp_tool(port, execute, "moonhub_cancel_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-    })
-    assert_true(data is { "result": { "isError": False, .. }, .. })
-    let (_, pending) = mcp_tool(port, execute, "moonhub_rerun_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-    })
-    assert_true(pending is { "result": { "isError": True, .. }, .. })
-    ignore(
-      coordinator.complete(attempt, attempt_token, {
-        version: 1,
-        conclusion: "cancelled",
-        last_log_sequence: "1",
-        outputs: Map([]),
-      }),
-    )
-    let (_, completed) = mcp_tool(port, execute, "moonhub_watch_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-    })
-    assert_true(
-      completed
-      is {
-        "result": {
-          "isError": False,
-          "structuredContent": {
-            "status": String("completed"),
-            "result": { "run": { "conclusion": String("cancelled"), .. }, .. },
-            ..
-          },
-          ..
-        },
-        ..
-      },
-    )
-    let (_, data) = mcp_tool(port, execute, "moonhub_rerun_run", {
-      "repository": Json("alice/demo"),
-      "number": Json(number),
-    })
-    assert_true(data is { "result": { "isError": False, .. }, .. })
-  })
-}
-
-///|
 async test "MCP HTTP handles unsupported methods malformed JSON and oversized bodies" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let token = @identity.create_access_token(
       pool,
       @identity.active_user_by_name(pool, "alice"),
@@ -1547,7 +1234,8 @@ async test "MCP HTTP handles unsupported methods malformed JSON and oversized bo
 
 ///|
 async test "MCP explicit origin policy and rate limits are isolated per application" {
-  @web_testkit.with_repository_test_app((_, pool, root, _, _) => {
+  @db_test.with_ssh_test_db(pool => {
+    let root = @web_testkit.test_repo_root
     let token = @identity.create_access_token(
       pool,
       @identity.active_user_by_name(pool, "alice"),
@@ -1584,28 +1272,45 @@ async test "MCP explicit origin policy and rate limits are isolated per applicat
       let other_listener = @moonback.listen(port=0)
       let other_server = group.spawn(() => second.serve(other_listener))
       defer other_server.cancel()
-      let request = mcp_request("server/discover", Map([]))
-      let (status, _) = mcp_http(listener.addr.port(), token, request, overrides=[
-        ("Origin", "https://trusted.example"),
-        ("Sec-Fetch-Site", "cross-site"),
-      ])
+      let request = @http_test.mcp_request("server/discover", Map([]))
+      let (status, _) = @http_test.mcp_http(
+        listener.addr.port(),
+        token,
+        request,
+        overrides=[
+          ("Origin", "https://trusted.example"),
+          ("Sec-Fetch-Site", "cross-site"),
+        ],
+      )
       assert_eq(status, 200)
-      let (status, _) = mcp_http(listener.addr.port(), token, request, overrides=[
-        ("Origin", "https://trusted.example, https://evil.example"),
-      ])
+      let (status, _) = @http_test.mcp_http(
+        listener.addr.port(),
+        token,
+        request,
+        overrides=[("Origin", "https://trusted.example, https://evil.example")],
+      )
       assert_eq(status, 403)
       for _ in 1..<120 {
-        assert_eq(mcp_http(listener.addr.port(), token, request).0, 200)
+        assert_eq(
+          @http_test.mcp_http(listener.addr.port(), token, request).0,
+          200,
+        )
       }
-      assert_eq(mcp_http(listener.addr.port(), token, request).0, 429)
-      assert_eq(mcp_http(other_listener.addr.port(), token, request).0, 200)
+      assert_eq(
+        @http_test.mcp_http(listener.addr.port(), token, request).0,
+        429,
+      )
+      assert_eq(
+        @http_test.mcp_http(other_listener.addr.port(), token, request).0,
+        200,
+      )
     })
   })
 }
 
 ///|
 async test "MCP propagates redacted internal errors instead of business-error results" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let token = @identity.create_access_token(
       pool,
       @identity.active_user_by_name(pool, "alice"),
@@ -1633,7 +1338,7 @@ async test "MCP propagates redacted internal errors instead of business-error re
 
 ///|
 async test "MCP merge submission requires the merge scope and creates the existing merge job" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let merge = @identity.create_access_token(pool, actor, "merger", "merge", 1)
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -1671,7 +1376,7 @@ async test "MCP merge submission requires the merge scope and creates the existi
 
 ///|
 async test "MCP structured diff and inline comments use the same fixed document" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, actor, "structured mcp", "write", 1,
@@ -1830,8 +1535,9 @@ async test "MCP structured diff and inline comments use the same fixed document"
 ///|
 async test "MCP manifest queue failure uses the tool isError response" {
   let executor = @gitops.DiffExecutor::new()
-  @web_testkit.with_repository_test_app(
-    (port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(
+    mcp_test_module,
+    (port, pool, root, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let token = @identity.create_access_token(
         pool, actor, "busy mcp", "write", 1,

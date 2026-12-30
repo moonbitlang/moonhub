@@ -1,6 +1,6 @@
 ///|
 async test "MR API exposes closing declarations through create read edit list and merge" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, actor, "issue-closures", "merge", 1,
@@ -34,7 +34,7 @@ async test "MR API exposes closing declarations through create read edit list an
         "fix\n",
       ),
     )
-    let (status, mr) = @web_testkit.api_request(
+    let (status, mr) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs",
       token,
@@ -50,7 +50,7 @@ async test "MR API exposes closing declarations through create read edit list an
     assert_true(
       mr is { "closing_issue_numbers": [String("1")], "merged_by": Null, .. },
     )
-    let (_, data) = @web_testkit.api_request(
+    let (_, data) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1",
       token,
@@ -60,7 +60,7 @@ async test "MR API exposes closing declarations through create read edit list an
     assert_true(
       data is { "mr": { "closing_issue_numbers": [String("1")], .. }, .. },
     )
-    let (_, data) = @web_testkit.api_request(
+    let (_, data) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs",
       token,
@@ -70,7 +70,7 @@ async test "MR API exposes closing declarations through create read edit list an
     assert_true(
       data is { "items": [{ "closing_issue_numbers": [String("1")], .. }], .. },
     )
-    let (status, data) = @web_testkit.api_request(
+    let (status, data) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/edit",
       token,
@@ -86,7 +86,7 @@ async test "MR API exposes closing declarations through create read edit list an
       body in (
         [{ "version": "1" }, { "version": "1", "edit_version": "1" }] :
         Array[Json]) {
-      let (status, _) = @web_testkit.api_request(
+      let (status, _) = @http_test.api_request(
         port,
         "/repos/alice/demo/mrs/1/merge",
         token,
@@ -95,7 +95,7 @@ async test "MR API exposes closing declarations through create read edit list an
       )
       assert_eq(status, 400)
     }
-    let (status, data) = @web_testkit.api_request(
+    let (status, data) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/merge",
       token,
@@ -113,7 +113,7 @@ async test "MR API exposes closing declarations through create read edit list an
     )
     assert_eq(@collaboration.require_issue(pool, scope, second).status, "open")
     assert_true(@collaboration.run_next_merge_job(pool, root))
-    let (_, data) = @web_testkit.api_request(
+    let (_, data) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1",
       token,
@@ -134,7 +134,7 @@ async test "MR API exposes closing declarations through create read edit list an
       id == actor.id.0.to_string() &&
       name == actor.display_name,
     )
-    let (_, page) = @web_testkit.api_request(
+    let (_, page) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs?status=merged",
       token,

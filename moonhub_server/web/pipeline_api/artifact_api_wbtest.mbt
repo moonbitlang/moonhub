@@ -167,7 +167,7 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
       })
       defer heartbeat.cancel()
       let origin = "http://127.0.0.1:\{port}"
-      let (status, granted) = @web_testkit.runner_post_json(
+      let (status, granted) = @http_test.runner_post_json(
         port,
         "/attempts/" + a.attempt_id + "/artifact-runtime",
         ToJson::to_json(@protocol.ArtifactRuntimeRequest::{
@@ -424,163 +424,6 @@ async fn upstream_service_smoke(
 }
 
 ///|
-async test "production artifact mounts keep browser downloads repository authorized after job completion" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-    ignore(
-      @test_support.workflow_commit(
-        repo.git_dir(root),
-        @test_support.single_job_workflow,
-      ),
-    )
-    let c = test_services(pool)
-    ignore(
-      c.runtime.create_provider(
-        @identity.active_user_by_name(pool, "admin"),
-        "browser-artifact",
-        "a".repeat(64),
-        ["self-hosted", "linux"],
-        [repo],
-      ),
-    )
-    let run = @pipeline.create_run(
-      pool,
-      root,
-      @identity.active_user_by_name(pool, "alice"),
-      repo,
-      "pipeline",
-      ".github/workflows/build.yml",
-    )
-    let a = c.runtime
-      .claim("a".repeat(64), {
-        environments: None,
-        version: 1,
-        runner_os: None,
-        assignment_version: 20,
-        capabilities: [
-          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
-          "secrets", "reports", "containers",
-        ],
-        request_id: "1".repeat(32),
-        attempt_token: "b".repeat(64),
-      })
-      .unwrap()
-    let attempt = @runtime.parse_attempt_id(a.attempt_id)
-    ignore(
-      c.runtime.start(attempt, "b".repeat(64), 1, execution_id="e".repeat(32)),
-    )
-    let origin = "http://127.0.0.1:\{port}"
-    let grant = c.results.artifact_runtime(attempt, "b".repeat(64), {
-      version: 1,
-      execution_id: "e".repeat(32),
-      origin,
-    })
-    let client = @http.Client(origin)
-    defer client.close()
-    let endpoint = "/twirp/github.actions.results.api.v1.ArtifactService/"
-    let fields : Map[String, Json] = {
-      "workflow_run_backend_id": Json::string(a.run_id),
-      "workflow_job_run_backend_id": Json::string(a.attempt_id),
-      "name": "browser",
-    }
-    let create = fields.copy()
-    create["version"] = 4
-    assert_eq(
-      client.post(
-        endpoint + "CreateArtifact",
-        Json::object(create).stringify(),
-        extra_headers={
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + grant.token,
-        },
-      ).code,
-      200,
-    )
-    guard client.read_all().json()
-      is { "signed_upload_url": String(upload), .. } else {
-      fail("missing upload URL")
-    }
-    let sig = upload.split_once("?sig=").unwrap().1.to_owned()
-    let id = @protocol.parse_decimal(
-      upload.split_once("?sig=").unwrap().0
-      .split("/")
-      .last()
-      .unwrap()
-      .to_owned(),
-    ).unwrap()
-    c.results.stage_artifact_block(root, id, sig, "YQ==", b"archive")
-    c.results.commit_artifact_blocks(root, id, sig, ["YQ=="])
-    let finalize = fields.copy()
-    finalize["size"] = "7"
-    finalize["hash"] = "sha256:0eb3e36bfb24dcd9bb1d1bece1531216b59539a8fde17ee80224af0653c92aa3"
-    let _ = c.results.artifact_rpc(
-      grant.token,
-      "FinalizeArtifact",
-      Json::object(finalize),
-    )
-    ignore(
-      c.runtime.update_step(attempt, "b".repeat(64), {
-        version: 1,
-        step_id: "check",
-        report: Running,
-      }),
-    )
-    ignore(
-      c.runtime.update_step(attempt, "b".repeat(64), {
-        version: 1,
-        step_id: "check",
-        report: Finished(Success),
-      }),
-    )
-    ignore(
-      c.runtime.complete(attempt, "b".repeat(64), {
-        version: 1,
-        conclusion: "success",
-        last_log_sequence: "0",
-        outputs: Map([]),
-      }),
-    )
-    let path = "/alice/demo/actions/runs/\{run.id}/artifacts/\{id}"
-    let (response, body) = @web_testkit.http_get_path_with_cookie(
-      port, path, alice,
-    )
-    assert_eq(response.code, 200)
-    assert_eq(body, "archive")
-    assert_true(
-      response.headers
-      .get("content-disposition")
-      .unwrap_or("")
-      .has_prefix("attachment;"),
-    )
-    assert_true(
-      response.headers.get("cache-control") is Some("private, no-store"),
-    )
-    assert_eq(
-      @web_testkit.http_get_path_with_cookie(port, path, bob).0.code,
-      404,
-    )
-    assert_true(@web_testkit.http_get_path(port, path).0.code != 200)
-    assert_eq(
-      @web_testkit.http_get_path_with_cookie(
-        port,
-        "/alice/demo/actions/runs/999/artifacts/\{id}",
-        alice,
-      ).0.code,
-      404,
-    )
-    // Machine routes never accept browser cookies in lieu of runtime credentials.
-    assert_eq(
-      client.post(endpoint + "ListArtifacts", "{}", extra_headers={
-        "Content-Type": "application/json",
-        "Cookie": alice.name + "=" + alice.value,
-      }).code,
-      401,
-    )
-    ignore(client.read_all())
-  })
-}
-
-///|
 priv struct ArtifactTestWriter {
   blocked : @async.Semaphore
   bytes : @buffer.Buffer
@@ -813,7 +656,7 @@ async test "Cache HTTP authenticates RPCs handles single PUT replay and accepts 
       fail("missing block capability")
     }
     let path = url.strip_prefix(origin).unwrap().to_owned()
-    let large = "z".repeat(9 * 1024 * 1024)
+    let large = Bytes::make(9 * 1024 * 1024, b'z')
     assert_eq(
       client.put(path + "&comp=block&blockid=YQ%3D%3D", large).code,
       201,

@@ -20,6 +20,6 @@
   invitations release their reserved identity before replacement. Inactive
   invitation emails cannot be resent or claimed for delivery.
 
-Regression coverage lives in `web/context/errors_wbtest.mbt`, invitation tests in
+Regression coverage lives in `web/context/errors_wbtest.mbt`, `web/form_errors_wbtest.mbt`, invitation tests in
 `web/views/auth/`, `web/views/namespaces/`, `identity/` and `mail/`, and
 the existing SSH, repository, issue, and merge request tests.

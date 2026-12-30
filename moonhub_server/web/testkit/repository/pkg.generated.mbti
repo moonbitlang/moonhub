@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "hackwaly/moonhub_server/web/testkit/repository"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/gitops",
+  "hackwaly/moonhub_server/web/testkit",
+  "moonbitlang/async/semaphore",
+  "moonbitlang/moonback",
+}
+
+// Values
+pub let diff_services : @moonback.Module
+
+pub let machine_services : @moonback.Module
+
+pub fn mount(String, @moonback.Module) -> @moonback.Module
+
+pub let release_service : @moonback.Module
+
+pub async fn with_repository_test_app(@moonback.Module, async (Int32, @database.Database, String, @testkit.TestSessions) -> Unit, moondiff? : Bool, job_git_binary? : String, diff_executor? : @gitops.DiffExecutor, release_origin? : String, git_https_origin? : String?, body_read_started? : @semaphore.Semaphore) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -5,23 +5,25 @@ fn smtp_settings_form(csrf : String, password : String) -> String {
 
 ///|
 async test "site administrators configure SMTP settings from the settings page" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, admin) => {
-    let (page, body) = @web_testkit.http_get_path_with_cookie(
+  @page_test.with_test_app(site_settings_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let admin = sessions.admin
+    let (page, body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/mail", admin,
     )
     assert_eq(page.code, 200)
     assert_true(body.contains("Email delivery"))
-    let csrf = @web_testkit.extract_attr(
+    let csrf = @http_test.extract_attr(
       body, "action=\"/-/admin/settings/mail\"", "value=\"",
     )
-    let (denied, _) = @web_testkit.http_post_path_with_cookie(
+    let (denied, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/settings/mail",
       smtp_settings_form(csrf, "secret"),
       alice,
     )
     assert_eq(denied.code, 403)
-    let (invalid, invalid_body) = @web_testkit.http_post_path_with_cookie(
+    let (invalid, invalid_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/settings/mail",
       smtp_settings_form(csrf, ""),
@@ -30,7 +32,7 @@ async test "site administrators configure SMTP settings from the settings page" 
     assert_eq(invalid.code, 400)
     assert_true(invalid_body.contains("SMTP password is required"))
     assert_true(invalid_body.contains("value=\"smtp.example.com\""))
-    let (saved, _) = @web_testkit.http_post_path_with_cookie(
+    let (saved, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/settings/mail",
       smtp_settings_form(csrf, "secret"),
@@ -57,7 +59,7 @@ async test "site administrators configure SMTP settings from the settings page" 
         assert_eq(from, "noreply@example.com")
       }
     }
-    let (saved_again, _) = @web_testkit.http_post_path_with_cookie(
+    let (saved_again, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/settings/mail",
       smtp_settings_form(csrf, ""),
@@ -65,13 +67,13 @@ async test "site administrators configure SMTP settings from the settings page" 
     )
     assert_eq(saved_again.code, 303)
     assert_eq(@mail.load_mail_settings(pool).smtp.password, "secret")
-    let (_, after) = @web_testkit.http_get_path_with_cookie(
+    let (_, after) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/mail?saved=1", admin,
     )
     assert_true(!after.contains("secret"))
     assert_true(after.contains("Password is configured"))
     assert_eq(
-      @web_testkit.extract_attr(after, "id=\"smtp-password\"", "value=\""),
+      @http_test.extract_attr(after, "id=\"smtp-password\"", "value=\""),
       "",
     )
   })
@@ -79,17 +81,19 @@ async test "site administrators configure SMTP settings from the settings page" 
 
 ///|
 async test "SMTP settings enforce CSRF and reject invalid fields without storing or exposing passwords" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, admin) => {
-    let (_, body) = @web_testkit.http_get_path_with_cookie(
+  @page_test.with_test_app(site_settings_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let admin = sessions.admin
+    let (_, body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/mail", admin,
     )
-    let token = @web_testkit.extract_attr(
+    let token = @http_test.extract_attr(
       body, "action=\"/-/admin/settings/mail\"", "value=\"",
     )
-    let (_, ssh_body) = @web_testkit.http_get_path_with_cookie(
+    let (_, ssh_body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/ssh", admin,
     )
-    let wrong_scope = @web_testkit.extract_attr(
+    let wrong_scope = @http_test.extract_attr(
       ssh_body, "action=\"/-/admin/settings/ssh\"", "value=\"",
     )
     for
@@ -99,7 +103,7 @@ async test "SMTP settings enforce CSRF and reject invalid fields without storing
         wrong_scope,
         @web_context.form_csrf_token(alice.value, "site-mail-settings"),
       ] {
-      let (response, _) = @web_testkit.http_post_path_with_cookie(
+      let (response, _) = @http_test.http_post_path_with_cookie(
         port,
         "/-/admin/settings/mail",
         smtp_settings_form(csrf, "hidden-password"),
@@ -122,7 +126,7 @@ async test "SMTP settings enforce CSRF and reject invalid fields without storing
         ("smtp_username=mailer%40example.com", "smtp_username="),
         ("transport=smtp", "transport=invalid"),
       ] {
-      let (response, html) = @web_testkit.http_post_path_with_cookie(
+      let (response, html) = @http_test.http_post_path_with_cookie(
         port,
         "/-/admin/settings/mail",
         base.replace(old=field, new=invalid),
@@ -259,22 +263,23 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
 
 ///|
 async test "SMTP settings reject invalid security and TLS trust values" {
-  @web_testkit.with_ssh_settings_app((port, _, _, _, admin) => {
-    let (_, body) = @web_testkit.http_get_path_with_cookie(
+  @page_test.with_test_app(site_settings_module, (port, _, sessions) => {
+    let admin = sessions.admin
+    let (_, body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/settings/mail", admin,
     )
-    let csrf = @web_testkit.extract_attr(
+    let csrf = @http_test.extract_attr(
       body, "action=\"/-/admin/settings/mail\"", "value=\"",
     )
     let base = smtp_settings_form(csrf, "secret")
-    let (invalid_security, _) = @web_testkit.http_post_path_with_cookie(
+    let (invalid_security, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/settings/mail",
       base.replace(old="smtp_security=tls", new="smtp_security=invalid"),
       admin,
     )
     assert_eq(invalid_security.code, 400)
-    let (invalid_trust, _) = @web_testkit.http_post_path_with_cookie(
+    let (invalid_trust, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/admin/settings/mail",
       base.replace(old="smtp_tls_trust=system", new="smtp_tls_trust=invalid"),

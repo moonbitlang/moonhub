@@ -42,7 +42,7 @@ async test "OIDC HTTP discovery keys and scoped token exchange enforce execution
         execution_id: "e".repeat(32),
       }
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           path,
           ToJson::to_json(request).stringify(),
@@ -51,7 +51,7 @@ async test "OIDC HTTP discovery keys and scoped token exchange enforce execution
         401,
       )
       ignore(c.runtime.start(id, lease, 1, execution_id=request.execution_id))
-      let (status, json) = @web_testkit.runner_post_json(
+      let (status, json) = @http_test.runner_post_json(
         port,
         path,
         ToJson::to_json(request).stringify(),

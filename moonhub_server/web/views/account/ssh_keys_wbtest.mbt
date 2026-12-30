@@ -1,12 +1,13 @@
 ///|
 async test "users add and revoke their own SSH keys through the web UI" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    let token = @web_testkit.settings_form_token(port, alice)
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let token = @http_test.settings_form_token(port, alice)
     let encoded_key = @test_support.test_ssh_public_key.replace(
       old=" ",
       new="%20",
     )
-    let (response, _) = @web_testkit.http_post_path_with_cookie(
+    let (response, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/ssh-keys",
       "csrf_token=\{token}&title=Laptop&public_key=\{encoded_key}&user_id=2&user=bob",
@@ -24,7 +25,7 @@ async test "users add and revoke their own SSH keys through the web UI" {
       @ssh.user_ssh_keys(pool, @identity.active_user_by_name(pool, "bob")).length(),
       0,
     )
-    let (list, body) = @web_testkit.http_get_path_with_cookie(
+    let (list, body) = @http_test.http_get_path_with_cookie(
       port, "/-/settings/ssh-keys", alice,
     )
     assert_eq(list.code, 200)
@@ -33,7 +34,7 @@ async test "users add and revoke their own SSH keys through the web UI" {
     assert_true(body.contains("Never"))
     assert_true(body.contains("1 active"))
     let path = "/-/settings/ssh-keys/\{keys[0].id}/revoke"
-    let (confirm, confirm_body) = @web_testkit.http_get_path_with_cookie(
+    let (confirm, confirm_body) = @http_test.http_get_path_with_cookie(
       port, path, alice,
     )
     assert_eq(confirm.code, 200)
@@ -45,10 +46,10 @@ async test "users add and revoke their own SSH keys through the web UI" {
       )
       is Some(_),
     )
-    let csrf = @web_testkit.extract_attr(
+    let csrf = @http_test.extract_attr(
       confirm_body, "name=\"csrf_token\"", "value=\"",
     )
-    let (revoked, _) = @web_testkit.http_post_path_with_cookie(
+    let (revoked, _) = @http_test.http_post_path_with_cookie(
       port,
       path,
       "csrf_token=\{csrf}",
@@ -62,13 +63,13 @@ async test "users add and revoke their own SSH keys through the web UI" {
       )
       is None,
     )
-    let (_, after) = @web_testkit.http_get_path_with_cookie(
+    let (_, after) = @http_test.http_get_path_with_cookie(
       port, "/-/settings/ssh-keys", alice,
     )
     assert_true(after.contains("0 active"))
     assert_true(after.contains("Revoked"))
     assert_true(!after.contains("aria-label=\"Revoke Laptop\""))
-    let (again, _) = @web_testkit.http_post_path_with_cookie(
+    let (again, _) = @http_test.http_post_path_with_cookie(
       port,
       path,
       "csrf_token=\{csrf}",
@@ -80,8 +81,9 @@ async test "users add and revoke their own SSH keys through the web UI" {
 
 ///|
 async test "access token settings render grouped permissions and create combinations" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    let (page, body) = @web_testkit.http_get_path_with_cookie(
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let (page, body) = @http_test.http_get_path_with_cookie(
       port, "/-/settings/tokens", alice,
     )
     assert_eq(page.code, 200)
@@ -93,10 +95,8 @@ async test "access token settings render grouped permissions and create combinat
     assert_true(body.contains("name=\"permission_read\" value=\"on\" checked"))
     assert_true(!body.contains("<select aria-label=\"Permission\""))
 
-    let csrf = @web_testkit.extract_attr(
-      body, "name=\"csrf_token\"", "value=\"",
-    )
-    let (empty_permissions, empty_body) = @web_testkit.http_post_path_with_cookie(
+    let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+    let (empty_permissions, empty_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/tokens",
       "csrf_token=\{csrf}&name=NoPermissions&days=30",
@@ -105,7 +105,7 @@ async test "access token settings render grouped permissions and create combinat
     assert_eq(empty_permissions.code, 400)
     assert_true(empty_body.contains("select at least one token permission"))
 
-    let (created, created_body) = @web_testkit.http_post_path_with_cookie(
+    let (created, created_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/tokens",
       "csrf_token=\{csrf}&name=Combined&permission_read=on&permission_execute=on&permission_ssh=on&permission_git_write=on&days=30",
@@ -131,7 +131,10 @@ async test "access token settings render grouped permissions and create combinat
 
 ///|
 async test "neither another user nor a site administrator can manage someone else's keys" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, bob, admin) => {
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
+    let admin = sessions.admin
     let key = @ssh.parse_ssh_public_key(@test_support.test_ssh_public_key)
     let id = @ssh.add_ssh_key(
       pool,
@@ -141,18 +144,18 @@ async test "neither another user nor a site administrator can manage someone els
     )
     let path = "/-/settings/ssh-keys/\{id}/revoke"
     for cookie in [bob, admin] {
-      let token = @web_testkit.settings_form_token(port, cookie)
-      let (listed, body) = @web_testkit.http_get_path_with_cookie(
+      let token = @http_test.settings_form_token(port, cookie)
+      let (listed, body) = @http_test.http_get_path_with_cookie(
         port, "/-/settings/ssh-keys", cookie,
       )
       assert_eq(listed.code, 200)
       assert_true(!body.contains("Alice private title"))
       assert_true(!body.contains(key.fingerprint))
-      let (confirmation, _) = @web_testkit.http_get_path_with_cookie(
+      let (confirmation, _) = @http_test.http_get_path_with_cookie(
         port, path, cookie,
       )
       assert_eq(confirmation.code, 404)
-      let (denied, _) = @web_testkit.http_post_path_with_cookie(
+      let (denied, _) = @http_test.http_post_path_with_cookie(
         port,
         path,
         "csrf_token=\{token}",
@@ -160,7 +163,7 @@ async test "neither another user nor a site administrator can manage someone els
       )
       assert_eq(denied.code, 404)
     }
-    let (allowed, _) = @web_testkit.http_get_path_with_cookie(port, path, alice)
+    let (allowed, _) = @http_test.http_get_path_with_cookie(port, path, alice)
     assert_eq(allowed.code, 200)
     assert_true(@ssh.authorized_ssh_key(pool, key) is Some(_))
   })
@@ -168,20 +171,22 @@ async test "neither another user nor a site administrator can manage someone els
 
 ///|
 async test "SSH key mutation rejects missing forged and different-session CSRF tokens" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, bob, _) => {
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
     let other_session = pool.with_transaction(tx => {
       @web_context.session_cookie(
         @identity.create_session_token(tx, @domain.UserId::new(1L)),
       )
     })
-    let foreign = @web_testkit.settings_form_token(port, bob)
-    let stale = @web_testkit.settings_form_token(port, other_session)
+    let foreign = @http_test.settings_form_token(port, bob)
+    let stale = @http_test.settings_form_token(port, other_session)
     let public_key = @test_support.test_ssh_public_key.replace(
       old=" ",
       new="%20",
     )
     for token in ["", "forged", foreign, stale] {
-      let (response, _) = @web_testkit.http_post_path_with_cookie(
+      let (response, _) = @http_test.http_post_path_with_cookie(
         port,
         "/-/settings/ssh-keys",
         "csrf_token=\{token}&title=Laptop&public_key=\{public_key}",
@@ -199,7 +204,7 @@ async test "SSH key mutation rejects missing forged and different-session CSRF t
       "Laptop",
       @ssh.parse_ssh_public_key(@test_support.test_ssh_public_key),
     )
-    let (response, _) = @web_testkit.http_post_path_with_cookie(
+    let (response, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/ssh-keys/\{id}/revoke",
       "",
@@ -219,8 +224,9 @@ async test "SSH key mutation rejects missing forged and different-session CSRF t
 
 ///|
 async test "cross-site and oversized requests cannot add SSH keys" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    let token = @web_testkit.settings_form_token(port, alice)
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let token = @http_test.settings_form_token(port, alice)
     let client = @http.Client("http://127.0.0.1:\{port}")
     defer client.close()
     let response = client.post("/-/settings/ssh-keys", "csrf_token=\{token}", extra_headers={
@@ -230,7 +236,7 @@ async test "cross-site and oversized requests cannot add SSH keys" {
     })
     client.skip_response_body()
     assert_eq(response.code, 403)
-    let (large, _) = @web_testkit.http_post_path_with_cookie(
+    let (large, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/ssh-keys",
       "x".repeat(65537),
@@ -246,10 +252,11 @@ async test "cross-site and oversized requests cannot add SSH keys" {
 
 ///|
 async test "invalid and duplicate keys preserve form names but never echo private keys" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    let token = @web_testkit.settings_form_token(port, alice)
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let token = @http_test.settings_form_token(port, alice)
     let prefix = "csrf_token=\{token}&title=Work%20laptop&public_key="
-    let (invalid, invalid_body) = @web_testkit.http_post_path_with_cookie(
+    let (invalid, invalid_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/ssh-keys",
       prefix + "invalid",
@@ -259,7 +266,7 @@ async test "invalid and duplicate keys preserve form names but never echo privat
     assert_true(invalid_body.contains("value=\"Work laptop\""))
     assert_true(invalid_body.contains("role=\"alert\""))
     let private_key = "-----BEGIN%20OPENSSH%20PRIVATE%20KEY-----%0Anever-echo-this-secret%0A-----END%20OPENSSH%20PRIVATE%20KEY-----"
-    let (private_response, private_body) = @web_testkit.http_post_path_with_cookie(
+    let (private_response, private_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/ssh-keys",
       prefix + private_key,
@@ -275,7 +282,7 @@ async test "invalid and duplicate keys preserve form names but never echo privat
       "Not public metadata",
       key,
     )
-    let (duplicate, duplicate_body) = @web_testkit.http_post_path_with_cookie(
+    let (duplicate, duplicate_body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/settings/ssh-keys",
       prefix + @test_support.test_ssh_public_key.replace(old=" ", new="%20"),
@@ -293,7 +300,8 @@ async test "invalid and duplicate keys preserve form names but never echo privat
 
 ///|
 async test "key names are HTML escaped in lists and revoke confirmation" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
     let id = @ssh.add_ssh_key(
       pool,
       @identity.active_user_by_name(pool, "alice"),
@@ -301,7 +309,7 @@ async test "key names are HTML escaped in lists and revoke confirmation" {
       @ssh.parse_ssh_public_key(@test_support.test_ssh_public_key),
     )
     for path in ["/-/settings/ssh-keys", "/-/settings/ssh-keys/\{id}/revoke"] {
-      let (response, body) = @web_testkit.http_get_path_with_cookie(
+      let (response, body) = @http_test.http_get_path_with_cookie(
         port, path, alice,
       )
       assert_eq(response.code, 200)
@@ -312,51 +320,20 @@ async test "key names are HTML escaped in lists and revoke confirmation" {
 }
 
 ///|
-async test "SSH key settings require a full active login" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
-    for
-      path in [
-        "/-/settings/ssh-keys", "/-/settings/ssh-keys/new", "/-/settings/ssh-keys/1/revoke",
-      ] {
-      let (response, _) = @web_testkit.http_get_path(port, path)
-      assert_eq(response.code, 303)
-      assert_true(response.headers.get("location") is Some("/-/login"))
-    }
-    @db_test.set_user_status(pool, @db_test.alice_id, "disabled")
-    let (disabled, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/-/settings/ssh-keys", alice,
-    )
-    assert_eq(disabled.code, 303)
-    assert_true(disabled.headers.get("location") is Some("/-/login"))
-  })
-  @web_testkit.with_production_test_app((_, port, _) => {
-    let invitation = @web_testkit.login_test_user(
-      port, @web_testkit.test_auth_name_key, @web_testkit.test_auth_password,
-    )
-    let (response, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/-/settings/ssh-keys/new", invitation,
-    )
-    assert_eq(response.code, 303)
-    assert_true(response.headers.get("location") is Some("/-/change-password"))
-  })
-}
-
-///|
 async test "invalid permissions do not block token management or expose stored text" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+  @page_test.with_test_app(account_module, (port, pool, sessions) => {
+    let alice = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     ignore(@identity.create_access_token(pool, actor, "Broken", "read", 30))
     let id = @identity.access_tokens(pool, actor)[0].id
     ignore(@db_test.corrupt_account_token(pool, id))
     let path = "/-/settings/tokens"
-    let (page, body) = @web_testkit.http_get_path_with_cookie(port, path, alice)
+    let (page, body) = @http_test.http_get_path_with_cookie(port, path, alice)
     assert_eq(page.code, 200)
     assert_true(body.contains("Invalid permissions"))
     assert_true(!body.contains("unknown-sentinel"))
-    let csrf = @web_testkit.extract_attr(
-      body, "name=\"csrf_token\"", "value=\"",
-    )
-    let (created, html) = @web_testkit.http_post_path_with_cookie(
+    let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+    let (created, html) = @http_test.http_post_path_with_cookie(
       port,
       path,
       "csrf_token=\{csrf}&name=Replacement&permission_read=on&days=30",
@@ -364,18 +341,14 @@ async test "invalid permissions do not block token management or expose stored t
     )
     assert_eq(created.code, 200)
     assert_true(html.contains("Invalid permissions"))
-    let token = @web_testkit.extract_attr(
-      html, "Copy your token now", "value=\"",
-    )
+    let token = @http_test.extract_attr(html, "Copy your token now", "value=\"")
     assert_eq(
       @identity.authenticate_access_token(pool, token, "read").id,
       actor.id,
     )
-    let (_, refreshed) = @web_testkit.http_get_path_with_cookie(
-      port, path, alice,
-    )
+    let (_, refreshed) = @http_test.http_get_path_with_cookie(port, path, alice)
     assert_true(!refreshed.contains(token))
-    let (revoked, _) = @web_testkit.http_post_path_with_cookie(
+    let (revoked, _) = @http_test.http_post_path_with_cookie(
       port,
       "\{path}/\{id}/revoke",
       "csrf_token=\{csrf}",

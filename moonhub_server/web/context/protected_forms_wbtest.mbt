@@ -1,7 +1,7 @@
 ///|
 async test "protected form limits preserve defaults custom boundaries and CSRF checks" {
   let assets = @web_assets.load_entry_to_asset_path_map(
-    @web_testkit.test_assets_root,
+    @http_test.test_assets_root,
   )
   let app = @moonback.App(
     Module(ctx => {

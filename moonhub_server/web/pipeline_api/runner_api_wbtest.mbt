@@ -14,7 +14,8 @@ async test "runner module requires injected coordinator rather than reading conf
 
 ///|
 async test "production runner mount uses bearer auth never browser sessions and validates bodies" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+  @web_testkit.with_server(runner_test_module, (port, pool, sessions) => {
+    let alice = sessions.alice
     let token = @identity.random_hex(32)
     let attempt_token = @identity.random_hex(32)
     let coordinator = test_services(pool)
@@ -43,7 +44,7 @@ async test "production runner mount uses bearer auth never browser sessions and 
     // Retired clients cannot claim with a bare provider credential.
     for os in ["linux", "windows", "macos"] {
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           "/claims",
           ToJson::to_json({ ..request, runner_os: Some(os), }).stringify(),
@@ -52,9 +53,9 @@ async test "production runner mount uses bearer auth never browser sessions and 
         403,
       )
     }
-    assert_eq(@web_testkit.runner_post_json(port, "/claims", body).0, 401)
+    assert_eq(@http_test.runner_post_json(port, "/claims", body).0, 401)
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         "/claims",
         body,
@@ -63,11 +64,11 @@ async test "production runner mount uses bearer auth never browser sessions and 
       401,
     )
     assert_eq(
-      @web_testkit.runner_post_json(port, "/claims", body, token=attempt_token).0,
+      @http_test.runner_post_json(port, "/claims", body, token=attempt_token).0,
       401,
     )
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         "/claims",
         body,
@@ -76,16 +77,10 @@ async test "production runner mount uses bearer auth never browser sessions and 
       ).0,
       400,
     )
+    assert_eq(@http_test.runner_post_json(port, "/claims", "{", token~).0, 400)
+    assert_eq(@http_test.runner_post_json(port, "/claims", "[]", token~).0, 400)
     assert_eq(
-      @web_testkit.runner_post_json(port, "/claims", "{", token~).0,
-      400,
-    )
-    assert_eq(
-      @web_testkit.runner_post_json(port, "/claims", "[]", token~).0,
-      400,
-    )
-    assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         "/claims",
         "{\"version\":1,\"unknown\":true}",
@@ -94,7 +89,7 @@ async test "production runner mount uses bearer auth never browser sessions and 
       400,
     )
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         "/claims",
         ToJson::to_json({ ..request, version: 99, }).stringify(),
@@ -103,11 +98,11 @@ async test "production runner mount uses bearer auth never browser sessions and 
       400,
     )
     assert_eq(
-      @web_testkit.runner_post_json(port, "/claims", " ".repeat(65537), token~).0,
+      @http_test.runner_post_json(port, "/claims", " ".repeat(65537), token~).0,
       413,
     )
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         "/attempts/1/start",
         "{\"version\":1}",
@@ -118,7 +113,7 @@ async test "production runner mount uses bearer auth never browser sessions and 
     for invalid in ["not-id", "0", "01", "-1", "9223372036854775808"] {
       for path in ["start", "heartbeat", "artifact-runtime", "secrets"] {
         assert_eq(
-          @web_testkit.runner_post_json(
+          @http_test.runner_post_json(
             port,
             "/attempts/\{invalid}/\{path}",
             "{\"version\":1}",
@@ -249,7 +244,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         request_id: @identity.random_hex(16),
         attempt_token,
       }
-      let (code, json) = @web_testkit.runner_post_json(
+      let (code, json) = @http_test.runner_post_json(
         port,
         "/claims",
         ToJson::to_json(claim).stringify(),
@@ -267,7 +262,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       let base = "/attempts/\{assignment.attempt_id}"
       assert_eq(@protocol.parse_decimal(assignment.run_id).unwrap(), run.id.0)
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           "/claims",
           ToJson::to_json(claim).stringify(),
@@ -276,7 +271,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         json,
       )
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/start",
           "{\"version\":1}",
@@ -286,7 +281,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       )
       // An absent binding is allowed, but an explicit empty ID is malformed.
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/start",
           "{\"version\":1,\"execution_id\":\"\"}",
@@ -294,7 +289,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         ).0,
         400,
       )
-      let (code, json) = @web_testkit.runner_post_json(
+      let (code, json) = @http_test.runner_post_json(
         port,
         base + "/start",
         "{\"version\":1}",
@@ -312,7 +307,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         @protocol.parse_decimal(started.server_time_ms).unwrap(),
         clock.val,
       )
-      let (code, json) = @web_testkit.runner_post_json(
+      let (code, json) = @http_test.runner_post_json(
         port,
         base + "/heartbeat",
         "{\"version\":1}",
@@ -321,7 +316,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       assert_eq(code, 200)
       assert_eq((@json.from_json(json) : @protocol.LeaseState).state, "running")
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/logs",
           "{\"version\":1,\"sequence\":1,\"step_id\":\"check\",\"stream\":\"stdout\",\"text\":\"numeric sequence\"}",
@@ -338,7 +333,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       }
       for sequence in ["", "-1", "+1", " 1", "01", "1e3", "9223372036854775808"] {
         assert_eq(
-          @web_testkit.runner_post_json(
+          @http_test.runner_post_json(
             port,
             base + "/logs",
             ToJson::to_json({ ..chunk, sequence, }).stringify(),
@@ -349,7 +344,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       }
       let body = ToJson::to_json(chunk).stringify()
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/logs",
           body,
@@ -358,7 +353,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         200,
       )
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/logs",
           body,
@@ -385,7 +380,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         chunk.text,
       )
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/logs",
           ToJson::to_json({ ..chunk, sequence: "3", }).stringify(),
@@ -394,7 +389,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         409,
       )
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/logs",
           ToJson::to_json({ ..chunk, sequence: "2", text: "x".repeat(8193), }).stringify(),
@@ -428,7 +423,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           ),
         ] {
         assert_eq(
-          @web_testkit.runner_post_json(
+          @http_test.runner_post_json(
             port,
             base + "/diagnostics",
             body,
@@ -444,7 +439,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         outputs: Map([]),
       }
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/complete",
           "{\"version\":1,\"conclusion\":\"success\",\"last_log_sequence\":1}",
@@ -457,7 +452,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
           "", "-1", "+1", " 1", "01", "1e3", "9223372036854775808",
         ] {
         assert_eq(
-          @web_testkit.runner_post_json(
+          @http_test.runner_post_json(
             port,
             base + "/complete",
             ToJson::to_json({ ..complete, last_log_sequence, }).stringify(),
@@ -467,7 +462,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         )
       }
       let body = ToJson::to_json(complete).stringify()
-      let first = @web_testkit.runner_post_json(
+      let first = @http_test.runner_post_json(
         port,
         base + "/complete",
         body,
@@ -475,7 +470,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       )
       assert_eq(first.0, 200)
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/complete",
           body,
@@ -484,7 +479,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         first.1,
       )
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/complete",
           ToJson::to_json({ ..complete, conclusion: "failure", }).stringify(),
@@ -493,7 +488,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
         409,
       )
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           base + "/heartbeat",
           "{\"version\":1}",

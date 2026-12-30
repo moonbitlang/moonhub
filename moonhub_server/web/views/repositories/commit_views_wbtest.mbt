@@ -3,8 +3,10 @@ async test "structured commit view pins the current file while pagination clears
   let executor = @gitops.DiffExecutor::new(
     worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
   )
-  @web_testkit.with_repository_test_app(
-    (port, _, root, cookie, _) => {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(browser_pages),
+    (port, _, root, sessions) => {
+      let cookie = sessions.alice
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let dir = repo.git_dir(root)
       let (base, head) = @test_support.structured_diff_fixture(dir)
@@ -21,20 +23,20 @@ async test "structured commit view pins the current file while pagination clears
         .unwrap()
       let view_url = "/alice/demo/commit/\{head}?fixed=1&page=2&file_id=\{file.id}"
       for mode in ["lexical", "ast", "line"] {
-        let (response, html) = @web_testkit.http_get_path_with_cookie(
+        let (response, html) = @http_test.http_get_path_with_cookie(
           port,
           view_url + "&mode=\{mode}&ignore_comments=false&ignore_tests=true",
           cookie,
         )
         assert_eq(response.code, 200)
         assert_eq(
-          @web_testkit.extract_attr(
+          @http_test.extract_attr(
             html, "moonhub-structured-diff", "data-view-url=\"",
           ).replace_all(old="&amp;", new="&"),
           view_url,
         )
         assert_eq(
-          @web_testkit.extract_attr(
+          @http_test.extract_attr(
             html, "moonhub-structured-diff", "data-page-url=\"",
           ).replace_all(old="&amp;", new="&"),
           "/alice/demo/commit/\{head}?fixed=1",
@@ -69,8 +71,10 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
   let executor = @gitops.DiffExecutor::new(
     worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
   )
-  @web_testkit.with_repository_test_app(
-    (port, _, root, cookie, _) => {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(browser_pages),
+    (port, _, root, sessions) => {
+      let cookie = sessions.alice
       let dir = root + "/alice/demo.git"
       let (base, head) = @test_support.structured_diff_fixture(dir)
       let blob = @gitops.run_git(dir, ["rev-parse", head + ":z-add.txt"])
@@ -112,7 +116,7 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
 
       let url = "/alice/demo/commit/\{head}"
       let selected = "&file_id=" + id
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port,
         url + "?fixed=1&page=2" + selected,
         cookie,
@@ -125,14 +129,14 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
       assert_true(html.contains(">after<"))
       assert_false(html.contains("Replacement"))
       assert_false(html.contains("z-replacement-only.txt"))
-      let html_manifest = @web_testkit.extract_attr(
+      let html_manifest = @http_test.extract_attr(
         html, "moonhub-structured-diff", "data-manifest=\"",
       )
-      let html_file = @web_testkit.extract_attr(
+      let html_file = @http_test.extract_attr(
         html, "moonhub-structured-diff", "data-selected=\"",
       )
       for page in [1, 2] {
-        let (response, body) = @web_testkit.http_get_path_with_cookie(
+        let (response, body) = @http_test.http_get_path_with_cookie(
           port,
           url + "/diff?fixed=1&page=\{page}",
           cookie,
@@ -160,7 +164,7 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
         assert_true(html_manifest.contains(manifest.comparison_id))
         assert_true(html_file.contains(manifest.comparison_id))
       }
-      let (response, body) = @web_testkit.http_get_path_with_cookie(
+      let (response, body) = @http_test.http_get_path_with_cookie(
         port,
         url + "/diff?fixed=1&page=2" + selected,
         cookie,
@@ -241,7 +245,7 @@ async test "commit changes escape patch content and normalize merge patches" {
     ignore(@gitops.run_git(git_dir, ["config", "diff.noprefix", "true"]))
     @async.with_task_group(group => {
       let app = @moonback.App(
-        @web_testkit.browser_app_module,
+        read_only_browser,
         config=@web_testkit.test_app_config(group, repo_root=root),
       )
       defer app.close()
@@ -249,7 +253,7 @@ async test "commit changes escape patch content and normalize merge patches" {
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
       for commit in [source, merged] {
-        let (response, html) = @web_testkit.http_get_path(
+        let (response, html) = @http_test.http_get_path(
           server.addr.port(),
           "/alice/demo/commit/\{commit}",
         )
@@ -279,7 +283,7 @@ async test "commit changes escape patch content and normalize merge patches" {
         assert_true(!html.contains("diff --cc "))
         assert_true(!html.contains("\u{1b}["))
       }
-      let (response, html) = @web_testkit.http_get_path(
+      let (response, html) = @http_test.http_get_path(
         server.addr.port(),
         "/alice/demo/commit/\{empty}",
       )
@@ -299,8 +303,10 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
     return
   }
   let executor = @gitops.DiffExecutor::new()
-  @web_testkit.with_repository_test_app(
-    (port, _, root, cookie, _) => {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(browser_pages),
+    (port, _, root, sessions) => {
+      let cookie = sessions.alice
       let dir = root + "/alice/demo.git"
       let head = @gitops.branch_sha(dir, "master")
       let url = "/alice/demo/commit/\{head}"
@@ -310,7 +316,7 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
       let (code, _) = @process.collect_output_merged("mkfifo", [fifo])
       assert_eq(code, 0)
       let (response, html) = @async.with_timeout(10000, () => {
-        @web_testkit.http_get_path_with_cookie(port, url, cookie)
+        @http_test.http_get_path_with_cookie(port, url, cookie)
       })
       @fs.remove(fifo)
       assert_eq(response.code, 200)
@@ -322,7 +328,7 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
       assert_true(html.contains("README.md"))
       assert_eq(executor.completed, 1)
       assert_eq(executor.cache_hits, 0)
-      let (response, body) = @web_testkit.http_get_path_with_cookie(
+      let (response, body) = @http_test.http_get_path_with_cookie(
         port,
         url + "/diff/files?page=1&retry_stats=true",
         cookie,
@@ -347,7 +353,7 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
           ..
         },
       )
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port, url, cookie,
       )
       assert_eq(response.code, 200)
@@ -365,11 +371,16 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
 ///|
 async test "patch pages survive summary queue timeout and reuse stats without a worker" {
   let executor = @gitops.DiffExecutor::new(worker="/missing/diff-worker")
-  @web_testkit.with_repository_test_app(
-    (port, _, root, cookie, _) => {
-      let head = @gitops.branch_sha(root + "/alice/demo.git", "master")
+  @web_testkit.with_server(
+    @page_test.pages(browser_pages),
+    (port, _, sessions) => {
+      let cookie = sessions.alice
+      let head = @gitops.branch_sha(
+        @web_testkit.test_repo_root + "/alice/demo.git",
+        "master",
+      )
       executor.slots.acquire()
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port, "/alice/demo/commit/master", cookie,
       )
       executor.slots.release()
@@ -380,7 +391,7 @@ async test "patch pages survive summary queue timeout and reuse stats without a 
       let retry = "/alice/demo/commit/\{head}?retry_stats=true"
       assert_true(html.contains(retry))
       for _ in 0..<2 {
-        let (response, html) = @web_testkit.http_get_path_with_cookie(
+        let (response, html) = @http_test.http_get_path_with_cookie(
           port, retry, cookie,
         )
         assert_eq(response.code, 200)
@@ -391,14 +402,18 @@ async test "patch pages survive summary queue timeout and reuse stats without a 
       assert_eq(executor.completed, 1)
       assert_eq(executor.cache_hits, 1)
     },
-    diff_executor=executor,
+    configure=_ => {
+      [@moonback.Config::custom(@web_context.diff_executor_key, executor)]
+    },
   )
 }
 
 ///|
 async test "commit page marks truncated messages and branches and preserves issue links" {
-  @web_testkit.with_repository_test_app(
-    (port, _, root, cookie, _) => {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(browser_pages),
+    (port, _, root, sessions) => {
+      let cookie = sessions.alice
       let dir = root + "/alice/demo.git"
       let tree = @gitops.run_git(dir, ["rev-parse", "master^{tree}"])
         .trim()
@@ -423,7 +438,7 @@ async test "commit page marks truncated messages and branches and preserves issu
           input=refs.to_string(),
         ),
       )
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port,
         "/alice/demo/commit/\{head}",
         cookie,

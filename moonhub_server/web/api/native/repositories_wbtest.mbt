@@ -1,6 +1,6 @@
 ///|
 async test "repository API creates through namespace authorization and reports provisioning" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, alice, "read", "read", 1)
@@ -10,7 +10,7 @@ async test "repository API creates through namespace authorization and reports p
       pool, bob, "bob-read", "read", 1,
     )
     let request : Json = { "owner": "alice", "name": "hello-moon" }
-    let (anonymous, _) = @web_testkit.api_request(
+    let (anonymous, _) = @http_test.api_request(
       port,
       "/repos",
       "",
@@ -18,7 +18,7 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(anonymous, 401)
-    let (read_only, _) = @web_testkit.api_request(
+    let (read_only, _) = @http_test.api_request(
       port,
       "/repos",
       read,
@@ -26,7 +26,7 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(read_only, 403)
-    let (outsider, _) = @web_testkit.api_request(
+    let (outsider, _) = @http_test.api_request(
       port,
       "/repos",
       bob_write,
@@ -34,7 +34,7 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(outsider, 403)
-    let (unknown_owner, _) = @web_testkit.api_request(
+    let (unknown_owner, _) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -43,7 +43,7 @@ async test "repository API creates through namespace authorization and reports p
     )
     assert_eq(unknown_owner, 404)
     for visibility in (["internal", null, false] : Array[Json]) {
-      let (status, error) = @web_testkit.api_request(
+      let (status, error) = @http_test.api_request(
         port,
         "/repos",
         write,
@@ -57,7 +57,7 @@ async test "repository API creates through namespace authorization and reports p
       assert_eq(status, 400)
       assert_true(error is { "error": { "code": "invalid_request", .. }, .. })
     }
-    let (unknown_field, _) = @web_testkit.api_request(
+    let (unknown_field, _) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -65,7 +65,7 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(unknown_field, 400)
-    let (created, json) = @web_testkit.api_request(
+    let (created, json) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -84,7 +84,7 @@ async test "repository API creates through namespace authorization and reports p
         ..
       },
     )
-    let (duplicate, _) = @web_testkit.api_request(
+    let (duplicate, _) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -93,7 +93,7 @@ async test "repository API creates through namespace authorization and reports p
     )
     assert_eq(duplicate, 400)
     // A pending private repository is visible only to namespace managers.
-    let (hidden, _) = @web_testkit.api_request(
+    let (hidden, _) = @http_test.api_request(
       port,
       "/repos/alice/hello-moon",
       bob_read,
@@ -101,7 +101,7 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(hidden, 404)
-    let (pending, json) = @web_testkit.api_request(
+    let (pending, json) = @http_test.api_request(
       port,
       "/repos/alice/hello-moon",
       read,
@@ -111,7 +111,7 @@ async test "repository API creates through namespace authorization and reports p
     assert_eq(pending, 200)
     assert_true(json is { "state": String("pending"), .. })
     ignore(@db_test.start_repository_jobs(pool))
-    let (running, json) = @web_testkit.api_request(
+    let (running, json) = @http_test.api_request(
       port,
       "/repos/alice/hello-moon",
       read,
@@ -123,7 +123,7 @@ async test "repository API creates through namespace authorization and reports p
       json is { "state": String("running"), "default_branch": Null, .. },
     )
     assert_true(@repository.run_next_repository_job(pool, root, None))
-    let (ready, json) = @web_testkit.api_request(
+    let (ready, json) = @http_test.api_request(
       port,
       "/repos/alice/hello-moon",
       read,
@@ -134,7 +134,7 @@ async test "repository API creates through namespace authorization and reports p
     assert_true(
       json is { "state": String("ready"), "default_branch": String("main"), .. },
     )
-    let (still_hidden, _) = @web_testkit.api_request(
+    let (still_hidden, _) = @http_test.api_request(
       port,
       "/repos/alice/hello-moon",
       bob_read,
@@ -150,7 +150,7 @@ async test "repository API creates through namespace authorization and reports p
       "2222",
     )
     // Organization namespaces use the same owner/admin rule.
-    let (org, json) = @web_testkit.api_request(
+    let (org, json) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -170,7 +170,7 @@ async test "repository API creates through namespace authorization and reports p
       },
     )
     ignore(@db_test.fail_running_jobs(pool))
-    let (failed, json) = @web_testkit.api_request(
+    let (failed, json) = @http_test.api_request(
       port,
       "/repos/workshop/tools",
       read,
@@ -180,7 +180,7 @@ async test "repository API creates through namespace authorization and reports p
     assert_eq(failed, 200)
     assert_true(json is { "state": String("failed"), .. })
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/workshop/tools",
         bob_read,
@@ -189,7 +189,7 @@ async test "repository API creates through namespace authorization and reports p
       ).0,
       404,
     )
-    let (squad, _) = @web_testkit.api_request(
+    let (squad, _) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -204,7 +204,7 @@ async test "repository API creates through namespace authorization and reports p
       "\{root}/alice/public.git",
     ])
     assert_eq(code, 0, msg=output.text())
-    let (existing, json) = @web_testkit.api_request(
+    let (existing, json) = @http_test.api_request(
       port,
       "/repos/alice/public",
       bob_read,
@@ -220,7 +220,7 @@ async test "repository API creates through namespace authorization and reports p
 
 ///|
 async test "repository listing filters by namespace and keeps private repositories scoped" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let alice_read = @identity.create_access_token(
@@ -229,7 +229,7 @@ async test "repository listing filters by namespace and keeps private repositori
     let bob_read = @identity.create_access_token(
       pool, bob, "repo-list", "read", 1,
     )
-    let (status, all) = @web_testkit.api_request(
+    let (status, all) = @http_test.api_request(
       port,
       "/repos?page=1",
       alice_read,
@@ -241,7 +241,7 @@ async test "repository listing filters by namespace and keeps private repositori
       all is { "items": Array(items), "has_more": False, .. } &&
       items.contains(Json("alice/demo")),
     )
-    let (status, namespace_response) = @web_testkit.api_request(
+    let (status, namespace_response) = @http_test.api_request(
       port,
       "/repos?namespace=alice&page=1",
       alice_read,
@@ -254,7 +254,7 @@ async test "repository listing filters by namespace and keeps private repositori
       items.contains(Json("alice/demo")) &&
       items.all(item => item is String(name) && name.has_prefix("alice/")),
     )
-    let (status, filtered) = @web_testkit.api_request(
+    let (status, filtered) = @http_test.api_request(
       port,
       "/repos?namespace=bob&page=1",
       alice_read,
@@ -263,7 +263,7 @@ async test "repository listing filters by namespace and keeps private repositori
     )
     assert_eq(status, 200)
     assert_true(filtered is { "items": Array(items), .. } && items.is_empty())
-    let (status, bob_repos) = @web_testkit.api_request(
+    let (status, bob_repos) = @http_test.api_request(
       port,
       "/repos?page=1",
       bob_read,
@@ -279,14 +279,14 @@ async test "repository listing filters by namespace and keeps private repositori
     for i in 0..<50 {
       ignore(@db_test.seed_named_repository(pool, "test-" + i.to_string()))
     }
-    let (_, first) = @web_testkit.api_request(
+    let (_, first) = @http_test.api_request(
       port,
       "/repos?namespace=alice",
       alice_read,
       None,
       prefix="/-/api/v1",
     )
-    let (_, next) = @web_testkit.api_request(
+    let (_, next) = @http_test.api_request(
       port,
       "/repos?namespace=alice&page=2",
       alice_read,
@@ -305,10 +305,10 @@ async test "repository listing filters by namespace and keeps private repositori
 
 ///|
 async test "repository metadata resolves literal names and reads the Git default branch" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, alice, "write", "write", 1)
-    let (invalid, _) = @web_testkit.api_request(
+    let (invalid, _) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -316,7 +316,7 @@ async test "repository metadata resolves literal names and reads the Git default
       prefix="/-/api/v1",
     )
     assert_eq(invalid, 400)
-    let (created, json) = @web_testkit.api_request(
+    let (created, json) = @http_test.api_request(
       port,
       "/repos",
       write,
@@ -326,7 +326,7 @@ async test "repository metadata resolves literal names and reads the Git default
     assert_eq(created, 200)
     assert_true(json is { "full_name": String("alice/docs.git"), .. })
     assert_true(@repository.run_next_repository_job(pool, root, None))
-    let (ready, json) = @web_testkit.api_request(
+    let (ready, json) = @http_test.api_request(
       port,
       "/repos/alice/docs.git",
       write,
@@ -341,7 +341,7 @@ async test "repository metadata resolves literal names and reads the Git default
     ignore(
       @gitops.run_git(dir, ["symbolic-ref", "HEAD", "refs/heads/release/stable"]),
     )
-    let (viewed, json) = @web_testkit.api_request(
+    let (viewed, json) = @http_test.api_request(
       port,
       "/repos/alice/demo",
       write,
@@ -356,8 +356,9 @@ async test "repository metadata resolves literal names and reads the Git default
 ///|
 async test "repository creation requires a write token at the job insert" {
   let started = @async.Semaphore(1, initial_value=0)
-  @web_testkit.with_repository_test_app(
-    (port, pool, _, _, _) => {
+  @web_testkit.with_server(
+    native_test_module,
+    (port, pool, _) => {
       let alice = @identity.active_user_by_name(pool, "alice")
       let token = @identity.create_access_token(
         pool, alice, "write", "write", 1,
@@ -375,7 +376,7 @@ async test "repository creation requires a write token at the job insert" {
       assert_eq(status, 401)
       let read = @identity.create_access_token(pool, alice, "read", "read", 1)
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           "/repos/alice/queued-repo",
           read,

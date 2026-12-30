@@ -3,8 +3,10 @@ async test "old comment and source links locate later file pages for add delete 
   let executor = @gitops.DiffExecutor::new(
     worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
   )
-  @web_testkit.with_repository_test_app(
-    (port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(merge_pages),
+    (port, pool, root, sessions) => {
+      let cookie = sessions.alice
       let actor = @identity.active_user_by_name(pool, "alice")
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let scope = @repository.repository_scope(pool, actor, repo)
@@ -81,7 +83,7 @@ async test "old comment and source links locate later file pages for add delete 
       let latest = @collaboration.refresh_merge_request(pool, scope, dir, mr)
       assert_eq(latest.version, 2L)
       let (thread, reply, _, _) = targets[0]
-      let (conversation, timeline) = @web_testkit.http_get_path_with_cookie(
+      let (conversation, timeline) = @http_test.http_get_path_with_cookie(
         port,
         "/alice/demo/merge-requests/1?tab=discussion&version=2&discussion=\{thread}&comment=\{reply}",
         cookie,
@@ -95,7 +97,7 @@ async test "old comment and source links locate later file pages for add delete 
       for (id, reply, file_id, commit) in targets {
         for
           suffix in ["&comment=\{reply}", "&code=\{id}&page=1&file_id=\{base}"] {
-          let (response, _) = @web_testkit.http_get_path_with_cookie(
+          let (response, _) = @http_test.http_get_path_with_cookie(
             port,
             "/alice/demo/merge-requests/1?discussion=\{id}&discussion_page=3&commit_page=2&filter=unresolved\{suffix}",
             cookie,
@@ -111,7 +113,7 @@ async test "old comment and source links locate later file pages for add delete 
           } else {
             assert_true(location.contains("&comment=\{reply}#comment-\{reply}"))
           }
-          let (loaded, html) = @web_testkit.http_get_path_with_cookie(
+          let (loaded, html) = @http_test.http_get_path_with_cookie(
             port,
             location.split("#").next().unwrap().to_owned(),
             cookie,
@@ -120,10 +122,10 @@ async test "old comment and source links locate later file pages for add delete 
           assert_true(html.contains("data-selected=\"{&quot;protocol&quot;"))
           assert_true(html.contains("Saved later-page comment"))
           assert_true(html.contains("data-diff-fallback"))
-          let page_url = @web_testkit.extract_attr(
+          let page_url = @http_test.extract_attr(
             html, "moonhub-structured-diff", "data-page-url=\"",
           ).replace_all(old="&amp;", new="&")
-          let view_url = @web_testkit.extract_attr(
+          let view_url = @http_test.extract_attr(
             html, "moonhub-structured-diff", "data-view-url=\"",
           ).replace_all(old="&amp;", new="&")
           assert_true(view_url.contains("&page=2&file_id=\{file_id}"))
@@ -157,7 +159,7 @@ async test "old comment and source links locate later file pages for add delete 
           }
           // Follow the generated pagination URL with discussion/reply context:
           // an explicit page and no code must not relocate back to the anchor.
-          let (paged, _) = @web_testkit.http_get_path_with_cookie(
+          let (paged, _) = @http_test.http_get_path_with_cookie(
             port,
             page_url +
             "&page=1&mode=ast&ignore_comments=false&ignore_tests=false",
@@ -165,14 +167,14 @@ async test "old comment and source links locate later file pages for add delete 
           )
           assert_eq(paged.code, 200)
           // Refresh is already canonical, not a repeated redirect.
-          let (refreshed, _) = @web_testkit.http_get_path_with_cookie(
+          let (refreshed, _) = @http_test.http_get_path_with_cookie(
             port,
             location.split("#").next().unwrap().to_owned(),
             cookie,
           )
           assert_eq(refreshed.code, 200)
         }
-        let (response, html) = @web_testkit.http_get_path_with_cookie(
+        let (response, html) = @http_test.http_get_path_with_cookie(
           port,
           "/alice/demo/merge-requests/1?tab=changes&version=1&commit=\{commit}&discussion=\{id}&page=1",
           cookie,
@@ -200,7 +202,7 @@ async test "old comment and source links locate later file pages for add delete 
         )
         id
       }
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
+      let (response, html) = @http_test.http_get_path_with_cookie(
         port,
         "/alice/demo/merge-requests/1?tab=changes&version=1&discussion=\{id}&code=\{id}&file_id=stale-file",
         cookie,

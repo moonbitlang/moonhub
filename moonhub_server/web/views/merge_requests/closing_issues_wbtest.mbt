@@ -1,6 +1,12 @@
 ///|
 async test "browser merge forms confirm closing directives with the displayed metadata version" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let cookie = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let scope = @repository.repository_scope(pool, actor, repo)
@@ -33,13 +39,11 @@ async test "browser merge forms confirm closing directives with the displayed me
       false,
     )
     let base = "/alice/demo/merge-requests/\{mr.number}"
-    let (_, html) = @web_testkit.http_get_path_with_cookie(port, base, cookie)
+    let (_, html) = @http_test.http_get_path_with_cookie(port, base, cookie)
     let merge_start = html.find("action=\"\{base}/merge\"").unwrap()
     let merge_form = html[merge_start:].split_once("</form>").unwrap().0.to_owned()
     assert_true(merge_form.contains("name=\"edit_version\" value=\"1\""))
-    let csrf = @web_testkit.extract_attr(
-      html, "name=\"csrf_token\"", "value=\"",
-    )
+    let csrf = @http_test.extract_attr(html, "name=\"csrf_token\"", "value=\"")
     @collaboration.edit_merge_request(
       pool,
       scope,
@@ -47,7 +51,7 @@ async test "browser merge forms confirm closing directives with the displayed me
       mr,
       Edit(mr.title, "Fixes #\{number}"),
     )
-    let (stale, _) = @web_testkit.http_post_path_with_cookie(
+    let (stale, _) = @http_test.http_post_path_with_cookie(
       port,
       base + "/merge",
       "csrf_token=\{csrf}&version=1&edit_version=1",
@@ -55,7 +59,7 @@ async test "browser merge forms confirm closing directives with the displayed me
     )
     assert_eq(stale.code, 400)
     assert_eq(@collaboration.require_issue(pool, scope, number).status, "open")
-    let (queued, _) = @web_testkit.http_post_path_with_cookie(
+    let (queued, _) = @http_test.http_post_path_with_cookie(
       port,
       base + "/merge",
       "csrf_token=\{csrf}&version=1&edit_version=2",

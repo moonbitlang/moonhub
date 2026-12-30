@@ -1,22 +1,26 @@
 ///|
 async test "release conflicts preserve the draft form and release detail" {
-  @web_testkit.with_repository_test_app((port, _, root, alice, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(release_pages), (
+    port,
+    _,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let base = "/alice/demo/releases"
-    let (_, form) = @web_testkit.http_get_path_with_cookie(
+    let (_, form) = @http_test.http_get_path_with_cookie(
       port,
       base + "/new",
       alice,
     )
-    let csrf = @web_testkit.extract_attr(
-      form, "name=\"csrf_token\"", "value=\"",
-    )
+    let csrf = @http_test.extract_attr(form, "name=\"csrf_token\"", "value=\"")
     let fields = "csrf_token=\{csrf}&tag=v1.0.0&target=master&title=Example&body=%3Cnotes%3E"
-    let (created, _) = @web_testkit.http_post_path_with_cookie(
+    let (created, _) = @http_test.http_post_path_with_cookie(
       port, base, fields, alice,
     )
     assert_eq(created.code, 303)
-    let (duplicate, draft) = @web_testkit.http_post_path_with_cookie(
+    let (duplicate, draft) = @http_test.http_post_path_with_cookie(
       port, base, fields, alice,
     )
     assert_eq(duplicate.code, 409)
@@ -24,8 +28,8 @@ async test "release conflicts preserve the draft form and release detail" {
     assert_true(draft.contains("value=\"v1.0.0\""))
     assert_true(draft.contains("&lt;notes&gt;</textarea>"))
     let detail = created.headers.get("location").unwrap()
-    let (_, saved) = @web_testkit.http_get_path_with_cookie(port, detail, alice)
-    let publish_csrf = @web_testkit.extract_attr(
+    let (_, saved) = @http_test.http_get_path_with_cookie(port, detail, alice)
+    let publish_csrf = @http_test.extract_attr(
       saved, "name=\"csrf_token\"", "value=\"",
     )
     let dir = repo.git_dir(root)
@@ -42,7 +46,7 @@ async test "release conflicts preserve the draft form and release detail" {
         "update-ref", "refs/tags/v1.0.0", different_commit,
       ]),
     )
-    let (conflict, current) = @web_testkit.http_post_path_with_cookie(
+    let (conflict, current) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/publish",
       "csrf_token=" + publish_csrf,
@@ -52,7 +56,7 @@ async test "release conflicts preserve the draft form and release detail" {
     assert_true(current.contains("release tag points to a different commit"))
     assert_true(current.contains("Publish release"))
     let notes = "发行说明".repeat(2000)
-    let (chinese, _) = @web_testkit.http_post_path_with_cookie(
+    let (chinese, _) = @http_test.http_post_path_with_cookie(
       port,
       base,
       "csrf_token=\{csrf}&tag=v2.0.0&target=master&title=Localized&body=" +
@@ -60,7 +64,7 @@ async test "release conflicts preserve the draft form and release detail" {
       alice,
     )
     assert_eq(chinese.code, 303)
-    let (_, localized) = @web_testkit.http_get_path_with_cookie(
+    let (_, localized) = @http_test.http_get_path_with_cookie(
       port,
       chinese.headers.get("location").unwrap(),
       alice,

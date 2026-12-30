@@ -1,6 +1,6 @@
 ///|
 async test "environment API preserves revisions hides credentials and binds reviews on the native surface" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let read = @identity.create_access_token(pool, actor, "read", "read", 1)
@@ -11,38 +11,20 @@ async test "environment API preserves revisions hides credentials and binds revi
     let route = "/repos/alice/demo/environments/production"
     let body : Json = { "version": "0", "reviewers": [actor.id.to_string()] }
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        read,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, read, Some(body), prefix="/-/api/v1").0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        write,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, write, Some(body), prefix="/-/api/v1").0,
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        write,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, write, Some(body), prefix="/-/api/v1").0,
       409,
     )
     let id = @runtime.list_deployment_environments(pool, actor, repo)[0].id.to_string()
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/secrets/TOKEN",
         write,
@@ -56,7 +38,7 @@ async test "environment API preserves revisions hides credentials and binds revi
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/variables/REGION",
         write,
@@ -65,7 +47,7 @@ async test "environment API preserves revisions hides credentials and binds revi
       ).0,
       200,
     )
-    let (_, listed) = @web_testkit.api_request(
+    let (_, listed) = @http_test.api_request(
       port,
       "/repos/alice/demo/environments",
       read,
@@ -81,7 +63,7 @@ async test "environment API preserves revisions hides credentials and binds revi
         ("/secrets/TOKEN", environment.secrets["TOKEN"]),
       ] {
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           route + path,
           write,
@@ -117,7 +99,7 @@ async test "environment API preserves revisions hides credentials and binds revi
       "decision": "approved",
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review_route,
         write,
@@ -127,7 +109,7 @@ async test "environment API preserves revisions hides credentials and binds revi
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review_route,
         execute,
@@ -152,7 +134,7 @@ async test "environment API preserves revisions hides credentials and binds revi
     assert_eq(response.code, 200)
     ignore(client.read_all())
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review_route,
         execute,
@@ -161,7 +143,7 @@ async test "environment API preserves revisions hides credentials and binds revi
       ).0,
       200,
     )
-    let (_, detail) = @web_testkit.api_request(
+    let (_, detail) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/" + run.number.to_string(),
       read,
@@ -178,7 +160,7 @@ async test "environment API preserves revisions hides credentials and binds revi
 
 ///|
 async test "environment API requires the observed identity for existing environments" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let token = @identity.create_access_token(pool, actor, "write", "write", 1)
@@ -186,7 +168,7 @@ async test "environment API requires the observed identity for existing environm
     let variable = route + "/variables/REGION"
     let create : Json = { "version": "0", "reviewers": [actor.id.to_string()] }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         token,
@@ -205,7 +187,7 @@ async test "environment API requires the observed identity for existing environm
       "value": "old",
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/delete",
         token,
@@ -215,7 +197,7 @@ async test "environment API requires the observed identity for existing environm
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         variable,
         token,
@@ -225,7 +207,7 @@ async test "environment API requires the observed identity for existing environm
       409,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         token,
@@ -250,7 +232,7 @@ async test "environment API requires the observed identity for existing environm
     ]
     for (path, body, status) in checks {
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           path,
           token,
@@ -271,7 +253,7 @@ async test "environment API requires the observed identity for existing environm
       "reviewers": [],
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         token,
