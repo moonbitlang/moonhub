@@ -1,11 +1,11 @@
 // Exercise the standalone CLI entry point against an isolated API.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
+const { createCliWasmMockServer } = require('./fixtures/cli-wasm-server.cjs');
 
 const root = path.resolve(__dirname, '..');
 const moduleRoot = path.join(root, 'moonhub');
@@ -30,212 +30,13 @@ const runtime = native ? 'Native' : 'Wasm';
 const executable = published || path.join(root, native
   ? '_build/native/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.exe'
   : '_build/wasm/debug/build/hackwaly/moonhub/cmd/moonhub/moonhub.wasm');
-const requests = [];
-let repositoryReads = 0;
-let revokedAt = null;
-const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB';
-const author = { id: '1', display_name: 'Fixture' };
-const issue = { number: '1', title: 'Wasm CLI', status: 'open', description: '', author, assignee: null, edit_version: '1', updated_at: '2026-11-27T00:00:00Z' };
-const sshKey = { id: '12', title: 'Fixture', fingerprint: 'SHA256:fixture' };
-const repository = (name, state) => ({
-  owner: 'fixture',
-  future_field: { preserved: true },
-  name,
-  full_name: 'fixture/' + name,
-  visibility: 'private',
-  state,
-  default_branch: state === 'ready' ? 'main' : null,
-  clone_url: 'ssh://git@[::1]:2222/fixture/' + name + '.git',
-});
-const checksReads = new Map();
-const sha = 'a'.repeat(40);
-const run = (number, status, conclusion = null) => ({
-  number, run_id: '1', run_attempt: '1', workflow: 'ci.yml', name: 'demo', branch: 'main',
-  commit_sha: sha, created_at: 'a', status, conclusion, context: null,
-});
-const runDetail = (number, conclusion = null, deployments = []) => ({
-  run: run(number, conclusion ? 'completed' : 'running', conclusion), attempts: [], jobs: [], deployments,
-});
-const watchPayloads = new Map([
-  ['/runs/1', [runDetail('1'), runDetail('1', 'success')]],
-  ['/runs/2', [runDetail('2', 'failure')]],
-  ['/runs/3', [runDetail('3', 'cancelled')]],
-  ['/runs/4', [runDetail('4', null, [{
-    job_id: '1', job_key: 'deploy', environment_id: '1', name: 'prod', url: '', policy_version: '1',
-    state: 'pending', can_review: false, reviews: [],
-  }])]],
-  ['/mrs/1/checks', [
-    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
-    { version: '1', checks: [], merge_readiness: { status: 'ready' } },
-  ]],
-  ['/mrs/2/checks', [
-    { version: '1', checks: [], merge_readiness: { status: 'waiting', code: 'checks_pending', message: 'Checks pending' } },
-    { version: '2', checks: [], merge_readiness: { status: 'ready' } },
-  ]],
-  ['/mrs/3/checks', [{ version: '1', checks: [], merge_readiness: {
-    status: 'blocked', code: 'review_required', message: 'Waiting for a review.',
-  } }]],
-  ['/mrs/4/checks', [{ version: '1', checks: [], merge_readiness: {
-    status: 'waiting', code: 'checks_pending', message: 'Checks pending',
-  } }]],
-]);
-const unapproved = 'sensitive-' + randomBytes(16).toString('hex');
-const secretMetadata = { name: 'TOKEN', branch: 'main', workflow: 'ci.yml', version: '1', created_at: 'a', updated_at: 'b' };
-const delegatedValue = 'mhr_' + randomBytes(32).toString('hex');
-const repositoryPrefix = '/-/api/v1/repos/fixture/demo';
-const mirror = {
-  id: '6', version: '4', url: 'git@github.com:fixture/demo.git', branch: 'main',
-  active: false, attempts: '0', host_check: null, last_success_at: null, next_attempt_at: '2026-12-08T00:00:00Z',
-  public_key: publicKey, status: 'disabled', error: '', force_push: false, prune: false, fingerprints: [],
-};
-const mirrors = repositoryPrefix + '/mirrors';
-const mirrorPath = mirrors + '/6';
-let scannedKeys = ['SHA256:fixture'];
-let nextResponse;
-const server = http.createServer(async (request, response) => {
-  const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
-  const bytes = Buffer.concat(chunks);
-  requests.push({
-    method: request.method,
-    url: request.url,
-    authorized: request.headers.authorization === 'Bearer ' + token,
-    bytes, body: bytes.toString('utf8'),
-  });
-  response.setHeader('Content-Type', 'application/json');
-  if (request.headers.authorization !== 'Bearer ' + token) {
-    response.writeHead(401).end(JSON.stringify({ error: { message: 'unauthorized' } }));
-  } else if (nextResponse !== undefined) {
-    assert.ok(request.url.startsWith(repositoryPrefix) || request.url === '/-/api/v1/user');
-    response.end(nextResponse);
-    nextResponse = undefined;
-  } else if (request.url === '/-/api/v1/fixture?value=a%20b&value=c%26d') {
-    assert.equal(request.method, 'GET');
-    assert.equal(request.headers.accept, 'application/json');
-    response.end('{"id":9007199254740993}');
-  } else if (request.url === '/-/api/v1/fixture/patch' && request.method === 'PATCH') {
-    assert.equal(request.headers['content-type'], 'application/json');
-    response.end(requests.at(-1).body);
-  } else if (request.url === '/-/api/v1/fixture/delete' && request.method === 'DELETE') {
-    response.writeHead(204).end();
-  } else if (request.url === '/-/api/v1/fixture/redirect') {
-    response.writeHead(307, { Location: '/-/api/v1/fixture/redirected' }).end();
-  } else if (request.url === '/-/api/v1/fixture/denied') {
-    response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied' } }));
-  } else if (request.url === '/-/api/v1/user') {
-    response.end(JSON.stringify({ id: '1', username: 'fixture', display_name: 'Fixture' }));
-  } else if (request.url === '/-/api/v1/inbox?filter=unread&page=1') {
-    assert.equal(request.method, 'GET');
-    response.end(JSON.stringify({ items: [], has_more: false, unread: '0' }));
-  } else if (request.url === repositoryPrefix + '/mrs/12/discussions?filter=all&page=1') {
-    assert.equal(request.method, 'GET');
-    response.end(JSON.stringify({ items: [], has_more: false, unresolved_count: '0' }));
-  } else if (request.url === repositoryPrefix + '/mrs/12/merge' && request.method === 'POST') {
-    response.end(JSON.stringify({ number: '12', title: 'MR', description: '', author, status: 'open', draft: false, source: 'work', target: 'main', version: '1', edit_version: '1', linked_issue_number: null, closing_issue_numbers: [], merged_sha: null, merge_status: 'pending', merge_error: null }));
-  } else if (request.url === '/-/api/v1/repos' && request.method === 'POST') {
-    const { name } = JSON.parse(requests.at(-1).body);
-    response.end(JSON.stringify(repository(name, 'pending')));
-  } else if (request.url === '/-/api/v1/repos/fixture/incomplete') {
-    const incomplete = repository('incomplete', 'ready');
-    delete incomplete.default_branch;
-    response.end(JSON.stringify(incomplete));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo') {
-    response.end(JSON.stringify(repository('demo', repositoryReads++ === 0 ? 'running' : 'ready')));
-  } else if (request.url === repositoryPrefix + '/branches?page=2') {
-    response.end(JSON.stringify({ default_branch: null, items: [{ name: 'release/stable', sha: 'a'.repeat(40) }], has_more: false }));
-  } else if (request.url === repositoryPrefix + '/tree?ref=release%2Fstable&page=1&path=src') {
-    response.end(JSON.stringify({ sha: 'a'.repeat(40), path: 'src', items: [{ name: 'a & b.mbt', type: 'blob', sha: 'b'.repeat(40) }], has_more: false }));
-  } else if (request.url === repositoryPrefix + '/file?ref=release%2Fstable&path=src%2Fa%20%26%20b.mbt') {
-    response.end(JSON.stringify({ size: '8', sha: 'a'.repeat(40), path: 'src/a & b.mbt', content: 'fixture\n', encoding: 'utf-8' }));
-  } else if (request.url === repositoryPrefix + '/commits?page=1') {
-    response.end(JSON.stringify({ sha: 'a'.repeat(40), items: [{ sha: 'a'.repeat(40), author: 'Fixture', date: '2026-11-27T00:00:00Z', subject: 'Initial commit' }], has_more: false }));
-  } else if (request.url === repositoryPrefix + '/hooks' && request.method === 'POST') {
-    response.writeHead(400).end(JSON.stringify({ error: { code: 'invalid_request', message: unapproved } }));
-  } else if (request.url === repositoryPrefix + '/secrets') {
-    response.end(JSON.stringify({ items: [{ ...secretMetadata, value: unapproved }], extra: unapproved }));
-  } else if (request.url === repositoryPrefix + '/secrets/TOKEN') {
-    response.end(JSON.stringify({ ...secretMetadata, secret: unapproved }));
-  } else if (request.url === repositoryPrefix + '/secrets/TOKEN/delete') {
-    response.end(JSON.stringify({ ok: true, token: unapproved }));
-  } else if (request.url === repositoryPrefix + '/variables') {
-    response.end(JSON.stringify({ future: 42, items: [{ name: 'REGION', value: 'east', version: '1', created_at: 'a', updated_at: 'b', future: 43 }] }));
-  } else if (request.url === repositoryPrefix + '/runs' && request.method === 'POST') {
-    response.end(JSON.stringify(run('1', 'queued')));
-  } else if (request.url === repositoryPrefix + '/access-tokens' && request.method === 'POST') {
-    const { permission } = JSON.parse(requests.at(-1).body);
-    response.end(JSON.stringify({ id: '9', repository: 'fixture/demo', permission, expires_at: '2026-12-08 05:00:00', token: delegatedValue, extra: unapproved }));
-  } else if (request.url === mirrors) {
-    response.end(JSON.stringify(request.method === 'GET' ? { items: [mirror], can_write: true } : mirror));
-  } else if (request.url === mirrorPath || request.url === mirrorPath + '/sync') {
-    response.end(JSON.stringify(mirror));
-  } else if (request.url === mirrorPath + '/initialize-host') {
-    assert.equal(request.method, 'POST');
-    response.end(JSON.stringify({ ...mirror, host_check: { challenge: 'fixture', fingerprints: scannedKeys } }));
-  } else if (request.url === mirrorPath + '/confirm-host') {
-    assert.equal(request.method, 'POST');
-    response.end(JSON.stringify({ ...mirror, version: '5', fingerprints: scannedKeys }));
-  } else if (request.url === mirrorPath + '/history') {
-    assert.equal(request.method, 'GET');
-    response.end(JSON.stringify({ items: [{ status: 'failed', started_at: '2026-12-08T00:00:00Z', completed_at: null, error: 'failure' }] }));
-  } else if (request.url === mirrorPath + '/delete') {
-    assert.equal(request.method, 'POST');
-    response.end(JSON.stringify({ ok: true }));
-  } else if (request.url === repositoryPrefix + '/branch-protection') {
-    assert.equal(request.method, 'GET');
-    response.end(JSON.stringify({ items: [] }));
-  } else if (request.url === repositoryPrefix + '/branch-protection?branch=release%2Fstable') {
-    assert.ok(['POST', 'DELETE'].includes(request.method));
-    response.end(JSON.stringify({ branch: 'release/stable', protected: request.method === 'POST' }));
-  } else if (request.url === '/-/api/v1/repos/fixture/failed') {
-    response.end(JSON.stringify(repository('failed', 'failed')));
-  } else if (request.url.startsWith(repositoryPrefix + '/attachments?') ||
-             request.url === '/-/api/v1/user/ssh-keys/13/revoke' ||
-             (request.url === '/-/api/v1/user/ssh-keys' && request.method === 'POST' &&
-              JSON.parse(requests.at(-1).body).title === 'Malformed')) {
-    response.end(JSON.stringify({ id: '13', markdown: 'incomplete', revoked: false, extra: unapproved }));
-  } else if (request.url === '/-/api/v1/user/ssh-keys' && request.method === 'POST') {
-    response.end(JSON.stringify(sshKey));
-  } else if (request.url === '/-/api/v1/user/ssh-keys') {
-    response.end(JSON.stringify({ items: [{ ...sshKey, created_at: '2026-11-26T00:00:00Z', last_used_at: null, revoked_at: revokedAt }] }));
-  } else if (request.url === '/-/api/v1/user/ssh-keys/12/revoke' && request.method === 'POST') {
-    revokedAt = '2026-11-27 00:00:00';
-    response.end(JSON.stringify({ id: '12', revoked: true }));
-  } else if (request.method === 'POST' && [
-    '/-/api/v1/repos/fixture/demo/issues',
-    '/-/api/v1/repos/fixture/docs.git/issues',
-  ].includes(request.url)) {
-    response.end(JSON.stringify(issue));
-  } else if (request.url.startsWith('/-/api/v1/repos/fixture/demo/issues?')) {
-    response.end(JSON.stringify({ items: [issue], has_more: false }));
-  } else if (request.url.startsWith(repositoryPrefix) &&
-             watchPayloads.has(request.url.slice(repositoryPrefix.length))) {
-    assert.equal(request.method, 'GET');
-    const route = request.url.slice(repositoryPrefix.length);
-    const payloads = watchPayloads.get(route);
-    const count = checksReads.get(route) || 0;
-    checksReads.set(route, count + 1);
-    response.end(JSON.stringify(payloads[Math.min(count, payloads.length - 1)]));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/99?page=1') {
-    response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied\u001b[31m' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/98?page=1') {
-    response.end('invalid JSON');
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/97?page=1') {
-    response.writeHead(401).end(JSON.stringify({ error: { message: 'token expired' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/96?page=1') {
-    response.writeHead(409).end(JSON.stringify({ error: { message: 'stale version' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/95?page=1') {
-    response.writeHead(400).end(JSON.stringify({ error: { code: 'stale_version', message: 'reload' } }));
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/94?page=1') {
-    response.writeHead(502).end('<html>gateway error</html>');
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/93?page=1') {
-    // Exercise the real request deadline without sending response headers.
-    return;
-  } else if (request.url === '/-/api/v1/repos/fixture/demo/issues/91?page=1') {
-    response.writeHead(502).end('x'.repeat(4 * 1024 * 1024 + 1));
-  } else {
-    response.writeHead(404).end(JSON.stringify({ error: { message: 'missing fixture' } }));
-  }
-});
+
+const mock = createCliWasmMockServer({ token });
+const {
+  server, requests, checksReads, publicKey, author, issue, sshKey, repository,
+  sha, run, runDetail, unapproved, secretMetadata, delegatedValue,
+  repositoryPrefix, mirror, mirrorPath,
+} = mock;
 
 function assertPermissions(file, mode) {
   if (!windows) {
@@ -308,10 +109,7 @@ async function cli(args, expected = 0, extraEnv = {}, { gitBash, failWrites } = 
   return { stdout, stderr };
 }
 
-async function main() {
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const base = 'http://127.0.0.1:' + server.address().port;
-  const connection = ['--server', base, '--token-file', tokenFile, '--allow-http', '--json'];
+async function testHelpAndUsageValidation(base, connection) {
   const help = await cli(['--help']);
   assert.ok(help.stdout.includes(`MoonHub CLI ${version}:`), help.stdout);
   assert.match(help.stdout, /Setup:/);
@@ -380,6 +178,9 @@ async function main() {
   assert.ok(setupCommands.every(args => args.includes('--allow-http')));
   assert.equal(JSON.parse((await cli([...setupCommands[0], '--json'])).stdout).username, 'fixture');
   assert.equal(JSON.parse((await cli(setupCommands[1])).stdout).username, 'fixture');
+}
+
+async function testAuthAndCredentialStorage(base, connection) {
   const credentials = path.join(windows ? env.LOCALAPPDATA : env.XDG_CONFIG_HOME, 'moonhub/auth.json');
   const login = ['auth', 'login', ...connection];
   const status = ['auth', 'status', '--allow-http', '--json'];
@@ -434,15 +235,15 @@ async function main() {
     }
     assert.equal(requests.length, before);
     for (const key of ['XDG_CONFIG_HOME', 'HOME']) {
-      const root = path.join(temp, key);
-      const actual = path.join(root, 'actual');
+      const rootDir = path.join(temp, key);
+      const actual = path.join(rootDir, 'actual');
       fs.mkdirSync(path.join(actual, 'child'), { recursive: true });
-      fs.symlinkSync(path.join(actual, 'child'), path.join(root, 'link'));
+      fs.symlinkSync(path.join(actual, 'child'), path.join(rootDir, 'link'));
       // Keep /link/.. intact so the OS resolves the symlink before the parent.
-      const overrides = { XDG_CONFIG_HOME: '', [key]: root + '/link/..' };
+      const overrides = { XDG_CONFIG_HOME: '', [key]: rootDir + '/link/..' };
       const relative = key === 'HOME' ? '.config/moonhub' : 'moonhub';
       const file = path.join(actual, relative, 'auth.json');
-      const otherDir = path.join(root, relative);
+      const otherDir = path.join(rootDir, relative);
       const otherFile = path.join(otherDir, 'auth.json');
       const otherLogin = JSON.stringify({ server: base, token: 'other' });
       fs.mkdirSync(otherDir, { recursive: true });
@@ -478,19 +279,19 @@ async function main() {
   const missingConfig = { XDG_CONFIG_HOME: path.join(temp, 'missing') };
   assert.match((await cli(status, 2, missingConfig)).stderr, /No MoonHub server/);
   await cli(['auth', 'logout'], 0, missingConfig);
-  nextResponse = '{}';
+  mock.setNextResponse('{}');
   assert.equal(JSON.parse((await cli(login, 1, missingConfig)).stderr).error.code, 'invalid_response');
   assert.equal(fs.existsSync(missingConfig.XDG_CONFIG_HOME), false);
 
   const linkType = windows ? 'junction' : 'dir';
   const originalLogin = fs.statSync(credentials);
   for (const kind of ['linked', 'dangling', 'file']) {
-    const root = path.join(temp, kind);
-    const directory = path.join(root, 'moonhub');
-    const overrides = { XDG_CONFIG_HOME: root };
-    fs.mkdirSync(root);
+    const rootDir = path.join(temp, kind);
+    const directory = path.join(rootDir, 'moonhub');
+    const overrides = { XDG_CONFIG_HOME: rootDir };
+    fs.mkdirSync(rootDir);
     if (kind === 'file') fs.writeFileSync(directory, 'keep');
-    else fs.symlinkSync(kind === 'linked' ? path.dirname(credentials) : path.join(root, 'absent'), directory, linkType);
+    else fs.symlinkSync(kind === 'linked' ? path.dirname(credentials) : path.join(rootDir, 'absent'), directory, linkType);
     const before = requests.length;
     for (const args of [login, status, ['auth', 'logout', '--json']]) {
       const { error } = JSON.parse((await cli(args, 2, overrides)).stderr);
@@ -501,7 +302,7 @@ async function main() {
     await cli(['auth', 'status', ...connection], 0, overrides);
     if (kind === 'file') assert.equal(fs.readFileSync(directory, 'utf8'), 'keep');
     else assert.ok(fs.lstatSync(directory).isSymbolicLink());
-    assert.equal(fs.existsSync(path.join(root, 'absent')), false);
+    assert.equal(fs.existsSync(path.join(rootDir, 'absent')), false);
   }
   const swapped = path.join(temp, 'swapped');
   fs.mkdirSync(path.join(swapped, 'moonhub'), { recursive: true });
@@ -512,6 +313,10 @@ async function main() {
   assert.match((await cli(login, 2, { XDG_CONFIG_HOME: swapped })).stderr, /symlink/i);
   assert.equal(fs.statSync(credentials).ino, originalLogin.ino);
   await checkLogin(credentials);
+  return credentials;
+}
+
+async function testApiAndRepoProvisioning(base, connection) {
   await cli(['--json', 'inbox', '--allow-http']);
   assert.equal(requests.at(-1).url, '/-/api/v1/inbox?filter=unread&page=1');
   await cli(['mr', '--json', 'discussions', '12', '-R', 'fixture/demo', '--allow-http']);
@@ -630,6 +435,10 @@ async function main() {
   assert.match((await cli([...fileArgs, ...connection.slice(0, -1)])).stdout, /^fixture\r?\n$/);
   const log = await cli(['repo', 'log', ...connection]);
   assert.equal(JSON.parse(log.stdout).items[0].subject, 'Initial commit');
+  return bodyFile;
+}
+
+async function testPushMirrors(connection) {
   const pushMirror = (...args) => cli(['mirror', ...args, '--repo', 'fixture/demo', ...connection])
     .then(result => JSON.parse(result.stdout));
   assert.deepEqual(await pushMirror('list'), { items: [mirror], can_write: true });
@@ -654,14 +463,14 @@ async function main() {
   assert.deepEqual(JSON.parse(requests.at(-1).body), { branch: null, force_push: false, version: '3' });
   const verifyHost = ['verify-host', '6', '--fingerprint', 'SHA256:fixture', '--version', '4'];
   for (const fingerprints of [[], ['SHA256:other'], ['SHA256:fixture', 'SHA256:other']]) {
-    scannedKeys = fingerprints;
+    mock.setScannedKeys(fingerprints);
     const before = requests.length;
     const mismatch = await cli(['mirror', ...verifyHost, ...connection], 2);
     assert.match(JSON.parse(mismatch.stderr).error.message, /fingerprint mismatch/);
     assert.deepEqual(requests.slice(before).map(r => r.url), [mirrorPath + '/initialize-host']);
   }
-  scannedKeys = ['SHA256:fixture'];
-  assert.deepEqual((await pushMirror(...verifyHost)).fingerprints, scannedKeys);
+  mock.setScannedKeys(['SHA256:fixture']);
+  assert.deepEqual((await pushMirror(...verifyHost)).fingerprints, mock.getScannedKeys());
   assert.deepEqual(JSON.parse(requests.at(-2).body), { version: '4' });
   assert.deepEqual(JSON.parse(requests.at(-1).body), { version: '4', challenge: 'fixture' });
   for (const action of ['enable', 'disable', 'sync', 'delete']) {
@@ -674,11 +483,14 @@ async function main() {
     assert.deepEqual(JSON.parse(requests.at(-1).body), toggle
       ? { version: '4', active: action === 'enable' } : { version: '4' });
   }
-  const repoArgs = ['--repo', 'fixture/demo', ...connection];
+  return verifyHost;
+}
+
+async function testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost) {
   async function respond(args, payload, json = true, expected = 0) {
-    nextResponse = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    mock.setNextResponse(typeof payload === 'string' ? payload : JSON.stringify(payload));
     const result = await cli([...args, ...(json ? repoArgs : repoArgs.slice(0, -1))], expected);
-    assert.equal(nextResponse, undefined);
+    assert.equal(mock.getNextResponse(), undefined);
     return result;
   }
   async function rejectResponse(args, payload) {
@@ -883,10 +695,12 @@ async function main() {
   await respond(['mirror', 'view', '6'], { ...mirror, private_key: unapproved });
   const beforeScan = requests.length;
   await rejectResponse(['mirror', ...verifyHost], {
-    version: '4', host_check: { challenge: 'fixture', fingerprints: scannedKeys },
+    version: '4', host_check: { challenge: 'fixture', fingerprints: mock.getScannedKeys() },
   });
   assert.deepEqual(requests.slice(beforeScan).map(r => r.url), Array(2).fill(mirrorPath + '/initialize-host'));
+}
 
+async function testSecretsTokensBranchRulesAndSshKeys(connection, repoArgs) {
   for (const [args, expected] of [
     [['list'], { items: [secretMetadata] }],
     [['set', 'TOKEN', '--branch', 'main', '--workflow', 'ci.yml', '--version', '1'], secretMetadata],
@@ -919,10 +733,10 @@ async function main() {
   const delegatedFile = path.join(temp, 'delegated.token');
   const issueToken = ['auth', 'token', 'create', '--repo', 'fixture/demo', '--name', 'review', '--permission', 'read', '--minutes', '60', '--output', delegatedFile, ...connection];
   // A personal access token must never be saved as a delegated credential.
-  nextResponse = JSON.stringify({
+  mock.setNextResponse(JSON.stringify({
     id: '9', repository: 'fixture/demo', permission: 'read', expires_at: '2026-12-08 05:00:00',
     token: 'mh_' + randomBytes(32).toString('hex'),
-  });
+  }));
   const wrongToken = await cli(issueToken, 1);
   assert.equal(wrongToken.stdout, '');
   assert.equal(JSON.parse(wrongToken.stderr).error.code, 'invalid_response');
@@ -998,6 +812,9 @@ async function main() {
   const deleted = await cli(['ssh-key', 'delete', '12', ...connection]);
   assert.deepEqual(JSON.parse(deleted.stdout), { id: '12', revoked: true });
   assert.equal(requests.at(-1).body, '{}');
+}
+
+async function testWatchesAndErrorHandling(connection) {
   const list = JSON.parse((await cli(['issue', 'list', ...connection])).stdout);
   assert.equal(list.items[0].number, '1');
   const viewIssue = ['issue', 'view'];
@@ -1070,6 +887,22 @@ async function main() {
       assert.equal(requests.filter(item => item.url.endsWith('/issues/93?page=1')).length, 1);
     })(),
   ]);
+}
+
+async function main() {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const connection = ['--server', base, '--token-file', tokenFile, '--allow-http', '--json'];
+  const repoArgs = ['--repo', 'fixture/demo', ...connection];
+
+  await testHelpAndUsageValidation(base, connection);
+  const credentials = await testAuthAndCredentialStorage(base, connection);
+  const bodyFile = await testApiAndRepoProvisioning(base, connection);
+  const verifyHost = await testPushMirrors(connection);
+  await testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost);
+  await testSecretsTokensBranchRulesAndSshKeys(connection, repoArgs);
+  await testWatchesAndErrorHandling(connection);
+
   assert.ok(requests.every(request => request.authorized));
   await cli(['auth', 'logout']);
   assert.ok(!fs.existsSync(credentials));

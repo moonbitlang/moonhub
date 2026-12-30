@@ -65,7 +65,7 @@ function classifyChangedFiles(files, { moonModDependencyChange = false } = {}) {
   ];
   const windowsInputs = [
     '.github/workflows/development.yml', '.github/workflows/ci.yml', 'deploy/base.Dockerfile',
-    'scripts/test-windows-cli.ps1', 'scripts/cli-wasm-smoke.cjs', 'scripts/resolve-dependencies.cjs',
+    'scripts/test-windows-cli.ps1', 'scripts/cli-wasm-smoke.cjs', 'scripts/fixtures/cli-wasm-server.cjs', 'scripts/resolve-dependencies.cjs',
     'scripts/workspace-modules.cjs', 'scripts/development-ci-changes.cjs',
   ];
   const postgresDirectories = ['moonhub_server/database/', 'database/', 'db/'];
