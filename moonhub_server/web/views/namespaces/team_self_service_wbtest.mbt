@@ -66,10 +66,10 @@ async test "a registered user accepts invitations to multiple teams with the sam
       assert_true(!mail.body.contains("One-time password"))
       @mail.mark_email_delivered(pool, mail, "test-provider")
     }
-    let (before, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/studio", bob,
-    )
-    assert_eq(before.code, 403)
+    for path in ["/studio?tab=members", "/studio?tab=invitations"] {
+      let (before, _) = @web_testkit.http_get_path_with_cookie(port, path, bob)
+      assert_eq(before.code, 403, msg=path)
+    }
     let (inbox, body) = @web_testkit.http_get_path_with_cookie(
       port, "/-/teams", bob,
     )

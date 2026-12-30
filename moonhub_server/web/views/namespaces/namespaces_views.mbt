@@ -1,5 +1,5 @@
 ///|
-/// Repository discovery for personal namespaces and anonymous visitors. Team
+/// Repository discovery for personal namespaces and non-member visitors. Team
 /// membership and invitations belong to the authenticated team view.
 fn render_namespace(
   assets : Map[String, String],
