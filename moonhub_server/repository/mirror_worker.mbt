@@ -152,9 +152,12 @@ async fn transfer_mirror(
       job.scope.repo,
     ),
   )
+  let connect_host = resolve_mirror_host(config, target)
   let known_hosts = mirror_known_hosts(target, job.host_keys)
   environment["GIT_SSH_COMMAND"] = config.ssh_command
   environment["GIT_SSH_VARIANT"] = "ssh"
+  environment["MOONHUB_MIRROR_HOST_ADDR"] = connect_host
+  environment["MOONHUB_MIRROR_HOST_ALIAS"] = target.host
   let key : String = {
     guard @repo_db.private_key(pool, job.id) is Some(row) else {
       raise @domain.BadRequest(
@@ -229,6 +232,7 @@ pub async fn sync_next_mirror(
   } catch {
     MissingMirrorBranch =>
       "Source branch is missing or has no commit. The destination was left unchanged. Restore the branch or edit the mirror."
+    BlockedMirrorHost(message) => message
     _ =>
       "Sync failed. Check that this mirror’s public key has write access, and verify the destination’s host fingerprint and branch protection; then retry."
   }
