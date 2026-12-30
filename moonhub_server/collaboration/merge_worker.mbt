@@ -341,6 +341,18 @@ async fn fail_merge(
 }
 
 ///|
+let merge_worker_cond : @async.CondVar = @async.CondVar::Cond()
+
+///|
+let merge_worker_generation : Ref[Int64] = Ref(0L)
+
+///|
+fn wake_merge_worker() -> Unit {
+  merge_worker_generation.val += 1L
+  merge_worker_cond.broadcast()
+}
+
+///|
 pub fn start_merge_worker(
   pool : @database.Database,
   root : String,
@@ -348,6 +360,7 @@ pub fn start_merge_worker(
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {
+      let seen = merge_worker_generation.val
       let queue_processed = run_next_merge_queue(pool, root) catch {
         err => {
           println("merge queue worker error: \{err}")
@@ -360,8 +373,8 @@ pub fn start_merge_worker(
           false
         }
       }
-      if !processed && !queue_processed {
-        @async.sleep(1000)
+      if !processed && !queue_processed && seen == merge_worker_generation.val {
+        ignore(@async.with_timeout_opt(1000, () => merge_worker_cond.wait()))
       }
     }
   })

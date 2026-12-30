@@ -47,7 +47,8 @@ jobs:
           moon update && node scripts/resolve-dependencies.cjs
           npm ci --prefix js --no-audit --no-fund && npm run build --prefix js
           moon -C moonhub_server build --target native --release --strip --deny-warn . cmd/moonhub-diff-worker
-      - name: Start disposable PostgreSQL and run stress benchmark
+          moon -C moonhub build --target native --release --strip --deny-warn cmd/moonhub
+      - name: Start disposable PostgreSQL and run stress benchmarks
         env:
           CONCURRENCY: ${{ inputs.concurrency || '4,8' }}
           DURATION_MS: ${{ inputs.duration_ms || '8000' }}
@@ -59,7 +60,9 @@ jobs:
           [ "$ASSERT_BUDGETS" = "true" ] && args+=(--assert-budgets)
           set +e; node "${args[@]}"; status=$?; set -e
           [ -f "$RUNNER_TEMP/stress-summary.md" ] && cat "$RUNNER_TEMP/stress-summary.md" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+          set +e; node scripts/stress-replay.mjs --synthetic --commits 5 --mode pr --driver mixed --bg-readers 2 --output-json "$RUNNER_TEMP/replay-results.json" --output-md "$RUNNER_TEMP/replay-summary.md"; replay_status=$?; set -e
+          [ -f "$RUNNER_TEMP/replay-summary.md" ] && cat "$RUNNER_TEMP/replay-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" -eq 0 ] && exit "$replay_status" || exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -67,4 +70,6 @@ jobs:
           path: |
             ${{ runner.temp }}/stress-results.json
             ${{ runner.temp }}/stress-summary.md
+            ${{ runner.temp }}/replay-results.json
+            ${{ runner.temp }}/replay-summary.md
           retention-days: 30

@@ -20,8 +20,8 @@ export const DEFAULT_BUDGETS = Object.freeze({
 });
 
 const SAFE_REPO = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
-const posInt = (flag, v) => {
-  if (!/^\d+$/.test(String(v)) || Number(v) <= 0) throw new Error(`${flag} expects a positive integer, got: ${v}`);
+export const posInt = (flag, v, allowZero = false) => {
+  if (!/^\d+$/.test(String(v)) || (!allowZero && Number(v) <= 0)) throw new Error(`${flag} expects ${allowZero ? 'a non-negative' : 'a positive'} integer, got: ${v}`);
   return Number(v);
 };
 
@@ -306,9 +306,22 @@ async function pickFreePort() {
   });
 }
 
-async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, assetsDir, opts, maintenanceEnabled }) {
-  const workDir = realpathSync(mkdtempSync(join(tmpdir(), `moonhub-stress-run-${phase}-`)));
-  const port = opts.port || await pickFreePort();
+export function resolveBenchBins(opts, { needCli = false } = {}) {
+  const pick = (explicit, sub, label) => {
+    const p = explicit ? resolve(explicit) : ['release', 'debug'].map(m => join(root, `_build/native/${m}/build/${sub}`)).find(existsSync) ?? join(root, `_build/native/release/build/${sub}`);
+    if (!existsSync(p)) throw new Error(`Build ${label} first (${p})`);
+    return p;
+  };
+  return {
+    serverBin: pick(opts.serverBin, 'hackwaly/moonhub_server/moonhub_server.exe', 'moonhub_server.exe'),
+    workerBin: pick(opts.workerBin, 'hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe', 'moonhub-diff-worker.exe'),
+    cliBin: needCli ? pick(opts.cliBin, 'hackwaly/moonhub/cmd/moonhub/moonhub.exe', 'moonhub.exe') : null,
+    assetsDir: resolve(opts.assetsDir ?? join(root, 'assets')),
+  };
+}
+
+export async function startBenchServer({ reposMount, repoDefs, serverBin, workerBin, assetsDir, port = 0, maintenanceEnabled = true, workDir, seedMegaPr = false }) {
+  port = port || await pickFreePort();
   const database = createTestDatabase();
   migrateTestDatabase(serverBin, database);
   const server = spawn(serverBin, [reposMount, '--assets', assetsDir, '--host', '127.0.0.1', '--port', String(port), '--root-user', 'bench-root', '--root-password', 'bench-test-password'], {
@@ -317,6 +330,7 @@ async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, ass
   });
   const logs = [];
   server.stderr.on('data', d => { if (logs.length < 100) logs.push(d.toString('utf8')); });
+  const stop = async () => { if (server.exitCode === null) { server.kill('SIGTERM'); await delay(300); } };
   try {
     const baseUrl = `http://127.0.0.1:${port}`;
     let ready = false;
@@ -333,7 +347,7 @@ async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, ass
     const repoIds = {};
     for (const r of repoDefs)
       repoIds[r.name] = Number(db.query("INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, $1, 'public', $2) RETURNING id", [r.name, r.defaultBranch]).rows[0].id);
-    if (repoIds['synth-mega-diff'])
+    if (seedMegaPr && repoIds['synth-mega-diff'])
       db.query("INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES ($1, 1, 1, 'Mega 1500-file refactor', 'mega-pr', 'master', FALSE)", [repoIds['synth-mega-diff']]);
     db.close();
 
@@ -345,8 +359,20 @@ async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, ass
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(preCookie ? { Cookie: preCookie } : {}) },
       body: new URLSearchParams({ ...(csrf ? { csrf_token: csrf } : {}), name_key: 'bench', password: 'bench-test-password' }),
     });
-    const authHeaders = { Cookie: (loginPost.headers.getSetCookie?.() ?? []).map(c => c.split(';')[0]).join('; ') };
-    const spaHeaders = { Accept: 'application/vnd.moonhub.page+json', ...authHeaders };
+    const cookie = (loginPost.headers.getSetCookie?.() ?? []).map(c => c.split(';')[0]).join('; ');
+    return { server, baseUrl, repoIds, cookie, authHeaders: { Cookie: cookie }, spaHeaders: { Accept: 'application/vnd.moonhub.page+json', Cookie: cookie }, stop };
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+}
+
+async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, assetsDir, opts, maintenanceEnabled }) {
+  const workDir = realpathSync(mkdtempSync(join(tmpdir(), `moonhub-stress-run-${phase}-`)));
+  let ctx;
+  try {
+    ctx = await startBenchServer({ reposMount, repoDefs, serverBin, workerBin, assetsDir, port: opts.port, maintenanceEnabled, workDir, seedMegaPr: true });
+    const { server, baseUrl, repoIds, authHeaders, spaHeaders } = ctx;
     const results = { phase, timestamp: new Date().toISOString(), initialRssMb: getRssMb(server.pid), repos: {}, concurrency: {} };
 
     for (const repo of repoDefs) {
@@ -425,7 +451,7 @@ async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, ass
     results.finalRssMb = getRssMb(server.pid);
     return results;
   } finally {
-    if (server.exitCode === null) { server.kill('SIGTERM'); await delay(300); }
+    await ctx?.stop();
     rmSync(workDir, { recursive: true, force: true });
   }
 }
@@ -434,14 +460,7 @@ async function main() {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) return console.log('Usage: node scripts/stress-bench.mjs [--synthetic] [--repo <name>=<path>] [--compare-maintenance] [--assert-budgets] [--concurrency 8,16] [--duration-ms 8000] [--repos-dir <dir>] [--output-json <file>] [--output-md <file>]');
   if (!process.env.MOONHUB_TEST_POSTGRES_CONFIG) throw new Error('Set MOONHUB_TEST_POSTGRES_CONFIG (see scripts/start-test-postgres.sh)');
-  const pickBin = (explicit, rel, dbg, label) => {
-    const p = explicit ? resolve(explicit) : existsSync(join(root, rel)) ? join(root, rel) : join(root, dbg);
-    if (!existsSync(p)) throw new Error(`Build ${label} first (${p})`);
-    return p;
-  };
-  const serverBin = pickBin(opts.serverBin, '_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe', '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe', 'moonhub_server.exe');
-  const workerBin = pickBin(opts.workerBin, '_build/native/release/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe', '_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe', 'moonhub-diff-worker.exe');
-  const assetsDir = resolve(opts.assetsDir ?? join(root, 'assets'));
+  const { serverBin, workerBin, assetsDir } = resolveBenchBins(opts);
   const ownTemp = !opts.reposDir;
   const reposMount = opts.reposDir ? (mkdirSync(resolve(opts.reposDir), { recursive: true }), realpathSync(resolve(opts.reposDir))) : realpathSync(mkdtempSync(join(tmpdir(), 'moonhub-stress-repos-')));
   const benchDir = join(reposMount, 'bench');
@@ -469,5 +488,7 @@ async function main() {
     if (ownTemp) rmSync(reposMount, { recursive: true, force: true });
   }
 }
+
+export { blobData, commitHeader, fastImport, fmtMs, getRssMb, git, maintainRepo, mdTable, measureReq };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main();
