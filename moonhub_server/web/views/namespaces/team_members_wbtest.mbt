@@ -167,7 +167,12 @@ async test "team owners manage roles enforce admin boundaries and guard the last
       Some("/workshop?tab=members&notice=member-removed"),
     )
     assert_true(@identity.team_role(pool, carol_u, team.id) is None)
-    assert_eq(get(carol, "/workshop").0.code, 403)
+    assert_eq(get(carol, "/workshop?tab=members").0.code, 403)
+    assert_eq(get(carol, "/workshop?tab=invitations").0.code, 403)
+    let (carol_public, carol_public_body) = get(carol, "/workshop")
+    assert_eq(carol_public.code, 200)
+    assert_true(!carol_public_body.contains(">Members<"))
+    assert_true(!carol_public_body.contains(">Invitations<"))
     assert_true(
       get(bob, "/workshop?tab=members&notice=member-removed").1.contains(
         "Member removed.",
@@ -215,7 +220,14 @@ async test "leaving or removing a member immediately revokes team and private re
     let (_, tb) = get(bob, "/-/teams?notice=left")
     assert_true(tb.contains("You left the team."))
     assert_true(!tb.contains("href=\"/workshop\""))
-    assert_eq(get(bob, "/workshop").0.code, 403)
+    let (bob_public, bob_public_body) = get(bob, "/workshop")
+    assert_eq(bob_public.code, 200)
+    assert_true(bob_public_body.contains("/workshop/org-public"))
+    assert_true(!bob_public_body.contains("/workshop/org-private"))
+    assert_true(!bob_public_body.contains(">Members<"))
+    assert_true(!bob_public_body.contains(">Invitations<"))
+    assert_eq(get(bob, "/workshop?tab=members").0.code, 403)
+    assert_eq(get(bob, "/workshop?tab=invitations").0.code, 403)
     assert_eq(get(bob, "/workshop/org-private/issues").0.code, 404)
     assert_eq(leave(bob).0.code, 403)
 
@@ -235,7 +247,13 @@ async test "leaving or removing a member immediately revokes team and private re
     let (alice_left, _) = leave(alice)
     assert_eq(alice_left.code, 303)
     assert_eq(alice_left.headers.get("location"), Some("/-/teams?notice=left"))
-    assert_eq(get(alice, "/workshop").0.code, 403)
+    let (alice_left_public, alice_left_body) = get(alice, "/workshop")
+    assert_eq(alice_left_public.code, 200)
+    assert_true(alice_left_body.contains("/workshop/org-public"))
+    assert_true(!alice_left_body.contains("/workshop/org-private"))
+    assert_true(!alice_left_body.contains(">Members<"))
+    assert_eq(get(alice, "/workshop?tab=members").0.code, 403)
+    assert_eq(get(alice, "/workshop?tab=invitations").0.code, 403)
     assert_eq(get(alice, "/workshop/org-private/issues").0.code, 404)
     assert_eq(leave(bob).0.code, 400)
 
@@ -251,7 +269,13 @@ async test "leaving or removing a member immediately revokes team and private re
       ).0.code,
       303,
     )
-    assert_eq(get(alice, "/workshop").0.code, 403)
+    let (alice_removed_public, alice_removed_body) = get(alice, "/workshop")
+    assert_eq(alice_removed_public.code, 200)
+    assert_true(alice_removed_body.contains("/workshop/org-public"))
+    assert_true(!alice_removed_body.contains("/workshop/org-private"))
+    assert_true(!alice_removed_body.contains(">Members<"))
+    assert_eq(get(alice, "/workshop?tab=members").0.code, 403)
+    assert_eq(get(alice, "/workshop?tab=invitations").0.code, 403)
     assert_eq(get(alice, "/workshop/org-private/issues").0.code, 404)
   })
 }

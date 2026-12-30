@@ -1,5 +1,5 @@
 ///|
-/// Repository discovery for personal namespaces and anonymous visitors. Team
+/// Repository discovery for personal namespaces and non-member visitors. Team
 /// membership and invitations belong to the authenticated team view.
 fn render_namespace(
   assets : Map[String, String],
@@ -17,6 +17,10 @@ fn render_namespace(
       b <+ "\{@web_ui.render_team_repositories(team, repositories, can_manage)}"
     }),
     current_user=user,
-    navigation=@web_ui.PersonalNavigation(team),
+    navigation=if team.kind == "personal" {
+      @web_ui.PersonalNavigation(team)
+    } else {
+      @web_ui.PublicTeamNavigation(team)
+    },
   )
 }

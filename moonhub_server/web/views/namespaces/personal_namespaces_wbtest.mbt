@@ -15,11 +15,20 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_eq(bob_page.code, 200)
     assert_true(bob_body.contains("href=\"/squad\""))
     assert_true(!bob_body.contains("href=\"/workshop\""))
-    // Team membership stays private to its members.
-    let (outside, _) = @web_testkit.http_get_path_with_cookie(
+    // Team membership and invitations stay private to members while the
+    // default repository listing remains readable without management controls.
+    let (outside_repos, outside_repos_body) = @web_testkit.http_get_path_with_cookie(
       port, "/workshop", bob,
     )
-    assert_eq(outside.code, 403)
+    assert_eq(outside_repos.code, 200)
+    assert_true(outside_repos_body.contains(">Repositories</h2>"))
+    assert_true(!outside_repos_body.contains(">Members<"))
+    assert_true(!outside_repos_body.contains(">Invitations<"))
+    assert_true(!outside_repos_body.contains("/workshop/-/repositories/new"))
+    for path in ["/workshop?tab=members", "/workshop?tab=invitations"] {
+      let (outside, _) = @web_testkit.http_get_path_with_cookie(port, path, bob)
+      assert_eq(outside.code, 403, msg=path)
+    }
     // The namespace home lists repositories and no team management.
     let (home, home_body) = @web_testkit.http_get_path_with_cookie(
       port, "/alice", alice,
