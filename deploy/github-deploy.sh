@@ -387,4 +387,8 @@ if $web_blue_green; then
   if [ -f "$web_rollback" ]; then ./deploy/production.sh finalize-web; fi
   printf 'MOONHUB_WEB_BLUE_GREEN_OK:%s\n' "$revision"
 fi
+if $release; then
+  python3 deploy/production-image-release.py prune-images \
+    --keep "${MOONHUB_KEEP_RELEASE_IMAGES:-5}" >/dev/null 2>&1 || true
+fi
 printf 'MOONHUB_DEPLOY_OK:%s\n' "$revision"
