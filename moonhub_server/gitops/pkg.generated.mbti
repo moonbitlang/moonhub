@@ -7,6 +7,7 @@ import {
   "hackwaly/moonhub_io/filelock",
   "hackwaly/moonhub_server/gitops/model",
   "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/semaphore",
   "moonbitlang/core/json",
@@ -174,10 +175,14 @@ pub struct DiffExecutor {
   mut execution_ms : Int64
   mut input_bytes : Int64
   mut output_bytes : Int64
+  mut worker_spawns : Int64
+  mut worker_reuses : Int64
   mut last_termination : String
   // private fields
 }
+pub fn DiffExecutor::attach_pool(Self, @async.TaskGroup[Unit]) -> Unit
 pub async fn DiffExecutor::changed_file_count(Self, String, String, String) -> Int32
+pub fn DiffExecutor::close_pool(Self) -> Unit
 pub async fn DiffExecutor::execute(Self, String, async () -> @moonhub_diff_protocol.Request) -> @moonhub_diff_protocol.Document
 pub async fn DiffExecutor::file(Self, String, @moonhub_diff_protocol.DiffManifest, String, @moonhub_diff_protocol.Options, object_mode? : GitObjectMode) -> @moonhub_diff_protocol.FileDiff
 pub async fn DiffExecutor::locate_anchor(Self, String, @model.DiffAnchor) -> (@moonhub_diff_protocol.DiffManifest, String)?
