@@ -348,6 +348,7 @@ async test "root comparison file failures are isolated and manifest pagination i
       @diff_protocol.Options::new(),
     )
     assert_true(result.error == Some("binary file"))
+    assert_eq(result.retryable, Some(false))
     let invalid = second.files
       .iter()
       .find_first(f => f.new_path == "invalid")
@@ -359,6 +360,7 @@ async test "root comparison file failures are isolated and manifest pagination i
       @diff_protocol.Options::new(),
     )
     assert_true(result.error == Some("non-UTF-8 content"))
+    assert_eq(result.retryable, Some(false))
     let text = second.files
       .iter()
       .find_first(f => f.new_path != "invalid")

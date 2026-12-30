@@ -6,6 +6,18 @@ test "decode unavailable document" {
   let result : @moonhub_diff_protocol.FileDiff = @json.from_json(raw)
   assert_eq(result.to_json(), raw)
   assert_eq(result.error, Some("unavailable"))
+  assert_eq(result.retryable, None)
+  for retryable in [true, false] {
+    let updated = { ..result, retryable: Some(retryable), }
+    let decoded : @moonhub_diff_protocol.FileDiff = @json.from_json(
+      updated.to_json(),
+    )
+    assert_eq(decoded.retryable, Some(retryable))
+    assert_true(
+      decoded.to_json()
+      is { "document": Null, "error": String("unavailable"), .. },
+    )
+  }
 }
 
 ///|

@@ -17,7 +17,7 @@ type Row = { kind: string; old?: Line; new?: Line };
 type Hunk = { id: string; rows: Row[] };
 type LineRange = { start: number; length: number };
 type Section = { old?: LineRange; new?: LineRange; id: string; kind: string; old_context?: string; new_context?: string; hunks: Hunk[]; fallbacks: string[] };
-type FileResult = { document_id: string; file: File; options: Options; error?: string | null; document?: { status: string; ignore_reason?: string; reordered: boolean; old_order: number[]; new_order: number[]; old_eol: string; new_eol: string; old_final_newline?: boolean; new_final_newline?: boolean; kind: string; sections: Section[] } | null };
+type FileResult = { engine: string; retryable?: boolean; document_id: string; file: File; options: Options; error?: string | null; document?: { status: string; ignore_reason?: string; reordered: boolean; old_order: number[]; new_order: number[]; old_eol: string; new_eol: string; old_final_newline?: boolean; new_final_newline?: boolean; kind: string; sections: Section[] } | null };
 type Token = { content: string; color?: string };
 
 // Split pairs old and new lines for alignment. Unified emits each contiguous
@@ -53,6 +53,32 @@ function optionsURL(base: string, options: Options) {
   return url;
 }
 
+class FileLoadError extends Error {
+  constructor(message: string, readonly retryable = true) { super(message); }
+}
+
+type Gap = { start: number; end: number };
+
+function reveal(gaps: Gap[], from: number, to: number): Gap[] {
+  return gaps.flatMap(gap => {
+    if (gap.end < from || gap.start > to) return [gap];
+    const remaining: Gap[] = [];
+    if (gap.start < from) remaining.push({ start: gap.start, end: from - 1 });
+    if (gap.end > to) remaining.push({ start: to + 1, end: gap.end });
+    return remaining;
+  });
+}
+
+function hiddenLine(gaps: Gap[], line: number) {
+  let lo = 0, hi = gaps.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (gaps[mid].end < line) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < gaps.length && gaps[lo].start <= line;
+}
+
 // A single generation owns all its requests and highlight worker. Disposing it
 // cancels in-flight fetches, queued work and responses from the previous mode.
 class Loader {
@@ -72,12 +98,21 @@ class Loader {
     this.worker.terminate(); this.pending.forEach(resolve => resolve([])); this.pending.clear();
   }
   expandedDocuments = new Set<string>();
-  hiddenLines = new Map<string, Set<number>>();
+  hiddenLines = new Map<string, Gap[]>();
+  expansions = new Map<string, { context: number; previous: number; document: string; gaps: Gap[] }>();
+  expansionLimits = new Set<string>();
+  // Keep only the message for a deterministic failure in this comparison and
+  // mode. Navigation and remounts share it without putting errors in the LRU.
+  unavailable = new Map<string, string>();
   scrollOffsets = new Map<string, [number, number]>();
   cache = new Map<string, { value: FileResult; bytes: number }>();
   bytes = 0;
   subscribe(id: string, page: number, context: number, priority: Priority): DiffSubscription<FileResult> {
     const key = `${page}:${id}:${context}`;
+    const unavailable = this.unavailable.get(key);
+    if (unavailable) {
+      return { promise: Promise.reject(new FileLoadError(unavailable, false)), setPriority() {}, release() {} };
+    }
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key); this.cache.set(key, cached);
@@ -85,7 +120,10 @@ class Loader {
     }
     return this.scheduler.subscribe(key, priority, async signal => {
       this.controller.signal.throwIfAborted();
-      const value = await this.fetchFile(id, page, context, signal);
+      const value = await this.fetchFile(id, page, context, signal).catch(error => {
+        if (!signal.aborted && error instanceof FileLoadError && !error.retryable) this.unavailable.set(key, error.message);
+        throw error;
+      });
       signal.throwIfAborted();
       // A conservative retained-memory estimate includes parsed strings and
       // arrays, rather than treating UTF-8 transfer size as heap usage.
@@ -109,7 +147,7 @@ class Loader {
     if (!response.ok) throw new Error("Unable to load this file. Retry or select Line mode.");
     const result: FileResult & { comparison_id: string; protocol: string } = await response.json();
     if (result.protocol !== diffProtocolVersion() || result.comparison_id !== this.manifest.comparison_id || result.file.id !== id) throw new Error("Comparison changed. Refresh this page.");
-    if (result.error || !result.document) throw new Error(result.error || "Unable to load this file. Retry or select Line mode.");
+    if (result.error || !result.document) throw new FileLoadError(result.error || "Unable to load this file. Retry or select Line mode.", result.retryable !== false);
     return result;
   }
   highlight(text: string, path: string): Promise<Token[][]> {
@@ -328,13 +366,13 @@ function contextGaps(section: Section) {
 
 // The server returns a larger context for every change. Split merged hunks
 // at unrequested gaps, retaining server IDs for inline comment validation.
-function visibleSections(sections: Section[], hidden?: Set<number>) {
-  if (!hidden?.size) return sections;
+function visibleSections(sections: Section[], hidden?: Gap[]) {
+  if (!hidden?.length) return sections;
   return sections.map(section => ({ ...section, hunks: section.hunks.flatMap(hunk => {
     const pieces: Hunk[] = [];
     let piece: Hunk | undefined;
     for (const row of hunk.rows) {
-      if (row.kind === "context" && row.new && hidden.has(row.new.number)) {
+      if (row.kind === "context" && row.new && hiddenLine(hidden, row.new.number)) {
         piece = undefined;
         continue;
       }
@@ -355,7 +393,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
   // Keep the previous document readable, but only navigate to the result of
   // this request. A new loader can change the comparison for the same file.
   const request = useMemo(() => ({ loader, id: file.id, page, context, attempt }), [loader, file.id, page, context, attempt]);
-  const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string } | undefined>(() =>
+  const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string; retryable?: boolean } | undefined>(() =>
     initial && (initial.document || initial.error) && page === loader.manifest.page && initial.options.mode === loader.options.mode &&
     initial.options.ignore_comments === loader.options.ignore_comments && initial.options.ignore_tests === loader.options.ignore_tests &&
     (initial.options.context_lines ?? defaultContextLines()) === context ? { request, result: initial } : undefined);
@@ -363,6 +401,8 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
   const ready = !!file.path_error || completed?.request === request;
   const error = ready ? completed?.error || result?.error : undefined;
   const loading = open && !ready;
+  const limited = loader.expansionLimits.has(file.id);
+  const retryable = (completed?.retryable ?? result?.retryable) !== false;
   const [colors, setColors] = useState<Map<string, Token[]>>(new Map());
   const details = useRef<HTMLDetailsElement>(null);
   const focusedSource = useRef<string | null>(null);
@@ -378,10 +418,26 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     const active = loader.subscribe(file.id, page, context, priority());
     subscription.current = active;
     active.promise.then(result => {
-      if (subscription.current === active) setCompleted({ request, result });
+      if (subscription.current !== active) return;
+      const expansion = loader.expansions.get(file.id);
+      if (expansion?.context === context) {
+        loader.expandedDocuments.add(expansion.document);
+        loader.hiddenLines.set(file.id, expansion.gaps);
+        loader.expansions.delete(file.id);
+      }
+      setCompleted({ request, result });
     }, error => {
       if (subscription.current === active && !loader.controller.signal.aborted && error.name !== "AbortError") {
-        setCompleted(previous => ({ request, result: previous?.result?.document ? previous.result : undefined, error: String(error.message) }));
+        const retryable = !(error instanceof FileLoadError) || error.retryable;
+        const expansion = loader.expansions.get(file.id);
+        if (!retryable && expansion?.context === context) {
+          loader.expansions.delete(file.id);
+          loader.expansionLimits.add(file.id);
+          if (anchor.current) anchor.current.failed = true;
+          setContext(expansion.previous);
+          return;
+        }
+        setCompleted(previous => ({ request, result: previous?.result?.document ? previous.result : undefined, error: String(error.message), retryable }));
       }
     });
     return () => {
@@ -447,18 +503,29 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
   useLayoutEffect(() => {
     if (ready) onSettled(!!result?.document);
   }, [ready, result, error]);
-  const anchor = useRef<{ line: number; top: number } | null>(null);
+  const hidden = loader.hiddenLines.get(file.id);
+  const anchor = useRef<{ line: number; top: number; button: HTMLButtonElement; failed?: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!anchor.current || !details.current || loading) return;
-    const { line, top } = anchor.current;
+    const { line, top, button, failed } = anchor.current;
     anchor.current = null;
-    const target = details.current.querySelector<HTMLButtonElement>(`[data-source-side=new][data-source-line="${line}"]`);
+    const target = failed ? button : details.current.querySelector<HTMLButtonElement>(`[data-source-side=new][data-source-line="${line}"]`);
     if (target && (document.activeElement === document.body || document.activeElement?.closest(".context-gap"))) {
       target.focus({ preventScroll: true });
       window.scrollBy(0, target.getBoundingClientRect().top - top);
     }
-  }, [result, loading]);
-  const hidden = loader.hiddenLines.get(file.id);
+  }, [result, loading, limited, hidden]);
+  // A server expansion fetches context for every hunk. Other gaps stay
+  // folded until requested, even though their rows may already be present.
+  const available = useMemo(() => {
+    const lines = new Set<number>();
+    if (hidden?.length && result?.document) {
+      for (const section of result.document.sections) for (const hunk of section.hunks) for (const row of hunk.rows) {
+        if (row.kind === "context" && row.new) lines.add(row.new.number);
+      }
+    }
+    return lines;
+  }, [result, hidden]);
   const doc = useMemo(() => result?.document && {
     ...result.document, sections: visibleSections(result.document.sections, hidden),
   }, [result, hidden]);
@@ -468,9 +535,11 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     data-ready={ready || undefined} data-mode={result?.options.mode} data-document-id={result?.document_id}>
     <summary className="sr-only">{fileSide ? file.new_path || file.old_path : <>{file.status} · {file.old_path !== file.new_path ? `${file.old_path || "∅"} → ${file.new_path || "∅"}` : file.new_path}{file.old_mode !== file.new_mode && <small> · Mode: {file.old_mode || "∅"} → {file.new_mode || "∅"}</small>}</>}</summary>
     {!file.path_error && !result && !error && <p role="status">{open ? "Loading changes…" : "Expand to load changes"}</p>}
+    {result?.engine === "git-myers/1" && doc && <p className="structured-metadata"><strong>Large file</strong> · Showing a line diff. Semantic comparison and filters are unavailable for this file.</p>}
+    {limited && <p role="alert">Cannot expand context further. Showing the last available comparison.</p>}
     {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
-    {(file.path_error || error) && <p role="alert" tabIndex={-1}>{file.path_error || error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
+    {(file.path_error || error) && <p role="alert" tabIndex={-1}>{file.path_error || error} {!file.path_error && retryable && <button onClick={retry}>Retry file</button>}</p>}
     {loading && result && <p role="status">Updating this file…</p>}
     {doc && threads.filter(t => !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => r[t.side]?.number === t.end)))).map(thread => <div key={thread.id} className="structured-detached-thread"><p>Location hidden in this view. Saved context:</p><ServerNode node={thread.node} /></div>)}
     {doc && result && <>
@@ -489,21 +558,37 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
             const up = direction === "up";
             const label = direction === "all" ? `Expand file from line ${start} to line ${end}`
               : `Expand file ${direction} from line ${up ? end + 1 : start - 1}`;
-            return <button type="button" aria-label={label} title={label} disabled={loading} onClick={event => {
-              const hidden = new Set(loader.hiddenLines.get(file.id));
-              if (!loader.hiddenLines.has(file.id)) {
-                for (const section of doc.sections) for (const range of contextGaps(section).values())
-                  for (let i = range.start; i <= range.end; i++) hidden.add(i);
+            const from = up ? Math.max(start, end - 19) : start;
+            const to = direction === "down" ? Math.min(end, start + 19) : end;
+            const next = Math.min(maxContextLines(), context + 20);
+            const capped = limited || next === context;
+            // When no larger request is possible, still expose any part of
+            // the requested interval already in the current document.
+            let localLine: number | undefined;
+            if (available.size) {
+              for (let i = 0; i <= to - from; i++) {
+                const line = up ? to - i : from + i;
+                if (available.has(line)) localLine ??= line;
+                else if (!capped) { localLine = undefined; break; }
               }
-              const from = up ? Math.max(start, end - 19) : start;
-              const to = direction === "down" ? Math.min(end, start + 19) : end;
-              for (let i = from; i <= to; i++) hidden.delete(i);
-              loader.expandedDocuments.add(result.document_id);
-              loader.hiddenLines.set(file.id, hidden);
-              anchor.current = { line: up ? to : from, top: event.currentTarget.getBoundingClientRect().top };
+            }
+            return <button type="button" aria-label={label} title={label} disabled={loading || (capped && localLine === undefined)} onClick={event => {
+              const gaps = loader.hiddenLines.get(file.id) ??
+                doc.sections.flatMap(section => [...contextGaps(section).values()]).sort((a, b) => a.start - b.start);
+              const button = event.currentTarget;
+              const line = localLine ?? (up ? to : from);
+              anchor.current = { line, top: button.getBoundingClientRect().top, button };
+              const previous = result.options.context_lines ?? defaultContextLines();
+              if (localLine !== undefined) {
+                loader.expansions.delete(file.id);
+                loader.hiddenLines.set(file.id, reveal(gaps, from, to));
+                setContext(previous);
+                return;
+              }
+              loader.expansions.set(file.id, { context: next, previous,
+                document: result.document_id, gaps: reveal(gaps, from, to) });
               setManual(loader);
-              if (context === maxContextLines()) setAttempt(a => a + 1);
-              else setContext(Math.min(maxContextLines(), context + 20));
+              setContext(next);
             }}>{up ? "↑" : direction === "down" ? "↓" : "↕"}</button>;
           };
           return <div className="context-gap">
@@ -549,7 +634,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
         </div>;
         const label = `${file.new_path || file.old_path} · ${section.new_context || section.old_context || "Changes"}`;
         const content = <>
-          {!side && section.fallbacks.map(reason => <p key={reason}>Fallback: {reason}</p>)}
+          {!side && section.fallbacks.filter(reason => reason !== "large_file").map(reason => <p key={reason}>Fallback: {reason}</p>)}
           {side || unified ? section.hunks.map(renderHunk)
             : section.kind === "whole" ? section.hunks.map((hunk, index) => <SplitScrollBlock key={index} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>)
             : <SplitScrollBlock offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
@@ -1275,6 +1360,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         const position = changeTarget.current?.file === item.file.id
           ? changeTarget.current.position : direction > 0 ? -1 : Number.MAX_SAFE_INTEGER;
         const request = navigate(item.file.id, "change");
+        let unavailable = false;
         // Expansion can supersede either the fetch or the DOM wait. Restart
         // against the latest context instead of waiting for an obsolete ID.
         while (!request.signal.aborted) {
@@ -1283,8 +1369,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
           const subscription = item.file.path_error ? undefined : loader.subscribe(item.file.id, item.page, context, Priority.Action);
           try {
             if (await waitForFile(host, item.file.id, subscription?.promise ?? Promise.resolve(undefined), request.signal, current) && current()) break;
-          } catch {
+          } catch (error) {
             if (!request.signal.aborted) {
+              // Leave the file's alert in place. Its header can still mark a
+              // rename or binary change, otherwise advance to the next file.
+              if (error instanceof FileLoadError && !error.retryable) { unavailable = true; break; }
               setNotice("Unable to load the target file. Use Retry file to try again.");
               navigate(item.file.id, "change-error");
             }
@@ -1292,7 +1381,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
           } finally { subscription?.release(); }
         }
         if (request.signal.aborted || loader.controller.signal.aborted) return;
-        const targets = [...(viewport.nodes.get(item.file.id)?.querySelectorAll<HTMLElement>("[data-change]") ?? [])];
+        const targets = [...(viewport.nodes.get(item.file.id)?.querySelectorAll<HTMLElement>(unavailable ? ":scope > header[data-change]" : "[data-change]") ?? [])];
         const next = direction > 0 ? position + 1 : Math.min(position - 1, targets.length - 1);
         if (next >= 0 && next < targets.length) {
           changeTarget.current = { file: item.file.id, position: next };

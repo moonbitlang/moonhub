@@ -1881,3 +1881,110 @@ async test "MCP manifest queue failure uses the tool isError response" {
     diff_executor=executor,
   )
 }
+
+///|
+async test "large diff shares REST, MCP, SSR, and comment identity across cache misses" {
+  let executor = @gitops.DiffExecutor::new(cache_limit_bytes=0L)
+  @web_testkit.with_repository_test_app(
+    (port, pool, root, cookie, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let token = @identity.create_access_token(
+        pool, actor, "large diff", "write", 1,
+      )
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let scope = @repository.repository_scope(pool, actor, repo)
+      let dir = repo.git_dir(root)
+      let shared = "x\n".repeat(20000)
+      let base = @test_support.merge_test_commit(
+        dir,
+        "large-base",
+        @gitops.branch_sha(dir, "master"),
+        shared + "old",
+      )
+      let head = @test_support.merge_test_commit(
+        dir,
+        "large-head",
+        base,
+        shared + "new",
+      )
+      let _ = @collaboration.create_merge_request(
+        pool, scope, dir, actor, "Large", "", "large-head", "large-base", false,
+      )
+      let file_id = executor.manifest(dir, base, head).files[0].id
+      let url = "/repos/alice/demo/mrs/1/diff?version=1&format=structured&file_id=" +
+        file_id
+      let (status, rest) = @web_testkit.api_request(
+        port,
+        url,
+        token,
+        None,
+        prefix="/-/api/v1",
+      )
+      assert_eq(status, 200)
+      guard rest
+        is {
+          "engine": String("git-myers/1"),
+          "document_id": String(id),
+          "options": {
+            "mode": String("line"),
+            "ignore_comments": False,
+            "ignore_tests": False,
+            ..
+          },
+          ..
+        } else {
+        fail("missing fallback")
+      }
+      let (_, mcp) = mcp_tool(port, token, "moonhub_get_merge_request_diff", {
+        "repository": "alice/demo",
+        "number": "1",
+        "version": "1",
+        "format": "structured",
+        "file_id": file_id,
+      })
+      assert_true(
+        mcp
+        is {
+          "result": {
+            "structuredContent": { "document_id": String(other), .. },
+            ..
+          },
+          ..
+        } &&
+        other == id,
+      )
+      let (_, comment) = mcp_tool(
+        port,
+        token,
+        "moonhub_comment_merge_request",
+        {
+          "repository": "alice/demo",
+          "number": "1",
+          "version": "1",
+          "body": "Last line",
+          "path": "README.md",
+          "side": "new",
+          "start_line": "20001",
+          "document_id": id,
+          "file_id": file_id,
+          "hunk_id": "0:0",
+          "mode": "line",
+          "ignore_comments": false,
+          "ignore_tests": false,
+        },
+      )
+      assert_true(comment is { "result": { "isError": False, .. }, .. })
+      let (_, html) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo/merge-requests/1?tab=changes&version=1&file_id=" + file_id,
+        cookie,
+      )
+      assert_true(
+        html.contains("<strong>Large file</strong>") &&
+        html.contains("new 20001: new"),
+      )
+    },
+    moondiff=true,
+    diff_executor=executor,
+  )
+}

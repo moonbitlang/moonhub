@@ -628,14 +628,18 @@ fn file_document_schema() -> JsonSchema {
     },
     optional=["ignore_reason", "old_final_newline", "new_final_newline"],
   )
-  diff_schema({
-    "protocol": s,
-    "engine": s,
-    "comparison_id": s,
-    "document_id": s,
-    "file": diff_file_schema(),
-    "options": options,
-    "document": nullable_schema(document),
-    "error": nullable_schema(s),
-  })
+  diff_schema(
+    {
+      "protocol": s,
+      "engine": s,
+      "comparison_id": s,
+      "document_id": s,
+      "file": diff_file_schema(),
+      "options": options,
+      "document": nullable_schema(document),
+      "error": nullable_schema(s),
+      "retryable": b,
+    },
+    optional=["retryable"],
+  )
 }

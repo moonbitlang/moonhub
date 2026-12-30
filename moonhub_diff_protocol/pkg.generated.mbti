@@ -110,6 +110,7 @@ pub(all) struct FileDiff {
   options : Options
   document : Document?
   error : String?
+  retryable : Bool?
 }
 pub fn FileDiff::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn FileDiff::to_json(Self) -> @json.Json

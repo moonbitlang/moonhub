@@ -138,6 +138,11 @@ try {
   git(['update-ref', 'refs/heads/moondiff-empty-delete', emptyDeleted]);
   git(['update-ref', 'refs/heads/moondiff-single-base', singleBase]);
   git(['update-ref', 'refs/heads/moondiff-single', singleHead]);
+  const largeTree = last => singleTree({ 'large.mbt': 'x\n'.repeat(20000) + last });
+  const largeBase = git(['commit-tree', largeTree('before'), '-p', 'master', '-m', 'Large base']);
+  const largeHead = git(['commit-tree', largeTree('after'), '-p', largeBase, '-m', 'Large change']);
+  git(['update-ref', 'refs/heads/moondiff-large', largeHead]);
+  git(['update-ref', 'refs/heads/moondiff-large-base', largeBase]);
   const syntaxFiles = {
     'sample.js': '// after comment\nconst message = "after";\n',
     'sample.ts': '// after comment\nconst message: string = "after";\n',

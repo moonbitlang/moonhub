@@ -47,6 +47,17 @@ pub async fn DiffExecutor::validate_anchor(
       )
     err => raise err
   }
+  // Failed recomputation has no effective engine or document identity.
+  // BadRequest keeps the submitted selection and body in the recovery form.
+  guard result.document is Some(document) else {
+    raise @domain.BadRequest(
+      message=if result.retryable == Some(false) {
+        result.error.unwrap_or("This diff is unavailable.")
+      } else {
+        "Diff temporarily unavailable. Keep your draft and retry this comment."
+      },
+    )
+  }
   guard result.document_id == selection.document_id else {
     raise @domain.StaleVersion(
       message="diff document changed; refresh this file and keep your draft",
@@ -61,11 +72,6 @@ pub async fn DiffExecutor::validate_anchor(
     !path.is_empty() else {
     raise @domain.BadRequest(
       message="file is not present on the selected diff side",
-    )
-  }
-  guard result.document is Some(document) else {
-    raise @domain.BadRequest(
-      message="diff unavailable; retry or select line mode",
     )
   }
   let snippet = StringBuilder()

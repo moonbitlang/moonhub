@@ -68,6 +68,7 @@ pub(all) struct FileDiff {
   options : Options
   document : Document?
   error : String?
+  retryable : Bool?
 }
 
 ///|
@@ -100,6 +101,11 @@ pub impl @json.FromJson for FileDiff with fn from_json(json, path) {
     } else {
       Some(@json.FromJson::from_json(document, path.add_key("document")))
     },
+    retryable: if json is { "retryable": value, .. } {
+      Some(@json.FromJson::from_json(value, path.add_key("retryable")))
+    } else {
+      None
+    },
     error: if error is Null {
       None
     } else {
@@ -111,7 +117,7 @@ pub impl @json.FromJson for FileDiff with fn from_json(json, path) {
 ///|
 // Explicit null distinguishes unavailable source from a missing response field.
 pub impl ToJson for FileDiff with fn to_json(self) {
-  {
+  let fields : Map[String, Json] = {
     "protocol": self.protocol,
     "engine": self.engine,
     "comparison_id": self.comparison_id,
@@ -121,6 +127,10 @@ pub impl ToJson for FileDiff with fn to_json(self) {
     "document": self.document.map(doc => doc.to_json()).unwrap_or(Json::null()),
     "error": self.error.map(message => Json(message)).unwrap_or(Json::null()),
   }
+  if self.retryable is Some(value) {
+    fields["retryable"] = Json(value)
+  }
+  Json::object(fields)
 }
 
 ///|
