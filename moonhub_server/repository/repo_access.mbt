@@ -89,24 +89,18 @@ pub async fn can_read_repository(
 }
 
 ///|
+/// Lists ready repositories visible to the caller directly from PostgreSQL in
+/// deterministic `owner/name` order, matching `namespace_repositories` and the
+/// native API without scanning the repository filesystem on every homepage hit.
 pub async fn visible_repositories(
   pool : @database.Database,
-  root : String,
   actor : @domain.CurrentUser?,
 ) -> Array[@domain.RepoId] {
-  let repos = @gitops.list_repositories(root)
-  if repos.is_empty() {
-    return []
-  }
   let rows = match actor {
     Some(actor) => @repo_db.readable_names(pool, actor.id)
     None => @repo_db.public_names(pool)
   }
-  let readable : Map[String, Bool] = Map([])
-  for row in rows {
-    readable["\{row.owner}/\{row.name}"] = true
-  }
-  repos.filter(repo => readable.contains(repo.path()))
+  rows.map(row => { owner: row.owner, name: row.name, })
 }
 
 ///|

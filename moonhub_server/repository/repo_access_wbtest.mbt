@@ -31,21 +31,24 @@ async test "anonymous repository reads require public ready registration" {
 }
 
 ///|
-async test "visible_repositories batches access checks and preserves disk order" {
+async test "visible_repositories queries ready visible repositories in owner/name order without disk scans" {
   @test_support.with_repository_test_data((pool, root) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let admin = @identity.active_user_by_name(pool, "admin")
     let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
 
-    // Create disk bare repos for registered public and unregistered repos.
+    // Create an unregistered bare repo on disk; it must never leak into listings.
     let source = "\{root}/alice/demo.git"
-    for path in ["\{root}/alice/public.git", "\{root}/alice/unregistered.git"] {
-      let (code, out) = @process.collect_output_merged("git", [
-        "clone", "--bare", "--no-hardlinks", "--quiet", source, path,
-      ])
-      assert_eq(code, 0, msg=out.text())
-    }
+    let (code, out) = @process.collect_output_merged("git", [
+      "clone",
+      "--bare",
+      "--no-hardlinks",
+      "--quiet",
+      source,
+      "\{root}/alice/unregistered.git",
+    ])
+    assert_eq(code, 0, msg=out.text())
 
     // Provision one public and one private ready repository under org `workshop`.
     ignore(
@@ -69,58 +72,29 @@ async test "visible_repositories batches access checks and preserves disk order"
     ])
     assert_eq(p_code, 0, msg=p_out.text())
 
-    let expected_by_per_repo = async fn(
-      actor : @domain.CurrentUser?,
-    ) -> Array[String] {
-      let out : Array[String] = []
-      for repo in @gitops.list_repositories(root) {
-        if can_read_repository(pool, actor, repo) {
-          out.push(repo.path())
-        }
-      }
-      out
-    }
-
-    assert_eq(visible_repositories(pool, root, None).map(r => r.path()), [
+    // `alice/public` is ready in DB even without a disk directory; it is listed consistently with `namespace_repositories`.
+    assert_eq(visible_repositories(pool, None).map(r => r.path()), [
       "alice/public", "workshop/open",
     ])
-    assert_eq(
-      visible_repositories(pool, root, None).map(r => r.path()),
-      expected_by_per_repo(None),
-    )
-    assert_eq(
-      visible_repositories(pool, root, Some(alice)).map(r => r.path()),
-      ["alice/demo", "alice/public", "workshop/open", "workshop/secret"],
-    )
-    assert_eq(
-      visible_repositories(pool, root, Some(alice)).map(r => r.path()),
-      expected_by_per_repo(Some(alice)),
-    )
-    assert_eq(visible_repositories(pool, root, Some(bob)).map(r => r.path()), [
+    assert_eq(visible_repositories(pool, Some(alice)).map(r => r.path()), [
+      "alice/demo", "alice/public", "workshop/open", "workshop/secret",
+    ])
+    assert_eq(visible_repositories(pool, Some(bob)).map(r => r.path()), [
       "alice/public", "workshop/open",
     ])
-    assert_eq(
-      visible_repositories(pool, root, Some(admin)).map(r => r.path()),
-      ["alice/demo", "alice/public", "workshop/open", "workshop/secret"],
-    )
-    assert_eq(
-      visible_repositories(pool, root, Some(admin)).map(r => r.path()),
-      expected_by_per_repo(Some(admin)),
-    )
+    assert_eq(visible_repositories(pool, Some(admin)).map(r => r.path()), [
+      "alice/demo", "alice/public", "workshop/open", "workshop/secret",
+    ])
 
     // Non-manager org member sees workshop/secret, still not alice/demo or pending-public.
     ignore(@db_test.grant_team_membership(pool, workshop.id, bob.id))
-    assert_eq(visible_repositories(pool, root, Some(bob)).map(r => r.path()), [
+    assert_eq(visible_repositories(pool, Some(bob)).map(r => r.path()), [
       "alice/public", "workshop/open", "workshop/secret",
     ])
-    assert_eq(
-      visible_repositories(pool, root, Some(bob)).map(r => r.path()),
-      expected_by_per_repo(Some(bob)),
-    )
 
     // Disabled users lose read access even to public repositories.
     @db_test.set_user_status(pool, @db_test.bob_id, "disabled")
-    assert_eq(visible_repositories(pool, root, Some(bob)).length(), 0)
+    assert_eq(visible_repositories(pool, Some(bob)).length(), 0)
   })
 }
 

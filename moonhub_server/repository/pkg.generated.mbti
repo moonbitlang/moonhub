@@ -159,7 +159,7 @@ pub async fn try_repository_work_lock(String, @ids.Id[@ids.RepositoryTag]) -> @f
 
 pub async fn try_repository_write_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock?
 
-pub async fn visible_repositories(@database.Database, String, @moonhub_domain.CurrentUser?) -> Array[@moonhub_domain.RepoId]
+pub async fn visible_repositories(@database.Database, @moonhub_domain.CurrentUser?) -> Array[@moonhub_domain.RepoId]
 
 pub async fn[A] with_repository_write(@database.Database, String, @moonhub_domain.CurrentUser, RepositoryScope, async (RepositoryScope, String) -> A) -> A
 

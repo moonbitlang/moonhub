@@ -53,7 +53,7 @@ let services_module : @moonback.Module = Module(ctx => {
   guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")
   }
-  let root = ctx.require(@web_context.config_root)
+  ignore(ctx.require(@web_context.config_root))
   let addresses = config
     .get_custom(@web_context.config_ssh_addresses)
     .unwrap_or(@repository.no_ssh_address_config)
@@ -71,7 +71,6 @@ let services_module : @moonback.Module = Module(ctx => {
     repositories: req => {
       @repository.visible_repositories(
         pool,
-        root,
         @web_context.current_user_from_request(req),
       )
     },

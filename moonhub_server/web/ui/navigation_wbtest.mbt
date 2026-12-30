@@ -342,7 +342,6 @@ async test "successful invitation submission returns to its list with distinct a
 ///|
 async test "anonymous homepage sets data-ui-enhanced before first paint to prevent filter-bar CLS" {
   @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
-    ignore(@db_test.make_repository_public(pool))
     let (response, html) = @web_testkit.http_get_path(port, "/")
     assert_eq(response.code, 200)
     assert_true(
@@ -359,5 +358,9 @@ async test "anonymous homepage sets data-ui-enhanced before first paint to preve
       ),
       msg=html,
     )
+    ignore(@db_test.make_repository_public(pool))
+    let (plural_res, plural_html) = @web_testkit.http_get_path(port, "/")
+    assert_eq(plural_res.code, 200)
+    assert_true(plural_html.contains(">2 repositories</span>"))
   })
 }

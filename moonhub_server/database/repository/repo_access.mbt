@@ -36,6 +36,7 @@ pub async fn public_names(client : @database.Database) -> Array[Name] {
     #|JOIN team t ON t.id = r.team_id
     #|WHERE r.ready = TRUE
     #|  AND r.visibility = 'public'
+    #|ORDER BY t.name_key, r.name
   client
   .query_all(sql)
   .map(row => Name::{
@@ -56,6 +57,7 @@ pub async fn readable_names(
     #|JOIN team t ON t.id = r.team_id
     #|JOIN collaboration_access access ON access.repository_id = r.id
     #|WHERE access.user_id = $1
+    #|ORDER BY t.name_key, r.name
   client
   .query_all(sql, params=[actor_id.0])
   .map(row => Name::{
