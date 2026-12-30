@@ -37,19 +37,38 @@ priv struct FileSearch {
 }
 
 ///|
+#derive(ToJson)
+priv struct RefMatch {
+  name : String
+  label : String
+  url : String
+}
+
+///|
+#derive(ToJson)
+priv struct RefSearch {
+  refs : Array[RefMatch]
+  total : Int32
+  has_next : Bool
+}
+
+///|
 priv enum BrowseResponse {
   BrowseJson(Json)
   BrowsePage(@moonback.Html)
 }
 
 ///|
-let file_index_limit_notice = "File index is limited to 5,000 paths and 2 MiB of Git output. Browse folders for other files."
+let file_index_limit_notice = "Results are limited for large repositories. Refine your search or browse folders for other files."
 
 ///|
 let browse_history_page_size : Int32 = 64
 
 ///|
 let browse_files_page_size : Int32 = 128
+
+///|
+let browse_refs_page_size : Int32 = 64
 
 ///|
 fn browse_page_number(req : @moonback.Request) -> Int32 raise {
@@ -129,6 +148,108 @@ fn browse_history_rows(
     indices.insert(index)
   }
   indices.iter().collect()
+}
+
+///|
+async fn browse_refs_response(
+  req : @moonback.Request,
+  scope : @repository.RepositoryScope,
+  browser : @gitops.TreeHistory,
+  git_dir : String,
+  assets : Map[String, String],
+) -> BrowseResponse {
+  let page = browse_page_number(req)
+  let text = req.query().get("q").unwrap_or("")
+  let needle = text.trim().to_owned().to_lower()
+  let target = req.query().get("target").unwrap_or("tree")
+  guard target == "tree" || target == "commits" else {
+    raise @domain.BadRequest(message="invalid branch picker target")
+  }
+  let current_dir = req.query().get("path").unwrap_or("")
+  guard current_dir.is_empty() || @domain.valid_repo_path(current_dir) else {
+    raise @domain.BadRequest(message="invalid directory path")
+  }
+  let repo_base = @web_ui.repo_link(scope.repo)
+  let endpoint = "\{repo_base}/-/browse/refs"
+  let base = if target == "commits" {
+    "\{repo_base}/commits"
+  } else {
+    repo_base
+  }
+  let link_dir = if target == "commits" { "" } else { current_dir }
+  let matches = browser
+    .refs(git_dir)
+    .filter_map(item => {
+      let (value, label) = item
+      let name = label.split_once(": ").map_or(label, pair => pair.1.to_owned())
+      if needle.is_empty() || name.to_lower().contains(needle) {
+        Some((value, name, label))
+      } else {
+        None
+      }
+    })
+  let start = ((page - 1) * browse_refs_page_size).min(matches.length())
+  let end = (start + browse_refs_page_size).min(matches.length())
+  let has_next = end < matches.length()
+  let items : Array[RefMatch] = matches[start:end].map(item => RefMatch::{
+    name: item.1,
+    label: item.2,
+    url: branch_choice_href(base, item.0, link_dir),
+  })
+  if req.query().get("view") != Some("page") {
+    return BrowseJson(
+      ToJson::to_json(RefSearch::{
+        refs: items,
+        total: matches.length(),
+        has_next,
+      }),
+    )
+  }
+  let back = if link_dir.is_empty() {
+    base
+  } else {
+    "\{base}?path=\{@web_context.url_escape_path(link_dir)}"
+  }
+  let extra_qs = (if target != "tree" {
+      "&target=\{@web_context.url_escape_path(target)}"
+    } else {
+      ""
+    }) +
+    (if !link_dir.is_empty() {
+      "&path=\{@web_context.url_escape_path(link_dir)}"
+    } else {
+      ""
+    })
+  let pages = "\{endpoint}?view=page\{extra_qs}&q=\{@web_context.url_escape_path(text)}"
+  let ref_word = if matches.length() == 1 {
+    "branch or tag"
+  } else {
+    "branches and tags"
+  }
+  BrowsePage(
+    @web_ui.layout(
+      "Switch branches or tags",
+      assets,
+      Html(b => {
+        b <+
+          "<div class=\"content-stack\"><h1>Switch branches or tags</h1><p><a href=\"\{back}\">Back to repository</a></p><form action=\"\{endpoint}\"><input type=\"hidden\" name=\"view\" value=\"page\">"
+        if target != "tree" {
+          b <+ "<input type=\"hidden\" name=\"target\" value=\"\{target}\">"
+        }
+        if !link_dir.is_empty() {
+          b <+ "<input type=\"hidden\" name=\"path\" value=\"\{link_dir}\">"
+        }
+        b <+
+          "<label class=\"field\"><span>Filter branches and tags</span><input type=\"search\" name=\"q\" value=\"\{text}\"></label><button type=\"submit\" class=\"button-link secondary-button\">Search branches and tags</button></form><p>\{matches.length().to_string()} matching \{ref_word}</p><ul class=\"file-finder-results\">"
+        for item in items {
+          b <+
+            "<li><a data-branch-choice=\"\{item.name}\" href=\"\{item.url}\">\{item.label}</a></li>"
+        }
+        b <+ "</ul>\{render_browse_pages(pages, page, has_next)}</div>"
+      }),
+      current_user=@web_context.current_user_from_request(req),
+    ),
+  )
 }
 
 ///|
@@ -235,8 +356,12 @@ async fn browse_response(
       let text = req.query().get("q").unwrap_or("")
       let needle = text.trim().to_owned().to_lower()
       let summary = browser.summary(scope.id, git_dir, sha, deferred=true)
-      let (index, truncated) = browser.files(scope.id, git_dir, summary.tree)
-      let matches = index.filter(path => path.to_lower().contains(needle))
+      let (matches, truncated) = browser.search_files(
+        scope.id,
+        git_dir,
+        summary.tree,
+        needle,
+      )
       let start = ((page - 1) * browse_files_page_size).min(matches.length())
       let end = (start + browse_files_page_size).min(matches.length())
       let has_next = end < matches.length()

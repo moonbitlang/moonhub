@@ -184,3 +184,61 @@ test.describe('without JavaScript', () => {
     await expect(page).toHaveURL(href);
   });
 });
+
+test('lazy branch picker searches, paginates, and degrades without JavaScript for large ref sets', async ({ page, browser }) => {
+  await page.goto('/-/login');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await page.locator('[name=name_key]').fill('alice');
+  await page.locator('[name=password]').fill('browser-test-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 15000 });
+
+  await page.goto('/alice/many-refs');
+  const picker = page.locator('.branch-picker');
+  await expect(picker).toHaveAttribute('data-branch-picker', '/alice/many-refs/-/browse/refs');
+  await expect(picker.locator('[data-branch-choice]')).toHaveCount(0);
+
+  const trigger = picker.locator('summary');
+  const query = picker.getByRole('searchbox', { name: 'Filter branches and tags' });
+  const choices = picker.locator('[data-branch-results] a');
+  const next = picker.locator('[data-branch-next]');
+  const prev = picker.locator('[data-branch-prev]');
+
+  await trigger.click();
+  await expect(query).toBeFocused();
+  await expect(choices).toHaveCount(64);
+  await expect(prev).toBeDisabled();
+  await expect(next).toBeEnabled();
+
+  await next.click();
+  await expect(prev).toBeEnabled();
+  await expect(choices).toHaveCount(64);
+
+  await query.fill('release-140');
+  await expect(choices).toHaveText(['Tag: release-140']);
+  await query.press('ArrowDown');
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/alice/many-refs?rev=refs/tags/release-140');
+  await expect(trigger).toHaveText('Tag: release-140');
+
+  // Verify no-JS fallback submits the search form to view=page.
+  const cookies = await page.context().cookies();
+  const native = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    await native.addCookies(cookies);
+    const nativePage = await native.newPage();
+    await nativePage.goto(new URL('/alice/many-refs', page.url()).href);
+    await nativePage.locator('.branch-picker > summary').click();
+    await nativePage.locator('.branch-picker-query').fill('release-139');
+    await Promise.all([
+      nativePage.waitForNavigation(),
+      nativePage.getByRole('button', { name: 'Search branches and tags' }).click(),
+    ]);
+    await expect(nativePage).toHaveURL(/\/alice\/many-refs\/-\/browse\/refs\?.*q=release-139/);
+    await nativePage.getByRole('link', { name: 'Tag: release-139', exact: true }).click();
+    await expect(nativePage).toHaveURL(new URL('/alice/many-refs?rev=refs/tags/release-139', page.url()).href);
+  } finally {
+    await native.close();
+  }
+});

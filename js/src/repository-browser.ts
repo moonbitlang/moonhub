@@ -5,6 +5,12 @@ type FileResults = {
   has_next: boolean;
 };
 
+type RefResults = {
+  refs: { name: string; label: string; url: string }[];
+  total: number;
+  has_next: boolean;
+};
+
 type HistoryRow = { row: number } & (
   { status: 'found'; title: string; url: string; date: string }
   | { status: 'empty' | 'retry' }
@@ -185,7 +191,78 @@ function mountBrowseHistory(signal: AbortSignal) {
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
 }
 
+function bindBranchPickerKeys(picker: HTMLDetailsElement, query: HTMLInputElement, getMatches: () => HTMLAnchorElement[], submitEmptyEnter: boolean, signal: AbortSignal) {
+  picker.addEventListener('keydown', event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const matches = getMatches();
+    const index = matches.findIndex(link => link === event.target);
+    if (event.target !== query && index === -1) return;
+    if (event.key === 'ArrowDown') { event.preventDefault(); matches[index + 1]?.focus(); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); (index === -1 ? matches.at(-1) : matches[index - 1] ?? query)?.focus(); }
+    else if (event.key === 'Enter' && event.target === query && (!submitEmptyEnter || matches.length > 0)) { event.preventDefault(); matches[0]?.click(); }
+  }, { signal });
+}
+
+function mountRemoteBranchPicker(picker: HTMLDetailsElement, endpoint: string, signal: AbortSignal) {
+  const form = picker.querySelector<HTMLFormElement>('form');
+  const query = picker.querySelector<HTMLInputElement>('.branch-picker-query');
+  const status = picker.querySelector<HTMLElement>('.branch-picker-status');
+  const results = picker.querySelector<HTMLElement>('[data-branch-results]');
+  if (!query || !status || !results) return;
+  const pages = picker.querySelector<HTMLElement>('[data-branch-pages]');
+  const prev = picker.querySelector<HTMLButtonElement>('[data-branch-prev]');
+  const next = picker.querySelector<HTMLButtonElement>('[data-branch-next]');
+  const submit = form?.querySelector<HTMLButtonElement>('button[type=submit]');
+  let matches: HTMLAnchorElement[] = [], request: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined, page = 1;
+  const cancel = () => { request?.abort(); request = undefined; clearTimeout(timer); };
+  const reset = () => { cancel(); results.replaceChildren(); matches = []; if (pages) pages.hidden = true; status.textContent = 'Loading branches and tags…'; };
+
+  async function load(number: number) {
+    reset();
+    if (signal.aborted || !picker.open) return;
+    const pending = request = new AbortController();
+    const url = new URL(endpoint, location.href);
+    url.searchParams.set('q', query!.value);
+    url.searchParams.set('page', String(number));
+    try {
+      const data = await browseJson<RefResults>(url, pending.signal);
+      if (request !== pending || signal.aborted || !picker.open) return;
+      page = number;
+      for (const ref of data.refs) {
+        const link = Object.assign(document.createElement('a'), { href: ref.url, textContent: ref.label });
+        link.dataset.branchChoice = ref.name;
+        results!.append(link);
+        matches.push(link);
+      }
+      const noun = data.total === 1 ? 'branch or tag' : 'branches and tags';
+      status!.textContent = data.total === 0 ? 'No matching branches or tags.' : query!.value.trim() ? `${data.total} matching ${noun}` : `${data.total} ${noun}`;
+      if (prev && next && pages) { prev.disabled = page === 1; next.disabled = !data.has_next; pages.hidden = prev.disabled && next.disabled; }
+      if (submit) submit.hidden = true;
+    } catch {
+      if (request !== pending || signal.aborted || !picker.open) return;
+      status!.textContent = 'Branch and tag search is temporarily unavailable.';
+      if (submit) submit.hidden = false;
+    }
+  }
+
+  if (submit) submit.hidden = true;
+  signal.addEventListener('abort', cancel, { once: true });
+  query.addEventListener('input', () => { reset(); timer = setTimeout(() => void load(1), 120); }, { signal });
+  form?.addEventListener('submit', event => { if (!submit || submit.hidden) { event.preventDefault(); void load(1); } }, { signal });
+  prev?.addEventListener('click', () => void load(page - 1), { signal });
+  next?.addEventListener('click', () => void load(page + 1), { signal });
+  picker.querySelector('summary')!.addEventListener('click', () => { if (!picker.open && query.value) query.value = ''; }, { signal });
+  picker.addEventListener('toggle', () => { if (!picker.open) cancel(); else { query.focus(); void load(1); } }, { signal });
+  bindBranchPickerKeys(picker, query, () => matches, true, signal);
+  if (picker.open) void load(1);
+}
+
 function mountBranchPicker(picker: HTMLDetailsElement, signal: AbortSignal) {
+  const endpoint = picker.dataset.branchPicker;
+  if (endpoint) {
+    mountRemoteBranchPicker(picker, endpoint, signal);
+    return;
+  }
   const query = picker.querySelector<HTMLInputElement>('.branch-picker-query');
   if (!query) return;
   const status = picker.querySelector<HTMLElement>('.branch-picker-status')!;
@@ -217,22 +294,7 @@ function mountBranchPicker(picker: HTMLDetailsElement, signal: AbortSignal) {
   picker.addEventListener('toggle', () => {
     if (picker.open) query.focus();
   }, { signal });
-  picker.addEventListener('keydown', event => {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const index = matches.findIndex(link => link === event.target);
-    if (event.target !== query && index === -1) return;
-
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      matches[index + 1]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      (index === -1 ? matches.at(-1) : matches[index - 1] ?? query)?.focus();
-    } else if (event.key === 'Enter' && event.target === query) {
-      event.preventDefault();
-      matches[0]?.click();
-    }
-  }, { signal });
+  bindBranchPickerKeys(picker, query, () => matches, false, signal);
 }
 
 // Each navigation supplies a fresh AbortSignal through the existing page lifetime.

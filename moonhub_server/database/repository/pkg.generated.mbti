@@ -197,6 +197,8 @@ pub async fn readable_names(@database.Database, @ids.Id[@ids.UserTag]) -> Array[
 
 pub async fn readable_team_repos(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Array[TeamRepo]
 
+pub async fn ready_names(@database.Database) -> Array[Name]
+
 pub async fn record_audit(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String) -> Unit
 
 pub async fn record_comment_change(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, Int64, Int64, Bool, String) -> Unit

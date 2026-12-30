@@ -252,6 +252,11 @@ try {
     'review-viewed-navigation', 'review-viewed-navigation-error',
   ]) git(['update-ref', `refs/heads/${name}`, uxParent]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
+  execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(root, 'testdata/repos/alice/demo.git'), join(repos, 'alice/many-refs.git')]);
+  const manyRefsHead = execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
+  const manyRefUpdates = Array.from({ length: 140 }, (_, i) => `create refs/tags/release-${String(i + 1).padStart(3, '0')} ${manyRefsHead}\n`).join('');
+  execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'update-ref', '--stdin'], { input: manyRefUpdates });
+  execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'pack-refs', '--all']);
   const binary = join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
   migrateTestDatabase(binary, database);
   server = spawn(binary, [repos,
@@ -282,7 +287,7 @@ try {
     db.query('INSERT INTO "user" (name_key, display_name, password_hash) VALUES ($1, $2, $3)', ['outsider', 'Outside user', password_hash]);
     db.query(`INSERT INTO team (name_key, display_name, kind) VALUES ('alice', 'Alice', 'personal');
       INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner');
-      INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master');`);
+      INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master'), (1, 'many-refs', 'private', 'master');`);
     db.query(`INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Public issue');
       INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES
         (2, 1, 1, 'Public pull request', 'feature/breadcrumbs', 'master', FALSE),

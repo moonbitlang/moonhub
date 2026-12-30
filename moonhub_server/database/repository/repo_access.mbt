@@ -46,6 +46,23 @@ pub async fn public_names(client : @database.Database) -> Array[Name] {
 }
 
 ///|
+pub async fn ready_names(client : @database.Database) -> Array[Name] {
+  let sql =
+    // language = SQL
+    #|SELECT t.name_key AS owner, r.name
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.ready = TRUE
+    #|ORDER BY t.name_key, r.name
+  client
+  .query_all(sql)
+  .map(row => Name::{
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+  })
+}
+
+///|
 pub async fn readable_names(
   client : @database.Database,
   actor_id : @domain.UserId,

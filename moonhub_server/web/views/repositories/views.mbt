@@ -559,7 +559,7 @@ async fn render_commits(
       b <+ "<div class=\"content-stack\"><h2>Commits</h2>"
       if revision.sha is Some(_) {
         b <+
-          "\{render_branch_picker(@web_ui.repo_link(repo) + "/commits", revision)}"
+          "\{render_branch_picker(repo, @web_ui.repo_link(repo) + "/commits", revision, target="commits")}"
       }
       b <+
         "<div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"

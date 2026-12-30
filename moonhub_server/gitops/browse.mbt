@@ -182,7 +182,8 @@ async fn browse_refs_fingerprint(dir : String) -> String? {
   hasher.update(b"\x00")
   let packed_path = dir + "/packed-refs"
   if @fs.exists(packed_path) {
-    guard read_bounded_regular_file(packed_path, 1048576L) is Some(packed_bytes) else {
+    guard read_bounded_regular_file(packed_path, 16777216L)
+      is Some(packed_bytes) else {
       return None
     }
     hasher.update(b"P\x00")
@@ -191,7 +192,7 @@ async fn browse_refs_fingerprint(dir : String) -> String? {
   } else {
     hasher.update(b"P0\x00")
   }
-  let remaining : Ref[Int32] = Ref(256)
+  let remaining : Ref[Int32] = Ref(4096)
   guard hash_loose_ref_tree(
     hasher,
     dir + "/refs/heads",
@@ -249,6 +250,47 @@ async fn[T] TreeHistory::with_front_slot(
 }
 
 ///|
+fn qualified_picker_rev(
+  item : BrowseRef,
+  tags : Map[String, BrowseRef],
+) -> String {
+  if tags.contains(item.name) ||
+    item.name == "HEAD" ||
+    valid_commit_sha(item.name) ||
+    item.name.has_prefix("refs/") {
+    item.full
+  } else {
+    item.name
+  }
+}
+
+///|
+fn browse_ref_choices(refs : Array[BrowseRef]) -> Array[(String, String)] {
+  let tags : Map[String, BrowseRef] = Map([])
+  for item in refs {
+    if !item.full.has_prefix("refs/heads/") {
+      tags[item.name] = item
+    }
+  }
+  refs.map(item => {
+    let prefix = if item.full.has_prefix("refs/heads/") {
+      "Branch: "
+    } else {
+      "Tag: "
+    }
+    (qualified_picker_rev(item, tags), prefix + item.name)
+  })
+}
+
+///|
+pub async fn TreeHistory::refs(
+  self : TreeHistory,
+  dir : String,
+) -> Array[(String, String)] {
+  @async.with_timeout(5000, () => browse_ref_choices(self.load_browse_refs(dir)))
+}
+
+///|
 /// Capture branches and tags once. Resolution by name uses the captured object
 /// instead of reading a ref again after it may have moved.
 pub async fn TreeHistory::revision(
@@ -272,17 +314,7 @@ pub async fn TreeHistory::revision(
         tags[item.name] = item
       }
     }
-    let picker_rev = fn(item : BrowseRef) {
-      // Qualify tags and any branch whose short name can resolve elsewhere.
-      if tags.contains(item.name) ||
-        item.name == "HEAD" ||
-        valid_commit_sha(item.name) ||
-        item.name.has_prefix("refs/") {
-        item.full
-      } else {
-        item.name
-      }
-    }
+    let picker_rev = item => qualified_picker_rev(item, tags)
     let (default_rev, default_sha, head_sha) = if head is Some(item) {
       (picker_rev(item), item.sha, item.sha)
     } else {
@@ -376,15 +408,7 @@ pub async fn TreeHistory::revision(
     guard sha is Some(_) || (rev == default_rev && default_sha is None) else {
       raise @domain.NotFound(message="revision not found")
     }
-    let choices = []
-    for item in refs {
-      let prefix = if item.full.has_prefix("refs/heads/") {
-        "Branch: "
-      } else {
-        "Tag: "
-      }
-      choices.push((picker_rev(item), prefix + item.name))
-    }
+    let choices = browse_ref_choices(refs)
     let ambiguous = refs
       .iter()
       .any(item => {
@@ -559,6 +583,39 @@ pub async fn TreeHistory::files(
     abort("invalid file index cache value")
   }
   (paths, truncated)
+}
+
+///|
+/// Searches files in a tree. Uses the cached prefix index when complete or when
+/// `needle` is empty, and falls back to streaming `git ls-tree -r -z` when a
+/// large repository exceeds the 5,000-entry prefix cap.
+pub async fn TreeHistory::search_files(
+  self : TreeHistory,
+  repo_id : @domain.RepositoryId,
+  dir : String,
+  tree : String,
+  needle : String,
+) -> (Array[String], Bool) {
+  let needle = needle.trim().to_owned().to_lower()
+  let (index, truncated) = self.files(repo_id, dir, tree)
+  if !truncated || needle.is_empty() {
+    let matches = if needle.is_empty() {
+      index
+    } else {
+      index.filter(path => path.to_lower().contains(needle))
+    }
+    return (matches, truncated)
+  }
+  let matches = []
+  let search_truncated = @async.with_timeout(5000, () => {
+    self.slots.acquire()
+    defer self.slots.release()
+    search_blob_paths(dir, tree, needle, matches)
+  }) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => true
+  }
+  (matches, search_truncated)
 }
 
 ///|

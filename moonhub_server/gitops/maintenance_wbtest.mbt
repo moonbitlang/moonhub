@@ -1,0 +1,70 @@
+///|
+async test "browse index maintenance writes commit-graph, packs loose refs, and caches >256 loose refs" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let head = run_git(dir, ["rev-parse", "master"]).trim().to_owned()
+    // Create 300 loose refs (> old 256 cap, <= new 4096 cap)
+    let updates = StringBuilder()
+    for i in 0..<300 {
+      updates.write_string("create refs/tags/loose-\{i} \{head}\n")
+    }
+    ignore(merge_git(dir, ["update-ref", "--stdin"], input=updates.to_string()))
+
+    // Fingerprint caching must still work with 300 loose refs.
+    assert_true(browse_refs_fingerprint(dir) is Some(_))
+    assert_false(has_commit_graph(dir))
+    assert_true(loose_refs_exceed(dir, 128))
+    assert_true(needs_browse_maintenance(dir, pack_refs_threshold=128))
+
+    maintain_browse_indexes(dir, pack_refs_threshold=128)
+    assert_true(has_commit_graph(dir))
+    assert_false(loose_refs_exceed(dir, 128))
+    assert_false(needs_browse_maintenance(dir, pack_refs_threshold=128))
+  })
+}
+
+///|
+async test "TreeHistory::search_files streams matches past the 5,000-entry prefix cap" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let original = run_git(dir, ["rev-parse", "master"]).trim().to_owned()
+    let blob = run_git(dir, ["rev-parse", "master:README.md"]).trim().to_owned()
+    let input = StringBuilder()
+    for i in 0..<5999 {
+      input.write_string("100644 blob \{blob}\ta-file-\{i}.mbt\u{0}")
+    }
+    input.write_string("100644 blob \{blob}\tz-target-5999.mbt\u{0}")
+    let tree = merge_git(dir, ["mktree", "-z"], input=input.to_string())
+      .trim()
+      .to_owned()
+    let head = merge_git(dir, [
+        "commit-tree", tree, "-p", original, "-m", "6000 files",
+      ])
+      .trim()
+      .to_owned()
+    let browser = TreeHistory::new()
+    let repo_id = @domain.RepositoryId::new(1L)
+    let summary = browser.summary(repo_id, dir, head)
+
+    let (prefix, prefix_truncated) = browser.files(repo_id, dir, summary.tree)
+    assert_eq(prefix.length(), 5000)
+    assert_true(prefix_truncated)
+    assert_false(prefix.contains("z-target-5999.mbt"))
+
+    let (found, search_truncated) = browser.search_files(
+      repo_id,
+      dir,
+      summary.tree,
+      "Z-TARGET-5999",
+    )
+    assert_eq(found, ["z-target-5999.mbt"])
+    assert_false(search_truncated)
+
+    let (empty_q, empty_truncated) = browser.search_files(
+      repo_id,
+      dir,
+      summary.tree,
+      "",
+    )
+    assert_eq(empty_q.length(), 5000)
+    assert_true(empty_truncated)
+  })
+}

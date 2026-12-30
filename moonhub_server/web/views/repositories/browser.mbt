@@ -193,19 +193,18 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     ] {
     ctx.get(route, (req, res) => tree_page(req, res, false))
   }
-  ctx.get("/:owner/:repo/-/browse/:sha/:query", async fn(req, res) {
+  let respond_browse = async fn(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    run : async (@repository.RepositoryScope, String) -> BrowseResponse,
+  ) {
     let headers = @web_context.private_page_headers().to_mut()
     headers.set("Cache-Control", "private, no-store")
     let result = try {
       let scope = read_scope(req)
-      guard req.query().get("repo_id") == Some(scope.id.to_string()) else {
-        raise @domain.NotFound(message="repository has changed")
-      }
       let (reader, git_dir) = open_repo(req, scope)
       defer reader.close()
-      let result = browse_response(
-        req, scope, tree_history, git_dir, asset_path_map,
-      )
+      let result = run(scope, git_dir)
       check_scope(req, scope)
       result
     } catch {
@@ -249,6 +248,19 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
       BrowseJson(data) => res.send_json(data, headers~)
       BrowsePage(page) => res.send_html(page, headers~)
     }
+  }
+  ctx.get("/:owner/:repo/-/browse/refs", (req, res) => {
+    respond_browse(req, res, (scope, git_dir) => {
+      browse_refs_response(req, scope, tree_history, git_dir, asset_path_map)
+    })
+  })
+  ctx.get("/:owner/:repo/-/browse/:sha/:query", (req, res) => {
+    respond_browse(req, res, (scope, git_dir) => {
+      guard req.query().get("repo_id") == Some(scope.id.to_string()) else {
+        raise @domain.NotFound(message="repository has changed")
+      }
+      browse_response(req, scope, tree_history, git_dir, asset_path_map)
+    })
   })
   ctx.get("/:owner/:repo/blob", (req, _res) => {
     ignore(read_scope(req))
