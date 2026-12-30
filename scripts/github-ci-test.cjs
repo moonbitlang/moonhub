@@ -1021,6 +1021,8 @@ test('Development Linux runs the complete native Server graph across shards with
   assert.ok(linux.includes('scripts/github-ci-test.cjs'));
   assert.ok(linuxRunnerBundle.includes('deploy/package-linux-runner-release.sh'));
   assert.ok(linuxRunnerBundle.includes('scripts/linux-vm-ci.sh'));
+  assert.doesNotMatch(linuxRunnerBundle, /Install and verify pinned MoonBit|Resolve MoonBit dependencies/);
+  assert.match(linuxRunnerBundle, /docker pull busybox:1\.37[\s\S]*docker pull postgres:16-bookworm[\s\S]*package-linux-runner-release\.sh[\s\S]*wait "\$busybox_pull_pid"\s+wait "\$postgres_pull_pid"[\s\S]*linux-vm-ci\.sh/);
   for (const command of ['runner --filter \'implicit checkout*\'', 'runner/actions/dependencies.test.mjs']) {
     assert.ok(linuxRunner.includes(command), command);
   }
@@ -1105,6 +1107,45 @@ test('Development CI tests PostgreSQL 18 once and keeps deployment recovery in t
   assert.match(postgres, /MOONHUB_TEST_POSTGRES_VERSION: '18'/);
   assert.match(postgres, /run: bash scripts\/postgres-backend-test\.sh[\s\S]*name: Test deployment recovery\n\s+run: node --test scripts\/deploy-script-test\.cjs/);
   assert.doesNotMatch(postgres, /strategy:|matrix:|postgres-version:|postgres:16/);
+});
+
+test('disposable Linux VM CI prefers archive.ubuntu.com over the Azure mirror without changing AMI installer', () => {
+  const vmCi = fs.readFileSync(path.join(root, 'scripts/linux-vm-ci.sh'), 'utf8');
+  const installer = fs.readFileSync(path.join(root, 'deploy/ubuntu/install-vm-runtime.sh'), 'utf8');
+  assert.ok(vmCi.includes('configure_ci_apt /etc/apt "$work"'));
+  assert.ok(vmCi.indexOf('configure_ci_apt /etc/apt "$work"') < vmCi.indexOf('deploy/ubuntu/install-vm-runtime.sh'));
+  assert.doesNotMatch(installer, /azure\.archive\.ubuntu\.com|apt-mirrors\.txt/);
+
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-linux-vm-ci-apt-'));
+  try {
+    const azureApt = path.join(fixture, 'azure-apt');
+    fs.mkdirSync(path.join(azureApt, 'sources.list.d'), { recursive: true });
+    fs.writeFileSync(path.join(azureApt, 'apt-mirrors.txt'),
+      'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\n');
+    fs.writeFileSync(path.join(azureApt, 'sources.list.d/ubuntu.sources'),
+      'Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: noble\n');
+    const customApt = path.join(fixture, 'custom-apt');
+    fs.mkdirSync(path.join(customApt, 'sources.list.d'), { recursive: true });
+    const customMirror = 'https://mirror.example.invalid/ubuntu/\tpriority:1\n';
+    fs.writeFileSync(path.join(customApt, 'apt-mirrors.txt'), customMirror);
+
+    for (const aptDir of [azureApt, customApt]) {
+      const result = spawnSync('bash', ['-c', 'source "$1" && configure_ci_apt "$2"', '_',
+        path.join(root, 'scripts/linux-vm-ci.sh'), aptDir], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      const conf = fs.readFileSync(path.join(aptDir, 'apt.conf.d/99moonhub-ci-apt'), 'utf8');
+      assert.ok(conf.includes('Acquire::Languages "none";'));
+      assert.ok(conf.includes('Acquire::https::Timeout "30";'));
+    }
+
+    assert.equal(fs.readFileSync(path.join(azureApt, 'apt-mirrors.txt'), 'utf8'),
+      'https://archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\nhttp://azure.archive.ubuntu.com/ubuntu/\tpriority:3\n');
+    assert.equal(fs.readFileSync(path.join(azureApt, 'sources.list.d/ubuntu.sources'), 'utf8'),
+      'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu/\nSuites: noble\n');
+    assert.equal(fs.readFileSync(path.join(customApt, 'apt-mirrors.txt'), 'utf8'), customMirror);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
 });
 
 // Application acceptance belongs to its own repository, not the product gate.
