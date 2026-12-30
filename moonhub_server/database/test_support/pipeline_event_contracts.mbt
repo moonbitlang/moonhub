@@ -185,7 +185,7 @@ pub async fn reset_workflow_events(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE pipeline_workflow_event
-    #|SET state = 'pending'
+    #|SET state = 'pending', retry_after = 0
   client.execute(sql)
 }
 

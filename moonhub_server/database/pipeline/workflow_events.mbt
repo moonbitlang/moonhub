@@ -107,6 +107,17 @@ pub async fn defer_event(c : @database.Database, id : Int64) -> Int32 {
 }
 
 ///|
+pub async fn defer_busy_event(c : @database.Database, id : Int64) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE pipeline_workflow_event
+    #|SET retry_after = floor(extract(epoch FROM clock_timestamp()))::bigint + 1
+    #|WHERE id = $1
+    #|  AND state = 'pending'
+  c.execute(sql, params=[id])
+}
+
+///|
 pub struct WorkflowEvent {
   state : String
   branch : String

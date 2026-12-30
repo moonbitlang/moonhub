@@ -218,29 +218,44 @@ async fn publish_merge_commit(
 }
 
 ///|
+priv enum MergeJobStep {
+  Idle
+  Processed
+  Busy
+}
+
+///|
 pub async fn run_next_merge_job(
   pool : @database.Database,
   root : String,
 ) -> Bool {
+  run_next_merge_job_step(pool, root) is Processed
+}
+
+///|
+async fn run_next_merge_job_step(
+  pool : @database.Database,
+  root : String,
+) -> MergeJobStep {
   let row = @store.next_job(pool)
-  guard row is Some(row) else { return false }
+  guard row is Some(row) else { return Idle }
   let scope : @repository.RepositoryScope = {
     id: row.repository_id,
     team_id: row.team_id,
     repo: { owner: row.owner, name: row.name, },
   }
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
-    return false
+    return Busy
   }
   defer work.close()
   guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
-    return false
+    return Busy
   }
   defer lifetime.close()
   let number = row.number
   let (git_dir, mr, actor_id, version) = {
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
-      return false
+      return Busy
     }
     defer lock.close()
     @repository.require_current_scope(pool, scope)
@@ -248,14 +263,14 @@ pub async fn run_next_merge_job(
     @repository.recover_ref_events_locked(pool, scope, git_dir)
     let mr = require_merge_request(pool, scope, number)
     if mr.job_status != "pending" && mr.job_status != "running" {
-      return false
+      return Idle
     }
     let job = @store.job(pool, mr.id).unwrap()
     let actor_id : @domain.UserId = job.actor_id
     let version : Int64 = job.version
     let previous : String = job.result_sha
     if recover_merge(pool, git_dir, mr, actor_id, previous) {
-      return true
+      return Processed
     }
     {
       let _ = @store.run_job(pool, mr.id)
@@ -266,7 +281,7 @@ pub async fn run_next_merge_job(
     let (actor, revision) = {
       guard @repository.try_repository_write_lock(root, scope.repo)
         is Some(lock) else {
-        return false
+        return Busy
       }
       defer lock.close()
       @repository.require_current_scope(pool, scope)
@@ -274,7 +289,7 @@ pub async fn run_next_merge_job(
     }
     let result = prepare_merge_commit(git_dir, mr, revision, actor)
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
-      return false
+      return Busy
     }
     defer lock.close()
     @repository.require_current_scope(pool, scope)
@@ -304,7 +319,7 @@ pub async fn run_next_merge_job(
       guard @store.job(pool, mr.id) is Some(job) &&
         job.actor_id == actor_id &&
         job.version == version else {
-        return true
+        return Processed
       }
       let result = job.result_sha
       if !recover_merge(pool, git_dir, mr, actor_id, result) {
@@ -322,7 +337,7 @@ pub async fn run_next_merge_job(
       }
     }
   }
-  true
+  Processed
 }
 
 ///|
@@ -359,6 +374,7 @@ pub fn start_merge_worker(
   group : @async.TaskGroup[Unit],
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
+    let mut busy_backoff = 10
     for ;; {
       let seen = merge_worker_generation.val
       let queue_processed = run_next_merge_queue(pool, root) catch {
@@ -367,14 +383,24 @@ pub fn start_merge_worker(
           false
         }
       }
-      let processed = run_next_merge_job(pool, root) catch {
+      let job_step = run_next_merge_job_step(pool, root) catch {
         err => {
           println("merge worker error: \{err}")
-          false
+          Idle
         }
       }
-      if !processed && !queue_processed && seen == merge_worker_generation.val {
-        ignore(@async.with_timeout_opt(1000, () => merge_worker_cond.wait()))
+      if queue_processed || job_step is Processed {
+        busy_backoff = 10
+      } else if seen == merge_worker_generation.val {
+        let wait_ms = if job_step is Busy {
+          let current = busy_backoff
+          busy_backoff = (busy_backoff * 2).min(200)
+          current
+        } else {
+          busy_backoff = 10
+          1000
+        }
+        ignore(@async.with_timeout_opt(wait_ms, () => merge_worker_cond.wait()))
       }
     }
   })

@@ -42,6 +42,119 @@ async fn read_workflow_source(
 }
 
 ///|
+fn parse_nonneg_int64(s : StringView) -> Int64 {
+  if s.is_empty() {
+    return -1L
+  }
+  let mut n = 0L
+  for ch in s {
+    if !ch.is_ascii_digit() {
+      return -1L
+    }
+    n = n * 10L + (ch.to_int() - '0'.to_int()).to_int64()
+  }
+  n
+}
+
+///|
+priv struct WorkflowBlobEntry {
+  path : String
+  blob : String
+  valid : Bool
+  too_large : Bool
+}
+
+///|
+priv struct WorkflowDirectoryListing {
+  total_entries : Int32
+  entries : Array[WorkflowBlobEntry]
+}
+
+///|
+async fn list_workflow_entries(
+  git_dir : String,
+  sha : String,
+) -> WorkflowDirectoryListing {
+  let output = @gitops.merge_git(git_dir, [
+    "ls-tree", "-l", sha, ".github/workflows/",
+  ])
+  let lines = @domain.split_lines(output)
+  let entries : Array[WorkflowBlobEntry] = []
+  for line in lines {
+    guard line.split_once("\t") is Some((meta, name)) else { continue }
+    let path = name.to_owned()
+    guard path.has_suffix(".yml") || path.has_suffix(".yaml") else { continue }
+    let parts = meta.split(" ").filter(s => !s.is_empty()).collect()
+    if parts.length() == 4 &&
+      (parts[0] == "100644" || parts[0] == "100755") &&
+      parts[1] == "blob" &&
+      @gitops.valid_commit_sha(parts[2].to_owned()) {
+      let size = parse_nonneg_int64(parts[3])
+      entries.push({
+        path,
+        blob: parts[2].to_owned(),
+        valid: size >= 0L,
+        too_large: size > @workflow.max_source_bytes.to_int64(),
+      })
+    } else {
+      entries.push({ path, blob: "", valid: false, too_large: false, })
+    }
+  }
+  { total_entries: lines.length(), entries, }
+}
+
+///|
+async fn read_workflow_batch(
+  git_dir : String,
+  entries : Array[WorkflowBlobEntry],
+) -> Map[String, Result[String, Error]] {
+  let results : Map[String, Result[String, Error]] = Map([])
+  let valid_entries : Array[WorkflowBlobEntry] = []
+  for entry in entries {
+    if !entry.valid {
+      results[entry.path] = Err(
+        @domain.BadRequest(
+          message="workflow is missing or is not a regular file",
+        ),
+      )
+    } else if entry.too_large {
+      results[entry.path] = Err(
+        @domain.BadRequest(message="workflow exceeds 64 KiB"),
+      )
+    } else {
+      valid_entries.push(entry)
+    }
+  }
+  if valid_entries.is_empty() {
+    return results
+  }
+  let blobs = @gitops.batch_read_utf8_blobs(
+    git_dir,
+    valid_entries.map(e => e.blob),
+    max_blob_bytes=@workflow.max_source_bytes,
+  )
+  for i, entry in valid_entries {
+    results[entry.path] = blobs[i]
+  }
+  results
+}
+
+///|
+fn require_batched_workflow_source(
+  sources : Map[String, Result[String, Error]],
+  path : String,
+) -> String raise {
+  match sources.get(path) {
+    Some(Ok(text)) => text
+    Some(Err(err)) => raise err
+    None =>
+      raise @domain.BadRequest(
+        message="workflow is missing or is not a regular file",
+      )
+  }
+}
+
+///|
 pub async fn create_run(
   pool : @database.Database,
   root : String,

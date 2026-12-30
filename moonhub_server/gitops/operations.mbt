@@ -69,7 +69,7 @@ pub async fn create_commit(
 }
 
 ///|
-pub async fn merge_git_command(
+async fn merge_git_bytes(
   git_dir : String,
   args : Array[String],
   input~ : String = "",
@@ -78,8 +78,7 @@ pub async fn merge_git_command(
   committer~ : GitIdentity = system_git_identity,
   author_date? : String,
   stdout_only~ : Bool = false,
-  strict_utf8~ : Bool = false,
-) -> (Int32, String) {
+) -> (Int32, Bytes) {
   @async.with_timeout(
     60000,
     () => {
@@ -139,22 +138,112 @@ pub async fn merge_git_command(
         }
         let code = process.wait()
         @async.pause()
-        let bytes = Bytes::from_array(bytes)
-        let text = if strict_utf8 {
-          @utf8.decode(bytes) catch {
-            @utf8.Malformed::_ =>
-              raise Failure(message="Git output is not valid UTF-8")
-          }
-        } else {
-          @utf8.decode_lossy(bytes)
-        }
-        (code, text)
+        (code, Bytes::from_array(bytes))
       })
     },
     error=Failure(
       message="Git operation timed out; try again or inspect the branches locally",
     ),
   )
+}
+
+///|
+pub async fn merge_git_command(
+  git_dir : String,
+  args : Array[String],
+  input~ : String = "",
+  limit~ : Int32 = 2097152,
+  author~ : GitIdentity = system_git_identity,
+  committer~ : GitIdentity = system_git_identity,
+  author_date? : String,
+  stdout_only~ : Bool = false,
+  strict_utf8~ : Bool = false,
+) -> (Int32, String) {
+  let (code, bytes) = merge_git_bytes(
+    git_dir,
+    args,
+    input~,
+    limit~,
+    author~,
+    committer~,
+    author_date?,
+    stdout_only~,
+  )
+  let text = if strict_utf8 {
+    @utf8.decode(bytes) catch {
+      @utf8.Malformed::_ =>
+        raise Failure(message="Git output is not valid UTF-8")
+    }
+  } else {
+    @utf8.decode_lossy(bytes)
+  }
+  (code, text)
+}
+
+///|
+pub async fn batch_read_utf8_blobs(
+  git_dir : String,
+  blobs : Array[String],
+  max_blob_bytes~ : Int32,
+) -> Array[Result[String, Error]] {
+  if blobs.is_empty() {
+    return []
+  }
+  let input = StringBuilder()
+  for blob in blobs {
+    input.write_string(blob)
+    input.write_char('\n')
+  }
+  let limit = blobs.length() * (max_blob_bytes + 128)
+  let (code, raw) = merge_git_bytes(
+    git_dir,
+    ["cat-file", "--batch"],
+    input=input.to_string(),
+    limit~,
+    stdout_only=true,
+  )
+  guard code == 0 else {
+    raise InternalFailure(details="git cat-file --batch failed")
+  }
+  let out : Array[Result[String, Error]] = []
+  let mut pos = 0
+  for blob in blobs {
+    let mut nl = pos
+    while nl < raw.length() && raw[nl] != b'\n' {
+      nl += 1
+    }
+    guard nl < raw.length() else {
+      raise InternalFailure(details="truncated git cat-file header")
+    }
+    let header = @utf8.decode(raw[pos:nl]) catch {
+      _ => raise InternalFailure(details="invalid git cat-file header")
+    }
+    let parts = header.split(" ").collect()
+    guard parts.length() == 3 && parts[0] == blob && parts[1] == "blob" else {
+      raise InternalFailure(details="unexpected git cat-file record")
+    }
+    let byte_len = @string.parse_int(parts[2]) catch {
+      _ => raise InternalFailure(details="invalid git blob size")
+    }
+    guard byte_len >= 0 && byte_len <= max_blob_bytes else {
+      raise Failure(
+        message="Git output is too large; narrow the change or inspect it locally",
+      )
+    }
+    let body_start = nl + 1
+    let body_end = body_start + byte_len
+    guard body_end < raw.length() && raw[body_end] == b'\n' else {
+      raise InternalFailure(details="truncated git cat-file body")
+    }
+    out.push(
+      Ok(@utf8.decode(raw[body_start:body_end])) catch {
+        @utf8.Malformed::_ =>
+          Err(Failure(message="Git output is not valid UTF-8"))
+      },
+    )
+    pos = body_end + 1
+  }
+  out
 }
 
 ///|
@@ -177,29 +266,111 @@ pub fn valid_commit_sha(value : String) -> Bool {
 }
 
 ///|
+fn is_safe_branch_lookup(branch : String) -> Bool {
+  guard !branch.is_empty() &&
+    branch.length() <= 200 &&
+    !branch.has_prefix("-") &&
+    !branch.has_prefix("/") &&
+    !branch.has_prefix(".") &&
+    !branch.has_suffix("/") &&
+    !branch.has_suffix(".") &&
+    !branch.has_suffix(".lock") &&
+    !branch.contains("..") &&
+    !branch.contains("//") &&
+    !branch.contains("/.") &&
+    !branch.contains(".lock/") &&
+    !branch.contains("@{") else {
+    return false
+  }
+  for ch in branch {
+    let code = ch.to_int()
+    if code <= 0x20 ||
+      code == 0x7f ||
+      ch == '~' ||
+      ch == '^' ||
+      ch == ':' ||
+      ch == '?' ||
+      ch == '*' ||
+      ch == '[' ||
+      ch == '\\' {
+      return false
+    }
+  }
+  true
+}
+
+///|
+async fn resolve_exact_branches(
+  git_dir : String,
+  branches : Array[String],
+) -> Array[String] {
+  for branch in branches {
+    guard !branch.is_empty() && branch.length() <= 200 else {
+      raise Failure(message="invalid branch name")
+    }
+  }
+  let lookup : Array[String] = []
+  for branch in branches {
+    if is_safe_branch_lookup(branch) && !lookup.contains(branch) {
+      lookup.push(branch)
+    }
+  }
+  let resolved : Map[String, (String, String, String)] = Map([])
+  if !lookup.is_empty() {
+    let output = merge_git(
+      git_dir,
+      [
+        "for-each-ref",
+        "--format=%(refname:strip=2)%09%(objectname)%09%(objecttype)%09%(symref)",
+        "--",
+        ..lookup.map(branch => "refs/heads/" + branch),
+      ],
+    )
+    for line in split_lines(output) {
+      let parts = line.split("\t").map(s => s.to_owned()).collect()
+      if parts.length() == 4 && lookup.contains(parts[0]) {
+        resolved[parts[0]] = (parts[1], parts[2], parts[3])
+      }
+    }
+  }
+  let result : Array[String] = []
+  for branch in branches {
+    if resolved.get(branch) is Some((sha, kind, symref)) {
+      guard symref.is_empty() else {
+        raise Failure(message="symbolic branches are not supported")
+      }
+      guard kind == "commit" && valid_commit_sha(sha) else {
+        raise Failure(message="branch '\{branch}' is missing or has no commits")
+      }
+      result.push(sha)
+      continue
+    }
+    let reference = "refs/heads/\{branch}"
+    let (valid, _) = merge_git_command(git_dir, ["check-ref-format", reference])
+    guard valid == 0 else { raise Failure(message="invalid branch name") }
+    let (symbolic, _) = merge_git_command(git_dir, [
+      "symbolic-ref", "--quiet", reference,
+    ])
+    guard symbolic == 1 else {
+      raise Failure(message="symbolic branches are not supported")
+    }
+    let (code, output) = merge_git_command(git_dir, [
+      "rev-parse",
+      "--verify",
+      "\{reference}^{commit}",
+    ])
+    let sha = output.trim().to_owned()
+    guard code == 0 && valid_commit_sha(sha) else {
+      raise Failure(message="branch '\{branch}' is missing or has no commits")
+    }
+    result.push(sha)
+  }
+  result
+}
+
+///|
 pub async fn branch_sha(git_dir : String, branch : String) -> String {
-  guard !branch.is_empty() && branch.length() <= 200 else {
-    raise Failure(message="invalid branch name")
-  }
-  let reference = "refs/heads/\{branch}"
-  let (valid, _) = merge_git_command(git_dir, ["check-ref-format", reference])
-  guard valid == 0 else { raise Failure(message="invalid branch name") }
-  let (symbolic, _) = merge_git_command(git_dir, [
-    "symbolic-ref", "--quiet", reference,
-  ])
-  guard symbolic == 1 else {
-    raise Failure(message="symbolic branches are not supported")
-  }
-  let (code, output) = merge_git_command(git_dir, [
-    "rev-parse",
-    "--verify",
-    "\{reference}^{commit}",
-  ])
-  let sha = output.trim().to_owned()
-  guard code == 0 && valid_commit_sha(sha) else {
-    raise Failure(message="branch '\{branch}' is missing or has no commits")
-  }
-  sha
+  resolve_exact_branches(git_dir, [branch])[0]
 }
 
 ///|
@@ -266,9 +437,8 @@ pub async fn compare_branches(
   guard source != target else {
     raise Failure(message="choose different source and target branches")
   }
-  let source_sha = branch_sha(git_dir, source)
-  let target_sha = branch_sha(git_dir, target)
-  compare_commits(git_dir, source_sha, target_sha, target)
+  let shas = resolve_exact_branches(git_dir, [source, target])
+  compare_commits(git_dir, shas[0], shas[1], target)
 }
 
 ///|

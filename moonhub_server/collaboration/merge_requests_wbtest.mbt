@@ -932,3 +932,38 @@ async test "start_merge_worker wakes immediately when enqueue_merge commits" {
     })
   })
 }
+
+///|
+async test "start_merge_worker retries promptly after repository write lock contention" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let git_dir = repo.git_dir(root)
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let base = @gitops.branch_sha(git_dir, "master")
+    ignore(@test_support.merge_test_commit(git_dir, "busy", base, "busy\n"))
+    let mr = create_merge_request(
+      pool, scope, git_dir, alice, "Busy retry", "", "busy", "master", false,
+    )
+    @async.with_task_group(group => {
+      start_merge_worker(pool, root, group)
+      @async.sleep(30)
+      // Hold the repository write lock across enqueue_merge so the worker's
+      // first woken attempt sees Busy instead of Idle.
+      {
+        let lock = @repository.repository_write_lock(root, repo)
+        defer lock.close()
+        enqueue_merge(pool, scope, alice, mr, 1L)
+        @async.sleep(50)
+      }
+      @async.with_timeout(500, () => {
+        for ;; {
+          if require_merge_request(pool, scope, mr.number).status == "merged" {
+            break
+          }
+          @async.sleep(15)
+        }
+      })
+    })
+  })
+}

@@ -382,3 +382,34 @@ async test "unknown workflow events finish with a diagnostic and do not retry" {
     assert_false(run_next_workflow_event(pool, root))
   })
 }
+
+///|
+async test "run_next_workflow_event defers when write lock is busy and scans workflows once free" {
+  let source = @test_support.single_job_workflow.replace_all(
+    old="on: workflow_dispatch",
+    new="on: {pull_request: {types: [edited]}}",
+  )
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      @collaboration.edit_merge_request(
+        pool,
+        scope,
+        actor,
+        mr,
+        Edit("Lock test", "Body"),
+      )
+      {
+        let lock = @repository.repository_write_lock(root, protocol_repo)
+        defer lock.close()
+        @async.with_timeout(500, () => {
+          assert_true(run_next_workflow_event(pool, root))
+        })
+      }
+      assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 0)
+      ignore(@db_test.reset_workflow_events(pool))
+      assert_true(run_next_workflow_event(pool, root))
+      assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+    },
+    workflow=source,
+  )
+}
