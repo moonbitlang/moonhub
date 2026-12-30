@@ -1,0 +1,70 @@
+name: Large-Repo Stress Benchmark
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      concurrency:
+        description: 'Comma-separated concurrency levels'
+        default: '4,8'
+      duration_ms:
+        description: 'Concurrency soak duration per level (ms)'
+        default: '8000'
+      assert_budgets:
+        description: 'Fail on budget regressions'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stress-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stress-benchmark:
+    name: Synthetic large-repository stress benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - name: Install pinned MoonBit and build release server
+        run: |
+          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
+          [[ -n "$pin" && "$pin" != *$'\n'* ]]
+          sh deploy/install-moonbit.sh "$pin"
+          test "$("$HOME/.moon/bin/moonc" -v | awk '{print $1}')" = "v$pin"
+          export PATH="$HOME/.moon/bin:$PATH"
+          moon update && node scripts/resolve-dependencies.cjs
+          npm ci --prefix js --no-audit --no-fund && npm run build --prefix js
+          moon -C moonhub_server build --target native --release --strip --deny-warn . cmd/moonhub-diff-worker
+      - name: Start disposable PostgreSQL and run stress benchmark
+        env:
+          CONCURRENCY: ${{ inputs.concurrency || '4,8' }}
+          DURATION_MS: ${{ inputs.duration_ms || '8000' }}
+          ASSERT_BUDGETS: ${{ inputs.assert_budgets != '' && inputs.assert_budgets || 'true' }}
+        run: |
+          npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+          bash scripts/start-test-postgres.sh
+          args=(scripts/stress-bench.mjs --synthetic --compare-maintenance --concurrency "$CONCURRENCY" --duration-ms "$DURATION_MS" --output-json "$RUNNER_TEMP/stress-results.json" --output-md "$RUNNER_TEMP/stress-summary.md")
+          [ "$ASSERT_BUDGETS" = "true" ] && args+=(--assert-budgets)
+          set +e; node "${args[@]}"; status=$?; set -e
+          [ -f "$RUNNER_TEMP/stress-summary.md" ] && cat "$RUNNER_TEMP/stress-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: stress-bench-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/stress-results.json
+            ${{ runner.temp }}/stress-summary.md
+          retention-days: 30

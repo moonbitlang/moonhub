@@ -47,6 +47,8 @@ pub async fn initialize_mirror_host(@database.Database, String, @moonhub_domain.
 
 pub async fn list_accessible_repositories(@database.Database, @moonhub_domain.CurrentUser, String?, Int64) -> (Array[@moonhub_domain.RepoId], Bool)
 
+pub async fn maintain_repository_indexes(String, @moonhub_domain.RepoId, pack_refs_threshold? : Int32, force_commit_graph? : Bool) -> Bool
+
 pub fn mirror_config_from_env() -> MirrorConfig raise
 
 pub async fn mirror_history(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[MirrorAttempt]
@@ -133,6 +135,8 @@ pub async fn rotate_mirror_key(@database.Database, String, @moonhub_domain.Curre
 
 pub async fn run_next_repository_job(@database.Database, String, RepoImportConfig?, addresses? : SshAddressConfig) -> Bool
 
+pub async fn run_repository_maintenance_pass(@database.Database, String, pack_refs_threshold? : Int32) -> Int32
+
 pub async fn save_push_mirror(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, MirrorMutation, MirrorSettings, write_token? : String) -> Int64
 
 pub async fn save_ssh_endpoint(@database.Database, @moonhub_domain.CurrentUser, SshAddressConfig, String, String) -> Unit
@@ -144,6 +148,8 @@ pub fn ssh_address_config_from_env() -> SshAddressConfig raise
 pub fn start_mirror_worker(@database.Database, String, MirrorConfig, @async.TaskGroup[Unit]) -> Unit
 
 pub fn start_repository_cleanup_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+
+pub fn start_repository_maintenance_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
 pub fn start_repository_worker(@database.Database, String, RepoImportConfig?, @async.TaskGroup[Unit], addresses? : SshAddressConfig) -> Unit
 

@@ -30,6 +30,7 @@ pub async fn serve(config : Config) -> Unit {
     group.add_defer(() => pool.close())
     @database.require_current_schema(pool)
     @repository.start_repository_cleanup_worker(pool, config.root, group)
+    @repository.start_repository_maintenance_worker(pool, config.root, group)
     @attachments.start_cleanup_worker(pool, config.root, group)
     @identity.ensure_root_invitation(pool, config.root_user)
     @mail.start_mail_worker(pool, group)

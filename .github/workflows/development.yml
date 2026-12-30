@@ -94,7 +94,7 @@ jobs:
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs scripts/id-types-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
             scripts/development-ci-changes-test.cjs \
-            scripts/github-deploy-test.cjs \
+            scripts/github-deploy-test.cjs scripts/stress-bench-test.mjs \
             scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs
 
   linux-runner-bundle:

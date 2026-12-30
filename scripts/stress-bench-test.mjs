@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_BUDGETS,
+  evaluateBudgets,
+  formatMarkdownReport,
+  parseCliArgs,
+  percentile,
+} from './stress-bench.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('parseCliArgs handles defaults, external repos, and validation', () => {
+  assert.equal(parseCliArgs([]).synthetic, true);
+  const ext = parseCliArgs(['--repo', 'llvm-project=/data/llvm.git', '--concurrency', '4,8', '--assert-budgets']);
+  assert.equal(ext.synthetic, false);
+  assert.deepEqual(ext.repos, [{ name: 'llvm-project', path: '/data/llvm.git' }]);
+  assert.deepEqual(ext.concurrency, [4, 8]);
+  assert.equal(ext.assertBudgets, true);
+  assert.throws(() => parseCliArgs(['--no-synthetic']), /--synthetic/);
+  assert.throws(() => parseCliArgs(['--repo', 'bad/name=/tmp/a']), /Invalid repository name/);
+  assert.throws(() => parseCliArgs(['--repo', 'dup=/a', '--repo', 'dup=/b']), /Duplicate --repo/);
+  assert.throws(() => parseCliArgs(['--concurrency', '0']), /positive integer/);
+  assert.throws(() => parseCliArgs(['--unknown']));
+});
+
+test('percentile, evaluateBudgets, and formatMarkdownReport detect regressions', () => {
+  assert.equal(percentile([], 50), 0);
+  assert.equal(percentile([10, 20, 30, 40, 50], 50), 30);
+  const healthy = {
+    phase: 'maintained', timestamp: '2026-12-30T00:00:00Z', initialRssMb: 35, finalRssMb: 92,
+    repos: {
+      'synth-many-refs': { refCount: 3201, hasCommitGraph: true, hasPackedRefs: true, cases: {
+        home_html: { coldStatus: 200, coldMs: 18, coldBytes: 18432, warmP50Ms: 9, warmP95Ms: 12 },
+        browse_refs_search: { coldStatus: 200, coldMs: 4, coldBytes: 2100, warmP50Ms: 2, warmP95Ms: 3, extra: { total: 10 } },
+      } },
+      'synth-many-files': { refCount: 1, hasCommitGraph: true, hasPackedRefs: true, cases: {
+        browse_files_q_pkg099: { coldStatus: 200, coldMs: 130, coldBytes: 12000, warmP50Ms: 130, warmP95Ms: 150, extra: { total: 1000, truncated: false } },
+      } },
+      'synth-deep-history': { refCount: 1, hasCommitGraph: true, hasPackedRefs: true, cases: {
+        home_html: { coldStatus: 200, coldMs: 30, coldBytes: 30000, warmP50Ms: 7, warmP95Ms: 8 },
+        browse_commit_count: { coldStatus: 200, coldMs: 12, coldBytes: 24, warmP50Ms: 2, warmP95Ms: 3 },
+        history_dir_0_with_ancient: { coldStatus: 200, coldMs: 38, coldBytes: 2000, warmP50Ms: 3, warmP95Ms: 3 },
+      } },
+      'synth-mega-diff': { refCount: 2, hasCommitGraph: true, hasPackedRefs: true, cases: {
+        mega_diff_manifest_p1: { coldStatus: 200, coldMs: 9, coldBytes: 36000, warmP50Ms: 8, warmP95Ms: 9 },
+        mega_diff_file_lexical: { coldStatus: 200, coldMs: 22, coldBytes: 2400, warmP50Ms: 8, warmP95Ms: 9 },
+      } },
+      'llvm-project': { refCount: 2411, hasCommitGraph: true, hasPackedRefs: true, cases: {
+        home_html: { coldStatus: 200, coldMs: 80, coldBytes: 55000, warmP50Ms: 7, warmP95Ms: 8 },
+        browse_files_q_sema: { coldStatus: 200, coldMs: 340, coldBytes: 600, warmP50Ms: 340, warmP95Ms: 350, extra: { total: 4, truncated: false } },
+      } },
+    },
+    concurrency: { c8: { concurrency: 8, requests: 2000, rps: 250, p50: 14, p95: 78, p99: 84, max: 140, statusCounts: { 200: 2000 }, peakServerRssMb: 110 } },
+  };
+  const pass = evaluateBudgets(healthy);
+  assert.equal(pass.ok, true, pass.failures.join('\n'));
+  assert.match(formatMarkdownReport(healthy, { baseline: healthy, budgetResult: pass }), /Maintenance Comparison[\s\S]*Performance Budgets \(PASS\)/);
+
+  const regressed = structuredClone(healthy);
+  regressed.repos['synth-many-refs'].cases.home_html.coldBytes = DEFAULT_BUDGETS.maxManyRefsHomeBytes + 1;
+  regressed.repos['synth-many-files'].cases.browse_files_q_pkg099.extra.total = 0;
+  regressed.concurrency.c8.statusCounts['503'] = 1;
+  regressed.concurrency.c8.peakServerRssMb = DEFAULT_BUDGETS.maxPeakServerRssMb + 1;
+  const fail = evaluateBudgets(regressed);
+  assert.equal(fail.ok, false);
+  for (const key of ['http_5xx_or_transport_errors', 'peak_server_rss_mb', 'synth-many-refs.home_html.bytes', 'synth-many-files.browse_files_q_pkg099.total'])
+    assert.ok(fail.failures.some(f => f.includes(key)), key);
+});
+
+test('stress-bench workflow runs on schedule/dispatch with pinned actions and budget checks', () => {
+  const wf = fs.readFileSync(path.join(root, '.github/workflows/stress-bench.yml'), 'utf8');
+  assert.match(wf, /schedule:\n(?:\s+#.*\n)*\s+- cron:/);
+  assert.match(wf, /workflow_dispatch:/);
+  assert.doesNotMatch(wf, /pull_request:/);
+  assert.match(wf, /actions\/checkout@[a-f0-9]{40}/);
+  assert.match(wf, /actions\/setup-node@[a-f0-9]{40}/);
+  assert.match(wf, /actions\/upload-artifact@[a-f0-9]{40}/);
+  assert.match(wf, /scripts\/stress-bench\.mjs[\s\S]*--compare-maintenance[\s\S]*--assert-budgets/);
+});

@@ -200,3 +200,122 @@ async test "repository pages browse the original commit and blob behind replacem
     assert_false(commit.contains("Replacement"))
   })
 }
+
+///|
+async test "large ref sets use lazy branch picker and search files past the 5,000 prefix cap" {
+  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let dir = repo.git_dir(root)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let base = @gitops.branch_sha(dir, "master")
+    let blob = @gitops.run_git(dir, ["rev-parse", "master:README.md"])
+      .trim()
+      .to_owned()
+    let tree_input = StringBuilder()
+    for i in 0..<5500 {
+      tree_input.write_string("100644 blob \{blob}\ta-entry-\{i}.txt\u{0}")
+    }
+    tree_input.write_string("100644 blob \{blob}\tz-deep-target-5999.mbt\u{0}")
+    let big_tree = @gitops.merge_git(
+        dir,
+        ["mktree", "-z"],
+        input=tree_input.to_string(),
+      )
+      .trim()
+      .to_owned()
+    let head = @gitops.merge_git(dir, [
+        "commit-tree", big_tree, "-p", base, "-m", "Many files and refs",
+      ])
+      .trim()
+      .to_owned()
+    let ref_updates = StringBuilder()
+    ref_updates.write_string("update refs/heads/master \{head}\n")
+    for i in 0..<140 {
+      ref_updates.write_string("create refs/heads/topic-\{i} \{base}\n")
+    }
+    ignore(
+      @gitops.merge_git(
+        dir,
+        ["update-ref", "--stdin"],
+        input=ref_updates.to_string(),
+      ),
+    )
+
+    // Anonymous caller must be rejected on private /-/browse/refs with private, no-store.
+    let (anon_res, _) = @web_testkit.http_get_path(
+      port, "/alice/demo/-/browse/refs",
+    )
+    assert_eq(anon_res.code, 404)
+    assert_eq(anon_res.headers.get("cache-control"), Some("private, no-store"))
+
+    let get = async fn(path) {
+      let (response, body) = @web_testkit.http_get_path_with_cookie(
+        port,
+        "/alice/demo" + path,
+        cookie,
+      )
+      assert_eq(response.code, 200, msg=body)
+      (response, body)
+    }
+
+    // Home and commits pages use remote branch picker rather than inlining 140+ links.
+    let (_, home) = get("")
+    assert_true(
+      home.contains("data-branch-picker=\"/alice/demo/-/browse/refs\""),
+      msg=home,
+    )
+    assert_false(home.contains("data-branch-choice=\"topic-139\""))
+    let (_, commits) = get("/commits")
+    assert_true(
+      commits.contains(
+        "data-branch-picker=\"/alice/demo/-/browse/refs?target=commits\"",
+      ),
+    )
+    assert_false(commits.contains("data-branch-choice=\"topic-139\""))
+
+    // Paginated JSON endpoint filters by ref name and preserves directory path.
+    let (page1_res, page1) = get("/-/browse/refs?page=1")
+    assert_eq(page1_res.headers.get("cache-control"), Some("private, no-store"))
+    assert_true(page1.contains("\"has_next\":true"), msg=page1)
+    let (_, filtered) = get("/-/browse/refs?q=topic-139&path=src")
+    assert_true(filtered.contains("\"name\":\"topic-139\""), msg=filtered)
+    assert_true(
+      filtered.contains("/alice/demo?rev=topic-139&path=src"),
+      msg=filtered,
+    )
+    assert_true(filtered.contains("\"total\":1"), msg=filtered)
+
+    // No-JS view=page fallback renders searchable HTML.
+    let (_, fallback) = get("/-/browse/refs?view=page&q=topic-139")
+    assert_true(fallback.contains("Branch: topic-139"), msg=fallback)
+    assert_true(fallback.contains("1 matching branch or tag"), msg=fallback)
+
+    // File search finds paths beyond the 5,000-entry prefix index.
+    let (_, files) = get(
+      "/-/browse/\{head}/files?repo_id=\{scope.id}&q=z-deep-target-5999",
+    )
+    assert_true(
+      files.contains("/alice/demo/blob/\{head}/z-deep-target-5999.mbt"),
+      msg=files,
+    )
+    assert_true(files.contains("\"total\":1"), msg=files)
+    assert_true(files.contains("\"truncated\":false"), msg=files)
+
+    // Once the repository is public, anonymous callers can query /-/browse/refs too.
+    @repository.change_repository_visibility(
+      pool,
+      root,
+      actor,
+      repo,
+      scope.id.0,
+      "private",
+      "public",
+    )
+    let (pub_res, pub_body) = @web_testkit.http_get_path(
+      port, "/alice/demo/-/browse/refs?q=topic-139",
+    )
+    assert_eq(pub_res.code, 200, msg=pub_body)
+    assert_true(pub_body.contains("\"name\":\"topic-139\""), msg=pub_body)
+  })
+}

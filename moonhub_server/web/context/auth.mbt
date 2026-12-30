@@ -224,6 +224,8 @@ fn anonymous_browser_read(req : @moonback.Request) -> Bool {
   match parts {
     ["", owner] if !owner.is_empty() && owner != "-" =>
       req.query().get("tab").unwrap_or("repositories") == "repositories"
+    ["", owner, repo, "-", "browse", "refs"] =>
+      !owner.is_empty() && owner != "-" && !repo.is_empty() && repo != "-"
     ["", owner, repo, "-", "browse", _, "count" | "history" | "files"] =>
       !owner.is_empty() && owner != "-" && !repo.is_empty() && repo != "-"
     ["", owner, repo, ..] if !owner.is_empty() &&

@@ -407,11 +407,74 @@ pub async fn find_blob_paths(
 }
 
 ///|
-async fn scan_blob_paths(
+fn ascii_lower(b : Byte) -> Byte {
+  if b >= b'A' && b <= b'Z' {
+    (b.to_int() + 32).to_byte()
+  } else {
+    b
+  }
+}
+
+///|
+fn ascii_needle_bytes(needle : String) -> FixedArray[Byte]? {
+  let out = FixedArray::make(needle.length(), b'\x00')
+  for i in 0..<needle.length() {
+    let u = needle.code_unit_at(i).to_int()
+    if u >= 128 {
+      return None
+    }
+    out[i] = ascii_lower(u.to_byte())
+  }
+  Some(out)
+}
+
+///|
+fn record_contains_ascii(
+  record : Array[Byte],
+  needle : FixedArray[Byte],
+) -> Bool {
+  let nlen = needle.length()
+  if nlen == 0 {
+    return true
+  }
+  let mut start = -1
+  for i, byte in record {
+    if byte == b'\t' {
+      start = i + 1
+      break
+    }
+  }
+  if start < 0 || record.length() - start < nlen {
+    return false
+  }
+  for i = start; i <= record.length() - nlen; i = i + 1 {
+    if ascii_lower(record[i]) != needle[0] {
+      continue
+    }
+    let mut j = 1
+    while j < nlen && ascii_lower(record[i + j]) == needle[j] {
+      j += 1
+    }
+    if j == nlen {
+      return true
+    }
+  }
+  false
+}
+
+///|
+async fn stream_blob_paths(
   git_dir : String,
   tree : String,
   paths : Array[String],
+  byte_limit : Int32,
+  match_limit : Int32,
+  needle : String?,
 ) -> Bool {
+  let ascii_needle = match needle {
+    Some(q) => ascii_needle_bytes(q)
+    None => None
+  }
   let (reader, stdout) = @process.read_from_process()
   defer reader.close()
   @async.with_task_group(group => {
@@ -429,8 +492,8 @@ async fn scan_blob_paths(
       cancel_handler=@process.hard_cancel(),
     )
     let record : Array[Byte] = []
-    let mut remaining = 2097152
-    while reader.read_some(max_len=8192) is Some(chunk) {
+    let mut remaining = byte_limit
+    while reader.read_some(max_len=16384) is Some(chunk) {
       for byte in chunk {
         if remaining == 0 {
           group.return_immediately(true)
@@ -440,11 +503,17 @@ async fn scan_blob_paths(
           record.push(byte)
           continue
         }
-        if parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
+        let maybe_match = match ascii_needle {
+          Some(bytes) => record_contains_ascii(record, bytes)
+          None => true
+        }
+        if maybe_match &&
+          parse_tree_entry(Bytes::from_array(record)[:]) is Some(entry) &&
           entry.kind == "blob" &&
           entry.path_is_utf8 &&
-          @domain.valid_repo_path(entry.name) {
-          if paths.length() == 5000 {
+          @domain.valid_repo_path(entry.name) &&
+          (needle is None || entry.name.to_lower().contains(needle.unwrap())) {
+          if paths.length() == match_limit {
             group.return_immediately(true)
           }
           paths.push(entry.name)
@@ -457,6 +526,25 @@ async fn scan_blob_paths(
     }
     false
   })
+}
+
+///|
+async fn scan_blob_paths(
+  git_dir : String,
+  tree : String,
+  paths : Array[String],
+) -> Bool {
+  stream_blob_paths(git_dir, tree, paths, 2097152, 5000, None)
+}
+
+///|
+async fn search_blob_paths(
+  git_dir : String,
+  tree : String,
+  needle : String,
+  matches : Array[String],
+) -> Bool {
+  stream_blob_paths(git_dir, tree, matches, 67108864, 1000, Some(needle))
 }
 
 ///|

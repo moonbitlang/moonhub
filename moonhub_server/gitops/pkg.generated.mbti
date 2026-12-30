@@ -45,6 +45,8 @@ pub async fn find_blob_paths(String, String) -> (Array[String], Bool)
 
 pub fn git_args(String, Array[String], object_mode? : GitObjectMode) -> Array[String]
 
+pub async fn has_commit_graph(String) -> Bool
+
 pub async fn is_directory(String) -> Bool
 
 pub fn is_merge_queue_branch(String) -> Bool
@@ -59,11 +61,17 @@ pub async fn list_tree(String, String, String) -> Array[TreeEntry]
 
 pub async fn lookup_blob(String, String, String) -> Blob?
 
+pub async fn loose_refs_exceed(String, Int32) -> Bool
+
+pub async fn maintain_browse_indexes(String, pack_refs_threshold? : Int32, force_commit_graph? : Bool, timeout_ms? : Int32) -> Unit
+
 pub async fn merge_git(String, Array[String], input? : String) -> String
 
 pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, author? : GitIdentity, committer? : GitIdentity, author_date? : String, stdout_only? : Bool, strict_utf8? : Bool) -> (Int32, String)
 
 pub async fn merged_tree(String, Revision) -> String
+
+pub async fn needs_browse_maintenance(String, pack_refs_threshold? : Int32) -> Bool
 
 pub async fn read_blob(String, String, String) -> String
 
@@ -255,7 +263,9 @@ pub async fn TreeHistory::history(Self, @ids.Id[@ids.RepositoryTag], String, Str
 pub async fn TreeHistory::list_commits(Self, String, String) -> Array[CommitInfo]
 pub fn TreeHistory::new() -> Self
 pub async fn TreeHistory::preview(Self, @ids.Id[@ids.RepositoryTag], String, String, Int32, line_limit? : Int32?) -> String?
+pub async fn TreeHistory::refs(Self, String) -> Array[(String, String)]
 pub async fn TreeHistory::revision(Self, String, String?, path? : String) -> BrowseRevision
+pub async fn TreeHistory::search_files(Self, @ids.Id[@ids.RepositoryTag], String, String, String) -> (Array[String], Bool)
 pub async fn TreeHistory::summary(Self, @ids.Id[@ids.RepositoryTag], String, String, deferred? : Bool) -> BrowseCommit
 
 // Type aliases

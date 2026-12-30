@@ -196,6 +196,11 @@ async fn provision_repository(
         ["--git-dir=\{stage}", "config", "--remove-section", "remote.origin"],
         environment,
       )
+      @gitops.maintain_browse_indexes(
+        stage,
+        pack_refs_threshold=0,
+        force_commit_graph=true,
+      )
     }
     @fs.write_file(
       "\{stage}/moonhub-provisioned",
