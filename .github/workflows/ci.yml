@@ -52,9 +52,25 @@ jobs:
       matrix:
         include:
           - check: self-check
-            name: Self-check
+            name: Self-check (1/4)
             os: ubuntu-24.04
-            timeout: 60
+            timeout: 35
+            shard: '1/4'
+          - check: self-check
+            name: Self-check (2/4)
+            os: ubuntu-24.04
+            timeout: 35
+            shard: '2/4'
+          - check: self-check
+            name: Self-check (3/4)
+            os: ubuntu-24.04
+            timeout: 35
+            shard: '3/4'
+          - check: self-check
+            name: Self-check (4/4)
+            os: ubuntu-24.04
+            timeout: 35
+            shard: '4/4'
           - check: docker-ssh
             name: Docker SSH
             os: ubuntu-24.04
@@ -68,9 +84,30 @@ jobs:
             os: macos-15
             timeout: 20
           - check: frontend
-            name: Playwright
+            name: Playwright (1/5)
             os: ubuntu-24.04
-            timeout: 30
+            timeout: 20
+            shard: '1'
+          - check: frontend
+            name: Playwright (2/5)
+            os: ubuntu-24.04
+            timeout: 20
+            shard: '2'
+          - check: frontend
+            name: Playwright (3/5)
+            os: ubuntu-24.04
+            timeout: 20
+            shard: '3'
+          - check: frontend
+            name: Playwright (4/5)
+            os: ubuntu-24.04
+            timeout: 20
+            shard: '4'
+          - check: frontend
+            name: Playwright (5/5)
+            os: ubuntu-24.04
+            timeout: 20
+            shard: '5'
           - check: build-deploy-regressions
             name: Build and deployment regressions
             os: ubuntu-24.04
@@ -126,17 +163,31 @@ jobs:
           MOONHUB_TEST_METRICS=1 bash scripts/start-test-postgres.sh
       - name: Build and test MoonHub
         if: matrix.check == 'self-check'
-        run: node scripts/self-check.cjs
+        run: node scripts/self-check.cjs --shard ${{ matrix.shard }}
       - name: Report PostgreSQL performance
         if: always() && matrix.check == 'self-check'
         run: bash scripts/postgres-summary.sh
 
+      - name: Cache production BuildKit layers
+        if: matrix.check == 'docker-ssh'
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/buildx-cache
+          key: release-buildx-v1-${{ hashFiles('deploy/base.Dockerfile', 'deploy/install-server-git.sh', 'deploy/install-moonbit.sh', 'Dockerfile', '**/moon.mod', 'js/package-lock.json', 'deploy/package-lock.json', 'moonhub_server/storage/s3/package-lock.json', 'moonhub_runner_runtime/runner/actions/package-lock.json') }}
+          restore-keys: |
+            release-buildx-v1-
       - name: Build production images
         if: matrix.check == 'docker-ssh'
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
-          MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder"
+          cache_args=(--set "*.cache-to=type=local,dest=$RUNNER_TEMP/buildx-cache-new,mode=max")
+          if [ -f "$RUNNER_TEMP/buildx-cache/index.json" ]; then
+            cache_args+=(--set "*.cache-from=type=local,src=$RUNNER_TEMP/buildx-cache")
+          fi
+          MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder" "${cache_args[@]}"
+          rm -rf "$RUNNER_TEMP/buildx-cache"
+          mv "$RUNNER_TEMP/buildx-cache-new" "$RUNNER_TEMP/buildx-cache"
       - name: Exercise the production Web and SSH image
         if: matrix.check == 'docker-ssh'
         run: |
@@ -144,12 +195,17 @@ jobs:
           revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MOONHUB_IMAGE")
           test "$revision" = "$GITHUB_SHA"
           MOONHUB_SMOKE_SKIP_BUILD=1 bash scripts/docker-smoke.sh
-      - name: Build native Ubuntu runner bundles
+      - name: Build native Ubuntu runner bundles and test Linux VM runner
         if: matrix.check == 'docker-ssh'
-        run: bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
-      - name: Exercise the native Linux VM runner
-        if: matrix.check == 'docker-ssh'
-        run: bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
+        run: |
+          docker pull busybox:1.37 >/dev/null &
+          busybox_pull_pid=$!
+          docker pull postgres:16-bookworm >/dev/null &
+          postgres_pull_pid=$!
+          bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
+          wait "$busybox_pull_pid"
+          wait "$postgres_pull_pid"
+          bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
       - name: Package tested release images
         if: matrix.check == 'docker-ssh'
         id: pack-images
@@ -285,6 +341,10 @@ jobs:
 
       - uses: ./.github/actions/frontend-checks
         if: matrix.check == 'frontend'
+        with:
+          repository-navigation-only: 'false'
+          shard-index: ${{ matrix.shard }}
+          shard-total: '5'
 
       - name: Start PostgreSQL for isolated test schemas
         if: matrix.check == 'build-deploy-regressions'
