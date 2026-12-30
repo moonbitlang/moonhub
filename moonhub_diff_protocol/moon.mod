@@ -13,7 +13,7 @@ keywords = [ "moonhub", "diff_protocol" ]
 description = "Structured MoonHub diff protocol and resource limits"
 
 import {
-  "moonbit-community/moondiff@0.1.5",
+  "moonbit-community/moondiff@0.1.7",
 }
 
 preferred_target = "native"
