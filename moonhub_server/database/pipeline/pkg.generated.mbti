@@ -55,6 +55,8 @@ pub async fn fail_group(@database.Database, String, Int64) -> Int32
 
 pub async fn fail_ref(@database.Database, String, Int64) -> Int32
 
+pub async fn finish_check(@database.Database, Int64, Int64, Int64, Int64, Int64) -> Int32
+
 pub async fn finish_event(@database.Database, String, Int64) -> Int32
 
 pub async fn group_current(@database.Database, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
@@ -64,6 +66,8 @@ pub async fn group_run(@database.Database, Int64, String) -> Unit?
 pub async fn has_cancellations(@database.Database, Int64) -> Unit?
 
 pub async fn has_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
+
+pub async fn has_obsolete_checks(@database.Database, Int64) -> Bool
 
 pub async fn insert_event(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, String, @database.DispatchEvent) -> Int64
 

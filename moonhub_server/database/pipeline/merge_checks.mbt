@@ -30,34 +30,48 @@ fn decode_check_id(row : @pgclient.Row) -> CheckId raise {
 }
 
 ///|
+let obsolete_checks_sql : String =
+  // language = SQL
+  #|SELECT c.id
+  #|FROM merge_check c
+  #|JOIN merge_request m ON m.id = c.merge_request_id
+  #|WHERE m.id = $1
+  #|  AND (
+  #|    m.status <> 'open'
+  #|    OR m.draft = TRUE
+  #|    OR c.version <> m.current_version
+  #|    OR c.generation <> m.check_generation
+  #|    OR (
+  #|      c.automatic = FALSE
+  #|      AND NOT EXISTS (
+  #|        SELECT 1
+  #|        FROM branch_required_check b
+  #|        WHERE b.repository_id = m.repository_id
+  #|          AND b.branch = m.target_branch
+  #|          AND b.workflow_path = c.workflow_path
+  #|      )
+  #|    )
+  #|  )
+  #|  AND c.state IN ('pending', 'awaiting_approval', 'queued', 'running', 'error')
+
+///|
+pub async fn has_obsolete_checks(
+  client : @database.Database,
+  id : Int64,
+) -> Bool {
+  let sql =
+    // language = SQL
+    $|\{obsolete_checks_sql}
+    #|LIMIT 1
+  client.query_opt(sql, params=[id]) is Some(_)
+}
+
+///|
 pub async fn obsolete_checks(
   tx : @database.DbTransaction,
   id : Int64,
 ) -> Array[CheckId] {
-  let sql =
-    // language = SQL
-    #|SELECT c.id
-    #|FROM merge_check c
-    #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|WHERE m.id = $1
-    #|  AND (
-    #|    m.status <> 'open'
-    #|    OR m.draft = TRUE
-    #|    OR c.version <> m.current_version
-    #|    OR c.generation <> m.check_generation
-    #|    OR (
-    #|      c.automatic = FALSE
-    #|      AND NOT EXISTS (
-    #|        SELECT 1
-    #|        FROM branch_required_check b
-    #|        WHERE b.repository_id = m.repository_id
-    #|          AND b.branch = m.target_branch
-    #|          AND b.workflow_path = c.workflow_path
-    #|      )
-    #|    )
-    #|  )
-    #|  AND c.state IN ('pending', 'awaiting_approval', 'queued', 'running', 'error')
-  tx.query_all(sql, params=[id]).map(decode_check_id)
+  tx.query_all(obsolete_checks_sql, params=[id]).map(decode_check_id)
 }
 
 ///|
@@ -139,6 +153,46 @@ pub async fn defer_check(
     #|UPDATE merge_request
     #|SET
     #|  checks_poll_after = LEAST(checks_poll_after, floor(extract(epoch FROM clock_timestamp()))::bigint + 1)
+    #|WHERE id = $1
+    #|  AND current_version = $2
+    #|  AND check_generation = $3
+    #|  AND comparison_requested = $4
+    #|  AND checks_poll_after = $5
+  client.execute(sql, params=[id, version, generation, requested, deadline])
+}
+
+///|
+pub async fn finish_check(
+  client : @database.Database,
+  id : Int64,
+  version : Int64,
+  generation : Int64,
+  requested : Int64,
+  deadline : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_request
+    #|SET
+    #|  checks_poll_after = GREATEST(
+    #|    checks_poll_after,
+    #|    LEAST(
+    #|      floor(extract(epoch FROM clock_timestamp()))::bigint + 60,
+    #|      COALESCE((
+    #|        SELECT MIN(
+    #|          GREATEST(
+    #|            c.retry_after,
+    #|            floor(extract(epoch FROM clock_timestamp()))::bigint + 1
+    #|          )
+    #|        )
+    #|        FROM merge_check c
+    #|        WHERE c.merge_request_id = merge_request.id
+    #|          AND c.version = merge_request.current_version
+    #|          AND c.generation = merge_request.check_generation
+    #|          AND c.state = 'pending'
+    #|      ), floor(extract(epoch FROM clock_timestamp()))::bigint + 60)
+    #|    )
+    #|  )
     #|WHERE id = $1
     #|  AND current_version = $2
     #|  AND check_generation = $3
