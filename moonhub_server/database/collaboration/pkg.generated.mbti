@@ -248,6 +248,8 @@ pub async fn priority(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Stri
 
 pub async fn protected_branch(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
+pub async fn public_counts(@database.Database, String, String) -> Counts?
+
 pub async fn published_queue_sources(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, String) -> Array[String]?
 
 pub async fn put_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @v1.RequiredCheck) -> Unit
@@ -269,6 +271,8 @@ pub async fn queued(@database.Database, Int64) -> Identifier?
 pub async fn read_notification(@database.DbTransaction, Int64) -> Int32
 
 pub async fn read_thread(@database.Database, @ids.Id[@ids.UserTag], Int64, Int64) -> Int32
+
+pub async fn readable_counts(@database.Database, @ids.Id[@ids.UserTag], String, String) -> Counts?
 
 pub async fn recent_replies(@database.Database, Array[Int64]) -> Array[Activity]
 

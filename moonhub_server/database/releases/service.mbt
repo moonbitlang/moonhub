@@ -173,6 +173,50 @@ pub async fn id_by_tag(
 }
 
 ///|
+pub async fn find_release_by_tag(
+  c : @database.Database,
+  repo : @domain.RepositoryId,
+  tag : String,
+  drafts : Bool,
+) -> Release? {
+  let sql =
+    // language = SQL
+    $|\{release_select}
+    #|WHERE r.repository_id = $1
+    #|  AND r.tag = $2
+    #|  AND r.deleted = FALSE
+    #|  AND (r.draft = FALSE OR $3)
+  let row = c.query_opt(sql, params=[repo.0, tag, drafts])
+  guard row is Some(row) else { return None }
+  let id : Int64 = row.get_name("id")
+  let assets = c.query_all(ready_assets_sql, params=[[id]]).map(asset)
+  Some(decode_release(row, assets))
+}
+
+///|
+pub async fn find_latest_release(
+  c : @database.Database,
+  repo : @domain.RepositoryId,
+) -> Release? {
+  let sql =
+    // language = SQL
+    $|\{release_select}
+    #|LEFT JOIN repository_release_latest l ON l.release_id = r.id
+    #|  AND l.repository_id = r.repository_id
+    #|WHERE r.repository_id = $1
+    #|  AND r.deleted = FALSE
+    #|  AND r.draft = FALSE
+    #|  AND r.prerelease = FALSE
+    #|ORDER BY (l.release_id IS NOT NULL) DESC, r.published_at DESC, r.id DESC
+    #|LIMIT 1
+  let row = c.query_opt(sql, params=[repo.0])
+  guard row is Some(row) else { return None }
+  let id : Int64 = row.get_name("id")
+  let assets = c.query_all(ready_assets_sql, params=[[id]]).map(asset)
+  Some(decode_release(row, assets))
+}
+
+///|
 pub async fn latest_id(
   c : @database.Database,
   repo : @domain.RepositoryId,
