@@ -487,6 +487,38 @@ for (const width of [1440, 390]) test(`split block scrollbars share offsets acro
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });
 
+for (const { gap, path, expand, revealed, offsets, expected } of [
+  {
+    gap: 'trailing', path: 'groups.txt', expand: 'Expand file down from line 30', revealed: 31,
+    offsets: [60, 120, 180, 240], expected: [60, 120, 180, 240],
+  },
+  {
+    gap: 'middle', path: 'grouped.mbt', expand: 'Expand file from line 8 to line 19', revealed: 15,
+    // Joining the first two hunks keeps the first pair and leaves later hunks independent.
+    offsets: [60, 120, 180, 240, 300, 360, 420, 480], expected: [60, 120, 300, 360, 420, 480],
+  },
+]) test(`split scroll offsets survive expanding ${gap} context`, async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await blockScrollPage(page);
+  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  const file = diffFile(page, path);
+  await file.scrollIntoViewIfNeeded();
+  await expect(file.locator('.structured-file-body')).toHaveAttribute('data-mode', 'line');
+  const bars = file.locator('.structured-scrollbar');
+  const read = () => bars.evaluateAll(nodes => nodes.map(node => node.scrollLeft));
+  await expect(bars).toHaveCount(offsets.length);
+  await bars.evaluateAll((nodes, values) => nodes.forEach((node, i) => { node.scrollLeft = values[i]; }), offsets);
+  await expect.poll(read).toEqual(offsets);
+
+  await file.getByRole('button', { name: expand, exact: true }).click();
+  await expect(file.getByRole('button', { name: `new line ${revealed}`, exact: true })).toBeVisible();
+  await expect.poll(read).toEqual(expected);
+  await file.locator('.workspace-collapse').click();
+  await expect(bars).toHaveCount(0);
+  await file.locator('.workspace-collapse').click();
+  await expect.poll(read).toEqual(expected);
+});
+
 test('same-title declarations retain separate split scroll offsets through remount and selection', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.route('**/diff?*', async route => {

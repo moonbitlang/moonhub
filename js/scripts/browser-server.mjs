@@ -199,7 +199,7 @@ try {
     '  value0\n}\n';
   const scrollFiles = version => ({
     'grouped.mbt': scrollDeclaration('first', version) + '\n' + scrollDeclaration('second', version),
-    'groups.txt': Array.from({ length: 30 }, (_, i) => [1, 26].includes(i) ? `${version} ${'plain text '.repeat(30)}END-${i}\n` : `stable text ${i}\n`).join(''),
+    'groups.txt': Array.from({ length: 31 }, (_, i) => [1, 26].includes(i) ? `${version} ${'plain text '.repeat(30)}END-${i}\n` : `stable text ${i}\n`).join(''),
     'new-only.txt': version === 'before' ? 'a\n' : 'after '.repeat(90) + '\n',
     'old-only.txt': version === 'after' ? 'b\n' : 'before '.repeat(90) + '\n',
     'short.txt': version === 'after' ? 'b\n' : 'a\n',
