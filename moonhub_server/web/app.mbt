@@ -1,11 +1,7 @@
 ///|
 pub let app_module : @moonback.Module = Module(ctx => {
   let config = ctx.config()
-  let metrics = config
-    .get_custom(@web_context.http_metrics_key)
-    .unwrap_or_else(() => @web_context.HttpMetrics::new())
-  ctx.add_middleware(@web_context.http_observability_middleware(metrics))
-  ctx.add_middleware(@web_context.http_security_headers_middleware())
+  let metrics = @assembly.install_http(ctx)
   ctx.use_(pipeline_dependencies_module)
   guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")
@@ -66,12 +62,7 @@ let app_main_module : @moonback.Module = Module(ctx => {
   ctx.use_(release_dependencies_module)
   ctx.use_(webhook_dependencies_module)
   ctx.use_(pipeline_dependencies_module)
-  let assets = ctx.require(@web_context.asset_paths_key)
-  let pool = ctx.require(@web_context.config_db_pool)
-  let browser_access = ctx.require(@web_context.browser_access_key)
-  ctx.add_middleware(@web_context.app_error_middleware(assets, browser_access~))
-  ctx.add_middleware(@web_context.auth_middleware(pool))
-  ctx.add_middleware(@web_context.require_login_middleware())
+  ctx.use_(@assembly.page_middleware)
   ctx.use_(@auth_views.auth_module)
   ctx.use_(@notification_views.notifications_module)
   ctx.use_(@account_views.tokens_module)
@@ -98,12 +89,7 @@ let app_main_module : @moonback.Module = Module(ctx => {
 })
 
 ///|
-pub let assets_module : @moonback.Module = Module(ctx => {
-  guard ctx.config().get_custom(@web_context.config_assets_root) is Some(root) else {
-    raise @domain.BadRequest(message="missing moonhub.assets_root")
-  }
-  ctx.add_middleware(@web_assets.static_assets(root~))
-})
+pub let assets_module : @moonback.Module = @assembly.assets_module
 
 ///|
 let native_api_module : @moonback.Module = Module(ctx => {

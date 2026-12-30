@@ -1,12 +1,13 @@
 ///|
 async test "MR Changes selects a commit in context and preserves historical revision scope" {
-  @web_testkit.with_repository_test_app((
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
     port,
     pool,
     root,
-    alice_cookie,
-    bob_cookie,
+    sessions,
   ) => {
+    let alice_cookie = sessions.alice
+    let bob_cookie = sessions.bob
     let git_dir = "\{root}/alice/demo.git"
     let alice = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, alice, {
@@ -32,7 +33,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       pool, scope, git_dir, alice, "Commit review", "", "feature", "master", false,
     )
     let url = "/alice/demo/merge-requests/1"
-    let (status, html) = @web_testkit.http_get_path_with_cookie(
+    let (status, html) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=changes&version=1",
       alice_cookie,
@@ -41,7 +42,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
     assert_true(!html.contains("All changes in v1"))
     assert_true(html.contains("id=\"mr-commit\""))
     assert_true(html.contains("+two"))
-    let (status, selected) = @web_testkit.http_get_path_with_cookie(
+    let (status, selected) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=changes&version=1&commit=" + second,
       alice_cookie,
@@ -59,7 +60,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
     assert_true(selected.contains("name=\"version\" value=\"1\""))
     assert_true(selected.contains("id=\"mr-commit\""))
     assert_true(!selected.contains("Pull request details"))
-    let (_, commits) = @web_testkit.http_get_path_with_cookie(
+    let (_, commits) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=commits&version=1",
       alice_cookie,
@@ -74,7 +75,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       )
       .trim()
       .to_owned()
-    let (status, _) = @web_testkit.http_get_path_with_cookie(
+    let (status, _) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=changes&version=1&commit=" + tag,
       alice_cookie,
@@ -84,7 +85,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       git_dir, "feature", second, "three\n",
     )
     reconcile_direct_branch_change(pool, root, mr.id)
-    let (status, old) = @web_testkit.http_get_path_with_cookie(
+    let (status, old) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=changes&version=1&commit=" + second,
       alice_cookie,
@@ -97,7 +98,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
         "?tab=changes&version=1&commit=" + third,
         "?tab=changes&version=2&commit=" + base,
       ] {
-      let (status, _) = @web_testkit.http_get_path_with_cookie(
+      let (status, _) = @http_test.http_get_path_with_cookie(
         port,
         url + query,
         alice_cookie,
@@ -110,14 +111,14 @@ async test "MR Changes selects a commit in context and preserves historical revi
         "?tab=changes&commit_page=100001",
         "?tab=commits&commit=" + second,
       ] {
-      let (status, _) = @web_testkit.http_get_path_with_cookie(
+      let (status, _) = @http_test.http_get_path_with_cookie(
         port,
         url + query,
         alice_cookie,
       )
       assert_eq(status.code, 400)
     }
-    let (status, _) = @web_testkit.http_get_path_with_cookie(
+    let (status, _) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=changes&commit=" + second,
       bob_cookie,
@@ -136,7 +137,7 @@ async test "MR Changes selects a commit in context and preserves historical revi
       @gitops.merge_git(git_dir, ["update-ref", "refs/heads/feature", merge]),
     )
     reconcile_direct_branch_change(pool, root, mr.id)
-    let (status, html) = @web_testkit.http_get_path_with_cookie(
+    let (status, html) = @http_test.http_get_path_with_cookie(
       port,
       url + "?tab=changes&commit=" + merge,
       alice_cookie,
@@ -149,7 +150,13 @@ async test "MR Changes selects a commit in context and preserves historical revi
 
 ///|
 async test "MR commit pages keep older selections and escape commit subjects" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice_cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice_cookie = sessions.alice
     let git_dir = "\{root}/alice/demo.git"
     let alice = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, alice, {
@@ -184,7 +191,7 @@ async test "MR commit pages keep older selections and escape commit subjects" {
       ),
     )
     let url = "/alice/demo/merge-requests/1?version=1"
-    let (status, html) = @web_testkit.http_get_path_with_cookie(
+    let (status, html) = @http_test.http_get_path_with_cookie(
       port,
       url + "&tab=commits",
       alice_cookie,
@@ -194,7 +201,7 @@ async test "MR commit pages keep older selections and escape commit subjects" {
     assert_true(html.contains("commit=" + oldest))
     assert_true(html.contains("&lt;script&gt;Commit"))
     assert_true(!html.contains("<script>Commit"))
-    let (status, html) = @web_testkit.http_get_path_with_cookie(
+    let (status, html) = @http_test.http_get_path_with_cookie(
       port,
       url + "&tab=commits&commit_page=2",
       alice_cookie,
@@ -203,7 +210,7 @@ async test "MR commit pages keep older selections and escape commit subjects" {
     assert_true(html.contains("&amp;commit=" + head + "&amp;commit_page=2"))
     assert_true(html.contains("Older commits</a>"))
     assert_true(!html.contains("Newer commits</a>"))
-    let (status, html) = @web_testkit.http_get_path_with_cookie(
+    let (status, html) = @http_test.http_get_path_with_cookie(
       port,
       url + "&tab=changes&commit=" + oldest,
       alice_cookie,
@@ -218,7 +225,13 @@ async test "MR commit pages keep older selections and escape commit subjects" {
 
 ///|
 async test "large commit subjects do not block all changes or selected small diffs" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice_cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice_cookie = sessions.alice
     let git_dir = "\{root}/alice/demo.git"
     let alice = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, alice, {
@@ -257,7 +270,7 @@ async test "large commit subjects do not block all changes or selected small dif
         "&tab=changes&commit=" + head,
         "&tab=commits",
       ] {
-      let (status, html) = @web_testkit.http_get_path_with_cookie(
+      let (status, html) = @http_test.http_get_path_with_cookie(
         port,
         url + query,
         alice_cookie,
@@ -272,105 +285,5 @@ async test "large commit subjects do not block all changes or selected small dif
         assert_true(html.contains("No file changes in this comparison."))
       }
     }
-  })
-}
-
-///|
-async test "PR commit groups show only subjects with UTC committer dates and scoped actions" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
-    let actor = @identity.active_user_by_name(pool, "alice")
-    let scope = @repository.repository_scope(pool, actor, {
-      owner: "alice",
-      name: "demo",
-    })
-    let dir = "\{root}/alice/demo.git"
-    let base = @gitops.branch_sha(dir, "master")
-    let tree = @gitops.merge_git(dir, ["rev-parse", "\{base}^{tree}"])
-      .trim()
-      .to_owned()
-    let mut parent = base
-    let commits : Array[String] = []
-    for
-      index, date in [
-        "1704153599 -0800", "1704153600 +0800", "1609459200 +0000",
-      ] {
-      let body = if index == 0 {
-        "<script>body & text</script>\n"
-      } else if index == 1 {
-        "文".repeat(6000)
-      } else {
-        ""
-      }
-      let committer = if index == 2 { "Alex Chen" } else { "Committer" }
-      parent = @gitops.merge_git(
-          dir,
-          ["hash-object", "-t", "commit", "-w", "--stdin"],
-          input="tree \{tree}\nparent \{parent}\nauthor Alex Chen <alex@example.invalid> 946684800 +0900\ncommitter \{committer} <commit@example.invalid> \{date}\n\nSubject \{index}\n\n\{body}",
-        )
-        .trim()
-        .to_owned()
-      commits.push(parent)
-    }
-    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/ux", parent]))
-    ignore(
-      @collaboration.create_merge_request(
-        pool, scope, dir, actor, "Commit groups", "", "ux", "master", false,
-      ),
-    )
-    let detail = "/alice/demo/merge-requests/1"
-    let (_, html) = @web_testkit.http_get_path_with_cookie(
-      port,
-      detail + "?tab=commits&version=1",
-      cookie,
-    )
-    assert_true(html.contains("Committed by Committer"))
-    for
-      route in [
-        "tree/ux",
-        "commits?rev=ux",
-        "commit/\{parent}",
-        "merge-requests/1?tab=commits",
-      ] {
-      let (status, page) = @web_testkit.http_get_path_with_cookie(
-        port,
-        "/alice/demo/" + route,
-        cookie,
-      )
-      assert_eq(status.code, 200, msg=route)
-      assert_true(page.contains("Committed by Alex Chen"), msg=route)
-      assert_false(page.contains("alex@example.invalid"))
-      assert_false(page.contains("commit@example.invalid"))
-      assert_false(page.contains("data-merged-by="))
-    }
-    assert_true(html.contains("Commits on Jan 1, 2024"))
-    assert_true(html.contains("Commits on Jan 2, 2024"))
-    assert_true(html.contains("Commits on Jan 1, 2021"))
-    assert_true(!html.contains("2000-01-01"))
-    assert_true(html.contains("datetime=\"2024-01-02T00:00:00Z\""))
-    assert_true(html.contains("data-time-zone=\"UTC\""))
-    for index in 0..<3 {
-      assert_true(html.contains("Subject \{index}</a>"))
-    }
-    assert_true(!html.contains("body &amp; text"))
-    assert_true(!html.contains("<script>body"))
-    assert_true(!html.contains("文"))
-    assert_true(!html.contains("Show commit message"))
-    assert_true(!html.contains("View full commit"))
-    assert_true(!html.contains("pr-commit-body"))
-    assert_true(html.contains("data-copy-sha=\"\{commits[0]}\""))
-    assert_true(html.contains("/alice/demo/tree/\{commits[0]}"))
-    assert_true(html.contains("commit=\{commits[0]}&amp;commit_page=1"))
-    assert_true(!html.contains("mr-sidebar"))
-    assert_true(!html.contains("Source tip"))
-    assert_true(!html.contains("Target tip"))
-    ignore(@test_support.merge_test_commit(dir, "ux", parent, "new version\n"))
-    reconcile_direct_branch_change(pool, root, 1L)
-    let (_, old) = @web_testkit.http_get_path_with_cookie(
-      port,
-      detail + "?tab=commits&version=1",
-      cookie,
-    )
-    assert_true(old.contains("Viewing an older version"))
-    assert_true(old.contains("commit=\{commits[0]}&amp;commit_page=1"))
   })
 }

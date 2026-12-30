@@ -1,0 +1,11 @@
+import {
+  "hackwaly/moonhub_domain" @domain,
+  "hackwaly/moonhub_server/web/assets" @web_assets,
+  "hackwaly/moonhub_server/web/context" @web_context,
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/collaboration",
+  "moonbitlang/moonback",
+}
+
+supported_targets = "native"

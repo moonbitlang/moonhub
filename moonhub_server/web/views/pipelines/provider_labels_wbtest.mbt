@@ -1,6 +1,8 @@
 ///|
 async test "provider label forms preserve errors, enforce admin and CSRF, and keep existing identity" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, admin_cookie) => {
+  @page_test.with_test_app(pipeline_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let admin_cookie = sessions.admin
     let coordinator = @runtime.Coordinator::new(pool)
     let admin = @identity.active_user_by_name(pool, "admin")
     let token = "d".repeat(64)
@@ -14,37 +16,35 @@ async test "provider label forms preserve errors, enforce admin and CSRF, and ke
     let route = "/-/admin/pipelines/providers/" +
       provider.id.to_string() +
       "/labels"
-    let (listed, list_body) = @web_testkit.http_get_path_with_cookie(
+    let (listed, list_body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/pipelines/providers", admin_cookie,
     )
     assert_eq(listed.code, 200)
     assert_true(list_body.contains(route))
-    let (form, body) = @web_testkit.http_get_path_with_cookie(
+    let (form, body) = @http_test.http_get_path_with_cookie(
       port, route, admin_cookie,
     )
     assert_eq(form.code, 200)
     assert_eq(form.headers.get("cache-control"), Some("no-store"))
     assert_true(body.contains("value=\"linux,self-hosted\""))
     assert_false(body.contains(token))
-    let csrf = @web_testkit.extract_attr(
-      body, "name=\"csrf_token\"", "value=\"",
-    )
-    let (forbidden, _) = @web_testkit.http_get_path_with_cookie(
+    let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+    let (forbidden, _) = @http_test.http_get_path_with_cookie(
       port, route, alice,
     )
     assert_eq(forbidden.code, 403)
-    let (forbidden_post, _) = @web_testkit.http_post_path_with_cookie(
+    let (forbidden_post, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&labels=self-hosted,linux,moonhub-build",
       alice,
     )
     assert_eq(forbidden_post.code, 403)
-    let (no_csrf, _) = @web_testkit.http_post_path_with_cookie(
+    let (no_csrf, _) = @http_test.http_post_path_with_cookie(
       port, route, "labels=self-hosted,linux,moonhub-build", admin_cookie,
     )
     assert_eq(no_csrf.code, 403)
-    let (invalid, invalid_body) = @web_testkit.http_post_path_with_cookie(
+    let (invalid, invalid_body) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&labels=self-hosted,linux,%3Cscript%3E",
@@ -52,7 +52,7 @@ async test "provider label forms preserve errors, enforce admin and CSRF, and ke
     )
     assert_eq(invalid.code, 400)
     assert_eq(
-      @web_testkit.extract_attr(
+      @http_test.extract_attr(
         invalid_body, "id=\"provider-labels\"", "value=\"",
       ),
       "self-hosted,linux,&lt;script&gt;",
@@ -63,7 +63,7 @@ async test "provider label forms preserve errors, enforce admin and CSRF, and ke
       "linux", "self-hosted",
     ])
     coordinator.set_provider_paused(admin, provider.id, true)
-    let (saved, _) = @web_testkit.http_post_path_with_cookie(
+    let (saved, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=" + csrf + "&labels=SELF-HOSTED,%20linux%20,moonhub-build",
@@ -93,22 +93,22 @@ async test "provider label forms preserve errors, enforce admin and CSRF, and ke
       })
       is None,
     )
-    let (confirmation, confirmation_body) = @web_testkit.http_get_path_with_cookie(
+    let (confirmation, confirmation_body) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/pipelines/providers?labels_saved=1", admin_cookie,
     )
     assert_eq(confirmation.code, 200)
     assert_true(confirmation_body.contains("Provider labels saved."))
     coordinator.revoke_provider(admin, provider.id)
-    let (_, revoked_list) = @web_testkit.http_get_path_with_cookie(
+    let (_, revoked_list) = @http_test.http_get_path_with_cookie(
       port, "/-/admin/pipelines/providers", admin_cookie,
     )
     assert_false(revoked_list.contains(route))
     for missing in [route, "/-/admin/pipelines/providers/9999/labels"] {
-      let (get, _) = @web_testkit.http_get_path_with_cookie(
+      let (get, _) = @http_test.http_get_path_with_cookie(
         port, missing, admin_cookie,
       )
       assert_eq(get.code, 404)
-      let (post, _) = @web_testkit.http_post_path_with_cookie(
+      let (post, _) = @http_test.http_post_path_with_cookie(
         port,
         missing,
         "csrf_token=" + csrf + "&labels=self-hosted,linux",
@@ -122,8 +122,10 @@ async test "provider label forms preserve errors, enforce admin and CSRF, and ke
 ///|
 async test "saving provider labels unblocks queued work and cancels incompatible running work" {
   @test_support.with_git_test_repo((root, _) => {
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, _, _, cookie) => {
+    @page_test.with_test_app(
+      pipeline_module,
+      (port, pool, sessions) => {
+        let cookie = sessions.admin
         let admin = @identity.active_user_by_name(pool, "admin")
         let actor = @identity.active_user_by_name(pool, "alice")
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -164,13 +166,13 @@ async test "saving provider labels unblocks queued work and cancels incompatible
         let route = "/-/admin/pipelines/providers/" +
           provider.id.to_string() +
           "/labels"
-        let (_, body) = @web_testkit.http_get_path_with_cookie(
+        let (_, body) = @http_test.http_get_path_with_cookie(
           port, route, cookie,
         )
-        let csrf = @web_testkit.extract_attr(
+        let csrf = @http_test.extract_attr(
           body, "name=\"csrf_token\"", "value=\"",
         )
-        let (updated, _) = @web_testkit.http_post_path_with_cookie(
+        let (updated, _) = @http_test.http_post_path_with_cookie(
           port,
           route,
           "csrf_token=" + csrf + "&labels=self-hosted,linux,moonhub-build",
@@ -181,7 +183,7 @@ async test "saving provider labels unblocks queued work and cancels incompatible
         assert_eq(assignment.run_id, run.id.to_string())
         let attempt_id = @runtime.parse_attempt_id(assignment.attempt_id)
         ignore(coordinator.start(attempt_id, claim.attempt_token, 1))
-        let (removed, _) = @web_testkit.http_post_path_with_cookie(
+        let (removed, _) = @http_test.http_post_path_with_cookie(
           port,
           route,
           "csrf_token=" + csrf + "&labels=self-hosted,linux",

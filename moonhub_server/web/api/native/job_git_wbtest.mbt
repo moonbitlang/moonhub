@@ -3,8 +3,9 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
   let binary = @fs.realpath(
     "../_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe",
   )
-  @web_testkit.with_repository_test_app(
-    (port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(
+    native_test_module,
+    (port, pool, root, _) => {
       let actor = @identity.active_user_by_name(pool, "alice")
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let workflow = @test_support.single_job_workflow +
@@ -160,7 +161,7 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
         execution_id: "f".repeat(32),
       })
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           "/repos/alice/demo/git/info/refs?service=git-receive-pack",
           read_grant.token,

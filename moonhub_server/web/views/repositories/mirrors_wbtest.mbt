@@ -1,32 +1,35 @@
 ///|
 async test "mirror forms enforce authorization CSRF versions and preserve validation input" {
   @test_support.with_git_test_repo((root, _) => {
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, alice, bob, _) => {
+    @page_test.with_test_app(
+      mirror_pages,
+      (port, pool, sessions) => {
+        let alice = sessions.alice
+        let bob = sessions.bob
         let route = "/alice/demo/settings/mirrors"
-        let (response, body) = @web_testkit.http_get_path_with_cookie(
+        let (response, body) = @http_test.http_get_path_with_cookie(
           port, route, alice,
         )
         assert_eq(response.code, 200)
         assert_true(body.contains("No push mirrors yet"))
         assert_eq(response.headers.get("cache-control"), Some("no-store"))
-        let (_, form) = @web_testkit.http_get_path_with_cookie(
+        let (_, form) = @http_test.http_get_path_with_cookie(
           port,
           route + "/new",
           alice,
         )
-        let csrf = @web_testkit.extract_attr(
+        let csrf = @http_test.extract_attr(
           form, "name=\"csrf_token\"", "value=\"",
         )
         assert_false(form.contains("name=\"active\" value=\"1\" checked"))
         assert_false(form.contains("name=\"force_push\" value=\"1\" checked"))
         assert_false(form.contains("name=\"prune\" value=\"1\" checked"))
         let fields = "csrf_token=\{csrf}&url=git%40source.example%3Aorg%2Fdemo.git&branch=release%2Fstable"
-        let (bad_csrf, _) = @web_testkit.http_post_path_with_cookie(
+        let (bad_csrf, _) = @http_test.http_post_path_with_cookie(
           port, route, "url=git%40source.example%3Aorg%2Fdemo.git", alice,
         )
         assert_eq(bad_csrf.code, 403)
-        let (created, _) = @web_testkit.http_post_path_with_cookie(
+        let (created, _) = @http_test.http_post_path_with_cookie(
           port, route, fields, alice,
         )
         assert_eq(created.code, 303)
@@ -38,16 +41,16 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         )
         let mirror = @repository.push_mirrors(pool, actor, repo)[0]
         let edit = route + "/" + mirror.id.to_string()
-        let (_, settings) = @web_testkit.http_get_path_with_cookie(
+        let (_, settings) = @http_test.http_get_path_with_cookie(
           port, edit, alice,
         )
         assert_eq(mirror.branch, Some("release/stable"))
         assert_true(settings.contains("value=\"release/stable\""))
-        let (_, listing) = @web_testkit.http_get_path_with_cookie(
+        let (_, listing) = @http_test.http_get_path_with_cookie(
           port, route, alice,
         )
         assert_true(listing.contains("Branch release/stable only"))
-        let (conflict, rejected) = @web_testkit.http_post_path_with_cookie(
+        let (conflict, rejected) = @http_test.http_post_path_with_cookie(
           port,
           edit,
           fields + "&version=1&force_push=1",
@@ -63,7 +66,7 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
           ignore(@db_test.finish_mirror_sync(pool, mirror.id))
           ignore(@db_test.seed_successful_mirror_attempt(pool, mirror.id))
         }
-        let (invalid, body) = @web_testkit.http_post_path_with_cookie(
+        let (invalid, body) = @http_test.http_post_path_with_cookie(
           port,
           edit,
           "csrf_token=\{csrf}&version=1&url=git%40denied.example%3Aorg%2Fdemo.git&active=1&prune=1&host_keys=invalid",
@@ -76,51 +79,51 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         assert_false(body.contains("No sync attempts yet."))
         assert_true(body.contains(mirror.public_key))
         assert_false(body.contains("PRIVATE KEY"))
-        let (outside, _) = @web_testkit.http_get_path_with_cookie(
+        let (outside, _) = @http_test.http_get_path_with_cookie(
           port, route, bob,
         )
         assert_eq(outside.code, 404)
         ignore(@db_test.add_bob_to_alice(pool))
-        let (contributor, _) = @web_testkit.http_get_path_with_cookie(
+        let (contributor, _) = @http_test.http_get_path_with_cookie(
           port, route, bob,
         )
         assert_eq(contributor.code, 403)
-        let (synced, _) = @web_testkit.http_post_path_with_cookie(
+        let (synced, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/sync",
           "csrf_token=\{csrf}&version=1",
           alice,
         )
         assert_eq(synced.code, 303)
-        let (stale, _) = @web_testkit.http_post_path_with_cookie(
+        let (stale, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/delete",
           "csrf_token=\{csrf}&version=1",
           alice,
         )
         assert_eq(stale.code, 400)
-        let (rotation_csrf, _) = @web_testkit.http_post_path_with_cookie(
+        let (rotation_csrf, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/rotate-key",
           "version=2",
           alice,
         )
         assert_eq(rotation_csrf.code, 403)
-        let (forbidden_rotation, _) = @web_testkit.http_post_path_with_cookie(
+        let (forbidden_rotation, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/rotate-key",
           "csrf_token=\{csrf}&version=2",
           bob,
         )
         assert_eq(forbidden_rotation.code, 403)
-        let (stale_rotation, _) = @web_testkit.http_post_path_with_cookie(
+        let (stale_rotation, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/rotate-key",
           "csrf_token=\{csrf}&version=1",
           alice,
         )
         assert_eq(stale_rotation.code, 400)
-        let (rotated, _) = @web_testkit.http_post_path_with_cookie(
+        let (rotated, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/rotate-key",
           "csrf_token=\{csrf}&version=2",
@@ -131,13 +134,13 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
         assert_false(updated.public_key == mirror.public_key)
         assert_false(updated.active)
         assert_eq(updated.version, 3L)
-        let (_, settings) = @web_testkit.http_get_path_with_cookie(
+        let (_, settings) = @http_test.http_get_path_with_cookie(
           port, edit, alice,
         )
         assert_true(settings.contains(updated.public_key))
         assert_false(settings.contains(mirror.public_key))
         assert_false(settings.contains("PRIVATE KEY"))
-        let (deleted, _) = @web_testkit.http_post_path_with_cookie(
+        let (deleted, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/delete",
           "csrf_token=\{csrf}&version=3",
@@ -154,19 +157,21 @@ async test "mirror forms enforce authorization CSRF versions and preserve valida
 ///|
 async test "mirror save reports missing destination policy instead of a server error" {
   @test_support.with_git_test_repo((root, _) => {
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, alice, _, _) => {
+    @page_test.with_test_app(
+      mirror_pages,
+      (port, pool, sessions) => {
+        let alice = sessions.alice
         let route = "/alice/demo/settings/mirrors"
-        let (_, form) = @web_testkit.http_get_path_with_cookie(
+        let (_, form) = @http_test.http_get_path_with_cookie(
           port,
           route + "/new",
           alice,
         )
-        let csrf = @web_testkit.extract_attr(
+        let csrf = @http_test.extract_attr(
           form, "name=\"csrf_token\"", "value=\"",
         )
         let fields = "csrf_token=\{csrf}&url=git%40source.example%3Aorg%2Fdemo.git&active=1&force_push=1&prune=1"
-        let (response, body) = @web_testkit.http_post_path_with_cookie(
+        let (response, body) = @http_test.http_post_path_with_cookie(
           port, route, fields, alice,
         )
         assert_eq(response.code, 400)
@@ -186,29 +191,31 @@ async test "mirror save reports missing destination policy instead of a server e
 ///|
 async test "mirror creation and key rotation work without SSH import or trusted destinations" {
   @test_support.with_git_test_repo((root, _) => {
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, alice, _, _) => {
+    @page_test.with_test_app(
+      mirror_pages,
+      (port, pool, sessions) => {
+        let alice = sessions.alice
         let route = "/alice/demo/settings/mirrors"
-        let (_, initial) = @web_testkit.http_get_path_with_cookie(
+        let (_, initial) = @http_test.http_get_path_with_cookie(
           port, route, alice,
         )
         assert_false(initial.contains("not configured"))
-        let (_, form) = @web_testkit.http_get_path_with_cookie(
+        let (_, form) = @http_test.http_get_path_with_cookie(
           port,
           route + "/new",
           alice,
         )
-        let csrf = @web_testkit.extract_attr(
+        let csrf = @http_test.extract_attr(
           form, "name=\"csrf_token\"", "value=\"",
         )
-        let (invalid, _) = @web_testkit.http_post_path_with_cookie(
+        let (invalid, _) = @http_test.http_post_path_with_cookie(
           port,
           route,
           "csrf_token=\{csrf}&url=ext%3A%3Ash%20-c%20bad",
           alice,
         )
         assert_eq(invalid.code, 400)
-        let (created, _) = @web_testkit.http_post_path_with_cookie(
+        let (created, _) = @http_test.http_post_path_with_cookie(
           port,
           route,
           "csrf_token=\{csrf}&url=git%40source.example%3Aorg%2Fdemo.git",
@@ -222,12 +229,12 @@ async test "mirror creation and key rotation work without SSH import or trusted 
         assert_eq(mirror.status, "disabled")
         assert_true(mirror.public_key.has_prefix("ssh-ed25519 "))
         let edit = route + "/" + mirror.id.to_string()
-        let (_, details) = @web_testkit.http_get_path_with_cookie(
+        let (_, details) = @http_test.http_get_path_with_cookie(
           port, edit, alice,
         )
         assert_true(details.contains(mirror.public_key))
         assert_false(details.contains("PRIVATE KEY"))
-        let (blocked, error) = @web_testkit.http_post_path_with_cookie(
+        let (blocked, error) = @http_test.http_post_path_with_cookie(
           port,
           edit,
           "csrf_token=\{csrf}&version=1&url=git%40source.example%3Aorg%2Fdemo.git&active=1",
@@ -237,14 +244,14 @@ async test "mirror creation and key rotation work without SSH import or trusted 
         assert_true(error.contains("confirm its SSH host fingerprint"))
         assert_true(error.contains(mirror.public_key))
         assert_eq(@repository.push_mirrors(pool, actor, repo)[0].version, 1L)
-        let (updated, _) = @web_testkit.http_post_path_with_cookie(
+        let (updated, _) = @http_test.http_post_path_with_cookie(
           port,
           edit,
           "csrf_token=\{csrf}&version=1&url=git%40new.example%3Aorg%2Fdemo.git",
           alice,
         )
         assert_eq(updated.code, 303)
-        let (rotated, _) = @web_testkit.http_post_path_with_cookie(
+        let (rotated, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/rotate-key",
           "csrf_token=\{csrf}&version=2",
@@ -256,7 +263,7 @@ async test "mirror creation and key rotation work without SSH import or trusted 
           mirror.public_key,
         )
         assert_false(@fs.exists(root + "/credentials"))
-        let (forged, _) = @web_testkit.http_post_path_with_cookie(
+        let (forged, _) = @http_test.http_post_path_with_cookie(
           port,
           edit,
           "csrf_token=\{csrf}&version=3&url=git%40new.example%3Aorg%2Fdemo.git&active=1&host_keys=ssh-ed25519%20AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB",
@@ -283,18 +290,21 @@ async test "repository managers initialize and explicitly confirm a destination 
       "'\n",
       permission=0o700,
     )
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, alice, bob, _) => {
+    @page_test.with_test_app(
+      mirror_pages,
+      (port, pool, sessions) => {
+        let alice = sessions.alice
+        let bob = sessions.bob
         let route = "/alice/demo/settings/mirrors"
-        let (_, form) = @web_testkit.http_get_path_with_cookie(
+        let (_, form) = @http_test.http_get_path_with_cookie(
           port,
           route + "/new",
           alice,
         )
-        let csrf = @web_testkit.extract_attr(
+        let csrf = @http_test.extract_attr(
           form, "name=\"csrf_token\"", "value=\"",
         )
-        let (created, _) = @web_testkit.http_post_path_with_cookie(
+        let (created, _) = @http_test.http_post_path_with_cookie(
           port,
           route,
           "csrf_token=\{csrf}&url=git%40source.example%3Aorg%2Fdemo.git",
@@ -305,28 +315,28 @@ async test "repository managers initialize and explicitly confirm a destination 
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         let mirror = @repository.push_mirrors(pool, actor, repo)[0]
         let edit = route + "/" + mirror.id.to_string()
-        let (csrf_error, _) = @web_testkit.http_post_path_with_cookie(
+        let (csrf_error, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/initialize-host",
           "version=1",
           alice,
         )
         assert_eq(csrf_error.code, 403)
-        let (outsider, _) = @web_testkit.http_post_path_with_cookie(
+        let (outsider, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/initialize-host",
           "csrf_token=\{csrf}&version=1",
           bob,
         )
         assert_eq(outsider.code, 404)
-        let (initialized, _) = @web_testkit.http_post_path_with_cookie(
+        let (initialized, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/initialize-host",
           "csrf_token=\{csrf}&version=1",
           alice,
         )
         assert_eq(initialized.code, 303)
-        let (_, confirmation) = @web_testkit.http_get_path_with_cookie(
+        let (_, confirmation) = @http_test.http_get_path_with_cookie(
           port, edit, alice,
         )
         assert_true(confirmation.contains("Trust this host key"))
@@ -336,17 +346,17 @@ async test "repository managers initialize and explicitly confirm a destination 
         let pending = @repository.push_mirrors(pool, actor, repo)[0]
         assert_true(pending.host_keys.is_empty())
         assert_false(pending.active)
-        let challenge = @web_testkit.extract_attr(
+        let challenge = @http_test.extract_attr(
           confirmation, "name=\"challenge\"", "value=\"",
         )
-        let (forged, _) = @web_testkit.http_post_path_with_cookie(
+        let (forged, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/confirm-host",
           "csrf_token=\{csrf}&version=1&challenge=forged",
           alice,
         )
         assert_eq(forged.code, 400)
-        let (confirmed, _) = @web_testkit.http_post_path_with_cookie(
+        let (confirmed, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/confirm-host",
           "csrf_token=\{csrf}&version=1&challenge=\{challenge}",
@@ -357,14 +367,14 @@ async test "repository managers initialize and explicitly confirm a destination 
         assert_eq(trusted.host_keys, @test_support.test_ssh_public_key)
         assert_eq(trusted.version, 2L)
         assert_false(trusted.active)
-        let (replayed, _) = @web_testkit.http_post_path_with_cookie(
+        let (replayed, _) = @http_test.http_post_path_with_cookie(
           port,
           edit + "/confirm-host",
           "csrf_token=\{csrf}&version=1&challenge=\{challenge}",
           alice,
         )
         assert_eq(replayed.code, 400)
-        let (enabled, _) = @web_testkit.http_post_path_with_cookie(
+        let (enabled, _) = @http_test.http_post_path_with_cookie(
           port,
           edit,
           "csrf_token=\{csrf}&version=2&url=git%40source.example%3Aorg%2Fdemo.git&active=1",

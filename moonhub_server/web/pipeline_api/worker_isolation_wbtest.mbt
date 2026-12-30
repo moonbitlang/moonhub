@@ -1,6 +1,7 @@
 ///|
 async test "isolation HTTP acknowledgement requires the live outside controller and exact revision" {
-  @web_testkit.with_ssh_settings_app((port, pool, cookie, _, _) => {
+  @web_testkit.with_server(runner_test_module, (port, pool, sessions) => {
+    let cookie = sessions.alice
     let c = test_services(pool)
     ignore(
       c.runtime.create_provider(
@@ -55,12 +56,9 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
       "controller_id": "manager",
       "revision": "1",
     }
+    assert_eq(@http_test.runner_post_json(port, path, body.stringify()).0, 401)
     assert_eq(
-      @web_testkit.runner_post_json(port, path, body.stringify()).0,
-      401,
-    )
-    assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         path,
         body.stringify(),
@@ -70,7 +68,7 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
     )
     for token in ["a".repeat(64), "c".repeat(64), "d".repeat(64)] {
       assert_eq(
-        @web_testkit.runner_post_json(port, path, body.stringify(), token~).0,
+        @http_test.runner_post_json(port, path, body.stringify(), token~).0,
         401,
       )
     }
@@ -86,7 +84,7 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
         },
       ] {
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           path,
           bad.stringify(),
@@ -96,7 +94,7 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
       )
     }
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         path,
         ({ "version": 1, "controller_id": "stale", "revision": "1" } : Json).stringify(),
@@ -105,7 +103,7 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
       409,
     )
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         path,
         body.stringify(),
@@ -130,7 +128,7 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
         "environment_protocol": ToJson::to_json(protocol),
         "historical_environment_after": "0",
       }
-      let (status, response) = @web_testkit.runner_post_json(
+      let (status, response) = @http_test.runner_post_json(
         port,
         "/workers/sync",
         request.stringify(),
@@ -146,7 +144,7 @@ async test "isolation HTTP acknowledgement requires the live outside controller 
       @protocol.parse_decimal(worker.id).unwrap(),
     )
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         path,
         body.stringify(),

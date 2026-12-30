@@ -1,6 +1,11 @@
 ///|
 async test "deferred browse requests keep their commit, recheck visibility and reject a replacement repository" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(browser_pages), (
+    port,
+    pool,
+    root,
+    _,
+  ) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let git_dir = repo.git_dir(root)
@@ -17,7 +22,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
     let old = @gitops.commit_at_ref(git_dir, "master").unwrap()
     let endpoint = "/alice/demo/-/browse/\{old}"
     let identity = "repo_id=\{scope.id.to_string()}"
-    let (response, home) = @web_testkit.http_get_path(port, "/alice/demo")
+    let (response, home) = @http_test.http_get_path(port, "/alice/demo")
     assert_eq(response.code, 200)
     assert_true(home.contains(endpoint + "/count"))
     assert_true(home.contains("data-history-row"))
@@ -39,7 +44,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
         (files, "/alice/demo/blob/\{old}/README.md"),
         (fallback, "Directory history"),
       ] {
-      let (response, body) = @web_testkit.http_get_path(port, url)
+      let (response, body) = @http_test.http_get_path(port, url)
       assert_eq(response.code, 200, msg=body)
       assert_eq(
         response.headers.get("cache-control"),
@@ -47,13 +52,10 @@ async test "deferred browse requests keep their commit, recheck visibility and r
       )
       assert_true(body.contains(expected), msg=body)
     }
-    let (_, fresh) = @web_testkit.http_get_path(port, "/alice/demo")
+    let (_, fresh) = @http_test.http_get_path(port, "/alice/demo")
     assert_true(fresh.contains("/-/browse/\{head}/count"))
     assert_false(fresh.contains("1</strong> commit"))
-    let (_, pinned) = @web_testkit.http_get_path(
-      port,
-      "/alice/demo/tree/\{old}",
-    )
+    let (_, pinned) = @http_test.http_get_path(port, "/alice/demo/tree/\{old}")
     assert_false(pinned.contains("data-history-row"))
     assert_true(pinned.contains("1</strong> commit"))
 
@@ -67,7 +69,7 @@ async test "deferred browse requests keep their commit, recheck visibility and r
       "private",
     )
     for url in [count, history, files, fallback] {
-      let (response, _) = @web_testkit.http_get_path(port, url)
+      let (response, _) = @http_test.http_get_path(port, url)
       assert_eq(response.code, 404)
       assert_eq(
         response.headers.get("cache-control"),
@@ -97,14 +99,20 @@ async test "deferred browse requests keep their commit, recheck visibility and r
     )
     @repository.create_managed_repository(pool, root, repo, "public", false)
     for url in [count, history, files, fallback] {
-      assert_eq(@web_testkit.http_get_path(port, url).0.code, 404)
+      assert_eq(@http_test.http_get_path(port, url).0.code, 404)
     }
   })
 }
 
 ///|
 async test "repository pages browse the original commit and blob behind replacement refs" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(browser_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let cookie = sessions.alice
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let dir = repo.git_dir(root)
     let actor = @identity.active_user_by_name(pool, "alice")
@@ -147,7 +155,7 @@ async test "repository pages browse the original commit and blob behind replacem
     ignore(@gitops.run_git(dir, ["replace", head, replacement]))
     ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
     let get = async fn(path) {
-      let (response, body) = @web_testkit.http_get_path_with_cookie(
+      let (response, body) = @http_test.http_get_path_with_cookie(
         port,
         "/alice/demo" + path,
         cookie,
@@ -203,7 +211,13 @@ async test "repository pages browse the original commit and blob behind replacem
 
 ///|
 async test "large ref sets use lazy branch picker and search files past the 5,000 prefix cap" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(browser_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let cookie = sessions.alice
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let dir = repo.git_dir(root)
     let actor = @identity.active_user_by_name(pool, "alice")
@@ -243,14 +257,14 @@ async test "large ref sets use lazy branch picker and search files past the 5,00
     )
 
     // Anonymous caller must be rejected on private /-/browse/refs with private, no-store.
-    let (anon_res, _) = @web_testkit.http_get_path(
+    let (anon_res, _) = @http_test.http_get_path(
       port, "/alice/demo/-/browse/refs",
     )
     assert_eq(anon_res.code, 404)
     assert_eq(anon_res.headers.get("cache-control"), Some("private, no-store"))
 
     let get = async fn(path) {
-      let (response, body) = @web_testkit.http_get_path_with_cookie(
+      let (response, body) = @http_test.http_get_path_with_cookie(
         port,
         "/alice/demo" + path,
         cookie,
@@ -312,7 +326,7 @@ async test "large ref sets use lazy branch picker and search files past the 5,00
       "private",
       "public",
     )
-    let (pub_res, pub_body) = @web_testkit.http_get_path(
+    let (pub_res, pub_body) = @http_test.http_get_path(
       port, "/alice/demo/-/browse/refs?q=topic-139",
     )
     assert_eq(pub_res.code, 200, msg=pub_body)

@@ -66,7 +66,7 @@ for (const module of ['moonbit-community/postgres']) {
 }
 
 const fixtures = server('database/test_support');
-for (const from of ['identity', 'database', 'database/mail', 'web/context']) {
+for (const from of ['identity', 'database', 'database/mail', 'web/context', 'web/testkit/page', 'web/testkit/browser', 'web/testkit/repository', 'web/testkit/http']) {
   assert.throws(() => checkDependencies(graph(server(from), fixtures), 'native'), /must not import/);
   checkDependencies(graph(server(from), fixtures, ['whitebox-test']), 'native');
   assert.throws(() => checkDependencies(graph(server(from), fixtures, ['source', 'whitebox-test']), 'native'), /must not import/);

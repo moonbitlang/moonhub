@@ -3,8 +3,11 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
   let executor = @gitops.DiffExecutor::new(
     worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
   )
-  @web_testkit.with_repository_test_app(
-    (port, pool, root, cookie, outsider) => {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(merge_pages),
+    (port, pool, root, sessions) => {
+      let cookie = sessions.alice
+      let outsider = sessions.bob
       let actor = @identity.active_user_by_name(pool, "alice")
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let scope = @repository.repository_scope(pool, actor, repo)
@@ -20,7 +23,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
         .unwrap()
-      let (index, body) = @web_testkit.http_get_path_with_cookie(
+      let (index, body) = @http_test.http_get_path_with_cookie(
         port,
         url + "/diff/files?version=1&page=2",
         cookie,
@@ -28,13 +31,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_eq(index.code, 200)
       assert_eq(index.headers.get("Cache-Control"), Some("no-store"))
       assert_true(body.contains(file.id))
-      let (denied, _) = @web_testkit.http_get_path_with_cookie(
+      let (denied, _) = @http_test.http_get_path_with_cookie(
         port,
         url + "/diff/files?version=1",
         outsider,
       )
       assert_eq(denied.code, 404)
-      let (_, html) = @web_testkit.http_get_path_with_cookie(
+      let (_, html) = @http_test.http_get_path_with_cookie(
         port,
         url + "?tab=changes&version=1&page=2",
         cookie,
@@ -44,25 +47,25 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         html.contains("href=\"/alice/demo/blob/\{base}/z-delete.txt\""),
       )
       assert_true(html.contains("href=\"/alice/demo/blob/\{head}/z-add.txt\""))
-      let token = @web_testkit.extract_attr(
+      let token = @http_test.extract_attr(
         html, "name=\"csrf_token\"", "value=\"",
       )
       let form = "version=1&page=2&file_id=\{file.id}&viewed=true&format=json"
-      let (csrf, _) = @web_testkit.http_post_path_with_cookie(
+      let (csrf, _) = @http_test.http_post_path_with_cookie(
         port,
         url + "/viewed",
         form,
         cookie,
       )
       assert_eq(csrf.code, 403)
-      let (saved, _) = @web_testkit.http_post_path_with_cookie(
+      let (saved, _) = @http_test.http_post_path_with_cookie(
         port,
         url + "/viewed",
         "csrf_token=\{token}&\{form}",
         cookie,
       )
       assert_eq(saved.code, 200)
-      let (wrong_page, _) = @web_testkit.http_post_path_with_cookie(
+      let (wrong_page, _) = @http_test.http_post_path_with_cookie(
         port,
         url + "/viewed",
         "csrf_token=\{token}&version=1&page=1&file_id=\{file.id}&viewed=true",
@@ -77,7 +80,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       )
       let hunk = result.document.unwrap().sections[0].hunks[0]
       let rejected_form = "csrf_token=\{token}&version=1&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
-      let (rejected, recovery) = @web_testkit.http_post_path_with_cookie(
+      let (rejected, recovery) = @http_test.http_post_path_with_cookie(
         port,
         url + "/inline-comment?tab=changes&version=1",
         rejected_form,
@@ -98,7 +101,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       let missing_file_form = rejected_form
         .replace_all(old="file_id=\{file.id}", new="file_id=\{missing_file}")
         .replace_all(old="body=+++", new="body=Keep+my+inline+draft")
-      let (unavailable, draft) = @web_testkit.http_post_path_with_cookie(
+      let (unavailable, draft) = @http_test.http_post_path_with_cookie(
         port,
         url + "/inline-comment?tab=changes&version=1",
         missing_file_form,
@@ -117,7 +120,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(draft.contains("name=\"file_id\" value=\"\{missing_file}\""))
       assert_true(draft.contains(">Keep my inline draft</textarea>"))
       assert_true(draft.contains(">Back to changes</a>"))
-      let (conversation, timeline) = @web_testkit.http_get_path_with_cookie(
+      let (conversation, timeline) = @http_test.http_get_path_with_cookie(
         port, url, cookie,
       )
       assert_eq(conversation.code, 200)
@@ -164,7 +167,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       let endpoint = url +
         "/diff/discussions?version=1&page=2&file_id=" +
         file.id
-      let (threads, fragments) = @web_testkit.http_get_path_with_cookie(
+      let (threads, fragments) = @http_test.http_get_path_with_cookie(
         port, endpoint, cookie,
       )
       assert_eq(threads.code, 200)
@@ -175,10 +178,10 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(fragments.contains("data-replies-more"))
       assert_true(fragments.contains("Reply 49"))
       assert_false(fragments.contains("Reply 50"))
-      let cursor = @web_testkit.extract_attr(
+      let cursor = @http_test.extract_attr(
         fragments, "data-replies-more", "data-after=\"",
       )
-      let (replies, more) = @web_testkit.http_get_path_with_cookie(
+      let (replies, more) = @http_test.http_get_path_with_cookie(
         port,
         endpoint + "&discussion=\{id}&after=\{cursor}",
         cookie,
@@ -187,7 +190,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(more.contains("Reply 50"))
       assert_true(more.contains("inline-comment-menu"))
       assert_true(more.contains("Reply 52"))
-      let (empty, none) = @web_testkit.http_get_path_with_cookie(
+      let (empty, none) = @http_test.http_get_path_with_cookie(
         port,
         endpoint + "&after=\{id}",
         cookie,
@@ -201,14 +204,14 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
           ),
         )
       }
-      let (_, first_batch) = @web_testkit.http_get_path_with_cookie(
+      let (_, first_batch) = @http_test.http_get_path_with_cookie(
         port, endpoint, cookie,
       )
       assert_eq(first_batch.split("data-discussion-anchor").count(), 51)
-      let next = @web_testkit.extract_attr(
+      let next = @http_test.extract_attr(
         first_batch, "data-discussion-page", "data-next=\"",
       )
-      let (_, last_batch) = @web_testkit.http_get_path_with_cookie(
+      let (_, last_batch) = @http_test.http_get_path_with_cookie(
         port,
         endpoint + "&after=" + next,
         cookie,
@@ -217,69 +220,5 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
     },
     moondiff=true,
     diff_executor=executor,
-  )
-}
-
-///|
-async test "View file hides raw blob links on replacement-aware MR pages only" {
-  @web_testkit.with_repository_test_app(
-    (port, pool, root, cookie, _) => {
-      let actor = @identity.active_user_by_name(pool, "alice")
-      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-      let scope = @repository.repository_scope(pool, actor, repo)
-      let dir = repo.git_dir(root)
-      let base = @gitops.branch_sha(dir, "master")
-      let head = @test_support.merge_test_commit(
-        dir, "review", base, "Raw source\n",
-      )
-      let mr = @collaboration.create_merge_request(
-        pool, scope, dir, actor, "Review replacements", "", "review", "master", false,
-      )
-      let blob = @gitops.run_git(dir, ["rev-parse", head + ":README.md"])
-        .trim()
-        .to_owned()
-      let replacement_blob = @gitops.merge_git(
-          dir,
-          ["hash-object", "-w", "--stdin"],
-          input="Replacement source\n",
-        )
-        .trim()
-        .to_owned()
-      let tree = @gitops.merge_git(
-          dir,
-          ["mktree"],
-          input="100644 blob \{blob}\tREADME.md\n100644 blob \{blob}\treplacement-only.txt\n",
-        )
-        .trim()
-        .to_owned()
-      let replacement = @gitops.merge_git(dir, [
-          "commit-tree", tree, "-p", base, "-m", "Replacement commit",
-        ])
-        .trim()
-        .to_owned()
-      ignore(@gitops.run_git(dir, ["replace", head, replacement]))
-      ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
-      let (response, html) = @web_testkit.http_get_path_with_cookie(
-        port,
-        "/alice/demo/merge-requests/\{mr.number}?tab=changes&version=1",
-        cookie,
-      )
-      assert_eq(response.code, 200, msg=html)
-      assert_true(html.contains("replacement-only.txt"))
-      assert_true(html.contains("data-repo-url=\"\""))
-      assert_false(html.contains(">View file</a>"))
-      let (response, commit) = @web_testkit.http_get_path_with_cookie(
-        port,
-        "/alice/demo/commit/\{head}?fixed=1",
-        cookie,
-      )
-      assert_eq(response.code, 200, msg=commit)
-      assert_false(commit.contains("replacement-only.txt"))
-      assert_true(commit.contains("data-repo-url=\"/alice/demo\""))
-      assert_true(
-        commit.contains("href=\"/alice/demo/blob/\{head}/README.md\""),
-      )
-    },
-    moondiff=true,
   )
 }

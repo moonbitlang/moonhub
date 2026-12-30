@@ -20,12 +20,10 @@ import {
 import {
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/pipeline",
-  "moonbitlang/core/json",
-  "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/test_support",
+  "hackwaly/moonhub_server/web/assembly",
+  "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
-  "moonbitlang/async/http",
-  "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"
 
 supported_targets = "native"

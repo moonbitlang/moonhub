@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/web/assembly",
   "hackwaly/moonhub_server/web/views/releases" @release_views,
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_server/storage",
@@ -19,7 +20,6 @@ import {
   "hackwaly/moonhub_server/mail",
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/repository",
-  "hackwaly/moonhub_server/web/assets" @web_assets,
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/git_http",
   "hackwaly/moonhub_server/web/views/account" @account_views,
@@ -43,6 +43,7 @@ import {
 }
 
 import {
+  "hackwaly/moonhub_server/web/assets" @web_assets,
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_runner_runtime/runner",
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
@@ -50,6 +51,16 @@ import {
   "moonbitlang/async/process",
   "moonbitlang/core/json",
   "hackwaly/moonhub_server/database/test_support" @db_test,
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
+  "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
+  "hackwaly/moonhub_server/web/testkit/browser" @browser_test,
+  "hackwaly/moonhub_runner_protocol/pipeline/protocol",
+  "hackwaly/moonhub_server/web/spa",
+  "hackwaly/moonhub_server/ssh",
+  "moonbitlang/core/encoding/base64",
+  "hackwaly/moonhub_server/web/api/common",
+  "moonbitlang/core/encoding/utf8",
+  "hackwaly/moonhub_api/v1",
 } for "wbtest"
 
 supported_targets = "native"

@@ -1,6 +1,6 @@
 ///|
 async test "runner LFS transfer reads only pinned repository objects" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(runner_test_module, (port, pool, root, _) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let git_dir = repo.git_dir(root)
     let oid = "e496992690d3de8d9db6e3551e06399a74788b30ae6d40a7ceb844892c4c5ee3"
@@ -90,7 +90,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
     })
     let endpoint = "/dependencies/source-lfs"
     let request : Json = { "repository": repo.path(), "ref": run.commit_sha }
-    let (missing, error) = @web_testkit.runner_post_json(
+    let (missing, error) = @http_test.runner_post_json(
       port,
       endpoint,
       request.stringify(),
@@ -104,7 +104,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
     ]
     for request in denied_requests {
       assert_eq(
-        @web_testkit.runner_post_json(
+        @http_test.runner_post_json(
           port,
           endpoint,
           request.stringify(),
@@ -114,7 +114,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
       )
     }
     assert_eq(
-      @web_testkit.runner_post_json(port, endpoint, request.stringify()).0,
+      @http_test.runner_post_json(port, endpoint, request.stringify()).0,
       401,
     )
     for
@@ -217,7 +217,7 @@ async test "runner LFS transfer reads only pinned repository objects" {
       _ => fail("streamed an LFS object after its attempt was cancelled")
     }
     assert_eq(
-      @web_testkit.runner_post_json(
+      @http_test.runner_post_json(
         port,
         endpoint,
         request.stringify(),

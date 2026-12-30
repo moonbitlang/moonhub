@@ -1,6 +1,6 @@
 ///|
 async test "variable API exposes readable values and protects revision-bound mutations" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, alice, "read", "read", 1)
@@ -11,17 +11,11 @@ async test "variable API exposes readable values and protects revision-bound mut
     let route = "/repos/alice/demo/variables/region"
     let body : Json = { "value": "ap-northeast-1", "version": "0" }
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        read,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, read, Some(body), prefix="/-/api/v1").0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route,
         outsider,
@@ -30,7 +24,7 @@ async test "variable API exposes readable values and protects revision-bound mut
       ).0,
       404,
     )
-    let (status, saved) = @web_testkit.api_request(
+    let (status, saved) = @http_test.api_request(
       port,
       route,
       write,
@@ -47,7 +41,7 @@ async test "variable API exposes readable values and protects revision-bound mut
       } else {
       fail("missing readable variable")
     }
-    let (listed, values) = @web_testkit.api_request(
+    let (listed, values) = @http_test.api_request(
       port,
       "/repos/alice/demo/variables",
       read,
@@ -57,16 +51,10 @@ async test "variable API exposes readable values and protects revision-bound mut
     assert_eq(listed, 200)
     assert_true(values.stringify().contains("ap-northeast-1"))
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        write,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, write, Some(body), prefix="/-/api/v1").0,
       409,
     )
-    let (updated, empty) = @web_testkit.api_request(
+    let (updated, empty) = @http_test.api_request(
       port,
       route,
       write,
@@ -78,7 +66,7 @@ async test "variable API exposes readable values and protects revision-bound mut
       fail("empty value rejected")
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/delete",
         write,
@@ -88,7 +76,7 @@ async test "variable API exposes readable values and protects revision-bound mut
       409,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         route + "/delete",
         write,
@@ -98,7 +86,7 @@ async test "variable API exposes readable values and protects revision-bound mut
       200,
     )
     assert_true(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/variables",
         read,
@@ -113,14 +101,14 @@ async test "variable API exposes readable values and protects revision-bound mut
 
 ///|
 async test "variable API carries maximum escaped UTF8 values and bounds wrappers" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(pool, actor, "vars", "write", 1)
     // JSON control escaping expands each byte sixfold, above the default body limit.
     let value = "\u{0001}".repeat(40000) + "x".repeat(9152)
     let body : Json = { "value": value, "version": "0" }
     assert_true(@utf8.encode(body.stringify()).length() > 65536)
-    let (status, result) = @web_testkit.api_request(
+    let (status, result) = @http_test.api_request(
       port,
       "/repos/alice/demo/variables/PAYLOAD",
       token,
@@ -133,7 +121,7 @@ async test "variable API carries maximum escaped UTF8 values and bounds wrappers
     }
     assert_eq(actual, value)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/variables/PAYLOAD",
         token,
@@ -142,7 +130,7 @@ async test "variable API carries maximum escaped UTF8 values and bounds wrappers
       ).0,
       400,
     )
-    let (oversized, error) = @web_testkit.api_request(
+    let (oversized, error) = @http_test.api_request(
       port,
       "/repos/alice/demo/variables/PAYLOAD",
       token,

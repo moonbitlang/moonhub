@@ -6,7 +6,7 @@ async fn mirror_request(
   body? : Json,
   status~ : Int32 = 200,
 ) -> Json {
-  let (code, response) = @web_testkit.api_request(
+  let (code, response) = @http_test.api_request(
     port,
     "/repos/alice/demo/mirrors" + path,
     token,
@@ -35,8 +35,9 @@ async test "mirror API protects keys and enforces management, token scopes, vers
       "'\n",
       permission=0o700,
     )
-    @web_testkit.with_ssh_settings_app(
-      (port, pool, _, _, _) => {
+    @web_testkit.with_server(
+      native_test_module,
+      (port, pool, _) => {
         let alice = @identity.active_user_by_name(pool, "alice")
         let bob = @identity.active_user_by_name(pool, "bob")
         let read = @identity.create_access_token(pool, alice, "read", "read", 1)
@@ -229,8 +230,9 @@ async test "mirror API protects keys and enforces management, token scopes, vers
 ///|
 async test "mirror API checks revocation after authentication before writing" {
   let started = @async.Semaphore(1, initial_value=0)
-  @web_testkit.with_repository_test_app(
-    (port, pool, _, _, _) => {
+  @web_testkit.with_server(
+    native_test_module,
+    (port, pool, _) => {
       let alice = @identity.active_user_by_name(pool, "alice")
       let token = @identity.create_access_token(
         pool, alice, "write", "write", 1,

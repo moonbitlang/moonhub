@@ -1,6 +1,6 @@
 ///|
 async test "MCP repository tools share namespace permissions and provisioning metadata" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
@@ -85,7 +85,7 @@ async test "MCP repository tools share namespace permissions and provisioning me
 
 ///|
 async test "MCP repository content tools all support read tokens" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let reader = @identity.create_access_token(pool, alice, "reader", "read", 1)

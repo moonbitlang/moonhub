@@ -9,7 +9,9 @@ import {
 
 import {
   "hackwaly/moonhub_server/gitops",
-  "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
+  "hackwaly/moonhub_server/web/testkit/page" @page_test,
+  "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
 } for "wbtest"
 
 supported_targets = "native"

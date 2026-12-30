@@ -1,0 +1,22 @@
+// Generated file, DON'T EDIT IT
+package "hackwaly/moonhub_server/web/testkit/page"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/web/testkit",
+  "moonbitlang/moonback",
+}
+
+// Values
+pub fn pages(@moonback.Module) -> @moonback.Module
+
+pub async fn with_test_app(@moonback.Module, async (Int32, @database.Database, @testkit.TestSessions) -> Unit, addresses? : @repository.SshAddressConfig, repo_root? : String, import_config? : @repository.RepoImportConfig?, mirror_config? : @repository.MirrorConfig) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

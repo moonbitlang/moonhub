@@ -4,7 +4,7 @@ async fn deploy_form_token(
   cookie : @http.Cookie,
   repo~ : String = "alice/demo",
 ) -> String {
-  let (response, body) = @web_testkit.http_get_path_with_cookie(
+  let (response, body) = @http_test.http_get_path_with_cookie(
     port,
     "/\{repo}/settings/deploy-keys/new",
     cookie,
@@ -13,15 +13,16 @@ async fn deploy_form_token(
   assert_true(response.headers.get("cache-control") is Some("no-store"))
   assert_true(response.headers.get("x-frame-options") is Some("DENY"))
   assert_false(body.contains("value=\"1\" checked"))
-  @web_testkit.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+  @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
 }
 
 ///|
 async test "repository deploy key forms create change permissions and revoke with audit" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+  @page_test.with_test_app(deploy_keys_module, (port, pool, sessions) => {
+    let alice = sessions.alice
     let route = "/alice/demo/settings/deploy-keys"
     let token = deploy_form_token(port, alice)
-    let (created, _) = @web_testkit.http_post_path_with_cookie(
+    let (created, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "csrf_token=\{token}&title=Production&public_key=" +
@@ -34,7 +35,7 @@ async test "repository deploy key forms create change permissions and revoke wit
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let key = @ssh.repository_deploy_keys(pool, actor, repo)[0]
     assert_false(key.write_access)
-    let (listed, body) = @web_testkit.http_get_path_with_cookie(
+    let (listed, body) = @http_test.http_get_path_with_cookie(
       port, route, alice,
     )
     assert_eq(listed.code, 200)
@@ -50,7 +51,7 @@ async test "repository deploy key forms create change permissions and revoke wit
       assert_true(body.contains(text))
     }
     for (value, write) in [("&write_access=1", true), ("", false)] {
-      let (saved, _) = @web_testkit.http_post_path_with_cookie(
+      let (saved, _) = @http_test.http_post_path_with_cookie(
         port,
         "\{route}/\{key.id}/access",
         "csrf_token=\{token}" + value,
@@ -62,7 +63,7 @@ async test "repository deploy key forms create change permissions and revoke wit
         write,
       )
     }
-    let (confirmation, _) = @web_testkit.http_get_path_with_cookie(
+    let (confirmation, _) = @http_test.http_get_path_with_cookie(
       port,
       "\{route}/\{key.id}/revoke",
       alice,
@@ -71,18 +72,18 @@ async test "repository deploy key forms create change permissions and revoke wit
     assert_true(
       @ssh.repository_deploy_keys(pool, actor, repo)[0].revoked_at is None,
     )
-    let (revoked, _) = @web_testkit.http_post_path_with_cookie(
+    let (revoked, _) = @http_test.http_post_path_with_cookie(
       port,
       "\{route}/\{key.id}/revoke",
       "csrf_token=\{token}",
       alice,
     )
     assert_eq(revoked.code, 303)
-    let (_, body) = @web_testkit.http_get_path_with_cookie(port, route, alice)
+    let (_, body) = @http_test.http_get_path_with_cookie(port, route, alice)
     assert_true(body.contains("Revoked"))
     assert_false(body.contains("Edit access for Production"))
     for action in ["access", "revoke"] {
-      let (response, _) = @web_testkit.http_post_path_with_cookie(
+      let (response, _) = @http_test.http_post_path_with_cookie(
         port,
         "\{route}/\{key.id}/\{action}",
         "csrf_token=\{token}",
@@ -95,7 +96,10 @@ async test "repository deploy key forms create change permissions and revoke wit
 
 ///|
 async test "deploy key HTTP authorization is scoped to manager repository and session" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, bob, admin) => {
+  @page_test.with_test_app(deploy_keys_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
+    let admin = sessions.admin
     let route = "/alice/demo/settings/deploy-keys"
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -108,9 +112,9 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
     )
     let token = deploy_form_token(port, alice)
     for suffix in ["", "/new", "/\{id}/access", "/\{id}/revoke"] {
-      let (anonymous, _) = @web_testkit.http_get_path(port, route + suffix)
+      let (anonymous, _) = @http_test.http_get_path(port, route + suffix)
       assert_eq(anonymous.code, 303)
-      let (other, body) = @web_testkit.http_get_path_with_cookie(
+      let (other, body) = @http_test.http_get_path_with_cookie(
         port,
         route + suffix,
         bob,
@@ -119,21 +123,21 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
       assert_false(body.contains("Private title"))
     }
     for suffix in ["", "/\{id}/access", "/\{id}/revoke"] {
-      let (missing_csrf, _) = @web_testkit.http_post_path_with_cookie(
+      let (missing_csrf, _) = @http_test.http_post_path_with_cookie(
         port,
         route + suffix,
         "",
         alice,
       )
       assert_eq(missing_csrf.code, 403)
-      let (other, _) = @web_testkit.http_post_path_with_cookie(
+      let (other, _) = @http_test.http_post_path_with_cookie(
         port,
         route + suffix,
         "csrf_token=\{token}",
         bob,
       )
       assert_eq(other.code, 404)
-      let (wrong_session, _) = @web_testkit.http_post_path_with_cookie(
+      let (wrong_session, _) = @http_test.http_post_path_with_cookie(
         port,
         route + suffix,
         "csrf_token=\{token}",
@@ -144,35 +148,35 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
     let other_token = deploy_form_token(port, alice, repo="alice/public")
     for action in ["access", "revoke"] {
       let path = "/alice/public/settings/deploy-keys/\{id}/\{action}"
-      let (cross_token, _) = @web_testkit.http_post_path_with_cookie(
+      let (cross_token, _) = @http_test.http_post_path_with_cookie(
         port,
         path,
         "csrf_token=\{token}",
         alice,
       )
       assert_eq(cross_token.code, 403)
-      let (cross_repo, _) = @web_testkit.http_post_path_with_cookie(
+      let (cross_repo, _) = @http_test.http_post_path_with_cookie(
         port,
         path,
         "csrf_token=\{other_token}",
         alice,
       )
       assert_eq(cross_repo.code, 404)
-      let (other, _) = @web_testkit.http_get_path_with_cookie(port, path, alice)
+      let (other, _) = @http_test.http_get_path_with_cookie(port, path, alice)
       assert_eq(other.code, 404)
     }
-    let (public, _) = @web_testkit.http_get_path_with_cookie(
+    let (public, _) = @http_test.http_get_path_with_cookie(
       port, "/alice/public/settings/deploy-keys", bob,
     )
     assert_eq(public.code, 403)
     ignore(@db_test.add_bob_to_alice(pool))
-    let (member_response, _) = @web_testkit.http_get_path_with_cookie(
+    let (member_response, _) = @http_test.http_get_path_with_cookie(
       port, route, bob,
     )
     assert_eq(member_response.code, 403)
     @db_test.set_team_role(pool, 1L, @db_test.bob_id, "admin")
     let bob_token = deploy_form_token(port, bob)
-    let (saved, _) = @web_testkit.http_post_path_with_cookie(
+    let (saved, _) = @http_test.http_post_path_with_cookie(
       port,
       "\{route}/\{id}/access",
       "csrf_token=\{bob_token}&write_access=1",
@@ -185,7 +189,8 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
 
 ///|
 async test "deploy key forms redact private keys escape names and reject invalid modes and collisions" {
-  @web_testkit.with_ssh_settings_app((port, pool, alice, _, _) => {
+  @page_test.with_test_app(deploy_keys_module, (port, pool, sessions) => {
+    let alice = sessions.alice
     let token = deploy_form_token(port, alice)
     let route = "/alice/demo/settings/deploy-keys"
     let prefix = "csrf_token=\{token}&title=Production&public_key="
@@ -193,7 +198,7 @@ async test "deploy key forms redact private keys escape names and reject invalid
       key in [
         "invalid", "-----BEGIN%20OPENSSH%20PRIVATE%20KEY-----%0Asecret-must-not-leak",
       ] {
-      let (response, body) = @web_testkit.http_post_path_with_cookie(
+      let (response, body) = @http_test.http_post_path_with_cookie(
         port,
         route,
         prefix + key,
@@ -207,14 +212,14 @@ async test "deploy key forms redact private keys escape names and reject invalid
       old=" ",
       new="%20",
     )
-    let (mode, _) = @web_testkit.http_post_path_with_cookie(
+    let (mode, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       prefix + public_key + "&write_access=admin",
       alice,
     )
     assert_eq(mode.code, 400)
-    let (large, _) = @web_testkit.http_post_path_with_cookie(
+    let (large, _) = @http_test.http_post_path_with_cookie(
       port,
       route,
       "x".repeat(65537),
@@ -241,7 +246,7 @@ async test "deploy key forms redact private keys escape names and reject invalid
       @ssh.parse_ssh_public_key(@test_support.test_ssh_public_key),
     )
     for suffix in ["", "/\{id}/access", "/\{id}/revoke"] {
-      let (_, body) = @web_testkit.http_get_path_with_cookie(
+      let (_, body) = @http_test.http_get_path_with_cookie(
         port,
         route + suffix,
         alice,
@@ -249,7 +254,7 @@ async test "deploy key forms redact private keys escape names and reject invalid
       assert_true(body.contains("&lt;img"))
       assert_false(body.contains("<img"))
     }
-    let (duplicate, body) = @web_testkit.http_post_path_with_cookie(
+    let (duplicate, body) = @http_test.http_post_path_with_cookie(
       port,
       route,
       prefix + public_key,
@@ -257,7 +262,7 @@ async test "deploy key forms redact private keys escape names and reject invalid
     )
     assert_eq(duplicate.code, 400)
     assert_true(body.contains("already registered"))
-    let (bad_mode, _) = @web_testkit.http_post_path_with_cookie(
+    let (bad_mode, _) = @http_test.http_post_path_with_cookie(
       port,
       "\{route}/\{id}/access",
       "csrf_token=\{token}&write_access=admin",

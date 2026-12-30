@@ -1,52 +1,17 @@
 ///|
-async test "production browser hides unregistered and unauthorized repositories" {
-  @web_testkit.with_production_test_app((_, port, pool) => {
-    let key = @identity.hash_password("sshBrowserPassword")
-    {
-      let _ = @db_test.seed_browser_user(pool, key)
-      let _ = @db_test.seed_browser_team(pool)
-      let _ = @db_test.seed_browser_repository(pool)
-    }
-    let cookie = @web_testkit.login_test_user(
-      port, "ssh_browser", "sshBrowserPassword",
-    )
-    let (index_response, index) = @web_testkit.http_get_path_with_cookie(
-      port, "/", cookie,
-    )
-    assert_eq(index_response.code, 200)
-    assert_true(!index.contains("alice/demo"))
-    let (denied, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo", cookie,
-    )
-    assert_eq(denied.code, 404)
-    {
-      let _ = @db_test.publish_repositories(pool)
-    }
-    let (allowed, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo", cookie,
-    )
-    assert_eq(allowed.code, 200)
-    {
-      let _ = @db_test.delete_repositories(pool)
-    }
-    let (unregistered, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/demo", cookie,
-    )
-    assert_eq(unregistered.code, 404)
-  })
-}
-
-///|
 async test "unborn repositories show first-push guidance according to SSH access and write permission" {
   let root = @fs.tmpdir(prefix="moonhub-empty-")
   defer @fs.rmdir(root, recursive=true)
-  @web_testkit.with_ssh_settings_app(
-    (port, pool, alice, bob, _) => {
+  @page_test.with_test_app(
+    browser_pages,
+    (port, pool, sessions) => {
+      let alice = sessions.alice
+      let bob = sessions.bob
       let repo : @domain.RepoId = { owner: "alice", name: "empty", }
       let git_dir = repo.git_dir(root)
       let path = "/alice/empty"
       @repository.create_managed_repository(pool, root, repo, "public", false)
-      let (files, body) = @web_testkit.http_get_path_with_cookie(
+      let (files, body) = @http_test.http_get_path_with_cookie(
         port, path, alice,
       )
       assert_eq(files.code, 200)
@@ -61,7 +26,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       assert_true(!body.contains("branch-picker"))
       assert_true(!body.contains("Go to file"))
       assert_true(!body.contains("file-table"))
-      let (commits, body) = @web_testkit.http_get_path_with_cookie(
+      let (commits, body) = @http_test.http_get_path_with_cookie(
         port,
         path + "/commits",
         alice,
@@ -70,7 +35,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       assert_true(body.contains("No commits."))
       for invalid in [path + "?rev=missing", path + "/tree/missing"] {
         assert_eq(
-          @web_testkit.http_get_path_with_cookie(port, invalid, alice).0.code,
+          @http_test.http_get_path_with_cookie(port, invalid, alice).0.code,
           404,
         )
       }
@@ -81,8 +46,8 @@ async test "unborn repositories show first-push guidance according to SSH access
       let url = "ssh://git@git.example.com:12222/alice/empty.git"
       for
         (response, body) in [
-          @web_testkit.http_get_path(port, path),
-          @web_testkit.http_get_path_with_cookie(port, path, bob),
+          @http_test.http_get_path(port, path),
+          @http_test.http_get_path_with_cookie(port, path, bob),
         ] {
         assert_eq(response.code, 200)
         assert_true(body.contains("Waiting for the first commit."))
@@ -93,7 +58,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       ignore(
         @gitops.run_git(git_dir, ["symbolic-ref", "HEAD", "refs/tags/unborn"]),
       )
-      let (fallback, body) = @web_testkit.http_get_path_with_cookie(
+      let (fallback, body) = @http_test.http_get_path_with_cookie(
         port, path, alice,
       )
       assert_eq(fallback.code, 200)
@@ -106,9 +71,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       let branch_ref = "refs/heads/\{branch}"
       ignore(@gitops.run_git(git_dir, ["symbolic-ref", "HEAD", branch_ref]))
       ignore(@db_test.add_bob_to_alice(pool))
-      let (writer, body) = @web_testkit.http_get_path_with_cookie(
-        port, path, bob,
-      )
+      let (writer, body) = @http_test.http_get_path_with_cookie(port, path, bob)
       assert_eq(writer.code, 200)
       assert_true(
         body.contains("<a href=\"/-/settings/ssh-keys\">SSH keys</a>"),
@@ -126,7 +89,7 @@ async test "unborn repositories show first-push guidance according to SSH access
           "HEAD:\{branch_ref}",
         ]),
       )
-      let (first_push, body) = @web_testkit.http_get_path_with_cookie(
+      let (first_push, body) = @http_test.http_get_path_with_cookie(
         port, path, bob,
       )
       assert_eq(first_push.code, 200)
@@ -138,7 +101,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       let pushed = @gitops.commit_at_ref(git_dir, "HEAD").unwrap()
       let endpoint = "\{path}/-/browse/\{pushed}/count?repo_id=\{scope.id.to_string()}"
       assert_true(body.contains(endpoint))
-      let (response, count) = @web_testkit.http_get_path_with_cookie(
+      let (response, count) = @http_test.http_get_path_with_cookie(
         port, endpoint, bob,
       )
       assert_eq(response.code, 200)
@@ -152,7 +115,7 @@ async test "unborn repositories show first-push guidance according to SSH access
         .trim()
         .to_owned()
       ignore(@gitops.run_git(git_dir, ["update-ref", branch_ref, commit]))
-      let (empty_tree, body) = @web_testkit.http_get_path_with_cookie(
+      let (empty_tree, body) = @http_test.http_get_path_with_cookie(
         port, path, bob,
       )
       assert_eq(empty_tree.code, 200)
@@ -161,7 +124,7 @@ async test "unborn repositories show first-push guidance according to SSH access
       assert_true(!body.contains("repository-first-push"))
       let endpoint = "\{path}/-/browse/\{commit}/count?repo_id=\{scope.id.to_string()}"
       assert_true(body.contains(endpoint))
-      let (response, count) = @web_testkit.http_get_path_with_cookie(
+      let (response, count) = @http_test.http_get_path_with_cookie(
         port, endpoint, bob,
       )
       assert_eq(response.code, 200)
@@ -173,7 +136,13 @@ async test "unborn repositories show first-push guidance according to SSH access
 
 ///|
 async test "dangling defaults preserve repository pages without changing HEAD" {
-  @web_testkit.with_repository_test_app((port, _, root, cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(browser_pages), (
+    port,
+    _,
+    root,
+    sessions,
+  ) => {
+    let cookie = sessions.alice
     let git_dir = root + "/alice/demo.git"
     let sha = @gitops.run_git(git_dir, ["rev-parse", "master"])
       .trim()
@@ -188,7 +157,7 @@ async test "dangling defaults preserve repository pages without changing HEAD" {
       @gitops.run_git(git_dir, ["symbolic-ref", "HEAD", "refs/heads/main"]),
     )
     for route in ["/alice/demo", "/alice/demo/tree", "/alice/demo/commits"] {
-      let (response, body) = @web_testkit.http_get_path_with_cookie(
+      let (response, body) = @http_test.http_get_path_with_cookie(
         port, route, cookie,
       )
       assert_eq(response.code, 200, msg=body)
@@ -205,7 +174,7 @@ async test "dangling defaults preserve repository pages without changing HEAD" {
         assert_true(body.contains("README.md"))
       }
     }
-    let (file, body) = @web_testkit.http_get_path_with_cookie(
+    let (file, body) = @http_test.http_get_path_with_cookie(
       port, "/alice/demo/blob/feature/selfhost/README.md", cookie,
     )
     assert_eq(file.code, 200)
@@ -215,7 +184,7 @@ async test "dangling defaults preserve repository pages without changing HEAD" {
         "/alice/demo?rev=missing", "/alice/demo/tree/missing", "/alice/demo/commits?rev=missing",
       ] {
       assert_eq(
-        @web_testkit.http_get_path_with_cookie(port, route, cookie).0.code,
+        @http_test.http_get_path_with_cookie(port, route, cookie).0.code,
         404,
       )
     }
@@ -231,12 +200,12 @@ async test "dangling defaults preserve repository pages without changing HEAD" {
         "update-ref", "-d", "refs/heads/feature/selfhost",
       ]),
     )
-    let (files, files_body) = @web_testkit.http_get_path_with_cookie(
+    let (files, files_body) = @http_test.http_get_path_with_cookie(
       port, "/alice/demo", cookie,
     )
     assert_eq(files.code, 200)
     assert_true(files_body.contains("This repository is empty"))
-    let (commits, commits_body) = @web_testkit.http_get_path_with_cookie(
+    let (commits, commits_body) = @http_test.http_get_path_with_cookie(
       port, "/alice/demo/commits", cookie,
     )
     assert_eq(commits.code, 200)

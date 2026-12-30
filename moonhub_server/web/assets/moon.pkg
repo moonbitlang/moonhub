@@ -7,9 +7,9 @@ import {
 }
 
 import {
-  "hackwaly/moonhub_server/web/testkit" @web_testkit,
   "moonbitlang/async",
   "moonbitlang/async/http",
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
 } for "wbtest"
 
 supported_targets = "native"

@@ -1,34 +1,32 @@
 ///|
 async test "a site registration code is required and is redeemed only after email verification" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
     let code = @db_test.seed_registration_code(pool)
-    let (login, page) = @web_testkit.http_get_path(port, "/-/login")
+    let (login, page) = @http_test.http_get_path(port, "/-/login")
     assert_eq(login.code, 200)
     assert_true(page.contains("href=\"/-/register\">Create an account</a>"))
-    let (start, page) = @web_testkit.http_get_path(port, "/-/register")
+    let (start, page) = @http_test.http_get_path(port, "/-/register")
     assert_eq(start.code, 200)
     assert_eq(start.headers.get("cache-control"), Some("no-store"))
     let browser = start.cookies[0]
-    let csrf = @web_testkit.extract_attr(
-      page, "name=\"csrf_token\"", "value=\"",
-    )
+    let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
     for
       (form, status) in [
         ("code=\{code}&email=guest@example.com", 403),
         ("csrf_token=\{csrf}&code=invalid&email=guest@example.com", 400),
       ] {
-      let (response, _) = @web_testkit.http_post_path_with_cookie(
+      let (response, _) = @http_test.http_post_path_with_cookie(
         port, "/-/register", form, browser,
       )
       assert_eq(response.code, status)
     }
     let request = "csrf_token=\{csrf}&code=\{code}&email=GUEST%40EXAMPLE.COM"
-    let (sent, _) = @web_testkit.http_post_path_with_cookie(
+    let (sent, _) = @http_test.http_post_path_with_cookie(
       port, "/-/register", request, browser,
     )
     assert_eq(sent.code, 303)
     assert_eq(sent.headers.get("location"), Some("/-/register/verify"))
-    let (limited, _) = @web_testkit.http_post_path_with_cookie(
+    let (limited, _) = @http_test.http_post_path_with_cookie(
       port, "/-/register", request, browser,
     )
     assert_eq(limited.code, 400)
@@ -39,7 +37,7 @@ async test "a site registration code is required and is redeemed only after emai
       let start = body.find("code is ").unwrap() + "code is ".length()
       body[start:start + 32].to_owned()
     }
-    let (verify, html) = @web_testkit.http_get_path_with_cookie(
+    let (verify, html) = @http_test.http_get_path_with_cookie(
       port, "/-/register/verify", browser,
     )
     assert_eq(verify.code, 200)
@@ -47,21 +45,21 @@ async test "a site registration code is required and is redeemed only after emai
     assert_true(!html.contains(code))
     assert_true(!html.contains(verification_code))
     let form = "csrf_token=\{csrf}&password=PermanentPassword123&display_name=Guest"
-    let (wrong_code, _) = @web_testkit.http_post_path_with_cookie(
+    let (wrong_code, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/register/verify",
       form + "&username=guest&verification_code=wrong",
       browser,
     )
     assert_eq(wrong_code.code, 400)
-    let (collision, _) = @web_testkit.http_post_path_with_cookie(
+    let (collision, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/register/verify",
       form + "&username=workshop&verification_code=\{verification_code}",
       browser,
     )
     assert_eq(collision.code, 400)
-    let (registered, _) = @web_testkit.http_post_path_with_cookie(
+    let (registered, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/register/verify",
       form + "&username=guest&verification_code=\{verification_code}",
@@ -86,7 +84,7 @@ async test "a site registration code is required and is redeemed only after emai
       )
       is Some(_),
     )
-    let (used, _) = @web_testkit.http_post_path_with_cookie(
+    let (used, _) = @http_test.http_post_path_with_cookie(
       port, "/-/register", request, browser,
     )
     assert_eq(used.code, 400)

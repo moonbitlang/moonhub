@@ -1,6 +1,6 @@
 ///|
 async test "HTTP login accepts usernames and emails and preserves only the identifier on failure" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
     let password = "LoginPassword123"
     {
       let _ = @db_test.set_alice_work_credentials(
@@ -8,12 +8,12 @@ async test "HTTP login accepts usernames and emails and preserves only the ident
         @identity.hash_password(password),
       )
     }
-    let (response, body) = @web_testkit.http_get_path(port, "/-/login")
+    let (response, body) = @http_test.http_get_path(port, "/-/login")
     assert_eq(response.code, 200)
     assert_true(body.contains("Username or email"))
     assert_true(body.contains("autocomplete=\"username\""))
     for identifier in ["alice", "%20ALICE%2BWORK%40EXAMPLE.COM%20"] {
-      let cookie = @web_testkit.login_test_user(port, identifier, password)
+      let cookie = @http_test.login_test_user(port, identifier, password)
       assert_eq(
         @identity.lookup_session_user(pool, cookie.value).unwrap().name_key,
         "alice",
@@ -56,7 +56,7 @@ async test "HTTP login accepts usernames and emails and preserves only the ident
 
 ///|
 async test "HTTP email login for invitations still requires activation" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
     let password = "InvitationPassword123"
     {
       let _ = @db_test.seed_login_invitation(
@@ -64,7 +64,7 @@ async test "HTTP email login for invitations still requires activation" {
         @identity.hash_password(password),
       )
     }
-    let cookie = @web_testkit.login_test_user(
+    let cookie = @http_test.login_test_user(
       port, "GUEST%40EXAMPLE.COM", password,
     )
     assert_eq(
@@ -72,20 +72,18 @@ async test "HTTP email login for invitations still requires activation" {
       41L,
     )
     assert_true(@identity.lookup_session_user(pool, cookie.value) is None)
-    let (response, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/", cookie,
-    )
+    let (response, _) = @http_test.http_get_path_with_cookie(port, "/", cookie)
     assert_eq(response.code, 303)
     assert_true(response.headers.get("location") is Some("/-/change-password"))
     let code = @db_test.seed_registration_code(pool)
-    let (response, _) = @web_testkit.http_post_path_with_cookie(
+    let (response, _) = @http_test.http_post_path_with_cookie(
       port,
       "/-/change-password",
       "new_password=PermanentPassword123&confirm_password=PermanentPassword123&registration_code=\{code}",
       cookie,
     )
     assert_eq(response.code, 303)
-    let permanent = @web_testkit.login_test_user(
+    let permanent = @http_test.login_test_user(
       port, "guest%40example.com", "PermanentPassword123",
     )
     assert_eq(
@@ -157,7 +155,7 @@ test "login rate limiter throttles per account and per IP with bounded buckets" 
 
 ///|
 async test "HTTP login rate limits repeated failures and isolates other accounts" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
     let password = "RateLimitPassword123"
     {
       let _ = @db_test.set_fixture_password(
@@ -177,7 +175,7 @@ async test "HTTP login rate limits repeated failures and isolates other accounts
       let _ = client.read_all()
       assert_eq(response.code, 401)
     }
-    let ok_cookie = @web_testkit.login_test_user(port, "alice", password)
+    let ok_cookie = @http_test.login_test_user(port, "alice", password)
     assert_eq(
       @identity.lookup_session_user(pool, ok_cookie.value).unwrap().name_key,
       "alice",
@@ -212,7 +210,7 @@ async test "HTTP login rate limits repeated failures and isolates other accounts
     assert_true(throttled_body.contains("value=\"ALICE\""))
     assert_true(!throttled_body.contains(password))
     // Another user behind the same IP can still sign in normally.
-    let bob_cookie = @web_testkit.login_test_user(port, "bob", password)
+    let bob_cookie = @http_test.login_test_user(port, "bob", password)
     assert_eq(
       @identity.lookup_session_user(pool, bob_cookie.value).unwrap().name_key,
       "bob",

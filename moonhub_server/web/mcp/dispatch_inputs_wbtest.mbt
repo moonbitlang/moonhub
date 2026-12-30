@@ -60,7 +60,7 @@ test "MCP dispatch schema allows only a bounded scalar input object" {
 
 ///|
 async test "MCP create run preserves typed dispatch input values" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let execute = @identity.create_access_token(
       pool, actor, "dispatch", "execute", 1,
@@ -144,7 +144,7 @@ async test "MCP create run preserves typed dispatch input values" {
 
 ///|
 async test "MCP transports the maximum UTF8 dispatch payload with bounded tool-specific overhead" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, actor, "dispatch", "execute", 1,
@@ -160,7 +160,7 @@ async test "MCP transports the maximum UTF8 dispatch payload with bounded tool-s
     let value = "文".repeat(remaining / 3) + "a".repeat(remaining % 3)
     let inputs : Json = { "payload": value }
     assert_eq(@utf8.encode(inputs.stringify()).length(), 65535)
-    let request = mcp_request("tools/call", {
+    let request = @http_test.mcp_request("tools/call", {
       "name": "moonhub_create_run",
       "arguments": {
         "repository": "alice/demo",
@@ -170,7 +170,7 @@ async test "MCP transports the maximum UTF8 dispatch payload with bounded tool-s
       },
     })
     assert_true(@utf8.encode(request.stringify()).length() > 65536)
-    let (created, run) = mcp_http(port, token, request)
+    let (created, run) = @http_test.mcp_http(port, token, request)
     assert_eq(created, 200)
     assert_true(
       run
@@ -206,7 +206,7 @@ async test "MCP transports the maximum UTF8 dispatch payload with bounded tool-s
       error
       is { "error": { "message": String("request body is too large"), .. }, .. },
     )
-    let request = mcp_request("tools/call", {
+    let request = @http_test.mcp_request("tools/call", {
       "name": "moonhub_get_user",
       "arguments": {},
     }).stringify()

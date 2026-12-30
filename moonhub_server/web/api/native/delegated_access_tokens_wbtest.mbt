@@ -1,6 +1,6 @@
 ///|
 async test "repository tokens restrict scope and stop working after parent revocation" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(native_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(pool, alice, "issuer", "write", 1)
     let parent_id = @identity.access_tokens(pool, alice)[0].id
@@ -12,16 +12,10 @@ async test "repository tokens restrict scope and stop working after parent revoc
       "minutes": "60",
     }
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        read,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, read, Some(body), prefix="/-/api/v1").0,
       403,
     )
-    let (status, issued) = @web_testkit.api_request(
+    let (status, issued) = @http_test.api_request(
       port,
       route,
       write,
@@ -42,7 +36,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
     }
     assert_true(@identity.valid_repository_token(child))
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo",
         child,
@@ -52,7 +46,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/file?path=README.md",
         child,
@@ -62,7 +56,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/mrs",
         child,
@@ -72,7 +66,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
       200,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/public",
         child,
@@ -82,7 +76,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
       404,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/public/issues",
         child,
@@ -92,11 +86,11 @@ async test "repository tokens restrict scope and stop working after parent revoc
       404,
     )
     assert_eq(
-      @web_testkit.api_request(port, "/user", child, None, prefix="/-/api/v1").0,
+      @http_test.api_request(port, "/user", child, None, prefix="/-/api/v1").0,
       401,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/branch-protection",
         child,
@@ -106,7 +100,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
       401,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/runs",
         child,
@@ -116,16 +110,10 @@ async test "repository tokens restrict scope and stop working after parent revoc
       401,
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        route,
-        child,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, route, child, Some(body), prefix="/-/api/v1").0,
       401,
     )
-    let (status, issue) = @web_testkit.api_request(
+    let (status, issue) = @http_test.api_request(
       port,
       "/repos/alice/demo/issues",
       child,
@@ -135,7 +123,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
     assert_eq(status, 200)
     assert_true(issue is { "number": String("1"), .. })
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/issues/1/comment",
         child,
@@ -146,7 +134,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
     )
     @identity.revoke_access_token(pool, alice, parent_id)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/issues",
         child,
@@ -156,7 +144,7 @@ async test "repository tokens restrict scope and stop working after parent revoc
       401,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/issues/1/comment",
         child,
@@ -177,7 +165,7 @@ async fn partial_authenticated_api_request(
   body : String,
   while_reading : async () -> Unit,
 ) -> Int32 {
-  let (response, _) = @web_testkit.partial_body_request(
+  let (response, _) = @http_test.partial_body_request(
     port,
     path,
     body,
@@ -191,8 +179,9 @@ async fn partial_authenticated_api_request(
 ///|
 async test "delegated issue writes recheck parent revocation after the request body" {
   let started = @async.Semaphore(1, initial_value=0)
-  @web_testkit.with_repository_test_app(
-    (port, pool, _, _, _) => {
+  @web_testkit.with_server(
+    native_test_module,
+    (port, pool, _) => {
       let alice = @identity.active_user_by_name(pool, "alice")
       let parent = @identity.create_access_token(
         pool, alice, "issuer", "write", 1,
@@ -216,7 +205,7 @@ async test "delegated issue writes recheck parent revocation after the request b
       let read = @identity.create_access_token(
         pool, alice, "inspector", "read", 1,
       )
-      let (_, issues) = @web_testkit.api_request(
+      let (_, issues) = @http_test.api_request(
         port,
         "/repos/alice/demo/issues",
         read,
@@ -232,14 +221,15 @@ async test "delegated issue writes recheck parent revocation after the request b
 ///|
 async test "delegated issue edits recheck site administrator access before writing" {
   let started = @async.Semaphore(1, initial_value=0)
-  @web_testkit.with_repository_test_app(
-    (port, pool, _, _, _) => {
+  @web_testkit.with_server(
+    native_test_module,
+    (port, pool, _) => {
       let alice = @identity.active_user_by_name(pool, "alice")
       let writer = @identity.create_access_token(
         pool, alice, "writer", "write", 1,
       )
       let issue = "/repos/alice/demo/issues/1"
-      let (status, _) = @web_testkit.api_request(
+      let (status, _) = @http_test.api_request(
         port,
         "/repos/alice/demo/issues",
         writer,
@@ -268,7 +258,7 @@ async test "delegated issue edits recheck site administrator access before writi
         ),
         403,
       )
-      let (_, result) = @web_testkit.api_request(
+      let (_, result) = @http_test.api_request(
         port,
         issue,
         writer,
@@ -279,7 +269,7 @@ async test "delegated issue edits recheck site administrator access before writi
         result is { "issue": { "title": String("Original title"), .. }, .. },
       )
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           issue + "/comment",
           child.token,

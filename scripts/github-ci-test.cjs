@@ -1065,7 +1065,9 @@ test('Development Linux runs the complete native Server graph across shards with
   for (const pkg of ['.', 'repository', 'database', 'collaboration', 'gitops', 'diff/compute',
     'pipeline/workflow', 'pipeline/runtime', 'web/context', 'web/views/auth',
     'web/views/repositories', 'web/views/pipelines', 'web/pipeline_api', 'web/mcp', 'web/git_http',
-    'web/api/common', 'web/api/native', 'web/api/github', 'web', 'web/views/merge_requests']) {
+    'web/api/common', 'web/api/native', 'web/api/github', 'web', 'web/views/merge_requests',
+    'web/testkit/page', 'web/views/account', 'web/views/issues', 'web/views/namespaces',
+    'web/views/releases', 'web/views/notifications', 'web/views/settings', 'web/assets', 'web/ui']) {
     assert.ok(covered.has(pkg), pkg);
   }
   const pipelineFiles = discoverPackageTestFiles(root, 'moonhub_server', 'pipeline').map(file => file.target);

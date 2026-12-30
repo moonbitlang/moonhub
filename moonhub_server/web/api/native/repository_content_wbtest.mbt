@@ -1,6 +1,6 @@
 ///|
 async test "repository content API reads pinned commits with read tokens" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let reader = @identity.create_access_token(pool, alice, "reader", "read", 1)
@@ -34,7 +34,7 @@ async test "repository content API reads pinned commits with read tokens" {
     )
     let path = "/repos/alice/demo/"
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "branches",
         "",
@@ -45,7 +45,7 @@ async test "repository content API reads pinned commits with read tokens" {
     )
     for endpoint in ["branches", "tree", "file?path=README.md", "commits"] {
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           path + endpoint,
           outsider,
@@ -55,7 +55,7 @@ async test "repository content API reads pinned commits with read tokens" {
         404,
       )
     }
-    let (status, branches) = @web_testkit.api_request(
+    let (status, branches) = @http_test.api_request(
       port,
       path + "branches",
       reader,
@@ -94,7 +94,7 @@ async test "repository content API reads pinned commits with read tokens" {
       .to_owned()
     ignore(@gitops.run_git(dir, ["replace", original_blob, alternate_blob]))
     let query = "ref=release%2Fstable&path=src"
-    let (status, tree) = @web_testkit.api_request(
+    let (status, tree) = @http_test.api_request(
       port,
       path + "tree?" + query,
       reader,
@@ -111,7 +111,7 @@ async test "repository content API reads pinned commits with read tokens" {
       } &&
       sha == later,
     )
-    let (status, pinned_tree) = @web_testkit.api_request(
+    let (status, pinned_tree) = @http_test.api_request(
       port,
       path + "tree?ref=" + head,
       reader,
@@ -120,7 +120,7 @@ async test "repository content API reads pinned commits with read tokens" {
     )
     assert_eq(status, 200)
     assert_true(pinned_tree is { "sha": String(sha), .. } && sha == head)
-    let (status, file) = @web_testkit.api_request(
+    let (status, file) = @http_test.api_request(
       port,
       path + "file?path=README.md&ref=" + head,
       reader,
@@ -138,7 +138,7 @@ async test "repository content API reads pinned commits with read tokens" {
       } &&
       sha == head,
     )
-    let (status, commits) = @web_testkit.api_request(
+    let (status, commits) = @http_test.api_request(
       port,
       path + "commits?ref=" + head,
       reader,
@@ -172,7 +172,7 @@ async test "repository content API reads pinned commits with read tokens" {
     )
     ignore(@gitops.run_git(dir, ["update-ref", "-d", "refs/heads/temporary"]))
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "tree?ref=" + hidden,
         reader,
@@ -182,7 +182,7 @@ async test "repository content API reads pinned commits with read tokens" {
       404,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "tree?ref=refs%2Fmoonhub%2Ftest-private",
         reader,
@@ -192,7 +192,7 @@ async test "repository content API reads pinned commits with read tokens" {
       404,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "tree?ref=master%5E",
         reader,
@@ -202,7 +202,7 @@ async test "repository content API reads pinned commits with read tokens" {
       400,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "tree?path=README.md",
         reader,
@@ -212,7 +212,7 @@ async test "repository content API reads pinned commits with read tokens" {
       404,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "file?path=..%2FREADME.md",
         reader,
@@ -222,7 +222,7 @@ async test "repository content API reads pinned commits with read tokens" {
       400,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "file?path=README.md%00suffix",
         reader,
@@ -236,11 +236,11 @@ async test "repository content API reads pinned commits with read tokens" {
 
 ///|
 async test "repository content API bounds files and lists empty repositories" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(pool, alice, "writer", "write", 1)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos",
         token,
@@ -252,7 +252,7 @@ async test "repository content API bounds files and lists empty repositories" {
     assert_true(@repository.run_next_repository_job(pool, root, None))
     let uri = "/repos/alice/unborn-content/"
     for endpoint in ["branches", "tree", "commits"] {
-      let (status, body) = @web_testkit.api_request(
+      let (status, body) = @http_test.api_request(
         port,
         uri + endpoint,
         token,
@@ -263,7 +263,7 @@ async test "repository content API bounds files and lists empty repositories" {
       assert_true(body is { "items": [], "has_more": False, .. })
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         uri + "file?path=README.md",
         token,
@@ -304,7 +304,7 @@ async test "repository content API bounds files and lists empty repositories" {
     ignore(@gitops.run_git(dir, ["update-ref", "refs/heads/archive", sha]))
     let path = "/repos/alice/demo/file?ref=archive&path="
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path + "large.txt",
         token,
@@ -313,7 +313,7 @@ async test "repository content API bounds files and lists empty repositories" {
       ).0,
       400,
     )
-    let (status, body) = @web_testkit.api_request(
+    let (status, body) = @http_test.api_request(
       port,
       path + "binary.dat",
       token,
@@ -339,14 +339,14 @@ async test "repository content API bounds files and lists empty repositories" {
       @gitops.merge_git(dir, ["update-ref", "--stdin"], input=commands.join("")),
     )
     let branches = "/repos/alice/demo/branches?page="
-    let (_, first) = @web_testkit.api_request(
+    let (_, first) = @http_test.api_request(
       port,
       branches + "1",
       token,
       None,
       prefix="/-/api/v1",
     )
-    let (_, second) = @web_testkit.api_request(
+    let (_, second) = @http_test.api_request(
       port,
       branches + "2",
       token,

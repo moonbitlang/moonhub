@@ -8,32 +8,35 @@ const DEFAULT_PACKAGE_WEIGHT = 1;
 const TEST_BLOCK_PATTERN = /^[ \t]*(?:async[ \t]+)?test\b/gm;
 const splitPackageFiles = new Set(['hackwaly/moonhub_server/pipeline']);
 
-// Relative duration weights (seconds) measured across moonhub_server native packages
+// Relative duration weights (seconds) based on package timings and estimated
+// time transferred with the Web integration tests
 // so LPT sharding keeps CI matrix jobs balanced around the heaviest package.
 const serverPackageWeights = Object.freeze({
   'hackwaly/moonhub_server/pipeline': 253,
-  'hackwaly/moonhub_server/web/api/native': 43,
-  'hackwaly/moonhub_server/web/pipeline_api': 36,
+  // Cross-page and cross-protocol tests moved into the Web suite. Keep it
+  // together so the full application is linked on one shard only.
+  'hackwaly/moonhub_server/web': 63,
+  'hackwaly/moonhub_server/web/api/native': 37,
+  'hackwaly/moonhub_server/web/pipeline_api': 33,
   'hackwaly/moonhub_server/identity': 35,
   'hackwaly/moonhub_server/web/views/auth': 34,
-  'hackwaly/moonhub_server/web/views/repositories': 33,
+  'hackwaly/moonhub_server/web/views/repositories': 28,
   'hackwaly/moonhub_server/gitops': 31,
-  'hackwaly/moonhub_server/web/views/merge_requests': 30,
-  'hackwaly/moonhub_server/web/views/namespaces': 26,
+  'hackwaly/moonhub_server/web/views/merge_requests': 26,
+  'hackwaly/moonhub_server/web/views/namespaces': 17,
   'hackwaly/moonhub_server/repository': 22,
   'hackwaly/moonhub_server/collaboration': 22,
-  'hackwaly/moonhub_server/web/mcp': 22,
-  'hackwaly/moonhub_server/web/views/pipelines': 21,
-  'hackwaly/moonhub_server/web/api/github': 17,
-  'hackwaly/moonhub_server/web': 15,
+  'hackwaly/moonhub_server/web/mcp': 20,
+  'hackwaly/moonhub_server/web/views/pipelines': 19,
+  'hackwaly/moonhub_server/web/api/github': 13,
   'hackwaly/moonhub_server/pipeline/runtime': 13,
-  'hackwaly/moonhub_server/web/views/account': 12,
-  'hackwaly/moonhub_server/web/ui': 12,
-  'hackwaly/moonhub_server/web/views/settings': 11,
+  'hackwaly/moonhub_server/web/views/account': 10,
+  'hackwaly/moonhub_server/web/ui': 4,
+  'hackwaly/moonhub_server/web/views/settings': 8,
   'hackwaly/moonhub_server/web/views/issues': 11,
-  'hackwaly/moonhub_server/web/views/notifications': 11,
-  'hackwaly/moonhub_server/web/git_http': 11,
-  'hackwaly/moonhub_server/web/context': 9,
+  'hackwaly/moonhub_server/web/views/notifications': 3,
+  'hackwaly/moonhub_server/web/git_http': 4,
+  'hackwaly/moonhub_server/web/context': 6,
   'hackwaly/moonhub_server/web/views/releases': 9,
   'hackwaly/moonhub_server/database': 7,
   'hackwaly/moonhub_server/web/views/attachments': 7,

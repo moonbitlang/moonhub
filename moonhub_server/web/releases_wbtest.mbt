@@ -1,6 +1,7 @@
 ///|
 async test "release browser pages escape text enforce CSRF and stream authorized public assets" {
-  @web_testkit.with_repository_test_app((port, pool, root, cookie, _) => {
+  @repo_test.with_repository_test_app(app_module, (port, pool, root, sessions) => {
+    let cookie = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let access = @releases.access(repo, Some(actor))
@@ -40,9 +41,7 @@ async test "release browser pages escape text enforce CSRF and stream authorized
       html.contains("&lt;script&gt;") &&
       !html.contains("<script>alert(1)</script>"),
     )
-    let csrf = @web_testkit.extract_attr(
-      html, "name=\"csrf_token\"", "value=\"",
-    )
+    let csrf = @http_test.extract_attr(html, "name=\"csrf_token\"", "value=\"")
     let denied = client.post(route + "/publish", "csrf_token=wrong", extra_headers={
       "Cookie": cookie.name + "=" + cookie.value,
       "Content-Type": "application/x-www-form-urlencoded",
@@ -84,7 +83,7 @@ async test "release browser pages escape text enforce CSRF and stream authorized
 
 ///|
 async test "release job credential publishes only its repository and is revoked by cancellation" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(app_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let source =
@@ -143,7 +142,7 @@ async test "release job credential publishes only its repository and is revoked 
       "draft": false,
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/releases",
         grant.token,
@@ -154,7 +153,7 @@ async test "release job credential publishes only its repository and is revoked 
     )
     // Job credentials cannot authenticate the equivalent native capability.
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/releases",
         grant.token,
@@ -165,7 +164,7 @@ async test "release job credential publishes only its repository and is revoked 
     )
     assert_true(@runtime.list_trigger_events(pool, actor, repo).is_empty())
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/bob/demo/releases",
         grant.token,
@@ -174,7 +173,7 @@ async test "release job credential publishes only its repository and is revoked 
       ).0,
       403,
     )
-    let (status, history) = @web_testkit.api_request(
+    let (status, history) = @http_test.api_request(
       port,
       "/repos/alice/demo/actions/workflows/build.yml/runs",
       grant.token,
@@ -185,7 +184,7 @@ async test "release job credential publishes only its repository and is revoked 
     assert_true(history.stringify().contains(sha))
     c.cancel_run(actor, repo, run.number)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/releases",
         grant.token,

@@ -1,15 +1,22 @@
 ///|
 async test "users create repositories under their own name from the workspace" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
-    let (page, body) = @web_testkit.http_get_path_with_cookie(port, "/", alice)
+  @repo_test.with_repository_test_app(@page_test.pages(workspace_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
+    let (page, body) = @http_test.http_get_path_with_cookie(port, "/", alice)
     assert_eq(page.code, 200)
     assert_true(body.contains("href=\"/alice/-/repositories/new\""))
     assert_true(body.contains("New repository"))
-    let (_, bob_body) = @web_testkit.http_get_path_with_cookie(port, "/", bob)
+    let (_, bob_body) = @http_test.http_get_path_with_cookie(port, "/", bob)
     assert_true(bob_body.contains("href=\"/bob/-/repositories/new\""))
     assert_true(!bob_body.contains("href=\"/alice/-/repositories/new\""))
-    let csrf = @web_testkit.repository_test_token(port, "alice", alice)
-    let (created, _) = @web_testkit.http_post_path_with_cookie(
+    let csrf = @http_test.repository_test_token(port, "alice", alice)
+    let (created, _) = @http_test.http_post_path_with_cookie(
       port,
       "/alice/-/repositories",
       "csrf_token=\{csrf}&name=notes&visibility=private",
@@ -33,11 +40,11 @@ async test "users create repositories under their own name from the workspace" {
         @repository.Write,
       ),
     )
-    let (repo_page, _) = @web_testkit.http_get_path_with_cookie(
+    let (repo_page, _) = @http_test.http_get_path_with_cookie(
       port, "/alice/notes", alice,
     )
     assert_eq(repo_page.code, 200)
-    let (outsider, _) = @web_testkit.http_get_path_with_cookie(
+    let (outsider, _) = @http_test.http_get_path_with_cookie(
       port, "/alice/notes", bob,
     )
     assert_eq(outsider.code, 404)

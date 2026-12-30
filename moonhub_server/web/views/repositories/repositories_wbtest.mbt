@@ -1,96 +1,16 @@
 ///|
-async test "team owners create private repositories without exposing partially prepared data" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice_cookie, _) => {
-    let csrf = @web_testkit.repository_test_token(port, "alice", alice_cookie)
-    let (response, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/-/repositories",
-      "csrf_token=\{csrf}&name=new-repo&visibility=private&team=bob",
-      alice_cookie,
-    )
-    assert_eq(response.code, 303)
-    assert_true(
-      response.headers.get("location")
-      is Some("/alice/-/repositories/new-repo/status"),
-    )
-    let alice = @identity.active_user_by_name(pool, "alice")
-    let repo : @domain.RepoId = { owner: "alice", name: "new-repo", }
-    assert_true(!@fs.exists(repo.git_dir(root)))
-    assert_true(
-      !@repository.can_access_repository(pool, alice, repo, @repository.Read),
-    )
-    let (pending, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/-/repositories/new-repo/status", alice_cookie,
-    )
-    assert_eq(pending.code, 200)
-    assert_true(pending.headers.get("refresh") is Some("2"))
-    assert_true(@repository.run_next_repository_job(pool, root, None))
-    assert_true(
-      @repository.can_access_repository(pool, alice, repo, @repository.Write),
-    )
-    assert_eq(@gitops.default_ref(repo.git_dir(root)), "main")
-    let (ready, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/-/repositories/new-repo/status", alice_cookie,
-    )
-    assert_eq(ready.code, 303)
-    assert_true(ready.headers.get("location") is Some("/alice/new-repo"))
-    let (team_response, team_body) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice", alice_cookie,
-    )
-    assert_eq(team_response.code, 200)
-    assert_true(team_body.contains("New repository"))
-    assert_true(team_body.contains("/alice/new-repo"))
-    assert_true(!@repository.run_next_repository_job(pool, root, None))
-  })
-}
-
-///|
-async test "team repository creation denies outsiders ordinary members and forged CSRF tokens" {
-  @web_testkit.with_repository_test_app((port, pool, _, alice, bob) => {
-    let csrf = @web_testkit.repository_test_token(port, "alice", alice)
-    let (outsider, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/-/repositories",
-      "csrf_token=\{csrf}&name=stolen",
-      bob,
-    )
-    assert_eq(outsider.code, 403)
-    {
-      let _ = @db_test.add_bob_to_alice(pool)
-    }
-    let (member_response, _) = @web_testkit.http_get_path_with_cookie(
-      port, "/alice/-/repositories/new", bob,
-    )
-    assert_eq(member_response.code, 403)
-    let (missing, _) = @web_testkit.http_post_path_with_cookie(
-      port, "/alice/-/repositories", "name=invalid", alice,
-    )
-    assert_eq(missing.code, 403)
-    let settings_csrf = @web_testkit.settings_form_token(port, alice)
-    let (wrong_scope, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/-/repositories",
-      "csrf_token=\{settings_csrf}&name=invalid",
-      alice,
-    )
-    assert_eq(wrong_scope.code, 403)
-    let (unconfigured, _) = @web_testkit.http_post_path_with_cookie(
-      port,
-      "/alice/-/repositories/import",
-      "csrf_token=\{csrf}&name=imported&source_url=git@source.example:repo.git",
-      alice,
-    )
-    assert_eq(unconfigured.code, 400)
-  })
-}
-
-///|
 async test "concurrent creation reserves a name once and never reinitializes existing data" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
-    let csrf = @web_testkit.repository_test_token(port, "alice", alice)
+  @repo_test.with_repository_test_app(@page_test.pages(management_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
+    let csrf = @http_test.repository_test_token(port, "alice", alice)
     let results = @async.all([
       () => {
-        @web_testkit.http_post_path_with_cookie(
+        @http_test.http_post_path_with_cookie(
           port,
           "/alice/-/repositories",
           "csrf_token=\{csrf}&name=unique",
@@ -98,7 +18,7 @@ async test "concurrent creation reserves a name once and never reinitializes exi
         )
       },
       () => {
-        @web_testkit.http_post_path_with_cookie(
+        @http_test.http_post_path_with_cookie(
           port,
           "/alice/-/repositories",
           "csrf_token=\{csrf}&name=unique",
@@ -111,7 +31,7 @@ async test "concurrent creation reserves a name once and never reinitializes exi
       (results[1].0.code == 303 && results[0].0.code == 400),
     )
     let head = @fs.read_file("\{root}/alice/demo.git/HEAD").text()
-    let (duplicate, _) = @web_testkit.http_post_path_with_cookie(
+    let (duplicate, _) = @http_test.http_post_path_with_cookie(
       port,
       "/alice/-/repositories",
       "csrf_token=\{csrf}&name=demo",
@@ -126,7 +46,13 @@ async test "concurrent creation reserves a name once and never reinitializes exi
 
 ///|
 async test "failed jobs can be discarded and permissions are rechecked before execution" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice_cookie, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(management_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice_cookie = sessions.alice
     let alice = @identity.active_user_by_name(pool, "alice")
     let team = @identity.get_team_by_name_key(pool, "alice").unwrap()
     let repo = @repository.enqueue_repository(
@@ -144,14 +70,12 @@ async test "failed jobs can be discarded and permissions are rechecked before ex
     {
       let _ = @db_test.restore_alice_membership(pool)
     }
-    let (confirmation, body) = @web_testkit.http_get_path_with_cookie(
+    let (confirmation, body) = @http_test.http_get_path_with_cookie(
       port, "/alice/-/repositories/failed/discard", alice_cookie,
     )
     assert_eq(confirmation.code, 200)
-    let csrf = @web_testkit.extract_attr(
-      body, "name=\"csrf_token\"", "value=\"",
-    )
-    let (discarded, _) = @web_testkit.http_post_path_with_cookie(
+    let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
+    let (discarded, _) = @http_test.http_post_path_with_cookie(
       port,
       "/alice/-/repositories/failed/discard",
       "csrf_token=\{csrf}",

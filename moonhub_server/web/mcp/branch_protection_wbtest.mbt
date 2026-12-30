@@ -1,6 +1,6 @@
 ///|
 async test "MCP branch protection tools validate policy and enforce permissions" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, alice, "read", "read", 1)

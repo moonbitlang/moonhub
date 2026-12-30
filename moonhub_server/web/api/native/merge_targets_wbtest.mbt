@@ -1,6 +1,6 @@
 ///|
 async test "MR edit API retargets atomically and returns historical target context" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let write = @identity.create_access_token(
       pool, actor, "retarget", "write", 1,
@@ -29,7 +29,7 @@ async test "MR edit API retargets atomically and returns historical target conte
       false,
     )
     let path = "/repos/alice/demo/mrs/" + mr.number.to_string()
-    let (denied, _) = @web_testkit.api_request(
+    let (denied, _) = @http_test.api_request(
       port,
       path + "/edit",
       read,
@@ -37,7 +37,7 @@ async test "MR edit API retargets atomically and returns historical target conte
       prefix="/-/api/v1",
     )
     assert_eq(denied, 403)
-    let (invalid, _) = @web_testkit.api_request(
+    let (invalid, _) = @http_test.api_request(
       port,
       path + "/edit",
       write,
@@ -53,7 +53,7 @@ async test "MR edit API retargets atomically and returns historical target conte
       @collaboration.require_merge_request(pool, scope, mr.number).title,
       "Original",
     )
-    let (status, result) = @web_testkit.api_request(
+    let (status, result) = @http_test.api_request(
       port,
       path + "/edit",
       write,
@@ -72,7 +72,7 @@ async test "MR edit API retargets atomically and returns historical target conte
         ..
       },
     )
-    let (stale, error) = @web_testkit.api_request(
+    let (stale, error) = @http_test.api_request(
       port,
       path + "/edit",
       write,
@@ -83,7 +83,7 @@ async test "MR edit API retargets atomically and returns historical target conte
     assert_true(
       error is { "error": { "code": String("stale_version"), .. }, .. },
     )
-    let (_, historic) = @web_testkit.api_request(
+    let (_, historic) = @http_test.api_request(
       port,
       path + "/diff?version=1",
       read,
@@ -93,7 +93,7 @@ async test "MR edit API retargets atomically and returns historical target conte
     assert_true(
       historic is { "target": String("master"), "version": String("1"), .. },
     )
-    let (_, current) = @web_testkit.api_request(
+    let (_, current) = @http_test.api_request(
       port,
       path + "/diff?version=2",
       read,
@@ -103,7 +103,7 @@ async test "MR edit API retargets atomically and returns historical target conte
     assert_true(
       current is { "target": String("release"), "version": String("2"), .. },
     )
-    let (noop, result) = @web_testkit.api_request(
+    let (noop, result) = @http_test.api_request(
       port,
       path + "/edit",
       write,

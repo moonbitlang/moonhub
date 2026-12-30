@@ -1,5 +1,7 @@
 import {
-  "hackwaly/moonhub_server/database/test_support" @db_test,
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
+  "moonbitlang/async",
+  "hackwaly/moonhub_server/web/testkit/page" @page_test,
 } for "wbtest"
 
 import {
@@ -11,12 +13,7 @@ import {
 }
 
 import {
-  "moonbitlang/async",
   "hackwaly/moonhub_server/identity",
-  "hackwaly/moonhub_server/gitops",
-  "hackwaly/moonhub_server/repository",
-  "hackwaly/moonhub_server/test_support",
-  "hackwaly/moonhub_server/web/testkit" @web_testkit,
 } for "wbtest"
 
 supported_targets = "native"

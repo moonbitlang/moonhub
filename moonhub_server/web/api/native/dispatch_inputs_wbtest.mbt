@@ -1,6 +1,6 @@
 ///|
 async test "run API selects original PR workflow jobs with execute permission and leaves source pinned" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let execute = @identity.create_access_token(
       pool, actor, "select-jobs", "execute", 1,
@@ -22,7 +22,7 @@ async test "run API selects original PR workflow jobs with execute permission an
       "jobs": ["build[1]"],
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         "/repos/alice/demo/runs",
         write,
@@ -40,7 +40,7 @@ async test "run API selects original PR workflow jobs with execute permission an
         Json(["build", "build[1]"]),
         Json(["build[3]"]),
       ] {
-      let (status, _) = @web_testkit.api_request(
+      let (status, _) = @http_test.api_request(
         port,
         "/repos/alice/demo/runs",
         execute,
@@ -53,7 +53,7 @@ async test "run API selects original PR workflow jobs with execute permission an
       )
       assert_eq(status, 400)
     }
-    let (status, _) = @web_testkit.api_request(
+    let (status, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       execute,
@@ -71,7 +71,7 @@ async test "run API selects original PR workflow jobs with execute permission an
 
 ///|
 async test "run API requires explicit jobs and a repository grant for a manual runner group" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")
     let execute = @identity.create_access_token(
@@ -92,7 +92,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
       "runner_group": "trusted",
     }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path,
         execute,
@@ -103,7 +103,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
     )
     body["jobs"] = Json(["build"])
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path,
         write,
@@ -113,7 +113,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         path,
         execute,
@@ -126,7 +126,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
     for invalid in [Json::null(), Json(1), Json("")] {
       body["runner_group"] = invalid
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           path,
           execute,
@@ -139,7 +139,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
     body["runner_group"] = Json("trusted")
     for (number, prefix) in [(1L, "/-/api/v1")] {
       assert_eq(
-        @web_testkit.api_request(port, path, execute, Some(Json(body)), prefix~).0,
+        @http_test.api_request(port, path, execute, Some(Json(body)), prefix~).0,
         200,
       )
       let run = @runtime.get_run(
@@ -157,7 +157,7 @@ async test "run API requires explicit jobs and a repository grant for a manual r
 
 ///|
 async test "run API accepts typed dispatch inputs and rejects invalid input objects" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let execute = @identity.create_access_token(
       pool, actor, "dispatch", "execute", 1,
@@ -169,7 +169,7 @@ async test "run API accepts typed dispatch inputs and rejects invalid input obje
       new="on:\n  workflow_dispatch:\n    inputs:\n      version: {type: string, required: true}\n      release: {type: boolean, default: false}\n      count: {type: number, default: 1}\n      channel: {type: choice, options: [stable, beta], default: stable}",
     )
     ignore(@test_support.workflow_commit(repo.git_dir(root), workflow))
-    let (denied, _) = @web_testkit.api_request(
+    let (denied, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       write,
@@ -187,7 +187,7 @@ async test "run API accepts typed dispatch inputs and rejects invalid input obje
         Json([false]),
         Json(Array::make(17, Json("build"))),
       ] {
-      let (status, _) = @web_testkit.api_request(
+      let (status, _) = @http_test.api_request(
         port,
         "/repos/alice/demo/runs",
         execute,
@@ -212,7 +212,7 @@ async test "run API accepts typed dispatch inputs and rejects invalid input obje
         Json({ "version": "1.2.3", "channel": "nightly" }),
         Json::object(Map([])),
       ] {
-      let (invalid, _) = @web_testkit.api_request(
+      let (invalid, _) = @http_test.api_request(
         port,
         "/repos/alice/demo/runs",
         execute,
@@ -225,7 +225,7 @@ async test "run API accepts typed dispatch inputs and rejects invalid input obje
       )
       assert_eq(invalid, 400)
     }
-    let (created, run) = @web_testkit.api_request(
+    let (created, run) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       execute,
@@ -259,7 +259,7 @@ async test "run API accepts typed dispatch inputs and rejects invalid input obje
 
 ///|
 async test "run API transports the maximum UTF8 dispatch payload and rejects larger inputs" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, actor, "dispatch", "execute", 1,
@@ -281,7 +281,7 @@ async test "run API transports the maximum UTF8 dispatch payload and rejects lar
       "inputs": inputs,
     }
     assert_true(@utf8.encode(body.stringify()).length() > 65536)
-    let (created, run) = @web_testkit.api_request(
+    let (created, run) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       token,
@@ -293,7 +293,7 @@ async test "run API transports the maximum UTF8 dispatch payload and rejects lar
       run is { "context": { "inputs": Object(actual), .. }, .. } &&
       actual.get("payload") == Some(Json(value)),
     )
-    let (invalid, error) = @web_testkit.api_request(
+    let (invalid, error) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       token,
@@ -306,7 +306,7 @@ async test "run API transports the maximum UTF8 dispatch payload and rejects lar
     )
     assert_eq(invalid, 400)
     assert_true(error.stringify().contains("65535"))
-    let (oversized, error) = @web_testkit.api_request(
+    let (oversized, error) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs",
       token,
@@ -318,7 +318,7 @@ async test "run API transports the maximum UTF8 dispatch payload and rejects lar
       error
       is { "error": { "message": String("request body is too large"), .. }, .. },
     )
-    let (unchanged, error) = @web_testkit.api_request(
+    let (unchanged, error) = @http_test.api_request(
       port,
       "/repos/alice/demo/runs/1/rerun",
       token,

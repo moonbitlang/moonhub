@@ -38,7 +38,7 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
     }
     @async.with_task_group(group => {
       let app = @moonback.App(
-        @web_testkit.browser_app_module,
+        read_only_browser,
         config=@web_testkit.test_app_config(group, repo_root=root),
       )
       defer app.close()
@@ -47,14 +47,14 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
       defer task.cancel()
       let port = server.addr.port()
       for path in ["%2E%2E", "%FF", "%GG"] {
-        let (response, _) = @web_testkit.http_get_path(
+        let (response, _) = @http_test.http_get_path(
           port,
           "/alice/demo/tree/feature/breadcrumbs/\{path}",
         )
         assert_eq(response.code, 400)
       }
       for href in ["/alice/demo", "/alice/demo/tree"] {
-        let (response, html) = @web_testkit.http_get_path(port, href)
+        let (response, html) = @http_test.http_get_path(port, href)
         assert_eq(response.code, 200, msg=href)
         assert_false(html.contains("aria-label=\"File path\""), msg=href)
         assert_true(html.contains("class=\"commit-summary\""), msg=href)
@@ -73,7 +73,7 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
           } else {
             "src/\{encoded}/main.mbt"
           }
-          let (response, html) = @web_testkit.http_get_path(
+          let (response, html) = @http_test.http_get_path(
             port,
             "/alice/demo/\{kind}/\{rev}/\{path}",
           )
@@ -119,15 +119,15 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
         }
         // Follow the targets rather than only checking their spelling.
         for href in ["\{base}/src", "\{base}/src/\{encoded}"] {
-          let (response, _) = @web_testkit.http_get_path(port, href)
+          let (response, _) = @http_test.http_get_path(port, href)
           assert_eq(response.code, 200, msg=href)
         }
-        let (_, parent) = @web_testkit.http_get_path(port, "\{base}/src")
+        let (_, parent) = @http_test.http_get_path(port, "\{base}/src")
         assert_true(
           parent.contains("href=\"\{base}\" aria-label=\"Parent directory\""),
         )
         for href in [base, "/alice/demo?rev=\{rev}"] {
-          let (response, root_page) = @web_testkit.http_get_path(port, href)
+          let (response, root_page) = @http_test.http_get_path(port, href)
           assert_eq(response.code, 200, msg=href)
           assert_false(root_page.contains("aria-label=\"Parent directory\""))
           assert_false(root_page.contains("aria-label=\"File path\""))
@@ -177,7 +177,7 @@ async test "large blob previews offer an exact download and disambiguate README 
     )
     @async.with_task_group(group => {
       let app = @moonback.App(
-        @web_testkit.browser_app_module,
+        read_only_browser,
         config=@web_testkit.test_app_config(group, repo_root=root),
       )
       defer app.close()
@@ -185,7 +185,7 @@ async test "large blob previews offer an exact download and disambiguate README 
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
       let port = server.addr.port()
-      let (response, home) = @web_testkit.http_get_path(port, "/alice/demo")
+      let (response, home) = @http_test.http_get_path(port, "/alice/demo")
       assert_eq(response.code, 200)
       let prefix = "/alice/demo/blob/\{head}"
       assert_true(home.contains("href=\"\{prefix}/README.md\">Open README</a>"))
@@ -196,7 +196,7 @@ async test "large blob previews offer an exact download and disambiguate README 
           ("binary.dat", "binary\u{0000}fixture"),
         ] {
         let path = "\{prefix}/\{filename}"
-        let (response, page) = @web_testkit.http_get_path(port, path)
+        let (response, page) = @http_test.http_get_path(port, path)
         assert_eq(response.code, 200)
         assert_true(page.contains("256 KiB and 2,000 lines"))
         assert_true(page.contains("href=\"\{path}?download=1\""))
@@ -266,7 +266,7 @@ async test "generated code links disambiguate a ref from a directory and show gi
     )
     @async.with_task_group(group => {
       let app = @moonback.App(
-        @web_testkit.browser_app_module,
+        read_only_browser,
         config=@web_testkit.test_app_config(group, repo_root=root),
       )
       defer app.close()
@@ -274,7 +274,7 @@ async test "generated code links disambiguate a ref from a directory and show gi
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
       let port = server.addr.port()
-      let (response, home) = @web_testkit.http_get_path(port, "/alice/demo")
+      let (response, home) = @http_test.http_get_path(port, "/alice/demo")
       assert_eq(response.code, 200)
       assert_true(home.contains("href=\"/alice/demo/tree/\{head}/src\""))
       let files_url = "/alice/demo/-/browse/\{head}/files?repo_id=1"
@@ -282,11 +282,11 @@ async test "generated code links disambiguate a ref from a directory and show gi
       assert_false(
         home.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
       )
-      let (response, files) = @web_testkit.http_get_path(port, files_url)
+      let (response, files) = @http_test.http_get_path(port, files_url)
       assert_eq(response.code, 200)
       assert_true(files.contains("/alice/demo/blob/\{head}/src/leaf.txt"))
       assert_false(files.contains("vendor"))
-      let (response, branch_page) = @web_testkit.http_get_path(
+      let (response, branch_page) = @http_test.http_get_path(
         port,
         "/alice/demo?rev=" + hash_prefixed_branch,
       )
@@ -295,7 +295,7 @@ async test "generated code links disambiguate a ref from a directory and show gi
       assert_true(branch_page.contains(files_url))
       assert_true(home.contains("Submodule <code>\{base}</code>"))
       assert_false(home.contains("/vendor\""))
-      let (response, directory) = @web_testkit.http_get_path(
+      let (response, directory) = @http_test.http_get_path(
         port,
         "/alice/demo/tree/\{head}/src",
       )
@@ -303,19 +303,19 @@ async test "generated code links disambiguate a ref from a directory and show gi
       assert_true(
         directory.contains("href=\"/alice/demo/blob/\{head}/src/leaf.txt\""),
       )
-      let (response, blob_page) = @web_testkit.http_get_path(
+      let (response, blob_page) = @http_test.http_get_path(
         port,
         "/alice/demo/blob/\{head}/src/leaf.txt",
       )
       assert_eq(response.code, 200)
       assert_true(blob_page.contains("href=\"/alice/demo/tree/\{head}/src\""))
       // Existing slash-form ref URLs still resolve to their original revision.
-      let (response, tag_page) = @web_testkit.http_get_path(
+      let (response, tag_page) = @http_test.http_get_path(
         port, "/alice/demo/tree/master/src",
       )
       assert_eq(response.code, 200)
       assert_false(tag_page.contains("leaf.txt"))
-      let (response, _) = @web_testkit.http_get_path(
+      let (response, _) = @http_test.http_get_path(
         port,
         "/alice/demo/blob/\{head}/vendor",
       )
@@ -378,7 +378,7 @@ async test "branch switching preserves existing directories explains root fallba
     }
     @async.with_task_group(group => {
       let app = @moonback.App(
-        @web_testkit.browser_app_module,
+        read_only_browser,
         config=@web_testkit.test_app_config(group, repo_root=root),
       )
       defer app.close()
@@ -386,7 +386,7 @@ async test "branch switching preserves existing directories explains root fallba
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
       let port = server.addr.port()
-      let (response, src_page) = @web_testkit.http_get_path(
+      let (response, src_page) = @http_test.http_get_path(
         port, "/alice/demo/tree/master/src",
       )
       assert_eq(response.code, 200)
@@ -404,7 +404,7 @@ async test "branch switching preserves existing directories explains root fallba
         switched.headers.get("location"),
         Some("/alice/demo/tree/feature/breadcrumbs/src"),
       )
-      let (target_res, target_html) = @web_testkit.http_get_path(
+      let (target_res, target_html) = @http_test.http_get_path(
         port, "/alice/demo/tree/feature/breadcrumbs/src",
       )
       assert_eq(target_res.code, 200)
@@ -424,7 +424,7 @@ async test "branch switching preserves existing directories explains root fallba
       )
 
       // Missing directory falls back to repository root with an explanation.
-      let (fallback_res, fallback_html) = @web_testkit.http_get_path(
+      let (fallback_res, fallback_html) = @http_test.http_get_path(
         port, "/alice/demo?rev=no-src&path=src",
       )
       assert_eq(fallback_res.code, 200)
@@ -438,7 +438,7 @@ async test "branch switching preserves existing directories explains root fallba
 
       // Escaped special-character directory fallback.
       let encoded_special = @web_context.url_escape_path("src/\{special_dir}")
-      let (special_res, special_html) = @web_testkit.http_get_path(
+      let (special_res, special_html) = @http_test.http_get_path(
         port,
         "/alice/demo?rev=master&path=\{encoded_special}",
       )
@@ -450,7 +450,7 @@ async test "branch switching preserves existing directories explains root fallba
       assert_false(special_html.contains("<name>"))
 
       // Invalid path query parameter is rejected.
-      let (bad_res, _) = @web_testkit.http_get_path(
+      let (bad_res, _) = @http_test.http_get_path(
         port, "/alice/demo?rev=master&path=..",
       )
       assert_eq(bad_res.code, 400)
@@ -462,7 +462,7 @@ async test "branch switching preserves existing directories explains root fallba
           ("README", "1 matching file"),
           ("", "2 matching files"),
         ] {
-        let (search_res, search_html) = @web_testkit.http_get_path(
+        let (search_res, search_html) = @http_test.http_get_path(
           port,
           "/alice/demo/-/browse/\{master}/files?repo_id=1&view=page&q=\{query}",
         )

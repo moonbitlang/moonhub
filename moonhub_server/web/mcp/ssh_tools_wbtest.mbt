@@ -1,6 +1,6 @@
 ///|
 async test "MCP SSH key tools only list add and revoke the authenticated account's keys" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, alice, "ssh tools", "ssh", 1,

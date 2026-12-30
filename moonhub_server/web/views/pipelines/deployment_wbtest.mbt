@@ -1,18 +1,18 @@
 ///|
 async test "deployment settings forms require CSRF escape public values and never echo secrets" {
-  @web_testkit.with_repository_test_app((port, pool, _, alice, bob) => {
+  @page_test.with_test_app(pipeline_module, (port, pool, sessions) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
     let base = "/alice/demo/settings/environments"
-    let (_, form) = @web_testkit.http_get_path_with_cookie(port, base, alice)
-    let csrf = @web_testkit.extract_attr(
-      form, "name=\"csrf_token\"", "value=\"",
-    )
+    let (_, form) = @http_test.http_get_path_with_cookie(port, base, alice)
+    let csrf = @http_test.extract_attr(form, "name=\"csrf_token\"", "value=\"")
     let body = "name=production&version=0&reviewers=alice"
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(port, base, body, alice).0.code,
+      @http_test.http_post_path_with_cookie(port, base, body, alice).0.code,
       403,
     )
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(
+      @http_test.http_post_path_with_cookie(
         port,
         base,
         body + "&csrf_token=" + csrf,
@@ -20,11 +20,8 @@ async test "deployment settings forms require CSRF escape public values and neve
       ).0.code,
       303,
     )
-    assert_eq(
-      @web_testkit.http_get_path_with_cookie(port, base, bob).0.code,
-      404,
-    )
-    let (stale, current) = @web_testkit.http_post_path_with_cookie(
+    assert_eq(@http_test.http_get_path_with_cookie(port, base, bob).0.code, 404)
+    let (stale, current) = @http_test.http_post_path_with_cookie(
       port,
       base,
       body + "&csrf_token=" + csrf,
@@ -33,12 +30,12 @@ async test "deployment settings forms require CSRF escape public values and neve
     assert_eq(stale.code, 409)
     assert_true(current.contains("Environment changed; reload before saving."))
     assert_true(current.contains("Reviewers: alice"))
-    let id = @web_testkit.extract_attr(
+    let id = @http_test.extract_attr(
       current, "name=\"environment_id\"", "value=\"",
     )
     let token = "&environment_id=\{id}&csrf_token=\{csrf}"
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(
+      @http_test.http_post_path_with_cookie(
         port,
         base + "/production/variables",
         "name=REGION&version=0&value=%3Cscript%3Ex%3C%2Fscript%3E" + token,
@@ -47,7 +44,7 @@ async test "deployment settings forms require CSRF escape public values and neve
       303,
     )
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(
+      @http_test.http_post_path_with_cookie(
         port,
         base + "/production/secrets",
         "name=TOKEN&version=0&value=environment-private-value" + token,
@@ -55,7 +52,7 @@ async test "deployment settings forms require CSRF escape public values and neve
       ).0.code,
       303,
     )
-    let (_, saved) = @web_testkit.http_get_path_with_cookie(port, base, alice)
+    let (_, saved) = @http_test.http_get_path_with_cookie(port, base, alice)
     assert_true(saved.contains("&lt;script&gt;x&lt;/script&gt;"))
     assert_false(saved.contains("<script>x</script>"))
     assert_false(saved.contains("environment-private-value"))
@@ -71,21 +68,18 @@ async test "deployment settings forms require CSRF escape public values and neve
 
 ///|
 async test "stale deployment settings forms cannot change a replacement environment" {
-  @web_testkit.with_repository_test_app((port, _, _, alice, _) => {
+  @page_test.with_test_app(pipeline_module, (port, _, sessions) => {
+    let alice = sessions.alice
     let base = "/alice/demo/settings/environments"
-    let (_, empty) = @web_testkit.http_get_path_with_cookie(port, base, alice)
-    let csrf = @web_testkit.extract_attr(
-      empty, "name=\"csrf_token\"", "value=\"",
-    )
+    let (_, empty) = @http_test.http_get_path_with_cookie(port, base, alice)
+    let csrf = @http_test.extract_attr(empty, "name=\"csrf_token\"", "value=\"")
     let create = "csrf_token=\{csrf}&name=production&version=0&reviewers=alice"
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(port, base, create, alice).0.code,
+      @http_test.http_post_path_with_cookie(port, base, create, alice).0.code,
       303,
     )
-    let (_, original) = @web_testkit.http_get_path_with_cookie(
-      port, base, alice,
-    )
-    let id = @web_testkit.extract_attr(
+    let (_, original) = @http_test.http_get_path_with_cookie(port, base, alice)
+    let id = @http_test.extract_attr(
       original, "name=\"environment_id\"", "value=\"",
     )
     let old = "csrf_token=\{csrf}&environment_id=\{id}"
@@ -94,10 +88,10 @@ async test "stale deployment settings forms cannot change a replacement environm
     let variable = old + "&version=0&name=REGION&value=old-region"
     let secret = old + "&version=0&name=TOKEN&value=old-secret"
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(port, base, delete, alice).0.code,
+      @http_test.http_post_path_with_cookie(port, base, delete, alice).0.code,
       303,
     )
-    let (gone, settings) = @web_testkit.http_post_path_with_cookie(
+    let (gone, settings) = @http_test.http_post_path_with_cookie(
       port,
       base + "/production/variables",
       variable,
@@ -109,7 +103,7 @@ async test "stale deployment settings forms cannot change a replacement environm
     )
     assert_true(settings.contains("Add environment"))
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(port, base, create, alice).0.code,
+      @http_test.http_post_path_with_cookie(port, base, create, alice).0.code,
       303,
     )
     for
@@ -120,7 +114,7 @@ async test "stale deployment settings forms cannot change a replacement environm
         (base + "/production/secrets", secret),
         (base, "csrf_token=\{csrf}&name=production&version=1"),
       ] {
-      let (stale, current) = @web_testkit.http_post_path_with_cookie(
+      let (stale, current) = @http_test.http_post_path_with_cookie(
         port, path, body, alice,
       )
       assert_eq(stale.code, 409, msg=path)
@@ -131,9 +125,7 @@ async test "stale deployment settings forms cannot change a replacement environm
       }
       assert_false(current.contains("old-secret"))
     }
-    let (_, settings) = @web_testkit.http_get_path_with_cookie(
-      port, base, alice,
-    )
+    let (_, settings) = @http_test.http_get_path_with_cookie(port, base, alice)
     assert_true(settings.contains("Reviewers: alice"))
     assert_false(settings.contains("REGION"))
     assert_false(settings.contains("TOKEN"))
@@ -144,7 +136,8 @@ async test "stale deployment settings forms cannot change a replacement environm
 
 ///|
 async test "deployment variable conflicts show both the saved value and the submitted draft" {
-  @web_testkit.with_repository_test_app((port, pool, _, alice, _) => {
+  @page_test.with_test_app(pipeline_module, (port, pool, sessions) => {
+    let alice = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let coordinator = @runtime.Coordinator::new(pool)
@@ -161,11 +154,9 @@ async test "deployment variable conflicts show both the saved value and the subm
     )
     let environment = @runtime.list_deployment_environments(pool, actor, repo)[0]
     let base = "/alice/demo/settings/environments"
-    let (_, page) = @web_testkit.http_get_path_with_cookie(port, base, alice)
-    let csrf = @web_testkit.extract_attr(
-      page, "name=\"csrf_token\"", "value=\"",
-    )
-    let (conflict, response) = @web_testkit.http_post_path_with_cookie(
+    let (_, page) = @http_test.http_get_path_with_cookie(port, base, alice)
+    let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
+    let (conflict, response) = @http_test.http_post_path_with_cookie(
       port,
       base + "/production/variables",
       "csrf_token=\{csrf}&environment_id=\{environment.id}&name=REGION&version=0&value=%3Cunsaved%3E",
@@ -186,7 +177,13 @@ async test "deployment variable conflicts show both the saved value and the subm
 
 ///|
 async test "run page presents deployment review and records rejection with CSRF" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
+  @repo_test.with_repository_test_app(@page_test.pages(pipeline_module), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let c = @runtime.Coordinator::new(pool)
@@ -201,7 +198,7 @@ async test "run page presents deployment review and records rejection with CSRF"
     )
     let item = @runtime.job_deployments(pool, actor, repo, run.number)[0]
     let path = "/alice/demo/pipelines/" + run.number.to_string()
-    let (response, page) = @web_testkit.http_get_path_with_cookie(
+    let (response, page) = @http_test.http_get_path_with_cookie(
       port, path, alice,
     )
     assert_eq(response.code, 200)
@@ -210,9 +207,7 @@ async test "run page presents deployment review and records rejection with CSRF"
     assert_true(
       page.contains("Deployment environment: <strong>production</strong>"),
     )
-    let csrf = @web_testkit.extract_attr(
-      page, "name=\"csrf_token\"", "value=\"",
-    )
+    let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
     let fields = "environment_id=" +
       item.environment_id.to_string() +
       "&policy_version=" +
@@ -220,11 +215,11 @@ async test "run page presents deployment review and records rejection with CSRF"
       "&decision=rejected"
     let review = path + "/deployments/" + item.job_id.to_string()
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(port, review, fields, alice).0.code,
+      @http_test.http_post_path_with_cookie(port, review, fields, alice).0.code,
       403,
     )
     assert_eq(
-      @web_testkit.http_post_path_with_cookie(
+      @http_test.http_post_path_with_cookie(
         port,
         review,
         fields + "&csrf_token=" + csrf,
@@ -232,12 +227,10 @@ async test "run page presents deployment review and records rejection with CSRF"
       ).0.code,
       303,
     )
-    let (_, rejected) = @web_testkit.http_get_path_with_cookie(
-      port, path, alice,
-    )
+    let (_, rejected) = @http_test.http_get_path_with_cookie(port, path, alice)
     assert_true(rejected.contains("rejected"))
     assert_false(rejected.contains("Approve deployment"))
-    let (stale, current) = @web_testkit.http_post_path_with_cookie(
+    let (stale, current) = @http_test.http_post_path_with_cookie(
       port,
       review,
       fields.replace_all(old="rejected", new="approved") + "&csrf_token=" + csrf,

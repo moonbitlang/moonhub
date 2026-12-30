@@ -1,6 +1,6 @@
 ///|
 async test "MR API self approval shares branch policy without granting execution or merge scopes" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let read = @identity.create_access_token(pool, alice, "read", "read", 1)
     let write = @identity.create_access_token(pool, alice, "write", "write", 1)
@@ -21,7 +21,7 @@ async test "MR API self approval shares branch policy without granting execution
     let review = "/repos/alice/demo/mrs/1/review"
     let body : Json = { "version": "1", "decision": "approved" }
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review,
         write,
@@ -44,17 +44,11 @@ async test "MR API self approval shares branch policy without granting execution
       }),
     )
     assert_eq(
-      @web_testkit.api_request(
-        port,
-        review,
-        read,
-        Some(body),
-        prefix="/-/api/v1",
-      ).0,
+      @http_test.api_request(port, review, read, Some(body), prefix="/-/api/v1").0,
       403,
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review,
         write,
@@ -65,7 +59,7 @@ async test "MR API self approval shares branch policy without granting execution
     )
     assert_eq(@collaboration.merge_review_counts(pool, scope, mr).0, 1L)
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review,
         write,
@@ -76,7 +70,7 @@ async test "MR API self approval shares branch policy without granting execution
     )
     for decision in ["changes_requested", "withdrawn"] {
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           review,
           write,
@@ -88,7 +82,7 @@ async test "MR API self approval shares branch policy without granting execution
     }
     for action in ["approve-checks", "merge"] {
       assert_eq(
-        @web_testkit.api_request(
+        @http_test.api_request(
           port,
           "/repos/alice/demo/mrs/1/" + action,
           write,
@@ -112,7 +106,7 @@ async test "MR API self approval shares branch policy without granting execution
       }),
     )
     assert_eq(
-      @web_testkit.api_request(
+      @http_test.api_request(
         port,
         review,
         write,

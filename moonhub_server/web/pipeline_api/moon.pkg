@@ -31,9 +31,11 @@ import {
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_shared_types/ids",
-  "hackwaly/moonhub_server/web/testkit" @web_testkit,
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/database/test_support" @db_test,
+  "hackwaly/moonhub_server/web/testkit/http" @http_test,
+  "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
+  "hackwaly/moonhub_server/web/testkit" @web_testkit,
 } for "wbtest"
 
 supported_targets = "native"

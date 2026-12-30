@@ -48,7 +48,7 @@ test "MCP variables distinguish read access from management and expose scalar sc
 
 ///|
 async test "MCP variable tools read values and enforce permissions and observed revisions" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let read = @identity.create_access_token(pool, actor, "read", "read", 1)
@@ -130,7 +130,7 @@ async test "MCP variable tools read values and enforce permissions and observed 
 
 ///|
 async test "MCP variable save accepts bounded escaped payload without widening other tools" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(pool, actor, "vars", "write", 1)
     let value = "\u{0001}".repeat(40000) + "x".repeat(9152)
@@ -172,7 +172,7 @@ async test "MCP variable save accepts bounded escaped payload without widening o
     })
     assert_eq(oversized, 400)
     assert_true(error.stringify().contains("request body is too large"))
-    let request = mcp_request("tools/call", {
+    let request = @http_test.mcp_request("tools/call", {
       "name": "moonhub_get_user",
       "arguments": {},
     }).stringify()
@@ -190,14 +190,14 @@ async test "MCP variable save accepts bounded escaped payload without widening o
 
 ///|
 async test "variable MCP larger body allowance cannot be claimed by mismatched tool metadata" {
-  @web_testkit.with_repository_test_app((port, pool, _, _, _) => {
+  @web_testkit.with_server(mcp_test_module, (port, pool, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(pool, actor, "vars", "write", 1)
-    let request = mcp_request("tools/call", {
+    let request = @http_test.mcp_request("tools/call", {
       "name": "moonhub_get_user",
       "arguments": {},
     })
-    let (status, error) = mcp_http(port, token, request, overrides=[
+    let (status, error) = @http_test.mcp_http(port, token, request, overrides=[
       ("Mcp-Name", "moonhub_set_variable"),
     ])
     assert_eq(status, 400)

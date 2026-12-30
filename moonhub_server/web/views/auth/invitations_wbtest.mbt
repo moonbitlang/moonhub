@@ -1,14 +1,14 @@
 ///|
 async test "team invitations accepted out of order reference the correct users" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
     let password = "InvitationPassword123"
     let password_hash = @identity.hash_password(password)
     {
       let _ = @db_test.seed_team_invitations(pool, password_hash)
     }
-    let first_cookie = @web_testkit.login_test_user(port, "first", password)
-    let second_cookie = @web_testkit.login_test_user(port, "second", password)
-    let second_other_cookie = @web_testkit.login_test_user(
+    let first_cookie = @http_test.login_test_user(port, "first", password)
+    let second_cookie = @http_test.login_test_user(port, "second", password)
+    let second_other_cookie = @http_test.login_test_user(
       port, "second", password,
     )
     let second_invitation = @identity.lookup_invitation_session(
@@ -16,12 +16,12 @@ async test "team invitations accepted out of order reference the correct users" 
       second_cookie.value,
     ).unwrap()
     let code = @db_test.seed_registration_code(pool)
-    let (missing_code, _) = @web_testkit.http_post_path_with_cookie(
+    let (missing_code, _) = @http_test.http_post_path_with_cookie(
       port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
       second_cookie,
     )
     assert_eq(missing_code.code, 400)
-    let (accepted, body) = @web_testkit.http_post_path_with_cookie(
+    let (accepted, body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/change-password",
       "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",
@@ -67,7 +67,7 @@ async test "team invitations accepted out of order reference the correct users" 
       @domain.UserId::new(4L),
     )
     let code = @db_test.seed_registration_code(pool)
-    let (accepted, body) = @web_testkit.http_post_path_with_cookie(
+    let (accepted, body) = @http_test.http_post_path_with_cookie(
       port,
       "/-/change-password",
       "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",
@@ -85,7 +85,7 @@ async test "team invitations accepted out of order reference the correct users" 
 
 ///|
 async test "root activation records acceptance when user and invitation sequences differ" {
-  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
     let password = "RootInvitation123"
     {
       let _ = @db_test.seed_admin_invitation(
@@ -93,9 +93,9 @@ async test "root activation records acceptance when user and invitation sequence
         @identity.hash_password(password),
       )
     }
-    let cookie = @web_testkit.login_test_user(port, "new-root", password)
+    let cookie = @http_test.login_test_user(port, "new-root", password)
     let invitation = @identity.lookup_invitation_session(pool, cookie.value).unwrap()
-    let (accepted, body) = @web_testkit.http_post_path_with_cookie(
+    let (accepted, body) = @http_test.http_post_path_with_cookie(
       port, "/-/change-password", "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123",
       cookie,
     )
@@ -117,7 +117,7 @@ async test "root activation records acceptance when user and invitation sequence
 ///|
 async test "accepting an invitation whose identity was claimed returns a public error" {
   for field in ["email", "name_key"] {
-    @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+    @page_test.with_test_app(auth_module, (port, pool, _) => {
       let id : Int64 = @db_test.seed_conflicting_invitation(pool)
       let cookie = pool.with_transaction(tx => {
         @web_context.session_cookie(
@@ -128,7 +128,7 @@ async test "accepting an invitation whose identity was claimed returns a public 
         let _ = @db_test.conflict_with_guest(pool, field)
       }
       let code = @db_test.seed_registration_code(pool)
-      let (response, body) = @web_testkit.http_post_path_with_cookie(
+      let (response, body) = @http_test.http_post_path_with_cookie(
         port,
         "/-/change-password",
         "new_password=AcceptedPassword123&confirm_password=AcceptedPassword123&registration_code=\{code}",

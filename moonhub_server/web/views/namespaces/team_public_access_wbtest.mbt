@@ -1,6 +1,14 @@
 ///|
 async test "team repository pages show the same ready public repositories to signed-out and signed-in non-members" {
-  @web_testkit.with_repository_test_app((port, pool, root, alice, bob) => {
+  let root = @fs.tmpdir(prefix="moonhub-team-public-")
+  defer @fs.rmdir(root, recursive=true)
+  @page_test.with_test_app(namespace_module, repo_root=root, (
+    port,
+    pool,
+    sessions,
+  ) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
     ignore(@db_test.seed_org_repositories(pool))
     ignore(@db_test.set_private_member_email(pool))
     let alice_u = @identity.active_user_by_name(pool, "alice")
@@ -31,11 +39,11 @@ async test "team repository pages show the same ready public repositories to sig
     }
 
     for path in ["/workshop", "/workshop?tab=repositories"] {
-      let (anon_res, anon_body) = @web_testkit.http_get_path(port, path)
+      let (anon_res, anon_body) = @http_test.http_get_path(port, path)
       assert_eq(anon_res.code, 200, msg="anon " + path)
       assert_public_team_listing(anon_body, "anon " + path)
 
-      let (bob_res, bob_body) = @web_testkit.http_get_path_with_cookie(
+      let (bob_res, bob_body) = @http_test.http_get_path_with_cookie(
         port, path, bob,
       )
       assert_eq(bob_res.code, 200, msg="bob " + path)
@@ -54,7 +62,7 @@ async test "team repository pages show the same ready public repositories to sig
     }
 
     // Personal namespaces keep the personal icon and subtitle for signed-in visitors.
-    let (personal_res, personal_body) = @web_testkit.http_get_path_with_cookie(
+    let (personal_res, personal_body) = @http_test.http_get_path_with_cookie(
       port, "/alice", bob,
     )
     assert_eq(personal_res.code, 200)
@@ -84,7 +92,7 @@ async test "team repository pages show the same ready public repositories to sig
 
     // Restricted tabs stay inaccessible to both signed-out and signed-in non-members.
     for path in ["/workshop?tab=members", "/workshop?tab=invitations"] {
-      let (anon_denied, _) = @web_testkit.http_get_path(port, path)
+      let (anon_denied, _) = @http_test.http_get_path(port, path)
       assert_eq(anon_denied.code, 303, msg="anon " + path)
       assert_eq(
         anon_denied.headers.get("location"),
@@ -92,7 +100,7 @@ async test "team repository pages show the same ready public repositories to sig
         msg="anon " + path,
       )
 
-      let (bob_denied, bob_denied_body) = @web_testkit.http_get_path_with_cookie(
+      let (bob_denied, bob_denied_body) = @http_test.http_get_path_with_cookie(
         port, path, bob,
       )
       assert_eq(bob_denied.code, 403, msg="bob " + path)
@@ -119,13 +127,13 @@ async test "team repository pages show the same ready public repositories to sig
     }
 
     // Invalid tabs still fail closed with 400 for signed-in non-members.
-    let (bad_tab, _) = @web_testkit.http_get_path_with_cookie(
+    let (bad_tab, _) = @http_test.http_get_path_with_cookie(
       port, "/workshop?tab=unknown", bob,
     )
     assert_eq(bad_tab.code, 400)
 
     // Team members continue to see the full team view with private and pending repositories.
-    let (member_res, member_body) = @web_testkit.http_get_path_with_cookie(
+    let (member_res, member_body) = @http_test.http_get_path_with_cookie(
       port, "/workshop", alice,
     )
     assert_eq(member_res.code, 200)

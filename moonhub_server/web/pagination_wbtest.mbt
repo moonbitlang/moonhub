@@ -1,6 +1,6 @@
 ///|
 async test "release pagination validates Int64 bounds before narrowing with protocol-specific errors" {
-  @web_testkit.with_repository_test_app((port, pool, root, _, _) => {
+  @repo_test.with_repository_test_app(app_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
       pool, actor, "pagination", "write", 1,
@@ -28,7 +28,7 @@ async test "release pagination validates Int64 bounds before narrowing with prot
           ("?page=1&per_page=100", 31),
           ("?page=100000&per_page=100", 0),
         ] {
-        let (status, json) = @web_testkit.api_request(
+        let (status, json) = @http_test.api_request(
           port,
           "/repos/alice/demo/releases" + query,
           token,
@@ -67,7 +67,7 @@ async test "release pagination validates Int64 bounds before narrowing with prot
           ),
         ] {
         for value in values {
-          let (status, json) = @web_testkit.api_request(
+          let (status, json) = @http_test.api_request(
             port,
             "/repos/alice/demo/releases?" + key + "=" + value,
             token,
@@ -97,7 +97,7 @@ async test "release pagination validates Int64 bounds before narrowing with prot
           }
         }
       }
-      let (status, error) = @web_testkit.api_request(
+      let (status, error) = @http_test.api_request(
         port,
         "/repos/alice/demo/releases/invalid",
         token,
@@ -108,7 +108,7 @@ async test "release pagination validates Int64 bounds before narrowing with prot
       assert_true(error.stringify().contains("invalid release number"))
       assert_false(error.stringify().contains("merge request"))
       // Resource IDs retain their earlier noncanonical decimal syntax.
-      let (status, _) = @web_testkit.api_request(
+      let (status, _) = @http_test.api_request(
         port,
         "/repos/alice/demo/releases/01",
         token,
