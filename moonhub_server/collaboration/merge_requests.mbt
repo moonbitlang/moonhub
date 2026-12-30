@@ -878,4 +878,5 @@ pub async fn enqueue_merge(
     }
     merge_activity(tx, mr, Some(actor.id), "merge_queued")
   })
+  wake_merge_worker()
 }

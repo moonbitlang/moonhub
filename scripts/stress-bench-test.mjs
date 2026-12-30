@@ -10,6 +10,7 @@ import {
   parseCliArgs,
   percentile,
 } from './stress-bench.mjs';
+import { formatReplayMarkdown, parseReplayArgs, sanitizeText, summarizeSamples } from './stress-replay.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -80,4 +81,26 @@ test('stress-bench workflow runs on schedule/dispatch with pinned actions and bu
   assert.match(wf, /actions\/setup-node@[a-f0-9]{40}/);
   assert.match(wf, /actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(wf, /scripts\/stress-bench\.mjs[\s\S]*--compare-maintenance[\s\S]*--assert-budgets/);
+  assert.match(wf, /scripts\/stress-replay\.mjs[\s\S]*--synthetic[\s\S]*--driver mixed/);
+});
+
+test('stress-replay arg parser, text sanitizer, stats, and markdown report', () => {
+  const pick = a => [a.synthetic, a.commits, a.mode, a.driver, a.bgReaders, a.maintenance];
+  assert.deepEqual(pick(parseReplayArgs([])), [true, 20, 'pr', 'cli', 4, true]);
+  assert.deepEqual(pick(parseReplayArgs(['--repo', '/data/llvm-project.git', '--commits', '50', '--mode', 'push', '--driver', 'mixed', '--bg-readers', '0', '--maintenance', 'false'])), [false, 50, 'push', 'mixed', 0, false]);
+  for (const [args, re] of [[['--mode', 'bad'], /pr or push/], [['--driver', 'ssh'], /cli, api, or mixed/], [['--commits', '0'], /positive integer/], [['--maintenance', 'maybe'], /true or false/]])
+    assert.throws(() => parseReplayArgs(args), re);
+  assert.equal(sanitizeText('  hi\x00there\x07  ', 20), 'hi there');
+  assert.equal(sanitizeText('', 20, 'fallback'), 'fallback');
+  assert.equal(sanitizeText('abcdef', 4), 'abcd');
+  assert.deepEqual(summarizeSamples([10, 30, 20, 40, 50]), { count: 5, p50: 30, p95: 50, max: 50, avg: 30 });
+  const md = formatReplayMarkdown({
+    repoName: 'llvm-project', mode: 'pr', driver: 'mixed', maintenance: true, bgReaders: 4, planned: 2, replayed: 2, failed: 0, totalMs: 5200,
+    rss: { initialMb: 18, peakMb: 132, finalMb: 120 }, gitBefore: { packs: 1, loose: 0, graphLayers: 1 }, gitAfter: { packs: 2, loose: 8, graphLayers: 2 },
+    stages: { git_push: { count: 2, p50: 85, p95: 90, max: 90, avg: 87.5 } },
+    bgRead: { requests: 400, rps: 76.9, p50: 12, p95: 45, p99: 60, max: 80, statusCounts: { 200: 400 } },
+    commits: [{ index: 1, driver: 'cli', sha: 'a'.repeat(40), filesChanged: 5, pushMs: 85, createMs: 25, diffManifestMs: 14, diffFileMs: 18, mergeWaitMs: 650, totalMs: 820, subject: 'Fix | Sema' }],
+    errors: [],
+  });
+  assert.match(md, /llvm-project[\s\S]*git_push[\s\S]*Concurrent Background Read Traffic[\s\S]*Fix \\\| Sema/);
 });
