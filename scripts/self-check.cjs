@@ -137,57 +137,112 @@ async function checkInputs(root, run) {
   await run('Package boundaries', process.execPath, ['scripts/check-package-boundaries.cjs']);
 }
 
+function parseSelfCheckArgs(argv) {
+  let inputsOnly = false;
+  let shard = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--check-inputs') {
+      inputsOnly = true;
+    } else if (arg === '--shard') {
+      if (shard !== null || i + 1 >= argv.length) {
+        throw new Error('Usage: node scripts/self-check.cjs [--check-inputs | --shard <index>/<total>]');
+      }
+      shard = argv[++i];
+    } else if (arg.startsWith('--shard=')) {
+      if (shard !== null) {
+        throw new Error('Usage: node scripts/self-check.cjs [--check-inputs | --shard <index>/<total>]');
+      }
+      shard = arg.slice('--shard='.length);
+    } else {
+      throw new Error('Usage: node scripts/self-check.cjs [--check-inputs | --shard <index>/<total>]');
+    }
+  }
+  if (inputsOnly && shard !== null) {
+    throw new Error('Cannot combine --check-inputs with --shard');
+  }
+  let parsedShard = null;
+  if (shard !== null) {
+    const { parseShardSpec } = require('./test-module.cjs');
+    parsedShard = { spec: shard, ...parseShardSpec(shard) };
+  }
+  return { inputsOnly, shard: parsedShard };
+}
+
 async function main() {
-  const inputsOnly = process.argv[2] === '--check-inputs';
+  const { inputsOnly, shard } = parseSelfCheckArgs(process.argv.slice(2));
   const root = path.resolve(__dirname, '..');
   const env = { ...(inputsOnly ? process.env : await toolchainEnvironment(root)), MOONHUB_RELEASE_GH: '1' };
   const run = (name, command, args, timeoutMs = 300000) => runStage(name, command, args, { cwd: root, timeoutMs, env });
+  const runPrimaryChecks = !shard || shard.index === 1;
+  const runIntegrationSmokes = !shard || shard.total === 1 || shard.index === 2;
   if (!inputsOnly) {
     await run('Toolchain versions', 'moon', ['version', '--all'], 30000);
     await run('Mooncakes index', 'moon', ['update']);
     await run('MoonBit dependencies', process.execPath, ['scripts/resolve-dependencies.cjs']);
   }
-  await checkInputs(root, run);
-  if (inputsOnly) return;
-  await run('Wasm CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'wasm', '--strip', '--deny-warn', 'cmd/moonhub']);
-  await run('Wasm CLI tests', 'moon', ['-C', 'moonhub', 'test', '--target', 'wasm', '--strip', '--deny-warn', '-p', 'hackwaly/moonhub/cli']);
-  for (const target of ['wasm', 'wasm-gc', 'js']) {
-    for (const module of ['moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol']) {
-      // A trailing slash on moonhub_api also matches native-only server/web/api packages.
-      const suffix = { moonhub_shared_types: '/', moonhub_api: '/v1' }[module] ?? '';
-      await run(`${module} tests (${target})`, 'moon', ['-C', module, 'test', '--target', target, '--strip', '--deny-warn', '-p', 'hackwaly/' + module + suffix]);
-    }
+  if (inputsOnly || runPrimaryChecks) {
+    await checkInputs(root, run);
   }
-  await run('Wasm client tests', 'moon', ['-C', 'moonhub_io', 'test', '--target', 'wasm', '--strip', '--deny-warn', 'client']);
-  await run('Wasm CLI smoke', process.execPath, ['scripts/cli-wasm-smoke.cjs']);
-  await run('Native CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub']);
-  await run('Script tests', process.execPath, ['--test',
-    'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs', 'scripts/id-types-test.cjs',
-    'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs', 'scripts/setup-github-mirror-test.cjs',
-    'scripts/development-ci-changes-test.cjs',
-    'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);
-  await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/github-deploy-test.cjs'], 600000);
-  await run('Storage SDK dependencies', 'npm', ['ci', '--prefix', 'moonhub_server/storage/s3', '--ignore-scripts', '--no-audit', '--no-fund']);
-  await run('Storage SDK tests', process.execPath, ['--test', 'moonhub_server/storage/s3/backend.test.mjs']);
+  if (inputsOnly) return;
+  if (runPrimaryChecks) {
+    await run('Wasm CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'wasm', '--strip', '--deny-warn', 'cmd/moonhub']);
+    await run('Wasm CLI tests', 'moon', ['-C', 'moonhub', 'test', '--target', 'wasm', '--strip', '--deny-warn', '-p', 'hackwaly/moonhub/cli']);
+    for (const target of ['wasm', 'wasm-gc', 'js']) {
+      for (const module of ['moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol']) {
+        // A trailing slash on moonhub_api also matches native-only server/web/api packages.
+        const suffix = { moonhub_shared_types: '/', moonhub_api: '/v1' }[module] ?? '';
+        await run(`${module} tests (${target})`, 'moon', ['-C', module, 'test', '--target', target, '--strip', '--deny-warn', '-p', 'hackwaly/' + module + suffix]);
+      }
+    }
+    await run('Wasm client tests', 'moon', ['-C', 'moonhub_io', 'test', '--target', 'wasm', '--strip', '--deny-warn', 'client']);
+    await run('Wasm CLI smoke', process.execPath, ['scripts/cli-wasm-smoke.cjs']);
+  }
+  if (runPrimaryChecks || runIntegrationSmokes) {
+    await run('Native CLI build', 'moon', ['-C', 'moonhub', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub']);
+  }
+  if (runPrimaryChecks) {
+    await run('Script tests', process.execPath, ['--test',
+      'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs', 'scripts/id-types-test.cjs',
+      'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs', 'scripts/setup-github-mirror-test.cjs',
+      'scripts/development-ci-changes-test.cjs',
+      'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);
+    await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/github-deploy-test.cjs'], 600000);
+  }
+  if (runPrimaryChecks || runIntegrationSmokes) {
+    await run('Storage SDK dependencies', 'npm', ['ci', '--prefix', 'moonhub_server/storage/s3', '--ignore-scripts', '--no-audit', '--no-fund']);
+  }
+  if (runPrimaryChecks) {
+    await run('Storage SDK tests', process.execPath, ['--test', 'moonhub_server/storage/s3/backend.test.mjs']);
+  }
   await run('Action runtime dependencies', 'npm', ['ci', '--prefix', 'moonhub_runner_runtime/runner/actions', '--ignore-scripts', '--no-audit', '--no-fund']);
-  await run('Action runtime tests', process.execPath, ['--test', 'moonhub_runner_runtime/runner/actions/runtime.test.mjs', 'moonhub_runner_runtime/runner/actions/containers.test.mjs', 'moonhub_runner_runtime/runner/actions/dependencies.test.mjs']);
+  if (runPrimaryChecks) {
+    await run('Action runtime tests', process.execPath, ['--test', 'moonhub_runner_runtime/runner/actions/runtime.test.mjs', 'moonhub_runner_runtime/runner/actions/containers.test.mjs', 'moonhub_runner_runtime/runner/actions/dependencies.test.mjs']);
+  }
   await run('npm dependencies', 'npm', ['ci', '--prefix', 'js', '--no-audit', '--no-fund']);
   await run('Frontend build', 'npm', ['run', 'build', '--prefix', 'js']);
   await run('Diff worker build', 'moon', ['-C', 'moonhub_server', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub-diff-worker']);
   await run('Native server build', 'moon', ['-C', 'moonhub_server', 'build', '--target', 'native', '--strip', '--deny-warn', '.'], 600000);
   for (const module of require('./workspace-modules.cjs').directories) {
-    await run(`${module} native tests`, process.execPath, ['scripts/test-module.cjs', module],
-      module === 'moonhub_server' ? 2100000 : module === 'moonhub_runner_runtime' ? 1200000 : 600000);
+    if (module === 'moonhub_server') {
+      const args = ['scripts/test-module.cjs', module, ...(shard ? ['--shard', shard.spec] : [])];
+      await run(`${module} native tests${shard ? ` (${shard.spec})` : ''}`, process.execPath, args, 2100000);
+    } else if (runPrimaryChecks) {
+      await run(`${module} native tests`, process.execPath, ['scripts/test-module.cjs', module],
+        module === 'moonhub_runner_runtime' ? 1200000 : 600000);
+    }
   }
-  await run('Repository CLI integration', process.execPath, ['scripts/cli-smoke.cjs', '--repository-only'], 120000);
-  await run('Repository deletion concurrency', process.execPath, ['scripts/repository-deletion-smoke.cjs'], 120000);
-  await run('Merge comparison concurrency', process.execPath, ['scripts/mr-write-locks-smoke.cjs'], 120000);
-  await run('S3 storage integration', process.execPath, ['scripts/storage-s3-smoke.mjs'], 300000);
-  await run('Native runner build', 'moon', ['-C', 'moonhub_runner', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub-runner']);
-  await run('Disposable Linux VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--linux-vm'], 180000);
-  await run('Disposable Windows VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--windows-vm'], 120000);
+  if (runIntegrationSmokes) {
+    await run('Repository CLI integration', process.execPath, ['scripts/cli-smoke.cjs', '--repository-only'], 120000);
+    await run('Repository deletion concurrency', process.execPath, ['scripts/repository-deletion-smoke.cjs'], 120000);
+    await run('Merge comparison concurrency', process.execPath, ['scripts/mr-write-locks-smoke.cjs'], 120000);
+    await run('S3 storage integration', process.execPath, ['scripts/storage-s3-smoke.mjs'], 300000);
+    await run('Native runner build', 'moon', ['-C', 'moonhub_runner', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub-runner']);
+    await run('Disposable Linux VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--linux-vm'], 180000);
+    await run('Disposable Windows VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--windows-vm'], 120000);
+  }
   console.log('MOONHUB_SELF_CHECK_OK:' + (process.env.GITHUB_SHA || 'local'));
 }
 
-module.exports = { snapshotInputs, assertUnchanged, runStage, toolchainEnvironment, nativePackageSelectors };
+module.exports = { snapshotInputs, assertUnchanged, runStage, toolchainEnvironment, nativePackageSelectors, parseSelfCheckArgs };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

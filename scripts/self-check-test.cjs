@@ -172,6 +172,22 @@ test('module test entry point rejects module names outside the workspace', () =>
   assert.deepEqual(serverShards.flat().sort(), [...expanded.targets].sort());
 });
 
+test('self-check parses optional --shard arguments and rejects invalid combinations', () => {
+  const { parseSelfCheckArgs } = require('./self-check.cjs');
+  assert.deepEqual(parseSelfCheckArgs([]), { inputsOnly: false, shard: null });
+  assert.deepEqual(parseSelfCheckArgs(['--check-inputs']), { inputsOnly: true, shard: null });
+  assert.deepEqual(parseSelfCheckArgs(['--shard', '2/4']), {
+    inputsOnly: false, shard: { spec: '2/4', index: 2, total: 4 },
+  });
+  assert.deepEqual(parseSelfCheckArgs(['--shard=4/4']), {
+    inputsOnly: false, shard: { spec: '4/4', index: 4, total: 4 },
+  });
+  assert.throws(() => parseSelfCheckArgs(['--check-inputs', '--shard', '1/4']), /Cannot combine/);
+  assert.throws(() => parseSelfCheckArgs(['--shard']), /Usage:/);
+  assert.throws(() => parseSelfCheckArgs(['--shard', '5/4']), /Invalid --shard value/);
+  assert.throws(() => parseSelfCheckArgs(['--unknown']), /Usage:/);
+});
+
 for (const pin of ['0.10.19+testpin-nightly', '1.0.0-rc1+testpin', '1.0.0-rc2+testpin', '1.0.0-rc3+testpin']) for (const mode of ['install', 'failure', 'wrong-version']) {
   test(`a mismatched runner uses an isolated pinned toolchain: ${pin}, ${mode}`, async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-toolchain-'));

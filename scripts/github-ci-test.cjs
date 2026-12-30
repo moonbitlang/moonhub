@@ -33,15 +33,31 @@ test('all parallel release checks are in one fail-fast matrix on the candidate S
   assert.match(matrix, /actions\/checkout@[a-f0-9]+[\s\S]*fetch-depth: .*matrix\.check == 'mooncakes-version' && '0'/);
   assert.doesNotMatch(matrix, /^\s+(ref|continue-on-error|needs):/m);
   const checks = {
-    'self-check': /name: Build and test MoonHub\n        if: matrix\.check == 'self-check'\n        run: node scripts\/self-check\.cjs/,
+    'self-check': /name: Build and test MoonHub\n        if: matrix\.check == 'self-check'\n        run: node scripts\/self-check\.cjs --shard \$\{\{ matrix\.shard \}\}/,
     'docker-ssh': /name: Exercise the production Web and SSH image\n        if: matrix\.check == 'docker-ssh'/,
     'windows-runner': /name: Test Windows VM job accounts\n        if: matrix\.check == 'windows-runner'/,
     'macos-runner': /name: Test native runtime and prepared-slot lifecycle\n        if: matrix\.check == 'macos-runner'/,
-    frontend: /uses: \.\/\.github\/actions\/frontend-checks\n        if: matrix\.check == 'frontend'/,
+    frontend: /uses: \.\/\.github\/actions\/frontend-checks\n        if: matrix\.check == 'frontend'\n        with:\n          repository-navigation-only: 'false'\n          shard-index: \$\{\{ matrix\.shard \}\}\n          shard-total: '5'/,
     'build-deploy-regressions': /name: Test build, deployment and Compose scripts\n        if: matrix\.check == 'build-deploy-regressions'/,
     'mooncakes-version': /name: Check Mooncakes modules and skill\n        if: matrix\.check == 'mooncakes-version'[\s\S]*inputs\.baseline[\s\S]*mooncakes-release\.sh check/,
   };
-  assert.deepEqual([...matrix.matchAll(/^          - check: (\S+)$/gm)].map(match => match[1]), Object.keys(checks));
+  assert.deepEqual([...matrix.matchAll(/^          - check: (\S+)$/gm)].map(match => match[1]), [
+    'self-check', 'self-check', 'self-check', 'self-check',
+    'docker-ssh', 'windows-runner', 'macos-runner',
+    'frontend', 'frontend', 'frontend', 'frontend', 'frontend',
+    'build-deploy-regressions', 'mooncakes-version',
+  ]);
+  assert.deepEqual(
+    [...matrix.matchAll(/check: self-check[\s\S]*?shard: '([^']+)'/g)].map(match => match[1]),
+    ['1/4', '2/4', '3/4', '4/4'],
+  );
+  assert.deepEqual(
+    [...matrix.matchAll(/check: frontend[\s\S]*?shard: '([^']+)'/g)].map(match => match[1]),
+    ['1', '2', '3', '4', '5'],
+  );
+  assert.match(matrix, /actions\/cache@0400d5f644dc74513175e3cd8d07132dd4860809[\s\S]*release-buildx-v1-/);
+  assert.match(matrix, /cache-to=type=local,dest=\$RUNNER_TEMP\/buildx-cache-new,mode=max[\s\S]*cache-from=type=local,src=\$RUNNER_TEMP\/buildx-cache/);
+  assert.match(matrix, /docker pull busybox:1\.37[\s\S]*docker pull postgres:16-bookworm[\s\S]*package-linux-runner-release\.sh[\s\S]*wait "\$busybox_pull_pid"\s+wait "\$postgres_pull_pid"[\s\S]*linux-vm-ci\.sh/);
   for (const command of Object.values(checks)) assert.match(matrix, command);
   for (const artifact of ['image-artifact', 'image-checksum', 'linux-bundle-artifact', 'linux-bundle-checksum']) {
     assert.ok(ci.includes('value: ${{ jobs.checks.outputs.' + artifact + ' }}'));
