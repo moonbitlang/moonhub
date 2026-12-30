@@ -89,6 +89,166 @@ async fn BrowseRef::commit(self : BrowseRef, dir : String) -> String? {
 }
 
 ///|
+async fn hash_loose_ref_tree(
+  hasher : @crypto.SHA256,
+  dir : String,
+  prefix : String,
+  remaining : Ref[Int32],
+  depth : Int32,
+) -> Bool {
+  guard depth <= 16 else { return false }
+  if !@fs.exists(dir) {
+    return true
+  }
+  let kind = @fs.kind(dir, follow_symlink=false) catch { _ => return false }
+  guard kind is Directory else { return false }
+  let names = @fs.readdir(
+    dir,
+    include_hidden=true,
+    include_special=false,
+    sort=true,
+  ) catch {
+    _ => return false
+  }
+  for name in names {
+    remaining.val -= 1
+    guard remaining.val >= 0 else { return false }
+    if name.has_suffix(".lock") {
+      return false
+    }
+    let child_path = dir + "/" + name
+    let rel = prefix + "/" + name
+    let child_kind = @fs.kind(child_path, follow_symlink=false) catch {
+      _ => return false
+    }
+    match child_kind {
+      Directory =>
+        if !hash_loose_ref_tree(hasher, child_path, rel, remaining, depth + 1) {
+          return false
+        }
+      Regular => {
+        guard read_bounded_regular_file(child_path, 4096L) is Some(bytes) else {
+          return false
+        }
+        if bytes.length() >= 4 &&
+          bytes[0] == b'r' &&
+          bytes[1] == b'e' &&
+          bytes[2] == b'f' &&
+          bytes[3] == b':' {
+          let text = @utf8.decode(bytes) catch { _ => return false }
+          let target = text[4:].trim(chars=" \t\r\n")
+          if !target.has_prefix("refs/heads/") &&
+            !target.has_prefix("refs/tags/") {
+            return false
+          }
+        }
+        hasher.update(@utf8.encode("R\u{0}" + rel + "\u{0}"))
+        hasher.update(bytes)
+        hasher.update(b"\x00")
+      }
+      _ => return false
+    }
+  }
+  true
+}
+
+///|
+/// Hash the complete files-backend ref state (HEAD, packed-refs, loose heads & tags).
+/// Returns None when refs cannot be safely fingerprinted (in-flight lock files,
+/// reftable/worktree repos, symlinks, or unusually large ref sets), falling back
+/// to an uncached `git for-each-ref`.
+async fn browse_refs_fingerprint(dir : String) -> String? {
+  guard is_standard_files_git_dir(dir) else { return None }
+  if @fs.exists(dir + "/HEAD.lock") || @fs.exists(dir + "/packed-refs.lock") {
+    return None
+  }
+  guard read_bounded_regular_file(dir + "/HEAD", 4096L) is Some(head_bytes) else {
+    return None
+  }
+  if head_bytes.length() >= 4 &&
+    head_bytes[0] == b'r' &&
+    head_bytes[1] == b'e' &&
+    head_bytes[2] == b'f' &&
+    head_bytes[3] == b':' {
+    let text = @utf8.decode(head_bytes) catch { _ => return None }
+    let target = text[4:].trim(chars=" \t\r\n")
+    if !target.has_prefix("refs/heads/") || target == "refs/heads/.invalid" {
+      return None
+    }
+  }
+  let hasher = @crypto.SHA256::new()
+  hasher.update(b"H\x00")
+  hasher.update(head_bytes)
+  hasher.update(b"\x00")
+  let packed_path = dir + "/packed-refs"
+  if @fs.exists(packed_path) {
+    guard read_bounded_regular_file(packed_path, 1048576L) is Some(packed_bytes) else {
+      return None
+    }
+    hasher.update(b"P\x00")
+    hasher.update(packed_bytes)
+    hasher.update(b"\x00")
+  } else {
+    hasher.update(b"P0\x00")
+  }
+  let remaining : Ref[Int32] = Ref(256)
+  guard hash_loose_ref_tree(
+    hasher,
+    dir + "/refs/heads",
+    "refs/heads",
+    remaining,
+    0,
+  ) else {
+    return None
+  }
+  guard hash_loose_ref_tree(
+    hasher,
+    dir + "/refs/tags",
+    "refs/tags",
+    remaining,
+    0,
+  ) else {
+    return None
+  }
+  Some(@crypto.bytes_to_hex_string(hasher.finalize()))
+}
+
+///|
+async fn TreeHistory::load_browse_refs(
+  self : TreeHistory,
+  dir : String,
+) -> Array[BrowseRef] {
+  match browse_refs_fingerprint(dir) {
+    Some(fingerprint) => {
+      let value = self.browse_query(
+        BrowseRefs(dir, fingerprint),
+        deferred=false,
+        () => Refs(browse_refs(dir)),
+      )
+      guard value is Refs(refs) else {
+        abort("invalid browse refs cache value")
+      }
+      refs
+    }
+    None => {
+      self.front_slots.acquire()
+      defer self.front_slots.release()
+      browse_refs(dir)
+    }
+  }
+}
+
+///|
+async fn[T] TreeHistory::with_front_slot(
+  self : TreeHistory,
+  action : async () -> T,
+) -> T {
+  self.front_slots.acquire()
+  defer self.front_slots.release()
+  action()
+}
+
+///|
 /// Capture branches and tags once. Resolution by name uses the captured object
 /// instead of reading a ref again after it may have moved.
 pub async fn TreeHistory::revision(
@@ -98,9 +258,7 @@ pub async fn TreeHistory::revision(
   path~ : String = "",
 ) -> BrowseRevision {
   @async.with_timeout(5000, () => {
-    self.front_slots.acquire()
-    defer self.front_slots.release()
-    let refs = browse_refs(dir)
+    let refs = self.load_browse_refs(dir)
     let heads : Map[String, BrowseRef] = Map([])
     let tags : Map[String, BrowseRef] = Map([])
     let mut head = None
@@ -128,23 +286,25 @@ pub async fn TreeHistory::revision(
     let (default_rev, default_sha, head_sha) = if head is Some(item) {
       (picker_rev(item), item.sha, item.sha)
     } else {
-      let configured = default_ref(dir)
-      if commit_at_ref(dir, "HEAD", object_mode=RawObjects) is Some(sha) {
-        (configured, Some(sha), Some(sha))
-      } else {
-        let preferred = ["main", "master"]
-          .iter()
-          .filter_map(name => heads.get(name))
-          .collect()
-        let mut fallback = (configured, None)
-        for item in [..preferred, ..refs] {
-          if item.commit(dir) is Some(sha) {
-            fallback = (picker_rev(item), Some(sha))
-            break
+      self.with_front_slot(() => {
+        let configured = default_ref(dir)
+        if commit_at_ref(dir, "HEAD", object_mode=RawObjects) is Some(sha) {
+          (configured, Some(sha), Some(sha))
+        } else {
+          let preferred = ["main", "master"]
+            .iter()
+            .filter_map(name => heads.get(name))
+            .collect()
+          let mut fallback = (configured, None)
+          for item in [..preferred, ..refs] {
+            if item.commit(dir) is Some(sha) {
+              fallback = (picker_rev(item), Some(sha))
+              break
+            }
           }
+          (fallback.0, fallback.1, None)
         }
-        (fallback.0, fallback.1, None)
-      }
+      })
     }
     let selected = selected.filter(@domain.valid_repo_path)
     let original_rev = selected.unwrap_or(default_rev)
@@ -152,7 +312,7 @@ pub async fn TreeHistory::revision(
     let mut resolved_path = path
     // An actual full commit ID wins over longer slash-containing names.
     let fixed = if selected is Some(_) && valid_commit_sha(rev) {
-      commit_at_ref(dir, rev, object_mode=RawObjects)
+      self.with_front_slot(() => commit_at_ref(dir, rev, object_mode=RawObjects))
     } else {
       None
     }
@@ -203,11 +363,15 @@ pub async fn TreeHistory::revision(
     } else if rev == "HEAD" {
       head_sha
     } else if named is Some(item) {
-      item.commit(dir)
+      if item.nested_tag {
+        self.with_front_slot(() => item.commit(dir))
+      } else {
+        item.sha
+      }
     } else if rev == default_rev && default_sha is None {
       None
     } else {
-      commit_at_ref(dir, rev, object_mode=RawObjects)
+      self.with_front_slot(() => commit_at_ref(dir, rev, object_mode=RawObjects))
     }
     guard sha is Some(_) || (rev == default_rev && default_sha is None) else {
       raise @domain.NotFound(message="revision not found")

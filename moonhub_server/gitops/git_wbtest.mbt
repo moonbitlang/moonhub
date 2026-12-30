@@ -189,3 +189,35 @@ async test "trees group directories first and sort names within each group" {
     ])
   })
 }
+
+///|
+async test "default_ref fast HEAD reader matches symbolic-ref across symrefs, detached HEAD, and fallback" {
+  @test_support.with_git_test_repo((root, git_dir) => {
+    assert_eq(read_head_default_ref(git_dir), Some("master"))
+    assert_eq(default_ref(git_dir), "master")
+
+    ignore(
+      run_git(git_dir, ["symbolic-ref", "HEAD", "refs/heads/release/v1.0"]),
+    )
+    assert_eq(read_head_default_ref(git_dir), Some("release/v1.0"))
+    assert_eq(default_ref(git_dir), "release/v1.0")
+
+    let sha = run_git(git_dir, ["rev-parse", "master"]).trim().to_owned()
+    ignore(run_git(git_dir, ["update-ref", "--no-deref", "HEAD", sha]))
+    assert_eq(read_head_default_ref(git_dir), Some("HEAD"))
+    assert_eq(default_ref(git_dir), "HEAD")
+
+    ignore(run_git(git_dir, ["symbolic-ref", "HEAD", "refs/tags/v1"]))
+    assert_eq(read_head_default_ref(git_dir), Some("HEAD"))
+    assert_eq(default_ref(git_dir), "HEAD")
+
+    // Reftable sentinel or missing repository must fall back cleanly.
+    @fs.write_file(
+      git_dir + "/HEAD",
+      "ref: refs/heads/.invalid\n",
+      create_mode=CreateOrTruncate,
+    )
+    assert_eq(read_head_default_ref(git_dir), None)
+    assert_eq(read_head_default_ref(root + "/missing.git"), None)
+  })
+}
