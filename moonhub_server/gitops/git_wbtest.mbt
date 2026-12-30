@@ -221,3 +221,26 @@ async test "default_ref fast HEAD reader matches symbolic-ref across symrefs, de
     assert_eq(read_head_default_ref(root + "/missing.git"), None)
   })
 }
+
+///|
+async test "batch_read_utf8_blobs decodes valid blobs and isolates invalid UTF-8" {
+  @test_support.with_git_test_repo((_, git_dir) => {
+    let ok_blob = run_git(git_dir, ["rev-parse", "master:README.md"])
+      .trim()
+      .to_owned()
+    let bad_path = git_dir + "/bad-utf8.bin"
+    @fs.write_file(bad_path, b"bad-\xff-bytes", create_mode=CreateOrTruncate)
+    let bad_blob = run_git(git_dir, ["hash-object", "-w", bad_path])
+      .trim()
+      .to_owned()
+    let results = batch_read_utf8_blobs(
+      git_dir,
+      [ok_blob, bad_blob, ok_blob],
+      max_blob_bytes=65536,
+    )
+    assert_eq(results.length(), 3)
+    assert_true(results[0] is Ok(_))
+    assert_true(results[1] is Err(_))
+    assert_true(results[2] is Ok(_))
+  })
+}

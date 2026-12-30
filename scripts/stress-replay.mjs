@@ -13,12 +13,18 @@ import {
 
 const r1 = v => Math.round(v * 10) / 10;
 
+export const DEFAULT_REPLAY_BUDGETS = Object.freeze({
+  maxFailedCommits: 0, maxBgReadErrors: 0, maxPeakServerRssMb: 384,
+  maxMrCreateP95Ms: 800, maxMrMergeWaitP95Ms: 900,
+});
+
 export function parseReplayArgs(argv) {
   const opt = (d) => ({ type: 'string', ...(d !== undefined ? { default: d } : {}) });
   const { values: v } = parseArgs({
     args: argv, strict: true, allowPositionals: false,
     options: {
       help: { type: 'boolean', short: 'h', default: false }, synthetic: { type: 'boolean', default: false },
+      'assert-budgets': { type: 'boolean', default: false },
       repo: opt(), commits: opt('20'), mode: opt('pr'), driver: opt('cli'), 'bg-readers': opt('4'),
       'comment-every': opt('5'), maintenance: opt('true'), 'work-dir': opt(), 'server-bin': opt(),
       'worker-bin': opt(), 'cli-bin': opt(), 'assets-dir': opt(), 'output-json': opt(), 'output-md': opt(),
@@ -29,7 +35,7 @@ export function parseReplayArgs(argv) {
   if (!['true', 'false'].includes(v.maintenance)) throw new Error(`--maintenance must be true or false, got: ${v.maintenance}`);
   return {
     help: v.help, repo: v.repo ? resolve(v.repo) : null, synthetic: v.synthetic || !v.repo,
-    commits: posInt('--commits', v.commits), mode: v.mode, driver: v.driver,
+    assertBudgets: v['assert-budgets'], commits: posInt('--commits', v.commits), mode: v.mode, driver: v.driver,
     bgReaders: posInt('--bg-readers', v['bg-readers'], true), commentEvery: posInt('--comment-every', v['comment-every'], true),
     maintenance: v.maintenance === 'true', workDir: v['work-dir'] ? resolve(v['work-dir']) : null,
     serverBin: v['server-bin'] ?? null, workerBin: v['worker-bin'] ?? null, cliBin: v['cli-bin'] ?? null,
@@ -48,7 +54,22 @@ export function summarizeSamples(samples) {
   return { count: s.length, p50: percentile(s, 50), p95: percentile(s, 95), max: percentile(s, 100), avg: r1(s.reduce((a, b) => a + b, 0) / s.length) };
 }
 
-export function formatReplayMarkdown(r) {
+export function evaluateReplayBudgets(report, overrides = {}) {
+  const b = { ...DEFAULT_REPLAY_BUDGETS, ...overrides }, checks = [];
+  const check = (name, actual, limit, passed) => checks.push({ name, actual, limit, passed: Boolean(passed) });
+  const bgErrs = Object.entries(report.bgRead?.statusCounts || {}).reduce((n, [s, c]) => n + (Number(s) === 0 || Number(s) >= 500 ? Number(c) : 0), 0);
+  check('failed_commits', report.failed ?? 0, `<= ${b.maxFailedCommits}`, (report.failed ?? 0) <= b.maxFailedCommits);
+  check('bg_read_errors', bgErrs, `<= ${b.maxBgReadErrors}`, bgErrs <= b.maxBgReadErrors);
+  check('peak_server_rss_mb', report.rss?.peakMb ?? 0, `<= ${b.maxPeakServerRssMb}`, (report.rss?.peakMb ?? 0) <= b.maxPeakServerRssMb);
+  if (report.stages?.mr_create?.count > 0)
+    check('mr_create.p95_ms', report.stages.mr_create.p95, `<= ${b.maxMrCreateP95Ms}`, report.stages.mr_create.p95 <= b.maxMrCreateP95Ms);
+  if (report.stages?.mr_merge_wait?.count > 0)
+    check('mr_merge_wait.p95_ms', report.stages.mr_merge_wait.p95, `<= ${b.maxMrMergeWaitP95Ms}`, report.stages.mr_merge_wait.p95 <= b.maxMrMergeWaitP95Ms);
+  const failures = checks.filter(c => !c.passed).map(c => `${c.name}: actual=${c.actual}, expected ${c.limit}`);
+  return { ok: failures.length === 0, checks, failures };
+}
+
+export function formatReplayMarkdown(r, budgetResult = null) {
   const out = [
     `## MoonHub Commit / PR / CLI Replay Stress Report (${r.repoName})`, '',
     `- Mode: \`${r.mode}\` | Driver: \`${r.driver}\` | Commits: **${r.replayed}/${r.planned}** (failed: **${r.failed}**) | Total: **${(r.totalMs / 1000).toFixed(1)}s**`,
@@ -72,6 +93,9 @@ export function formatReplayMarkdown(r) {
       slowest.map(c => [c.index, `\`${c.driver}\``, `\`${c.sha.slice(0, 10)}\``, c.filesChanged, fmtMs(c.pushMs), fmtMs(c.createMs),
         c.diffManifestMs != null ? `${fmtMs(c.diffManifestMs)} / ${fmtMs(c.diffFileMs)}` : '-', fmtMs(c.mergeWaitMs),
         `**${fmtMs(c.totalMs)}**`, c.subject.replace(/\|/g, '\\|').slice(0, 60)])));
+  if (budgetResult)
+    out.push(`### Replay Performance Budgets (${budgetResult.ok ? 'PASS' : 'FAIL'})`, '', ...mdTable(['Check', 'Actual', 'Limit', 'Result'],
+      budgetResult.checks.map(c => [`\`${c.name}\``, c.actual, c.limit, c.passed ? 'PASS' : 'FAIL'])));
   if (r.errors.length) out.push('### Errors', '', ...r.errors.slice(0, 10).map(e => `- ${e}`), '');
   return out.join('\n');
 }
@@ -139,10 +163,20 @@ async function main() {
   try {
     const sourceDir = opts.repo ? realpathSync(opts.repo) : fastImport(workDir, 'synthetic-source', () => {
       const t0 = 1700000000, out = [commitHeader('refs/heads/master', 1, t0, 'Base commit'), `M 100644 inline README.md\n${blobData('# Replay Base\n')}`];
+      const langs = [
+        ['web/App.tsx', n => `export function App({ n = ${n} }: { n?: number }) {\n  return <main>step {n}</main>;\n}\n`],
+        ['web/util.ts', n => `export const compute = (x: number): number => x + ${n};\n`],
+        ['crates/core/src/lib.rs', n => `pub fn eval(x: i64) -> i64 { x + ${n} }\n`],
+        ['py/service.py', n => `def eval_step(x: int) -> int:\n    return x + ${n}\n`],
+        ['pkg/server.go', n => `package pkg\n\nfunc Eval(x int) int { return x + ${n} }\n`],
+      ];
+      for (const [p, fn] of langs) out.push(`M 100644 inline ${p}\n${blobData(fn(0))}`);
+      for (let w = 0; w < 30; w++) out.push(`M 100644 inline .github/workflows/ci-${String(w).padStart(2, '0')}.yml\n${blobData(`name: CI ${w}\non:\n  push:\n    branches: [master]\n  workflow_dispatch:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${w}\n`)}`);
       for (let i = 0; i < 40; i++) out.push(`M 100644 inline src/mod_${i}.mbt\n${blobData(`pub fn fn_${i}(x : Int) -> Int { x + ${i} }\n`)}`);
       for (let c = 2; c <= opts.commits + 6; c++) {
-        const m = c % 40;
-        out.push(commitHeader('refs/heads/master', c, t0 + c * 60, `Update module ${m} in step ${c - 1}\n\nDetails for step ${c - 1}.`, c - 1),
+        const m = c % 40, [lp, lfn] = langs[c % langs.length];
+        out.push(commitHeader('refs/heads/master', c, t0 + c * 60, `Update module ${m} and ${lp} in step ${c - 1}\n\nDetails for step ${c - 1}.`, c - 1),
+          `M 100644 inline ${lp}\n${blobData(lfn(c - 1))}`,
           `M 100644 inline src/mod_${m}.mbt\n${blobData(`///| Step ${c - 1}\npub fn fn_${m}(x : Int) -> Int {\n  x + ${m + c}\n}\n`)}`);
       }
       return out.join('') + 'done\n';
@@ -282,11 +316,13 @@ async function main() {
       } : null,
       commits: commitRecords, errors,
     };
-    const md = formatReplayMarkdown(report);
-    if (opts.outputJson) writeFileSync(resolve(opts.outputJson), JSON.stringify(report, null, 2));
+    const budgetResult = evaluateReplayBudgets(report);
+    const md = formatReplayMarkdown(report, budgetResult);
+    if (opts.outputJson) writeFileSync(resolve(opts.outputJson), JSON.stringify({ ...report, budgets: budgetResult }, null, 2));
     if (opts.outputMd) writeFileSync(resolve(opts.outputMd), md + '\n');
     console.log('\n' + md);
     if (errors.length) process.exitCode = 1;
+    if (opts.assertBudgets && !budgetResult.ok) { console.error('Replay budget failures:\n  - ' + budgetResult.failures.join('\n  - ')); process.exitCode = 1; }
   } finally {
     await ctx?.stop();
     rmSync(workDir, { recursive: true, force: true });

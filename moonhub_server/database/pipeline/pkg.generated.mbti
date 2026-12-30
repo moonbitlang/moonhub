@@ -33,6 +33,8 @@ pub async fn current_schedule(@database.DbTransaction, @ids.Id[@ids.RepositoryTa
 
 pub async fn default_branch(@database.Database, @ids.Id[@ids.RepositoryTag]) -> String
 
+pub async fn defer_busy_event(@database.Database, Int64) -> Int32
+
 pub async fn defer_check(@database.Database, Int64, Int64, Int64, Int64, Int64) -> Int32
 
 pub async fn defer_event(@database.Database, Int64) -> Int32

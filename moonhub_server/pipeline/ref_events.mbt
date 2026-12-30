@@ -71,22 +71,13 @@ pub async fn run_next_ref_event(
             None,
           )
       }
-      let output = @gitops.merge_git(git_dir, [
-        "ls-tree", sha, ".github/workflows/",
-      ])
-      let paths : Array[String] = []
-      for line in @domain.split_lines(output) {
-        guard line.split_once("\t") is Some((_, path)) else { continue }
-        let path = path.to_owned()
-        if path.has_suffix(".yml") || path.has_suffix(".yaml") {
-          paths.push(path)
-        }
-      }
-      guard paths.length() <= 64 else {
+      let listing = list_workflow_entries(git_dir, sha)
+      guard listing.entries.length() <= 64 else {
         raise @domain.BadRequest(
           message="trigger revision contains more than 64 workflow files",
         )
       }
+      let sources = read_workflow_batch(git_dir, listing.entries)
       let old : String = row.old_sha
       let old = if release_tag is None && old.is_empty() {
         let (code, value) = @gitops.merge_git_command(git_dir, [
@@ -105,14 +96,15 @@ pub async fn run_next_ref_event(
       }
       let mut changes : Array[String]? = None
       let mut changes_loaded = false
-      for path in paths {
+      for entry in listing.entries {
+        let path = entry.path
         let exists = @queries.triggered_run(pool, id, path) is Some(_)
         if exists {
           continue
         }
         try {
           @runtime.validate_workflow_path(path)
-          let source = read_workflow_source(git_dir, sha, path)
+          let source = require_batched_workflow_source(sources, path)
           let trigger = @workflow.triggers(source)
           let publication = row.publication()
           let release = release_tag.map(tag => {

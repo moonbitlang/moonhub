@@ -298,26 +298,20 @@ pub async fn run_next_merge_check(
     sha => (sha, "")
   }
   if snapshot_error.is_empty() {
-    let output = @gitops.merge_git(git_dir, [
-      "ls-tree", sha, ".github/workflows/",
-    ])
-    let paths = @domain.split_lines(output)
-    guard paths.length() <= 64 else {
+    let listing = list_workflow_entries(git_dir, sha)
+    guard listing.total_entries <= 64 else {
       raise @domain.BadRequest(
         message="candidate contains more than 64 workflow files",
       )
     }
+    let sources = read_workflow_batch(git_dir, listing.entries)
     let mut changes : Array[String]? = None
     let mut changes_loaded = false
-    for line in paths {
-      guard line.split_once("\t") is Some((_, entry)) else { continue }
-      let path = entry.to_owned()
-      guard path.has_suffix(".yml") || path.has_suffix(".yaml") else {
-        continue
-      }
+    for entry in listing.entries {
+      let path = entry.path
       try {
         @runtime.validate_workflow_path(path)
-        let source = read_workflow_source(git_dir, sha, path)
+        let source = require_batched_workflow_source(sources, path)
         let trigger = @workflow.triggers(source)
         if !trigger.matches_pull_request(event, branch=mr.target) {
           continue

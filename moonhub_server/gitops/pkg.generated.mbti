@@ -14,6 +14,8 @@ import {
 }
 
 // Values
+pub async fn batch_read_utf8_blobs(String, Array[String], max_blob_bytes~ : Int32) -> Array[Result[String, Error]]
+
 pub async fn branch_sha(String, String) -> String
 
 pub async fn branch_shas(String, Array[String]) -> Map[String, String]

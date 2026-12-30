@@ -18,21 +18,18 @@ async fn read_schedule_rules(
   )
   defer reader.close()
   let sha = @gitops.branch_sha(dir, branch)
-  let output = @gitops.merge_git(dir, ["ls-tree", sha, ".github/workflows/"])
-  let paths = @domain.split_lines(output)
-    .iter()
-    .filter_map(line => line.split_once("\t").map(p => p.1.to_owned()))
-    .filter(p => p.has_suffix(".yml") || p.has_suffix(".yaml"))
-    .collect()
-  guard paths.length() <= 64 else {
+  let listing = list_workflow_entries(dir, sha)
+  guard listing.entries.length() <= 64 else {
     raise @domain.BadRequest(message="too many scheduled workflows")
   }
+  let sources = read_workflow_batch(dir, listing.entries)
   let rules = []
   let parsed = []
   let mut failed = false
-  for path in paths {
+  for entry in listing.entries {
+    let path = entry.path
     try {
-      let source = read_workflow_source(dir, sha, path)
+      let source = require_batched_workflow_source(sources, path)
       for schedule in @workflow.triggers(source).schedules {
         let rule : ScheduleRule = {
           path,

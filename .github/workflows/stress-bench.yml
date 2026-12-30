@@ -60,7 +60,9 @@ jobs:
           [ "$ASSERT_BUDGETS" = "true" ] && args+=(--assert-budgets)
           set +e; node "${args[@]}"; status=$?; set -e
           [ -f "$RUNNER_TEMP/stress-summary.md" ] && cat "$RUNNER_TEMP/stress-summary.md" >> "$GITHUB_STEP_SUMMARY"
-          set +e; node scripts/stress-replay.mjs --synthetic --commits 5 --mode pr --driver mixed --bg-readers 2 --output-json "$RUNNER_TEMP/replay-results.json" --output-md "$RUNNER_TEMP/replay-summary.md"; replay_status=$?; set -e
+          replay_args=(scripts/stress-replay.mjs --synthetic --commits 8 --mode pr --driver mixed --bg-readers 2 --output-json "$RUNNER_TEMP/replay-results.json" --output-md "$RUNNER_TEMP/replay-summary.md")
+          [ "$ASSERT_BUDGETS" = "true" ] && replay_args+=(--assert-budgets)
+          set +e; node "${replay_args[@]}"; replay_status=$?; set -e
           [ -f "$RUNNER_TEMP/replay-summary.md" ] && cat "$RUNNER_TEMP/replay-summary.md" >> "$GITHUB_STEP_SUMMARY"
           [ "$status" -eq 0 ] && exit "$replay_status" || exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

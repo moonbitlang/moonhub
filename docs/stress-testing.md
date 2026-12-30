@@ -48,4 +48,12 @@ node scripts/stress-replay.mjs --repo /data/stress-repos/bench/llvm-project.git 
 node scripts/stress-replay.mjs --repo /data/stress-repos/bench/llvm-project.git --commits 30 --mode push --driver api --bg-readers 4
 ```
 
-Reference `llvm-project` 30-commit PR + CLI/API replay (12-core Apple Silicon, `bg-readers=4`, 0/30 errors, peak RSS 43.7 MB): `mr_merge_wait` **885 → 128.2 ms p50** (max **1,950 → 202.3 ms**, 6.9x faster with `CondVar` wakeup); CLI overhead `+2–5 ms` over REST API; concurrent background reads **343.8 req/s** (`28,001/28,001` 200 OK, p95 `15.9 ms`).
+Reference 30-commit PR + CLI/API replay results (12-core Apple Silicon, `driver=mixed`, `bg-readers=4`, 0 errors across all 150 replayed commits):
+
+| Repository | Scale (commits / files / refs / workflows) | `mr_create` p50 / p95 | `mr_merge_wait` p50 / p95 | Bg Reads (100% 200 OK) | Peak RSS |
+|---|---|---:|---:|---:|---:|
+| `llvm/llvm-project` (C++) | 617k / 196k / 2,411 / 89 | 117 / 129 ms | 128 / 195 ms | 343.8 req/s (p95 15.9 ms) | 43.7 MB |
+| `vercel/next.js` (TS/React) | 37.7k / 37.8k / 7,889 / 34 | **73.3 / 81.9 ms** (was 113 / 1,104 ms) | **192.5 / 271.4 ms** (was 195 / 2,205 ms) | 186.2 req/s (p95 73.8 ms) | 46.2 MB |
+| `python/cpython` (Python/C) | 135k / 5.8k / 695 / 23 | **55.0 / 69.3 ms** (was 112 / 621 ms) | **123.1 / 130.0 ms** (was 124 / 1,167 ms) | 449.1 req/s (p95 15.7 ms) | 30.0 MB |
+| `rust-lang/rust` (Rust) | 353k / 65.8k / 179 / 3 (13 submodules) | **60.0 / 111.0 ms** (was 116 / 250 ms) | **122.2 / 130.9 ms** (was 122 / 1,139 ms) | 465.8 req/s (p95 14.2 ms) | 36.8 MB |
+| `kubernetes/kubernetes` (Go) | 145k / 32.1k / 1,329 / 0 | **56.6 / 81.4 ms** (was 108 / 143 ms) | **125.4 / 132.2 ms** (was 125 / 1,172 ms) | 389.0 req/s (p95 19.1 ms) | 30.3 MB |
