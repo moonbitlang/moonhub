@@ -110,21 +110,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - name: Install and verify pinned MoonBit
-        run: |
-          pin=$(sed -n 's/^ARG MOONBIT_VERSION=//p' deploy/base.Dockerfile)
-          [[ -n "$pin" && "$pin" != *$'\n'* ]]
-          sh deploy/install-moonbit.sh "$pin"
-          actual=$("$HOME/.moon/bin/moonc" -v | awk '{print $1}')
-          test "$actual" = "v$pin"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - name: Resolve MoonBit dependencies
-        run: |
-          moon update
-          node scripts/resolve-dependencies.cjs
       - name: Test native Linux VM bundle
         run: |
+          docker pull busybox:1.37 >/dev/null &
+          busybox_pull_pid=$!
+          docker pull postgres:16-bookworm >/dev/null &
+          postgres_pull_pid=$!
           bash deploy/package-linux-runner-release.sh "$RUNNER_TEMP/linux-runner-bundles"
+          wait "$busybox_pull_pid"
+          wait "$postgres_pull_pid"
           bash scripts/linux-vm-ci.sh "$RUNNER_TEMP/linux-runner-bundles/ubuntu-24.04.tar"
 
   linux-runner:

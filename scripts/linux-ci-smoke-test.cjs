@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {createRunnerFixture} = require('./linux-ci-smoke.cjs');
+const {createRunnerFixture, runWithConcurrency} = require('./linux-ci-smoke.cjs');
 
 for (const cancel of [false, true]) {
   test(`Linux CI fixture keeps valid leases across clock ticks (${cancel ? 'cancellation' : 'execution'})`, async t => {
@@ -162,4 +162,30 @@ test('Linux CI container fixture rejects resources left after completion', async
   assert.equal(response.status, 500);
   assert.match(fixture.failure.message, /job resources survived completion/);
   assert.equal(fixture.cleanupVerified, false);
+});
+
+test('Linux CI smoke runner bounds concurrency and waits for in-flight work on failure', async () => {
+  let active = 0, peak = 0;
+  const completed = [];
+  await runWithConcurrency(['startup', 'success', 'failure', 'cancel', 'timeout'], 3, async mode => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    completed.push(mode);
+    active--;
+  });
+  assert.equal(peak, 3);
+  assert.deepEqual(completed.sort(), ['cancel', 'failure', 'startup', 'success', 'timeout']);
+
+  let cleanedUp = false;
+  await assert.rejects(
+    runWithConcurrency(['boom', 'slow', 'skipped'], 2, async item => {
+      if (item === 'boom') throw new Error('scenario failed');
+      if (item === 'skipped') assert.fail('must not start queued work after failure');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      cleanedUp = true;
+    }),
+    /scenario failed/,
+  );
+  assert.equal(cleanedUp, true);
 });

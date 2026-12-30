@@ -1021,6 +1021,8 @@ test('Development Linux runs the complete native Server graph across shards with
   assert.ok(linux.includes('scripts/github-ci-test.cjs'));
   assert.ok(linuxRunnerBundle.includes('deploy/package-linux-runner-release.sh'));
   assert.ok(linuxRunnerBundle.includes('scripts/linux-vm-ci.sh'));
+  assert.doesNotMatch(linuxRunnerBundle, /Install and verify pinned MoonBit|Resolve MoonBit dependencies/);
+  assert.match(linuxRunnerBundle, /docker pull busybox:1\.37[\s\S]*docker pull postgres:16-bookworm[\s\S]*package-linux-runner-release\.sh[\s\S]*wait "\$busybox_pull_pid"\s+wait "\$postgres_pull_pid"[\s\S]*linux-vm-ci\.sh/);
   for (const command of ['runner --filter \'implicit checkout*\'', 'runner/actions/dependencies.test.mjs']) {
     assert.ok(linuxRunner.includes(command), command);
   }

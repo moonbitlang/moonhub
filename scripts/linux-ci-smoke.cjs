@@ -69,11 +69,29 @@ function createRunnerFixture({token, cancel, containerMode = '', now = Date.now,
 function runnerOrigin(server) {
   return 'http://127.0.0.1:' + server.address().port;
 }
+const usedAttempts = new Set();
+function allocateAttempt() {
+  let attempt;
+  do { attempt = String(crypto.randomInt(1000000, 2147483647)); } while (usedAttempts.has(attempt));
+  usedAttempts.add(attempt);
+  return attempt;
+}
+async function runWithConcurrency(items, limit, run) {
+  const queue = [...items];
+  let failure;
+  await Promise.all(Array.from({length: Math.min(limit, queue.length)}, async () => {
+    while (queue.length && !failure) {
+      try { await run(queue.shift()); }
+      catch (error) { failure = failure || error; }
+    }
+  }));
+  if (failure) throw failure;
+}
 async function scenario(cancel, containerMode = '') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ci-smoke-'));
   const name = 'moonhub-ci-smoke-' + crypto.randomBytes(8).toString('hex');
   const token = crypto.randomBytes(32).toString('hex');
-  const attempt = String(crypto.randomInt(1000000, 2147483647));
+  const attempt = allocateAttempt();
   const fixture = createRunnerFixture({token, cancel, containerMode, attempt});
   const {server, logs, events} = fixture;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -113,7 +131,7 @@ async function scenario(cancel, containerMode = '') {
       steps: [{id: 'probe', name: 'Probe', kind: ['Run',{run:script,shell:'bash',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0}]}};
   if (containerMode) {
     const spec = (image, env = {}, options = []) => ({ image, env, options, ports: [] });
-    const plan = { job: spec('postgres:16-bookworm'), services: { database: spec('postgres:16-bookworm', { POSTGRES_PASSWORD: 'fixture-password' }, ['--health-cmd', containerMode === 'startup' ? 'false' : 'pg_isready -U postgres', '--health-interval', '1s', '--health-retries', '3', '--health-timeout', '1s']) } };
+    const plan = { job: spec('postgres:16-bookworm'), services: { database: spec('postgres:16-bookworm', { POSTGRES_PASSWORD: 'fixture-password' }, ['--health-cmd', containerMode === 'startup' ? 'false' : 'pg_isready -U postgres', '--health-interval', '1s', '--health-retries', containerMode === 'startup' ? '1' : '3', '--health-timeout', '1s']) } };
     const step = (id, run, extra = {}) => ({ id, name: id, kind: ['Run',{run,shell:'',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0, ...extra });
     assignment.job.context = { container_plan: JSON.stringify(plan), run_attempt: '1', ref: 'refs/heads/main' };
     assignment.job.steps = [
@@ -171,9 +189,15 @@ async function scenario(cancel, containerMode = '') {
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); fs.rmSync(root, {recursive: true, force: true});
   }
 }
-module.exports = {createRunnerFixture};
+module.exports = {createRunnerFixture, runWithConcurrency};
 if (require.main === module) {
   assert.equal(process.platform, 'linux');
-  (async () => { await scenario(false); await scenario(true);
-    for (const mode of ['success', 'failure', 'startup', 'cancel', 'timeout']) await scenario(mode === 'cancel', mode); })().catch(error => {console.error(error); process.exitCode = 1;});
+  (async () => {
+    await scenario(false);
+    await scenario(true);
+    try { docker(['--host', 'unix:///var/run/docker.sock', 'image', 'inspect', 'postgres:16-bookworm'], {stdio: 'ignore'}); }
+    catch { docker(['--host', 'unix:///var/run/docker.sock', 'pull', 'postgres:16-bookworm'], {stdio: 'ignore'}); }
+    await runWithConcurrency(['startup', 'success', 'failure', 'cancel', 'timeout'], 3,
+      mode => scenario(mode === 'cancel', mode));
+  })().catch(error => {console.error(error); process.exitCode = 1;});
 }
