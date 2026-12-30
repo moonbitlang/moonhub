@@ -95,3 +95,127 @@ async test "HTTP email login for invitations still requires activation" {
     assert_true(@identity.lookup_invitation_session(pool, cookie.value) is None)
   })
 }
+
+///|
+test "login rate limiter throttles per account and per IP with bounded buckets" {
+  let limiter = LoginRateLimiter::new(
+    window_ms=60000L,
+    account_limit=5,
+    ip_limit=8,
+    max_buckets=4,
+  )
+  for i in 0..<5 {
+    let now = 1000L + i.to_int64() * 100L
+    assert_eq(limiter.retry_after_seconds("198.51.100.1", "alice", now), None)
+    limiter.record_failure("198.51.100.1", "alice", now)
+  }
+  // Case-insensitive and whitespace-trimmed account key hits lockout.
+  assert_eq(
+    limiter.retry_after_seconds("198.51.100.1", "  ALICE  ", 2500L),
+    Some(59),
+  )
+  // Another account on the same IP or the same account on another IP stays allowed.
+  assert_eq(limiter.retry_after_seconds("198.51.100.1", "bob", 2500L), None)
+  assert_eq(limiter.retry_after_seconds("198.51.100.2", "alice", 2500L), None)
+  // Window expiry clears the lockout.
+  assert_eq(limiter.retry_after_seconds("198.51.100.1", "alice", 61000L), None)
+  // A valid sign-in resets prior typos for that (ip, account) pair only.
+  for i in 0..<4 {
+    limiter.record_failure("198.51.100.3", "carol", 2000L + i.to_int64())
+  }
+  limiter.record_success("198.51.100.3", "CAROL")
+  assert_eq(limiter.retry_after_seconds("198.51.100.3", "carol", 2500L), None)
+  // IP-level aggregate counter was NOT cleared by record_success, so 4 more
+  // failures across distinct identifiers hit the IP limit (4 + 4 = 8).
+  for i in 0..<4 {
+    limiter.record_failure("198.51.100.3", "other-\{i}", 2600L + i.to_int64())
+  }
+  assert_true(
+    limiter.retry_after_seconds("198.51.100.3", "brand-new-user", 3000L)
+    is Some(_),
+  )
+  // Bounded bucket map never exceeds max_buckets and prefers preserving locked buckets.
+  let bounded = LoginRateLimiter::new(
+    window_ms=60000L,
+    account_limit=2,
+    ip_limit=100,
+    max_buckets=3,
+  )
+  bounded.record_failure("198.51.100.10", "locked", 1000L)
+  bounded.record_failure("198.51.100.10", "locked", 1001L)
+  bounded.record_failure("198.51.100.10", "noise-1", 1002L)
+  bounded.record_failure("198.51.100.10", "noise-2", 1003L)
+  bounded.record_failure("198.51.100.10", "noise-3", 1004L)
+  assert_true(bounded.account_buckets.length() <= 3)
+  assert_true(
+    bounded.retry_after_seconds("198.51.100.10", "locked", 1005L) is Some(_),
+  )
+  // Oversized identifiers collapse cleanly to a bounded sentinel key.
+  let huge = String::make(300, 'a')
+  assert_eq(normalize_login_key(huge), "__oversized__")
+}
+
+///|
+async test "HTTP login rate limits repeated failures and isolates other accounts" {
+  @web_testkit.with_ssh_settings_app((port, pool, _, _, _) => {
+    let password = "RateLimitPassword123"
+    {
+      let _ = @db_test.set_fixture_password(
+        pool,
+        @identity.hash_password(password),
+      )
+    }
+    let client = @http.Client("http://127.0.0.1:\{port}")
+    defer client.close()
+    // Prior typos below the threshold reset once the user signs in cleanly.
+    for i in 1..<=3 {
+      let response = client.post(
+        "/-/login",
+        "name_key=alice&password=typo-\{i}",
+        extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
+      )
+      let _ = client.read_all()
+      assert_eq(response.code, 401)
+    }
+    let ok_cookie = @web_testkit.login_test_user(port, "alice", password)
+    assert_eq(
+      @identity.lookup_session_user(pool, ok_cookie.value).unwrap().name_key,
+      "alice",
+    )
+    // Five consecutive failed attempts return 401; the sixth is rejected with 429.
+    for i in 1..<=5 {
+      let response = client.post(
+        "/-/login",
+        "name_key=alice&password=wrong-\{i}",
+        extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
+      )
+      let _ = client.read_all()
+      assert_eq(response.code, 401)
+    }
+    let throttled = client.post(
+      "/-/login",
+      "name_key=ALICE&password=\{password}",
+      extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": "203.0.113.9",
+      },
+    )
+    let throttled_body = client.read_all().text()
+    assert_eq(throttled.code, 429)
+    assert_true(throttled.headers.get("retry-after") is Some(_))
+    assert_true(
+      throttled.headers.get("cache-control").unwrap_or("").contains("no-store"),
+    )
+    assert_true(throttled.cookies.is_empty())
+    assert_true(throttled_body.contains("Too many failed sign-in attempts"))
+    assert_true(throttled_body.contains("role=\"alert\""))
+    assert_true(throttled_body.contains("value=\"ALICE\""))
+    assert_true(!throttled_body.contains(password))
+    // Another user behind the same IP can still sign in normally.
+    let bob_cookie = @web_testkit.login_test_user(port, "bob", password)
+    assert_eq(
+      @identity.lookup_session_user(pool, bob_cookie.value).unwrap().name_key,
+      "bob",
+    )
+  })
+}

@@ -4,13 +4,13 @@ import {
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/ui" @web_ui,
+  "moonbitlang/async",
   "moonbitlang/moonback",
   "moonbitlang/async/http",
 }
 
 import {
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
-  "moonbitlang/async",
   "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"
 

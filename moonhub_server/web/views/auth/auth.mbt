@@ -4,6 +4,7 @@ pub let auth_module : @moonback.Module = Module(ctx => {
   ctx.use_(registration_module)
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
+  let login_limiter = LoginRateLimiter::new()
   ctx.get("/-/login", async fn(req, res) {
     if @web_context.current_user_from_request(req) is Some(_) {
       res.send_void(status=303, headers=@web_context.redirect_headers("/"))
@@ -26,7 +27,23 @@ pub let auth_module : @moonback.Module = Module(ctx => {
     let password = @web_context.required_form_value(
       form, "password", "password",
     )
+    let client_ip = login_client_ip(req)
+    let now = @async.now()
+    if login_limiter.retry_after_seconds(client_ip, identifier, now)
+      is Some(retry_after) {
+      res.send_html(
+        render_login(
+          asset_path_map,
+          Some(login_rate_limit_message(retry_after)),
+          identifier~,
+        ),
+        status=429,
+        headers=login_rate_limit_headers(retry_after),
+      )
+      return
+    }
     if @identity.authenticate_user(pool, identifier, password) is Some(login) {
+      login_limiter.record_success(client_ip, identifier)
       let location = if login.invitation is Some(_) {
         "/-/change-password"
       } else {
@@ -37,6 +54,7 @@ pub let auth_module : @moonback.Module = Module(ctx => {
         headers=@web_context.login_headers(login.token, location),
       )
     } else {
+      login_limiter.record_failure(client_ip, identifier, @async.now())
       res.send_html(
         render_login(
           asset_path_map,
