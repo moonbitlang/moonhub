@@ -34,6 +34,16 @@ export default defineConfig({
           if (id === rolldownRuntimeModuleId) {
             return "rolldown-runtime";
           }
+          // Isolate React into a dedicated cacheable vendor chunk while letting
+          // Vite split @pierre/diffs naturally between structured-diff (language
+          // lookup only) and code-view-elements (full CodeView renderer).
+          if (
+            id.includes("/node_modules/react/") ||
+            id.includes("/node_modules/react-dom/") ||
+            id.includes("/node_modules/scheduler/")
+          ) {
+            return "react-vendor";
+          }
         },
       },
     },
