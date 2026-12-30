@@ -5,6 +5,7 @@ pub let app_module : @moonback.Module = Module(ctx => {
     .get_custom(@web_context.http_metrics_key)
     .unwrap_or_else(() => @web_context.HttpMetrics::new())
   ctx.add_middleware(@web_context.http_observability_middleware(metrics))
+  ctx.add_middleware(@web_context.http_security_headers_middleware())
   ctx.use_(pipeline_dependencies_module)
   guard config.get_custom(@web_context.config_db_pool) is Some(pool) else {
     raise @domain.BadRequest(message="missing moonhub.db_pool")

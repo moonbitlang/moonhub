@@ -378,6 +378,7 @@ async test "repository managers initialize and explicitly confirm a destination 
       mirror_config={
         ..@repository.default_mirror_config,
         keyscan_command: scanner,
+        allowed_hosts: ["source.example"],
       },
     )
   })

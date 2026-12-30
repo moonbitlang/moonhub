@@ -81,9 +81,11 @@ pub let http_metrics_key : @moonback.TypedKey[HttpMetrics]
 
 pub fn http_observability_middleware(HttpMetrics) -> @moonback.Middleware
 
-pub fn login_headers(String, String) -> @moonback.Headers
+pub fn http_security_headers_middleware() -> @moonback.Middleware
 
-pub fn logout_headers() -> @moonback.Headers
+pub fn login_headers(String, String, secure? : Bool) -> @moonback.Headers
+
+pub fn logout_headers(secure? : Bool) -> @moonback.Headers
 
 pub fn normalize_route_template(StringView) -> String
 
@@ -121,6 +123,8 @@ pub fn repo_param(@moonback.Request) -> @moonhub_domain.RepoId raise @moonhub_do
 
 pub fn request_form_token(@moonback.Request, String) -> String raise @moonhub_domain.AppError
 
+pub fn request_is_https(@moonback.Request) -> Bool
+
 pub fn require_current_user(@moonback.Request) -> @moonhub_domain.CurrentUser raise @moonhub_domain.AppError
 
 pub fn require_invitation_session(@moonback.Request) -> @identity.InvitationSession raise @moonhub_domain.AppError
@@ -137,7 +141,7 @@ pub fn required_param(@moonback.Request, String, String) -> String raise @moonhu
 
 pub fn rev_param(@moonback.Request) -> String raise @moonhub_domain.AppError
 
-pub fn session_cookie(String) -> @http.Cookie
+pub fn session_cookie(String, secure? : Bool) -> @http.Cookie
 
 pub let session_cookie_name : String
 
