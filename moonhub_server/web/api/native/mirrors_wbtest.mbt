@@ -220,6 +220,7 @@ async test "mirror API protects keys and enforces management, token scopes, vers
       mirror_config={
         ..@repository.default_mirror_config,
         keyscan_command: scanner,
+        allowed_hosts: ["source.example"],
       },
     )
   })

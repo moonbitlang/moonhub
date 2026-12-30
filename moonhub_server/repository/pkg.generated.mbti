@@ -194,6 +194,7 @@ pub(all) struct MirrorConfig {
   ssh_command : String
   timeout_ms : Int32
   keyscan_command : String
+  allowed_hosts : Array[String]
 }
 
 pub(all) enum MirrorMutation {

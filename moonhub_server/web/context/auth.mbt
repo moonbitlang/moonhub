@@ -73,32 +73,42 @@ pub fn redirect_headers(location : String) -> @moonback.Headers {
 }
 
 ///|
-pub fn session_cookie(token : String) -> @http.Cookie {
-  Cookie(session_cookie_name, token, path="/", http_only=true, extensions=[
+pub fn session_cookie(token : String, secure~ : Bool = false) -> @http.Cookie {
+  Cookie(session_cookie_name, token, path="/", secure~, http_only=true, extensions=[
     "SameSite=Lax",
   ])
 }
 
 ///|
-fn clear_session_cookie() -> @http.Cookie {
-  Cookie(session_cookie_name, "", path="/", max_age=0, http_only=true, extensions=[
-    "SameSite=Lax",
-  ])
+fn clear_session_cookie(secure~ : Bool = false) -> @http.Cookie {
+  Cookie(
+    session_cookie_name,
+    "",
+    path="/",
+    max_age=0,
+    secure~,
+    http_only=true,
+    extensions=["SameSite=Lax"],
+  )
 }
 
 ///|
-pub fn login_headers(token : String, location : String) -> @moonback.Headers {
+pub fn login_headers(
+  token : String,
+  location : String,
+  secure~ : Bool = false,
+) -> @moonback.Headers {
   let headers = @moonback.MutHeaders()
   headers.set("location", location)
-  headers.add_set_cookie(session_cookie(token))
+  headers.add_set_cookie(session_cookie(token, secure~))
   headers.to_immut()
 }
 
 ///|
-pub fn logout_headers() -> @moonback.Headers {
+pub fn logout_headers(secure~ : Bool = false) -> @moonback.Headers {
   let headers = @moonback.MutHeaders()
   headers.set("location", "/-/login")
-  headers.add_set_cookie(clear_session_cookie())
+  headers.add_set_cookie(clear_session_cookie(secure~))
   headers.to_immut()
 }
 

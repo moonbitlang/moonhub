@@ -76,6 +76,7 @@ async fn mirror_fixture(
     let config : MirrorConfig = {
       ..default_mirror_config,
       ssh_command: wrapper,
+      allowed_hosts: ["source.example", "different.example"],
     }
     @fs.write_file(
       config.ssh_command,

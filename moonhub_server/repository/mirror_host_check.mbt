@@ -22,6 +22,10 @@ async fn scan_mirror_host(
   config : MirrorConfig,
   target : SshImportSource,
 ) -> String {
+  let connect_host = resolve_mirror_host(config, target) catch {
+    BlockedMirrorHost(message) => raise @domain.BadRequest(message~)
+    err => raise err
+  }
   let output = @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
       let (reader, writer) = @process.read_from_process()
@@ -29,7 +33,15 @@ async fn scan_mirror_host(
       let process = @process.spawn(
         group,
         config.keyscan_command,
-        ["-T", "5", "-t", "ed25519", "-p", target.port.to_string(), target.host],
+        [
+          "-T",
+          "5",
+          "-t",
+          "ed25519",
+          "-p",
+          target.port.to_string(),
+          connect_host,
+        ],
         inherit_env=false,
         extra_env={ "PATH": "/usr/bin:/bin" },
         stdin=@process.redirect_from_file("/dev/null"),
@@ -70,9 +82,9 @@ async fn scan_mirror_host(
   }
   let keys : Array[String] = []
   let expected = if target.port == 22 {
-    target.host
+    connect_host
   } else {
-    "[\{target.host}]:\{target.port}"
+    "[\{connect_host}]:\{target.port}"
   }
   for line in output.split("\n") {
     let line = line.trim()
