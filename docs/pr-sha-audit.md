@@ -23,10 +23,10 @@ files containing NUL, the scanner with its negative examples, and this report.
 | `RevisionVersion`, `mr.version`, `revision.version` and property variants | 0 | 0 | 0 | 0 |
 | Old ref prefixes including `refs/moonhub/mr/` | 12 | 0 | 0 | 0 |
 | `--version` | 5 | 0 | 92 | 0 |
-| Browser source, browser tests and server-rendered views | 7 | 11 | 360 | 0 |
-| Collaboration, database collaboration, API, MCP and CLI fields | 38 | 3 | 660 | 0 |
-| Other form names, queries and script payloads | 5 | 0 | 101 | 0 |
-| **Total** | **121** | **14** | **1235** | **0** |
+| Browser source, browser tests and server-rendered views | 7 | 11 | 366 | 0 |
+| Collaboration, database collaboration, API, MCP and CLI fields | 38 | 3 | 663 | 0 |
+| Other form names, queries and script payloads | 4 | 0 | 93 | 0 |
+| **Total** | **120** | **14** | **1236** | **0** |
 
 The first five patterns apply throughout the tree and take precedence over
 overlapping field matches. Counts include multiple tokens on one line.
@@ -49,12 +49,11 @@ a new unqualified field such as a hidden input cannot silently pass.
   dispatch. PR delete-comment and restore-comment use the selected comment's
   own value. The code viewer also has an independent redraw counter.
 * **Residual dependency** blocks acceptance. Four successful-path fixtures
-  used a numbered comparison during the initial scan. The editor preview
-  now posts a general comment, EasyMDE opens the changes tab and retains
-  the structured diff anchor, and the mirror and Docker queue tests submit
-  observed merge fields. The preview, EasyMDE and mirror checks passed on
-  disposable repositories. The Docker shell parser reads the five required fields
-  from a live merge form. Full container execution requires Docker.
+  used a numbered comparison during the initial scan. The editor preview,
+  EasyMDE and mirror scripts have since been retired. The Docker shell
+  parser reads the five required fields from a live merge form. The narrow
+  viewport test and large-diff benchmark open the current comparison
+  because newly created PRs have no legacy version mapping.
 
 ## Review and merge writes
 

@@ -702,7 +702,7 @@ test('narrow viewport keeps PR branch copy buttons attached and opens diff file 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 375, height: 740 });
   await login(page);
-  await page.goto('/alice/public/merge-requests/1?tab=changes&version=1');
+  await page.goto('/alice/public/merge-requests/1?tab=changes');
   await expect(page.locator('.structured-file-body').first()).toHaveAttribute('data-ready', 'true');
   await noOverflow(page);
 

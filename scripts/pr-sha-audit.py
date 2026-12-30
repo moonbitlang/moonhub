@@ -114,11 +114,11 @@ def inventory():
 # Fingerprint the reviewed contexts, including multiplicity. Line numbers are
 # intentionally omitted, so moving a block does not invalidate its review.
 REVIEWED = {
-    'browser': '00e8dd120fc4b9860996335b',
-    'client': 'b55fa5d6fe5c8f7506a2032f',
+    'browser': '0c82cffa9ed93cf204379a4f',
+    'client': '05b0a1af6efd0352cbbf184a',
     'column': '4862e55f4f4571f0f1d622cd',
     'flag': '8df8cb2704ac972940a8ce2e',
-    'form': '07d11ded13f375612487ef67',
+    'form': 'e0f246536a7ed2db10f37019',
     'ref': '8218ecb39b427cbe66dd24d9',
     'table': 'c51b7726182131b9636af5d2',
 }
