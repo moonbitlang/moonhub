@@ -37,3 +37,15 @@ Set `MOONHUB_REPOSITORY_MAINTENANCE=false` to disable automatic background `comm
 | `synth-many-refs` `home_html` size / warm p50 | ~1,280 KB / 75.0 ms | **25.9 KB / 7.4 ms** | **49.4x smaller / 10.1x faster** |
 | Mixed concurrency `c=16` (10 s, incl. `llvm-project`) | 104.5 req/s (p95 266 ms) | **264.5 req/s (p95 99 ms)** | **2.53x throughput, 2.7x p95** |
 | Peak server RSS (`c=16`, 0 errors) | 111.0 MB | **111.2 MB** | Bounded |
+
+## Commit / PR / CLI Replay Stress Testing
+
+`scripts/stress-replay.mjs` replays a consecutive first-parent commit window from a bare repo (preserving full history via local hardlinked mirror) or a synthetic repo through Smart HTTP `git push`, `moonhub` CLI / REST API MR creation, structured MoonDiff, comments, merge execution, and concurrent background reads.
+
+```bash
+moon -C moonhub build --target native --release --strip --deny-warn cmd/moonhub
+node scripts/stress-replay.mjs --repo /data/stress-repos/bench/llvm-project.git --commits 30 --mode pr --driver mixed --bg-readers 4
+node scripts/stress-replay.mjs --repo /data/stress-repos/bench/llvm-project.git --commits 30 --mode push --driver api --bg-readers 4
+```
+
+Reference `llvm-project` 30-commit PR + CLI/API replay (12-core Apple Silicon, `bg-readers=4`, 0/30 errors, peak RSS 43.7 MB): `mr_merge_wait` **885 → 128.2 ms p50** (max **1,950 → 202.3 ms**, 6.9x faster with `CondVar` wakeup); CLI overhead `+2–5 ms` over REST API; concurrent background reads **343.8 req/s** (`28,001/28,001` 200 OK, p95 `15.9 ms`).
