@@ -181,9 +181,16 @@ jobs:
         run: |
           builder=$(docker buildx create --driver docker-container)
           trap 'docker buildx rm "$builder"' EXIT
-          cache_args=(--set "*.cache-to=type=local,dest=$RUNNER_TEMP/buildx-cache-new,mode=max")
+          mkdir -p "$RUNNER_TEMP/buildx-cache-new"
+          cache_args=(
+            "--allow=fs.write=$RUNNER_TEMP"
+            --set "*.cache-to=type=local,dest=$RUNNER_TEMP/buildx-cache-new,mode=max"
+          )
           if [ -f "$RUNNER_TEMP/buildx-cache/index.json" ]; then
-            cache_args+=(--set "*.cache-from=type=local,src=$RUNNER_TEMP/buildx-cache")
+            cache_args+=(
+              "--allow=fs.read=$RUNNER_TEMP"
+              --set "*.cache-from=type=local,src=$RUNNER_TEMP/buildx-cache"
+            )
           fi
           MOONHUB_USE_CN_MIRRORS=0 bash deploy/build-production-images.sh "$builder" "${cache_args[@]}"
           rm -rf "$RUNNER_TEMP/buildx-cache"

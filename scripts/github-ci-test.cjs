@@ -56,7 +56,7 @@ test('all parallel release checks are in one fail-fast matrix on the candidate S
     ['1', '2', '3', '4', '5'],
   );
   assert.match(matrix, /actions\/cache@0400d5f644dc74513175e3cd8d07132dd4860809[\s\S]*release-buildx-v1-/);
-  assert.match(matrix, /cache-to=type=local,dest=\$RUNNER_TEMP\/buildx-cache-new,mode=max[\s\S]*cache-from=type=local,src=\$RUNNER_TEMP\/buildx-cache/);
+  assert.match(matrix, /--allow=fs\.write=\$RUNNER_TEMP[\s\S]*cache-to=type=local,dest=\$RUNNER_TEMP\/buildx-cache-new,mode=max[\s\S]*--allow=fs\.read=\$RUNNER_TEMP[\s\S]*cache-from=type=local,src=\$RUNNER_TEMP\/buildx-cache/);
   assert.match(matrix, /docker pull busybox:1\.37[\s\S]*docker pull postgres:16-bookworm[\s\S]*package-linux-runner-release\.sh[\s\S]*wait "\$busybox_pull_pid"\s+wait "\$postgres_pull_pid"[\s\S]*linux-vm-ci\.sh/);
   for (const command of Object.values(checks)) assert.match(matrix, command);
   for (const artifact of ['image-artifact', 'image-checksum', 'linux-bundle-artifact', 'linux-bundle-checksum']) {
