@@ -647,3 +647,63 @@ async test "failed historical review preserves original version and decision in 
     )
   })
 }
+
+///|
+test "required approvals text uses singular noun for count of one" {
+  assert_eq(required_approvals_text(0L), "0 approvals required")
+  assert_eq(required_approvals_text(1L), "1 approval required")
+  assert_eq(required_approvals_text(2L), "2 approvals required")
+}
+
+///|
+async test "branch protection groups checks with summary and renders singular or plural approvals" {
+  @web_testkit.with_repository_test_app((port, pool, root, alice, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
+    @collaboration.save_branch_rule(
+      pool,
+      scope,
+      dir,
+      actor,
+      "master",
+      Protect({
+        approvals: 1L,
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/ci-check.yml"),
+        ],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
+    )
+    @collaboration.save_branch_rule(
+      pool,
+      scope,
+      dir,
+      actor,
+      "release",
+      Protect({
+        approvals: 0L,
+        checks: [],
+        allow_self_approval: true,
+        merge_queue: Clear,
+      }),
+    )
+    let (response, html) = @web_testkit.http_get_path_with_cookie(
+      port, "/alice/demo/settings/branches", alice,
+    )
+    assert_eq(response.code, 200)
+    assert_true(html.contains("1 approval required"))
+    assert_false(html.contains("1 approvals required"))
+    assert_true(html.contains("0 approvals required"))
+    assert_true(html.contains("class=\"mr-rule mr-branch-rule\""))
+    let summary_start = html.find("<div class=\"mr-rule-summary\">").unwrap()
+    let check_pos = html
+      .find("<p class=\"path\">.github/workflows/ci-check.yml</p>")
+      .unwrap()
+    let actions_pos = html.find("<div class=\"mr-rule-actions\">").unwrap()
+    assert_true(summary_start < check_pos)
+    assert_true(check_pos < actions_pos)
+  })
+}

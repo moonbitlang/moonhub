@@ -323,3 +323,152 @@ async test "generated code links disambiguate a ref from a directory and show gi
     })
   })
 }
+
+///|
+async test "branch switching preserves existing directories explains root fallbacks and pluralizes file counts" {
+  @test_support.with_git_test_repo((root, git_dir) => {
+    let master = @gitops.run_git(git_dir, ["rev-parse", "master"])
+      .trim()
+      .to_owned()
+    let blob = @gitops.run_git(git_dir, ["rev-parse", "master:README.md"])
+      .trim()
+      .to_owned()
+    let special_dir = "文档 %23 #?&<name>"
+    let mut nested = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="100644 blob \{blob}\tmain.mbt\n",
+      )
+      .trim()
+      .to_owned()
+    for name in [special_dir, "src"] {
+      nested = @gitops.merge_git(
+          git_dir,
+          ["mktree", "-z"],
+          input="040000 tree \{nested}\t\{name}\u{0}",
+        )
+        .trim()
+        .to_owned()
+    }
+    let feature_commit = @gitops.merge_git(git_dir, [
+        "commit-tree", nested, "-p", master, "-m", "Nested directory branch",
+      ])
+      .trim()
+      .to_owned()
+    let root_only_tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="100644 blob \{blob}\tREADME.md\n",
+      )
+      .trim()
+      .to_owned()
+    let no_src_commit = @gitops.merge_git(git_dir, [
+        "commit-tree", root_only_tree, "-p", master, "-m", "Root only branch",
+      ])
+      .trim()
+      .to_owned()
+    for
+      (reference, sha) in [
+        ("refs/heads/feature/breadcrumbs", feature_commit),
+        ("refs/heads/no-src", no_src_commit),
+        ("refs/heads/feature/context", feature_commit),
+        ("refs/tags/feature/context", master),
+      ] {
+      ignore(@gitops.run_git(git_dir, ["update-ref", reference, sha]))
+    }
+    @async.with_task_group(group => {
+      let app = @moonback.App(
+        @web_testkit.browser_app_module,
+        config=@web_testkit.test_app_config(group, repo_root=root),
+      )
+      defer app.close()
+      let server = @moonback.listen(port=0)
+      let task = group.spawn(() => app.serve(server))
+      defer task.cancel()
+      let port = server.addr.port()
+      let (response, src_page) = @web_testkit.http_get_path(
+        port, "/alice/demo/tree/master/src",
+      )
+      assert_eq(response.code, 200)
+      assert_true(
+        src_page.contains(
+          "href=\"/alice/demo?rev=feature/breadcrumbs&amp;path=src\"",
+        ),
+      )
+      let client = @http.Client("http://127.0.0.1:\{port}")
+      defer client.close()
+      let switched = client.get("/alice/demo?rev=feature/breadcrumbs&path=src")
+      ignore(client.read_all())
+      assert_eq(switched.code, 303)
+      assert_eq(
+        switched.headers.get("location"),
+        Some("/alice/demo/tree/feature/breadcrumbs/src"),
+      )
+      let (target_res, target_html) = @web_testkit.http_get_path(
+        port, "/alice/demo/tree/feature/breadcrumbs/src",
+      )
+      assert_eq(target_res.code, 200)
+      assert_true(target_html.contains("Branch: feature/breadcrumbs"))
+      assert_true(target_html.contains("aria-label=\"File path\""))
+      assert_true(target_html.contains("&lt;name&gt;"))
+
+      // Disambiguated branch vs tag with same name preserves directory.
+      let branch_ctx = client.get(
+        "/alice/demo?rev=refs/heads/feature/context&path=src",
+      )
+      ignore(client.read_all())
+      assert_eq(branch_ctx.code, 303)
+      assert_eq(
+        branch_ctx.headers.get("location"),
+        Some("/alice/demo/tree/refs/heads/feature/context/src"),
+      )
+
+      // Missing directory falls back to repository root with an explanation.
+      let (fallback_res, fallback_html) = @web_testkit.http_get_path(
+        port, "/alice/demo?rev=no-src&path=src",
+      )
+      assert_eq(fallback_res.code, 200)
+      assert_false(fallback_html.contains("aria-label=\"File path\""))
+      assert_true(fallback_html.contains("README.md"))
+      assert_true(
+        fallback_html.contains(
+          "Showing repository root because directory <code>src</code> does not exist on <code>no-src</code>.",
+        ),
+      )
+
+      // Escaped special-character directory fallback.
+      let encoded_special = @web_context.url_escape_path("src/\{special_dir}")
+      let (special_res, special_html) = @web_testkit.http_get_path(
+        port,
+        "/alice/demo?rev=master&path=\{encoded_special}",
+      )
+      assert_eq(special_res.code, 200)
+      assert_true(
+        special_html.contains("Showing repository root because directory"),
+      )
+      assert_true(special_html.contains("&lt;name&gt;"))
+      assert_false(special_html.contains("<name>"))
+
+      // Invalid path query parameter is rejected.
+      let (bad_res, _) = @web_testkit.http_get_path(
+        port, "/alice/demo?rev=master&path=..",
+      )
+      assert_eq(bad_res.code, 400)
+
+      // Go to file server fallback uses singular noun for count of 1.
+      for
+        (query, expected) in [
+          ("missing", "0 matching files"),
+          ("README", "1 matching file"),
+          ("", "2 matching files"),
+        ] {
+        let (search_res, search_html) = @web_testkit.http_get_path(
+          port,
+          "/alice/demo/-/browse/\{master}/files?repo_id=1&view=page&q=\{query}",
+        )
+        assert_eq(search_res.code, 200)
+        assert_true(search_html.contains("<p>\{expected}</p>"), msg=query)
+      }
+    })
+  })
+}

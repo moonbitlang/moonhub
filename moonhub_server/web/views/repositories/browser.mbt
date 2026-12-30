@@ -87,14 +87,83 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     res : @moonback.Responder,
     repository_home : Bool,
   ) {
-    respond_page(req, res, (scope, git_dir) => {
-      let selected = if repository_home {
-        @web_context.query_rev(req)
-      } else if req.params.get("rev") is Some(_) {
-        Some(@web_context.rev_param(req))
-      } else {
-        None
+    let selected = if repository_home {
+      @web_context.query_rev(req)
+    } else if req.params.get("rev") is Some(_) {
+      Some(@web_context.rev_param(req))
+    } else {
+      None
+    }
+    let requested_dir = if repository_home {
+      req.query().get("path").filter(p => !p.is_empty())
+    } else {
+      None
+    }
+    if requested_dir is Some(requested) {
+      guard @domain.valid_repo_path(requested) else {
+        raise @domain.BadRequest(message="invalid path")
       }
+      let result = {
+        let scope = read_scope(req)
+        let (reader, git_dir) = open_repo(req, scope)
+        defer reader.close()
+        let revision = tree_history.revision(git_dir, selected)
+        let redirect = if revision.sha is Some(sha) {
+          let summary = tree_history.summary(scope.id, git_dir, sha)
+          let exists = try {
+            ignore(
+              tree_history.directory(scope.id, git_dir, summary.tree, requested),
+            )
+            true
+          } catch {
+            @domain.NotFound(_) => false
+            err => raise err
+          }
+          if exists {
+            Some(
+              "\{@web_ui.repo_link(scope.repo)}/tree/\{@web_context.url_escape_path(revision.link_rev)}/\{@web_context.url_escape_path(requested)}",
+            )
+          } else {
+            None
+          }
+        } else {
+          None
+        }
+        let result : Result[String, @moonback.Html] = match redirect {
+          Some(location) => Ok(location)
+          None =>
+            Err(
+              render_tree(
+                pool~,
+                release_service~,
+                tree_history~,
+                git_dir~,
+                asset_path_map~,
+                scope~,
+                revision~,
+                home=false,
+                missing_directory=Some(requested),
+                clone_url=clone_url(scope.repo),
+                https_url=https_url(scope.repo),
+                current_user=@web_context.current_user_from_request(req),
+                manager=manager(req, scope.repo),
+              ),
+            )
+        }
+        check_scope(req, scope)
+        result
+      }
+      match result {
+        Ok(location) =>
+          res.send_void(
+            status=303,
+            headers=@web_context.private_page_headers(location~),
+          )
+        Err(page) => res.send_html(page)
+      }
+      return
+    }
+    respond_page(req, res, (scope, git_dir) => {
       let path = if req.params.get("path") is Some(_) {
         @web_context.path_param(req)
       } else {

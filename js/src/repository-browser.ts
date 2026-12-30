@@ -60,7 +60,7 @@ function mountFileFinder(finder: HTMLDetailsElement, signal: AbortSignal) {
         row.append(link);
         results.append(row);
       }
-      status.textContent = `${data.total} matching files`;
+      status.textContent = `${data.total} matching ${data.total === 1 ? 'file' : 'files'}`;
       limit.hidden = !data.truncated;
       prev.disabled = page === 1;
       next.disabled = !data.has_next;

@@ -2,6 +2,7 @@
 fn render_branch_picker(
   base : String,
   navigation : @gitops.BrowseRevision,
+  current_dir~ : String = "",
 ) -> @moonback.Html {
   let rev = navigation.rev
   let selected_label = navigation.refs
@@ -30,8 +31,12 @@ fn render_branch_picker(
         let name = label
           .split_once(": ")
           .map_or(label, pair => pair.1.to_owned())
-        b <+
-          "<a data-branch-choice=\"\{name}\" href=\"\{base}?rev=\{@web_context.url_escape_path(value)}\">\{label}</a>"
+        let href = if current_dir.is_empty() {
+          "\{base}?rev=\{@web_context.url_escape_path(value)}"
+        } else {
+          "\{base}?rev=\{@web_context.url_escape_path(value)}&path=\{@web_context.url_escape_path(current_dir)}"
+        }
+        b <+ "<a data-branch-choice=\"\{name}\" href=\"\{href}\">\{label}</a>"
       }
       b <+ "</div>"
     }
@@ -44,6 +49,7 @@ fn render_code_controls(
   repo : @domain.RepoId,
   repo_id : @domain.RepositoryId,
   navigation : @gitops.BrowseRevision,
+  current_dir~ : String = "",
   history~ : Bool = false,
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(repo)
@@ -51,7 +57,7 @@ fn render_code_controls(
   let files = "\{base}/-/browse/\{navigation.sha.unwrap()}/files"
   Html(b => {
     b <+
-      "<div class=\"code-navigation\">\{render_branch_picker(base, navigation)}"
+      "<div class=\"code-navigation\">\{render_branch_picker(base, navigation, current_dir~)}"
     b <+
       "<details class=\"file-finder\" data-dismissable data-file-finder=\"\{files}?repo_id=\{repo_id.to_string()}\"><summary class=\"button-link secondary-button\">Go to file <kbd>t</kbd></summary><div class=\"file-finder-panel\"><form action=\"\{files}\"><input type=\"hidden\" name=\"repo_id\" value=\"\{repo_id.to_string()}\"><input type=\"hidden\" name=\"view\" value=\"page\"><label class=\"field\"><span>Find a file</span><input type=\"search\" name=\"q\" data-file-query autocomplete=\"off\" placeholder=\"Search file paths…\"></label><button type=\"submit\" class=\"button-link secondary-button\">Search files</button></form><p class=\"muted\" data-file-count role=\"status\"></p><p class=\"settings-notice\" data-file-limit hidden>\{file_index_limit_notice}</p><ul class=\"file-finder-results\" data-file-results></ul><div class=\"pagination\" data-file-pages hidden><button type=\"button\" class=\"button-link secondary-button\" data-file-prev>Previous</button><button type=\"button\" class=\"button-link secondary-button\" data-file-next>Next</button></div></div></details>"
     if history {

@@ -659,3 +659,57 @@ test('Conversation editor and file-level notices are visible without opening a r
   await capture(fallback, 'no-script.png');
   await native.close();
 });
+
+test('narrow viewport keeps PR branch copy buttons attached and opens diff file menu upward', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await login(page);
+  await page.goto('/alice/public/merge-requests/1?tab=changes&version=1');
+  await expect(page.locator('.structured-file-body').first()).toHaveAttribute('data-ready', 'true');
+  await noOverflow(page);
+
+  for (const branch of ['feature/breadcrumbs', 'master']) {
+    const ref = page.locator('.mr-branch-reference').filter({
+      has: page.locator('code', { hasText: branch }),
+    });
+    const codeBox = (await ref.locator('code').boundingBox())!;
+    const buttonBox = (await ref.getByRole('button', { name: 'Copy branch ' + branch, exact: true }).boundingBox())!;
+    expect(buttonBox.x).toBeGreaterThanOrEqual(codeBox.x + codeBox.width - 1);
+    const codeCenterY = codeBox.y + codeBox.height / 2;
+    const buttonCenterY = buttonBox.y + buttonBox.height / 2;
+    expect(Math.abs(buttonCenterY - codeCenterY)).toBeLessThanOrEqual(Math.max(codeBox.height, buttonBox.height) / 2);
+  }
+
+  const file = page.locator('.structured-file').filter({
+    has: page.locator('.workspace-file-path', { hasText: 'src/main.mbt' }),
+  });
+  const header = file.locator('.workspace-file-header');
+  await expect(header).toBeVisible();
+  await header.evaluate(node => {
+    const targetY = window.innerHeight - 100;
+    const currentY = node.getBoundingClientRect().top;
+    window.scrollBy(0, currentY - targetY);
+  });
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  const menu = file.locator('.workspace-file-menu');
+  const trigger = menu.locator('summary');
+  const triggerBox = (await trigger.boundingBox())!;
+  expect(triggerBox.y).toBeGreaterThan(500);
+  await trigger.click();
+  await expect(menu).toHaveAttribute('open', '');
+  await expect(menu).toHaveAttribute('data-open-up', '');
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+
+  const copyLink = menu.getByRole('button', { name: 'Copy file link', exact: true });
+  await expect(copyLink).toBeVisible();
+  for (const action of await menu.locator('a, button').all()) {
+    const box = (await action.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(740);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+  }
+  await copyLink.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('file_id=');
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+});
