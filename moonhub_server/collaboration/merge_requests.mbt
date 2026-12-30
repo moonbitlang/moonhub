@@ -29,7 +29,7 @@ pub async fn refresh_merge_request(
     }
   }
   let revision = calculate_comparison(git_dir, comparison)
-  with_comparison_change(pool, scope, git_dir, mr, Some(revision), tx => {
+  with_comparison_change(pool, scope, git_dir, mr, Some(revision), (tx, _) => {
     publish_comparison_state(tx, mr, revision, previous)
     finish_comparison(tx, mr, "current")
   })
@@ -86,7 +86,7 @@ async fn with_comparison_change(
   revision : MergeRevision?,
   remove_candidate~ : Bool = false,
   actor? : @domain.CurrentUser,
-  write : async (@database.DbTransaction) -> Unit,
+  write : async (@database.DbTransaction, MergeRequest) -> Unit,
 ) -> Unit {
   async fn apply_change(tx : @database.DbTransaction) -> Unit {
     if actor is Some(user) {
@@ -111,7 +111,7 @@ async fn with_comparison_change(
         message="merge request changed; reload before saving",
       )
     }
-    write(tx)
+    write(tx, live)
   }
   if revision is None && !remove_candidate {
     if actor is Some(_) {
@@ -370,7 +370,7 @@ pub async fn update_merge_request(
     current,
     Some(revision),
     actor~,
-    tx => {
+    (tx, _) => {
       let range_activity_id = @store.reserve_range_activity(tx)
       guard @store.conflicting_merge(
           tx,
@@ -497,7 +497,7 @@ pub async fn edit_merge_request(
         None,
         actor~,
         remove_candidate=true,
-        change,
+        (tx, _) => change(tx),
       )
     Edit(_, _) => pool.with_transaction(change)
   }
@@ -515,28 +515,115 @@ pub async fn activate_merge_request(
   expected : @ids.MergeEditVersion,
   activation : MergeActivation,
 ) -> MergeRequest {
+  apply_merge_activation(
+    pool,
+    scope,
+    git_dir,
+    actor,
+    mr,
+    expected,
+    activation,
+    None,
+  ).0
+}
+
+///|
+// Call under the repository write lock. Reopening may discover new work,
+// but the editor can only authorize checks for the comparison they saw.
+pub async fn activate_merge_request_with_checks(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  expected : @ids.MergeEditVersion,
+  activation : MergeActivation,
+  observed : ObservedReviewRange?,
+  target_sha? : String,
+) -> Unit {
+  guard activation is Reopen || observed is Some(_) else {
+    raise @domain.BadRequest(message="A review comparison is required.")
+  }
+  let (updated, check_actor) = apply_merge_activation(
+    pool,
+    scope,
+    git_dir,
+    actor,
+    mr,
+    expected,
+    activation,
+    observed,
+    target_sha?,
+  )
+  prepare_merge_checks(pool, scope, git_dir, updated, actor?=check_actor)
+}
+
+///|
+async fn apply_merge_activation(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  expected : @ids.MergeEditVersion,
+  activation : MergeActivation,
+  observed : ObservedReviewRange?,
+  target_sha? : String,
+) -> (MergeRequest, @domain.CurrentUser?) {
   require_merge_editor(pool, scope, actor, mr, expected)
-  let comparison = @gitops.compare_branches(git_dir, mr.source, mr.target)
   let previous = if mr.head_sha is Some(_) {
     Some(current_comparison(mr))
   } else {
     None
   }
-  let revision = match previous {
-    Some(value) if value.source_sha == comparison.source_sha &&
-      value.target_sha == comparison.target_sha &&
-      value.target_branch == comparison.target_branch => None
-    _ => Some(calculate_comparison(git_dir, comparison))
+  let revision = if activation is MarkReady && observed is Some(range) {
+    range.validate(mr, target_sha?)
+    verify_observed_refs(pool, git_dir, mr)
+    None
+  } else {
+    let comparison = @gitops.compare_branches(git_dir, mr.source, mr.target)
+    match previous {
+      Some(value) if value.source_sha == comparison.source_sha &&
+        value.target_sha == comparison.target_sha &&
+        value.target_branch == comparison.target_branch => None
+      _ => Some(calculate_comparison(git_dir, comparison))
+    }
   }
   require_merge_editor(pool, scope, actor, mr, expected)
-  with_comparison_change(pool, scope, git_dir, mr, revision, actor~, tx => {
-    write_merge_request_edit(tx, scope, actor, mr, Activate(activation))
-    if revision is Some(revision) {
-      publish_comparison_state(tx, mr, revision, previous)
+  let mut check_actor = None
+  let mut updated = mr
+  with_comparison_change(pool, scope, git_dir, mr, revision, actor~, (tx, live) => {
+    // Check the locked generation before the transition advances it. Even a
+    // round trip back to the same head invalidates the old authorization.
+    if observed is Some(range) && revision is None {
+      check_actor = try {
+        range.validate(live, target_sha?)
+        Some(actor)
+      } catch {
+        ObservationConflict(..) | @domain.BadRequest(_) if activation is Reopen =>
+          None
+        err => raise err
+      }
     }
-    finish_comparison(tx, mr, "current")
+    write_merge_request_edit(tx, scope, actor, live, Activate(activation))
+    if revision is Some(revision) {
+      publish_comparison_state(tx, live, revision, previous)
+    }
+    finish_comparison(tx, live, "current")
+    // The lifecycle trigger reads the latest comparison when the activity is inserted.
+    updated = @store.lock_merge(tx, scope.id, live.id)
+    merge_activity(
+      tx,
+      updated,
+      Some(actor.id),
+      if activation is MarkReady {
+        "ready"
+      } else {
+        "reopen"
+      },
+    )
   })
-  require_merge_request(pool, scope, mr.number)
+  (updated, check_actor)
 }
 
 ///|
@@ -603,21 +690,22 @@ async fn write_merge_request_edit(
     let _ = @store.dismiss_approvals(tx, mr.id, "pull request state changed")
     ignore(@store.advance_checks(tx, mr.id))
   }
-  if action is Activate(Reopen) {
-    ignore(@store.request_review_event(tx, mr.id))
+  match action {
+    // Mark the first comparison as reopened before publishing any changed refs.
+    Activate(Reopen) => ignore(@store.request_review_event(tx, mr.id))
+    Activate(MarkReady) => ()
+    Modify(edit) =>
+      merge_activity(
+        tx,
+        mr,
+        Some(actor.id),
+        match edit {
+          Edit(_, _) => "edit"
+          Close(_) => "close"
+          Draft(_) => "draft"
+        },
+      )
   }
-  merge_activity(
-    tx,
-    mr,
-    Some(actor.id),
-    match action {
-      Modify(Edit(_, _)) => "edit"
-      Modify(Close(_)) => "close"
-      Modify(Draft(_)) => "draft"
-      Activate(MarkReady) => "ready"
-      Activate(Reopen) => "reopen"
-    },
-  )
 }
 
 ///|

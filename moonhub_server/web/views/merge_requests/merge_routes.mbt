@@ -1485,7 +1485,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               authorize_queue_checks=true,
             )
           Direct(Ready | Reopen) => {
-            let updated = @collaboration.activate_merge_request(
+            let observed = Some(form_review_range(form)) catch {
+              @domain.BadRequest(_) if action is Direct(Reopen) => None
+              err => raise err
+            }
+            @collaboration.activate_merge_request_with_checks(
               pool,
               scope,
               git_dir,
@@ -1497,13 +1501,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               } else {
                 MarkReady
               },
-            )
-            @collaboration.prepare_merge_checks(
-              pool,
-              scope,
-              git_dir,
-              updated,
-              actor~,
+              observed,
+              target_sha?=form.get("target_sha"),
             )
           }
           Direct(Close | Draft) =>
@@ -1540,7 +1539,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       }
       @collaboration.ObservationConflict(message~, ..)
       | @domain.StaleVersion(message~) if action
-        is Direct(Merge | JumpQueue | ApproveChecks | Review) => {
+        is Direct(Merge | JumpQueue | ApproveChecks | Review | Ready | Reopen) => {
         send_merge_detail(
           req,
           res,
@@ -1560,9 +1559,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         )
         return
       }
-      @domain.BadRequest(message~)
-      | @domain.StaleVersion(message~)
-      | @gitops.Failure(message~) if action
+      @domain.BadRequest(message~) | @gitops.Failure(message~) if action
         is Direct(
           Merge
           | JumpQueue

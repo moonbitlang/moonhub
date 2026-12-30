@@ -512,7 +512,16 @@ fn render_merge_detail(
     } else {
       "Reopen pull request"
     }
-    Some(merge_action(base, csrf, action, label, mr))
+    Some(
+      merge_action(
+        base,
+        csrf,
+        action,
+        label,
+        mr,
+        range=if action == "reopen" { range } else { None },
+      ),
+    )
   } else {
     None
   }

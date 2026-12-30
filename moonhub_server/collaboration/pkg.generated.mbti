@@ -20,6 +20,8 @@ pub const MaxRequiredChecks : Int32 = 16
 
 pub async fn activate_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @ids.Version[@ids.MergeEditTag], MergeActivation) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
 
+pub async fn activate_merge_request_with_checks(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @ids.Version[@ids.MergeEditTag], MergeActivation, ObservedReviewRange?, target_sha? : String) -> Unit
+
 pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Unit
 
 pub async fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule]

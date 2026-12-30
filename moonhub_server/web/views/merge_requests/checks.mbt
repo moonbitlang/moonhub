@@ -415,9 +415,9 @@ fn render_merge_box(
         "<form class=\"mr-merge-action\" method=\"post\" action=\"\{base}/dequeue\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"queue_entry\" value=\"\{item.id.to_string()}\"><button type=\"submit\">Remove from queue</button></form>"
     }
     if !historical && mr.status == "open" && !busy {
-      if mr.draft && editable {
+      if mr.draft && editable && range is Some(_) {
         b <+
-          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", mr)}</div>"
+          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", mr, range~)}</div>"
       } else if !mr.draft && can_merge {
         b <+ "<div class=\"mr-merge-action\">"
         let label = if queue_enabled {

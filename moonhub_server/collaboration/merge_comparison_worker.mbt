@@ -219,7 +219,7 @@ async fn publish_comparisons(
       mr,
       revision,
       remove_candidate=state != "current",
-      tx => {
+      (tx, _) => {
         // A restored branch can reuse the same SHA. Fence its old runs
         // before publishing either unavailability or recovery from it.
         if state != "current" || mr.comparison_state != "current" {

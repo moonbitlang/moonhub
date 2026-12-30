@@ -224,11 +224,16 @@ async test "Web review and merge forms expire after reopen and ready even when a
           scope,
           mr.number,
         )
+        let range = if action == "ready" || action == "reopen" {
+          "&" + review_fixture(pool, scope).1
+        } else {
+          ""
+        }
         assert_eq(
           @web_testkit.http_post_path_with_cookie(
             port,
             path + "/" + action,
-            "csrf_token=\{csrf}&edit_version=\{current.edit_version}",
+            "csrf_token=\{csrf}&edit_version=\{current.edit_version}\{range}",
             cookie,
           ).0.code,
           303,
