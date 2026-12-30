@@ -1,6 +1,8 @@
 ///|
 #derive(Eq, Hash)
 priv enum BrowseKey {
+  BrowseRefs(String, String)
+  CommitList(String, String)
   BranchTips(@domain.RepositoryId)
   Commit(@domain.RepositoryId, String)
   Count(@domain.RepositoryId, String)
@@ -13,6 +15,8 @@ priv enum BrowseKey {
 
 ///|
 priv enum BrowseValue {
+  Refs(Array[BrowseRef])
+  Commits(Array[CommitInfo])
   Tips(BranchSnapshot)
   Summary(BrowseCommit)
   CommitCount(Int64)
@@ -39,6 +43,7 @@ struct TreeHistory {
   front_slots : @async.Semaphore
   slots : @async.Semaphore
   mut cache : Map[BrowseKey, (BrowseValue, Int32)]
+  browse_refs_key : Map[String, String]
   inflight : Map[BrowseKey, (BrowseFlight, @async.Lazy[BrowseValue])]
   mut cache_bytes : Int32
   mut cache_peak_entries : Int32
@@ -50,6 +55,7 @@ pub fn TreeHistory::new() -> TreeHistory {
     front_slots: @async.Semaphore(4),
     slots: @async.Semaphore(4),
     cache: Map([]),
+    browse_refs_key: Map([]),
     inflight: Map([]),
     cache_bytes: 0,
     cache_peak_entries: 0,
@@ -74,6 +80,9 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
   // Includes the key, value wrapper, map buckets and linked entry overhead.
   256 +
   (match self {
+    BrowseRefs(dir, fingerprint) =>
+      browse_string_bytes(dir) + browse_string_bytes(fingerprint)
+    CommitList(dir, sha) => browse_string_bytes(dir) + browse_string_bytes(sha)
     BranchTips(_) => 0
     Commit(_, oid)
     | Count(_, oid)
@@ -88,6 +97,25 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
 ///|
 fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
   match self {
+    Refs(items) =>
+      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
+        size +
+        64 +
+        browse_string_bytes(item.full) +
+        browse_string_bytes(item.name) +
+        browse_string_bytes(item.oid) +
+        item.sha.map(browse_string_bytes).unwrap_or(0)
+      })
+    Commits(items) =>
+      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
+        size +
+        64 +
+        browse_string_bytes(item.hash) +
+        browse_string_bytes(item.author) +
+        item.committer.map(browse_string_bytes).unwrap_or(0) +
+        browse_string_bytes(item.subject) +
+        browse_string_bytes(item.date)
+      })
     Tips(snapshot) => snapshot.bytes
     Summary(item) =>
       64 +
@@ -144,6 +172,13 @@ fn TreeHistory::remember(
 ) -> Unit {
   let size = key.retained_bytes() + value.retained_bytes()
   guard size <= browse_cache_limit else { return }
+  if key is BrowseRefs(dir, fingerprint) {
+    if self.browse_refs_key.get(dir) is Some(prev) && prev != fingerprint {
+      if self.cache.remove_and_get(BrowseRefs(dir, prev)) is Some((_, old_size)) {
+        self.cache_bytes -= old_size
+      }
+    }
+  }
   if self.cache.remove_and_get(key) is Some((_, old_size)) {
     self.cache_bytes -= old_size
   }
@@ -151,9 +186,16 @@ fn TreeHistory::remember(
     let (oldest, (_, old_size)) = self.cache.iter().next().unwrap()
     self.cache.remove(oldest)
     self.cache_bytes -= old_size
+    if oldest is BrowseRefs(dir, prev) &&
+      self.browse_refs_key.get(dir) == Some(prev) {
+      self.browse_refs_key.remove(dir)
+    }
   }
   self.cache[key] = (value, size)
   self.cache_bytes += size
+  if key is BrowseRefs(dir, fingerprint) {
+    self.browse_refs_key[dir] = fingerprint
+  }
   let entries = self.cache.length()
   // Large previews can evict many small history rows at once. Release unused
   // map buckets so the per-entry index allowance covers the retained table.

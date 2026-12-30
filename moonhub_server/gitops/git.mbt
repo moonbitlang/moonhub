@@ -51,7 +51,105 @@ pub async fn run_git(
 }
 
 ///|
+async fn is_standard_files_git_dir(git_dir : String) -> Bool {
+  let objects_dir = (@fs.kind(git_dir + "/objects", follow_symlink=false) catch {
+      _ => return false
+    })
+    is Directory
+  let refs_dir = (@fs.kind(git_dir + "/refs", follow_symlink=false) catch {
+      _ => return false
+    })
+    is Directory
+  objects_dir &&
+  refs_dir &&
+  !@fs.exists(git_dir + "/reftable") &&
+  !@fs.exists(git_dir + "/commondir")
+}
+
+///|
+async fn read_bounded_regular_file(path : String, max_bytes : Int64) -> Bytes? {
+  let kind = @fs.kind(path, follow_symlink=false) catch { _ => return None }
+  guard kind is Regular else { return None }
+  let size = @fs.file_size(path) catch { _ => return None }
+  guard size <= max_bytes else { return None }
+  let data = @fs.read_file(path) catch { _ => return None }
+  let bytes = data.binary()
+  guard bytes.length().to_int64() <= max_bytes else { return None }
+  Some(bytes)
+}
+
+///|
+fn is_simple_branch_ref(branch : StringView) -> Bool {
+  guard !branch.is_empty() &&
+    branch != ".invalid" &&
+    !branch.has_prefix("/") &&
+    !branch.has_suffix("/") &&
+    !branch.has_prefix(".") &&
+    !branch.has_suffix(".") &&
+    !branch.has_suffix(".lock") &&
+    !branch.contains("//") &&
+    !branch.contains("/.") &&
+    !branch.contains("./") &&
+    !branch.contains("..") &&
+    !branch.contains("@{") else {
+    return false
+  }
+  for ch in branch {
+    let code = ch.to_int()
+    if code <= 0x20 ||
+      code == 0x7f ||
+      ch == '~' ||
+      ch == '^' ||
+      ch == ':' ||
+      ch == '?' ||
+      ch == '*' ||
+      ch == '[' ||
+      ch == '\\' {
+      return false
+    }
+  }
+  true
+}
+
+///|
+async fn read_head_default_ref(git_dir : String) -> String? {
+  guard is_standard_files_git_dir(git_dir) else { return None }
+  guard read_bounded_regular_file(git_dir + "/HEAD", 4096L) is Some(bytes) else {
+    return None
+  }
+  let raw = @utf8.decode(bytes) catch { _ => return None }
+  let line = match raw.strip_suffix("\n") {
+    Some(without_lf) => without_lf.strip_suffix("\r").unwrap_or(without_lf)
+    None => raw[:]
+  }
+  guard !line.contains("\n") && !line.contains("\r") && !line.contains("\u{0}") else {
+    return None
+  }
+  if line.strip_prefix("ref:") is Some(rest) {
+    let target = rest.trim(chars=" \t")
+    if target.strip_prefix("refs/heads/") is Some(branch) {
+      if is_simple_branch_ref(branch) {
+        return Some(branch.to_owned())
+      }
+      return None
+    }
+    if target.strip_prefix("refs/") is Some(other) &&
+      is_simple_branch_ref(other) {
+      return Some("HEAD")
+    }
+    return None
+  }
+  if valid_commit_sha(line.trim(chars=" \t").to_owned()) {
+    return Some("HEAD")
+  }
+  None
+}
+
+///|
 pub async fn default_ref(git_dir : String) -> String {
+  if read_head_default_ref(git_dir) is Some(branch) {
+    return branch
+  }
   let out = run_git(git_dir, ["symbolic-ref", "--quiet", "HEAD"]) catch {
     GitCommandFailed(code=1, ..) => return "HEAD"
     err => raise err

@@ -134,3 +134,52 @@ async test "browse cache evicts across query kinds within one 32 MiB budget" {
     is Some(_),
   )
 }
+
+///|
+async test "browse refs cache serves warm revisions without front_slots and invalidates immediately on ref mutations" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let browser = TreeHistory::new()
+    let initial = browser.revision(dir, None)
+    assert_eq(initial.rev, "master")
+    assert_eq(browser.browse_refs_key.length(), 1)
+    let first_fp = browser.browse_refs_key[dir]
+    let bytes_after_first = browser.cache_bytes
+
+    // Exhaust all 4 front_slots: a warm revision hit must succeed without acquiring slots or spawning git.
+    for _ in 0..<4 {
+      assert_true(browser.front_slots.try_acquire())
+    }
+    defer (for _ in 0..<4 {
+      browser.front_slots.release()
+    })
+    let warm = browser.revision(dir, None)
+    assert_eq(warm.rev, initial.rev)
+    assert_eq(warm.sha, initial.sha)
+    assert_eq(browser.browse_refs_key[dir], first_fp)
+
+    // Release slots, mutate refs (new branch + packed-refs + HEAD change), and confirm immediate refresh & single-entry replacement.
+    for _ in 0..<4 {
+      browser.front_slots.release()
+    }
+    let sha = run_git(dir, ["rev-parse", "master"]).trim().to_owned()
+    ignore(run_git(dir, ["update-ref", "refs/heads/feature/cache", sha]))
+    ignore(run_git(dir, ["pack-refs", "--all"]))
+    ignore(run_git(dir, ["symbolic-ref", "HEAD", "refs/heads/feature/cache"]))
+    let updated = browser.revision(dir, None)
+    assert_eq(updated.rev, "feature/cache")
+    assert_eq(updated.sha, Some(sha))
+    assert_true(browser.browse_refs_key[dir] != first_fp)
+    assert_eq(browser.cache.length(), 1)
+    assert_true(browser.cache_bytes >= bytes_after_first)
+
+    // Lock file present bypasses fingerprinting cleanly.
+    @fs.write_file(dir + "/packed-refs.lock", "", create_mode=CreateOrTruncate)
+    defer @fs.remove(dir + "/packed-refs.lock", allow_missing=true)
+    assert_eq(browse_refs_fingerprint(dir), None)
+
+    // Re-acquire slots so defer balances cleanly.
+    for _ in 0..<4 {
+      assert_true(browser.front_slots.try_acquire())
+    }
+  })
+}

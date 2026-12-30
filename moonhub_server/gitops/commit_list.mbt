@@ -29,6 +29,20 @@ pub async fn TreeHistory::list_commits(
   git_dir : String,
   sha : String,
 ) -> Array[CommitInfo] {
+  if valid_commit_sha(sha) {
+    let value = self.browse_query(CommitList(git_dir, sha), deferred=false, () => {
+      Commits(
+        stream_commit_metadata(
+          "git",
+          commit_list_args(git_dir, sha, RawObjects),
+        ),
+      )
+    })
+    guard value is Commits(rows) else {
+      abort("invalid commit list cache value")
+    }
+    return rows
+  }
   self.read_commit_list("git", commit_list_args(git_dir, sha, RawObjects))
 }
 
