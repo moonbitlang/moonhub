@@ -63,12 +63,127 @@ def durable(path, text):
             os.unlink(temporary)
 
 
+def is_moonhub_image_repo(repo):
+    if repo in (
+        'moonhub',
+        'moonhub-controller',
+        'moonhub-recovery',
+        'moonhub-runner',
+        'moonhub-runner-ubuntu',
+    ):
+        return True
+    return (
+        '/moonhub-release/' in repo
+        or repo.endswith('/moonhub-runner')
+        or repo.endswith('/moonhub/web')
+    )
+
+
+def container_image_ids():
+    cids = subprocess.check_output(['docker', 'ps', '-aq'], text=True).split()
+    cids = [cid for cid in cids if cid]
+    if not cids:
+        return set()
+    output = subprocess.check_output(
+        ['docker', 'inspect', '--format', '{{.Image}}'] + cids, text=True
+    )
+    return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+def prune_images(keep=5, dry_run=False):
+    if keep < 1:
+        raise ValueError('keep must be at least 1')
+    protected_ids = container_image_ids()
+    raw = subprocess.check_output(
+        [
+            'docker',
+            'images',
+            '--no-trunc',
+            '--format',
+            '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.CreatedAt}}',
+        ],
+        text=True,
+    )
+    rows = []
+    for line in raw.splitlines():
+        parts = line.split('\t', 3)
+        if len(parts) == 4:
+            rows.append(tuple(parts))
+    by_repo = {}
+    for repo, tag, image_id, created_at in rows:
+        if not is_moonhub_image_repo(repo):
+            protected_ids.add(image_id)
+            continue
+        repo_entries = by_repo.setdefault(repo, {})
+        previous = repo_entries.get(image_id, '')
+        if created_at > previous:
+            repo_entries[image_id] = created_at
+    for repo_entries in by_repo.values():
+        newest = sorted(
+            repo_entries.items(), key=lambda item: item[1], reverse=True
+        )[:keep]
+        for image_id, _ in newest:
+            protected_ids.add(image_id)
+    tagged_candidates = []
+    digest_candidates = []
+    seen_tagged = set()
+    seen_digest = set()
+    for repo, tag, image_id, _ in rows:
+        if not is_moonhub_image_repo(repo) or image_id in protected_ids:
+            continue
+        if tag != '<none>':
+            ref = f'{repo}:{tag}'
+            if ref not in seen_tagged:
+                seen_tagged.add(ref)
+                tagged_candidates.append(ref)
+        elif image_id not in seen_digest:
+            seen_digest.add(image_id)
+            digest_candidates.append(image_id)
+    candidates = tagged_candidates + digest_candidates
+    removed = []
+    skipped = []
+    if dry_run:
+        removed = candidates
+    else:
+        for target in candidates:
+            result = subprocess.run(
+                ['docker', 'rmi', target],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if result.returncode == 0:
+                removed.append(target)
+            else:
+                skipped.append(target)
+        subprocess.run(
+            ['docker', 'image', 'prune', '-f'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ['docker', 'builder', 'prune', '-f', '--filter', 'until=168h'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    return {
+        'dry_run': dry_run,
+        'keep': keep,
+        'removed': removed,
+        'skipped': skipped,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['arguments', 'fingerprint', 'sources', 'durable', 'durable-text'])
+    parser.add_argument(
+        'operation',
+        choices=['arguments', 'fingerprint', 'sources', 'durable', 'durable-text', 'prune-images'],
+    )
     parser.add_argument('--revision')
     parser.add_argument('--images')
     parser.add_argument('--output')
+    parser.add_argument('--keep', type=int, default=5)
+    parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     if args.operation == 'arguments':
         print(json.dumps(build_arguments(), sort_keys=True))
@@ -80,6 +195,8 @@ def main():
         print(json.dumps(sources(args.revision, json.loads(args.images)), sort_keys=True))
     elif args.operation == 'durable':
         durable(args.output, json.dumps(json.load(sys.stdin), sort_keys=True) + '\n')
+    elif args.operation == 'prune-images':
+        print(json.dumps(prune_images(keep=args.keep, dry_run=args.dry_run), sort_keys=True))
     else:
         durable(args.output, sys.stdin.read())
 

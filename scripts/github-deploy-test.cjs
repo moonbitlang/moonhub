@@ -518,3 +518,55 @@ esac
     assert.equal(fs.readFileSync(receipt, 'utf8'), advanced + ' 123-2\n');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('production-image-release prune-images retains active, recent, and non-moonhub images', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-prune-images-'));
+  try {
+    const bin = path.join(root, 'bin');
+    const calls = path.join(root, 'docker-calls');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(calls, '');
+    fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$TEST_DOCKER_CALLS"
+case "$1 $2" in
+  "ps -aq")
+    printf 'cid-active\\n'
+    ;;
+  "inspect --format")
+    printf 'sha256:activeold\\n'
+    ;;
+  "images --no-trunc")
+    printf 'moonhub\\tnew1\\tsha256:new1\\t2026-12-30 05:00:00 +0000 UTC\\n'
+    printf 'moonhub\\tnew2\\tsha256:new2\\t2026-12-29 05:00:00 +0000 UTC\\n'
+    printf 'moonhub\\tactiveold\\tsha256:activeold\\t2026-12-01 05:00:00 +0000 UTC\\n'
+    printf 'moonhub\\tstale1\\tsha256:stale1\\t2026-12-10 05:00:00 +0000 UTC\\n'
+    printf '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/web\\t<none>\\tsha256:ecrnew1\\t2026-12-30 04:00:00 +0000 UTC\\n'
+    printf '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/web\\t<none>\\tsha256:ecrnew2\\t2026-12-29 04:00:00 +0000 UTC\\n'
+    printf '123456789012.dkr.ecr.us-west-2.amazonaws.com/moonhub-release/web\\t<none>\\tsha256:ecrstale\\t2026-12-05 04:00:00 +0000 UTC\\n'
+    printf 'moby/buildkit\\tbuildx-stable-1\\tsha256:other\\t2025-01-01 00:00:00 +0000 UTC\\n'
+    ;;
+  "rmi "*)
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+`, { mode: 0o755 });
+    const script = path.join(__dirname, '../deploy/production-image-release.py');
+    const result = spawnSync('python3', [script, 'prune-images', '--keep', '2'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: bin + ':' + process.env.PATH, TEST_DOCKER_CALLS: calls },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.deepEqual(report.removed, ['moonhub:stale1', 'sha256:ecrstale']);
+    assert.deepEqual(report.skipped, []);
+    const log = fs.readFileSync(calls, 'utf8');
+    assert.match(log, /rmi moonhub:stale1/);
+    assert.match(log, /rmi sha256:ecrstale/);
+    assert.doesNotMatch(log, /activeold|new1|new2|ecrnew1|ecrnew2|other|buildkit/);
+    assert.match(log, /image prune -f/);
+    assert.match(log, /builder prune -f --filter until=168h/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
