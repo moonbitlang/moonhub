@@ -199,7 +199,7 @@ try {
     '  value0\n}\n';
   const scrollFiles = version => ({
     'grouped.mbt': scrollDeclaration('first', version) + '\n' + scrollDeclaration('second', version),
-    'groups.txt': Array.from({ length: 30 }, (_, i) => [1, 26].includes(i) ? `${version} ${'plain text '.repeat(30)}END-${i}\n` : `stable text ${i}\n`).join(''),
+    'groups.txt': Array.from({ length: 31 }, (_, i) => [1, 26].includes(i) ? `${version} ${'plain text '.repeat(30)}END-${i}\n` : `stable text ${i}\n`).join(''),
     'new-only.txt': version === 'before' ? 'a\n' : 'after '.repeat(90) + '\n',
     'old-only.txt': version === 'after' ? 'b\n' : 'before '.repeat(90) + '\n',
     'short.txt': version === 'after' ? 'b\n' : 'a\n',
@@ -208,6 +208,7 @@ try {
   const scrollHead = git(['commit-tree', singleTree(scrollFiles('after')), '-p', scrollBase, '-m', 'MoonDiff block scrolling']);
   git(['update-ref', 'refs/heads/moondiff-scroll-base', scrollBase]);
   git(['update-ref', 'refs/heads/moondiff-scroll', scrollHead]);
+  git(['update-ref', 'refs/heads/moondiff-scroll-same-title', scrollHead]);
   git(['update-ref', 'refs/heads/review-expanded-context', scrollHead]);
   const pathTree = version => singleTree({
     'a-long-filename-that-wraps-across-several-lines-in-the-mobile-diff-workspace.txt': `one\ntwo\nthree\n${version}\nfive\nsix\nseven\n`,

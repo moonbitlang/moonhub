@@ -1,5 +1,5 @@
 import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler";
-import { defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
+import { semanticDisplayOrder, reorderNotice, defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -151,13 +151,15 @@ type Selection = { document: string; file: string; hunk: string; side: "old" | "
 
 // Keep the four-column tables (and spanning editor rows) intact. Only code is
 // translated; one native scrollbar owns the offset for each side of this block.
-function SplitScrollBlock({ children, enabled, label, offsets }: { children: ReactNode; enabled: boolean; label: string; offsets: Map<string, [number, number]> }) {
+function SplitScrollBlock({ children, enabled, label, offsetKey, offsets }: {
+  children: ReactNode; enabled: boolean; label: string; offsetKey: string; offsets: Map<string, [number, number]>;
+}) {
   const block = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = block.current!;
     const sides = ["old", "new"] as const;
     const bars = sides.map(side => node.querySelector<HTMLDivElement>(`.structured-scrollbar.${side}`)!);
-    const saved = offsets.get(label) ?? [0, 0];
+    const saved = offsets.get(offsetKey) ?? [0, 0];
     const sync = (index: number) => node.style.setProperty(`--split-${sides[index]}-offset`, `${-bars[index].scrollLeft}px`);
     let frame = 0;
     const measure = () => {
@@ -226,7 +228,7 @@ function SplitScrollBlock({ children, enabled, label, offsets }: { children: Rea
     measure();
     bars.forEach((bar, i) => { bar.scrollLeft = enabled ? saved[i] : 0; sync(i); });
     return () => {
-      offsets.set(label, enabled ? [bars[0].scrollLeft, bars[1].scrollLeft] : [0, 0]);
+      offsets.set(offsetKey, enabled ? [bars[0].scrollLeft, bars[1].scrollLeft] : [0, 0]);
       observer.disconnect(); cancelAnimationFrame(frame);
       ancestors.forEach(parent => parent.removeEventListener("toggle", schedule));
       node.removeEventListener("wheel", wheel);
@@ -235,7 +237,7 @@ function SplitScrollBlock({ children, enabled, label, offsets }: { children: Rea
       node.removeEventListener("touchend", touchEnd);
       node.removeEventListener("touchcancel", touchEnd);
     };
-  }, [enabled, children]);
+  }, [enabled, children, offsets, offsetKey]);
   return <div ref={block} className={`structured-scroll-block${enabled ? " unwrapped" : ""}`}>
     {children}
     <div className="structured-scrollbars">
@@ -459,8 +461,13 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     }
   }, [result, loading]);
   const hidden = loader.hiddenLines.get(file.id);
-  const doc = useMemo(() => result?.document && {
-    ...result.document, sections: visibleSections(result.document.sections, hidden),
+  const doc = useMemo(() => {
+    const doc = result?.document;
+    if (!doc) return;
+    const sections = doc.kind === "top_level"
+      ? Array.from(semanticDisplayOrder(doc.sections.map(s => s.kind), doc.old_order, doc.new_order), (i: number) => doc.sections[i])
+      : doc.sections;
+    return { ...doc, sections: visibleSections(sections, hidden) };
   }, [result, hidden]);
   const fileSide = file.status === "A" ? "new" : file.status === "D" ? "old" : undefined;
   const retry = () => { setManual(loader); setAttempt(a => a + 1); };
@@ -476,9 +483,9 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     {doc && result && <>
       {!fileSide && doc.old_eol !== doc.new_eol && <p>Line endings: {doc.old_eol} → {doc.new_eol}.</p>}
       {!fileSide && doc.old_final_newline !== doc.new_final_newline && <p>Final newline: {String(doc.old_final_newline ?? "absent")} → {String(doc.new_final_newline ?? "absent")}.</p>}
-      {!fileSide && doc.reordered && <p data-change tabIndex={-1}>Declaration order changed: {doc.old_order.join(" → ")} to {doc.new_order.join(" → ")}</p>}
+      {doc.reordered && <p data-change tabIndex={-1}>{reorderNotice()}</p>}
       {doc.sections.filter(section => section.hunks.length > 0 || section.fallbacks.length > 0).map(section => {
-        const side = fileSide ?? (section.kind === "inserted" ? "new" : section.kind === "deleted" ? "old" : undefined);
+        const side = fileSide;
         const gaps = contextGaps(section);
         const gapRow = (index: number) => {
           const gap = gaps.get(index);
@@ -551,8 +558,14 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
         const content = <>
           {!side && section.fallbacks.map(reason => <p key={reason}>Fallback: {reason}</p>)}
           {side || unified ? section.hunks.map(renderHunk)
-            : section.kind === "whole" ? section.hunks.map((hunk, index) => <SplitScrollBlock key={index} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>)
-            : <SplitScrollBlock offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
+            : section.kind === "whole" ? section.hunks.map((hunk, index) => {
+              // Expanding context can renumber hunks. The first change stays
+              // stable for each visible piece and anchors a merge to its first block.
+              const anchor = hunk.rows.find(row => row.kind === "change") ?? hunk.rows[0];
+              const key = JSON.stringify([file.id, section.id, anchor?.old?.number, anchor?.new?.number]);
+              return <SplitScrollBlock key={key} offsetKey={key} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>;
+            })
+            : <SplitScrollBlock offsetKey={JSON.stringify([file.id, section.id])} offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
         </>;
         return side ? <div key={section.id}>{content}</div> : <details open key={section.id} className="structured-declaration">
           <summary>{section.old_context && section.new_context && section.old_context !== section.new_context

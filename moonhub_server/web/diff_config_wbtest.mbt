@@ -1,5 +1,5 @@
 ///|
-async test "diff environment defaults to two slots, respects overrides and validates cache budgets before startup" {
+async test "diff environment defaults to four slots, respects overrides and validates cache budgets before startup" {
   // Restore process-wide configuration before yielding to concurrent tests.
   let cases = {
     let names = [
@@ -18,6 +18,8 @@ async test "diff environment defaults to two slots, respects overrides and valid
       @env.unset_env_var(name)
     }
     let slots = diff_executor_from_env().slots
+    assert_true(slots.try_acquire())
+    assert_true(slots.try_acquire())
     assert_true(slots.try_acquire())
     assert_true(slots.try_acquire())
     assert_false(slots.try_acquire())
@@ -78,4 +80,39 @@ async test "diff environment defaults to two slots, respects overrides and valid
       )
     }
   })
+}
+
+///|
+async test "diff startup requires serve mode and keeps the verified worker warm" {
+  let worker = "../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe"
+  @async.with_task_group(group => {
+    let executor = @gitops.DiffExecutor::new(worker~)
+    start_diff_pool(executor, group)
+    executor.verify()
+    assert_eq(executor.worker_spawns, 1L)
+    assert_eq(executor.worker_reuses, 1L)
+  })
+  if @async.platform is Windows {
+    return
+  }
+  let dir = @fs.tmpdir(prefix="diff-legacy-")
+  defer @fs.rmdir(dir, recursive=true)
+  let legacy = "\{dir}/legacy"
+  @fs.write_file(
+    legacy,
+    "#!/bin/sh\n[ $# -eq 0 ] || exit 1\nexec '\{worker}'\n",
+    permission=0o700,
+  )
+  let executor = @gitops.DiffExecutor::new(worker=legacy)
+  executor.verify()
+  try @async.with_task_group(group => start_diff_pool(executor, group)) catch {
+    @domain.BadRequest(message~) =>
+      assert_true(message.contains("MOONHUB_DIFF_WORKER"))
+    err => raise err
+  } noraise {
+    _ => fail("accepted a worker without --serve support")
+  }
+  // The failed startup must have detached the pool.
+  executor.verify()
+  assert_eq(executor.worker_spawns, 1L)
 }

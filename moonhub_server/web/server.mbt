@@ -17,15 +17,10 @@ pub async fn serve(config : Config) -> Unit {
   }
   let diff_enabled = @config.env_value("MOONHUB_WEB_MOONDIFF").unwrap_or("true") !=
     "false"
-  if diff_enabled {
-    diff_executor.verify() catch {
-      _ =>
-        raise @domain.BadRequest(
-          message="MoonDiff worker is unavailable or incompatible; check MOONHUB_DIFF_WORKER",
-        )
-    }
-  }
   @async.with_task_group(group => {
+    if diff_enabled {
+      start_diff_pool(diff_executor, group)
+    }
     let pool = @database.open_configured_database(group)
     group.add_defer(() => pool.close())
     @database.require_current_schema(pool)

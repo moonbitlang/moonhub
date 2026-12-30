@@ -148,12 +148,19 @@ async test "CI required selects the fail-fast release matrix and the Windows bun
     .find_first(job => job.id == "windows-runner-bundle")
     .unwrap()
   let matrix = workflow.jobs.filter(job => job.matrix_group == "checks")
-  assert_eq(workflow.jobs.length(), 9)
+  assert_eq(workflow.jobs.length(), 16)
   assert_eq(matrix.map(job => job.matrix["check"]), [
+    Json::string("self-check"),
+    Json::string("self-check"),
+    Json::string("self-check"),
     Json::string("self-check"),
     Json::string("docker-ssh"),
     Json::string("windows-runner"),
     Json::string("macos-runner"),
+    Json::string("frontend"),
+    Json::string("frontend"),
+    Json::string("frontend"),
+    Json::string("frontend"),
     Json::string("frontend"),
     Json::string("build-deploy-regressions"),
     Json::string("mooncakes-version"),
@@ -171,7 +178,7 @@ async test "CI required selects the fail-fast release matrix and the Windows bun
   assert_eq(windows.runs_on, ["self-hosted", "windows", "x64", "windows-2025"])
   let frontend = matrix
     .iter()
-    .find_first(job => job.name == "Playwright")
+    .find_first(job => job.name == "Playwright (1/5)")
     .unwrap()
   assert_true(
     frontend.steps.any(step => {

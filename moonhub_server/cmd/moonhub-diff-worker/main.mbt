@@ -1,15 +1,8 @@
 ///|
-async fn main {
+fn compute_payload(bytes : Bytes) -> Bytes {
   let response = try {
-    let bytes : Array[Byte] = []
-    while @stdio.stdin.read_some(max_len=8192) is Some(chunk) {
-      guard bytes.length() + chunk.length() <= @protocol.request_limit else {
-        fail("input limit exceeded")
-      }
-      bytes.append(chunk.to_array())
-    }
     let request : @protocol.Request = @json.from_json(
-      @json.parse(@utf8.decode(Bytes::from_array(bytes))),
+      @json.parse(@utf8.decode(bytes)),
     )
     @compute.compute(request)
   } catch {
@@ -22,9 +15,9 @@ async fn main {
   }
   let output = @utf8.encode(Json(response).stringify())
   if output.length() <= @protocol.result_limit {
-    @stdio.stdout.write(output)
+    output
   } else {
-    @stdio.stdout.write(
+    @utf8.encode(
       Json(@protocol.Response::{
         protocol: @protocol.protocol_version,
         document: None,
@@ -32,4 +25,39 @@ async fn main {
       }).stringify(),
     )
   }
+}
+
+///|
+async fn serve_loop() -> Unit {
+  while @stdio.stdin.read_until("\n") is Some(header) {
+    let length = @string.parse_int(header.trim()) catch {
+      _ => fail("invalid frame length")
+    }
+    guard length > 0 && length <= @protocol.request_limit else {
+      fail("input limit exceeded")
+    }
+    let output = compute_payload(@stdio.stdin.read_exactly(length))
+    @stdio.stdout.write("\{output.length()}\n")
+    @stdio.stdout.write(output)
+  }
+}
+
+///|
+async fn main {
+  if @env.args().get(1) == Some("--serve") {
+    serve_loop()
+    return
+  }
+  guard @client_io.read_limited(@stdio.stdin, @protocol.request_limit)
+    is Some(bytes) else {
+    @stdio.stdout.write(
+      Json(@protocol.Response::{
+        protocol: @protocol.protocol_version,
+        document: None,
+        error: Some("invalid worker request"),
+      }),
+    )
+    return
+  }
+  @stdio.stdout.write(compute_payload(bytes))
 }

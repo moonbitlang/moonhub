@@ -23,7 +23,7 @@ fn diff_executor_from_env(
       "moonhub-diff-worker",
     ),
     concurrency=@string.parse_int(
-      @config.env_value("MOONHUB_DIFF_CONCURRENCY").unwrap_or("2"),
+      @config.env_value("MOONHUB_DIFF_CONCURRENCY").unwrap_or("4"),
     ),
     deadline_ms=@string.parse_int(
       @config.env_value("MOONHUB_DIFF_DEADLINE_MS").unwrap_or("5000"),
@@ -31,4 +31,19 @@ fn diff_executor_from_env(
     cache_limit_bytes?,
     observe~,
   )
+}
+
+///|
+async fn start_diff_pool(
+  executor : @gitops.DiffExecutor,
+  group : @async.TaskGroup[Unit],
+) -> Unit {
+  executor.attach_pool(group)
+  group.add_defer(() => executor.close_pool())
+  executor.verify() catch {
+    _ =>
+      raise @domain.BadRequest(
+        message="MoonDiff worker is unavailable or incompatible; check MOONHUB_DIFF_WORKER",
+      )
+  }
 }

@@ -136,7 +136,7 @@ test('commit workspace preserves defaults, metadata, modes and independent Split
   await expect(toolbar.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true');
   for (const name of ['Ignore comments', 'Ignore tests', 'Wrap lines']) await expect(toolbar.getByLabel(name, { exact: true })).toBeChecked();
   await expect(page.getByLabel('Viewed', { exact: true })).toHaveCount(0);
-  await expect(file(page, 'main.mbt').getByText(/Declaration order changed/)).toBeVisible();
+  await expect(file(page, 'main.mbt').getByText(/Top-level declarations are reordered/)).toBeVisible();
   await expect(file(page, 'main.mbt').locator('.workspace-stats')).toContainText('+');
   await toolbar.getByRole('button', { name: 'AST', exact: true }).click();
   await expect(file(page, 'main.mbt').locator('.structured-file-body')).toHaveAttribute('data-mode', 'ast');

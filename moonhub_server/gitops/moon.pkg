@@ -7,6 +7,7 @@ import {
   "moonbitlang/async",
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/async/fs",
+  "moonbitlang/async/io",
   "moonbitlang/async/os_error",
   "moonbitlang/async/process",
   "moonbitlang/core/encoding/utf8",
