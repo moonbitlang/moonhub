@@ -152,6 +152,7 @@ input:where(:not([type="checkbox"], [type="radio"])):focus, select:focus, textar
   outline-offset: -1px;
 }
 input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
   width: 16px;
   height: 16px;
   min-height: 0;

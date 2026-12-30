@@ -904,3 +904,133 @@ test('run reports display both summaries and escaped annotations independently o
   await page.reload();
   await expect(reports.getByRole('heading', { name: 'Second summary', exact: true })).toBeVisible();
 });
+
+test('branch protection groups checks, uses a full-width editor row across narrow and tablet widths, and singularizes 1 approval', async ({ page }) => {
+  await login(page);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto('/alice/demo/settings/branches');
+
+  const singleApprovalRule = page.locator('li.mr-branch-rule').filter({
+    has: page.locator('.mr-rule-summary strong', { hasText: /^pr-ux-base$/ }),
+  });
+  await expect(singleApprovalRule).toContainText('1 approval required');
+  await expect(singleApprovalRule).not.toContainText('1 approvals required');
+
+  const checksRule = page.locator('li.mr-branch-rule').filter({
+    has: page.locator('.mr-rule-summary strong', { hasText: /^pr-ux-checks-base$/ }),
+  });
+  await expect(checksRule).toContainText('0 approvals required');
+  await expect(checksRule.locator('.mr-rule-summary')).toContainText('.github/workflows/review-check.yml');
+
+  const editSummary = checksRule.locator('details.mr-edit > summary');
+  const collapsedBox = (await editSummary.boundingBox())!;
+  expect(collapsedBox.width).toBeGreaterThanOrEqual(45);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await editSummary.click();
+  const editForm = checksRule.locator('details.mr-edit > form');
+  await expect(editForm).toBeVisible();
+
+  for (const [width, height] of [[375, 740], [768, 900], [871, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    const ruleBox = (await checksRule.boundingBox())!;
+    const summaryBox = (await checksRule.locator('.mr-rule-summary').boundingBox())!;
+    const formBox = (await editForm.boundingBox())!;
+    expect(Math.abs(formBox.x - summaryBox.x)).toBeLessThanOrEqual(2);
+    expect(formBox.width).toBeGreaterThanOrEqual(ruleBox.width - 10);
+    expect(formBox.height).toBeLessThan(1450);
+    const branchInput = (await editForm.locator('input[name=branch]').boundingBox())!;
+    const approvalsSelect = (await editForm.locator('select[name=approvals]').boundingBox())!;
+    const checkbox = (await editForm.locator('input[name=allow_self_approval]').boundingBox())!;
+    expect(branchInput.width).toBeGreaterThanOrEqual(formBox.width - 2);
+    expect(approvalsSelect.width).toBeGreaterThanOrEqual(formBox.width - 2);
+    expect(checkbox.width).toBeGreaterThanOrEqual(14);
+    expect(checkbox.height).toBeGreaterThanOrEqual(14);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
+test('horizontally scrollable tab strips reveal the active tab on load and navigation without shifting vertical scroll', async ({ page }) => {
+  await login(page);
+  await page.setViewportSize({ width: 375, height: 740 });
+
+  async function expectActiveTabVisible(stripSelector: string, expectedText: string) {
+    const strip = page.locator(stripSelector);
+    const active = strip.locator('[aria-current]');
+    await expect(active).toContainText(expectedText);
+    await expect.poll(async () => strip.evaluate(el => {
+      const current = el.querySelector<HTMLElement>('[aria-current]');
+      if (!current) return false;
+      const s = el.getBoundingClientRect();
+      const a = current.getBoundingClientRect();
+      return a.left >= s.left - 1 && a.right <= s.right + 1 && a.left >= 0 && a.right <= window.innerWidth;
+    })).toBe(true);
+  }
+
+  await page.goto('/-/notifications?filter=all');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await expectActiveTabVisible('.page-tabs', 'All notifications');
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.goto('/alice/demo/settings/branches');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await expectActiveTabVisible('.repository-tabs', 'Settings');
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // Preserves vertical scroll position when revealing the active tab.
+  await page.evaluate(() => {
+    window.scrollTo(0, 200);
+    const strip = document.querySelector<HTMLElement>('.repository-tabs')!;
+    strip.scrollLeft = 0;
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expectActiveTabVisible('.repository-tabs', 'Settings');
+  expect(await page.evaluate(() => window.scrollY)).toBe(200);
+
+  // Reveals active tab after SPA navigation to another section and back.
+  await page.goto('/alice/demo/pipelines?tab=variables');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await page.getByRole('link', { name: 'Manage variables', exact: true }).click();
+  await expect(page).toHaveURL('/alice/demo/settings/variables');
+  await expectActiveTabVisible('.repository-tabs', 'Settings');
+
+  await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('link', { name: 'demo', exact: true }).click();
+  await expect(page).toHaveURL('/alice/demo');
+  await expectActiveTabVisible('.repository-tabs', 'Code');
+});
+
+test('branch switching preserves current directory or explains root fallback and file finder singularizes 1 match', async ({ page }) => {
+  await login(page);
+  await page.goto('/alice/public/tree/master/src');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await page.locator('.branch-picker > summary').click();
+  await page.locator('.branch-picker-panel').getByRole('link', { name: 'Branch: feature/breadcrumbs', exact: true }).click();
+  await expect(page).toHaveURL('/alice/public/tree/feature/breadcrumbs/src');
+  await expect(page.locator('.branch-picker > summary')).toHaveText('Branch: feature/breadcrumbs');
+  await expect(page.getByRole('navigation', { name: 'File path', exact: true })).toContainText('src');
+  await expect(page.locator('.file-table')).toContainText('a-very-long-directory-name-for-narrow-mobile-navigation');
+
+  await page.locator('.file-table').getByRole('link', { name: 'a-very-long-directory-name-for-narrow-mobile-navigation', exact: true }).click();
+  await expect(page).toHaveURL('/alice/public/tree/feature/breadcrumbs/src/a-very-long-directory-name-for-narrow-mobile-navigation');
+  await page.locator('.branch-picker > summary').click();
+  await page.locator('.branch-picker-panel').getByRole('link', { name: 'Branch: master', exact: true }).click();
+  await expect(page.locator('.branch-picker > summary')).toHaveText('Branch: master');
+  await expect(page.getByRole('navigation', { name: 'File path', exact: true })).toHaveCount(0);
+  await expect(page.locator('.file-table')).toContainText('README.md');
+  const notice = page.locator('.repository-files > .settings-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Showing repository root because directory');
+  await expect(notice).toContainText('src/a-very-long-directory-name-for-narrow-mobile-navigation');
+  await expect(notice).toContainText('master');
+
+  await page.goto('/alice/public');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await page.locator('[data-file-finder] > summary').click();
+  const query = page.locator('[data-file-query]');
+  const count = page.locator('[data-file-count]');
+  await expect(count).toHaveText('2 matching files');
+  await query.fill('README');
+  await expect(count).toHaveText('1 matching file');
+  await query.fill('does-not-exist');
+  await expect(count).toHaveText('0 matching files');
+});

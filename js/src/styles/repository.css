@@ -129,6 +129,7 @@ body:has(.repository-shell) .page-tabs a { text-transform: capitalize; }
 
 .repository-home { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 32px; }
 .repository-files, .repository-releases { min-width: 0; }
+.repository-files > .settings-notice { margin: 0; }
 .repository-first-push { padding: 20px; border: 1px solid var(--color-border); border-radius: 6px; }
 .repository-first-push p { margin: 0; }
 .repository-releases { overflow-wrap: anywhere; font-size: 13px; }

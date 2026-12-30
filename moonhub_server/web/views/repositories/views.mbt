@@ -191,6 +191,7 @@ async fn render_tree(
   release_service~ : @releases.Service,
   tree_history~ : @gitops.TreeHistory,
   home~ : Bool = false,
+  missing_directory~ : String? = None,
   clone_url~ : String? = None,
   https_url~ : String? = None,
   current_user~ : @domain.CurrentUser? = None,
@@ -221,7 +222,9 @@ async fn render_tree(
   } else {
     None
   }
-  let controls = pinned.map(_ => render_code_controls(repo, repo_id, revision))
+  let controls = pinned.map(_ => {
+    render_code_controls(repo, repo_id, revision, current_dir=path)
+  })
   let link_rev = revision.link_rev
   let base = "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}"
   let first_push = if pinned is None {
@@ -264,6 +267,18 @@ async fn render_tree(
         b <+ "<div class=\"repository-home\">"
       }
       b <+ "<div class=\"content-stack repository-files\">"
+      if missing_directory is Some(missing) {
+        let rev_label = match rev.strip_prefix("refs/heads/") {
+          Some(name) => name.to_owned()
+          None =>
+            match rev.strip_prefix("refs/tags/") {
+              Some(name) => name.to_owned()
+              None => rev
+            }
+        }
+        b <+
+          "<p class=\"settings-notice\" role=\"status\">Showing repository root because directory <code>\{missing}</code> does not exist on <code>\{rev_label}</code>.</p>"
+      }
       if !path.is_empty() {
         b <+ "\{render_file_breadcrumbs(repo, link_rev, path)}"
       }
@@ -442,7 +457,7 @@ async fn render_blob(
     asset_path_map,
     Html(b => {
       b <+
-        "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, history=true))}"
+        "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, current_dir=directory, history=true))}"
       b <+
         "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
       for entry in siblings {

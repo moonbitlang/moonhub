@@ -125,9 +125,41 @@ export function mountShell(signal: AbortSignal) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }, { signal });
 
+  function revealActiveTabs() {
+    for (const strip of document.querySelectorAll<HTMLElement>(".page-tabs, .mr-tabs, .repository-tabs")) {
+      if (strip.scrollWidth <= strip.clientWidth) continue;
+      const active = strip.querySelector<HTMLElement>("[aria-current]");
+      if (!active) continue;
+      const style = getComputedStyle(strip);
+      const padLeft = parseFloat(style.paddingLeft) || 0;
+      const padRight = parseFloat(style.paddingRight) || 0;
+      const stripRect = strip.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      const visibleLeft = stripRect.left + padLeft;
+      const visibleRight = stripRect.right - padRight;
+      let delta = 0;
+      if (activeRect.right > visibleRight) {
+        delta = Math.ceil(activeRect.right - visibleRight);
+      }
+      if (activeRect.left - delta < visibleLeft) {
+        delta = Math.floor(activeRect.left - visibleLeft);
+      }
+      if (delta !== 0) {
+        strip.scrollLeft += delta;
+      }
+    }
+  }
+  revealActiveTabs();
+  window.addEventListener("resize", revealActiveTabs, { signal });
+
   let commentPanel: HTMLElement | null = null;
+  function rowMenuPanel(menu: HTMLDetailsElement) {
+    return menu.querySelector<HTMLElement>(
+      menu.matches(".workspace-file-menu") ? ":scope > div" : ":scope > .row-menu-panel",
+    );
+  }
   function positionRowMenu(menu: HTMLDetailsElement, keepInView = false) {
-    const panel = menu.querySelector<HTMLElement>(":scope > .row-menu-panel");
+    const panel = rowMenuPanel(menu);
     const anchor = menu.querySelector<HTMLElement>(":scope > summary");
     if (!panel || !anchor || menu.matches(".inline-comment-menu")) return;
     if (keepInView) {
@@ -139,13 +171,19 @@ export function mountShell(signal: AbortSignal) {
     menu.removeAttribute("data-open-up");
     menu.removeAttribute("data-align-left");
     panel.style.removeProperty("--menu-shift-x");
-    const rect = panel.getBoundingClientRect();
+    panel.style.removeProperty("max-height");
     const anchorRect = anchor.getBoundingClientRect();
     const width = document.documentElement.clientWidth;
-    menu.toggleAttribute(
-      "data-open-up",
-      rect.bottom > innerHeight - 12 && anchorRect.top > innerHeight - anchorRect.bottom,
-    );
+    const panelHeight = panel.offsetHeight;
+    const spaceBelow = innerHeight - anchorRect.bottom - 12;
+    const spaceAbove = anchorRect.top - 12;
+    const openUp = anchorRect.bottom + 5 + panelHeight > innerHeight - 12 && spaceAbove > spaceBelow;
+    menu.toggleAttribute("data-open-up", openUp);
+    const available = (openUp ? spaceAbove : spaceBelow) - 5;
+    if (available > 0 && panelHeight > available) {
+      panel.style.maxHeight = `${Math.floor(available)}px`;
+    }
+    const rect = panel.getBoundingClientRect();
     if (rect.left < 12) {
       menu.setAttribute("data-align-left", "");
       const leftRect = panel.getBoundingClientRect();
@@ -172,11 +210,15 @@ export function mountShell(signal: AbortSignal) {
       commentPanel = null;
     }
     if (!menu.open) {
-      menu.querySelector<HTMLElement>(":scope > .row-menu-panel")?.style.removeProperty("--menu-shift-x");
+      const panel = rowMenuPanel(menu);
+      panel?.style.removeProperty("--menu-shift-x");
+      panel?.style.removeProperty("max-height");
+      menu.removeAttribute("data-open-up");
+      menu.removeAttribute("data-align-left");
       return;
     }
     for (const other of menus()) if (other !== menu) other.open = false;
-    const panel = menu.querySelector<HTMLElement>(":scope > .row-menu-panel");
+    const panel = rowMenuPanel(menu);
     if (!panel) return;
     if (menu.matches(".inline-comment-menu")) {
       panel.popover = "manual";

@@ -847,6 +847,12 @@ fn render_merge_detail(
 }
 
 ///|
+fn required_approvals_text(approvals : Int64) -> String {
+  let noun = if approvals == 1L { "approval" } else { "approvals" }
+  "\{approvals.to_string()} \{noun} required"
+}
+
+///|
 fn render_branch_rules(
   assets : Map[String, String],
   user : @domain.CurrentUser,
@@ -870,9 +876,9 @@ fn render_branch_rules(
       let mut reopened = false
       for rule in rules {
         let branch = rule.branch
-        let approvals = rule.required_approvals
+        let approvals = required_approvals_text(rule.required_approvals)
         b <+
-          "<li class=\"mr-rule\"><div><strong class=\"path\">\{branch}</strong><p class=\"muted\">Pull requests only · \{approvals.to_string()} approvals required · \{if rule.allow_self_approval { "Author approval allowed" } else { "Author approval disabled" }}</p></div>"
+          "<li class=\"mr-rule mr-branch-rule\"><div class=\"mr-rule-summary\"><strong class=\"path\">\{branch}</strong><p class=\"muted\">Pull requests only · \{approvals} · \{if rule.allow_self_approval { "Author approval allowed" } else { "Author approval disabled" }}</p>"
         if rule.merge_queue is Some(queue) {
           b <+
             "<p><a href=\"\{@web_ui.repo_link(scope.repo)}/merge-queue?branch=\{@web_context.url_escape_path(branch)}\">View merge queue</a> · \{queue.merge_method} · \{queue.build_concurrency.0.to_string()} concurrent builds</p>"
@@ -881,6 +887,7 @@ fn render_branch_rules(
           let path = check.selector()
           b <+ "<p class=\"path\">\{path}</p>"
         }
+        b <+ "</div><div class=\"mr-rule-actions\">"
         let editing = error is Some(_) &&
           branch == submitted_branch &&
           submitted.get("action") != Some("remove")
@@ -892,7 +899,7 @@ fn render_branch_rules(
           b <+ " open"
         }
         b <+
-          "><summary>Edit rule</summary>\{render_branch_rule_form(base, csrf, Some(rule), submitted=if editing { submitted } else { Map([]) })}</details><details class=\"danger-confirmation\"><summary>Remove protection</summary><p>Removing protection allows direct pushes to <code>\{branch}</code>. Confirm removal of this branch rule.</p><form method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"branch\" value=\"\{branch}\"><button class=\"danger-button\" type=\"submit\" name=\"action\" value=\"remove\">Remove protection</button></form></details></li>"
+          "><summary>Edit rule</summary>\{render_branch_rule_form(base, csrf, Some(rule), submitted=if editing { submitted } else { Map([]) })}</details><details class=\"danger-confirmation\"><summary>Remove protection</summary><p>Removing protection allows direct pushes to <code>\{branch}</code>. Confirm removal of this branch rule.</p><form method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"branch\" value=\"\{branch}\"><button class=\"danger-button\" type=\"submit\" name=\"action\" value=\"remove\">Remove protection</button></form></details></div></li>"
       }
       if rules.is_empty() {
         b <+ "<li class=\"muted\">No protected branches.</li>"

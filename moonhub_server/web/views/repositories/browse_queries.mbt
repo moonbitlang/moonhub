@@ -245,13 +245,14 @@ async fn browse_response(
       })
       if as_page {
         let pages = "\{endpoint}?repo_id=\{repo_id}&view=page&q=\{@web_context.url_escape_path(text)}"
+        let file_word = if matches.length() == 1 { "file" } else { "files" }
         BrowsePage(
           @web_ui.layout(
             "Find a file",
             assets,
             Html(b => {
               b <+
-                "<div class=\"content-stack\"><h1>Find a file</h1><p><a href=\"\{base}/tree/\{sha}\">Back to files</a></p><form action=\"\{endpoint}\"><input type=\"hidden\" name=\"repo_id\" value=\"\{repo_id}\"><input type=\"hidden\" name=\"view\" value=\"page\"><label class=\"field\"><span>Find a file</span><input type=\"search\" name=\"q\" value=\"\{text}\"></label><button type=\"submit\" class=\"button-link secondary-button\">Search files</button></form><p>\{matches.length().to_string()} matching files</p>"
+                "<div class=\"content-stack\"><h1>Find a file</h1><p><a href=\"\{base}/tree/\{sha}\">Back to files</a></p><form action=\"\{endpoint}\"><input type=\"hidden\" name=\"repo_id\" value=\"\{repo_id}\"><input type=\"hidden\" name=\"view\" value=\"page\"><label class=\"field\"><span>Find a file</span><input type=\"search\" name=\"q\" value=\"\{text}\"></label><button type=\"submit\" class=\"button-link secondary-button\">Search files</button></form><p>\{matches.length().to_string()} matching \{file_word}</p>"
               if truncated {
                 b <+
                   "<p class=\"settings-notice\">\{file_index_limit_notice}</p>"

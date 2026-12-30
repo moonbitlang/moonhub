@@ -9,7 +9,17 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
 .mr-page-heading .mr-title { overflow-wrap: anywhere; }
 .mr-branch-row { display: flex; align-items: flex-start; gap: 10px; }
 .mr-branch-row .mr-branch-summary { min-width: 0; margin: 2px 0 0; }
+.mr-branch-reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.mr-branch-reference > a { min-width: 0; }
+.mr-branch-reference code { display: inline-block; max-width: 100%; vertical-align: middle; }
 .mr-branch-reference .icon-button { --icon-size: 14px; vertical-align: middle; }
+.mr-branch-reference [role=status]:empty { display: none; }
 .mr-branch-reference [role=status]:not(:empty) { margin-inline-start: 4px; }
 .mr-header-editor { margin-top: 16px; }
 .mr-opening-card .markdown-body, .mr-opening-card .mr-form { margin-top: 12px; }
