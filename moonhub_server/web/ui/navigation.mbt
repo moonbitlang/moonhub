@@ -2,6 +2,7 @@
 pub(all) enum PageNavigation {
   WorkspaceNavigation(String)
   TeamNavigation(@identity.TeamSummary, String)
+  PublicTeamNavigation(@identity.TeamSummary)
   PersonalNavigation(@identity.TeamSummary)
   RepositoryNavigation(@domain.RepoId, String, Bool)
   AccountNavigation(String)
@@ -160,7 +161,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
         (label, Some("/\{team.name_key}?tab=\{active}")),
       ]
     }
-    PersonalNavigation(team) =>
+    PublicTeamNavigation(team) | PersonalNavigation(team) =>
       [("Workspace", Some("/")), (team.display_name, Some("/\{team.name_key}"))]
     RepositoryNavigation(repo, "files-root" | "files" as active, _) =>
       [
@@ -257,6 +258,8 @@ fn render_sidebar(
 ) -> @moonback.Html {
   let (name, subtitle, icon) = match navigation {
     TeamNavigation(team, _) => (team.display_name, "Team workspace", "users")
+    PublicTeamNavigation(team) =>
+      (team.display_name, "Public repositories", "users")
     PersonalNavigation(team) =>
       (team.display_name, "Personal repositories", "user")
     RepositoryNavigation(repo, _, _) => (repo.name, repo.owner, "book-open")

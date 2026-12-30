@@ -73,6 +73,7 @@ pub fn MergeStatus::badge(Self) -> @moonback.Html
 pub(all) enum PageNavigation {
   WorkspaceNavigation(String)
   TeamNavigation(@identity.TeamSummary, String)
+  PublicTeamNavigation(@identity.TeamSummary)
   PersonalNavigation(@identity.TeamSummary)
   RepositoryNavigation(@moonhub_domain.RepoId, String, Bool)
   AccountNavigation(String)

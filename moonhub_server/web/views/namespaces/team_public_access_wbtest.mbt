@@ -40,7 +40,29 @@ async test "team repository pages show the same ready public repositories to sig
       )
       assert_eq(bob_res.code, 200, msg="bob " + path)
       assert_public_team_listing(bob_body, "bob " + path)
+      // Organization team sidebar uses the team icon and "Public repositories" subtitle, not personal copy.
+      assert_true(
+        bob_body.contains(
+          "<span class=\"context-icon\"><span class=\"ui-icon\" data-icon=\"users\" aria-hidden=\"true\"></span></span><span class=\"context-text\"><strong>Workshop</strong><span>Public repositories</span></span>",
+        ),
+        msg="bob sidebar " + path,
+      )
+      assert_true(
+        !bob_body.contains("Personal repositories"),
+        msg="bob " + path,
+      )
     }
+
+    // Personal namespaces keep the personal icon and subtitle for signed-in visitors.
+    let (personal_res, personal_body) = @web_testkit.http_get_path_with_cookie(
+      port, "/alice", bob,
+    )
+    assert_eq(personal_res.code, 200)
+    assert_true(
+      personal_body.contains(
+        "<span class=\"context-icon\"><span class=\"ui-icon\" data-icon=\"user\" aria-hidden=\"true\"></span></span><span class=\"context-text\"><strong>Alice</strong><span>Personal repositories</span></span>",
+      ),
+    )
 
     // SPA breadcrumb navigation for a signed-in non-member also succeeds with the filtered list.
     let client = @http.Client("http://127.0.0.1:\{port}")

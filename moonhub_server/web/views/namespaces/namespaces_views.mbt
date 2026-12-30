@@ -17,6 +17,10 @@ fn render_namespace(
       b <+ "\{@web_ui.render_team_repositories(team, repositories, can_manage)}"
     }),
     current_user=user,
-    navigation=@web_ui.PersonalNavigation(team),
+    navigation=if team.kind == "personal" {
+      @web_ui.PersonalNavigation(team)
+    } else {
+      @web_ui.PublicTeamNavigation(team)
+    },
   )
 }
