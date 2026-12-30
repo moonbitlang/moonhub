@@ -4,10 +4,110 @@ pub(all) suberror DiffFailure {
 }
 
 ///|
+const MAX_POOLED_WORKER_USES : Int32 = 256
+
+///|
+priv struct PooledWorker {
+  writer : @process.WriteToProcess
+  reader : @process.ReadFromProcess
+  read_buf : Array[Byte]
+  mut read_pos : Int32
+  task : @async.Task[Int32]
+  mut uses : Int32
+}
+
+///|
+fn PooledWorker::close(self : PooledWorker) -> Unit {
+  self.writer.close()
+  self.reader.close()
+  self.task.cancel()
+}
+
+///|
+async fn PooledWorker::fill(self : PooledWorker) -> Bool {
+  if self.read_pos >= self.read_buf.length() {
+    self.read_buf.clear()
+    self.read_pos = 0
+  } else if self.read_pos > 4096 {
+    let remaining = self.read_buf[self.read_pos:].to_owned()
+    self.read_buf.clear()
+    self.read_buf.append(remaining)
+    self.read_pos = 0
+  }
+  match self.reader.read_some(max_len=8192) {
+    Some(chunk) => {
+      self.read_buf.append(chunk.to_array())
+      true
+    }
+    None => false
+  }
+}
+
+///|
+async fn PooledWorker::read_header_line(self : PooledWorker) -> String {
+  let line : Array[Byte] = []
+  for ;; {
+    while self.read_pos < self.read_buf.length() {
+      let byte = self.read_buf[self.read_pos]
+      self.read_pos += 1
+      if byte == b'\n' {
+        return diff_text(Bytes::from_array(line)[:])
+      }
+      guard line.length() < 32 else {
+        raise DiffFailure("invalid diff worker response")
+      }
+      line.push(byte)
+    }
+    guard self.fill() else {
+      raise DiffFailure("diff subprocess failed; retry or select line mode")
+    }
+  }
+}
+
+///|
+async fn PooledWorker::read_exact(self : PooledWorker, length : Int32) -> Bytes {
+  let out : Array[Byte] = []
+  while out.length() < length {
+    if self.read_pos < self.read_buf.length() {
+      let available = self.read_buf.length() - self.read_pos
+      let need = length - out.length()
+      let take = if available < need { available } else { need }
+      out.append(self.read_buf[self.read_pos:self.read_pos + take].to_owned())
+      self.read_pos += take
+    } else if !self.fill() {
+      raise DiffFailure("diff subprocess failed; retry or select line mode")
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
+async fn PooledWorker::exchange(
+  self : PooledWorker,
+  payload : Bytes,
+  limit : Int32,
+) -> Bytes {
+  let header = @utf8.encode("\{payload.length()}\n")
+  self.writer.write(header)
+  self.writer.write(payload)
+  let response_header = self.read_header_line()
+  let response_length = @string.parse_int(response_header.trim()) catch {
+    _ => raise DiffFailure("invalid diff worker response")
+  }
+  guard response_length > 0 && response_length <= limit else {
+    raise DiffFailure("output limit exceeded")
+  }
+  self.read_exact(response_length)
+}
+
+///|
 pub struct DiffExecutor {
   worker : String
   deadline_ms : Int32
   slots : @async.Semaphore
+  priv max_idle_workers : Int32
+  priv mut pool_group : @async.TaskGroup[Unit]?
+  priv idle_workers : Array[PooledWorker]
   priv observe : (Json) -> Unit
   priv mut waiting : Int32
   priv inflight : Map[String, (DiffInFlight, @async.Lazy[DiffCacheValue])]
@@ -26,6 +126,8 @@ pub struct DiffExecutor {
   mut execution_ms : Int64
   mut input_bytes : Int64
   mut output_bytes : Int64
+  mut worker_spawns : Int64
+  mut worker_reuses : Int64
   mut last_termination : String
 }
 
@@ -50,6 +152,9 @@ pub fn DiffExecutor::new(
     deadline_ms,
     observe,
     slots: @async.Semaphore(concurrency),
+    max_idle_workers: concurrency,
+    pool_group: None,
+    idle_workers: [],
     waiting: 0,
     inflight: Map([]),
     next_task_id: 0L,
@@ -67,8 +172,102 @@ pub fn DiffExecutor::new(
     execution_ms: 0L,
     input_bytes: 0L,
     output_bytes: 0L,
+    worker_spawns: 0L,
+    worker_reuses: 0L,
     last_termination: "none",
   }
+}
+
+///|
+/// Attach a long-lived task group to enable persistent `--serve` diff workers
+/// that stay warm across requests and are automatically reaped on shutdown.
+pub fn DiffExecutor::attach_pool(
+  self : DiffExecutor,
+  group : @async.TaskGroup[Unit],
+) -> Unit {
+  self.pool_group = Some(group)
+}
+
+///|
+/// Close and terminate all idle persistent workers owned by this executor.
+pub fn DiffExecutor::close_pool(self : DiffExecutor) -> Unit {
+  while self.idle_workers.pop() is Some(worker) {
+    worker.close()
+  }
+  self.pool_group = None
+}
+
+///|
+fn DiffExecutor::spawn_pooled_worker(
+  self : DiffExecutor,
+  group : @async.TaskGroup[Unit],
+) -> PooledWorker raise {
+  let (stdin, writer) = @process.write_to_process()
+  let (reader, stdout) = @process.read_from_process()
+  let (errors, stderr) = @process.read_from_process()
+  let worker_bin = self.worker
+  let task = group.spawn(no_wait=true, allow_failure=true, () => {
+    defer errors.close()
+    @async.with_task_group(child_group => {
+      child_group.spawn_bg(no_wait=true, allow_failure=true, () => {
+        while errors.read_some(max_len=8192) is Some(_) {
+          ()
+        }
+      })
+      @process.run(
+        worker_bin,
+        ["--serve"],
+        stdin~,
+        stdout~,
+        stderr~,
+        cancel_handler=@process.hard_cancel(),
+      )
+    })
+  })
+  self.worker_spawns += 1L
+  { writer, reader, read_buf: [], read_pos: 0, task, uses: 0, }
+}
+
+///|
+async fn DiffExecutor::run_pooled_worker(
+  self : DiffExecutor,
+  group : @async.TaskGroup[Unit],
+  payload : Bytes,
+) -> Bytes {
+  let (worker, reused) = match self.idle_workers.pop() {
+    Some(existing) => {
+      self.worker_reuses += 1L
+      (existing, true)
+    }
+    None => (self.spawn_pooled_worker(group), false)
+  }
+  let mut keep = false
+  defer (if !keep { worker.close() })
+  let bytes = worker.exchange(payload, @diff_protocol.result_limit) catch {
+    _ if reused && !@async.is_being_cancelled() => {
+      // An idle worker may have exited between requests; transparently retry once on a fresh worker.
+      worker.close()
+      let fresh = self.spawn_pooled_worker(group)
+      let mut keep_fresh = false
+      defer (if !keep_fresh { fresh.close() })
+      let retry_bytes = fresh.exchange(payload, @diff_protocol.result_limit)
+      fresh.uses += 1
+      if fresh.uses < MAX_POOLED_WORKER_USES &&
+        self.idle_workers.length() < self.max_idle_workers {
+        keep_fresh = true
+        self.idle_workers.push(fresh)
+      }
+      return retry_bytes
+    }
+    err => raise err
+  }
+  worker.uses += 1
+  if worker.uses < MAX_POOLED_WORKER_USES &&
+    self.idle_workers.length() < self.max_idle_workers {
+    keep = true
+    self.idle_workers.push(worker)
+  }
+  bytes
 }
 
 ///|
@@ -161,16 +360,15 @@ async fn DiffExecutor::run_worker(
   request : @diff_protocol.Request,
 ) -> @diff_protocol.Document {
   let input = Json(request).stringify()
-  guard @utf8.encode(input).length() <= @diff_protocol.request_limit else {
+  let input_bytes = @utf8.encode(input)
+  guard input_bytes.length() <= @diff_protocol.request_limit else {
     raise DiffFailure("input limit exceeded")
   }
-  self.input_bytes += @utf8.encode(input).length().to_int64()
-  let bytes = bounded_process(
-    self.worker,
-    [],
-    input,
-    @diff_protocol.result_limit,
-  )
+  self.input_bytes += input_bytes.length().to_int64()
+  let bytes = match self.pool_group {
+    Some(group) => self.run_pooled_worker(group, input_bytes)
+    None => bounded_process(self.worker, [], input, @diff_protocol.result_limit)
+  }
   self.output_bytes += bytes.length().to_int64()
   let output = diff_text(bytes)
   let response : @diff_protocol.Response = @json.from_json(@json.parse(output)) catch {

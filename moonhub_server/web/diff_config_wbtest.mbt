@@ -1,5 +1,5 @@
 ///|
-async test "diff environment defaults to two slots, respects overrides and validates cache budgets before startup" {
+async test "diff environment defaults to four slots, respects overrides and validates cache budgets before startup" {
   // Restore process-wide configuration before yielding to concurrent tests.
   let cases = {
     let names = [
@@ -18,6 +18,8 @@ async test "diff environment defaults to two slots, respects overrides and valid
       @env.unset_env_var(name)
     }
     let slots = diff_executor_from_env().slots
+    assert_true(slots.try_acquire())
+    assert_true(slots.try_acquire())
     assert_true(slots.try_acquire())
     assert_true(slots.try_acquire())
     assert_false(slots.try_acquire())

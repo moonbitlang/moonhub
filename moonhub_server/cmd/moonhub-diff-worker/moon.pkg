@@ -2,7 +2,9 @@ import {
   "hackwaly/moonhub_diff_protocol" @protocol,
   "hackwaly/moonhub_server/diff/compute",
   "moonbitlang/async/stdio",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
 

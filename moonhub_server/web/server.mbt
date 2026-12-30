@@ -26,6 +26,10 @@ pub async fn serve(config : Config) -> Unit {
     }
   }
   @async.with_task_group(group => {
+    if diff_enabled {
+      diff_executor.attach_pool(group)
+      group.add_defer(() => diff_executor.close_pool())
+    }
     let pool = @database.open_configured_database(group)
     group.add_defer(() => pool.close())
     @database.require_current_schema(pool)
