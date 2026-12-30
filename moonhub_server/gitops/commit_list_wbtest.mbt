@@ -39,6 +39,28 @@ async test "commit list drains long UTF-8 fields and keeps raw history separate"
 }
 
 ///|
+async test "commit list caches immutable commit SHAs without acquiring front_slots on warm hits" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let sha = branch_sha(dir, "master")
+    let history = TreeHistory::new()
+    let first = history.list_commits(dir, sha)
+    assert_eq(first.length(), 1)
+    assert_eq(first[0].hash, sha)
+
+    // Exhaust all 4 front_slots: a cached commit SHA hit must succeed without spawning git.
+    for _ in 0..<4 {
+      assert_true(history.front_slots.try_acquire())
+    }
+    defer (for _ in 0..<4 {
+      history.front_slots.release()
+    })
+    let warm = history.list_commits(dir, sha)
+    assert_eq(warm.length(), 1)
+    assert_eq(warm[0].hash, sha)
+  })
+}
+
+///|
 async test "commit list counts every byte including the final NUL" {
   @test_support.with_git_test_repo((_, dir) => {
     let tree = merge_git(dir, ["rev-parse", "master^{tree}"]).trim().to_owned()

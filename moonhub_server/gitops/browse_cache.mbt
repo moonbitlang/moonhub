@@ -2,6 +2,7 @@
 #derive(Eq, Hash)
 priv enum BrowseKey {
   BrowseRefs(String, String)
+  CommitList(String, String)
   BranchTips(@domain.RepositoryId)
   Commit(@domain.RepositoryId, String)
   Count(@domain.RepositoryId, String)
@@ -15,6 +16,7 @@ priv enum BrowseKey {
 ///|
 priv enum BrowseValue {
   Refs(Array[BrowseRef])
+  Commits(Array[CommitInfo])
   Tips(BranchSnapshot)
   Summary(BrowseCommit)
   CommitCount(Int64)
@@ -80,6 +82,7 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
   (match self {
     BrowseRefs(dir, fingerprint) =>
       browse_string_bytes(dir) + browse_string_bytes(fingerprint)
+    CommitList(dir, sha) => browse_string_bytes(dir) + browse_string_bytes(sha)
     BranchTips(_) => 0
     Commit(_, oid)
     | Count(_, oid)
@@ -102,6 +105,16 @@ fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
         browse_string_bytes(item.name) +
         browse_string_bytes(item.oid) +
         item.sha.map(browse_string_bytes).unwrap_or(0)
+      })
+    Commits(items) =>
+      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
+        size +
+        64 +
+        browse_string_bytes(item.hash) +
+        browse_string_bytes(item.author) +
+        item.committer.map(browse_string_bytes).unwrap_or(0) +
+        browse_string_bytes(item.subject) +
+        browse_string_bytes(item.date)
       })
     Tips(snapshot) => snapshot.bytes
     Summary(item) =>
