@@ -29,7 +29,10 @@ function enhance() {
   mountPipelineLogs(signal);
   // Custom elements own their children and unmount themselves on disconnection.
   if (document.querySelector('moonhub-file-view, moonhub-commit-diff, moonhub-structured-diff')) {
-    void import('./custom-elements').catch(error => console.error('Code view unavailable', error));
+    void import('./custom-elements').catch(error => {
+      document.documentElement.dataset.diffFallbackActive = 'true';
+      console.error('Code view unavailable', error);
+    });
   }
 }
 
