@@ -804,6 +804,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut commits : Array[@gitops.RevisionCommitInfo] = []
     let mut commit_count : Int64? = None
     let mut files_count : Int32? = None
+    let ci_annotations = if tab == "changes" && revision is Some(comparison) {
+      @collaboration.merge_check_annotations(pool, scope, mr, comparison)
+    } else {
+      []
+    }
     if revision is Some(revision) {
       if !revision.base_sha.is_empty() {
         commit_count = Some(@gitops.revision_commit_count(git_dir, revision)) catch {
@@ -907,6 +912,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   csrf=@web_context.request_form_token(req, "merge-requests"),
                   range_fields=navigation.unwrap().fields(),
                   commit=selected_commit.unwrap_or(""),
+                  ci_annotations~,
                 ),
               )
               diff_toolbar = Some(
@@ -1150,6 +1156,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         },
         timeline_ranges~,
         diff_toolbar~,
+        ci_annotations~,
         branches~,
         available_refs~,
         action_error~,

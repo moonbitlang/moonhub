@@ -123,6 +123,73 @@ body:has(.commit-detail, .mr-workspace[data-view="changes"]) :is(.site-header, .
   background: var(--color-surface-subtle);
   color: var(--color-muted);
 }
+
+.mr-ci-diagnostics {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-danger-border, #f5b5b5);
+  border-radius: 8px;
+  background: var(--color-danger-soft, #fff5f5);
+  font-size: 13px;
+}
+.mr-ci-diagnostics summary { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.mr-ci-diagnostics ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.mr-ci-diagnostics li { padding: 8px 10px; border-radius: 6px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.mr-ci-diagnostics pre,
+.structured-ci-annotation pre {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--color-surface-subtle);
+  font: 12px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ci-diag-sev {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+[data-ci-severity="error"] .ci-diag-sev,
+.workspace-ci-badge[data-ci-severity="error"] {
+  background: var(--color-danger, #cf222e);
+  color: #fff;
+}
+[data-ci-severity="warning"] .ci-diag-sev,
+.workspace-ci-badge[data-ci-severity="warning"] {
+  background: var(--color-warning, #9a6700);
+  color: #fff;
+}
+.workspace-ci-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  flex: none;
+}
+.structured-ci-annotation {
+  margin: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 6px;
+  background: var(--color-surface);
+  font-size: 12px;
+}
+.structured-ci-annotation[data-ci-severity="error"] { border-left-color: var(--color-danger, #cf222e); }
+.structured-ci-annotation[data-ci-severity="warning"] { border-left-color: var(--color-warning, #9a6700); }
+.structured-ci-annotation-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.structured-ci-file-diagnostics { display: grid; gap: 6px; padding: 8px 10px; margin: 0; list-style: none; border-bottom: 1px solid var(--color-border); background: var(--color-surface-subtle); }
 .workspace-file-status.status-A, .workspace-stats .additions { color: #1a7f37; }
 .workspace-file-status.status-D, .workspace-stats .deletions { color: #cf222e; }
 .workspace-file-status.status-R { color: #9a6700; }

@@ -151,6 +151,47 @@ function LineContent({ line, tokens }: { line: Line; tokens?: Token[] }) {
 type Thread = { id: string; path: string; side: "old" | "new"; start: number; end: number; context: string; node: HTMLElement };
 
 type Selection = { document: string; file: string; hunk: string; side: "old" | "new"; start: number; end: number };
+type CiAnnotation = {
+  workflow: string;
+  run_number: number;
+  job_id: number;
+  job_name: string;
+  job_state: string;
+  step_id: string;
+  severity: "error" | "warning" | "notice" | string;
+  title: string;
+  message: string;
+  file: string;
+  line: number;
+  end_line: number;
+  column: number;
+  end_column: number;
+};
+
+function ciAnnotationMatchesFile(annotation: CiAnnotation, file: File): boolean {
+  if (!annotation.file) return false;
+  return annotation.file === file.new_path || annotation.file === file.old_path;
+}
+
+function CiAnnotationCard({ annotation, repoUrl }: { annotation: CiAnnotation; repoUrl?: string }) {
+  const jobUrl = repoUrl
+    ? `${repoUrl}/pipelines/${annotation.run_number}?job=${annotation.job_id}#job-${annotation.job_id}`
+    : "";
+  const loc = annotation.line > 0
+    ? `Line ${annotation.line}${annotation.end_line > annotation.line ? `–${annotation.end_line}` : ""}${annotation.column > 0 ? `:${annotation.column}` : ""}`
+    : "";
+  return <div className="structured-ci-annotation" data-ci-severity={annotation.severity}>
+    <header className="structured-ci-annotation-head">
+      <span className="ci-diag-sev">{annotation.severity}</span>
+      {annotation.title && <strong>{annotation.title}</strong>}
+      {loc && <span className="muted">{loc}</span>}
+      {jobUrl
+        ? <a href={jobUrl}>{annotation.workflow} / {annotation.job_name}</a>
+        : <span className="muted">{annotation.workflow} / {annotation.job_name}</span>}
+    </header>
+    {annotation.message && <pre>{annotation.message}</pre>}
+  </div>;
+}
 
 // Keep the four-column tables (and spanning editor rows) intact. Only code is
 // translated; one native scrollbar owns the offset for each side of this block.
@@ -353,7 +394,7 @@ function visibleSections(sections: Section[], hidden?: Set<number>) {
   }) }));
 }
 
-function FileView({ navigation, file, loader, initial, unified, wrap, select, threads, selection, composer, notice, page, context, setContext, onSettled }: { navigation?: AbortSignal; page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
+function FileView({ navigation, file, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, page, context, setContext, onSettled }: { navigation?: AbortSignal; page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; annotations: CiAnnotation[]; repoUrl?: string; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
   const [manual, setManual] = useState<Loader>();
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -489,6 +530,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
     {(file.path_error || error) && <p role="alert" tabIndex={-1}>{file.path_error || error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
     {loading && result && <p role="status">Updating this file…</p>}
+    {doc && annotations.filter(a => a.line <= 0 || !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => (fileSide === "old" ? r.old?.number : r.new?.number) === a.line)))).length > 0 && <div className="structured-ci-file-diagnostics" aria-label="CI diagnostics outside diff hunks">{annotations.filter(a => a.line <= 0 || !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => (fileSide === "old" ? r.old?.number : r.new?.number) === a.line)))).map((annotation, idx) => <CiAnnotationCard key={`detached-ci-${idx}`} annotation={annotation} repoUrl={repoUrl} />)}</div>}
     {doc && threads.filter(t => !doc.sections.some(s => s.hunks.some(h => h.rows.some(r => r[t.side]?.number === t.end)))).map(thread => <div key={thread.id} className="structured-detached-thread"><p>Location hidden in this view. Saved context:</p><ServerNode node={thread.node} /></div>)}
     {doc && result && <>
       {!fileSide && doc.old_eol !== doc.new_eol && <p>Line endings: {doc.old_eol} → {doc.new_eol}.</p>}
@@ -551,7 +593,12 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
             </tr>;
             const layout = side ? "single" : unified ? "unified" : "split";
             const inline = threads.filter(t => row[t.side]?.number === t.end && displayed.findIndex(r => r[t.side]?.number === t.end) === index);
+            const ciSide: "old" | "new" = fileSide === "old" ? "old" : "new";
+            const inlineCi = annotations.filter(a => a.line > 0 && row[ciSide]?.number === a.line && displayed.findIndex(r => r[ciSide]?.number === a.line) === index);
             const oldRows: ReactNode[] = [], newRows: ReactNode[] = [];
+            for (const [ciIndex, annotation] of inlineCi.entries()) {
+              (ciSide === "old" ? oldRows : newRows).push(<DiscussionRow key={`ci-${annotation.job_id}-${annotation.line}-${ciIndex}`} row={row} layout={layout} side={ciSide}><CiAnnotationCard annotation={annotation} repoUrl={repoUrl} /></DiscussionRow>);
+            }
             for (const thread of inline) {
               (thread.side === "old" ? oldRows : newRows).push(<DiscussionRow key={thread.id} row={row} layout={layout} side={thread.side}><ServerNode node={thread.node} /></DiscussionRow>);
             }
@@ -833,7 +880,7 @@ function fileURL(host: HTMLElement, options: Options, item: IndexedFile) {
   return url;
 }
 
-function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link: (item: IndexedFile) => string; jump: (item: IndexedFile) => void; progress: Progress }) {
+function FileTree({ files, link, jump, progress, ciCounts }: { files: IndexedFile[]; link: (item: IndexedFile) => string; jump: (item: IndexedFile) => void; progress: Progress; ciCounts: Map<string, { errors: number; warnings: number; total: number }> }) {
   type Folder = { name: string; children: (Folder | IndexedFile)[] };
   const interfaces: Folder = { name: "Interfaces", children: [] };
   const other: Folder = { name: "Other files", children: [] };
@@ -860,7 +907,7 @@ function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link:
       : <li key={item.file.id}><a href={link(item)} id={`diff-link-${item.file.id}`} title={item.file.old_path !== item.file.new_path ? `${item.file.old_path} → ${item.file.new_path}` : pathOf(item.file)} onClick={event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); jump(item);
-    }}><span className={`workspace-file-status status-${item.file.status[0]}`}>{item.file.status[0]}</span><span className="workspace-tree-path">{pathOf(item.file).split("/").at(-1)}</span>{progress[item.file.id]?.viewed && <span aria-label="Viewed">✓</span>}{Number(progress[item.file.id]?.discussions) > 0 && <small aria-label={`${progress[item.file.id].discussions} discussions`}>{progress[item.file.id].discussions}</small>}</a></li>)}
+    }}><span className={`workspace-file-status status-${item.file.status[0]}`}>{item.file.status[0]}</span><span className="workspace-tree-path">{pathOf(item.file).split("/").at(-1)}</span>{(() => { const ci = ciCounts.get(item.file.id); return ci && ci.total > 0 ? <small className="workspace-ci-badge" data-ci-severity={ci.errors > 0 ? "error" : ci.warnings > 0 ? "warning" : "notice"} aria-label={`${ci.total} CI diagnostics`}>{ci.total}</small> : null; })()}{progress[item.file.id]?.viewed && <span aria-label="Viewed">✓</span>}{Number(progress[item.file.id]?.discussions) > 0 && <small aria-label={`${progress[item.file.id].discussions} discussions`}>{progress[item.file.id].discussions}</small>}</a></li>)}
   </ul>;
   return <nav aria-label="Changed files">
     {[interfaces, other].filter(group => group.children.length).map(group =>
@@ -871,11 +918,11 @@ function FileTree({ files, link, jump, progress }: { files: IndexedFile[]; link:
 // Restored drafts have a directory target and selection but no navigation signal.
 type FileTarget = { id: string; signal?: AbortSignal };
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats }: {
   sourceURL?: string;
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
-  threads: Thread[]; selection?: Selection; composer?: HTMLDivElement; notice: string;
+  threads: Thread[]; annotations: CiAnnotation[]; repoUrl?: string; selection?: Selection; composer?: HTMLDivElement; notice: string;
   progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewedError?: string; viewport: FileViewport; request?: FileTarget;
   context: number; setContext: (context: number) => void;
   onSettled: (id: string, loaded: boolean) => void; jump: (item: IndexedFile) => void; link: string;
@@ -968,7 +1015,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {viewedError && <p role="status" className="workspace-file-notice">{viewedError}</p>}
     {open && <div ref={body} style={(mounted ? { "--workspace-file-height": `${height}px` } : { height: `${height}px` }) as CSSProperties} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => { measureBody(); onSettled(file.id, loaded); }} />}
+      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} annotations={annotations} repoUrl={repoUrl} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => { measureBody(); onSettled(file.id, loaded); }} />}
     </div>}
   </article>;
 }
@@ -1002,6 +1049,10 @@ function FileFilters({ status, hideViewed, canHide, change }: { status: string; 
 function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTMLElement; manifest: Manifest; initial?: FileResult; initialOptions: Options }) {
   const [files, setFiles] = useState<IndexedFile[]>(manifest.files.map(file => ({ file, page: manifest.page })));
   const [progress, setProgress] = useState<Progress>(() => JSON.parse(host.dataset.progress || "{}"));
+  const [ciAnnotations] = useState<CiAnnotation[]>(() => {
+    try { return JSON.parse(host.dataset.ciAnnotations || "[]"); }
+    catch { return []; }
+  });
   const [savingViewed, setSavingViewed] = useState(new Set<string>());
   const [viewedErrors, setViewedErrors] = useState(new Map<string, { path: string; message: string }>());
   const [complete, setComplete] = useState(!manifest.has_more && manifest.page === 1);
@@ -1050,6 +1101,22 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     (!status || file.status.startsWith(status)) &&
     (file.old_path + "\n" + file.new_path).toLocaleLowerCase().includes(lowerQuery));
   const matchingIds = new Set(matching.map(({ file }) => file.id));
+  const ciCounts = useMemo(() => {
+    const counts = new Map<string, { errors: number; warnings: number; total: number }>();
+    if (!ciAnnotations.length) return counts;
+    for (const item of ordered) {
+      let errors = 0, warnings = 0, total = 0;
+      for (const annotation of ciAnnotations) {
+        if (ciAnnotationMatchesFile(annotation, item.file)) {
+          total++;
+          if (annotation.severity === "error") errors++;
+          else if (annotation.severity === "warning") warnings++;
+        }
+      }
+      if (total > 0) counts.set(item.file.id, { errors, warnings, total });
+    }
+    return counts;
+  }, [ordered, ciAnnotations]);
   const currentMatchingIds = useRef(matchingIds);
   const absorbThreads = () => {
     const found: Thread[] = [];
@@ -1465,12 +1532,12 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         {!complete && <p role="status">Loading directory: {ordered.length} / {manifest.total_files ?? "…"} files</p>}
         {indexError && <p role="alert">{indexError} <button type="button" onClick={() => setIndexAttempt(value => value + 1)}>Retry directory</button></p>}
         {!matching.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
-        <FileTree files={shown} progress={progress} link={item => fileURL(host, options, item).href} jump={jumpFile} />
+        <FileTree files={shown} progress={progress} ciCounts={ciCounts} link={item => fileURL(host, options, item).href} jump={jumpFile} />
       </aside>
       <div className="workspace-code" ref={columnRef}>
         {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader}
           initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
-          select={select} threads={threads} selection={selection} composer={composerOpen ? composer : undefined}
+          select={select} threads={threads} annotations={ciAnnotations.filter(a => ciAnnotationMatchesFile(a, item.file))} repoUrl={host.dataset.repoUrl} selection={selection} composer={composerOpen ? composer : undefined}
           notice={notice} progress={progress} viewed={markViewed} viewedError={viewedErrors.get(item.file.id)?.message} viewport={viewport} retryStats={retryStats}
           request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? defaultContextLines()}
           setContext={context => {

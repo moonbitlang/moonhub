@@ -475,6 +475,7 @@ fn render_merge_detail(
   queue_items~ : Array[@collaboration.MergeQueueItem] = [],
   inline_form~ : Map[String, String] = Map([]),
   diff_toolbar~ : @moonback.Html? = None,
+  ci_annotations~ : Array[@collaboration.MergeCheckAnnotation] = [],
   branches~ : Array[String] = [],
   available_refs~ : Array[String] = [],
   action_error~ : String? = None,
@@ -710,6 +711,9 @@ fn render_merge_detail(
           b <+ "</nav>"
         }
         if tab == "changes" {
+          if !ci_annotations.is_empty() {
+            b <+ "\{render_ci_diagnostics_banner(repo, ci_annotations)}"
+          }
           if !diff_error.is_empty() {
             if edit_mode == "inline" {
               b <+
@@ -879,6 +883,74 @@ fn render_merge_detail(
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(scope.repo, "pull-detail", manager),
   )
+}
+
+///|
+fn render_ci_diagnostics_banner(
+  repo : String,
+  annotations : Array[@collaboration.MergeCheckAnnotation],
+) -> @moonback.Html {
+  let mut errors = 0
+  let mut warnings = 0
+  for item in annotations {
+    if item.severity == "error" {
+      errors += 1
+    } else if item.severity == "warning" {
+      warnings += 1
+    }
+  }
+  let summary_parts : Array[String] = []
+  if errors > 0 {
+    summary_parts.push(
+      "\{errors.to_string()} \{if errors == 1 { "error" } else { "errors" }}",
+    )
+  }
+  if warnings > 0 {
+    summary_parts.push(
+      "\{warnings.to_string()} \{if warnings == 1 { "warning" } else { "warnings" }}",
+    )
+  }
+  if summary_parts.is_empty() {
+    let total = annotations.length()
+    summary_parts.push(
+      "\{total.to_string()} \{if total == 1 { "notice" } else { "notices" }}",
+    )
+  }
+  let summary = summary_parts.join(", ")
+  Html(b => {
+    b <+
+      "<section class=\"mr-ci-diagnostics\" aria-label=\"CI diagnostics\"><details open><summary><strong>CI diagnostics</strong> <span class=\"muted\">\{summary}</span></summary><ul>"
+    for i, item in annotations {
+      if i >= 20 {
+        let more = annotations.length() - 20
+        b <+
+          "<li class=\"muted\">And \{more.to_string()} more diagnostics…</li>"
+        break
+      }
+      let job_url = "\{repo}/pipelines/\{item.run_number.to_string()}?job=\{item.job_id.to_string()}#job-\{item.job_id.to_string()}"
+      b <+
+        "<li data-ci-severity=\"\{item.severity}\"><span class=\"ci-diag-sev\">\{item.severity}</span> "
+      if !item.file.is_empty() {
+        b <+ "<code>\{item.file}"
+        if item.line > 0 {
+          b <+ ":\{item.line.to_string()}"
+          if item.column > 0 {
+            b <+ ":\{item.column.to_string()}"
+          }
+        }
+        b <+ "</code> "
+      }
+      b <+ "<a href=\"\{job_url}\">\{item.workflow} / \{item.job_name}</a>"
+      if !item.title.is_empty() {
+        b <+ " · <span>\{item.title}</span>"
+      }
+      if !item.message.is_empty() {
+        b <+ "<pre>\{item.message}</pre>"
+      }
+      b <+ "</li>"
+    }
+    b <+ "</ul></details></section>"
+  })
 }
 
 ///|

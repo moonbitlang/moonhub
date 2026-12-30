@@ -48,6 +48,8 @@ pub async fn candidate_run(@database.Database, Int64, String, String, @ids.Id[@i
 
 pub async fn check_generation(@database.DbTransaction, Int64) -> Int64
 
+pub async fn check_reports(@database.Database, Int64, String, String, String, String, Bool) -> Array[CheckReportRow]
+
 pub async fn check_runs(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunTag], String) -> Array[ResultEntry]
 
 pub async fn claim_remap(@database.Database) -> Remap?
@@ -462,6 +464,18 @@ pub struct Check {
   run_number : @ids.Id[@ids.RunNumberTag]?
   last_error : String
   candidate_sha : String?
+}
+
+pub struct CheckReportRow {
+  workflow_path : String
+  workflow_name : String?
+  run_number : @ids.Id[@ids.RunNumberTag]
+  job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  job_name : String?
+  job_status : String
+  job_conclusion : String
+  content_json : String
 }
 
 pub struct Cleanup {
