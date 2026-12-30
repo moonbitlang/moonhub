@@ -1034,3 +1034,34 @@ test('branch switching preserves current directory or explains root fallback and
   await query.fill('does-not-exist');
   await expect(count).toHaveText('0 matching files');
 });
+
+test('custom elements code-split blob views from structured diff and lazy-load across SPA navigation', async ({ page }) => {
+  const requested: string[] = [];
+  page.on('request', req => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname.startsWith('/assets/')) requested.push(pathname);
+  });
+
+  await login(page);
+  // 1. Blob view mounts <moonhub-file-view> without loading structured-diff.
+  await page.goto('/alice/demo/blob/moondiff-feature/main.mbt');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await expect(page.locator('moonhub-file-view .moonhub-code-view')).toBeVisible();
+  expect(requested.some(p => /\/assets\/code-view-elements-.*\.mjs$/.test(p))).toBe(true);
+  expect(requested.some(p => /\/assets\/structured-diff-.*\.mjs$/.test(p))).toBe(false);
+
+  // 2. SPA navigation from Blob to History and Commit Diff lazily loads structured-diff.
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page).toHaveURL(/\/alice\/demo\/commits/);
+  await page.locator('a[href*="/alice/demo/commit/"]').first().click();
+  await expect(page.locator('moonhub-structured-diff .workspace-toolbar')).toBeVisible();
+  expect(requested.some(p => /\/assets\/structured-diff-.*\.mjs$/.test(p))).toBe(true);
+
+  // 3. Direct Commit Diff load mounts structured-diff without downloading code-view-elements.
+  const directCommitUrl = page.url();
+  requested.length = 0;
+  await page.goto(directCommitUrl);
+  await expect(page.locator('moonhub-structured-diff .workspace-toolbar')).toBeVisible();
+  expect(requested.some(p => /\/assets\/structured-diff-.*\.mjs$/.test(p))).toBe(true);
+  expect(requested.some(p => /\/assets\/code-view-elements-.*\.mjs$/.test(p))).toBe(false);
+});
