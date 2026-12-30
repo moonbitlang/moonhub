@@ -60,8 +60,7 @@ pub async fn repository_details(
     let (reader, dir) = open_repository_read(pool, root, Some(actor), scope)
     defer reader.close()
     let branch = @gitops.default_ref(dir)
-    authorize_repository(pool, actor, repo, Read)
-    require_current_scope(pool, scope)
+    require_repository_read(pool, Some(actor), scope)
     if branch == "HEAD" {
       None
     } else {

@@ -38,7 +38,11 @@ pub async fn expire_pending_assets(@database.Database, Int64) -> Unit
 
 pub async fn find_asset(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Asset?
 
+pub async fn find_latest_release(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Release?
+
 pub async fn find_release(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Release?
+
+pub async fn find_release_by_tag(@database.Database, @ids.Id[@ids.RepositoryTag], String, Bool) -> Release?
 
 pub async fn finish_cleanup(@database.Database, Int64, Int64) -> Unit
 

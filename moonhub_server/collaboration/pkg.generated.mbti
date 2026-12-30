@@ -120,6 +120,8 @@ pub async fn prepare_anchored_merge_discussion(@database.Database, @repository.R
 
 pub async fn prepare_merge_checks(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, actor? : @moonhub_domain.CurrentUser, workflows? : Array[String]) -> Unit
 
+pub async fn readable_repository_open_counts(@database.Database, @moonhub_domain.CurrentUser?, @moonhub_domain.RepoId) -> (Int64, Int64)
+
 pub async fn refresh_merge_request(@database.Database, @repository.RepositoryScope, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
 
 pub async fn refresh_next_merge_request(@database.Database, String, request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Bool

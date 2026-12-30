@@ -144,8 +144,7 @@ pub async fn Service::get_asset(
   access : Access,
   id : Int64,
 ) -> Asset {
-  let repo = self.authorize(access, false)
-  let drafts = self.writer(access)
+  let (repo, drafts) = self.authorize_read(access)
   guard @queries.find_asset(self.pool, repo, id, drafts) is Some(result) else {
     raise @domain.NotFound(message="release asset not found")
   }

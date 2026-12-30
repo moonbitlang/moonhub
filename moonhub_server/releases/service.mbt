@@ -52,25 +52,47 @@ async fn Service::authorize(
   write : Bool,
 ) -> @domain.RepositoryId {
   (access.recheck)(write)
-  if write {
+  let scope = if write {
     guard access.actor is Some(actor) else {
       raise @domain.Unauthorized(message="release writer required")
     }
-    @repository.authorize_repository(self.pool, actor, access.repo, Write)
+    @repository.writable_repository_scope(self.pool, actor, access.repo)
   } else {
-    guard @repository.can_read_repository(self.pool, access.actor, access.repo) else {
-      raise @domain.NotFound(message="release not found or access denied")
+    @repository.readable_repository_scope(self.pool, access.actor, access.repo) catch {
+      @domain.NotFound(_) =>
+        raise @domain.NotFound(message="release not found or access denied")
+      err => raise err
     }
   }
-  @queries.ready_repository_id(self.pool, access.repo)
+  scope.id
 }
 
 ///|
-async fn Service::writer(self : Service, access : Access) -> Bool {
-  ignore(self.authorize(access, true)) catch {
-    _ => return false
+async fn Service::authorize_read(
+  self : Service,
+  access : Access,
+) -> (@domain.RepositoryId, Bool) {
+  (access.recheck)(false)
+  let (scope, can_write) = @repository.repository_read_access(
+    self.pool,
+    access.actor,
+    access.repo,
+  ) catch {
+    @domain.NotFound(_) =>
+      raise @domain.NotFound(message="release not found or access denied")
+    err => raise err
   }
-  true
+  let drafts = if can_write {
+    try {
+      (access.recheck)(true)
+      true
+    } catch {
+      _ => false
+    }
+  } else {
+    false
+  }
+  (scope.id, drafts)
 }
 
 ///|
@@ -81,11 +103,10 @@ pub async fn Service::list(
   per_page~ : Int32 = 30,
   lookahead~ : Bool = false,
 ) -> Array[Release] {
-  let repo = self.authorize(access, false)
+  let (repo, drafts) = self.authorize_read(access)
   guard page >= 1 && page <= 100000 && per_page >= 1 && per_page <= 100 else {
     raise @domain.BadRequest(message="invalid release pagination")
   }
-  let drafts = self.writer(access)
   self.pool.with_read_snapshot(reader => {
     @queries.list_releases(reader, repo, drafts, page, per_page, lookahead)
   })
@@ -97,8 +118,7 @@ pub async fn Service::get(
   access : Access,
   id : Int64,
 ) -> Release {
-  let repo = self.authorize(access, false)
-  let drafts = self.writer(access)
+  let (repo, drafts) = self.authorize_read(access)
   guard @queries.find_release(self.pool, repo, id, drafts) is Some(result) else {
     raise @domain.NotFound(message="release not found")
   }
@@ -111,20 +131,21 @@ pub async fn Service::by_tag(
   access : Access,
   tag : String,
 ) -> Release {
-  let repo = self.authorize(access, false)
-  guard @queries.id_by_tag(self.pool, repo, tag) is Some(id) else {
+  let (repo, drafts) = self.authorize_read(access)
+  guard @queries.find_release_by_tag(self.pool, repo, tag, drafts)
+    is Some(result) else {
     raise @domain.NotFound(message="release not found")
   }
-  self.get(access, id)
+  result
 }
 
 ///|
 pub async fn Service::latest(self : Service, access : Access) -> Release {
   let repo = self.authorize(access, false)
-  guard @queries.latest_id(self.pool, repo) is Some(id) else {
+  guard @queries.find_latest_release(self.pool, repo) is Some(result) else {
     raise @domain.NotFound(message="no published release")
   }
-  self.get(access, id)
+  result
 }
 
 ///|

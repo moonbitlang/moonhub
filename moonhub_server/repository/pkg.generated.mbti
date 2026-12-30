@@ -95,6 +95,8 @@ pub async fn repository_details(@database.Database, String, @moonhub_domain.Curr
 
 pub async fn repository_job_source(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/repository.RepositoryJob, SshAddressConfig) -> SshImportSource?
 
+pub async fn repository_read_access(@database.Database, @moonhub_domain.CurrentUser?, @moonhub_domain.RepoId) -> (RepositoryScope, Bool)
+
 pub async fn repository_read_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock
 
 pub async fn repository_reader_lock(String, @ids.Id[@ids.RepositoryTag]) -> @filelock.FileLock
@@ -162,6 +164,8 @@ pub async fn try_repository_write_lock(String, @moonhub_domain.RepoId) -> @filel
 pub async fn visible_repositories(@database.Database, @moonhub_domain.CurrentUser?) -> Array[@moonhub_domain.RepoId]
 
 pub async fn[A] with_repository_write(@database.Database, String, @moonhub_domain.CurrentUser, RepositoryScope, async (RepositoryScope, String) -> A) -> A
+
+pub async fn writable_repository_scope(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> RepositoryScope
 
 // Errors
 

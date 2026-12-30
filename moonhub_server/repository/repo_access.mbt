@@ -61,6 +61,46 @@ pub async fn authorize_repository(
 }
 
 ///|
+pub async fn writable_repository_scope(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+) -> RepositoryScope {
+  guard accessible_repository_scope(pool, actor, repo, Write) is Some(scope) else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+  scope
+}
+
+///|
+/// Authorize read access and report whether the actor may also write, in one query.
+pub async fn repository_read_access(
+  pool : @database.Database,
+  actor : @domain.CurrentUser?,
+  repo : @domain.RepoId,
+) -> (RepositoryScope, Bool) {
+  match actor {
+    Some(actor) => {
+      guard @repo_db.access(pool, actor.id, repo.owner, repo.name) is Some(row) else {
+        raise @domain.NotFound(message="repository not found or access denied")
+      }
+      let can_write = row.is_site_admin ||
+        row.role is Some("owner" | "admin" | "member")
+      guard can_write || row.visibility == "public" else {
+        raise @domain.NotFound(message="repository not found or access denied")
+      }
+      ({ id: row.id, team_id: row.team_id, repo, }, can_write)
+    }
+    None => {
+      guard @repo_db.public_scope(pool, repo.owner, repo.name) is Some(row) else {
+        raise @domain.NotFound(message="repository not found or access denied")
+      }
+      ({ id: row.id, team_id: row.team_id, repo, }, false)
+    }
+  }
+}
+
+///|
 /// Anonymous readers may only see registered, ready, public repositories.
 /// Authenticated readers retain the existing active-account and membership policy.
 async fn try_readable_repository_scope(

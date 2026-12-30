@@ -100,12 +100,11 @@ let services_module : @moonback.Module = Module(ctx => {
       })
     },
     repository_open_counts: (req, repo) => {
-      let scope = @repository.readable_repository_scope(
+      @collaboration.readable_repository_open_counts(
         pool,
         @web_context.current_user_from_request(req),
         repo,
       )
-      @collaboration.repository_open_counts(pool, scope)
     },
   })
 })
