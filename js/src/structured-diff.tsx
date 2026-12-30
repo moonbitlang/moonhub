@@ -559,9 +559,10 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
           {!side && section.fallbacks.map(reason => <p key={reason}>Fallback: {reason}</p>)}
           {side || unified ? section.hunks.map(renderHunk)
             : section.kind === "whole" ? section.hunks.map((hunk, index) => {
-              // A merged server hunk can have several visible pieces with the same ID.
-              const anchor = hunk.rows.find(row => row.kind !== "context") ?? hunk.rows[0];
-              const key = JSON.stringify([file.id, section.id, hunk.id, anchor?.old?.number, anchor?.new?.number]);
+              // Expanding context can renumber hunks. The first change stays
+              // stable for each visible piece and anchors a merge to its first block.
+              const anchor = hunk.rows.find(row => row.kind === "change") ?? hunk.rows[0];
+              const key = JSON.stringify([file.id, section.id, anchor?.old?.number, anchor?.new?.number]);
               return <SplitScrollBlock key={key} offsetKey={key} offsets={loader.scrollOffsets} enabled={!wrap} label={`${label} · Hunk ${index + 1}`}>{renderHunk(hunk, index)}</SplitScrollBlock>;
             })
             : <SplitScrollBlock offsetKey={JSON.stringify([file.id, section.id])} offsets={loader.scrollOffsets} enabled={!wrap} label={label}>{section.hunks.map(renderHunk)}</SplitScrollBlock>}
