@@ -617,6 +617,27 @@ async test "busy merge check retry preserves a newer approval's immediate pollin
 }
 
 ///|
+async test "completed merge check backs off idle polling and preserves newer approvals" {
+  with_merge_check_fixture((pool, root, scope, actor, mr) => {
+    poll_merge_checks(pool, root)
+    {
+      let row = @db_test.merge_poll_deadline(pool, mr.id)
+      let deadline : Int64 = row.checks_poll_after
+      let now : Int64 = row.now
+      assert_true(deadline >= now + 50L && deadline <= now + 60L)
+    }
+    let attempt = {
+      ignore(@db_test.reset_check_poll(pool, mr.id))
+      @queries.claim_check(pool, mr.id).unwrap()
+    }
+    @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+    advance_merge_check_poll(pool, attempt)
+    let deadline : Int64 = @db_test.check_poll_time(pool, mr.id)
+    assert_eq(deadline, 0L)
+  })
+}
+
+///|
 async fn second_merge_check_provider(
   coordinator : PipelineFixture,
   actor : @domain.CurrentUser,

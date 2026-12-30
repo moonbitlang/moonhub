@@ -11,6 +11,7 @@ async fn cancel_obsolete_merge_checks(
   pool : @database.Database,
   mr : @collaboration.MergeRequest,
 ) -> Unit {
+  guard @queries.has_obsolete_checks(pool, mr.id) else { return }
   pool.with_transaction(tx => {
     let obsolete = @queries.obsolete_checks(tx, mr.id)
     for row in obsolete {
@@ -220,6 +221,21 @@ async fn defer_busy_merge_check(
 }
 
 ///|
+async fn advance_merge_check_poll(
+  pool : @database.Database,
+  attempt : @queries.CheckClaim,
+) -> Unit {
+  let id : Int64 = attempt.id
+  let version : Int64 = attempt.current_version
+  let generation : Int64 = attempt.check_generation
+  let requested : Int64 = attempt.comparison_requested
+  let deadline : Int64 = attempt.checks_poll_after
+  ignore(
+    @queries.finish_check(pool, id, version, generation, requested, deadline),
+  )
+}
+
+///|
 pub async fn run_next_merge_check(
   pool : @database.Database,
   root : String,
@@ -256,12 +272,14 @@ pub async fn run_next_merge_check(
     @repository.require_current_scope(pool, scope)
     let mr = @collaboration.require_merge_request(pool, scope, row.number)
     cancel_obsolete_merge_checks(pool, mr)
-    if mr.job_status == "pending" ||
-      mr.job_status == "running" ||
-      mr.status != "open" ||
+    if mr.job_status == "pending" || mr.job_status == "running" {
+      return true
+    }
+    if mr.status != "open" ||
       mr.draft ||
       mr.version == 0L ||
       @collaboration.merge_comparison_status(mr) != "current" {
+      advance_merge_check_poll(pool, attempt)
       return true
     }
     let git_dir = @repository.resolve_repository_dir(root, scope.repo)
@@ -399,6 +417,7 @@ pub async fn run_next_merge_check(
         }
     }
   }
+  advance_merge_check_poll(pool, attempt)
   true
 }
 
