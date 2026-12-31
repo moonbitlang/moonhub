@@ -63,6 +63,8 @@ pub async fn details(
     #|JOIN merge_request m ON m.id = c.merge_request_id
     #|LEFT JOIN pipeline_current_run r ON (r.merge_check_id = c.id OR COALESCE(r.public_run_id,r.id) = c.head_run_id)
     #|  AND r.number = c.run_number
+    #|  AND r.workflow_path = c.workflow_path
+    #|  AND r.commit_sha = c.candidate_sha
     #|  AND r.repository_id = m.repository_id
     #|ORDER BY c.workflow_path
   client

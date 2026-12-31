@@ -144,6 +144,37 @@ fn decode_approval(row : @pgclient.Row) -> Approval raise {
 }
 
 ///|
+fn live_merge_check_coords_sql(
+  check_alias : String,
+  mr_alias : String,
+) -> String {
+  let sql =
+    // language = SQL
+    $|\{check_alias}.active
+    $|  AND \{check_alias}.generation = \{mr_alias}.check_generation
+    $|  AND \{check_alias}.head_sha = \{mr_alias}.head_sha
+    $|  AND \{check_alias}.target_sha = \{mr_alias}.target_sha
+    $|  AND \{check_alias}.merge_base_sha = \{mr_alias}.merge_base_sha
+    $|  AND \{check_alias}.target_branch = \{mr_alias}.target_branch
+  sql
+}
+
+///|
+let approved_execution_from_sql : String =
+  // language = SQL
+  #|FROM merge_execution_approval a
+  #|JOIN merge_request m ON m.id = a.merge_request_id AND m.target_branch = a.target_branch
+  #|  AND m.check_generation = a.generation AND m.head_sha = a.source_sha
+  #|JOIN "user" u ON u.id = a.user_id
+  #|LEFT JOIN team_member tm ON tm.user_id = u.id
+  #|  AND tm.team_id = $1
+  #|WHERE a.merge_request_id = $2
+  #|  AND a.generation = $3
+  #|  AND a.source_sha = $4
+  #|  AND u.status = 'active'
+  #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+
+///|
 pub async fn approved_execution(
   tx : @database.DbTransaction,
   team_id : Int64,
@@ -155,17 +186,7 @@ pub async fn approved_execution(
   let sql =
     // language = SQL
     #|SELECT a.user_id AS requested_by_user_id
-    #|FROM merge_execution_approval a
-    #|JOIN merge_request m ON m.id = a.merge_request_id AND m.target_branch = a.target_branch
-    #|  AND m.check_generation = a.generation AND m.head_sha = a.source_sha
-    #|JOIN "user" u ON u.id = a.user_id
-    #|LEFT JOIN team_member tm ON tm.user_id = u.id
-    #|  AND tm.team_id = $1
-    #|WHERE a.merge_request_id = $2
-    #|  AND a.generation = $3
-    #|  AND a.source_sha = $4
-    #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+    $|\{approved_execution_from_sql}
     #|ORDER BY (a.user_id = $5) DESC, a.user_id
     #|LIMIT 1
   tx
@@ -347,9 +368,7 @@ pub async fn incomplete_check(
     #|FROM branch_required_check b
     #|JOIN merge_request m ON m.id = $1
     #|LEFT JOIN merge_check_result c ON c.merge_request_id = m.id
-    #|  AND c.active AND c.head_sha = m.head_sha AND c.target_sha = m.target_sha
-    #|  AND c.target_branch = m.target_branch
-    #|  AND c.generation = m.check_generation
+    $|  AND \{live_merge_check_coords_sql("c", "m")}
     #|  AND c.workflow_path = b.workflow_path
     #|WHERE b.repository_id = $2
     #|  AND b.branch = $3

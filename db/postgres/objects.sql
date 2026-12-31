@@ -76,10 +76,10 @@ CREATE VIEW pipeline_deployment_admission AS
  SELECT d.job_id FROM pipeline_job_deployment d JOIN repository_deployment_environment e ON e.id=d.environment_id JOIN pipeline_job j ON j.id=d.job_id JOIN pipeline_current_run r ON r.id=j.run_id
  WHERE d.state='approved' AND d.policy_version=e.version AND e.repository_id=r.repository_id
  AND (jsonb_array_length(e.reviewers_json::jsonb)=0 OR EXISTS (
-   SELECT 1 FROM pipeline_deployment_review v JOIN "user" u ON u.id=v.actor_id JOIN repository repo ON repo.id=r.repository_id LEFT JOIN team_member tm ON tm.team_id=repo.team_id AND tm.user_id=u.id
-   WHERE v.job_id=d.job_id AND v.environment_id=e.id AND v.policy_version=e.version AND v.decision='approved' AND u.status='active'
-     AND (u.is_site_admin=TRUE OR tm.role IN ('owner','admin','member'))
-     AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(e.reviewers_json::jsonb) reviewer WHERE reviewer.value=u.id::text)
+   SELECT 1 FROM pipeline_deployment_review v
+   JOIN collaboration_access access ON access.repository_id=r.repository_id AND access.user_id=v.actor_id AND access.contributor
+   WHERE v.job_id=d.job_id AND v.environment_id=e.id AND v.policy_version=e.version AND v.decision='approved'
+     AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(e.reviewers_json::jsonb) reviewer WHERE reviewer.value=v.actor_id::text)
  ));
 
 CREATE VIEW pipeline_job_saved_runner_image AS

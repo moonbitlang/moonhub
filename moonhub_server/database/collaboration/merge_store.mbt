@@ -301,9 +301,7 @@ pub async fn merge_meta(
     #|  FROM merge_check_result c
     #|  JOIN merge_request live ON live.id=c.merge_request_id
     #|  WHERE live.repository_id=$1 AND c.merge_request_id=ANY($2::bigint[])
-    #|    AND c.active AND c.generation=live.check_generation
-    #|    AND c.head_sha=live.head_sha AND c.target_sha=live.target_sha
-    #|    AND c.merge_base_sha=live.merge_base_sha AND c.target_branch=live.target_branch
+    $|    AND \{live_merge_check_coords_sql("c", "live")}
     #|    AND (c.candidate_sha IS NULL OR c.candidate_sha =
     #|         CASE WHEN c.head_run_id IS NULL THEN live.test_merge_sha ELSE live.head_sha END)
     #|  GROUP BY c.merge_request_id

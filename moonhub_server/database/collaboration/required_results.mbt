@@ -164,9 +164,7 @@ pub async fn current_run(
     #|  )
     #|  AND r.repository_id = m.repository_id
     #|WHERE m.id = $1
-    #|  AND c.active AND c.head_sha = m.head_sha AND c.target_sha = m.target_sha
-    #|  AND c.target_branch = m.target_branch
-    #|  AND c.generation = m.check_generation
+    $|  AND \{live_merge_check_coords_sql("c", "m")}
     #|  AND c.workflow_path = $2
   client.query_opt(sql, params=[merge_id, path]).map(decode_run)
 }
