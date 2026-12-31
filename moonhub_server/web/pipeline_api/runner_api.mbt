@@ -492,6 +492,74 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       Json::object({})
     }),
   )
+  ctx.add_route(@http.Put, "/attempts/:id/acceptance-reports/:suite", async fn(
+    req,
+    res,
+  ) {
+    let (status, json) = try {
+      let content_type = req.headers.get("content-type").unwrap_or("")
+      let mime = content_type
+        .split_once(";")
+        .map_or(content_type, pair => pair.0)
+        .trim()
+        .to_lower()
+      guard mime == "application/json" else {
+        raise @domain.BadRequest(message="application/json required")
+      }
+      let limit = @v1.acceptance_envelope_max_bytes
+      if req.headers.get("content-length") is Some(length) {
+        let length = @string.parse_int64(length) catch {
+          _ => raise @domain.BadRequest(message="invalid content length")
+        }
+        guard length >= 0L && length <= limit.to_int64() else {
+          raise PayloadTooLarge
+        }
+      }
+      let bytes : Array[Byte] = []
+      let reader = req.body.reader()
+      @async.with_timeout(
+        10000,
+        () => {
+          while reader.read_some(max_len=4096) is Some(chunk) {
+            guard bytes.length() + chunk.length() <= limit else {
+              raise PayloadTooLarge
+            }
+            for byte in chunk {
+              bytes.push(byte)
+            }
+          }
+        },
+        error=@domain.BadRequest(message="request body timed out"),
+      )
+      let raw_body = @utf8.decode(Bytes::from_array(bytes)) catch {
+        @utf8.Malformed::_ =>
+          raise @domain.BadRequest(message="request body must be UTF-8")
+      }
+      let id = attempt_param(req)
+      let suite = @web_context.required_param(req, "suite", "suite")
+      let token = bearer_token(req)
+      let outcome = coordinator.write_acceptance_report(
+        id, token, suite, raw_body,
+      )
+      (
+        if outcome.created {
+          201
+        } else {
+          200
+        },
+        ToJson::to_json(outcome.response),
+      )
+    } catch {
+      err => {
+        let (status, error) = runner_error(err)
+        (status, ToJson::to_json(error))
+      }
+    }
+    res.send_json(json, status~, headers={
+      "Cache-Control": "no-store",
+      "Connection": "close",
+    })
+  })
   let operations : Array[(String, AttemptOperation)] = [
     ("start", Start),
     ("heartbeat", Heartbeat),

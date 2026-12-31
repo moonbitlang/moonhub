@@ -969,6 +969,25 @@ let routes_module : @moonback.Module = Module(ctx => {
     }),
   )
   ctx.get(
+    "/repos/:owner/:repo/runs/:number/acceptance-reports",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let attempt_id = match req.query().get("attempt") {
+        Some(raw) if !raw.is_empty() =>
+          Some(@runtime.AttemptId::new(@common.number(raw)))
+        _ => None
+      }
+      coordinator.read_acceptance_reports(
+        actor,
+        @web_context.repo_param(req),
+        @v1.RunNumber::new(
+          @common.number(@web_context.required_param(req, "number", "run")),
+        ),
+        attempt_id?,
+      )
+    }),
+  )
+  ctx.get(
     "/inbox",
     api_handler(req => {
       let actor = api_actor(pool, req, "read")

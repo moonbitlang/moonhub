@@ -98,6 +98,21 @@ fn ci_command() -> @argparse.Command {
         ],
       ),
       @argparse.Command(
+        "acceptance",
+        about=(
+          #|Read structured RFC 0004 acceptance reports for a workflow run.
+          #|Example: moonhub ci acceptance 42
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "attempt",
+            about="Optional historical attempt ID within this run.",
+          ),
+        ],
+      ),
+      @argparse.Command(
         "rerun",
         about=(
           #|Rerun the saved workflow snapshot.
@@ -170,6 +185,13 @@ async fn run_ci(
         "\{base}/runs/\{id}/logs/\{decimal(required(options, "attempt"))}?after=\{escape(required(options, "after"))}",
         None,
       )
+    "acceptance" => {
+      let query = match option(options, "attempt") {
+        Some(attempt) => "?attempt=\{decimal(attempt)}"
+        None => ""
+      }
+      ("\{base}/runs/\{id}/acceptance-reports\{query}", None)
+    }
     "run" => {
       let request : @dispatch.CreateRunRequest = {
         branch: required(options, "branch"),
@@ -232,6 +254,23 @@ async fn run_ci(
       if !json {
         for chunk in page.chunks {
           println(terminal_text(chunk.text, multiline=true))
+        }
+      }
+    }
+    "acceptance" => {
+      let reports : @v1.RunAcceptanceReports = decode_response(result)
+      if !json {
+        if reports.reports.is_empty() {
+          println("No acceptance reports for run #\{reports.run_number.0}.")
+        } else {
+          for item in reports.reports {
+            println(
+              "\{item.suite}\t\{item.summary_status}\t\{item.profile}\t\{item.job_name}\tattempt=\{item.attempt_id.0}",
+            )
+            for check in item.checks {
+              println("  \{check.status}\t\{check.kind}\t\{check.id}")
+            }
+          }
         }
       }
     }

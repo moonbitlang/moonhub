@@ -93,6 +93,22 @@ pub(all) suberror ExecutionError {
 }
 
 // Types and methods
+pub(all) struct AcceptanceWriteOutcome {
+  created : Bool
+  response : AcceptanceWriteResponse
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct AcceptanceWriteResponse {
+  version : Int32
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  suite : String
+  summary_status : String
+  candidate_sha : String
+  lease_until_ms : String
+  cancel_requested : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct CheckRunWrite {
   name : String?
@@ -130,6 +146,7 @@ pub fn Coordinator::new(@database.Database, storage? : @storage.Config, clock? :
 pub async fn Coordinator::private_action_archive(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> Bytes
 pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, Int64) -> ProviderControl
 pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, QueueReason]
+pub async fn Coordinator::read_acceptance_reports(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> @v1.RunAcceptanceReports
 pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> RunDisplay
 pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag], after? : Int64) -> @v1.LogPage
 pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag]) -> @protocol.JobReport
@@ -160,6 +177,7 @@ pub async fn Coordinator::sync_provider(Self, String, @protocol.ProviderSyncRequ
 pub async fn Coordinator::sync_worker(Self, String, @protocol.WorkerSyncRequest) -> @protocol.WorkerSnapshot
 pub async fn Coordinator::update_step(Self, @ids.Id[@ids.AttemptTag], String, @protocol.StepRequest) -> @protocol.LeaseState
 pub async fn Coordinator::with_source_git(Self, String, @ids.Id[@ids.AttemptTag], String, @moonhub_domain.RepoId, String?, async (String, String, String?, Map[String, String], async () -> Unit) -> Unit) -> Unit
+pub async fn Coordinator::write_acceptance_report(Self, @ids.Id[@ids.AttemptTag], String, String, String) -> AcceptanceWriteOutcome
 pub async fn Coordinator::write_check_run(Self, String, @moonhub_domain.RepoId, CheckRunWrite, id? : Int64) -> @hackwaly/moonhub_server/database/runtime.CheckRun
 pub async fn Coordinator::write_report(Self, @ids.Id[@ids.AttemptTag], String, @protocol.ReportRequest) -> @protocol.LeaseState
 

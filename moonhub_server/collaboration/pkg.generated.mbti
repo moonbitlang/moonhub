@@ -88,6 +88,8 @@ pub let max_stack_depth : Int32
 
 pub async fn merge_blocker(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> String
 
+pub async fn merge_check_acceptance_reports(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeAcceptanceReport]
+
 pub async fn merge_check_annotations(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckAnnotation]
 
 pub async fn merge_check_details(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckDetail]
@@ -293,6 +295,12 @@ pub(all) enum IssueMutation {
   Comment(CommentBody)
   Close(@ids.Version[@ids.IssueEditTag])
   Reopen(@ids.Version[@ids.IssueEditTag])
+}
+
+pub struct MergeAcceptanceReport {
+  workflow : String
+  run_number : Int64
+  item : @v1.AcceptanceReportItem
 }
 
 pub(all) enum MergeActivation {

@@ -809,6 +809,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       []
     }
+    let acceptance_reports = if (tab == "discussion" || tab == "checks") &&
+      revision is Some(comparison) {
+      @collaboration.merge_check_acceptance_reports(pool, scope, mr, comparison)
+    } else {
+      []
+    }
     if revision is Some(revision) {
       if !revision.base_sha.is_empty() {
         commit_count = Some(@gitops.revision_commit_count(git_dir, revision)) catch {
@@ -1158,6 +1164,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         timeline_ranges~,
         diff_toolbar~,
         ci_annotations~,
+        acceptance_reports~,
         branches~,
         available_refs~,
         action_error~,

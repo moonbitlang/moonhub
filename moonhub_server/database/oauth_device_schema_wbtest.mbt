@@ -2,6 +2,7 @@
 async test "schema 89 installs moonhub-cli client and upgrades schema 88 cleanly" {
   let downgrade_sql =
     // language = SQL
+    #|DROP TABLE pipeline_acceptance_report;
     #|ALTER TABLE merge_queue_group DROP COLUMN batch_members;
     #|DROP INDEX merge_queue_entry_stack_root_idx;
     #|ALTER TABLE merge_queue_entry DROP COLUMN queued_at, DROP COLUMN bisect_sequential, DROP COLUMN bisect_round, DROP COLUMN bisect_group_id, DROP COLUMN stack_root_entry_id, DROP COLUMN queue_target_branch;

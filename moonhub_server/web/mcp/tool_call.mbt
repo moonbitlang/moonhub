@@ -81,6 +81,7 @@ priv enum RepositoryKind {
   GetRun
   WatchRun
   GetRunLogs
+  GetRunAcceptanceReports
   CreateIssue
   CommentIssue
   EditIssue
@@ -124,6 +125,7 @@ fn RepositoryKind::name(self : RepositoryKind) -> String {
     GetRun => "moonhub_get_run"
     WatchRun => "moonhub_watch_run"
     GetRunLogs => "moonhub_get_run_logs"
+    GetRunAcceptanceReports => "moonhub_get_run_acceptance_reports"
     CreateIssue => "moonhub_create_issue"
     CommentIssue => "moonhub_comment_issue"
     EditIssue => "moonhub_edit_issue"
@@ -209,6 +211,7 @@ priv enum RepositoryCall {
   ListRuns(Int64)
   GetRun(@v1.RunNumber)
   GetRunLogs(@v1.RunNumber, @v1.AttemptId, @v1.Cursor?)
+  GetRunAcceptanceReports(@v1.RunNumber, @v1.AttemptId?)
   CreateRun(String, String, @dispatch.SelectedJobs?, @dispatch.DispatchInputs?)
   RerunRun(@v1.RunNumber)
   CancelRun(@v1.RunNumber)
@@ -451,6 +454,15 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
             argument(args, "attempt"),
             if args.contains("after") {
               Some(argument(args, "after"))
+            } else {
+              None
+            },
+          )
+        GetRunAcceptanceReports =>
+          GetRunAcceptanceReports(
+            argument(args, "number"),
+            if args.contains("attempt") {
+              Some(argument(args, "attempt"))
             } else {
               None
             },

@@ -191,7 +191,10 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         if version <= 92L {
           install_rebase_approval_schema(tx)
         }
-        install_queue_batch_schema(tx)
+        if version <= 93L {
+          install_queue_batch_schema(tx)
+        }
+        install_acceptance_report_schema(tx)
         guard tx.execute(upgrade_sql, params=[database_schema_version, version]) ==
           1 else {
           raise @domain.BadRequest(
@@ -216,6 +219,7 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         install_collaborator_schema(tx)
         install_rebase_approval_schema(tx)
         install_queue_batch_schema(tx)
+        install_acceptance_report_schema(tx)
         ignore(
           tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
@@ -283,6 +287,13 @@ async fn install_rebase_approval_schema(tx : DbTransaction) -> Unit {
 async fn install_queue_batch_schema(tx : DbTransaction) -> Unit {
   tx.batch_execute(
     @fs.read_file(database_asset_path("db/postgres/migrate-93-to-94.sql")).text(),
+  )
+}
+
+///|
+async fn install_acceptance_report_schema(tx : DbTransaction) -> Unit {
+  tx.batch_execute(
+    @fs.read_file(database_asset_path("db/postgres/migrate-94-to-95.sql")).text(),
   )
 }
 
