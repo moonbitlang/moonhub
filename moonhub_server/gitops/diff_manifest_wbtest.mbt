@@ -286,6 +286,26 @@ async test "concurrent manifests do not share work across Git object modes" {
 }
 
 ///|
+async test "split_raw_and_numstat separates combined raw, rename, and binary numstat records cleanly" {
+  let a = "a".repeat(40)
+  let b = "b".repeat(40)
+  let raw_part = ":100644 100644 \{a} \{b} M\u{0000}:colon-name.txt\u{0000}:100644 100644 \{a} \{a} R100\u{0000}old.txt\u{0000}new.txt\u{0000}"
+  let numstat_part = "3\t1\t:colon-name.txt\u{0000}-\t-\t\u{0000}old.txt\u{0000}new.txt\u{0000}"
+  let combined = @utf8.encode(raw_part + numstat_part)
+  guard split_raw_and_numstat(combined) is Some((raw, numstat)) else {
+    fail("expected combined raw/numstat split")
+  }
+  assert_eq(raw, @utf8.encode(raw_part))
+  assert_eq(numstat, @utf8.encode(numstat_part))
+  let stats = parse_diff_numstat(numstat)
+  let full = parse_diff_files(raw, stats~)
+  assert_eq(full.summary.total_files, 2)
+  assert_eq(full.summary.additions, Some(3L))
+  assert_eq(full.summary.deletions, Some(1L))
+  assert_eq(full.summary.binary_files, 1)
+}
+
+///|
 test "diff identities hash byte-compatible positional arrays" {
   let options = diff_options()
   let examples : Array[(DiffIdentity, Json)] = [

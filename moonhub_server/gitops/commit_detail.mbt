@@ -13,35 +13,27 @@ pub struct CommitDetail {
 }
 
 ///|
-/// Pin the commit before looking up its branch labels. A moving ref or a
-/// failure to enumerate labels cannot change the comparison.
-pub async fn TreeHistory::commit_detail(
+priv struct CachedCommitMeta {
+  sha : String
+  base_sha : String
+  parents : Array[String]
+  author : String
+  committer : String?
+  date : String
+  message : String
+  message_truncated : Bool
+  bytes : Int32
+}
+
+///|
+async fn TreeHistory::load_commit_meta(
   self : TreeHistory,
   repo_id : @domain.RepositoryId,
   dir : String,
-  rev : String,
-) -> CommitDetail {
+  sha : String,
+) -> CachedCommitMeta {
   let missing = @domain.NotFound(message="commit not found")
-  let (sha, raw) = @async.with_timeout(5000, () => {
-    self.front_slots.acquire()
-    defer self.front_slots.release()
-    let sha = if valid_commit_sha(rev) {
-      rev
-    } else {
-      let resolved = browse_git(
-        dir,
-        [
-          "rev-parse",
-          "--verify",
-          "--quiet",
-          "--end-of-options",
-          rev + "^{commit}",
-        ],
-        128,
-      )
-      @utf8.decode(resolved).trim().to_owned()
-    }
-    guard valid_commit_sha(sha) else { raise missing }
+  let value = self.browse_query(CommitDetailKey(repo_id, sha), deferred=false, () => {
     let raw = browse_git(
       dir,
       [
@@ -57,37 +49,132 @@ pub async fn TreeHistory::commit_detail(
       ],
       2097152,
       keep_prefix=true,
+    ) catch {
+      DiffFailure(_) => raise missing
+      err => raise err
+    }
+    // A final NUL distinguishes an exact fit from a truncated message.
+    let truncated = !raw.has_suffix(b"\x00")
+    let fields = decode_git_preview(raw, truncated).split("\u{0}").collect()
+    guard fields
+      is [
+        hash,
+        parents_raw,
+        author,
+        email,
+        committer,
+        committer_email,
+        date,
+        message,
+        ..,
+      ] &&
+      hash == sha else {
+      raise missing
+    }
+    let parents = parents_raw
+      .split(" ")
+      .filter(p => !p.is_empty())
+      .map(p => p.to_owned())
+      .collect()
+    guard parents.all(valid_commit_sha) else { raise missing }
+    let base_sha = comparison_base(sha, parents.get(0))
+    let author_str = author.to_owned()
+    let committer_opt = distinct_committer(
+      author, email, committer, committer_email,
     )
-    (sha, raw)
-  }) catch {
-    DiffFailure(_) => raise missing
-    err => raise err
-  }
-  // A final NUL distinguishes an exact fit from a truncated message.
-  let truncated = !raw.has_suffix(b"\x00")
-  let fields = decode_git_preview(raw, truncated).split("\u{0}").collect()
-  guard fields
-    is [
-      hash,
+    let date_str = date.to_owned()
+    let message_str = message.to_owned()
+    let bytes = 128 +
+      browse_string_bytes(sha) +
+      browse_string_bytes(base_sha) +
+      parents.fold(init=32, (acc, p) => acc + browse_string_bytes(p)) +
+      browse_string_bytes(author_str) +
+      committer_opt.map(browse_string_bytes).unwrap_or(0) +
+      browse_string_bytes(date_str) +
+      browse_string_bytes(message_str)
+    CommitMeta({
+      sha,
+      base_sha,
       parents,
-      author,
-      email,
-      committer,
-      committer_email,
-      date,
-      message,
-      ..,
-    ] &&
-    hash == sha else {
-    raise missing
+      author: author_str,
+      committer: committer_opt,
+      date: date_str,
+      message: message_str,
+      message_truncated: fields.length() == 8,
+      bytes,
+    })
+  })
+  guard value is CommitMeta(meta) else {
+    abort("invalid commit detail cache value")
   }
-  let parents = parents
-    .split(" ")
-    .filter(p => !p.is_empty())
-    .map(p => p.to_owned())
-    .collect()
-  guard parents.all(valid_commit_sha) else { raise missing }
-  let branches = @async.with_timeout(5000, () => {
+  meta
+}
+
+///|
+/// Resolve (base_sha, commit_sha) for an immutable raw commit SHA, reusing
+/// cached commit metadata/parent lookups so repeated diff API calls do not
+/// spawn `git cat-file` on every request.
+pub async fn TreeHistory::commit_comparison(
+  self : TreeHistory,
+  repo_id : @domain.RepositoryId,
+  dir : String,
+  commit : String,
+) -> (String, String) {
+  guard valid_commit_sha(commit) else {
+    raise @domain.BadRequest(message="full commit SHA required")
+  }
+  if self.cached(CommitDetailKey(repo_id, commit)) is Some(CommitMeta(meta)) {
+    return (meta.base_sha, meta.sha)
+  }
+  let value = self.browse_query(
+    CommitParentKey(repo_id, commit),
+    deferred=false,
+    () => CommitParent(raw_commit_parent(dir, commit)),
+  )
+  guard value is CommitParent(parent) else {
+    abort("invalid commit parent cache value")
+  }
+  (comparison_base(commit, parent), commit)
+}
+
+///|
+/// Pin the commit before looking up its branch labels. A moving ref or a
+/// failure to enumerate labels cannot change the comparison.
+pub async fn TreeHistory::commit_detail(
+  self : TreeHistory,
+  repo_id : @domain.RepositoryId,
+  dir : String,
+  rev : String,
+) -> CommitDetail {
+  let missing = @domain.NotFound(message="commit not found")
+  let sha = if valid_commit_sha(rev) {
+    rev
+  } else {
+    @async.with_timeout(5000, () => {
+      self.front_slots.acquire()
+      defer self.front_slots.release()
+      let resolved = browse_git(
+        dir,
+        [
+          "rev-parse",
+          "--verify",
+          "--quiet",
+          "--end-of-options",
+          rev + "^{commit}",
+        ],
+        128,
+      )
+      @utf8.decode(resolved).trim().to_owned()
+    }) catch {
+      DiffFailure(_) => raise missing
+      err => raise err
+    }
+  }
+  guard valid_commit_sha(sha) else { raise missing }
+  let meta = self.load_commit_meta(repo_id, dir, sha)
+  // Optional branch labels run on deferred slots with a short budget so a slow
+  // branch scan degrades gracefully without stalling foreground browsing.
+  let branches = @async.with_timeout(1000, () => {
     self.branch_labels(repo_id, dir, sha)
   }) catch {
     err if @async.is_being_cancelled() => raise err
@@ -98,14 +185,14 @@ pub async fn TreeHistory::commit_detail(
     ignore(branches.pop())
   }
   {
-    sha,
-    base_sha: comparison_base(sha, parents.get(0)),
-    parents,
-    author: author.to_owned(),
-    committer: distinct_committer(author, email, committer, committer_email),
-    date: date.to_owned(),
-    message: message.to_owned(),
-    message_truncated: fields.length() == 8,
+    sha: meta.sha,
+    base_sha: meta.base_sha,
+    parents: meta.parents.copy(),
+    author: meta.author,
+    committer: meta.committer,
+    date: meta.date,
+    message: meta.message,
+    message_truncated: meta.message_truncated,
     branches,
     branches_truncated,
   }
@@ -193,7 +280,7 @@ async fn TreeHistory::branch_labels(
   dir : String,
   sha : String,
 ) -> Array[String] {
-  let value = self.browse_query(BranchTips(repo_id), deferred=false, () => {
+  let value = self.browse_query(BranchTips(repo_id), deferred=true, () => {
     let expires_at = @async.now() + 5000L
     // One extra byte distinguishes an oversized snapshot from an exact fit.
     let raw = browse_git(
@@ -216,8 +303,8 @@ async fn TreeHistory::branch_labels(
     }
     return group.names.copy()
   }
-  self.front_slots.acquire()
-  defer self.front_slots.release()
+  self.slots.acquire()
+  defer self.slots.release()
   let output = browse_git(
     dir,
     [

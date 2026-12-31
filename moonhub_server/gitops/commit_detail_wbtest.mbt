@@ -80,7 +80,7 @@ async test "concurrent branch lookups share one snapshot until expiry and never 
     )
     let key = BranchTips(@domain.RepositoryId::new(1L))
     for _ in 0..<4 {
-      history.front_slots.acquire()
+      history.slots.acquire()
     }
     @async.with_task_group(group => {
       let first = group.spawn(() => {
@@ -101,7 +101,7 @@ async test "concurrent branch lookups share one snapshot until expiry and never 
         }
       })
       for _ in 0..<4 {
-        history.front_slots.release()
+        history.slots.release()
       }
       assert_eq(first.wait(), ["master"])
       let names = second.wait()
@@ -258,5 +258,31 @@ async test "commit detail distinguishes the final NUL at the read limit from one
       assert_eq(detail.message.length(), message.length())
       assert_eq(detail.message_truncated, extra == 1)
     }
+  })
+}
+
+///|
+async test "commit_detail and commit_comparison serve warm SHA hits without front_slots" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let history = TreeHistory::new()
+    let repo_id = @domain.RepositoryId::new(1L)
+    let base = branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(
+      dir, "feature", base, "cached commit\n",
+    )
+    let warm_detail = history.commit_detail(repo_id, dir, head)
+    assert_eq(warm_detail.sha, head)
+    assert_eq(warm_detail.base_sha, base)
+    for _ in 0..<4 {
+      assert_true(history.front_slots.try_acquire())
+    }
+    defer (for _ in 0..<4 {
+      history.front_slots.release()
+    })
+    // Warm commit_detail and commit_comparison must not acquire front_slots.
+    let cached_detail = history.commit_detail(repo_id, dir, head)
+    assert_eq(cached_detail.sha, head)
+    assert_eq(cached_detail.message, warm_detail.message)
+    assert_eq(history.commit_comparison(repo_id, dir, head), (base, head))
   })
 }

@@ -528,7 +528,22 @@ pub fn normalize_route_template(path : StringView) -> String {
       match section {
         "blob" | "tree" | "raw" | "blame" | "compare" | "attachments" =>
           "/:owner/:repo/\{section}/*"
-        "commit" => "/:owner/:repo/commit/:sha"
+        "commit" =>
+          match rest {
+            [_] => "/:owner/:repo/commit/:sha"
+            [_, "diff"] => "/:owner/:repo/commit/:sha/diff"
+            [_, "diff", "files"] => "/:owner/:repo/commit/:sha/diff/files"
+            _ => "/:owner/:repo/commit/*"
+          }
+        "-" =>
+          match rest {
+            ["browse", "refs"] => "/:owner/:repo/-/browse/refs"
+            ["browse", _, "count"] => "/:owner/:repo/-/browse/:sha/count"
+            ["browse", _, "history"] => "/:owner/:repo/-/browse/:sha/history"
+            ["browse", _, "files"] => "/:owner/:repo/-/browse/:sha/files"
+            ["browse", ..] => "/:owner/:repo/-/browse/*"
+            _ => "/:owner/:repo/-/*"
+          }
         "commits" =>
           if rest.is_empty() {
             "/:owner/:repo/commits"

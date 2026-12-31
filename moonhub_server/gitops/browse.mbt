@@ -42,7 +42,77 @@ priv struct BrowseRef {
 }
 
 ///|
-async fn browse_refs(dir : String) -> Array[BrowseRef] {
+priv struct BrowseRefIndex {
+  refs : Array[BrowseRef]
+  heads : Map[String, BrowseRef]
+  tags : Map[String, BrowseRef]
+  head : BrowseRef?
+  choices : Array[(String, String)]
+  prefix_dirs : Set[String]
+  bytes : Int32
+}
+
+///|
+fn record_ref_prefixes(prefix_dirs : Set[String], name : String) -> Unit {
+  let mut offset = 0
+  while offset < name.length() {
+    match name[offset:].find("/") {
+      Some(rel) => {
+        let end = offset + rel
+        if end > 0 {
+          prefix_dirs.insert(name[:end].to_owned())
+        }
+        offset = end + 1
+      }
+      None => break
+    }
+  }
+}
+
+///|
+fn build_browse_ref_index(refs : Array[BrowseRef]) -> BrowseRefIndex {
+  let heads : Map[String, BrowseRef] = Map([])
+  let tags : Map[String, BrowseRef] = Map([])
+  let prefix_dirs : Set[String] = Set([])
+  let mut head : BrowseRef? = None
+  for item in refs {
+    record_ref_prefixes(prefix_dirs, item.name)
+    if item.full.has_prefix("refs/heads/") {
+      heads[item.name] = item
+      if item.head {
+        head = Some(item)
+      }
+    } else {
+      tags[item.name] = item
+    }
+  }
+  let choices = refs.map(item => {
+    let prefix = if item.full.has_prefix("refs/heads/") {
+      "Branch: "
+    } else {
+      "Tag: "
+    }
+    (qualified_picker_rev(item, tags), prefix + item.name)
+  })
+  let mut bytes = 256 + 16 * refs.capacity() + 16 * choices.capacity()
+  for item in refs {
+    bytes += 96 +
+      browse_string_bytes(item.full) +
+      browse_string_bytes(item.name) +
+      browse_string_bytes(item.oid) +
+      item.sha.map(browse_string_bytes).unwrap_or(0)
+  }
+  for pair in choices {
+    bytes += 32 + browse_string_bytes(pair.0) + browse_string_bytes(pair.1)
+  }
+  for dir in prefix_dirs {
+    bytes += 32 + browse_string_bytes(dir)
+  }
+  { refs, heads, tags, head, choices, prefix_dirs, bytes, }
+}
+
+///|
+async fn browse_refs(dir : String) -> BrowseRefIndex {
   let raw = browse_git(
     dir,
     [
@@ -74,7 +144,7 @@ async fn browse_refs(dir : String) -> Array[BrowseRef] {
       head: head == "*",
     })
   }
-  refs
+  build_browse_ref_index(refs)
 }
 
 ///|
@@ -189,10 +259,10 @@ async fn browse_refs_fingerprint(dir : String) -> String? {
     }
     guard packed_kind is Regular else { return None }
     let packed_size = @fs.file_size(packed_path) catch { _ => return None }
-    if packed_size <= 262144L {
+    if packed_size <= 65536L {
       let data = @fs.read_file(packed_path) catch { _ => return None }
       let packed_bytes = data.binary()
-      guard packed_bytes.length().to_int64() <= 262144L else { return None }
+      guard packed_bytes.length().to_int64() <= 65536L else { return None }
       hasher.update(b"P\x00")
       hasher.update(packed_bytes)
       hasher.update(b"\x00")
@@ -238,7 +308,7 @@ async fn browse_refs_fingerprint(dir : String) -> String? {
 async fn TreeHistory::load_browse_refs(
   self : TreeHistory,
   dir : String,
-) -> Array[BrowseRef] {
+) -> BrowseRefIndex {
   match browse_refs_fingerprint(dir) {
     Some(fingerprint) => {
       let value = self.browse_query(
@@ -246,10 +316,10 @@ async fn TreeHistory::load_browse_refs(
         deferred=false,
         () => Refs(browse_refs(dir)),
       )
-      guard value is Refs(refs) else {
+      guard value is Refs(index) else {
         abort("invalid browse refs cache value")
       }
-      refs
+      index
     }
     None => {
       self.front_slots.acquire()
@@ -285,29 +355,11 @@ fn qualified_picker_rev(
 }
 
 ///|
-fn browse_ref_choices(refs : Array[BrowseRef]) -> Array[(String, String)] {
-  let tags : Map[String, BrowseRef] = Map([])
-  for item in refs {
-    if !item.full.has_prefix("refs/heads/") {
-      tags[item.name] = item
-    }
-  }
-  refs.map(item => {
-    let prefix = if item.full.has_prefix("refs/heads/") {
-      "Branch: "
-    } else {
-      "Tag: "
-    }
-    (qualified_picker_rev(item, tags), prefix + item.name)
-  })
-}
-
-///|
 pub async fn TreeHistory::refs(
   self : TreeHistory,
   dir : String,
 ) -> Array[(String, String)] {
-  @async.with_timeout(5000, () => browse_ref_choices(self.load_browse_refs(dir)))
+  @async.with_timeout(5000, () => self.load_browse_refs(dir).choices)
 }
 
 ///|
@@ -344,20 +396,11 @@ pub async fn TreeHistory::revision(
   path~ : String = "",
 ) -> BrowseRevision {
   @async.with_timeout(5000, () => {
-    let refs = self.load_browse_refs(dir)
-    let heads : Map[String, BrowseRef] = Map([])
-    let tags : Map[String, BrowseRef] = Map([])
-    let mut head = None
-    for item in refs {
-      if item.full.has_prefix("refs/heads/") {
-        heads[item.name] = item
-        if item.head {
-          head = Some(item)
-        }
-      } else {
-        tags[item.name] = item
-      }
-    }
+    let index = self.load_browse_refs(dir)
+    let refs = index.refs
+    let heads = index.heads
+    let tags = index.tags
+    let head = index.head
     let picker_rev = item => qualified_picker_rev(item, tags)
     let (default_rev, default_sha, head_sha) = if head is Some(item) {
       (picker_rev(item), item.sha, item.sha)
@@ -394,22 +437,25 @@ pub async fn TreeHistory::revision(
     }
     if fixed != Some(rev) && !path.is_empty() {
       let combined = rev + "/" + path
-      // A short branch name can itself start with refs/heads/ or refs/tags/.
-      let qualified = combined.has_prefix("refs/") &&
-        refs
-        .iter()
-        .any(item => {
-          combined == item.full || combined.has_prefix(item.full + "/")
-        })
-      for item in refs {
-        let name = if qualified { item.full } else { item.name }
-        guard name.length() > rev.length() else { continue }
-        if combined == name {
-          rev = name
-          resolved_path = ""
-        } else if combined.has_prefix(name + "/") {
-          rev = name
-          resolved_path = combined[name.length() + 1:].to_owned()
+      // Skip scanning all refs when neither rev is a known slash-ref prefix nor
+      // combined starts with refs/.
+      if combined.has_prefix("refs/") || index.prefix_dirs.contains(rev) {
+        let qualified = combined.has_prefix("refs/") &&
+          refs
+          .iter()
+          .any(item => {
+            combined == item.full || combined.has_prefix(item.full + "/")
+          })
+        for item in refs {
+          let name = if qualified { item.full } else { item.name }
+          guard name.length() > rev.length() else { continue }
+          if combined == name {
+            rev = name
+            resolved_path = ""
+          } else if combined.has_prefix(name + "/") {
+            rev = name
+            resolved_path = combined[name.length() + 1:].to_owned()
+          }
         }
       }
     }
@@ -452,20 +498,23 @@ pub async fn TreeHistory::revision(
     guard sha is Some(_) || (rev == default_rev && default_sha is None) else {
       raise @domain.NotFound(message="revision not found")
     }
-    let choices = browse_ref_choices(refs)
-    let ambiguous = refs
+    let ambiguous = if rev.has_prefix("refs/") {
+      refs
       .iter()
       .any(item => {
         item.name.has_prefix(rev + "/") ||
         item.full.has_prefix(rev + "/") ||
-        (rev.has_prefix("refs/") && rev.has_prefix(item.full + "/"))
-      }) ||
+        rev.has_prefix(item.full + "/")
+      })
+    } else {
+      index.prefix_dirs.contains(rev) ||
       (rev.find("/") is Some(slash) && valid_commit_sha(rev[:slash].to_owned()))
+    }
     {
       rev,
       path: resolved_path,
       sha,
-      refs: choices,
+      refs: index.choices,
       selected_default_branch: if head is Some(branch) &&
         branch.sha is Some(oid) &&
         sha == Some(oid) &&
@@ -650,14 +699,20 @@ pub async fn TreeHistory::search_files(
     }
     return (matches, truncated)
   }
-  let matches = []
-  let search_truncated = @async.with_timeout(5000, () => {
-    self.slots.acquire()
-    defer self.slots.release()
-    search_blob_paths(dir, tree, needle, matches)
-  }) catch {
+  let value = self.browse_query(
+    FileSearch(repo_id, tree, needle),
+    deferred=true,
+    () => {
+      let matches = []
+      let search_truncated = search_blob_paths(dir, tree, needle, matches)
+      Files(matches, search_truncated)
+    },
+  ) catch {
     err if @async.is_being_cancelled() => raise err
-    _ => true
+    _ => Files([], true)
+  }
+  guard value is Files(matches, search_truncated) else {
+    abort("invalid file search cache value")
   }
   (matches, search_truncated)
 }

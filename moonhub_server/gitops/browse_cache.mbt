@@ -5,9 +5,12 @@ priv enum BrowseKey {
   CommitList(String, String)
   BranchTips(@domain.RepositoryId)
   Commit(@domain.RepositoryId, String)
+  CommitDetailKey(@domain.RepositoryId, String)
+  CommitParentKey(@domain.RepositoryId, String)
   Count(@domain.RepositoryId, String)
   Directory(@domain.RepositoryId, String)
   FileIndex(@domain.RepositoryId, String)
+  FileSearch(@domain.RepositoryId, String, String)
   Preview(@domain.RepositoryId, String, Int32, Int32?)
   HistoryBatch(@domain.RepositoryId, String, String)
   HistoryPath(@domain.RepositoryId, String, String)
@@ -15,10 +18,12 @@ priv enum BrowseKey {
 
 ///|
 priv enum BrowseValue {
-  Refs(Array[BrowseRef])
+  Refs(BrowseRefIndex)
   Commits(Array[CommitInfo])
   Tips(BranchSnapshot)
   Summary(BrowseCommit)
+  CommitMeta(CachedCommitMeta)
+  CommitParent(String?)
   CommitCount(Int64)
   Entries(Array[TreeEntry])
   Files(Array[String], Bool)
@@ -85,10 +90,14 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
     CommitList(dir, sha) => browse_string_bytes(dir) + browse_string_bytes(sha)
     BranchTips(_) => 0
     Commit(_, oid)
+    | CommitDetailKey(_, oid)
+    | CommitParentKey(_, oid)
     | Count(_, oid)
     | Directory(_, oid)
     | FileIndex(_, oid)
     | Preview(_, oid, _, _) => browse_string_bytes(oid)
+    FileSearch(_, tree, needle) =>
+      browse_string_bytes(tree) + browse_string_bytes(needle)
     HistoryBatch(_, sha, path) | HistoryPath(_, sha, path) =>
       browse_string_bytes(sha) + browse_string_bytes(path)
   })
@@ -97,15 +106,7 @@ fn BrowseKey::retained_bytes(self : BrowseKey) -> Int32 {
 ///|
 fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
   match self {
-    Refs(items) =>
-      items.fold(init=64 + 8 * items.capacity(), (size, item) => {
-        size +
-        64 +
-        browse_string_bytes(item.full) +
-        browse_string_bytes(item.name) +
-        browse_string_bytes(item.oid) +
-        item.sha.map(browse_string_bytes).unwrap_or(0)
-      })
+    Refs(index) => index.bytes
     Commits(items) =>
       items.fold(init=64 + 8 * items.capacity(), (size, item) => {
         size +
@@ -125,6 +126,8 @@ fn BrowseValue::retained_bytes(self : BrowseValue) -> Int32 {
       browse_string_bytes(item.commit.subject) +
       browse_string_bytes(item.commit.date) +
       browse_string_bytes(item.tree)
+    CommitMeta(meta) => meta.bytes
+    CommitParent(parent) => 32 + parent.map(browse_string_bytes).unwrap_or(0)
     CommitCount(_) | Text(None) | PathHistory(None) => 32
     Text(Some(text)) => browse_string_bytes(text)
     PathHistory(Some(item)) => item.retained_bytes()
