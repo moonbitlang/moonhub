@@ -267,17 +267,7 @@ pub async fn approved_source(
   let sql =
     // language = SQL
     #|SELECT a.user_id
-    #|FROM merge_execution_approval a
-    #|JOIN merge_request m ON m.id = a.merge_request_id AND m.target_branch = a.target_branch
-    #|  AND m.check_generation = a.generation AND m.head_sha = a.source_sha
-    #|JOIN "user" u ON u.id = a.user_id
-    #|LEFT JOIN team_member tm ON tm.user_id = u.id
-    #|  AND tm.team_id = $1
-    #|WHERE a.merge_request_id = $2
-    #|  AND a.generation = $3
-    #|  AND a.source_sha = $4
-    #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+    $|\{approved_execution_from_sql}
     #|LIMIT 1
   reader
   .query_opt(sql, params=[team, merge_id, check_generation, source])

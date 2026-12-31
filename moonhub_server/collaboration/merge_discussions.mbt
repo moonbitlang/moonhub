@@ -77,7 +77,7 @@ async fn load_merge_discussions(
   timeline_roots : Array[Int64]?,
 ) -> Array[MergeDiscussion] {
   require_discussion_access(pool, scope, actor, mr, false)
-  guard page > 0L && page <= 100000L else {
+  guard page > 0L && page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid discussion page")
   }
   guard ["all", "unresolved", "resolved"].contains(filter) else {

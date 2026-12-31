@@ -64,7 +64,17 @@ async test "indexed content authorization matches readable archive consumers and
   @db_test.with_ssh_test_db(pool => {
     let matrix = @db_test.archive_read_matrix(pool)
     for (sha, readable) in matrix {
-      assert_eq(readable, !"45abe".contains(sha[:1].to_owned()), msg=sha)
+      let private_pin = if sha.has_prefix("14") {
+        true
+      } else if sha.has_prefix("10") ||
+        sha.has_prefix("11") ||
+        sha.has_prefix("12") ||
+        sha.has_prefix("13") {
+        false
+      } else {
+        "45abe".contains(sha[:1].to_owned())
+      }
+      assert_eq(readable, !private_pin, msg=sha)
       for id in [1L, 2L] {
         let found = @repo_db.find_pull_request_commit(
           pool,

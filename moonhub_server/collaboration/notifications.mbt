@@ -85,10 +85,10 @@ pub async fn inbox_items(
 ) -> Array[InboxItem] {
   guard ["unread", "all", "reviews", "assigned"].contains(filter) &&
     page > 0L &&
-    page <= 100000L else {
+    page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid inbox filter or page")
   }
-  @store.inbox(pool, actor.id, (page - 1L) * 50L, filter).map(
+  @store.inbox(pool, actor.id, (page - 1L) * @domain.fixed_page_size, filter).map(
     InboxItem::from_record,
   )
 }

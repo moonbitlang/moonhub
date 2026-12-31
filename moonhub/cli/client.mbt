@@ -169,7 +169,9 @@ fn rejected_response(status : Int32, body : Json) -> CliError {
     403 => "forbidden"
     404 => "not_found"
     409 => "conflict"
+    413 => "limit_exceeded"
     429 => "rate_limited"
+    503 => "service_unavailable"
     _ => "http_error"
   }
   let standard : @v1.ErrorResponse? = Some(decode_response(body)) catch {

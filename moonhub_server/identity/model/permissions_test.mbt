@@ -21,6 +21,11 @@ test "SSH and git writes do not confer delegation and execute does not confer me
   assert_false(keys.can_delegate())
   let execute = @model.TokenPermissions::parse("execute").unwrap()
   assert_true(execute.allows("write"))
+  assert_true(execute.allows_permission(Write))
   assert_false(execute.allows("merge"))
+  assert_false(execute.allows_permission(Merge))
   assert_false(execute.allows("git:write"))
+  assert_false(execute.allows("unknown"))
+  assert_true(@model.Permission::parse("git:write") == Some(GitWrite))
+  assert_true(@model.Permission::parse("invalid") is None)
 }

@@ -12,6 +12,14 @@ import {
 // Values
 pub fn[T : WriteRequest] decode_request(@json.Json) -> T raise Failure
 
+pub let default_per_page : Int64
+
+pub let fixed_page_size : Int64
+
+pub let max_page : Int64
+
+pub let max_per_page : Int64
+
 pub fn[T, U] patch(Nullable[T]?, (T) -> U) -> @moonhub_shared_types.Patch[U]
 
 // Errors

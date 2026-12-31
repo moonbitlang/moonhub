@@ -22,6 +22,19 @@ pub fn Permission::key(self : Permission) -> String {
 }
 
 ///|
+pub fn Permission::parse(key : String) -> Permission? {
+  match key {
+    "read" => Some(Read)
+    "write" => Some(Write)
+    "execute" => Some(Execute)
+    "merge" => Some(Merge)
+    "ssh" => Some(Ssh)
+    "git:write" => Some(GitWrite)
+    _ => None
+  }
+}
+
+///|
 pub fn Permission::ordered() -> Array[Permission] {
   [Read, Write, Execute, Merge, Ssh, GitWrite]
 }
@@ -59,14 +72,25 @@ pub fn TokenPermissions::can_delegate(self : TokenPermissions) -> Bool {
 }
 
 ///|
+pub fn TokenPermissions::allows_permission(
+  self : TokenPermissions,
+  required : Permission,
+) -> Bool {
+  match required {
+    Read => self.can_delegate() || self.values.contains(Ssh)
+    Write => self.values.any(value => value is (Write | Execute | Merge))
+    _ => self.values.contains(required)
+  }
+}
+
+///|
 pub fn TokenPermissions::allows(
   self : TokenPermissions,
   required : String,
 ) -> Bool {
-  match required {
-    "read" => self.can_delegate() || self.values.contains(Ssh)
-    "write" => self.values.any(value => value is (Write | Execute | Merge))
-    _ => self.values.any(value => value.key() == required)
+  match Permission::parse(required) {
+    Some(permission) => self.allows_permission(permission)
+    None => false
   }
 }
 

@@ -1436,17 +1436,29 @@ pub async fn archive_read_matrix(
     #|UPDATE merge_request SET head_sha=repeat('6',40),target_sha=repeat('7',40),merge_base_sha=repeat('8',40);
     #|INSERT INTO merge_activity(merge_request_id,actor_id,kind,version,head_sha,merge_tree_sha)
     #|VALUES (1,1,'updated',1,repeat('9',40),repeat('a',40)),(1,1,'comment',1,repeat('b',40),NULL);
-    #|UPDATE merge_discussion SET anchor=json_build_object('head_sha',repeat('c',40),'base_sha',repeat('d',40))::text,
+    #|UPDATE merge_discussion SET anchor=json_build_object('head_sha',repeat('c',40),'base_sha',repeat('d',40),'commit_sha','10'||repeat('a',38))::text,
     #| display_anchor=json_build_object('head_sha',repeat('e',40))::text;
     #|INSERT INTO merge_review(merge_request_id,user_id,commit_sha,merge_base_sha,target_branch,decision)
     #|VALUES(1,1,repeat('f',40),repeat('0',40),'master','commented');
+    #|ALTER TABLE merge_legacy_range DISABLE TRIGGER seal_merge_ranges;
+    #|INSERT INTO merge_legacy_range(merge_request_id,version,source_sha,target_sha,target_branch,base_sha,merge_tree,block_reason)
+    #|VALUES(1,99,'11'||repeat('b',38),'12'||repeat('c',38),'master','13'||repeat('d',38),'14'||repeat('e',38),'');
+    #|ALTER TABLE merge_legacy_range ENABLE TRIGGER seal_merge_ranges;
   let expected =
     // language = SQL
     #|SELECT sha, EXISTS(SELECT FROM merge_archive_consumer a
     #| WHERE a.repository_id=1 AND a.readable AND a.sha=s.sha) OR
     #| EXISTS(SELECT FROM merge_request m WHERE m.repository_id=1
     #| AND s.sha IN (m.head_sha,m.merge_base_sha,m.target_sha)) AS readable
-    #|FROM (SELECT repeat(to_hex(i),40) AS sha FROM generate_series(0,15) i) s
+    #|FROM (
+    #|  SELECT repeat(to_hex(i),40) AS sha FROM generate_series(0,15) i
+    #|  UNION ALL VALUES
+    #|    ('10'||repeat('a',38)),
+    #|    ('11'||repeat('b',38)),
+    #|    ('12'||repeat('c',38)),
+    #|    ('13'||repeat('d',38)),
+    #|    ('14'||repeat('e',38))
+    #|) s
   client.batch_execute(seed)
   client
   .query_all(expected)

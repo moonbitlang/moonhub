@@ -20,15 +20,18 @@ pub async fn inbox_groups(
 ) -> Array[InboxGroup] {
   guard ["unread", "all", "reviews", "assigned"].contains(filter) &&
     page > 0L &&
-    page <= 100000L else {
+    page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid inbox filter or page")
   }
   let items = if filter == "reviews" || filter == "assigned" {
     inbox_items(pool, actor, filter, page)
   } else {
-    @store.group_inbox(pool, actor.id, filter, (page - 1L) * 50L).map(
-      InboxItem::from_record,
-    )
+    @store.group_inbox(
+      pool,
+      actor.id,
+      filter,
+      (page - 1L) * @domain.fixed_page_size,
+    ).map(InboxItem::from_record)
   }
   if items.is_empty() {
     return []
