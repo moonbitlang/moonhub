@@ -483,10 +483,10 @@ async fn render_blob(
         b <+ ">\{entry.name}</a>"
       }
       b <+
-        "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden>Copy path</button>"
+        "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden disabled>Copy path</button>"
       if content is Some(_) {
         b <+
-          "<button class=\"secondary-button\" type=\"button\" data-copy-file hidden>Copy text</button>"
+          "<button class=\"secondary-button\" type=\"button\" data-copy-file hidden disabled>Copy text</button>"
       }
       b <+
         "<a class=\"button-link secondary-button\" href=\"\{@web_ui.repo_link(repo)}/blob/\{sha}/\{@web_context.url_escape_path(path)}?download=1\" download>Download file</a><span data-copy-status role=\"status\"></span></div>"
@@ -499,14 +499,18 @@ async fn render_blob(
         b <+
           "<div class=\"file-preview-tabs\" hidden><button class=\"secondary-button\" type=\"button\" data-file-tab=\"preview\" aria-pressed=\"true\">Preview</button><button class=\"secondary-button\" type=\"button\" data-file-tab=\"code\" aria-pressed=\"false\">Code</button></div><section class=\"markdown-body file-markdown-preview\" data-file-preview>\{@web_ui.markdown(content, repo=Some(repo))}</section>"
       }
+      let lines = content.split("\n").collect()
+      let line_number_digits = lines.length().to_string().length()
       b <+
-        "<div data-file-code><moonhub-file-view><span data-file-name hidden>\{path}</span><pre data-file-content><code>"
-      for i, line in content.split("\n").collect() {
+        "<div data-file-code><moonhub-file-view><span data-file-name hidden>\{path}</span><div class=\"diff-controls file-view-controls\"><label class=\"checkbox-field\"><input type=\"checkbox\" data-file-wrap checked>Wrap lines</label></div><div class=\"file-code-stage\" style=\"--file-line-number-width:\{line_number_digits.to_string()}ch\"><pre data-file-content><code>"
+      for i, line in lines {
+        let num = (i + 1).to_string()
+        let text = line.strip_suffix("\r").unwrap_or(line).to_owned()
         b <+
-          "<span class=\"code-line\" id=\"L\{(i + 1).to_string()}\"><a class=\"line-number\" href=\"#L\{(i + 1).to_string()}\" aria-label=\"Line \{(i + 1).to_string()}\">\{(i + 1).to_string()}</a>\{line.to_owned()}</span>"
+          "<span class=\"code-line\" id=\"L\{num}\"><a class=\"line-number\" href=\"#L\{num}\" aria-label=\"Line \{num}\">\{num}</a><span class=\"code-line-text\">\{text}</span></span>"
       }
       b <+
-        "</code></pre><pre data-file-source hidden>\{content}</pre></moonhub-file-view></div></div></div>"
+        "</code></pre></div><pre data-file-source hidden>\{content}</pre></moonhub-file-view></div></div></div>"
     }),
     head_end=@web_assets.repository_assets_head(asset_path_map, code_view=true),
     current_user~,

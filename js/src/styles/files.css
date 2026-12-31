@@ -367,6 +367,20 @@ moonhub-commit-diff pre[hidden], moonhub-file-view pre[hidden], moonhub-file-vie
   background: var(--color-nav-hover);
   font-weight: 600;
 }
+.file-code-stage {
+  position: relative;
+  min-width: 0;
+}
+.moonhub-file-view {
+  --diffs-min-number-column-width: var(--file-line-number-width);
+}
+.moonhub-file-view[data-preparing="true"] {
+  position: absolute;
+  inset: 0 0 auto 0;
+  width: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
 .file-content :is(pre[data-file-content], .moonhub-code-view-frame) { border: 0; border-radius: 0; }
 .file-toolbar {
   display: flex;
@@ -377,19 +391,68 @@ moonhub-commit-diff pre[hidden], moonhub-file-view pre[hidden], moonhub-file-vie
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
 }
-.file-toolbar > code { flex: 1; overflow-wrap: anywhere; }
+.file-toolbar > code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+html[data-file-toolbar-reserved] .file-toolbar > button[hidden]:is([data-copy-path], [data-copy-file]) {
+  display: inline-flex !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (max-width: 600px) {
+  .file-toolbar > code {
+    flex: 0 0 100%;
+  }
+}
 .file-preview-tabs { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--color-border); }
 .file-preview-tabs [aria-pressed=true] { background: var(--color-accent-soft); color: var(--color-accent); }
-pre[data-file-content] > code { display: block; width: max-content; min-width: 100%; }
-.code-line { display: block; min-height: 1.5em; white-space: pre; }
+pre[data-file-content] {
+  padding: 8px 0;
+  overflow-x: clip;
+  background: var(--color-surface);
+  color: #24292e;
+  font: 13px/20px var(--font-code-view);
+  tab-size: 2;
+}
+pre[data-file-content] > code {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  overflow-wrap: normal;
+}
+.code-line {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  min-height: 20px;
+}
 .code-line:target { background: var(--color-warning-soft); }
 pre[data-file-content] .line-number {
-  display: inline-block;
-  width: 4em;
-  padding-right: 1em;
+  box-sizing: content-box;
+  display: block;
+  min-width: var(--file-line-number-width, 3ch);
+  padding: 0 1ch 0 2ch;
+  border-right: 2px solid transparent;
   color: var(--color-muted);
   text-align: right;
+  text-decoration: none;
   user-select: none;
+}
+pre[data-file-content] .code-line-text {
+  display: block;
+  min-width: 0;
+  padding-inline: 1ch;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+moonhub-file-view:has([data-file-wrap]:not(:checked)) pre[data-file-content] {
+  overflow-x: auto;
+}
+moonhub-file-view:has([data-file-wrap]:not(:checked)) pre[data-file-content] > code {
+  width: max-content;
+  min-width: 100%;
+}
+moonhub-file-view:has([data-file-wrap]:not(:checked)) pre[data-file-content] .code-line-text {
+  white-space: pre;
+  word-break: normal;
 }
 @media (max-width: 900px) {
   .file-workspace { grid-template-columns: minmax(0, 1fr); }

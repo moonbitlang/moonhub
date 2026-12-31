@@ -1,3 +1,11 @@
+/* Metric-matched local fallback so code gutters and columns do not jump horizontally
+ * before M PLUS Code Latin (0.5em advance width vs 0.6em system monospace) swaps in. */
+@font-face {
+  font-family: "M PLUS Code Latin Fallback";
+  src: local("SF Mono"), local("Menlo"), local("Consolas"), local("Liberation Mono"), local("DejaVu Sans Mono"), local("Courier New");
+  size-adjust: 83.33%;
+}
+
 /* Self-hosted M PLUS Code Latin (SIL Open Font License 1.1; see ../fonts/OFL.txt).
  * Only downloaded by browsers on pages that render code using this family. */
 @font-face {
