@@ -66,15 +66,11 @@ async fn stream_commit_detail(
   git_dir : String,
   commit : String,
 ) -> Unit {
-  let args = @gitops.git_args(
-    git_dir,
-    [
-      "show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", "--diff-algorithm=histogram",
-      "--diff-merges=first-parent", "--patch", "--find-renames", "--src-prefix=a/",
-      "--dst-prefix=b/", "--date=iso-strict", commit, "--",
-    ],
-    object_mode=RawObjects,
-  )
+  let args = @gitops.git_args(git_dir, [
+    "show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", "--diff-algorithm=histogram",
+    "--diff-merges=first-parent", "--patch", "--find-renames", "--src-prefix=a/",
+    "--dst-prefix=b/", "--date=iso-strict", commit, "--",
+  ])
   @async.with_task_group(group => {
     let (reader, writer) = @process.read_from_process()
     defer reader.close()

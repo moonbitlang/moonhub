@@ -10,13 +10,7 @@ async test "structured commit view pins the current file while pagination clears
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let dir = repo.git_dir(root)
       let (base, head) = @test_support.structured_diff_fixture(dir)
-      let manifest = executor.manifest(
-        dir,
-        base,
-        head,
-        page=2,
-        object_mode=RawObjects,
-      )
+      let manifest = executor.manifest(dir, base, head, page=2)
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
@@ -67,7 +61,7 @@ async test "structured commit view pins the current file while pagination clears
 }
 
 ///|
-async test "commit diff pages and JSON bypass replacement-aware manifest and file caches" {
+async test "commit diff pages and JSON reuse raw caches after replacement refs are added" {
   let executor = @gitops.DiffExecutor::new(
     worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
   )
@@ -100,19 +94,15 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
         ])
         .trim()
         .to_owned()
-      ignore(@gitops.run_git(dir, ["replace", head, replacement]))
-      ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
-
       let cached = executor.manifest(dir, base, head, page=2)
-      assert_true(
-        cached.files.iter().any(f => f.new_path == "z-replacement-only.txt"),
-      )
       let id = cached.files
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
         .unwrap().id
       let cached_file = executor.file(dir, cached, id, @gitops.diff_options())
-      assert_true(Json(cached_file).stringify().contains("Replacement source"))
+      ignore(@gitops.run_git(dir, ["replace", head, replacement]))
+      ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
+      let completed = executor.completed
 
       let url = "/alice/demo/commit/\{head}"
       let selected = "&file_id=" + id
@@ -160,7 +150,7 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
         assert_false(
           manifest.files.iter().any(f => f.new_path == "z-replacement-only.txt"),
         )
-        assert_true(manifest.comparison_id != cached.comparison_id)
+        assert_eq(manifest.comparison_id, cached.comparison_id)
         assert_true(html_manifest.contains(manifest.comparison_id))
         assert_true(html_file.contains(manifest.comparison_id))
       }
@@ -184,7 +174,8 @@ async test "commit diff pages and JSON bypass replacement-aware manifest and fil
       assert_eq(file_id, id)
       assert_true(body.contains("\"text\":\"after\""))
       assert_false(body.contains("Replacement source"))
-      assert_true(document_id != cached_file.document_id)
+      assert_eq(document_id, cached_file.document_id)
+      assert_eq(executor.completed, completed)
       assert_true(html_manifest.contains(comparison_id))
       assert_true(html_file.contains(document_id))
       assert_eq(

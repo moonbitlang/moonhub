@@ -1097,10 +1097,7 @@ async test "MR checks pin merged trees and workflows deduplicate and gate actual
     assert_true(@collaboration.run_next_merge_job(pool, root))
     let merged = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged", msg=merged.job_error)
-    assert_eq(
-      @gitops.run_git(dir, ["show", "master:README.md"], object_mode=RawObjects),
-      "MR source\n",
-    )
+    assert_eq(@gitops.run_git(dir, ["show", "master:README.md"]), "MR source\n")
     assert_eq(
       @gitops.merge_git(dir, ["rev-parse", merged.merged_sha + "^{tree}"])
       .trim()

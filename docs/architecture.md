@@ -242,6 +242,24 @@ node scripts/check-package-boundaries.cjs
 The allowlist in that script makes dependency direction explicit. Update it
 deliberately when introducing a package or changing an architectural boundary.
 
+## Git object reads
+
+Every server Git process uses `gitops.git_command_args`, which sets
+`--no-replace-objects`. Commands targeting a bare repository go through
+`gitops.git_args`, which also sets the Git directory and disables paging.
+`git_transport` applies the same policy to SSH and Smart HTTP. CI source
+preparation, archives, imports, outbound mirrors and maintenance use these
+builders too. A commit ID and path therefore identify the same content during
+review, browsing, download, testing and merge, even with packed replacement refs.
+
+This policy leaves authorization, ref visibility and write rules in their
+respective services. Ordinary pushes cannot write `refs/replace/*`. Authorized
+mirror imports preserve existing replacement refs, and outbound mirrors push
+only permitted branches and tags. No read needs to enumerate replacement refs
+or rewrite history. The [upgrade preflight](../db/postgres/pr-sha-recovery.md#replacement-refs-and-git-locks)
+still blocks affected repositories on schemas 84–87 until an operator
+reconciles the historical review and check results.
+
 ## Web Initialization
 
 Web features are `Module` values, not factories accepting shared parameters.

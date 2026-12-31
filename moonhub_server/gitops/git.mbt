@@ -1,27 +1,13 @@
 ///|
-pub(all) enum GitObjectMode {
-  RespectReplacements
-  RawObjects
+/// Apply to every server Git process, including commands without a Git directory
+/// (clone, init and transport). Imported refs/replace must never change reads.
+pub fn git_command_args(args : Array[String]) -> Array[String] {
+  ["--no-replace-objects", ..args]
 }
 
 ///|
-fn GitObjectMode::args(
-  self : GitObjectMode,
-  args : Array[String],
-) -> Array[String] {
-  match self {
-    RespectReplacements => args
-    RawObjects => ["--no-replace-objects", ..args]
-  }
-}
-
-///|
-pub fn git_args(
-  git_dir : String,
-  args : Array[String],
-  object_mode~ : GitObjectMode = RespectReplacements,
-) -> Array[String] {
-  ["--no-pager", "--git-dir=\{git_dir}", ..object_mode.args(args)]
+pub fn git_args(git_dir : String, args : Array[String]) -> Array[String] {
+  git_command_args(["--no-pager", "--git-dir=\{git_dir}", ..args])
 }
 
 ///|
@@ -36,12 +22,8 @@ pub impl Show for GitError with fn output(self, logger) {
 }
 
 ///|
-pub async fn run_git(
-  git_dir : String,
-  args : Array[String],
-  object_mode~ : GitObjectMode = RespectReplacements,
-) -> String {
-  let full_args = git_args(git_dir, args, object_mode~)
+pub async fn run_git(git_dir : String, args : Array[String]) -> String {
+  let full_args = git_args(git_dir, args)
   let (code, output) = @process.collect_output_merged("git", full_args)
   let output = output.text() catch {
     _ => output.binary().to_unchecked_string()
@@ -167,24 +149,16 @@ pub async fn is_unborn_default_ref(git_dir : String, rev : String) -> Bool {
 }
 
 ///|
-pub async fn commit_at_ref(
-  git_dir : String,
-  rev : String,
-  object_mode~ : GitObjectMode = RespectReplacements,
-) -> String? {
+pub async fn commit_at_ref(git_dir : String, rev : String) -> String? {
   let (code, output, diagnostic) = @process.collect_output(
     "git",
-    git_args(
-      git_dir,
-      [
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        "--end-of-options",
-        rev + "^{commit}",
-      ],
-      object_mode~,
-    ),
+    git_args(git_dir, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "--end-of-options",
+      rev + "^{commit}",
+    ]),
   )
   if code == 1 {
     return None
@@ -481,11 +455,7 @@ async fn stream_blob_paths(
     let child = @process.spawn(
       group,
       "git",
-      git_args(
-        git_dir,
-        ["ls-tree", "-r", "-z", tree, "--"],
-        object_mode=RawObjects,
-      ),
+      git_args(git_dir, ["ls-tree", "-r", "-z", tree, "--"]),
       stdin=@process.redirect_from_file("/dev/null"),
       stdout~,
       stderr=@process.redirect_to_file("/dev/null"),

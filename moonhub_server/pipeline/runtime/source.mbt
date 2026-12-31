@@ -114,11 +114,9 @@ pub async fn Coordinator::read_source(
       let process = @process.spawn(
         group,
         "git",
-        @gitops.git_args(
-          git_dir,
-          ["-c", "core.hooksPath=/dev/null", "archive", "--format=tar", sha],
-          object_mode=RawObjects,
-        ),
+        @gitops.git_args(git_dir, [
+          "-c", "core.hooksPath=/dev/null", "archive", "--format=tar", sha,
+        ]),
         inherit_env=false,
         extra_env={
           "PATH": "/usr/bin:/bin",
@@ -201,7 +199,7 @@ async fn run_source_git(
 ) -> Unit {
   let (code, diagnostic) = source_bundle_command(
     "git",
-    ["--no-replace-objects", "-c", "core.hooksPath=/dev/null", ..args],
+    @gitops.git_command_args(["-c", "core.hooksPath=/dev/null", ..args]),
     env,
   )
   guard code == 0 else {
@@ -358,7 +356,6 @@ async fn source_bundle(
               []
             },
           ],
-          object_mode=RawObjects,
         ),
         inherit_env=false,
         extra_env=env,

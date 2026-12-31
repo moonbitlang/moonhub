@@ -1,26 +1,17 @@
 ///|
-fn commit_list_args(
-  git_dir : String,
-  rev : String,
-  object_mode : GitObjectMode,
-) -> Array[String] {
+fn commit_list_args(git_dir : String, rev : String) -> Array[String] {
   git_args(
     git_dir,
     [
       ..path_log_args, "--date=short", "--format=%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%ad",
       "-n", "50", rev, "--",
     ],
-    object_mode~,
   )
 }
 
 ///|
-pub async fn list_commits(
-  git_dir : String,
-  rev : String,
-  object_mode~ : GitObjectMode = RespectReplacements,
-) -> Array[CommitInfo] {
-  stream_commit_metadata("git", commit_list_args(git_dir, rev, object_mode))
+pub async fn list_commits(git_dir : String, rev : String) -> Array[CommitInfo] {
+  stream_commit_metadata("git", commit_list_args(git_dir, rev))
 }
 
 ///|
@@ -31,19 +22,14 @@ pub async fn TreeHistory::list_commits(
 ) -> Array[CommitInfo] {
   if valid_commit_sha(sha) {
     let value = self.browse_query(CommitList(git_dir, sha), deferred=false, () => {
-      Commits(
-        stream_commit_metadata(
-          "git",
-          commit_list_args(git_dir, sha, RawObjects),
-        ),
-      )
+      Commits(stream_commit_metadata("git", commit_list_args(git_dir, sha)))
     })
     guard value is Commits(rows) else {
       abort("invalid commit list cache value")
     }
     return rows
   }
-  self.read_commit_list("git", commit_list_args(git_dir, sha, RawObjects))
+  self.read_commit_list("git", commit_list_args(git_dir, sha))
 }
 
 ///|

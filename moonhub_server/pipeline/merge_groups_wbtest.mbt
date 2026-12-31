@@ -508,10 +508,7 @@ async test "merge queue publishes passing batches at their tested tip" {
     finish_merge_check(coordinator)
     poll_queue_fixture(pool, root)
     assert_eq(@gitops.branch_sha(dir, "master"), groups[1].candidate_sha)
-    assert_eq(
-      @gitops.run_git(dir, ["show", "master:first.txt"], object_mode=RawObjects),
-      "first\n",
-    )
+    assert_eq(@gitops.run_git(dir, ["show", "master:first.txt"]), "first\n")
     assert_queue_attribution(
       pool,
       scope,
@@ -561,10 +558,7 @@ async test "merge queue rebase can batch a failing predecessor with a passing co
     finish_merge_check(coordinator)
     poll_queue_fixture(pool, root)
     assert_eq(@gitops.branch_sha(dir, "master"), groups[1].candidate_sha)
-    assert_eq(
-      @gitops.run_git(dir, ["show", "master:first.txt"], object_mode=RawObjects),
-      "first\n",
-    )
+    assert_eq(@gitops.run_git(dir, ["show", "master:first.txt"]), "first\n")
     assert_queue_attribution(
       pool,
       scope,

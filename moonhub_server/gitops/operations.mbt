@@ -72,7 +72,6 @@ pub async fn create_commit(
 async fn merge_git_bytes(
   git_dir : String,
   args : Array[String],
-  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
@@ -114,7 +113,6 @@ async fn merge_git_bytes(
             [
               "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", ..args,
             ],
-            object_mode~,
           ),
           inherit_env=false,
           extra_env=environment,
@@ -154,7 +152,6 @@ async fn merge_git_bytes(
 pub async fn merge_git_command(
   git_dir : String,
   args : Array[String],
-  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
@@ -167,7 +164,6 @@ pub async fn merge_git_command(
   let (code, bytes) = merge_git_bytes(
     git_dir,
     args,
-    object_mode~,
     input~,
     limit~,
     author~,
@@ -257,10 +253,9 @@ pub async fn batch_read_utf8_blobs(
 pub async fn merge_git(
   git_dir : String,
   args : Array[String],
-  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
 ) -> String {
-  let (code, output) = merge_git_command(git_dir, args, object_mode~, input~)
+  let (code, output) = merge_git_command(git_dir, args, input~)
   guard code == 0 else {
     raise InternalFailure(details="Git operation failed: \{output}")
   }
@@ -612,7 +607,6 @@ async fn revision_commit_metadata(
       "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--pretty=tformat:%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%cd",
       ..selection, "--",
     ],
-    object_mode=RawObjects,
   )
   let rows = @async.with_timeout(
     60000,
@@ -758,7 +752,6 @@ pub async fn revision_commits(
               "--reverse",
               ..review_commits(revision),
             ],
-            object_mode=RawObjects,
           ),
           inherit_env=false,
           extra_env={

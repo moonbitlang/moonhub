@@ -19,13 +19,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       )
       let (coords, posted) = review_fixture(pool, scope)
       let url = "/alice/demo/merge-requests/1"
-      let manifest = executor.manifest(
-        dir,
-        base,
-        head,
-        page=2,
-        object_mode=RawObjects,
-      )
+      let manifest = executor.manifest(dir, base, head, page=2)
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
@@ -84,7 +78,6 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         manifest,
         file.id,
         @gitops.diff_options(mode="line", context_lines=23),
-        object_mode=RawObjects,
       )
       let hunk = result.document.unwrap().sections[0].hunks[0]
       let rejected_form = "csrf_token=\{token}&\{posted}&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
@@ -333,5 +326,119 @@ async test "ordinary links and Viewed survive target advances while historical t
       )
     },
     diff_executor=executor,
+  )
+}
+
+///|
+async test "legacy inline drafts require the same raw document, hunk and coordinates" {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(merge_pages),
+    (port, pool, root, sessions) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let scope = @repository.repository_scope(pool, actor, repo)
+      let dir = repo.git_dir(root)
+      let base = @gitops.branch_sha(dir, "master")
+      let head = @test_support.merge_test_commit(
+        dir,
+        "topic",
+        base,
+        "original\n",
+        preserve_files=true,
+      )
+      ignore(
+        @collaboration.create_merge_request(
+          pool, scope, dir, actor, "Saved draft", "", "topic", "master", false,
+        ),
+      )
+      let (coords, posted) = review_fixture(pool, scope)
+      let url = "/alice/demo/merge-requests/1"
+      let (_, html) = @http_test.http_get_path_with_cookie(
+        port,
+        url + "?tab=changes&\{coords}",
+        sessions.alice,
+      )
+      let token = @http_test.extract_attr(
+        html, "name=\"csrf_token\"", "value=\"",
+      )
+      let executor = @gitops.DiffExecutor::new(
+        worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
+      )
+      let manifest = executor.manifest(dir, base, head)
+      let file = manifest.files[0]
+      let result = executor.file(
+        dir,
+        manifest,
+        file.id,
+        @gitops.diff_options(context_lines=23),
+      )
+      let hunk = @web_context.url_escape_path(
+        result.document.unwrap().sections[0].hunks[0].id,
+      )
+      // Recreate the old wire encoding independently of the production encoder.
+      fn digest(value : Json) -> String {
+        @crypto.bytes_to_hex_string(
+          @crypto.sha256(@utf8.encode(value.stringify())),
+        )
+      }
+      let comparison = digest([dir, base, head])
+      fn legacy_id(engine : String) -> String {
+        digest([
+          result.protocol,
+          engine,
+          comparison,
+          file.id,
+          result.options.to_json(),
+        ])
+      }
+      let legacy = legacy_id(result.engine)
+      assert_true(legacy != result.document_id)
+      let form = "csrf_token=\{token}&\{posted}&document_id=\{legacy}&file_id=\{file.id}&hunk_id=\{hunk}&diff_page=1&mode=lexical&ignore_comments=true&ignore_tests=true&context_lines=23&path=README.md&side=new&start_line=1&end_line=1&body=Saved+text"
+      let endpoint = url + "/inline-comment?tab=changes&\{coords}"
+      ignore(@gitops.run_git(dir, ["replace", head, base]))
+      for
+        (key, value) in [
+          ("document_id=\{legacy}", "document_id=\{legacy_id("other")}"),
+          ("context_lines=23", "context_lines=24"),
+          ("file_id=\{file.id}", "file_id=\{"f".repeat(64)}"),
+          ("hunk_id=\{hunk}", "hunk_id=invalid"),
+          ("path=README.md", "path=other.md"),
+          ("end_line=1", "end_line=2"),
+        ] {
+        let (response, recovery) = @http_test.http_post_path_with_cookie(
+          port,
+          endpoint,
+          form.replace_all(old=key, new=value),
+          sessions.alice,
+        )
+        assert_eq(response.code, 400, msg=key)
+        assert_true(recovery.contains("data-inline-recovery"))
+        assert_true(recovery.contains(">Saved text</textarea>"))
+        assert_true(recovery.contains("Copy your"))
+        let path = if key.has_prefix("path=") {
+          "other.md"
+        } else {
+          "README.md"
+        }
+        let end = if key.has_prefix("end_line=") { "2" } else { "1" }
+        assert_true(
+          recovery.contains("Saved location: \{path} · new lines 1–\{end}"),
+        )
+      }
+      let (saved, _) = @http_test.http_post_path_with_cookie(
+        port,
+        endpoint,
+        form,
+        sessions.alice,
+      )
+      assert_eq(saved.code, 303)
+      let (_, timeline) = @http_test.http_get_path_with_cookie(
+        port,
+        url,
+        sessions.alice,
+      )
+      assert_true(timeline.contains("Saved text"))
+    },
+    moondiff=true,
   )
 }

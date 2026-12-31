@@ -22,13 +22,7 @@ async fn browse_git(
   input~ : String = "",
   keep_prefix~ : Bool = false,
 ) -> Bytes {
-  bounded_process(
-    "git",
-    git_args(dir, args, object_mode=RawObjects),
-    input,
-    limit,
-    keep_prefix~,
-  )
+  bounded_process("git", git_args(dir, args), input, limit, keep_prefix~)
 }
 
 ///|
@@ -82,7 +76,7 @@ async fn browse_refs(dir : String) -> Array[BrowseRef] {
 // only when a request actually selects it.
 async fn BrowseRef::commit(self : BrowseRef, dir : String) -> String? {
   if self.nested_tag {
-    commit_at_ref(dir, self.oid, object_mode=RawObjects)
+    commit_at_ref(dir, self.oid)
   } else {
     self.sha
   }
@@ -321,7 +315,7 @@ pub async fn TreeHistory::revision(
     } else {
       self.with_front_slot(() => {
         let configured = default_ref(dir)
-        if commit_at_ref(dir, "HEAD", object_mode=RawObjects) is Some(sha) {
+        if commit_at_ref(dir, "HEAD") is Some(sha) {
           (configured, Some(sha), Some(sha))
         } else {
           let preferred = ["main", "master"]
@@ -345,7 +339,7 @@ pub async fn TreeHistory::revision(
     let mut resolved_path = path
     // An actual full commit ID wins over longer slash-containing names.
     let fixed = if selected is Some(_) && valid_commit_sha(rev) {
-      self.with_front_slot(() => commit_at_ref(dir, rev, object_mode=RawObjects))
+      self.with_front_slot(() => commit_at_ref(dir, rev))
     } else {
       None
     }
@@ -404,7 +398,7 @@ pub async fn TreeHistory::revision(
     } else if rev == default_rev && default_sha is None {
       None
     } else {
-      self.with_front_slot(() => commit_at_ref(dir, rev, object_mode=RawObjects))
+      self.with_front_slot(() => commit_at_ref(dir, rev))
     }
     guard sha is Some(_) || (rev == default_rev && default_sha is None) else {
       raise @domain.NotFound(message="revision not found")

@@ -148,7 +148,6 @@ pub async fn set_merge_file_viewed_from_comparison(
     comparison.base_sha,
     comparison.head_sha,
     page~,
-    object_mode=RawObjects,
   )
   guard manifest.files.iter().find_first(file => file.id == file_id)
     is Some(file) else {

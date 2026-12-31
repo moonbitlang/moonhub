@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/x/crypto",
+  "moonbitlang/core/encoding/utf8",
   "hackwaly/moonhub_server/database/test_support" @db_test,
   "hackwaly/moonhub_server/web/testkit/http" @http_test,
   "moonbitlang/async",

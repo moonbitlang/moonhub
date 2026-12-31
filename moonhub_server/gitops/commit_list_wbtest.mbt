@@ -1,5 +1,5 @@
 ///|
-async test "commit list drains long UTF-8 fields and keeps raw history separate" {
+async test "commit list drains long UTF-8 fields and uses raw history with and without caching" {
   @test_support.with_git_test_repo((_, dir) => {
     let root = branch_sha(dir, "master")
     let tree = merge_git(dir, ["rev-parse", "master^{tree}"]).trim().to_owned()
@@ -26,7 +26,9 @@ async test "commit list drains long UTF-8 fields and keeps raw history separate"
       failure_message="fixture",
     )
     ignore(run_git(dir, ["replace", second, root]))
-    assert_eq(list_commits(dir, second).length(), 1)
+    assert_eq(list_commits(dir, second).map(row => row.hash), [
+      second, first, root,
+    ])
     let rows = TreeHistory::new().list_commits(dir, second)
     assert_eq(rows.map(row => row.hash), [second, first, root])
     assert_eq(rows[0].subject, "second")

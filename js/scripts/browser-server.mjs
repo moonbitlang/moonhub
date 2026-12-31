@@ -258,6 +258,14 @@ try {
   const manyRefUpdates = Array.from({ length: 140 }, (_, i) => `create refs/tags/release-${String(i + 1).padStart(3, '0')} ${manyRefsHead}\n`).join('');
   execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'update-ref', '--stdin'], { input: manyRefUpdates });
   execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'pack-refs', '--all']);
+  // Only the reviewed-files fixture has replacement refs. Resolve its blobs
+  // before replacing the commit, including the deletion on the base side.
+  const decoy = git(['hash-object', '-w', '--stdin'], 'replacement content');
+  for (const name of ['中文 #100%+.txt', 'added.txt', 'removed.txt', 'renamed.txt', 'long.txt']) {
+    const revision = name === 'removed.txt' ? reviewedBase : reviewedHead;
+    git(['replace', git(['rev-parse', revision + ':src/' + name]), decoy]);
+  }
+  git(['replace', reviewedHead, reviewedBase]);
   const binary = join(root, '_build/native/debug/build/hackwaly/moonhub_server/moonhub_server.exe');
   migrateTestDatabase(binary, database);
   server = spawn(binary, [repos,

@@ -63,10 +63,7 @@ pub async fn needs_browse_maintenance(
   if !@fs.exists("\{git_dir}/HEAD") || !@fs.exists("\{git_dir}/objects") {
     return false
   }
-  (
-    !has_commit_graph(git_dir) &&
-    commit_at_ref(git_dir, "HEAD", object_mode=RawObjects) is Some(_)
-  ) ||
+  (!has_commit_graph(git_dir) && commit_at_ref(git_dir, "HEAD") is Some(_)) ||
   loose_refs_exceed(git_dir, pack_refs_threshold)
 }
 
@@ -76,14 +73,10 @@ async fn run_maintenance_git(
   args : Array[String],
   timeout_ms : Int32,
 ) -> Unit {
-  let command = [
-    "--git-dir=\{git_dir}",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "gc.auto=0",
-    ..args,
-  ]
+  let command = git_args(
+    git_dir,
+    ["-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", ..args],
+  )
   ignore(
     @async.with_timeout_opt(timeout_ms, () => {
       @process.collect_output("git", command)
@@ -105,7 +98,7 @@ pub async fn maintain_browse_indexes(
     return
   }
   if (force_commit_graph || !has_commit_graph(git_dir)) &&
-    commit_at_ref(git_dir, "HEAD", object_mode=RawObjects) is Some(_) {
+    commit_at_ref(git_dir, "HEAD") is Some(_) {
     run_maintenance_git(
       git_dir,
       ["commit-graph", "write", "--reachable", "--changed-paths", "--split"],

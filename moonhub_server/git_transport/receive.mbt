@@ -11,7 +11,7 @@ pub let max_pack_bytes : Int32 = 1073741824
 
 ///|
 pub fn restricted_git_args() -> Array[String] {
-  [
+  @gitops.git_command_args([
     "-c",
     "transfer.hideRefs=refs/moonhub/",
     "-c",
@@ -24,7 +24,7 @@ pub fn restricted_git_args() -> Array[String] {
     // repository write lock is held. Run maintenance separately from pushes.
     "-c",
     "receive.autogc=false",
-  ]
+  ])
 }
 
 ///|
