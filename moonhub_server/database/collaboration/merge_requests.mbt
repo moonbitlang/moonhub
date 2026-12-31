@@ -711,7 +711,7 @@ pub async fn priority(
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|WHERE m.repository_id = $1
-    #|  AND m.target_branch = $2
+    #|  AND COALESCE(q.queue_target_branch, m.target_branch) = $2
     #|  AND q.active = TRUE
   tx.query_one(sql, params=[repository_id.0, target]).get_name("priority")
 }
@@ -727,4 +727,40 @@ pub async fn enqueue_merge(
     #|INSERT INTO merge_queue_entry (merge_request_id, priority)
     #|VALUES ($1, $2)
   tx.execute(sql, params=[merge_id, priority])
+}
+
+///|
+pub async fn enqueue_stacked_merge(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  priority : Int64,
+  queue_target_branch : String,
+  stack_root_entry_id : Int64?,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|INSERT INTO merge_queue_entry (
+    #|  merge_request_id, priority, queue_target_branch, stack_root_entry_id
+    #|)
+    #|VALUES ($1, $2, $3, $4)
+    #|RETURNING id
+  tx
+  .query_one(sql, params=[
+    merge_id, priority, queue_target_branch, stack_root_entry_id,
+  ])
+  .get_name("id")
+}
+
+///|
+pub async fn set_entry_stack_root(
+  tx : @database.DbTransaction,
+  entry_id : Int64,
+  root_entry_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_entry
+    #|SET stack_root_entry_id = $2
+    #|WHERE id = $1
+  tx.execute(sql, params=[entry_id, root_entry_id])
 }

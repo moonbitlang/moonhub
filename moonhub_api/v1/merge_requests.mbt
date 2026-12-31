@@ -273,6 +273,29 @@ pub(all) struct MergeStackResponse {
 }
 
 ///|
+#derive(ToJson, FromJson)
+pub(all) struct EnqueueStackLayer {
+  number : ResourceNumber
+  sha : CommitId
+  target : String
+  merge_base_sha : CommitId
+  check_generation : Version
+  edit_version : EditVersion
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct EnqueueMergeStack {
+  layers : Array[EnqueueStackLayer]
+  jump_queue : Bool?
+}
+
+///|
+pub impl WriteRequest for EnqueueMergeStack with fn fields() {
+  ["layers", "jump_queue"]
+}
+
+///|
 pub impl WriteRequest for ChangeComment with fn fields() {
   ["version", "comment"]
 }

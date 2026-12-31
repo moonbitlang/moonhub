@@ -163,6 +163,130 @@ async fn group_runs(
 }
 
 ///|
+pub async fn fail_group_by_id(
+  tx : @database.DbTransaction,
+  reason : String,
+  group_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_group
+    #|SET state = 'failed',
+    #|  last_error = $1
+    #|WHERE id = $2
+    #|  AND state IN ('pending', 'checking')
+  tx.execute(sql, params=[reason, group_id])
+}
+
+///|
+pub async fn obsolete_group_by_id(
+  tx : @database.DbTransaction,
+  group_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_group
+    #|SET state = 'obsolete'
+    #|WHERE id = $1
+    #|  AND state IN ('pending', 'checking')
+  tx.execute(sql, params=[group_id])
+}
+
+///|
+pub struct StackPeerEntry {
+  entry_id : Int64
+  merge_request_id : Int64
+  number : Int64
+  queue_target : String
+}
+
+///|
+fn decode_stack_peer_entry(row : @pgclient.Row) -> StackPeerEntry raise {
+  {
+    entry_id: row.get_name("entry_id"),
+    merge_request_id: row.get_name("merge_request_id"),
+    number: row.get_name("number"),
+    queue_target: row.get_name("queue_target"),
+  }
+}
+
+///|
+pub async fn stack_dependent_entries(
+  tx : @database.DbTransaction,
+  entry_id : Int64,
+) -> Array[StackPeerEntry] {
+  let sql =
+    // language = SQL
+    #|SELECT
+    #|  q.id AS entry_id,
+    #|  q.merge_request_id,
+    #|  m.number,
+    #|  COALESCE(q.queue_target_branch, m.target_branch) AS queue_target
+    #|FROM merge_queue_entry src
+    #|JOIN merge_queue_entry q
+    #|  ON q.stack_root_entry_id = src.stack_root_entry_id
+    #| AND q.active = TRUE
+    #| AND q.id > src.id
+    #|JOIN merge_request m ON m.id = q.merge_request_id
+    #|WHERE src.id = $1
+    #|  AND src.stack_root_entry_id IS NOT NULL
+    #|ORDER BY q.id ASC
+  tx.query_all(sql, params=[entry_id]).map(decode_stack_peer_entry)
+}
+
+///|
+pub async fn entry_queue_target(
+  tx : @database.DbTransaction,
+  entry_id : Int64,
+) -> String? {
+  let sql =
+    // language = SQL
+    #|SELECT COALESCE(q.queue_target_branch, m.target_branch) AS queue_target
+    #|FROM merge_queue_entry q
+    #|JOIN merge_request m ON m.id = q.merge_request_id
+    #|WHERE q.id = $1
+  tx.query_opt(sql, params=[entry_id]).map(row => row.get_name("queue_target"))
+}
+
+///|
+pub async fn set_bisect_group(
+  tx : @database.DbTransaction,
+  entry_ids : Array[Int64],
+  bisect_group_id : Int64?,
+  bisect_round : Int32,
+  sequential : Bool,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_entry
+    #|SET bisect_group_id = $2,
+    #|  bisect_round = $3,
+    #|  bisect_sequential = $4,
+    #|  poll_after = 0
+    #|WHERE id = ANY($1::bigint[])
+    #|  AND active = TRUE
+  tx.execute(sql, params=[entry_ids, bisect_group_id, bisect_round, sequential])
+}
+
+///|
+pub async fn clear_bisect_state(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_entry
+    #|SET bisect_group_id = NULL,
+    #|  poll_after = 0
+    #|WHERE id IN (
+    #|  SELECT q.id
+    $|  \{active_queue_entries}
+    #|)
+  tx.execute(sql, params=[repository_id.0, branch])
+}
+
+///|
 pub async fn fail_group(
   tx : @database.DbTransaction,
   reason : String,
@@ -280,7 +404,7 @@ let active_queue_entries : String =
   #|FROM merge_queue_entry q
   #|JOIN merge_request m ON m.id = q.merge_request_id
   #|WHERE m.repository_id = $1
-  #|  AND m.target_branch = $2
+  #|  AND COALESCE(q.queue_target_branch, m.target_branch) = $2
   #|  AND q.active = TRUE
 
 ///|

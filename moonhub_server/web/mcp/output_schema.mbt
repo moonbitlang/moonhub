@@ -233,15 +233,22 @@ fn observation_schema() -> JsonSchema {
 fn branch_rule_schema() -> JsonSchema {
   let s = text_schema
   let b = boolean_schema
-  let policy = record_schema({
-    "merge_method": s,
-    "build_concurrency": s,
-    "timeout_minutes": s,
-    "minimum_batch": s,
-    "maximum_batch": s,
-    "batch_wait_minutes": s,
-    "only_passing": b,
-  })
+  let policy = record_schema(
+    {
+      "merge_method": s,
+      "build_concurrency": s,
+      "timeout_minutes": s,
+      "minimum_batch": s,
+      "maximum_batch": s,
+      "batch_wait_minutes": s,
+      "only_passing": b,
+      "queue_mode": {
+        ..empty_schema,
+        choices: Some(["speculative", "batched"]),
+      },
+    },
+    optional=["queue_mode"],
+  )
   let workflow = record_schema({
     "kind": { ..empty_schema, choices: Some(["workflow"]), },
     "workflow": s,

@@ -633,6 +633,50 @@ let routes_module : @moonback.Module = Module(ctx => {
     }),
   )
   ctx.post(
+    "/repos/:owner/:repo/mrs/:number/enqueue-stack",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "merge")
+      let scope = @repository.repository_scope(
+        pool,
+        actor,
+        @web_context.repo_param(req),
+      )
+      let number = @common.number(
+        @web_context.required_param(req, "number", "MR"),
+      )
+      let body : @v1.EnqueueMergeStack = read_request(req)
+      let observed : Map[Int64, @collaboration.ObservedMerge] = Map([])
+      for layer in body.layers {
+        observed[layer.number.0] = {
+          range: {
+            head_sha: layer.sha.0.0,
+            target: layer.target,
+            merge_base_sha: layer.merge_base_sha.0.0,
+            check_generation: layer.check_generation.0,
+          },
+          edit_version: layer.edit_version,
+        }
+      }
+      let token = api_bearer_token(req)
+      let queued = @repository.with_repository_write(pool, root, actor, scope, (
+        scope,
+        git_dir,
+      ) => {
+        @collaboration.enqueue_merge_stack(
+          pool,
+          scope,
+          git_dir,
+          actor,
+          number,
+          observed,
+          merge_token=token,
+          jump_queue=body.jump_queue.unwrap_or(false),
+        )
+      })
+      @v1.ListResponse::{ items: queued.map(@dto.mr_response), }
+    }),
+  )
+  ctx.post(
     "/repos/:owner/:repo/mrs/:number/:action",
     api_handler(req => {
       let action = @web_context.required_param(req, "action", "action")

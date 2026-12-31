@@ -8,6 +8,7 @@ pub(all) struct MergeQueuePolicy {
   maximum_batch : Count
   batch_wait_minutes : Count
   only_passing : Bool
+  queue_mode : String?
 }
 
 ///|
@@ -113,6 +114,7 @@ pub(all) struct MergeQueueOptions {
   maximum_batch : QueueNumber?
   batch_wait_minutes : QueueNumber?
   only_passing : Bool?
+  queue_mode : String?
 }
 
 ///|
@@ -141,7 +143,7 @@ pub impl WriteRequest for SetBranchProtection with fn fields() {
 fn MergeQueueOptions::fields() -> Array[String] {
   [
     "merge_method", "build_concurrency", "timeout_minutes", "minimum_batch", "maximum_batch",
-    "batch_wait_minutes", "only_passing",
+    "batch_wait_minutes", "only_passing", "queue_mode",
   ]
 }
 
@@ -232,7 +234,15 @@ pub fn MergeQueuePolicy::default() -> MergeQueuePolicy {
     maximum_batch: Count(1L),
     batch_wait_minutes: Count(5L),
     only_passing: true,
+    queue_mode: None,
   }
+}
+
+///|
+pub fn MergeQueuePolicy::effective_queue_mode(
+  self : MergeQueuePolicy,
+) -> String {
+  self.queue_mode.unwrap_or("speculative")
 }
 
 ///|
@@ -246,7 +256,8 @@ pub fn MergeQueuePolicy::valid(self : MergeQueuePolicy) -> Bool {
   self.maximum_batch.0 <= 100L &&
   self.batch_wait_minutes.0 >= 1L &&
   self.batch_wait_minutes.0 <= 1440L &&
-  ["merge", "squash", "rebase"].contains(self.merge_method)
+  ["merge", "squash", "rebase"].contains(self.merge_method) &&
+  ["speculative", "batched"].contains(self.effective_queue_mode())
 }
 
 ///|
@@ -270,5 +281,6 @@ pub fn MergeQueueOptions::policy(self : MergeQueueOptions) -> MergeQueuePolicy {
     batch_wait_minutes: self.batch_wait_minutes
     .map(n => Count(n.0))
     .unwrap_or(defaults.batch_wait_minutes),
+    queue_mode: self.queue_mode,
   }
 }

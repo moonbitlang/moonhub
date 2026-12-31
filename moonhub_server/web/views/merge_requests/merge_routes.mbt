@@ -1862,6 +1862,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 .map(@v1.Count::new)
                 .unwrap_or(defaults.batch_wait_minutes),
                 only_passing: form.get("queue_only_passing") == Some("on"),
+                queue_mode: match form.get("queue_mode") {
+                  Some("batched") => Some("batched")
+                  _ => None
+                },
               })
             } else {
               Clear

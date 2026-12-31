@@ -217,15 +217,16 @@ async fn auto_retarget_children_in_transaction(
   tx : @database.DbTransaction,
   mr : MergeRequest,
   actor_id : @domain.UserId,
+  new_target~ : String = mr.target,
 ) -> Unit {
-  if @gitops.is_merge_queue_branch(mr.target) || mr.source == mr.target {
+  if @gitops.is_merge_queue_branch(new_target) || mr.source == new_target {
     return
   }
   let edges = @store.stack_edges_from_branches_tx(
     tx,
     mr.repository_id,
     mr.source,
-    mr.target,
+    new_target,
   )
   if edges.is_empty() {
     return
@@ -251,7 +252,7 @@ async fn auto_retarget_children_in_transaction(
   }
 
   // Validate upward chain from mr.source: no cycles, no forks, total depth <= 16.
-  let visited_branches : Set[String] = Set([mr.target, mr.source])
+  let visited_branches : Set[String] = Set([new_target, mr.source])
   let mut up_depth = 0
   let mut cur = mr.source
   while true {
@@ -277,9 +278,9 @@ async fn auto_retarget_children_in_transaction(
     cur = child.source_branch
   }
 
-  // Validate downward chain from mr.target: no cycles, no forks, total depth <= 16.
+  // Validate downward chain from new_target: no cycles, no forks, total depth <= 16.
   let mut down_depth = 0
-  let mut down_cur = mr.target
+  let mut down_cur = new_target
   while true {
     let parents = by_source.get(down_cur).unwrap_or([])
     if parents.is_empty() {
@@ -290,7 +291,11 @@ async fn auto_retarget_children_in_transaction(
     }
     let parent = parents[0]
     let siblings = by_target.get(parent.source_branch).unwrap_or([])
-    let allowed_siblings = if parent.source_branch == mr.target { 0 } else { 1 }
+    let allowed_siblings = if parent.source_branch == new_target {
+      0
+    } else {
+      1
+    }
     if siblings.length() > allowed_siblings {
       return
     }
@@ -306,14 +311,14 @@ async fn auto_retarget_children_in_transaction(
   }
 
   let child = direct_children[0]
-  if child.queued_or_merging || child.source_branch == mr.target {
+  if child.queued_or_merging || child.source_branch == new_target {
     return
   }
   if @store.conflicting_merge(
       tx,
       mr.repository_id,
       child.source_branch,
-      mr.target,
+      new_target,
       child.id,
     )
     is Some(_) {
@@ -329,7 +334,7 @@ async fn auto_retarget_children_in_transaction(
   let range_activity_id = @store.reserve_range_activity(tx)
   let changed = @store.auto_retarget(
     tx,
-    mr.target,
+    new_target,
     range_activity_id,
     live.id,
     live.edit_version,
@@ -338,7 +343,7 @@ async fn auto_retarget_children_in_transaction(
     if !@store.branch_preserves_equivalent_approvals(
         tx,
         mr.repository_id,
-        mr.target,
+        new_target,
       ) {
       ignore(@store.dismiss_approvals(tx, live.id, "target branch changed"))
     }
@@ -348,7 +353,7 @@ async fn auto_retarget_children_in_transaction(
       updated,
       Some(actor_id),
       "retargeted",
-      body="Changed target branch from `\{mr.source}` to `\{mr.target}` after !\{mr.number} merged.",
+      body="Changed target branch from `\{mr.source}` to `\{new_target}` after !\{mr.number} merged.",
     )
   }
 }

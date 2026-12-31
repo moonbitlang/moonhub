@@ -7,19 +7,23 @@ pub async fn insert_group(
   sha : String,
   name : String,
   timeout : Int64,
+  batch_members~ : String? = None,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline)
+    #|INSERT INTO merge_queue_group (entry_id, base_sha, parent_sha, head_sha, head_ref, deadline, batch_members)
     #|VALUES (
     #|  $1,
     #|  $2,
     #|  $3,
     #|  $4,
     #|  $5,
-    #|  floor(extract(epoch FROM clock_timestamp()))::bigint + $6
+    #|  floor(extract(epoch FROM clock_timestamp()))::bigint + $6,
+    #|  $7
     #|)
-  client.execute(sql, params=[entry, base, parent, sha, name, timeout])
+  client.execute(sql, params=[
+    entry, base, parent, sha, name, timeout, batch_members,
+  ])
 }
 
 ///|
@@ -143,7 +147,7 @@ pub async fn recovery_entries(
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN merge_job j ON j.merge_request_id = m.id
     #|WHERE m.repository_id = $1
-    #|  AND m.target_branch = $2
+    #|  AND COALESCE(q.queue_target_branch, m.target_branch) = $2
     #|  AND q.active = TRUE
     #|  AND j.result_sha IS NOT NULL
     #|ORDER BY q.batch_position, q.id
@@ -202,6 +206,12 @@ pub struct BatchEntry {
   expected_target_branch : String
   expected_edit_version : Int64
   push_current : Bool
+  queue_target_branch : String
+  stack_root_entry_id : Int64?
+  bisect_group_id : Int64?
+  bisect_round : Int32
+  bisect_sequential : Bool
+  queued_at : Int64
 }
 
 ///|
@@ -215,6 +225,12 @@ fn decode_batchentry(row : @pgclient.Row) -> BatchEntry raise {
     expected_target_branch: row.get_name("expected_target_branch"),
     expected_edit_version: row.get_name("expected_edit_version"),
     push_current: row.get_name("push_current"),
+    queue_target_branch: row.get_name("queue_target_branch"),
+    stack_root_entry_id: row.get_name("stack_root_entry_id"),
+    bisect_group_id: row.get_name("bisect_group_id"),
+    bisect_round: row.get_name("bisect_round"),
+    bisect_sequential: row.get_name("bisect_sequential"),
+    queued_at: row.get_name("queued_at"),
   }
 }
 
@@ -229,12 +245,18 @@ pub async fn batch_entries(
     // language = SQL
     #|SELECT q.id, m.number, j.actor_id, j.job_id, j.expected_head_sha, j.expected_target_branch, j.expected_edit_version,
     #|  j.expected_push_key IS NOT DISTINCT FROM (SELECT p.source_key FROM repository_last_push p
-    #|    WHERE p.repository_id=m.repository_id AND p.branch=m.source_branch) AS push_current
+    #|    WHERE p.repository_id=m.repository_id AND p.branch=m.source_branch) AS push_current,
+    #|  COALESCE(q.queue_target_branch, m.target_branch) AS queue_target_branch,
+    #|  q.stack_root_entry_id,
+    #|  q.bisect_group_id,
+    #|  q.bisect_round,
+    #|  q.bisect_sequential,
+    #|  q.queued_at
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN merge_job j ON j.merge_request_id = m.id
     #|WHERE m.repository_id = $1
-    #|  AND m.target_branch = $2
+    #|  AND COALESCE(q.queue_target_branch, m.target_branch) = $2
     #|  AND q.active = TRUE
     #|ORDER BY q.priority, q.id
     #|LIMIT $3
@@ -247,11 +269,13 @@ pub async fn batch_entries(
 pub struct QueueGroup {
   id : Int64
   state : String
+  base_sha : String
   head_sha : String
   parent_sha : String
   expired : Bool
   deadline : Int64
   last_error : String
+  batch_members : String?
 }
 
 ///|
@@ -259,11 +283,13 @@ fn decode_queuegroup(row : @pgclient.Row) -> QueueGroup raise {
   {
     id: row.get_name("id"),
     state: row.get_name("state"),
+    base_sha: row.get_name("base_sha"),
     head_sha: row.get_name("head_sha"),
     parent_sha: row.get_name("parent_sha"),
     expired: row.get_name("expired"),
     deadline: row.get_name("deadline"),
     last_error: row.get_name("last_error"),
+    batch_members: row.get_name("batch_members"),
   }
 }
 
@@ -279,6 +305,20 @@ pub async fn queue_group(
     #|WHERE entry_id = $1
     #|  AND state IN ('pending', 'checking')
   client.query_opt(sql, params=[id]).map(decode_queuegroup)
+}
+
+///|
+pub async fn entry_wait_done(
+  client : @database.Database,
+  entry_id : Int64,
+  wait_seconds : Int64,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT queued_at + $2 <= floor(extract(epoch FROM clock_timestamp()))::bigint AS wait_done
+    #|FROM merge_queue_entry
+    #|WHERE id = $1
+  client.query_one(sql, params=[entry_id, wait_seconds]).get_name("wait_done")
 }
 
 ///|
@@ -323,7 +363,7 @@ pub async fn next_queue(client : @database.Database) -> NextQueue? {
   let sql =
     // language = SQL
     #|SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner,
-    #|  m.target_branch
+    #|  COALESCE(q.queue_target_branch, m.target_branch) AS target_branch
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN repository r ON r.id = m.repository_id

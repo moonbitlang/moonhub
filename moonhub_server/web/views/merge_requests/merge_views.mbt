@@ -1184,6 +1184,9 @@ fn render_branch_rule_form(
   let merge_method = submitted
     .get("queue_merge_method")
     .unwrap_or(queue.merge_method)
+  let queue_mode = submitted
+    .get("queue_mode")
+    .unwrap_or(queue.effective_queue_mode())
   Html(b => {
     b <+
       "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Branch name</span><input name=\"branch\" value=\"\{branch}\" required maxlength=\"200\" spellcheck=\"false\""
@@ -1252,7 +1255,16 @@ fn render_branch_rule_form(
       b <+ " checked"
     }
     b <+
-      "><span>Require merge queue</span></label><label class=\"field\"><span>Merge method</span><select name=\"queue_merge_method\">"
+      "><span>Require merge queue</span></label><label class=\"field\"><span>Queue strategy</span><select name=\"queue_mode\"><option value=\"speculative\""
+    if queue_mode == "speculative" {
+      b <+ " selected"
+    }
+    b <+ ">Speculative (per-position CI)</option><option value=\"batched\""
+    if queue_mode == "batched" {
+      b <+ " selected"
+    }
+    b <+
+      ">Batched (single-CI batch &amp; binary bisect)</option></select></label><label class=\"field\"><span>Merge method</span><select name=\"queue_merge_method\">"
     for
       (value, label) in [
         ("merge", "Merge commit"),

@@ -64,7 +64,7 @@ pub async fn next_group(client : @database.Database) -> GroupCandidate? {
     // language = SQL
     #|SELECT
     #|  g.*,
-    #|  m.target_branch,
+    #|  COALESCE(q.queue_target_branch, m.target_branch) AS target_branch,
     #|  u.name_key AS actor,
     #|  t.name_key AS owner,
     #|  r.name AS repository_name

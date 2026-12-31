@@ -18,6 +18,9 @@ async fn invalidate_queue_groups(
   from_entry~ : Int64 = 0L,
 ) -> Unit {
   ignore(@store.obsolete_groups(tx, repository_id, branch, from_entry))
+  if from_entry == 0L {
+    ignore(@store.clear_bisect_state(tx, repository_id, branch))
+  }
   ignore(@store.poll_queue(tx, repository_id, branch))
 }
 
@@ -68,11 +71,13 @@ async fn withdraw_queue_entry(
   dequeued~ : Bool,
   stale_reviews~ : Bool = false,
 ) -> Unit {
+  let queue_target = @store.entry_queue_target(tx, entry).unwrap_or(mr.target)
+  let dependents = @store.stack_dependent_entries(tx, entry)
   if !dequeued {
     ignore(@store.fail_group(tx, reason, entry))
   }
   ignore(@store.clear_batch(tx, entry))
-  invalidate_queue_groups(tx, mr.repository_id, mr.target, from_entry=entry)
+  invalidate_queue_groups(tx, mr.repository_id, queue_target, from_entry=entry)
   let changed = @store.deactivate(tx, entry)
   if changed == 1 {
     ignore(@store.fail_queued_job(tx, reason, mr.id))
@@ -91,6 +96,31 @@ async fn withdraw_queue_entry(
       },
       body=reason,
     )
+  }
+  // Cascade eviction to all upper stacked entries sharing the same stack root.
+  let cascade_reason = "Lower stacked pull request !\{mr.number} was removed from the merge queue: \{reason}"
+  for dep in dependents {
+    if !dequeued {
+      ignore(@store.fail_group(tx, cascade_reason, dep.entry_id))
+    }
+    ignore(@store.clear_batch(tx, dep.entry_id))
+    let dep_changed = @store.deactivate(tx, dep.entry_id)
+    if dep_changed == 1 {
+      ignore(@store.fail_queued_job(tx, cascade_reason, dep.merge_request_id))
+      ignore(@store.poll_merge(tx, dep.merge_request_id, false))
+      let dep_mr = @store.lock_merge(tx, mr.repository_id, dep.merge_request_id)
+      merge_activity(
+        tx,
+        dep_mr,
+        Some(actor),
+        if dequeued {
+          "merge_dequeued"
+        } else {
+          "merge_failed"
+        },
+        body=cascade_reason,
+      )
+    }
   }
 }
 
