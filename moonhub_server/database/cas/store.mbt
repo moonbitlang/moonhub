@@ -641,3 +641,62 @@ pub async fn sweep_expired_lfs_tokens(
     #|WHERE expires_at_ms <= $1
   tx.execute(sql, params=[now_ms])
 }
+
+///|
+pub async fn active_user_name_key(
+  client : @database.Database,
+  user_id : Int64,
+) -> String? {
+  let sql =
+    // language = SQL
+    #|SELECT name_key
+    #|FROM "user"
+    #|WHERE id = $1
+    #|  AND status = 'active'
+  match client.query_opt(sql, params=[user_id]) {
+    Some(row) => Some(row.get_name("name_key"))
+    None => None
+  }
+}
+
+///|
+pub async fn find_repository_scope(
+  client : @database.Database,
+  owner : String,
+  name : String,
+) -> (@ids.RepositoryId, Int64)? {
+  let sql =
+    // language = SQL
+    #|SELECT r.id, r.team_id
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE t.name_key = $1
+    #|  AND r.name = $2
+    #|  AND r.ready = TRUE
+  match client.query_opt(sql, params=[owner, name]) {
+    Some(row) =>
+      Some((@ids.Id::new(row.get_name("id")), row.get_name("team_id")))
+    None => None
+  }
+}
+
+///|
+pub async fn deploy_key_valid(
+  client : @database.Database,
+  deploy_key_id : Int64,
+  repository_id : @ids.RepositoryId,
+  require_write : Bool,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT 1 AS ok
+    #|FROM repository_deploy_key k
+    #|JOIN repository r ON r.id = k.repository_id
+    #|WHERE k.id = $1
+    #|  AND k.repository_id = $2
+    #|  AND k.revoked_at IS NULL
+    #|  AND r.ready = TRUE
+    #|  AND (NOT $3 OR k.write_access = TRUE)
+  client.query_opt(sql, params=[deploy_key_id, repository_id.0, require_write])
+  is Some(_)
+}

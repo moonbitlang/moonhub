@@ -21,15 +21,24 @@ priv struct LfsEntry {
 
 ///|
 // The wire format is one JSON manifest line followed by the objects in order.
-// Repository-local Git LFS storage uses SHA-256 names, not checkout paths.
+// Objects are resolved from scope-isolated CAS first, with read-only fallback
+// to legacy repository-local `lfs/objects/aa/bb/<sha256>` files.
+priv enum LfsObjectSource {
+  Cas
+  LegacyFile(String)
+}
+
+///|
 priv struct LfsSourceObject {
   oid : String
   size : Int64
-  path : String
+  source : LfsObjectSource
 }
 
 ///|
 async fn lfs_source_objects(
+  cas_service : @cas.Service,
+  repository_id : @ids.RepositoryId,
   git_dir : String,
   sha : String,
 ) -> Array[LfsSourceObject] {
@@ -108,7 +117,9 @@ async fn lfs_source_objects(
       oid.iter().all(ch => ch.is_ascii_digit() || (ch >= 'a' && ch <= 'f')) else {
       raise @domain.BadRequest(message="invalid Git LFS pointer")
     }
-    guard size > 0.0 && size <= 268435456.0 && size == size.to_int().to_double() else {
+    guard size >= 0.0 &&
+      size <= 268435456.0 &&
+      size == size.to_int().to_double() else {
       raise @domain.BadRequest(
         message="invalid Git LFS object size or object exceeds 256 MiB",
       )
@@ -125,19 +136,26 @@ async fn lfs_source_objects(
         message="source checkout exceeds the Git LFS object count or 256 MiB limit",
       )
     }
-    let path = "\{root}/lfs/objects/\{oid[:2]}/\{oid[2:4]}/\{oid}"
-    let available = (@fs.realpath(path) == path &&
-    @fs.kind(path, follow_symlink=false) is Regular &&
-    @fs.file_size(path) == size) catch {
-      _ => false
-    }
-    guard available else {
-      raise @domain.NotFound(
-        message="Git LFS object \{oid} is missing or has the wrong size; populate the repository LFS store",
-      )
+    let source = if cas_service.find_object_size(repository_id, oid)
+      is Some(cas_size) &&
+      cas_size == size {
+      Cas
+    } else {
+      let path = "\{root}/lfs/objects/\{oid[:2]}/\{oid[2:4]}/\{oid}"
+      let available = (@fs.realpath(path) == path &&
+      @fs.kind(path, follow_symlink=false) is Regular &&
+      @fs.file_size(path) == size) catch {
+        _ => false
+      }
+      guard available else {
+        raise @domain.NotFound(
+          message="Git LFS object \{oid} is missing or has the wrong size; populate the repository LFS store",
+        )
+      }
+      LegacyFile(path)
     }
     sizes[oid] = size
-    objects.push({ oid, size, path, })
+    objects.push({ oid, size, source, })
     total += size
   }
   objects
@@ -182,7 +200,12 @@ pub async fn Coordinator::stream_dependency_lfs(
       check_scope()
       let git_dir = @repository.resolve_repository_dir(root, repo)
       check_scope()
-      let objects = lfs_source_objects(git_dir, sha)
+      let cas_service = @cas.Service::new(
+        self.pool,
+        root,
+        storage?=self.storage,
+      )
+      let objects = lfs_source_objects(cas_service, repository_id, git_dir, sha)
       let manifest = @utf8.encode(
         ToJson::to_json(
           objects.map(item => LfsEntry::{
@@ -198,19 +221,45 @@ pub async fn Coordinator::stream_dependency_lfs(
       send(sha, length, consume => {
         consume(manifest)
         for item in objects {
-          let file = @fs.open(item.path, mode=ReadOnly)
-          defer file.close()
-          guard file.kind() is Regular && file.size() == item.size else {
-            raise @domain.BadRequest(
-              message="Git LFS object changed during download",
-            )
-          }
-          let mut remaining = item.size.to_int()
-          while remaining > 0 {
-            let chunk = file.read_exactly(Int32::min(remaining, 65536))
-            check_scope()
-            consume(chunk)
-            remaining -= chunk.length()
+          match item.source {
+            Cas => {
+              let found = cas_service.with_object_reader(
+                repository_id,
+                item.oid,
+                (stored_size, reader) => {
+                  guard stored_size == item.size else {
+                    raise @domain.BadRequest(
+                      message="Git LFS object changed during download",
+                    )
+                  }
+                  while reader.read() is Some(chunk) {
+                    check_scope()
+                    consume(chunk)
+                  }
+                },
+              )
+              guard found else {
+                raise @domain.BadRequest(
+                  message="Git LFS object removed during download",
+                )
+              }
+            }
+            LegacyFile(path) => {
+              let file = @fs.open(path, mode=ReadOnly)
+              defer file.close()
+              guard file.kind() is Regular && file.size() == item.size else {
+                raise @domain.BadRequest(
+                  message="Git LFS object changed during download",
+                )
+              }
+              let mut remaining = item.size.to_int()
+              while remaining > 0 {
+                let chunk = file.read_exactly(Int32::min(remaining, 65536))
+                check_scope()
+                consume(chunk)
+                remaining -= chunk.length()
+              }
+            }
           }
         }
       })

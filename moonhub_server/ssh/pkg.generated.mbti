@@ -12,6 +12,8 @@ pub async fn add_repository_deploy_key(@database.Database, @moonhub_domain.Curre
 
 pub async fn add_ssh_key(@database.Database, @moonhub_domain.CurrentUser, String, SshPublicKey) -> Int64
 
+pub async fn authenticate_git_lfs_ssh(@database.Database, String, SshCredential, @moonhub_domain.RepoId, @repository.RepoOperation, origin? : String) -> String
+
 pub async fn authorized_ssh_key(@database.Database, SshPublicKey) -> String?
 
 pub async fn check_received_refs(@database.Database, SshCredential, @moonhub_domain.RepoId) -> Unit

@@ -98,3 +98,103 @@ async test "revoked or disabled SSH identities cannot authenticate or open anoth
     }
   })
 }
+
+///|
+test "parse_ssh_request supports git-lfs-authenticate and blocks injection" {
+  let dl = parse_ssh_request("git-lfs-authenticate 'alice/demo.git' download")
+  assert_true(dl.kind is LfsAuthenticate)
+  assert_eq(dl.repo.path(), "alice/demo")
+  assert_true(dl.operation is @repository.Read)
+  let ul = parse_ssh_request("git-lfs-authenticate /alice/demo.git upload")
+  assert_true(ul.kind is LfsAuthenticate)
+  assert_eq(ul.repo.path(), "alice/demo")
+  assert_true(ul.operation is @repository.Write)
+  for
+    bad in [
+      "git-lfs-authenticate 'alice/demo.git' delete", "git-lfs-authenticate 'alice/demo.git'",
+      "git-lfs-authenticate 'alice/demo.git' download; id", "git-lfs-authenticate '../demo.git' download",
+    ] {
+    try parse_ssh_request(bad) catch {
+      @domain.BadRequest(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted invalid git-lfs-authenticate command: \{bad}")
+    }
+  }
+}
+
+///|
+async test "authenticate_git_lfs_ssh enforces user and deploy key permissions and issues scoped tokens" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let key = parse_ssh_public_key(@test_support.test_ssh_public_key)
+    let user_key_id = add_ssh_key(pool, alice, "LFS Laptop", key)
+
+    let upload_json = authenticate_git_lfs_ssh(
+      pool,
+      root,
+      UserKey(user_key_id),
+      repo,
+      @repository.Write,
+      origin="https://hub.example.test",
+    )
+    let parsed = @json.parse(upload_json)
+    guard parsed
+      is {
+        "href": String(href),
+        "header": { "Authorization": String(auth), .. },
+        "expires_in": Number(ttl, ..),
+        ..
+      } else {
+      fail("unexpected git-lfs-authenticate JSON: \{upload_json}")
+    }
+    assert_eq(href, "https://hub.example.test/alice/demo.git/info/lfs")
+    assert_true(auth.has_prefix("Bearer mhlfs_"))
+    assert_eq(ttl.to_int(), 900)
+
+    let cas_service = @cas.Service::new(pool, root)
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let tok = auth[7:].to_owned()
+    assert_true(
+      cas_service.verify_ssh_lfs_token(tok, scope.id, write=true) is Some(_),
+    )
+
+    // Read-only deploy key gets download auth, rejected for upload.
+    let ro_key = deploy_test_key(b'\x09')
+    let deploy_id = add_repository_deploy_key(
+      pool,
+      alice,
+      repo,
+      "RO Deploy",
+      ro_key,
+      write_access=false,
+    )
+    let dl_json = authenticate_git_lfs_ssh(
+      pool,
+      root,
+      DeployKey(deploy_id),
+      repo,
+      @repository.Read,
+      origin="https://hub.example.test/",
+    )
+    assert_true(dl_json.contains("Bearer mhlfs_"))
+    try
+      ignore(
+        authenticate_git_lfs_ssh(
+          pool,
+          root,
+          DeployKey(deploy_id),
+          repo,
+          @repository.Write,
+          origin="https://hub.example.test",
+        ),
+      )
+    catch {
+      @domain.NotFound(_) | @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("read-only deploy key obtained upload LFS auth")
+    }
+  })
+}

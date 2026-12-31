@@ -27,6 +27,13 @@ pub let git_http_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
   let binary = ctx.require(@web_context.git_hook_binary_key)
+  let cas_service = ctx
+    .resolve(@web_context.cas_service_key)
+    .unwrap_or_else(() => @cas.Service::new(pool, root))
+  let configured_origin = ctx
+    .config()
+    .get_custom(@web_context.git_https_origin_key)
+    .unwrap_or(None)
   let reads = @async.Semaphore(8)
   let writes = @async.Semaphore(4)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
@@ -45,6 +52,7 @@ pub let git_http_module : @moonback.Module = Module(ctx => {
   ctx.get("/:owner/:repo/info/refs", (req, res) => {
     serve(pool, root, binary, reads, writes, req, res, None)
   })
+  install_lfs_routes(ctx, pool, cas_service, configured_origin, reads, writes)
 })
 
 ///|

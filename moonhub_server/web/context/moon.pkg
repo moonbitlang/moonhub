@@ -4,6 +4,7 @@ import {
 } for "wbtest"
 
 import {
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_diff_protocol" @diff_protocol,
   "hackwaly/moonhub_server/database",

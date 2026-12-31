@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/web/assembly",
   "hackwaly/moonhub_server/web/views/releases" @release_views,
   "hackwaly/moonhub_server/releases",
