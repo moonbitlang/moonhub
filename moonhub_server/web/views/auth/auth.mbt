@@ -11,6 +11,11 @@ fn safe_login_next(raw : String?) -> String? {
       "/-/device?user_code=\{normalized}"
     })
   }
+  if value.has_prefix("/-/oauth/authorize?") &&
+    value.length() <= 1024 &&
+    value.iter().all(ch => ch.to_int() > 32 && ch.to_int() < 127) {
+    return Some(value)
+  }
   None
 }
 

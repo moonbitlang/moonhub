@@ -1,5 +1,11 @@
 ///|
-async test "schema 95 installs acceptance-report/queue-batch/rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..94 cleanly" {
+async test "schema 96 installs oauth-sso/acceptance-report/queue-batch/rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..95 cleanly" {
+  let drop_oauth_sso_sql =
+    // language = SQL
+    #|DROP TABLE oauth_authorization_code;
+    #|ALTER TABLE "access_token" DROP COLUMN oauth_scopes;
+    #|ALTER TABLE "access_token" DROP CONSTRAINT IF EXISTS access_token_permission_check;
+    #|ALTER TABLE "access_token" ADD CONSTRAINT access_token_permission_check CHECK (permission IN ('read', 'write', 'execute', 'merge', 'ssh', 'git:write'));
   let drop_acceptance_sql =
     // language = SQL
     #|DROP TABLE pipeline_acceptance_report;
@@ -38,27 +44,35 @@ async test "schema 95 installs acceptance-report/queue-batch/rebase-approval/col
     #|DROP TABLE cas_upload_session;
     #|DROP TABLE repo_lfs_object;
     #|DROP TABLE cas_object;
-  let downgrade_94_sql = drop_acceptance_sql +
+  let downgrade_95_sql = drop_oauth_sso_sql +
+    "UPDATE moonhub_schema SET version = 95;"
+  let downgrade_94_sql = drop_oauth_sso_sql +
+    drop_acceptance_sql +
     "UPDATE moonhub_schema SET version = 94;"
-  let downgrade_93_sql = drop_acceptance_sql +
+  let downgrade_93_sql = drop_oauth_sso_sql +
+    drop_acceptance_sql +
     drop_queue_batch_sql +
     "UPDATE moonhub_schema SET version = 93;"
-  let downgrade_92_sql = drop_acceptance_sql +
+  let downgrade_92_sql = drop_oauth_sso_sql +
+    drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     "UPDATE moonhub_schema SET version = 92;"
-  let downgrade_91_sql = drop_acceptance_sql +
+  let downgrade_91_sql = drop_oauth_sso_sql +
+    drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     restore_view_sql +
     "UPDATE moonhub_schema SET version = 91;"
-  let downgrade_90_sql = drop_acceptance_sql +
+  let downgrade_90_sql = drop_oauth_sso_sql +
+    drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     restore_view_sql +
     drop_xet_sql +
     "UPDATE moonhub_schema SET version = 90;"
-  let downgrade_89_sql = drop_acceptance_sql +
+  let downgrade_89_sql = drop_oauth_sso_sql +
+    drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     restore_view_sql +
@@ -81,8 +95,8 @@ async test "schema 95 installs acceptance-report/queue-batch/rebase-approval/col
     }
     for
       downgrade in [
-        downgrade_94_sql, downgrade_93_sql, downgrade_92_sql, downgrade_91_sql, downgrade_90_sql,
-        downgrade_89_sql,
+        downgrade_95_sql, downgrade_94_sql, downgrade_93_sql, downgrade_92_sql, downgrade_91_sql,
+        downgrade_90_sql, downgrade_89_sql,
       ] {
       pool.batch_execute(downgrade)
       initialize_db(pool)

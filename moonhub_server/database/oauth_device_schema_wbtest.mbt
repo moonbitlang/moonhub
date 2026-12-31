@@ -2,6 +2,10 @@
 async test "schema 89 installs moonhub-cli client and upgrades schema 88 cleanly" {
   let downgrade_sql =
     // language = SQL
+    #|DROP TABLE oauth_authorization_code;
+    #|ALTER TABLE "access_token" DROP COLUMN oauth_scopes;
+    #|ALTER TABLE "access_token" DROP CONSTRAINT IF EXISTS access_token_permission_check;
+    #|ALTER TABLE "access_token" ADD CONSTRAINT access_token_permission_check CHECK (permission IN ('read', 'write', 'execute', 'merge', 'ssh', 'git:write'));
     #|DROP TABLE pipeline_acceptance_report;
     #|ALTER TABLE merge_queue_group DROP COLUMN batch_members;
     #|DROP INDEX merge_queue_entry_stack_root_idx;

@@ -203,7 +203,11 @@ pub fn require_login_middleware() -> @moonback.Middleware {
         req.path == "/-/register/verify" ||
         req.path == "/-/reset-password" ||
         req.path == "/-/oauth/device/code" ||
-        req.path == "/-/oauth/token" {
+        req.path == "/-/oauth/token" ||
+        req.path == "/-/oauth/jwks" ||
+        req.path == "/-/oauth/.well-known/openid-configuration" ||
+        req.path == "/-/oauth/userinfo" ||
+        (req.meth is Get && req.path == "/-/oauth/authorize") {
         next(req, res)
       } else if current_invitation_from_request(req) is Some(_) {
         if req.path == "/-/change-password" || req.path == "/-/logout" {

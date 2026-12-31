@@ -124,6 +124,8 @@ let device_code_module : @moonback.Module = Module(ctx => {
     .unwrap_or(None)
   let start_limiter = LoginRateLimiter::new(account_limit=10, ip_limit=10)
   let verify_limiter = LoginRateLimiter::new(account_limit=5, ip_limit=20)
+  let oidc_holder = HumanOidcHolder::new()
+  register_oauth_sso_routes(ctx, assets, pool, configured_origin, oidc_holder)
 
   ctx.post("/-/oauth/device/code", async fn(req, res) {
     let ip = login_client_ip(req)
@@ -213,11 +215,17 @@ let device_code_module : @moonback.Module = Module(ctx => {
       Ok(p) => p
       Err(msg) => return send_oauth_error(res, "invalid_request", msg)
     }
-    if params.get("grant_type").unwrap_or("").trim() != DEVICE_CODE_GRANT_TYPE {
+    let grant_type = params.get("grant_type").unwrap_or("").trim().to_owned()
+    if grant_type == OAUTH_AUTH_CODE_GRANT_TYPE {
+      return handle_authorization_code_token(
+        pool, oidc_holder, req, res, configured_origin, params,
+      )
+    }
+    if grant_type != DEVICE_CODE_GRANT_TYPE {
       return send_oauth_error(
         res,
         "unsupported_grant_type",
-        "grant_type must be \{DEVICE_CODE_GRANT_TYPE}",
+        "grant_type must be \{DEVICE_CODE_GRANT_TYPE} or \{OAUTH_AUTH_CODE_GRANT_TYPE}",
       )
     }
     let client_id = params.get("client_id").unwrap_or("").trim().to_owned()
