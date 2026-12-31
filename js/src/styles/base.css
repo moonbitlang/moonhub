@@ -27,6 +27,7 @@
   --shadow-menu: 0 0 0 1px #d1d9e080, 0 6px 12px -3px #25292e0a, 0 6px 18px 0 #25292e1f;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-code-view: "M PLUS Code Latin", "M PLUS Code Latin Fallback", "SF Mono", Monaco, Consolas, "Ubuntu Mono", "Liberation Mono", "Courier New", monospace;
   --sidebar-width: 224px;
   --header-height: 56px;
   --motion-fast: 120ms;

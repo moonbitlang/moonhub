@@ -116,3 +116,217 @@ test.describe('without JavaScript', () => {
     await expect(rows.first()).toContainText('Add 3,000 browse entries');
   });
 });
+
+const previewFileUrl = '/alice/public/blob/file-preview-stability/codegen/example.schema.json';
+
+type PreviewFrameSample = {
+  source: 'fallback' | 'viewer' | 'none';
+  line1Top: number | null;
+  line1Left: number | null;
+  textLeft: number | null;
+  highlighted: boolean;
+  duplicateHeaders: number;
+};
+
+async function installPreviewFrameSampler(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const win = window as unknown as {
+      __previewSamples?: PreviewFrameSample[];
+      __resetPreviewSamples?: () => void;
+    };
+    const samples: PreviewFrameSample[] = [];
+    let seenCode = false;
+    win.__previewSamples = samples;
+    win.__resetPreviewSamples = () => {
+      samples.length = 0;
+      seenCode = false;
+    };
+
+    function firstTextLeft(el: Element | null): number | null {
+      if (!el) return null;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        if (node.textContent && node.textContent.trim().length > 0) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return rect.left;
+        }
+        node = walker.nextNode();
+      }
+      return null;
+    }
+
+    function isVisibleElement(el: Element | null): el is HTMLElement {
+      if (!(el instanceof HTMLElement)) return false;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }
+
+    function sampleFrame() {
+      const host = document.querySelector('moonhub-file-view');
+      if (host) {
+        const fallback = host.querySelector<HTMLElement>('pre[data-file-content]');
+        const viewerMount = host.querySelector<HTMLElement>('.moonhub-file-view');
+        const diffContainer = viewerMount?.querySelector('diffs-container');
+        const shadow = diffContainer?.shadowRoot ?? null;
+        const viewerLine1 = shadow?.querySelector<HTMLElement>('[data-line="1"]') ?? null;
+        const fallbackLine1 = fallback?.querySelector<HTMLElement>('#L1 .code-line-text') ?? null;
+        const duplicateHeaders = shadow?.querySelectorAll('[data-diffs-header]').length ?? 0;
+
+        const viewerVisible =
+          viewerMount != null &&
+          isVisibleElement(viewerMount) &&
+          viewerLine1 != null &&
+          viewerLine1.getBoundingClientRect().height > 0;
+        const fallbackVisible =
+          fallback != null &&
+          !fallback.hidden &&
+          isVisibleElement(fallback) &&
+          fallbackLine1 != null &&
+          fallbackLine1.getBoundingClientRect().height > 0;
+
+        const highlighted = Boolean(
+          shadow?.querySelector('[data-line] span[style*="--diffs-token-light"]'),
+        );
+
+        let source: 'fallback' | 'viewer' | 'none' = 'none';
+        let line1Top: number | null = null;
+        let line1Left: number | null = null;
+        let textLeft: number | null = null;
+
+        if (viewerVisible && viewerLine1) {
+          source = 'viewer';
+          const rect = viewerLine1.getBoundingClientRect();
+          line1Top = rect.top;
+          line1Left = rect.left;
+          textLeft = firstTextLeft(viewerLine1);
+        } else if (fallbackVisible && fallbackLine1) {
+          source = 'fallback';
+          const rect = fallbackLine1.getBoundingClientRect();
+          line1Top = rect.top;
+          line1Left = rect.left;
+          textLeft = firstTextLeft(fallbackLine1);
+        }
+
+        if (source !== 'none') seenCode = true;
+        if (seenCode) {
+          samples.push({
+            source,
+            line1Top,
+            line1Left,
+            textLeft,
+            highlighted,
+            duplicateHeaders,
+          });
+        }
+      }
+      requestAnimationFrame(sampleFrame);
+    }
+    requestAnimationFrame(sampleFrame);
+  });
+}
+
+async function waitForHighlightedViewer(page: import('@playwright/test').Page) {
+  await expect(page.locator('moonhub-file-view .moonhub-file-view')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const shadow = document.querySelector('moonhub-file-view diffs-container')?.shadowRoot;
+        return Boolean(shadow?.querySelector('[data-line] span[style*="--diffs-token-light"]'));
+      }),
+    )
+    .toBe(true);
+}
+
+function assertStablePreviewFrames(samples: PreviewFrameSample[], requireFallback: boolean) {
+  expect(samples.length).toBeGreaterThan(0);
+  if (requireFallback) {
+    expect(samples.some(sample => sample.source === 'fallback')).toBe(true);
+  }
+  expect(samples.some(sample => sample.source === 'viewer')).toBe(true);
+  expect(samples.some(sample => sample.highlighted)).toBe(true);
+  expect(samples.filter(sample => sample.source === 'none')).toEqual([]);
+  expect(samples.every(sample => sample.duplicateHeaders === 0)).toBe(true);
+
+  const tops = samples.map(sample => sample.line1Top).filter((v): v is number => v !== null);
+  const lefts = samples.map(sample => sample.textLeft ?? sample.line1Left).filter((v): v is number => v !== null);
+  expect(tops.length).toBeGreaterThan(0);
+  expect(lefts.length).toBeGreaterThan(0);
+  const verticalShift = Math.max(...tops) - Math.min(...tops);
+  const horizontalShift = Math.max(...lefts) - Math.min(...lefts);
+  expect(verticalShift).toBeLessThanOrEqual(1.5);
+  expect(horizontalShift).toBeLessThanOrEqual(2);
+}
+
+test('file preview stays visible and stationary across reload and directory navigation with delayed assets', async ({ page }) => {
+  await installPreviewFrameSampler(page);
+  let delayedViewerRequests = 0;
+  let delayedHighlightRequests = 0;
+
+  await page.route('**/assets/**', async route => {
+    const url = route.request().url();
+    if (/\/assets\/code-view-elements-.*\.mjs$/.test(url)) {
+      delayedViewerRequests++;
+      await new Promise(resolve => setTimeout(resolve, 140));
+    } else if (/\/assets\/(?:worker-portable-.*\.js|json-.*\.mjs|github-light-.*\.mjs)$/.test(url)) {
+      delayedHighlightRequests++;
+      await new Promise(resolve => setTimeout(resolve, 140));
+    }
+    await route.continue();
+  });
+
+  // 1. Initial load + direct reload with delayed viewer & highlighting assets.
+  await page.goto(previewFileUrl);
+  await waitForHighlightedViewer(page);
+  const initialSamples = await page.evaluate(
+    () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
+  );
+  assertStablePreviewFrames(initialSamples, true);
+  expect(delayedViewerRequests).toBeGreaterThan(0);
+  expect(delayedHighlightRequests).toBeGreaterThan(0);
+
+  await page.reload();
+  await waitForHighlightedViewer(page);
+  const reloadSamples = await page.evaluate(
+    () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
+  );
+  assertStablePreviewFrames(reloadSamples, true);
+
+  // 2. Follow the codegen breadcrumb and reopen the file via in-app navigation.
+  await page.locator('.file-breadcrumbs').getByRole('link', { name: 'codegen', exact: true }).click();
+  await expect(page.locator('.file-table')).toContainText('example.schema.json');
+  await page.evaluate(() => (window as unknown as { __resetPreviewSamples: () => void }).__resetPreviewSamples());
+  await page.locator('.file-table').getByRole('link', { name: 'example.schema.json', exact: true }).click();
+  await waitForHighlightedViewer(page);
+  const navSamples = await page.evaluate(
+    () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
+  );
+  assertStablePreviewFrames(navSamples, false);
+
+  // 3. Direct #L7 link still selects and keeps line 7 in viewport.
+  await page.goto(`${previewFileUrl}#L7`);
+  await waitForHighlightedViewer(page);
+  const line7 = page.locator('moonhub-file-view [data-line="7"][data-selected-line]');
+  await expect(line7).toHaveCount(1);
+  await expect(line7).toBeInViewport();
+});
+
+test('file preview stays readable when the viewer bundle fails to load', async ({ page }) => {
+  await page.route('**/assets/code-view-elements-*.mjs', route => route.abort('failed'));
+  await page.goto(previewFileUrl);
+  const fallback = page.locator('moonhub-file-view pre[data-file-content]');
+  await expect(fallback).toBeVisible();
+  await expect(fallback).toContainText('"$schema"');
+  await expect(fallback).toContainText('"name": { "type": "string" }');
+  const wrap = page.getByLabel('Wrap lines', { exact: true });
+  await expect(wrap).toBeChecked();
+  await wrap.uncheck();
+  await expect(wrap).not.toBeChecked();
+  await expect(fallback).toBeVisible();
+});

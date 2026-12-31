@@ -63,8 +63,9 @@ const codeViewShellStyle = {
   "--moonhub-diff-muted": "var(--color-muted)",
   "--moonhub-diff-hover-bg": "var(--color-surface-subtle)",
   "--diffs-font-family":
-    "\"M PLUS Code Latin\", \"SF Mono\", Monaco, Consolas, \"Ubuntu Mono\", \"Liberation Mono\", \"Courier New\", monospace",
+    "var(--font-code-view, \"M PLUS Code Latin\", \"SF Mono\", Monaco, Consolas, \"Ubuntu Mono\", \"Liberation Mono\", \"Courier New\", monospace)",
   "--diffs-font-size": "13px",
+  "--diffs-line-height": "20px",
 } as CSSProperties;
 
 const moonhubCodeViewStyles = `
@@ -250,7 +251,13 @@ function InlineAnnotation({viewerRef, itemId, children}: {viewerRef: RefObject<C
   return <div ref={host} className="inline-annotation">{children}</div>;
 }
 
-function renderCodeView(mount: HTMLElement, items: CodeViewItem<undefined>[], ready?: () => void, inline?: InlineReview): Root {
+function renderCodeView(
+  mount: HTMLElement,
+  items: CodeViewItem<undefined>[],
+  ready?: () => void,
+  inline?: InlineReview,
+  fileHost?: { wrapControl?: HTMLInputElement; onRowsRendered?: () => void },
+): Root {
   ensureMoonhubCodeViewStyles();
   const root = createRoot(mount);
   root.render(
@@ -261,29 +268,50 @@ function renderCodeView(mount: HTMLElement, items: CodeViewItem<undefined>[], re
       }}
       highlighterOptions={{ preferredHighlighter: "shiki-js" }}
     >
-      <MoonhubCodeView items={items} ready={ready} inline={inline} />
+      <MoonhubCodeView items={items} ready={ready} inline={inline} fileHost={fileHost} />
     </WorkerPoolContextProvider>,
   );
   return root;
 }
 
-function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefined>[]; ready?: () => void; inline?: InlineReview }) {
+function MoonhubCodeView({
+  items,
+  ready,
+  inline,
+  fileHost,
+}: {
+  items: CodeViewItem<undefined>[];
+  ready?: () => void;
+  inline?: InlineReview;
+  fileHost?: { wrapControl?: HTMLInputElement; onRowsRendered?: () => void };
+}) {
   const [selection, setSelection] = useState<CodeViewLineSelection | null>(null);
   const selected = inlineLocation(items, selection);
   const [composer, setComposer] = useState<InlineLocation | null>(null);
   const [draftWarning, setDraftWarning] = useState("");
   const files = items.filter((item): item is CodeViewDiffItem<undefined> => item.type === "diff");
+  const isSingleFile = files.length === 0;
+  const wrapControl = isSingleFile ? fileHost?.wrapControl : undefined;
+  const onRowsRendered = isSingleFile ? fileHost?.onRowsRendered : undefined;
   const [mode, setMode] = useState<"split" | "unified">(() => matchMedia("(max-width: 900px)").matches ? "unified" : "split");
-  const [wrap, setWrap] = useState(true);
+  const [wrap, setWrap] = useState(() => wrapControl ? wrapControl.checked : true);
   const [selectedFile, setSelectedFile] = useState(files[0]?.id ?? "");
   const manualMode = useRef(false);
   const pendingSourceLine = useRef<number | undefined>(undefined);
   const sourceScrollFrame = useRef<number | undefined>(undefined);
+  const rowsRevealed = useRef(false);
   const revealSourceLine = useCallback((node: HTMLElement) => {
-    if (pendingSourceLine.current === undefined || sourceScrollFrame.current !== undefined || !node.checkVisibility()) return;
+    if (
+      pendingSourceLine.current === undefined ||
+      sourceScrollFrame.current !== undefined ||
+      !node.checkVisibility({ visibilityProperty: true })
+    ) return;
     sourceScrollFrame.current = requestAnimationFrame(() => {
       sourceScrollFrame.current = undefined;
-      if (pendingSourceLine.current === undefined || !node.checkVisibility()) return;
+      if (
+        pendingSourceLine.current === undefined ||
+        !node.checkVisibility({ visibilityProperty: true })
+      ) return;
       const line = node.shadowRoot?.querySelector<HTMLElement>(`[data-line="${pendingSourceLine.current}"]`);
       if (!line) return;
       pendingSourceLine.current = undefined;
@@ -291,18 +319,35 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
       line.scrollIntoView({ block: 'center' });
     });
   }, []);
+  const handleFilePostRender = useCallback((node: HTMLElement) => {
+    if (!rowsRevealed.current && node.shadowRoot?.querySelector("[data-line]") != null) {
+      rowsRevealed.current = true;
+      onRowsRendered?.();
+    }
+    revealSourceLine(node);
+  }, [onRowsRendered, revealSourceLine]);
   useEffect(() => { ready?.(); }, [ready]);
+  useEffect(() => {
+    if (!wrapControl) return;
+    const sync = () => setWrap(wrapControl.checked);
+    sync();
+    wrapControl.addEventListener("change", sync);
+    return () => wrapControl.removeEventListener("change", sync);
+  }, [wrapControl]);
   useEffect(() => {
     const media = matchMedia("(max-width: 900px)");
     const sync = () => { if (!manualMode.current) setMode(media.matches ? "unified" : "split"); };
     media.addEventListener("change", sync); return () => media.removeEventListener("change", sync);
   }, []);
   const options = useMemo(() => ({
-    ...codeViewOptions, enableLineSelection: Boolean(inline?.form) || files.length === 0,
-    enableGutterUtility: Boolean(inline?.form), diffStyle: mode,
+    ...codeViewOptions,
+    disableFileHeader: isSingleFile,
+    enableLineSelection: Boolean(inline?.form) || isSingleFile,
+    enableGutterUtility: Boolean(inline?.form),
+    diffStyle: mode,
     overflow: wrap ? "wrap" as const : "scroll" as const,
-    onPostRender: files.length === 0 ? revealSourceLine : undefined,
-  }), [mode, wrap, inline, items, revealSourceLine]);
+    onPostRender: isSingleFile ? handleFilePostRender : undefined,
+  }), [mode, wrap, inline, isSingleFile, handleFilePostRender]);
   const viewerRef = useRef<CodeViewHandle<undefined, undefined> | null>(null);
   useEffect(() => {
     if (files.length) return;
@@ -480,10 +525,12 @@ function MoonhubCodeView({ items, ready, inline }: { items: CodeViewItem<undefin
 
   return (
     <div className={files.length ? "moonhub-code-view-frame diff-workspace" : "moonhub-code-view-frame"} style={codeViewShellStyle}>
-      <div className="diff-controls">
-        {files.length > 0 && <><strong>{files.length} changed files</strong><label>View <select aria-label="Diff view" value={mode} onChange={event => { manualMode.current = true; setMode(event.target.value as "split" | "unified"); }}><option value="split">Split</option><option value="unified">Unified</option></select></label></>}
-        <label className="checkbox-field"><input type="checkbox" checked={wrap} onChange={event => setWrap(event.target.checked)} />Wrap lines</label>
-      </div>
+      {(!isSingleFile || !wrapControl) && (
+        <div className="diff-controls">
+          {files.length > 0 && <><strong>{files.length} changed files</strong><label>View <select aria-label="Diff view" value={mode} onChange={event => { manualMode.current = true; setMode(event.target.value as "split" | "unified"); }}><option value="split">Split</option><option value="unified">Unified</option></select></label></>}
+          <label className="checkbox-field"><input type="checkbox" checked={wrap} onChange={event => setWrap(event.target.checked)} />Wrap lines</label>
+        </div>
+      )}
       {files.length > 0 && <nav className="diff-file-nav" aria-label="Changed files">{files.map(item => <button type="button" key={item.id} aria-current={selectedFile === item.id ? "true" : undefined} onClick={() => {
         updateDiffItem(item.id, diff => { diff.collapsed = false; return true; });
         setSelectedFile(item.id); viewerRef.current?.scrollTo({ type: "item", id: item.id, align: "start" });
@@ -750,18 +797,42 @@ export function mountFileView(host: HTMLElement): (() => void) | undefined {
     return;
   }
 
+  const stage = host.querySelector<HTMLElement>(".file-code-stage") ?? host;
+  const wrapControl =
+    host.querySelector<HTMLInputElement>("input[data-file-wrap]") ?? undefined;
   const mount = document.createElement("div");
   mount.className = "moonhub-file-view";
-  host.append(mount);
-  try {
-    const items = fileToItems(name, host.querySelector<HTMLElement>("[data-file-source]")?.textContent ?? fallback.textContent ?? "");
-    const root = renderCodeView(mount, items);
+  mount.dataset.preparing = "true";
+  mount.setAttribute("aria-hidden", "true");
+  mount.inert = true;
+  stage.append(mount);
+  let disposed = false;
+  const reveal = () => {
+    if (disposed || !mount.isConnected) return;
+    delete mount.dataset.preparing;
+    mount.removeAttribute("aria-hidden");
+    mount.inert = false;
     fallback.hidden = true;
+  };
+  try {
+    const items = fileToItems(
+      name,
+      host.querySelector<HTMLElement>("[data-file-source]")?.textContent ??
+        fallback.textContent ??
+        "",
+    );
+    const root = renderCodeView(mount, items, undefined, undefined, {
+      wrapControl,
+      onRowsRendered: reveal,
+    });
     return () => {
+      disposed = true;
       root.unmount();
       mount.remove();
+      fallback.hidden = false;
     };
   } catch (error) {
+    disposed = true;
     mount.remove();
     console.error("moonhub file view failed to render", error);
     return;

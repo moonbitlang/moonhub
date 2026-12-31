@@ -252,6 +252,26 @@ try {
     'pr-ux-inline-missing-file-enhanced', 'pr-ux-inline-missing-file-native', 'pr-ux-inline-missing-file-native-without-draft-storage',
     'review-viewed-navigation', 'review-viewed-navigation-error',
   ]) git(['update-ref', `refs/heads/${name}`, uxParent]);
+  const previewSchemaJson = [
+    '{',
+    '  "$schema": "https://json-schema.org/draft/2020-12/schema",',
+    '  "title": "Example",',
+    '  "type": "object",',
+    '  "properties": {',
+    '    "id": { "type": "integer" },',
+    '    "name": { "type": "string" },',
+    '    "enabled": { "type": "boolean" },',
+    '    "tags": {',
+    '      "type": "array",',
+    '      "items": { "type": "string" }',
+    '    }',
+    '  }',
+    '}',
+  ].join('\n') + '\n';
+  const codegenTree = singleTree({ 'example.schema.json': previewSchemaJson });
+  const previewRootTree = git(['mktree'], `040000 tree ${codegenTree}\tcodegen\n`);
+  const previewCommit = git(['commit-tree', previewRootTree, '-p', 'master', '-m', 'Add codegen schema fixture']);
+  git(['update-ref', 'refs/heads/file-preview-stability', previewCommit]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(root, 'testdata/repos/alice/demo.git'), join(repos, 'alice/many-refs.git')]);
   const manyRefsHead = execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
