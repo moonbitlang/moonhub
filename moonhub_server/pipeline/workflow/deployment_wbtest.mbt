@@ -76,10 +76,14 @@ async test "the repository deployment environment declaration retains its protec
     .unwrap()
   let deploy = yaml_as_obj(deploy_step, "release deploy step")
   let env = yaml_as_obj(deploy["env"], "release deployment environment")
+  assert_true(env.contains("DEPLOY_INSTANCE_ID"))
   let instance = "MOONHUB_DEPLOY_INSTANCE_ID"
   try
     ignore(
-      yaml_to_string_map(Some(Map(Map([(instance, env[instance])]))), "env"),
+      yaml_to_string_map(
+        Some(Map(Map([(instance, env["DEPLOY_INSTANCE_ID"])]))),
+        "env",
+      ),
     )
   catch {
     InvalidWorkflow(message) =>

@@ -29,15 +29,23 @@ RUN --network=none npm run build
 FROM base AS build
 COPY . .
 COPY --from=assets /src/assets/ /src/assets/
-# Use parallel Clang sharding for large MoonBit-generated C translation units in release builds.
-RUN --network=none install -m 755 /src/deploy/parallel-clang.py "$(dirname "$(command -v ar)")/parallel-clang" \
-    && MOON_CC=parallel-clang moon -C moonhub_server build --target native --release --deny-warn \
-    . cmd/moonhub-diff-worker
+# Use parallel Clang sharding and a persistent BuildKit target-dir cache for release builds.
+RUN --network=none --mount=type=cache,id=moonhub-server-build,target=/cache/moonhub-build,sharing=locked \
+    install -m 755 /src/deploy/parallel-clang.py "$(dirname "$(command -v ar)")/parallel-clang" \
+    && MOON_CC=parallel-clang moon -C moonhub_server build --target native --release --deny-warn --target-dir /cache/moonhub-build \
+    . cmd/moonhub-diff-worker \
+    && install -D -m 755 /cache/moonhub-build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe \
+      /src/_build/native/release/build/hackwaly/moonhub_server/moonhub_server.exe \
+    && install -D -m 755 /cache/moonhub-build/native/release/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe \
+      /src/_build/native/release/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe
 
 # Build the ASG controller executable for the production deployment.
 FROM base AS runner-build
 COPY . .
-RUN --network=none MOON_CC=clang moon -C moonhub_runner build --target native --release --deny-warn cmd/moonhub-runner
+RUN --network=none --mount=type=cache,id=moonhub-runner-build,target=/cache/moonhub-runner-build,sharing=locked \
+    MOON_CC=clang moon -C moonhub_runner build --target native --release --deny-warn --target-dir /cache/moonhub-runner-build cmd/moonhub-runner \
+    && install -D -m 755 /cache/moonhub-runner-build/native/release/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe \
+      /src/_build/native/release/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe
 
 # Offline Linux runtime checks use the same dependency base as the runner.
 FROM base AS action-runtime-check

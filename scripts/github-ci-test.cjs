@@ -425,7 +425,7 @@ test('runner publication uses AMI and numeric launch template releases independe
   assert.match(releaseWorkflow, /REFRESH_RUNNER_IMAGES: \$\{\{ inputs\.refresh_runner_images \}\}[\s\S]*UPDATE_RUNNERS: \$\{\{ needs\.candidate\.outputs\.update-runners \}\}/);
   assert.match(releaseWorkflow, /name: Deploy and verify the release SHA[\s\S]*name: Require verified production health[\s\S]*name: Publish AMIs through launch template defaults/);
   assert.match(releaseWorkflow, /name: Publish AMIs through launch template defaults[\s\S]*runner_release\.py publish/);
-  assert.doesNotMatch(releaseWorkflow, /RUNNER_MANIFEST_SHA: \$\{\{ needs\.candidate\.outputs\.update-runners/);
+  assert.doesNotMatch(releaseWorkflow, /(?:RELEASE_)?RUNNER_MANIFEST_SHA: \$\{\{ needs\.candidate\.outputs\.update-runners/);
   assert.match(releaseWorkflow, /runner-only release[\s\S]*github-release\.cjs begin[\s\S]*runner_release\.py publish/);
   assert.equal(deployDocument.mainSteps[0].inputs.timeoutSeconds, '7200');
   assert.match(releaseWorkflow, /mooncakes-release\.sh publish[\s\S]*steps\.release\.outputs\.refresh-only != 'true'[\s\S]*needs\.candidate\.outputs\.runner-only != 'true'/);
@@ -1045,7 +1045,7 @@ test('Development Linux runs the complete native Server graph across shards with
   assert.match(linuxServer, /fail-fast: false\s+matrix:\s+shard: \[1, 2, 3, 4\]/);
   assert.equal(linuxServer.match(/node scripts\/test-module\.cjs moonhub_server --shard \$\{\{ matrix\.shard \}\}\/4/g)?.length, 1);
   assert.doesNotMatch(linux + linuxRunnerBundle + linuxRunner + linuxServer, /moon -C moonhub_server test/);
-  assert.match(linuxServer, /name: Test native Server suite\s+env:\s+MOONHUB_RELEASE_GH: '1'\s+run: node scripts\/test-module\.cjs moonhub_server --shard \$\{\{ matrix\.shard \}\}\/4/);
+  assert.match(linuxServer, /name: Test native Server suite\s+env:\s+RELEASE_GH_SMOKE: '1'\s+run: node scripts\/test-module\.cjs moonhub_server --shard \$\{\{ matrix\.shard \}\}\/4/);
   assert.match(linuxServer, /name: Test PostgreSQL-backed deployment and release scripts\s+if: matrix\.shard == 2\s+run: \|\s+node --test scripts\/production-deploy-test\.cjs\s+python3 scripts\/runner-release-test\.py/);
   assert.match(linuxServer, /name: Test native CLI workflow\s+if: matrix\.shard == 3/);
   for (const command of ['npm run build --prefix js',
@@ -1122,7 +1122,7 @@ test('Development CI tests PostgreSQL 18 once and keeps deployment recovery in t
   const postgres = development.match(/^  postgres:\n([\s\S]+?)(?=^  frontend:)/m)?.[1];
   assert.ok(postgres);
   assert.match(postgres, /name: Development PostgreSQL 18 tests/);
-  assert.match(postgres, /MOONHUB_TEST_POSTGRES_VERSION: '18'/);
+  assert.match(postgres, /TEST_POSTGRES_VERSION: '18'/);
   assert.match(postgres, /run: bash scripts\/postgres-backend-test\.sh[\s\S]*name: Test deployment recovery\n\s+run: node --test scripts\/deploy-script-test\.cjs/);
   assert.doesNotMatch(postgres, /strategy:|matrix:|postgres-version:|postgres:16/);
 });

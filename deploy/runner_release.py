@@ -321,7 +321,8 @@ def publish(args, parser):
     revision = match(SHA, os.environ['GITHUB_SHA'], 'release SHA')
     region = match(r'[a-z]{2}-[a-z]+-[1-9]', os.environ['AWS_REGION'], 'AWS region')
     account = match(r'[0-9]{12}', aws('sts', 'get-caller-identity')['Account'], 'AWS account')
-    bucket, pools = build_policy(json.loads(os.environ['RUNNER_RELEASE_POLICY']), account, region)
+    raw_policy = os.environ.get('RELEASE_RUNNER_POLICY') or os.environ['RUNNER_RELEASE_POLICY']
+    bucket, pools = build_policy(json.loads(raw_policy), account, region)
     build_pools = {name: pool for name, pool in pools.items() if pool['platform'].lower() in args.platforms.split(',')}
     with tempfile.TemporaryDirectory() as stage:
         path = Path(stage) / 'manifest.json'
@@ -329,7 +330,7 @@ def publish(args, parser):
         if checksum(path) != args.manifest:
             raise RuntimeError('Runner AMI manifest checksum differs from the reviewed release')
         manifest = json.loads(path.read_bytes())
-    if (manifest.get('revision') != revision or manifest.get('policy_sha256') != digest(canonical(json.loads(os.environ['RUNNER_RELEASE_POLICY']))) or
+    if (manifest.get('revision') != revision or manifest.get('policy_sha256') != digest(canonical(json.loads(raw_policy))) or
             not manifest_pool_set_matches(manifest, pools) or set(manifest['pools']) != set(build_pools)):
         raise RuntimeError('Runner AMI manifest does not match the selected release pools')
     staged = publish_ami_versions(manifest, args.manifest, pools, build_pools, revision)
@@ -424,7 +425,7 @@ def main():
     revision = match(SHA, os.environ['GITHUB_SHA'], 'release SHA')
     region = match(r'[a-z]{2}-[a-z]+-[1-9]', os.environ['AWS_REGION'], 'AWS region')
     account = match(r'[0-9]{12}', aws('sts', 'get-caller-identity')['Account'], 'AWS account')
-    policy = json.loads(os.environ['RUNNER_RELEASE_POLICY'])
+    policy = json.loads(os.environ.get('RELEASE_RUNNER_POLICY') or os.environ['RUNNER_RELEASE_POLICY'])
     bucket, pools = build_policy(policy, account, region)
     prefix = object_path(revision, '')
     policy_sha = digest(canonical(policy))

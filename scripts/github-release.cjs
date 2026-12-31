@@ -218,7 +218,7 @@ function release(mode, { env = process.env, api = githubApi, git = execFileSync,
   assert.ok(drafts.length <= 1, 'Resolve multiple pending release drafts before publishing');
   let draft = drafts[0];
   if (draft && draft.tag_name !== tag) {
-    assert.notEqual(env.RUNNER_ONLY, 'true', 'Resume the pending application release before releasing only runners');
+    assert.notEqual(env.RELEASE_RUNNER_ONLY || env.RUNNER_ONLY, 'true', 'Resume the pending application release before releasing only runners');
     const { reason, attempt, pinned } = recoverableDraftFailure(draft, sha, repo, api, git);
     const candidateRefs = api(`${repo}/git/matching-refs/tags/${tag}`);
     if (candidateRefs.some(ref => ref.ref === `refs/tags/${tag}`)) checkTag(sha);

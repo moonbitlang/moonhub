@@ -96,7 +96,10 @@ async test "release REST authorization rejects wrong scopes and origin configura
 
 ///|
 async test "real gh release commands create replace download publish and paginate through MoonHub" {
-  guard @env.get_env_var("MOONHUB_RELEASE_GH") == Some("1") else { return }
+  guard @env.get_env_var("RELEASE_GH_SMOKE") == Some("1") ||
+    @env.get_env_var("MOONHUB_RELEASE_GH") == Some("1") else {
+    return
+  }
   @repo_test.with_repository_test_app(github_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let token = @identity.create_access_token(
