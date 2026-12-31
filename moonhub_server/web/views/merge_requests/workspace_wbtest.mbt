@@ -236,3 +236,102 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
     diff_executor=executor,
   )
 }
+
+///|
+async test "ordinary links and Viewed survive target advances while historical tips remain exact" {
+  let executor = @gitops.DiffExecutor::new()
+  @repo_test.with_repository_test_app(
+    @page_test.pages(merge_pages),
+    (port, pool, root, sessions) => {
+      let cookie = sessions.alice
+      let actor = @identity.active_user_by_name(pool, "alice")
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let scope = @repository.repository_scope(pool, actor, repo)
+      let dir = repo.git_dir(root)
+      let base = @gitops.branch_sha(dir, "master")
+      let head = @test_support.merge_test_commit(
+        dir, "feature", base, "topic\n",
+      )
+      let mr = @collaboration.create_merge_request(
+        pool, scope, dir, actor, "Target advances", "", "feature", "master", false,
+      )
+      let b = @test_support.merge_test_commit(dir, "master", base, "middle\n")
+      let mid = @collaboration.refresh_merge_request(pool, scope, dir, mr)
+      let path = "/alice/demo/merge-requests/1"
+      let coords = "base_sha=\{base}&head_sha=\{head}&target=master"
+      let (_, html) = @http_test.http_get_path_with_cookie(
+        port,
+        path + "?tab=changes",
+        cookie,
+      )
+      let token = @http_test.extract_attr(
+        html, "name=\"csrf_token\"", "value=\"",
+      )
+      assert_true(
+        html.contains(
+          "?tab=commits&amp;" + @repo_test.escaped_coords(coords) + "\"",
+        ),
+      )
+      assert_true(
+        html.contains(
+          "data-draft-range=\"&amp;" + @repo_test.escaped_coords(coords) + "\"",
+        ),
+      )
+      assert_false(html.contains("target_sha=" + b))
+      let prepared = @collaboration.prepare_anchored_merge_discussion(
+        pool,
+        scope,
+        actor,
+        mid,
+        dir,
+        Coordinates(base, head, "master", None),
+        None,
+        "README.md",
+        "new",
+        1L,
+        1L,
+        "comment",
+      )
+      ignore(@test_support.merge_test_commit(dir, "master", b, "last\n"))
+      let latest = @collaboration.refresh_merge_request(pool, scope, dir, mid)
+      let (reloaded, _) = @http_test.http_get_path_with_cookie(
+        port,
+        path + "?tab=commits&" + coords,
+        cookie,
+      )
+      assert_eq(reloaded.code, 200)
+      let (expired, _) = @http_test.http_get_path_with_cookie(
+        port,
+        path + "?tab=changes&" + coords + "&target_sha=" + b,
+        cookie,
+      )
+      assert_eq(expired.code, 404)
+      let (original, _) = @http_test.http_get_path_with_cookie(
+        port,
+        path + "?tab=changes&activity=" + mr.range_activity_id.to_string(),
+        cookie,
+      )
+      assert_eq(
+        original.headers.get("location"),
+        Some(path + "?tab=changes&" + coords + "&target_sha=" + base),
+      )
+      let file = executor.manifest(dir, base, head).files
+        .iter()
+        .find_first(f => f.new_path == "README.md")
+        .unwrap()
+      let (saved, _) = @http_test.http_post_path_with_cookie(
+        port,
+        path + "/viewed",
+        "csrf_token=\{token}&\{coords}&page=1&file_id=\{file.id}&viewed=true&format=json",
+        cookie,
+      )
+      assert_eq(saved.code, 200)
+      ignore(
+        @collaboration.create_prepared_merge_discussion(
+          pool, scope, actor, latest, prepared,
+        ),
+      )
+    },
+    diff_executor=executor,
+  )
+}

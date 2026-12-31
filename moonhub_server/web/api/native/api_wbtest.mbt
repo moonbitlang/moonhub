@@ -808,3 +808,75 @@ async test "API reopen observes closed source updates before a later push synchr
     assert_true(@runtime.list_runs(pool, actor, repo).is_empty())
   })
 }
+
+///|
+async test "API Ready binds one workflow and activity to the latest draft comparison" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let write = @identity.create_access_token(pool, actor, "writer", "write", 1)
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
+    let workflow = @test_support.single_job_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new="on: {pull_request: {types: [ready_for_review]}}",
+    )
+    let base = @test_support.workflow_commit(dir, workflow)
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
+    let first = @test_support.merge_test_commit(
+      dir,
+      "api",
+      base,
+      "draft\n",
+      preserve_files=true,
+    )
+    let draft = @collaboration.create_merge_request(
+      pool, scope, dir, actor, "Ready", "", "api", "master", true,
+    )
+    let head = @test_support.merge_test_commit(
+      dir,
+      "api",
+      first,
+      "ready\n",
+      preserve_files=true,
+    )
+    let (status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs/1/ready",
+      write,
+      Some({ "edit_version": "1" }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(status, 200)
+    let ready = @collaboration.require_merge_request(pool, scope, draft.number)
+    assert_false(ready.draft)
+    assert_eq(ready.head_sha, Some(head))
+    assert_eq(@db_test.execution_approval_count(pool), 0)
+    assert_true(ready.range_activity_id != draft.range_activity_id)
+    let activity = @collaboration.list_merge_activity(pool, ready, 1L)
+    assert_eq(activity.map(a => a.kind), ["ready", "updated", "opened"])
+    assert_eq(activity[0].version, ready.range_activity_id)
+    assert_true(@pipeline.run_next_workflow_event(pool, root))
+    assert_false(@pipeline.run_next_workflow_event(pool, root))
+    let runs = @runtime.list_runs(pool, actor, repo)
+    assert_eq(runs.length(), 1)
+    assert_eq(runs[0].commit_sha, head)
+    let context = runs[0].context.unwrap()
+    assert_eq(context.sha, head)
+    let event = context.event.unwrap()
+    assert_eq(event["action"], Json::string("ready_for_review"))
+    assert_true(
+      event.get("pull_request")
+      is Some(
+        {
+          "head": { "sha": String(source), .. },
+          "base": { "sha": String(target), .. },
+          "draft": False,
+          ..
+        },
+      ) &&
+      source == head &&
+      target == base,
+    )
+  })
+}

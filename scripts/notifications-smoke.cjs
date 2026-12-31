@@ -8,8 +8,8 @@ const { randomBytes } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createTestDatabase, migrateTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
-const { reconcileMergeVersion } = require('./fixtures/merge-reconciliation.cjs');
-const { chromium } = require('playwright');
+const { reconcileMergeHead } = require('./fixtures/merge-reconciliation.cjs');
+const { chromium } = require(require.resolve('playwright', { paths: [path.join(__dirname, '../js')] }));
 const { fillMarkdown } = require('./markdown-browser-helpers.cjs');
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, '_build/notifications-smoke');
@@ -107,7 +107,7 @@ async function main() {
   await reviewer.getByRole('link', { name: 'All notifications' }).click();
   await reviewer.locator('.inbox-history summary').click();
   await reviewer.getByRole('link', { name: 'Review requested', exact: true }).click();
-  await reviewer.waitForURL(mrUrl + '?version=1');
+  await reviewer.waitForURL(url => url.pathname === new URL(mrUrl).pathname && url.searchParams.has('head_sha'));
   async function submitReview(decision, body) {
     await reviewer.getByRole('link', { name: /^Files changed/ }).click();
     await reviewer.locator('.workspace-toolbar [data-review-open]').click();
@@ -128,7 +128,7 @@ async function main() {
   await page.getByText('Changes requested', { exact: false }).waitFor();
   const second = git(['commit-tree', tree('second\n'), '-p', first, '-m', 'Fix review']);
   git(['update-ref', 'refs/heads/feature', second]);
-  await reconcileMergeVersion(database, 1, 2);
+  await reconcileMergeHead(database, 1, second);
   await reviewer.goto(base + '/-/notifications?filter=reviews');
   await reviewer.getByRole('link', { name: 'Make repository notifications useful for every reviewer', exact: true }).click();
   await submitReview('approved');
@@ -139,7 +139,7 @@ async function main() {
   await reviewer.locator('.inbox-history summary').click();
   await reviewer.getByText('Merge request merged', { exact: false }).waitFor();
   assert.deepEqual(errors, []);
-  fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify({ status: 'passed', cases: ['request review', 'read and open', 'changes requested', 'background version refresh', 'review approved', 'merge notification', 'desktop/mobile layout'], pageErrors: errors }, null, 2));
+  fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify({ status: 'passed', cases: ['request review', 'read and open', 'changes requested', 'background head refresh', 'review approved', 'merge notification', 'desktop/mobile layout'], pageErrors: errors }, null, 2));
   console.log('Notifications browser acceptance passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

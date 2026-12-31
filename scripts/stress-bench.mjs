@@ -446,7 +446,7 @@ async function runPhase({ phase, reposMount, repoDefs, serverBin, workerBin, ass
         const mRes = await runCase('mega_diff_manifest_p1', `${base}/commit/${megaSha}/diff/files?page=1`, { parseJson: true });
         const f = mRes.ok ? (JSON.parse(mRes.text).manifest.files.find(x => x.new_path.includes('large_module')) ?? JSON.parse(mRes.text).manifest.files[0]) : null;
         if (f) await runCase('mega_diff_file_lexical', `${base}/commit/${megaSha}/diff?file_id=${f.id}&mode=lexical`);
-        await runCase('mega_pr_changes_tab', `${base}/merge-requests/1?tab=changes&version=1`);
+        await runCase('mega_pr_changes_tab', `${base}/merge-requests/1?tab=changes`);
       } else if (repo.name === 'llvm-project') {
         await runCase('browse_refs_page1', `${base}/-/browse/refs?page=1`, { parseJson: true });
         await runCase('browse_refs_search', `${base}/-/browse/refs?q=llvmorg-20`, { parseJson: true });

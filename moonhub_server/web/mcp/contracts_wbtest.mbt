@@ -380,3 +380,28 @@ test "decoded tool calls own their parameters and cannot switch operations" {
     _ => fail("a missing policy must not remove branch protection")
   }
 }
+
+///|
+test "legacy PR code versions prompt upgrades" {
+  for tool in tool_catalog() {
+    if tool.call
+      is Repository(
+        ReviewMergeRequest
+        | MergeMergeRequest
+        | ApproveMergeChecks
+        | ReplyMergeDiscussion
+        | EditMergeRequest
+        | JumpMergeQueue
+        | RequestMergeReview
+        | CommentMergeRequest,
+      ) {
+      try ignore(tool.decode({ "version": "1" })) catch {
+        @domain.BadRequest(message~) =>
+          assert_true(message.contains("Upgrade your client"))
+        err => raise err
+      } noraise {
+        _ => fail(tool.call.name())
+      }
+    }
+  }
+}

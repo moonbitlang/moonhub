@@ -415,6 +415,50 @@ async fn reconcile_direct_branch_change(
 }
 
 ///|
+async test "migrated links redirect to their historical target and allow a subrange of the latest comparison" {
+  @repo_test.with_repository_test_app(
+    @page_test.pages(merge_pages),
+    legacy=true,
+    (port, pool, root, sessions) => {
+      let alice = sessions.alice
+      let dir = "\{root}/alice/demo.git"
+      let base = @gitops.branch_sha(dir, "master")
+      let first = @test_support.merge_test_commit(dir, "topic", base, "first\n")
+      let latest = @test_support.merge_test_commit(
+        dir, "topic", first, "latest\n",
+      )
+      @db_test.seed_legacy_pr_link(pool, base, first, latest)
+      @database.initialize_db(
+        pool,
+        pr_ref_evidence=@db_test.fixture_pr_evidence(pool),
+      )
+      let path = "/alice/demo/merge-requests/42?tab=commits"
+      let (redirect, _) = @http_test.http_get_path_with_cookie(
+        port,
+        path + "&version=1",
+        alice,
+      )
+      let fixed = path +
+        "&base_sha=\{base}&head_sha=\{first}&target=old-target&target_sha=\{base}"
+      assert_eq(redirect.code, 303)
+      assert_eq(redirect.headers.get("location"), Some(fixed))
+      let (response, page) = @http_test.http_get_path_with_cookie(
+        port, fixed, alice,
+      )
+      assert_eq(response.code, 200)
+      assert_true(page.contains("old-target"))
+      let selected = path +
+        "&base_sha=\{first}&head_sha=\{latest}&target=master&target_sha=\{base}"
+      let (response, page) = @http_test.http_get_path_with_cookie(
+        port, selected, alice,
+      )
+      assert_eq(response.code, 200)
+      assert_true(page.contains("base_sha=\{first}&amp;head_sha=\{latest}"))
+    },
+  )
+}
+
+///|
 async fn review_fixture(
   pool : @database.Database,
   scope : @repository.RepositoryScope,

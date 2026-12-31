@@ -520,7 +520,7 @@ test('direct source URLs, native hash history and ordinary anchors retain the do
   expect(requests).toEqual([]);
 });
 
-test('pull request creation and review use existing fields, versions and independent references', async ({ page }) => {
+test('pull request creation and review use existing fields, SHA comparisons and independent references', async ({ page }) => {
   await login(page);
   await page.goto('/alice/demo/issues/new');
   await page.getByLabel('Title', { exact: true }).fill('Issue for pull request association');
@@ -546,19 +546,19 @@ test('pull request creation and review use existing fields, versions and indepen
   await expect(page).toHaveURL(pullRequestURL.href);
   const pullRequestBadge = page.locator('.mr-branch-row > span.status-badge[data-state][data-tone=neutral]:first-child');
   await expect(pullRequestBadge).toHaveText('Draft');
-  await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 1', 'Files changed 1']);
+  await expect(page.locator('.mr-tabs a')).toHaveText(['Conversation 0', 'Commits 1', 'Checks', 'Files changed 1']);
   const mergeBox = page.getByRole('region', { name: 'Merge status' });
   await expect(mergeBox.getByRole('heading', { name: 'Draft pull request', exact: true })).toBeVisible();
   await expect(mergeBox.getByRole('button', { name: 'Ready for review', exact: true })).toBeVisible();
   await expect(page.locator('.mr-sidebar .mr-reviewers')).toBeVisible();
   await page.getByRole('link', { name: 'View checks', exact: true }).click();
-  await expect(page).toHaveURL(/tab=discussion&version=1#pr-checks$/);
+  await expect(page).toHaveURL(/tab=checks&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+#pr-checks$/);
   await expect(page.getByRole('region', { name: 'Checks', exact: true })).toBeVisible();
   await expect(page.locator('.mr-tabs .pr-tab-count')).toHaveText(['0', '1', '1']);
   // The checks anchor already displays a composer. Wait for its replacement
   // before editing so a late navigation cannot tear down the targeted editor.
   await page.getByRole('link', { name: /^Conversation/ }).click();
-  await expect(page).toHaveURL(/tab=discussion&version=1$/);
+  await expect(page).toHaveURL(/tab=discussion&base_sha=[a-f0-9]{40}&head_sha=[a-f0-9]{40}&target=[^&]+$/);
   await expect(page.locator('html')).not.toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.review-composer .CodeMirror')).toBeVisible();
   await fillMarkdown(page, '.mr-review-form textarea[name=body]', 'Draft review survives tab navigation');
