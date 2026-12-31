@@ -61,15 +61,15 @@ jobs:
         run: node scripts/github-release.cjs baseline
       - name: Show runner image decision
         env:
-          RUNNER_PLATFORMS: ${{ steps.baseline.outputs.runner-platforms }}
-          RUNNER_ONLY: ${{ steps.baseline.outputs.runner-only }}
+          RELEASE_RUNNER_PLATFORMS: ${{ steps.baseline.outputs.runner-platforms }}
+          RELEASE_RUNNER_ONLY: ${{ steps.baseline.outputs.runner-only }}
           WEB_BLUE_GREEN: ${{ inputs.web_blue_green }}
         run: |
-          if [[ "$WEB_BLUE_GREEN" == true && "$RUNNER_ONLY" == true ]]; then
+          if [[ "$WEB_BLUE_GREEN" == true && "$RELEASE_RUNNER_ONLY" == true ]]; then
             echo '::error::A blue-green Web deployment requires an application release.'
             exit 1
           fi
-          echo "Runner AMI builds: ${RUNNER_PLATFORMS:-none}"
+          echo "Runner AMI builds: ${RELEASE_RUNNER_PLATFORMS:-none}"
 
   checks:
     name: Full release CI
@@ -109,7 +109,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
-          RUNNER_ONLY: ${{ needs.candidate.outputs.runner-only }}
+          RELEASE_RUNNER_ONLY: ${{ needs.candidate.outputs.runner-only }}
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
         run: node scripts/github-release.cjs check
       - name: Reserve runner-only release
@@ -118,7 +118,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
-          RUNNER_ONLY: 'true'
+          RELEASE_RUNNER_ONLY: 'true'
           UPDATE_RUNNERS: ${{ needs.candidate.outputs.update-runners }}
           EXPECTED_BASELINE: ${{ needs.candidate.outputs.baseline }}
         run: node scripts/github-release.cjs begin
@@ -167,16 +167,16 @@ jobs:
       - name: Drain active production workflows
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true' && !inputs.web_blue_green
         env:
-          MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
-          MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
-          MOONHUB_RELEASE: '1'
+          DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
+          DEPLOY_DOCUMENT: MoonHub-Deploy
+          DEPLOY_RELEASE: '1'
         run: node scripts/github-deploy.cjs drain
       - name: Check blue-green Web eligibility before reserving release
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true' && inputs.web_blue_green
         env:
-          MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
-          MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
-          MOONHUB_RELEASE: '1'
+          DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
+          DEPLOY_DOCUMENT: MoonHub-Deploy
+          DEPLOY_RELEASE: '1'
           WEB_BLUE_GREEN: 'true'
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
         run: node scripts/github-deploy.cjs web-preflight
@@ -192,15 +192,15 @@ jobs:
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.runner-only != 'true'
         id: deploy
         env:
-          MOONHUB_DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
-          MOONHUB_DEPLOY_DOCUMENT: MoonHub-Deploy
-          MOONHUB_RELEASE: '1'
+          DEPLOY_INSTANCE_ID: ${{ vars.AWS_DEPLOY_INSTANCE_ID }}
+          DEPLOY_DOCUMENT: MoonHub-Deploy
+          DEPLOY_RELEASE: '1'
           GH_TOKEN: ${{ github.token }}
           REFRESH_RUNNER_IMAGES: ${{ inputs.refresh_runner_images }}
           SKIP_RUNNER_IMAGES: ${{ inputs.skip_runner_images }}
           UPDATE_RUNNERS: 'false'
           WEB_BLUE_GREEN: ${{ inputs.web_blue_green }}
-          RUNNER_MANIFEST_SHA: ''
+          RELEASE_RUNNER_MANIFEST_SHA: ''
           RELEASE_IMAGE_SET: ${{ env.PRODUCTION_IMAGE_SOURCE == 'ci' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
         run: |
           node scripts/github-deploy.cjs
@@ -230,9 +230,9 @@ jobs:
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true'
         id: saved-runners
         env:
-          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-          RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
-        run: python3 deploy/runner_release.py find --platforms "$RUNNER_PLATFORMS"
+          RELEASE_RUNNER_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+          RELEASE_RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
+        run: python3 deploy/runner_release.py find --platforms "$RELEASE_RUNNER_PLATFORMS"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && contains(needs.candidate.outputs.runner-platforms, 'linux') && steps.saved-runners.outputs.manifest == ''
         with:
@@ -265,15 +265,15 @@ jobs:
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true' && steps.saved-runners.outputs.manifest == ''
         id: runners
         env:
-          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-          RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
+          RELEASE_RUNNER_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+          RELEASE_RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
           WINDOWS_CHECKSUM: ${{ needs.checks.outputs.windows-checksum }}
         run: |
-          arguments=(--platforms "$RUNNER_PLATFORMS")
-          if [[ "$RUNNER_PLATFORMS" == *linux* ]]; then
+          arguments=(--platforms "$RELEASE_RUNNER_PLATFORMS")
+          if [[ "$RELEASE_RUNNER_PLATFORMS" == *linux* ]]; then
             arguments+=(--linux "$RUNNER_TEMP/tested-runners/linux")
           fi
-          if [[ "$RUNNER_PLATFORMS" == *windows* ]]; then
+          if [[ "$RELEASE_RUNNER_PLATFORMS" == *windows* ]]; then
             arguments+=(--windows "$RUNNER_TEMP/tested-runners/windows/windows-vm-runner.zip"
                         --checksum "$WINDOWS_CHECKSUM")
           fi
@@ -282,10 +282,10 @@ jobs:
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true'
         id: runner-publication
         env:
-          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-          RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
+          RELEASE_RUNNER_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+          RELEASE_RUNNER_PLATFORMS: ${{ needs.candidate.outputs.runner-platforms }}
           MANIFEST_SHA: ${{ steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest }}
-        run: python3 deploy/runner_release.py publish --platforms "$RUNNER_PLATFORMS" --manifest "$MANIFEST_SHA"
+        run: python3 deploy/runner_release.py publish --platforms "$RELEASE_RUNNER_PLATFORMS" --manifest "$MANIFEST_SHA"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         if: steps.release.outputs.completed != 'true' && needs.candidate.outputs.update-runners == 'true'
         id: runner-cleanup-credentials
@@ -301,9 +301,9 @@ jobs:
         id: runner-cleanup
         continue-on-error: true
         env:
-          RUNNER_RELEASE_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
-          RUNNER_MANIFEST_SHA: ${{ steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest }}
-        run: python3 deploy/runner_release_cleanup.py --manifest "$RUNNER_MANIFEST_SHA"
+          RELEASE_RUNNER_POLICY: ${{ vars.RUNNER_RELEASE_POLICY }}
+          RELEASE_RUNNER_MANIFEST_SHA: ${{ steps.saved-runners.outputs.manifest || steps.runners.outputs.manifest }}
+        run: python3 deploy/runner_release_cleanup.py --manifest "$RELEASE_RUNNER_MANIFEST_SHA"
       - name: Report runner cleanup failure
         if: needs.candidate.outputs.update-runners == 'true' && (steps.runner-cleanup-credentials.outcome == 'failure' || steps.runner-cleanup.outcome == 'failure')
         run: printf 'Runner resource cleanup failed. AMI publication remains successful.\n' >> "$GITHUB_STEP_SUMMARY"

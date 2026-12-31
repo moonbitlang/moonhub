@@ -172,7 +172,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      MOONHUB_RELEASE_GH: '1'
+      RELEASE_GH_SMOKE: '1'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -208,7 +208,7 @@ jobs:
           MOONHUB_TEST_METRICS=1 bash scripts/start-test-postgres.sh
       - name: Test native Server suite
         env:
-          MOONHUB_RELEASE_GH: '1'
+          RELEASE_GH_SMOKE: '1'
         run: node scripts/test-module.cjs moonhub_server --shard ${{ matrix.shard }}/4
       - name: Test PostgreSQL-backed deployment and release scripts
         if: matrix.shard == 2
@@ -257,8 +257,8 @@ jobs:
           npm run build --prefix js
       - name: Test PostgreSQL backend
         env:
-          MOONHUB_TEST_POSTGRES_VERSION: '18'
-          MOONHUB_TEST_METRICS: '1'
+          TEST_POSTGRES_VERSION: '18'
+          TEST_POSTGRES_METRICS: '1'
         run: bash scripts/postgres-backend-test.sh
       - name: Test deployment recovery
         run: node --test scripts/deploy-script-test.cjs

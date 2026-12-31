@@ -4,15 +4,15 @@ const { execFileSync } = require('node:child_process');
 async function deploy({ mode = 'deploy', env = process.env, aws = callAws, reserve = () => {},
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log } = {}) {
   const revision = env.GITHUB_SHA;
-  const instance = env.MOONHUB_DEPLOY_INSTANCE_ID;
-  const document = env.MOONHUB_DEPLOY_DOCUMENT;
+  const instance = env.DEPLOY_INSTANCE_ID || env.MOONHUB_DEPLOY_INSTANCE_ID;
+  const document = env.DEPLOY_DOCUMENT || env.MOONHUB_DEPLOY_DOCUMENT;
   if (!/^[0-9a-f]{40}$/.test(revision || '')) throw new Error('GITHUB_SHA must be a full commit SHA');
   if (!/^i-[0-9a-f]+$/.test(instance || '')) throw new Error('Missing/invalid deployment instance');
   if (document !== 'MoonHub-Deploy') throw new Error('Unexpected deployment document');
   const imageSource = env.PRODUCTION_IMAGE_SOURCE || 'ec2';
   const imageSet = env.RELEASE_IMAGE_SET || '';
-  const release = env.MOONHUB_RELEASE === '1';
-  const manifest = env.RUNNER_MANIFEST_SHA || '';
+  const release = (env.DEPLOY_RELEASE || env.MOONHUB_RELEASE) === '1';
+  const manifest = env.RELEASE_RUNNER_MANIFEST_SHA || env.RUNNER_MANIFEST_SHA || '';
   const drainOnly = mode === 'drain';
   const runnerOnly = mode === 'runners';
   const webPreflight = mode === 'web-preflight';

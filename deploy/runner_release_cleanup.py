@@ -391,7 +391,7 @@ def main():
     args = parser.parse_args()
     region = match(r'[a-z]{2}-[a-z]+-[1-9]', os.environ['AWS_REGION'], 'AWS region')
     account = match(r'[0-9]{12}', aws('sts', 'get-caller-identity')['Account'], 'AWS account')
-    policy = json.loads(os.environ['RUNNER_RELEASE_POLICY'])
+    policy = json.loads(os.environ.get('RELEASE_RUNNER_POLICY') or os.environ['RUNNER_RELEASE_POLICY'])
     bucket, pools = build_policy(policy, account, region)
     manifest = None
     if args.manifest:

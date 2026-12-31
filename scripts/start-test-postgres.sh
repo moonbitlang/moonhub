@@ -15,7 +15,8 @@ options=(
   -c checkpoint_timeout=30min
   -c max_wal_size=1GB
 )
-if [[ "${GITHUB_ACTIONS:-}" == true && "${MOONHUB_TEST_METRICS:-}" == 1 ]]; then
+test_metrics=${TEST_POSTGRES_METRICS:-${MOONHUB_TEST_METRICS:-}}
+if [[ "${GITHUB_ACTIONS:-}" == true && "$test_metrics" == 1 ]]; then
   options+=(-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=150000
     -c pg_stat_statements.track_utility=off -c pg_stat_statements.save=off)
 fi
@@ -23,14 +24,14 @@ container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
   --tmpfs /tmp/pgdata-root:rw,size=2g \
   --env PGDATA=/tmp/pgdata-root/data \
   --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub \
-  "postgres:${MOONHUB_TEST_POSTGRES_VERSION:-16}-alpine" \
+  "postgres:${TEST_POSTGRES_VERSION:-${MOONHUB_TEST_POSTGRES_VERSION:-16}}-alpine" \
   "${options[@]}")
 for ((attempt=1; attempt<=60; attempt++)); do
   if docker exec "$container" pg_isready -h 127.0.0.1 -d moonhub -U postgres >/dev/null; then break; fi
   if ((attempt == 60)); then echo "PostgreSQL startup timed out" >&2; exit 1; fi
   sleep 1
 done
-if [[ "${GITHUB_ACTIONS:-}" == true && "${MOONHUB_TEST_METRICS:-}" == 1 ]]; then
+if [[ "${GITHUB_ACTIONS:-}" == true && "$test_metrics" == 1 ]]; then
   export MOONHUB_TEST_POSTGRES_CONTAINER="$container"
   docker exec -i "$container" psql -Xq -v ON_ERROR_STOP=1 -U postgres moonhub <<'SQL'
 CREATE EXTENSION pg_stat_statements;
