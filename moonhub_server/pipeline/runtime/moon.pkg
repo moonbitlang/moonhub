@@ -1,6 +1,7 @@
 import {
   "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_server/database/runtime" @queries,
+  "hackwaly/moonhub_shared_types",
   "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_api/v1",
   "moonbitlang/core/buffer",

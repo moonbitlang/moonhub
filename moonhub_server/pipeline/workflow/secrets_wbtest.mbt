@@ -41,7 +41,7 @@ test "secret expressions reject concatenation indexing functions and reserved na
     value in [
       "prefix-${{ secrets.TOKEN }}", "${{ secrets.TOKEN }}suffix", "${{ secrets['TOKEN'] }}",
       "${{ secrets.TOKEN || 'x' }}", "${{ secrets.GITHUB_TOKEN }}", "${{ secrets.1TOKEN }}",
-      "${{ secrets. }}",
+      "${{ secrets. }}", "${{ format('{0}', '}}') || secrets.TOKEN }}", "${{ format('{0}', '''}}') || secrets.TOKEN }}",
     ] {
     try
       ignore(

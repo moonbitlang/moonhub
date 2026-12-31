@@ -67,6 +67,12 @@ pub async fn list_run_summaries(
 }
 
 ///|
+let valid_run_status_filters : Array[String] = [
+  "", "queued", "running", "completed", "success", "failure", "cancelled", "timed_out",
+  "lost",
+]
+
+///|
 pub async fn list_runs(
   pool : @database.Database,
   actor : @domain.CurrentUser,
@@ -78,10 +84,7 @@ pub async fn list_runs(
 ) -> Array[Run] {
   guard page > 0L &&
     page <= 100000L &&
-    [
-      "", "queued", "running", "success", "failure", "cancelled", "timed_out", "lost",
-      "skipped",
-    ].contains(status) else {
+    valid_run_status_filters.contains(status) else {
     raise @domain.BadRequest(message="invalid pipeline filter or page")
   }
   let scope = @repository.repository_scope(pool, actor, repo)
@@ -129,10 +132,7 @@ pub async fn workflow_run_history(
     page <= 100000L &&
     per_page >= 1L &&
     per_page <= 100L &&
-    [
-      "", "queued", "running", "completed", "success", "failure", "cancelled", "timed_out",
-      "lost", "skipped",
-    ].contains(status) else {
+    valid_run_status_filters.contains(status) else {
     raise @domain.BadRequest(
       message="invalid workflow run pagination or status",
     )

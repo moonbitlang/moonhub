@@ -108,6 +108,14 @@ test "reusable workflows reject moving refs cycles undeclared inputs and wrong t
         new="./.github/workflows/../callee.yml",
       ),
       reusable_caller_fixture.replace_all(
+        old="./.github/workflows/callee.yml",
+        new="./.github/workflows/.yml",
+      ),
+      reusable_caller_fixture.replace_all(
+        old="./.github/workflows/callee.yml",
+        new="./.github/workflows/-bad.yml",
+      ),
+      reusable_caller_fixture.replace_all(
         old="enabled: true",
         new="enabled: 'true'",
       ),

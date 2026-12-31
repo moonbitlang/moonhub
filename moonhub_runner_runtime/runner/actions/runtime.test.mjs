@@ -1232,3 +1232,48 @@ test('Node phases discriminate script, action and post without a synthetic step'
     assert.throws(() => decodeNodePhase(bad));
   }
 });
+
+test('multiline and JSON secret values are expanded across stdout logs, errors and job outputs', async t => {
+  const { resolveJobOutputs } = await import('./runtime.mjs');
+  const pemLine = 'MIIE-synthetic-private-key-line';
+  const pemSecret = `-----BEGIN KEY-----\r\n${pemLine}\r\n-----END KEY-----`;
+  const jsonLeaf = 'nested-json-secret-value';
+  const jsonSecret = JSON.stringify({ auth: { token: jsonLeaf } });
+  const state = { masks: [pemSecret, jsonSecret] };
+
+  let logged = '';
+  const commands = new LogCommands(state, chunk => { logged += chunk; }, {});
+  commands.write(Buffer.from(`key=${pemLine} token=${jsonLeaf}\n`));
+  commands.end();
+  assert.equal(logged, 'key=*** token=***\n');
+
+  const jsonMaskedState = { masks: [] };
+  let addMaskLogged = '';
+  const addMaskCommands = new LogCommands(jsonMaskedState, chunk => { addMaskLogged += chunk; }, {});
+  addMaskCommands.write(Buffer.from(`::add-mask::${jsonSecret}\nleak=${jsonLeaf}\n`));
+  addMaskCommands.end();
+  assert.equal(addMaskLogged, 'leak=***\n');
+
+  const outputs = await resolveJobOutputs(
+    {
+      leaked_line: '${{ steps.s.outputs.line }}',
+      leaked_json: '${{ steps.s.outputs.json }}',
+      clean: '${{ steps.s.outputs.clean }}',
+    },
+    { steps: { s: { outputs: { line: `x-${pemLine}-y`, json: `z-${jsonLeaf}`, clean: 'safe' } } } },
+    [pemSecret, jsonSecret],
+  );
+  assert.deepEqual({ ...outputs }, { clean: 'safe' });
+
+  const { runtime } = await fixture(t);
+  runtime.state.masks.push(pemSecret, jsonSecret);
+  let stderr = '';
+  const origWrite = process.stderr.write;
+  process.stderr.write = chunk => { stderr += String(chunk); return true; };
+  try {
+    runtime.error(new Error(`failed with ${pemLine} and ${jsonLeaf}`));
+  } finally {
+    process.stderr.write = origWrite;
+  }
+  assert.equal(stderr, 'runner: failed with *** and ***\n');
+});

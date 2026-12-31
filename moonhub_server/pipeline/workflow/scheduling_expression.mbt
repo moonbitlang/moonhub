@@ -543,29 +543,10 @@ fn schedule_template(
   let mut rest = source
   while rest.split_once("${{") is Some((before, code)) {
     append(before.to_owned())
-    // Find the closing delimiter outside quoted strings.
-    let chars = code.to_owned().to_array()
-    let mut quoted = false
-    let mut end = -1
-    let mut i = 0
-    while i + 1 < chars.length() {
-      if chars[i] == '\'' {
-        if quoted && chars[i + 1] == '\'' {
-          i += 2
-          continue
-        }
-        quoted = !quoted
-      }
-      if !quoted && chars[i] == '}' && chars[i + 1] == '}' {
-        end = i
-        break
-      }
-      i += 1
-    }
-    guard end >= 0 else {
+    guard split_expression_delimiter(code) is Some((raw_expr, after)) else {
       raise InvalidWorkflow("unterminated scheduling template")
     }
-    let expr = schedule_parse(String::from_array(chars[:end].to_owned()))
+    let expr = schedule_parse(raw_expr)
     expr.check_context(context, output=validate_output || extended, referenced?)
     if needs is Some(direct) {
       expr.check_needs(direct)
@@ -573,7 +554,7 @@ fn schedule_template(
     if !validate_output {
       append(schedule_string(expr.evaluate(context)))
     }
-    rest = String::from_array(chars[end + 2:].to_owned())
+    rest = after
   }
   append(rest)
   let result = output.to_string()

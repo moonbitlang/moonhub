@@ -1,5 +1,5 @@
-import { maskText } from './masking.mjs';
-export { maskText } from './masking.mjs';
+import { expandMasks, maskText } from './masking.mjs';
+export { expandMasks, maskText } from './masking.mjs';
 import { annotation } from './reports.mjs';
 import { StringDecoder } from 'node:string_decoder';
 export function parseFileCommands(text) {
@@ -29,7 +29,14 @@ const unescape = value => value.replaceAll('%0D', '\r').replaceAll('%0A', '\n').
 // Process commands before publishing any log bytes. Chunk boundaries (including
 // split UTF-8, masks and command prefixes) must not expose masked values.
 export class LogCommands {
-  constructor(state, output, result) { this.state = state; this.output = output; this.result = result; this.pending = ''; this.decoder = new StringDecoder('utf8'); this.stop = ''; }
+  constructor(state, output, result) { this.state = state; this.output = output; this.result = result; this.pending = ''; this.decoder = new StringDecoder('utf8'); this.stop = ''; this.cachedMaskCount = -1; this.cachedMasks = []; }
+  expandedMasks() {
+    if (this.cachedMaskCount !== this.state.masks.length) {
+      this.cachedMaskCount = this.state.masks.length;
+      this.cachedMasks = expandMasks(this.state.masks);
+    }
+    return this.cachedMasks;
+  }
   write(chunk) {
     this.pending += this.decoder.write(chunk);
     let end;
@@ -47,8 +54,8 @@ export class LogCommands {
         const [, name, properties = '', raw] = command, value = unescape(raw);
         const props = Object.fromEntries(properties.split(',').filter(Boolean).map(part => { const i = part.indexOf('='); return [part.slice(0, i), unescape(part.slice(i + 1)).replaceAll('%3A', ':').replaceAll('%2C', ',')]; }));
         if (name === 'add-mask') {
-          for (const mask of [value, ...value.split(/\s+/)]) if (mask && !this.state.masks.includes(mask)) this.state.masks.push(mask);
-          if (this.state.masks.length > 1024) throw new Error('Too many action masks');
+          for (const mask of [...expandMasks([value]), ...value.split(/\s+/)]) if (mask && !this.state.masks.includes(mask)) this.state.masks.push(mask);
+          if (this.state.masks.length > 4096) throw new Error('Too many action masks');
           return;
         }
         if (['notice', 'warning', 'error'].includes(name)) {
@@ -63,6 +70,6 @@ export class LogCommands {
         if (['set-env', 'add-path'].includes(name)) throw new Error('Deprecated unsafe workflow command; use environment files');
       }
     }
-    this.output(maskText(line, this.state.masks) + (terminated ? '\n' : ''));
+    this.output(maskText(line, this.expandedMasks()) + (terminated ? '\n' : ''));
   }
 }

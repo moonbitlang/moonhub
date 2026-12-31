@@ -172,10 +172,13 @@ pub async fn check_runs(
 ) -> CheckRunPage {
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.authorize_repository(pool, actor, repo, Read)
-  guard sha.length() == 40 &&
-    sha.iter().all(c => c.is_ascii_hexdigit()) &&
+  let valid_sha = (Some(@moonhub_shared_types.GitObjectId::parse(sha)) catch {
+      _ => None
+    })
+    is Some(_)
+  guard valid_sha &&
     page >= 1L &&
-    page <= 10000L &&
+    page <= 100000L &&
     per_page >= 1L &&
     per_page <= 100L else {
     raise @domain.BadRequest(message="invalid check query")

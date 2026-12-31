@@ -41,8 +41,11 @@ int wmain(int argc, wchar_t **argv) {
   }
   const wchar_t *program;
   const wchar_t *args;
+  int is_cmd = 0;
   if (!*argv[1] || wcscmp(argv[1], L"pwsh") == 0) {
     program = L"pwsh.exe"; args = L" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ";
+  } else if (wcscmp(argv[1], L"cmd") == 0) {
+    program = L"cmd.exe"; args = L" /D /E:ON /V:OFF /S /C \"CALL "; is_cmd = 1;
   } else if (wcscmp(argv[1], L"bash") == 0) {
     program = L"bash.exe"; args = L" --noprofile --norc -eo pipefail ";
   } else if (wcscmp(argv[1], L"sh") == 0) {
@@ -53,7 +56,7 @@ int wmain(int argc, wchar_t **argv) {
   if (!found || found >= 32768) return 127;
   wchar_t script[32768];
   const wchar_t *script_arg = argv[2];
-  if (wcscmp(program, L"pwsh.exe") != 0) {
+  if (wcscmp(program, L"pwsh.exe") != 0 && !is_cmd) {
     size_t length = wcslen(argv[2]);
     if (length >= 32768) return 125;
     wcscpy_s(script, 32768, argv[2]);
@@ -68,7 +71,8 @@ int wmain(int argc, wchar_t **argv) {
   if (!command) return 125;
   wchar_t *cursor = quote(command, executable);
   if (wcscpy_s(cursor, capacity - (size_t)(cursor - command), args) != 0) { free(command); return 125; }
-  cursor += wcslen(args); quote(cursor, script_arg);
+  cursor += wcslen(args); cursor = quote(cursor, script_arg);
+  if (is_cmd) { *cursor++ = L'"'; *cursor = 0; }
   HANDLE job = CreateJobObjectW(NULL, NULL);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

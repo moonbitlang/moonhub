@@ -45,6 +45,9 @@ async fn wait_for_tool(
           )
           match readiness {
             Ready => "ready"
+            Waiting(code~, message~) if code == "stale_head" ||
+              code == "stale_target" =>
+              raise @commands.MergeConflict(code~, message~)
             Waiting(..) => "waiting"
             Blocked(code~, message~) if code == "stale_head" ||
               code == "stale_target" =>

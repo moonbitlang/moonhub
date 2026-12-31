@@ -10,6 +10,33 @@ fn runtime_template(value : String) -> Bool {
 }
 
 ///|
+// Find the closing `}}` delimiter outside single-quoted string literals.
+fn split_expression_delimiter(code : StringView) -> (String, String)? {
+  let chars = code.to_owned().to_array()
+  let mut quoted = false
+  let mut i = 0
+  while i + 1 < chars.length() {
+    if chars[i] == '\'' {
+      if quoted && chars[i + 1] == '\'' {
+        i += 2
+        continue
+      }
+      quoted = !quoted
+    }
+    if !quoted && chars[i] == '}' && chars[i + 1] == '}' {
+      return Some(
+        (
+          String::from_array(chars[:i].to_owned()),
+          String::from_array(chars[i + 2:].to_owned()),
+        ),
+      )
+    }
+    i += 1
+  }
+  None
+}
+
+///|
 fn validate_template(
   value : String,
   ctx : String,
@@ -22,16 +49,23 @@ fn validate_template(
   // unknown/mixed secret references as empty expression context fields.
   let mut rest = value
   while rest.split_once("${{") is Some((_, expression)) {
-    guard expression.split_once("}}") is Some((code, after)) else {
+    guard split_expression_delimiter(expression) is Some((code, after)) else {
       raise InvalidWorkflow("\{ctx}: unterminated expression")
     }
     guard !code.trim().is_empty() else {
       raise InvalidWorkflow("\{ctx}: empty expression")
     }
+    let chars = (code + " ").to_array()
     let mut quoted = false
     let mut token = StringBuilder()
-    for ch in code.to_owned() + " " {
+    let mut i = 0
+    while i < chars.length() {
+      let ch = chars[i]
       if ch == '\'' {
+        if quoted && i + 1 < chars.length() && chars[i + 1] == '\'' {
+          i += 2
+          continue
+        }
         quoted = !quoted
       }
       if !quoted &&
@@ -45,8 +79,9 @@ fn validate_template(
         }
         token = StringBuilder()
       }
+      i += 1
     }
-    rest = after.to_owned()
+    rest = after
   }
 }
 
