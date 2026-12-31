@@ -185,8 +185,8 @@ export class ActionRuntime {
       }
       stream.write(text);
     };
-    const stdout = new LogCommands(this.state, text => publish(process.stdout, text), result);
-    const stderr = new LogCommands(this.state, text => publish(process.stderr, text), result);
+    const stdout = new LogCommands(this.state, text => publish(process.stdout, text), result, { workspace: this.workspace });
+    const stderr = new LogCommands(this.state, text => publish(process.stderr, text), result, { workspace: this.workspace });
     const child = spawn(program, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'],
       windowsVerbatimArguments: windows && program.toLowerCase() === 'cmd.exe' });
     const closed = new Promise(resolve => child.once('close', resolve));

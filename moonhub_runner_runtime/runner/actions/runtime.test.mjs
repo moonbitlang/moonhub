@@ -1142,6 +1142,68 @@ test('later masks keep aggregate annotation bytes within the wire limit', async 
   assert.equal(report.truncated, true);
 });
 
+test('built-in MoonBit problem matcher extracts compiler boxes and test failures with workspace-relative paths', () => {
+  const state = { masks: ['super-secret-token'] };
+  const result = {};
+  const out = [];
+  const commands = new LogCommands(state, text => out.push(text), result, { workspace: '/work/repo' });
+  const sample = [
+    '\x1b[31mError: [4021]\x1b[0m',
+    '     ╭─[ /work/repo/src/parser.mbt:42:7 ]',
+    '     │',
+    '  42 │   missing_fn(super-secret-token)',
+    '     │   ────┬─────',
+    '     │       ╰────── The value identifier missing_fn is unbound (super-secret-token).',
+    '─────╯',
+    'Warning: [0002]',
+    '    ╭─[ ./src/util.mbt:10:3-10:12 ]',
+    '    │',
+    '    ╰─── Unused variable x',
+    '────╯',
+    '[acme/demo] test src/parser_wbtest.mbt:12 ("parses input") failed: src/parser_wbtest.mbt:18:5-18:30@acme/demo FAILED: `1 != 2`',
+    '::stop-commands::end-stop',
+    'Error: [9999]',
+    '    ╭─[ /work/repo/src/ignored.mbt:1:1 ]',
+    '    ╰─── Should be ignored while commands are stopped',
+    '────╯',
+    '::end-stop::',
+  ].join('\n') + '\n';
+  commands.write(Buffer.from(sample));
+  commands.end();
+  assert.equal(result.annotations.length, 3);
+  assert.deepEqual(result.annotations[0], {
+    severity: 'error',
+    title: 'MoonBit Error [4021]',
+    message: 'The value identifier missing_fn is unbound (***).',
+    file: 'src/parser.mbt',
+    line: 42,
+    end_line: 42,
+    column: 7,
+    end_column: 7,
+  });
+  assert.deepEqual(result.annotations[1], {
+    severity: 'warning',
+    title: 'MoonBit Warning [0002]',
+    message: 'Unused variable x',
+    file: 'src/util.mbt',
+    line: 10,
+    end_line: 10,
+    column: 3,
+    end_column: 12,
+  });
+  assert.deepEqual(result.annotations[2], {
+    severity: 'error',
+    title: 'Test failed: parses input',
+    message: 'FAILED: `1 != 2`',
+    file: 'src/parser_wbtest.mbt',
+    line: 18,
+    end_line: 18,
+    column: 5,
+    end_column: 30,
+  });
+  assert.ok(!out.join('').includes('super-secret-token'));
+});
+
 
 test('report commands mask complete secrets before field normalization and truncation', async () => {
   const { captureReport, reportSnapshot } = await import('./reports.mjs');

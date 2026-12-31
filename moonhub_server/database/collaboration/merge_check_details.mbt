@@ -97,3 +97,112 @@ pub async fn merge_check_history(
     )
   })
 }
+
+///|
+pub struct CheckReportRow {
+  workflow_path : String
+  workflow_name : String?
+  run_number : @ids.RunNumber
+  job_id : @ids.JobId
+  job_key : String
+  job_name : String?
+  job_status : String
+  job_conclusion : String
+  content_json : String
+}
+
+///|
+fn decode_check_report_row(row : @pgclient.Row) -> CheckReportRow raise {
+  {
+    workflow_path: row.get_name("workflow_path"),
+    workflow_name: row.get_name("workflow_name"),
+    run_number: @ids.Id::new(row.get_name("run_number")),
+    job_id: @ids.Id::new(row.get_name("job_id")),
+    job_key: row.get_name("job_key"),
+    job_name: row.get_name("job_name"),
+    job_status: row.get_name("job_status"),
+    job_conclusion: row.get_name("job_conclusion"),
+    content_json: row.get_name("content_json"),
+  }
+}
+
+///|
+/// Load persisted job attempt reports attached to the merge checks for one MR
+/// comparison revision in a single query.
+pub async fn check_reports(
+  client : @database.Database,
+  merge_id : Int64,
+  head : String,
+  tip : String,
+  target : String,
+  base : String,
+  use_rules : Bool,
+) -> Array[CheckReportRow] {
+  let sql =
+    // language = SQL
+    #|WITH request AS (
+    #|  SELECT id, check_generation, $6::boolean AS live
+    #|  FROM merge_request WHERE id=$1
+    #|), selected AS (
+    #|  SELECT id FROM merge_check
+    #|  WHERE merge_request_id=$1 AND active AND head_sha=$2 AND target_sha=$3 AND target_branch=$4 AND merge_base_sha=$5
+    #|    AND generation=(SELECT check_generation FROM request WHERE live)
+    #|  UNION ALL
+    #|  SELECT max(id) FROM merge_check
+    #|  WHERE merge_request_id=$1 AND head_sha=$2 AND target_sha=$3 AND target_branch=$4 AND merge_base_sha=$5
+    #|    AND NOT (SELECT live FROM request)
+    #|  GROUP BY workflow_path
+    #|)
+    #|SELECT
+    #|  c.workflow_path,
+    #|  r.workflow_name,
+    #|  r.number AS run_number,
+    #|  j.id AS job_id,
+    #|  j.job_key,
+    #|  definition.value ->> 'name' AS job_name,
+    #|  j.status AS job_status,
+    #|  COALESCE(j.conclusion, '') AS job_conclusion,
+    #|  rep.content_json
+    #|FROM selected s
+    #|JOIN merge_check_result c ON c.id = s.id
+    #|JOIN merge_request m ON m.id = c.merge_request_id
+    #|JOIN pipeline_current_run r ON (r.merge_check_id = c.id OR COALESCE(r.public_run_id, r.id) = c.head_run_id)
+    #|  AND r.number = c.run_number
+    #|  AND r.workflow_path = c.workflow_path
+    #|  AND r.commit_sha = c.candidate_sha
+    #|  AND r.repository_id = m.repository_id
+    #|JOIN pipeline_job j ON j.run_id = r.id
+    #|JOIN pipeline_job_attempt a ON a.id = (
+    #|  SELECT latest.id
+    #|  FROM pipeline_job_attempt latest
+    #|  WHERE latest.job_id = j.id
+    #|  ORDER BY latest.number DESC
+    #|  LIMIT 1
+    #|)
+    #|JOIN pipeline_attempt_report rep ON rep.attempt_id = a.id
+    #|LEFT JOIN pipeline_job_definition d ON d.job_id = j.id
+    #|LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id = j.id
+    #|LEFT JOIN pipeline_job_definition previous ON previous.job_id = reuse.source_job_id
+    #|CROSS JOIN LATERAL (
+    #|  SELECT
+    #|    COALESCE(
+    #|      previous.definition_json,
+    #|      d.definition_json,
+    #|      (
+    #|        SELECT value
+    #|        FROM jsonb_array_elements_text(
+    #|          CASE jsonb_typeof(r.definition_json::jsonb -> 'jobs')
+    #|            WHEN 'array' THEN r.definition_json::jsonb -> 'jobs'
+    #|            WHEN 'object' THEN jsonb_path_query_array(r.definition_json::jsonb -> 'jobs', '$.*')
+    #|            ELSE '[]'::jsonb
+    #|          END
+    #|        )
+    #|        WHERE value::jsonb ->> 'id' = j.job_key
+    #|      )
+    #|    )::jsonb AS value
+    #|) definition
+    #|ORDER BY c.workflow_path, j.ordinal, j.id
+  client
+  .query_all(sql, params=[merge_id, head, tip, target, base, use_rules])
+  .map(decode_check_report_row)
+}

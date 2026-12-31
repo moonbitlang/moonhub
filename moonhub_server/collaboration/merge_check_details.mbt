@@ -190,3 +190,163 @@ pub async fn merge_check_history(
   }
   @store.merge_check_history(pool, scope.id, mr.id)
 }
+
+///|
+#derive(ToJson)
+pub(all) struct MergeCheckAnnotation {
+  workflow : String
+  run_number : Int64
+  job_id : Int64
+  job_name : String
+  job_state : String
+  step_id : String
+  severity : String
+  title : String
+  message : String
+  file : String
+  line : Int32
+  end_line : Int32
+  column : Int32
+  end_column : Int32
+}
+
+///|
+fn normalize_annotation_file(raw : String) -> String {
+  let mut normalized = raw.trim().to_owned().replace(old="\\", new="/")
+  while normalized.has_prefix("./") {
+    normalized = normalized[2:].to_owned()
+  }
+  while normalized.has_prefix("/") {
+    normalized = normalized[1:].to_owned()
+  }
+  normalized
+}
+
+///|
+fn annotation_severity_rank(severity : String) -> Int32 {
+  match severity {
+    "error" => 0
+    "warning" => 1
+    _ => 2
+  }
+}
+
+///|
+fn json_int_field(fields : Map[String, Json], key : String) -> Int32 {
+  match fields.get(key) {
+    Some(Number(n, ..)) if n >= 0.0 && n <= 2147483647.0 => n.to_int()
+    _ => 0
+  }
+}
+
+///|
+fn json_string_field(fields : Map[String, Json], key : String) -> String {
+  match fields.get(key) {
+    Some(String(s)) => s
+    _ => ""
+  }
+}
+
+///|
+/// Return structured CI diagnostics from persisted check-run reports for one MR
+/// comparison revision so the Changes diff workspace can surface failures inline.
+pub async fn merge_check_annotations(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+  comparison : MergeRevision,
+) -> Array[MergeCheckAnnotation] {
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  let use_rules = mr.head_sha == Some(comparison.source_sha) &&
+    mr.target_sha == Some(comparison.target_sha) &&
+    mr.target == comparison.target_branch &&
+    mr.merge_base_sha == Some(comparison.base_sha) &&
+    mr.status == "open" &&
+    !mr.draft
+  let rows = @store.check_reports(
+    pool,
+    mr.id,
+    comparison.source_sha,
+    comparison.target_sha,
+    comparison.target_branch,
+    comparison.base_sha,
+    use_rules,
+  )
+  let items : Array[MergeCheckAnnotation] = []
+  for row in rows {
+    let parsed = @json.parse(row.content_json) catch { _ => continue }
+    guard parsed is { "entries": Array(entries), .. } else { continue }
+    let workflow = row.workflow_name.unwrap_or(row.workflow_path)
+    let job_name = row.job_name.unwrap_or(row.job_key)
+    let job_state = check_result_state(row.job_status, row.job_conclusion)
+    for entry in entries {
+      guard entry
+        is { "step_id": String(step_id), "annotations": Array(annotations), .. } else {
+        continue
+      }
+      for raw in annotations {
+        guard raw is Object(fields) else { continue }
+        let severity = json_string_field(fields, "severity")
+        guard ["error", "warning", "notice"].contains(severity) else {
+          continue
+        }
+        let message = json_string_field(fields, "message")
+        let title = json_string_field(fields, "title")
+        if message.is_empty() && title.is_empty() {
+          continue
+        }
+        let file = normalize_annotation_file(json_string_field(fields, "file"))
+        let line = json_int_field(fields, "line")
+        let end_line = json_int_field(fields, "end_line")
+        let column = json_int_field(fields, "column")
+        let end_column = json_int_field(fields, "end_column")
+        items.push({
+          workflow,
+          run_number: row.run_number.0,
+          job_id: row.job_id.0,
+          job_name,
+          job_state,
+          step_id,
+          severity,
+          title,
+          message,
+          file,
+          line,
+          end_line: if end_line >= line {
+            end_line
+          } else {
+            line
+          },
+          column,
+          end_column,
+        })
+        if items.length() >= 200 {
+          break
+        }
+      }
+      if items.length() >= 200 {
+        break
+      }
+    }
+    if items.length() >= 200 {
+      break
+    }
+  }
+  items.sort_by((a, b) => {
+    let sev = annotation_severity_rank(a.severity).compare(
+      annotation_severity_rank(b.severity),
+    )
+    if sev != 0 {
+      sev
+    } else if a.file != b.file {
+      a.file.compare(b.file)
+    } else if a.line != b.line {
+      a.line.compare(b.line)
+    } else {
+      a.job_id.compare(b.job_id)
+    }
+  })
+  items
+}

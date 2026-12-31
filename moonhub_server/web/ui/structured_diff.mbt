@@ -126,11 +126,12 @@ pub fn render_structured_diff(
   csrf~ : String = "",
   range_fields~ : @moonback.Html = Html(_ => ()),
   commit~ : String = "",
+  ci_annotations~ : Array[@collaboration.MergeCheckAnnotation] = [],
 ) -> @moonback.Html {
   let query = diff_option_query(options)
   Html(b => {
     b <+
-      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-repo-url=\"\{repo_url}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-commit=\"\{commit}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
+      "<moonhub-structured-diff id=\"diff-code\" data-toolbar-target=\"\{toolbar_target}\" data-repo-url=\"\{repo_url}\" data-endpoint=\"\{endpoint}\" data-view-url=\"\{view_url}\" data-page-url=\"\{page_url}\" data-manifest=\"\{Json(manifest).stringify()}\" data-options=\"\{Json(options).stringify()}\" data-progress=\"\{ToJson::to_json(progress).stringify()}\" data-viewed-url=\"\{viewed_url}\" data-csrf=\"\{csrf}\" data-commit=\"\{commit}\" data-ci-annotations=\"\{ToJson::to_json(ci_annotations).stringify()}\" data-selected=\"\{selected.map(result => Json(result).stringify()).unwrap_or("")}\"><div data-diff-fallback>"
     if toolbar_target.is_empty() {
       b <+ "\{render_diff_options(options, view_url)}"
     }
@@ -184,6 +185,33 @@ pub fn render_structured_diff(
       b <+ "<p>No file changes in this comparison.</p>"
     }
     if selected is Some(result) {
+      let path = if result.file.new_path.is_empty() {
+        result.file.old_path
+      } else {
+        result.file.new_path
+      }
+      let matched = ci_annotations.filter(a => {
+        !a.file.is_empty() && (a.file == path || a.file == result.file.old_path)
+      })
+      if !matched.is_empty() {
+        b <+
+          "<ul class=\"structured-ci-file-diagnostics\" aria-label=\"CI diagnostics for file\">"
+        for item in matched {
+          b <+
+            "<li data-ci-severity=\"\{item.severity}\"><strong>\{item.severity}</strong> · <a href=\"\{repo_url}/pipelines/\{item.run_number.to_string()}?job=\{item.job_id.to_string()}#job-\{item.job_id.to_string()}\">\{item.workflow} / \{item.job_name}</a>"
+          if item.line > 0 {
+            b <+ " · line \{item.line.to_string()}"
+          }
+          if !item.title.is_empty() {
+            b <+ " · \{item.title}"
+          }
+          if !item.message.is_empty() {
+            b <+ "<pre>\{item.message}</pre>"
+          }
+          b <+ "</li>"
+        }
+        b <+ "</ul>"
+      }
       b <+ "\{render_diff_document(result)}"
     }
     if manifest.page > 1 || manifest.has_more {

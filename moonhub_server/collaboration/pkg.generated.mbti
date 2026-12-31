@@ -84,6 +84,8 @@ pub async fn mark_thread_notifications_read(@database.Database, @moonhub_domain.
 
 pub async fn merge_blocker(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> String
 
+pub async fn merge_check_annotations(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckAnnotation]
+
 pub async fn merge_check_details(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckDetail]
 
 pub async fn merge_check_history(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[(String, String, Int64)]
@@ -312,6 +314,24 @@ pub struct MergeCheck {
   run_number : @ids.Id[@ids.RunNumberTag]?
   candidate_sha : String?
   error : String
+}
+
+#derive(@json.ToJson)
+pub(all) struct MergeCheckAnnotation {
+  workflow : String
+  run_number : Int64
+  job_id : Int64
+  job_name : String
+  job_state : String
+  step_id : String
+  severity : String
+  title : String
+  message : String
+  file : String
+  line : Int32
+  end_line : Int32
+  column : Int32
+  end_column : Int32
 }
 
 pub struct MergeCheckDetail {
