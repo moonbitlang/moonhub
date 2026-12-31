@@ -55,7 +55,7 @@ test('all parallel release checks are in one fail-fast matrix on the candidate S
     [...matrix.matchAll(/check: frontend[\s\S]*?shard: '([^']+)'/g)].map(match => match[1]),
     ['1', '2', '3', '4', '5'],
   );
-  assert.match(matrix, /actions\/cache@0400d5f644dc74513175e3cd8d07132dd4860809[\s\S]*release-buildx-v1-/);
+  assert.match(matrix, /actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9[\s\S]*release-buildx-v1-/);
   assert.match(matrix, /--allow=fs\.write=\$RUNNER_TEMP[\s\S]*cache-to=type=local,dest=\$RUNNER_TEMP\/buildx-cache-new,mode=max[\s\S]*--allow=fs\.read=\$RUNNER_TEMP[\s\S]*cache-from=type=local,src=\$RUNNER_TEMP\/buildx-cache/);
   assert.match(matrix, /docker pull busybox:1\.37[\s\S]*docker pull postgres:16-bookworm[\s\S]*package-linux-runner-release\.sh[\s\S]*wait "\$busybox_pull_pid"\s+wait "\$postgres_pull_pid"[\s\S]*linux-vm-ci\.sh/);
   for (const command of Object.values(checks)) assert.match(matrix, command);
@@ -1171,4 +1171,27 @@ test('required MoonHub CI does not execute openseek application workflows', () =
   assert.doesNotMatch(ci, /openseek|MOONHUB_DESKTOP_WINDOWS_SMOKE|desktop_windows_wbtest|Dockerfile[.]build/);
   assert.match(ci, /scripts[\/]acceptance-http-proxy-test[.]mjs/);
   assert.match(ci, /scripts[\/]run-native-test-test[.]cjs/);
+});
+
+test('all GitHub Actions workflows pin third-party actions to Node 24 commit SHAs', () => {
+  const workflowFiles = [
+    ...fs.readdirSync(path.join(root, '.github/workflows')).map(file => `.github/workflows/${file}`),
+    '.github/actions/frontend-checks/action.yml',
+  ];
+  const deprecatedNode20Shas = new Set([
+    '49933ea5288caeca8642d1e84afbd3f7d6820020', // actions/setup-node v4 (node20)
+    'ea165f8d65b6e75b540449e92b4886f43607fa02', // actions/upload-artifact v4 (node20)
+    '634f93cb2916e3fdff6788551b99b062d0335ce0', // actions/download-artifact v5.0.0 (node20)
+    '0400d5f644dc74513175e3cd8d07132dd4860809', // actions/cache v4.2.4 (node20)
+  ]);
+  for (const file of workflowFiles) {
+    const content = fs.readFileSync(path.join(root, file), 'utf8');
+    for (const match of content.matchAll(/^\s*(?:-\s*)?uses:\s*([^\s#]+)/gm)) {
+      const ref = match[1];
+      if (ref.startsWith('./')) continue;
+      const shaMatch = ref.match(/^[^@]+@([a-f0-9]{40})$/);
+      assert.ok(shaMatch, `${file}: expected full 40-char commit SHA pin for ${ref}`);
+      assert.ok(!deprecatedNode20Shas.has(shaMatch[1]), `${file}: deprecated Node 20 action ${ref}`);
+    }
+  }
 });

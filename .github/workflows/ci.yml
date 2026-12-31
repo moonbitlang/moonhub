@@ -127,7 +127,7 @@ jobs:
         with:
           fetch-depth: ${{ matrix.check == 'mooncakes-version' && '0' || '1' }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.check != 'docker-ssh' && matrix.check != 'frontend'
         with:
           node-version: '24'
@@ -170,7 +170,7 @@ jobs:
 
       - name: Cache production BuildKit layers
         if: matrix.check == 'docker-ssh'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/buildx-cache
           key: release-buildx-v1-${{ hashFiles('deploy/base.Dockerfile', 'deploy/install-server-git.sh', 'deploy/install-moonbit.sh', 'Dockerfile', '**/moon.mod', 'js/package-lock.json', 'deploy/package-lock.json', 'moonhub_server/storage/s3/package-lock.json', 'moonhub_runner_runtime/runner/actions/package-lock.json') }}
@@ -228,7 +228,7 @@ jobs:
           fi
           checksum=$(sha256sum "$RUNNER_TEMP/release-images.tar.gz")
           echo "checksum=${checksum%% *}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.check == 'docker-ssh'
         id: upload-images
         with:
@@ -238,7 +238,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload-linux-bundles
         if: matrix.check == 'docker-ssh' && inputs.update-linux-amis
         with:
@@ -296,7 +296,7 @@ jobs:
       - name: Upload Windows VM runner
         id: upload-windows
         if: matrix.check == 'windows-runner' && inputs.update-windows-ami && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-vm-runner-${{ github.sha }}
           overwrite: true
@@ -337,7 +337,7 @@ jobs:
         run: COPYFILE_DISABLE=1 tar -czf macos-vm-runner.tar.gz -C .tmp macos-runner
       - name: Upload macOS ASG runner
         if: matrix.check == 'macos-runner' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-vm-runner-${{ github.sha }}
           overwrite: true
@@ -395,7 +395,7 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       checksum: ${{ steps.checksum.outputs.value }}
     steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-vm-runner-${{ github.sha }}
           path: ${{ runner.temp }}/windows-runner
@@ -406,7 +406,7 @@ jobs:
           [[ "$checksum" =~ ^[0-9a-f]{64}$ ]]
           (cd "$RUNNER_TEMP/windows-runner" && sha256sum --check --strict windows-vm-runner.sha256)
           echo "value=$checksum" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
           name: tested-windows-vm-runner-${{ github.run_attempt }}
