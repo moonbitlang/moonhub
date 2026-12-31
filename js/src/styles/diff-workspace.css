@@ -355,7 +355,10 @@ body:has(.commit-detail, .mr-workspace[data-view="changes"]) :is(.site-header, .
   }
 }
 
-.workspace-file-content { min-width: 0; }
+.workspace-file-content { display: flow-root; min-width: 0; }
+.workspace-file-content:has(> .structured-file-body:not([data-ready])) {
+  min-height: var(--workspace-file-height);
+}
 .workspace-file-placeholder {
   background: repeating-linear-gradient(0deg, transparent, transparent 19px, #8c959f08 20px);
 }

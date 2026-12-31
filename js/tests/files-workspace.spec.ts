@@ -1214,3 +1214,201 @@ test('commit card preserves messages, links and local context on desktop and mob
   await source.locator('.context-gap').nth(1).evaluate(node => node.scrollIntoView({ block: 'center' }));
   await capture(page, 'gap-expanded.png');
 });
+
+test('scrolling up across virtualized tall files preserves position across cache hit and delayed reload', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 871, height: 918 });
+  await login(page);
+  const makeRows = (count: number, label: string) => Array.from({ length: count }, (_, i) => ({
+    kind: i % 5 === 0 ? 'change' : 'context',
+    old: { number: i + 1, segments: [{ kind: i % 5 === 0 ? 'changed' : 'unchanged', text: `${label} old ${i + 1}` }] },
+    new: { number: i + 1, segments: [{ kind: i % 5 === 0 ? 'changed' : 'unchanged', text: `${label} new ${i + 1}` }] },
+  }));
+  let shortenSecond = false;
+  let holdIds = new Set<string>();
+  const heldResolvers: (() => void)[] = [];
+  const pendingHeld = new Set<string>();
+  const diffRequests = new Map<string, number>();
+  await page.route('**/commit/*/diff?*', async route => {
+    const id = new URL(route.request().url()).searchParams.get('file_id');
+    if (!id) return route.continue();
+    diffRequests.set(id, (diffRequests.get(id) ?? 0) + 1);
+    const response = await route.fetch();
+    const result = await response.json();
+    const path = result.file?.new_path || result.file?.old_path || '';
+    if (result.document) {
+      if (path === 'grouped.mbt') {
+        result.document.sections = [{ id: 's0', kind: 'declaration', old_context: 'fn first()', new_context: 'fn first()', fallbacks: [], hunks: [{ id: 'h0', rows: makeRows(62, 'first') }] }];
+      } else if (path === 'groups.txt') {
+        result.document.sections = [{ id: 's1', kind: 'declaration', old_context: 'fn second()', new_context: 'fn second()', fallbacks: [], hunks: [{ id: 'h1', rows: makeRows(shortenSecond ? 4 : 34, 'second') }] }];
+      } else if (path === 'new-only.txt') {
+        result.file.status = 'M';
+        result.document.sections = [{ id: 's2', kind: 'declaration', old_context: 'fn third()', new_context: 'fn third()', fallbacks: [], hunks: [{ id: 'h2', rows: makeRows(66, 'third') }] }];
+      } else if (path === 'old-only.txt' || path === 'short.txt') {
+        result.document.ignore_reason = 'TestFile';
+        result.document.sections = [];
+      }
+    }
+    if (holdIds.has(id)) {
+      pendingHeld.add(id);
+      await new Promise<void>(resolve => { heldResolvers.push(resolve); });
+    }
+    await route.fulfill({ json: result });
+  });
+  try {
+    await commit(page, 'moondiff-scroll', 'MoonDiff block scrolling');
+    await page.getByLabel('Wrap lines', { exact: true }).check();
+    const first = file(page, 'grouped.mbt');
+    const second = file(page, 'groups.txt');
+    const third = file(page, 'new-only.txt');
+    const following = file(page, 'old-only.txt');
+    const tail = file(page, 'short.txt');
+    const firstId = (await first.getAttribute('data-file-id'))!;
+    const secondId = (await second.getAttribute('data-file-id'))!;
+    const thirdId = (await third.getAttribute('data-file-id'))!;
+    const followingId = (await following.getAttribute('data-file-id'))!;
+
+    await expect(first.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    const firstRenderedHeight = (await first.boundingBox())!.height;
+    expect(firstRenderedHeight).toBeGreaterThan(1000);
+
+    // Scroll down progressively through the code so every file renders, caches,
+    // and records its height before the leading files evict to placeholders.
+    await second.locator('.workspace-file-header').scrollIntoViewIfNeeded();
+    await expect(second.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    const secondRenderedHeight = (await second.boundingBox())!.height;
+    expect(secondRenderedHeight).toBeGreaterThan(700);
+
+    await third.locator('.workspace-file-header').scrollIntoViewIfNeeded();
+    await expect(third.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(following.locator('.filtered-file')).toBeVisible();
+    await expect(tail.locator('.filtered-file')).toBeVisible();
+    await expect(first.locator('.workspace-file-placeholder')).toHaveCount(1);
+    await expect(second.locator('.workspace-file-placeholder')).toHaveCount(1);
+
+    // Placeholders must preserve exact rendered height including declaration margins.
+    expect(Math.abs((await first.boundingBox())!.height - firstRenderedHeight)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await second.boundingBox())!.height - secondRenderedHeight)).toBeLessThanOrEqual(1);
+
+    const startSampler = async () => page.evaluate(([id0, id1, idFollow]) => {
+      const w = window as unknown as { __scrollSamples?: Array<{ y: number; h0: number; h1: number; followTop: number }>; __stopSampler?: () => void };
+      w.__stopSampler?.();
+      const samples: Array<{ y: number; h0: number; h1: number; followTop: number }> = [];
+      w.__scrollSamples = samples;
+      let active = true;
+      const tick = () => {
+        if (!active) return;
+        const a0 = document.getElementById(`diff-file-${id0}`);
+        const a1 = document.getElementById(`diff-file-${id1}`);
+        const af = document.getElementById(`diff-file-${idFollow}`);
+        samples.push({
+          y: window.scrollY,
+          h0: a0 ? a0.getBoundingClientRect().height : 0,
+          h1: a1 ? a1.getBoundingClientRect().height : 0,
+          followTop: af ? af.getBoundingClientRect().top : 0,
+        });
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      w.__stopSampler = () => { active = false; };
+    }, [firstId, secondId, (await following.getAttribute('data-file-id'))!]);
+    const stopSampler = async () => page.evaluate(() => {
+      const w = window as unknown as { __scrollSamples?: Array<{ y: number; h0: number; h1: number; followTop: number }>; __stopSampler?: () => void };
+      w.__stopSampler?.();
+      return w.__scrollSamples ?? [];
+    });
+
+    // 1) Cache hit: scroll up 1,175 CSS px in one wheel gesture over the code.
+    const cacheBeforeY = await page.evaluate(() => window.scrollY);
+    const cacheBeforeFollowTop = (await following.boundingBox())!.y;
+    const req0Before = diffRequests.get(firstId) ?? 0;
+    const req1Before = diffRequests.get(secondId) ?? 0;
+    await startSampler();
+    const codeBox = (await page.locator('.workspace-code').boundingBox())!;
+    await page.mouse.move(codeBox.x + codeBox.width / 2, 450);
+    await page.mouse.wheel(0, -1175);
+    await expect(first.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await expect(second.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await page.waitForTimeout(200);
+    const cacheSamples = await stopSampler();
+    const cacheAfterY = await page.evaluate(() => window.scrollY);
+    const cacheAfterFollowTop = (await following.boundingBox())!.y;
+
+    expect(diffRequests.get(firstId) ?? 0).toBe(req0Before);
+    expect(diffRequests.get(secondId) ?? 0).toBe(req1Before);
+    expect(cacheSamples.length).toBeGreaterThan(0);
+    expect(Math.min(...cacheSamples.map(s => s.h0))).toBeGreaterThan(firstRenderedHeight - 2);
+    expect(Math.min(...cacheSamples.map(s => s.h1))).toBeGreaterThan(secondRenderedHeight - 2);
+    expect(Math.abs((cacheBeforeY - cacheAfterY) - 1175)).toBeLessThanOrEqual(4);
+    expect(Math.abs((cacheAfterFollowTop - cacheBeforeFollowTop) - 1175)).toBeLessThanOrEqual(4);
+
+    // 2) Delayed reload (cache miss) with a genuinely shorter result for file 2.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(first.locator('.workspace-file-placeholder')).toHaveCount(1);
+    await expect(second.locator('.workspace-file-placeholder')).toHaveCount(1);
+    // Toggling Ignore comments creates a fresh Loader (empty cache) while the
+    // evicted leading files keep their measured heights as placeholders.
+    const thirdReqsBefore = diffRequests.get(thirdId) ?? 0;
+    const followingReqsBefore = diffRequests.get(followingId) ?? 0;
+    shortenSecond = true;
+    holdIds = new Set([firstId, secondId]);
+    await page.getByLabel('Ignore comments', { exact: true }).uncheck();
+    await expect.poll(() => (diffRequests.get(thirdId) ?? 0) > thirdReqsBefore && (diffRequests.get(followingId) ?? 0) > followingReqsBefore).toBe(true);
+    await expect(third.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await expect(following.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await expect(tail.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(first.locator('.workspace-file-placeholder')).toHaveCount(1);
+    await expect(second.locator('.workspace-file-placeholder')).toHaveCount(1);
+
+    const missBeforeY = await page.evaluate(() => window.scrollY);
+    const missBeforeFollowTop = (await following.boundingBox())!.y;
+    await startSampler();
+    await page.mouse.move(codeBox.x + codeBox.width / 2, 450);
+    await page.mouse.wheel(0, -1175);
+    await expect.poll(() => pendingHeld.has(firstId) && pendingHeld.has(secondId)).toBe(true);
+    await expect(first.locator('.structured-file-body:not([data-ready])')).toHaveCount(1);
+    await expect(second.locator('.structured-file-body:not([data-ready])')).toHaveCount(1);
+    await page.waitForTimeout(150);
+    const loadingSamples = await stopSampler();
+
+    // While loading, both articles hold their measured tall heights and scroll stays up.
+    const loadingY = await page.evaluate(() => window.scrollY);
+    const loadingFollowTop = (await following.boundingBox())!.y;
+    expect(loadingSamples.length).toBeGreaterThan(0);
+    expect(Math.min(...loadingSamples.map(s => s.h0))).toBeGreaterThan(firstRenderedHeight - 2);
+    expect(Math.min(...loadingSamples.map(s => s.h1))).toBeGreaterThan(secondRenderedHeight - 2);
+    expect(Math.abs((missBeforeY - loadingY) - 1175)).toBeLessThanOrEqual(4);
+    expect(Math.abs((loadingFollowTop - missBeforeFollowTop) - 1175)).toBeLessThanOrEqual(4);
+
+    // Release delayed responses: file 1 keeps tall height, file 2 shrinks to 4 rows.
+    await startSampler();
+    holdIds.clear();
+    while (heldResolvers.length) heldResolvers.pop()!();
+    await expect(first.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await expect(second.locator('.structured-file-body[data-ready]')).toHaveCount(1);
+    await page.waitForTimeout(150);
+    const settledSamples = await stopSampler();
+
+    const settledFirstHeight = (await first.boundingBox())!.height;
+    const settledSecondHeight = (await second.boundingBox())!.height;
+    const settledY = await page.evaluate(() => window.scrollY);
+    const settledFollowTop = (await following.boundingBox())!.y;
+    expect(settledSamples.length).toBeGreaterThan(0);
+    expect(Math.min(...settledSamples.map(s => s.h0))).toBeGreaterThan(firstRenderedHeight - 2);
+    expect(Math.abs(settledFirstHeight - firstRenderedHeight)).toBeLessThanOrEqual(2);
+    expect(settledSecondHeight).toBeLessThan(secondRenderedHeight / 2);
+    expect(settledY).toBeLessThan(missBeforeY - 400);
+    expect(settledFollowTop).toBeGreaterThan(missBeforeFollowTop + 400);
+
+    // Re-evicting the shorter file must save its new settled height, not the old tall one.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(second.locator('.workspace-file-placeholder')).toHaveCount(1);
+    expect(Math.abs((await second.boundingBox())!.height - settledSecondHeight)).toBeLessThanOrEqual(1);
+  } finally {
+    holdIds.clear();
+    while (heldResolvers.length) heldResolvers.pop()!();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
