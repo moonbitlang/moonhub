@@ -228,3 +228,127 @@ async test "runner LFS transfer reads only pinned repository objects" {
     )
   })
 }
+
+///|
+async test "runner LFS transfer streams committed CAS objects without bare-repo lfs/objects files" {
+  @repo_test.with_repository_test_app(runner_test_module, (_, pool, root, _) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let git_dir = repo.git_dir(root)
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let cas_service = @cas.Service::new(pool, root)
+    let fixture_bytes = b"binary\x00LFS fixture\xff" + Bytes::make(65536, b'x')
+    let fixture_oid = @crypto.bytes_to_hex_string(@crypto.sha256(fixture_bytes))
+    let size = fixture_bytes.length()
+    let plan = cas_service.plan_upload(scope, Some(actor), {
+      oid: fixture_oid,
+      size: size.to_int64(),
+    })
+    let done = Ref(false)
+    ignore(
+      cas_service.upload_stream(plan.session_token.unwrap(), () => {
+        if !done.val {
+          done.val = true
+          Some(fixture_bytes)
+        } else {
+          None
+        }
+      }),
+    )
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:\{fixture_oid}\nsize \{size}\n"
+    let workflow = @test_support.single_job_workflow.replace_all(
+      old="steps:\n",
+      new="steps:\n      - uses: actions/checkout@v6\n        with: {lfs: true}\n",
+    )
+    let base = @test_support.workflow_commit(git_dir, workflow)
+    let github = @gitops.merge_git(git_dir, ["rev-parse", base + ":.github"])
+      .trim()
+      .to_owned()
+    let attributes = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input="*.bin filter=lfs diff=lfs merge=lfs -text\n",
+      )
+      .trim()
+      .to_owned()
+    let blob = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input=pointer,
+      )
+      .trim()
+      .to_owned()
+    let tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="040000 tree \{github}\t.github\n100644 blob \{attributes}\t.gitattributes\n100644 blob \{blob}\tcas.bin\n",
+      )
+      .trim()
+      .to_owned()
+    let sha = @gitops.merge_git(git_dir, [
+        "commit-tree", tree, "-p", base, "-m", "CAS LFS fixture",
+      ])
+      .trim()
+      .to_owned()
+    ignore(
+      @gitops.merge_git(git_dir, ["update-ref", "refs/heads/pipeline", sha]),
+    )
+    // Confirm no legacy bare-repo lfs/objects file exists.
+    assert_false(@fs.exists(git_dir + "/lfs/objects"))
+    let coordinator = @runtime.Coordinator::new(pool)
+    let provider_token = @identity.random_hex(32)
+    let attempt_token = @identity.random_hex(32)
+    ignore(
+      coordinator.create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "cas-source-lfs",
+        provider_token,
+        ["self-hosted", "linux"],
+        [repo],
+      ),
+    )
+    ignore(
+      @pipeline.create_run(
+        pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+      ),
+    )
+    let assignment = coordinator
+      .claim(provider_token, {
+        version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
+        request_id: @identity.random_hex(16),
+        attempt_token,
+        runner_os: None,
+        environments: None,
+      })
+      .unwrap()
+    let attempt = @runtime.parse_attempt_id(assignment.attempt_id)
+    let execution = @identity.random_hex(16)
+    ignore(coordinator.start(attempt, attempt_token, 1, execution_id=execution))
+    let grant = coordinator.dependency_runtime(attempt, attempt_token, {
+      version: 1,
+      execution_id: execution,
+    })
+    let received : Array[Byte] = []
+    coordinator.stream_dependency_lfs(root, grant.token, repo.path(), sha, (
+      got_sha,
+      expected_len,
+      stream,
+    ) => {
+      assert_eq(got_sha, sha)
+      stream(chunk => received.append(chunk.to_array()))
+      assert_eq(received.length().to_int64(), expected_len)
+    })
+    let expected_manifest = @utf8.encode(
+      "[{\"oid\":\"\{fixture_oid}\",\"size\":\{size}}]\n",
+    )
+    assert_eq(
+      Bytes::from_array(received),
+      Bytes::from_array([..expected_manifest, ..fixture_bytes]),
+    )
+  })
+}

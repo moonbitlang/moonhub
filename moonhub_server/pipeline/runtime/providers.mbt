@@ -7,15 +7,17 @@ pub(all) suberror ExecutionError {
 ///|
 struct Coordinator {
   pool : @database.Database
+  storage : @storage.Config?
   clock : () -> Int64
 }
 
 ///|
 pub fn Coordinator::new(
   pool : @database.Database,
+  storage? : @storage.Config,
   clock~ : () -> Int64 = () => @env.now().reinterpret_as_int64(),
 ) -> Coordinator {
-  { pool, clock, }
+  { pool, storage, clock, }
 }
 
 ///|

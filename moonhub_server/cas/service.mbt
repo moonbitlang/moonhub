@@ -632,3 +632,101 @@ pub async fn Service::verify_download_token(
   }
   Some({ repository_id: row.repository_id, oid, actor_id: row.actor_id, })
 }
+
+///|
+/// Resolve and verify an `mhlfs_` token against a transport `RepoId` (works for
+/// both public and private repositories without leaking repository existence).
+pub async fn Service::resolve_ssh_lfs_token(
+  self : Service,
+  token : String,
+  repo : @domain.RepoId,
+  write~ : Bool,
+) -> (LfsAuthGrant, @repository.RepositoryScope)? {
+  guard token.has_prefix("mhlfs_") && token.length() == 70 else { return None }
+  let now = (self.clock)()
+  guard @queries.find_lfs_token_by_hash(self.pool, @identity.hash_token(token))
+    is Some(row) else {
+    return None
+  }
+  guard row.kind == "ssh_auth" && row.expires_at_ms > now else { return None }
+  let token_write = row.operation == "upload"
+  guard !write || token_write else { return None }
+  guard @queries.find_repository_scope(self.pool, repo.owner, repo.name)
+    is Some((repo_id, team_id)) &&
+    repo_id == row.repository_id else {
+    return None
+  }
+  let scope : @repository.RepositoryScope = { id: repo_id, repo, team_id, }
+  let grant : LfsAuthGrant = {
+    repository_id: row.repository_id,
+    actor_id: row.actor_id,
+    deploy_key_id: row.deploy_key_id,
+    write: token_write,
+  }
+  Some((grant, scope))
+}
+
+///|
+/// Verify an upload session using only its bearer upload session token and the
+/// target repository path (works for both public and private repositories).
+pub async fn Service::verify_upload_by_session(
+  self : Service,
+  repo : @domain.RepoId,
+  spec : ObjectSpec,
+  token : String,
+) -> Unit {
+  guard !token.is_empty() && token.length() <= 128 else {
+    raise @domain.Unauthorized(message="invalid upload session token")
+  }
+  guard @queries.find_upload_session_by_hash(
+      self.pool,
+      @identity.hash_token(token),
+    )
+    is Some(session) else {
+    raise @domain.Unauthorized(message="invalid upload session token")
+  }
+  guard @queries.find_repository_scope(self.pool, repo.owner, repo.name)
+    is Some((repo_id, team_id)) &&
+    repo_id == session.repository_id else {
+    raise @domain.Unauthorized(
+      message="upload session does not match repository",
+    )
+  }
+  let scope : @repository.RepositoryScope = { id: repo_id, repo, team_id, }
+  self.verify_upload(scope, spec, token~)
+}
+
+///|
+pub async fn Service::find_object_size(
+  self : Service,
+  repository_id : @ids.RepositoryId,
+  oid : String,
+) -> Int64? {
+  guard valid_oid(oid) else { return None }
+  @queries.find_repo_lfs_object(self.pool, repository_id, oid).map(row => {
+    row.size
+  })
+}
+
+///|
+pub async fn Service::active_user_name_key(
+  self : Service,
+  user_id : Int64,
+) -> String? {
+  @queries.active_user_name_key(self.pool, user_id)
+}
+
+///|
+pub async fn Service::deploy_key_valid(
+  self : Service,
+  deploy_key_id : Int64,
+  repository_id : @ids.RepositoryId,
+  require_write~ : Bool,
+) -> Bool {
+  @queries.deploy_key_valid(
+    self.pool,
+    deploy_key_id,
+    repository_id,
+    require_write,
+  )
+}

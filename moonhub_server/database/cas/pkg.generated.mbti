@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub async fn active_user_name_key(@database.Database, Int64) -> String?
+
 pub async fn bind_repo_lfs_object(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64?, Int64) -> Unit
 
 pub async fn complete_cleanup_intent(@database.Database, Int64) -> Unit
@@ -16,6 +18,8 @@ pub async fn complete_upload_session(@database.DbTransaction, Int64, Int64) -> B
 pub async fn create_lfs_token(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], Int64?, Int64?, String, String?, Int64) -> Unit
 
 pub async fn create_upload_session(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Int64
+
+pub async fn deploy_key_valid(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Bool) -> Bool
 
 pub async fn due_cleanup_intents(@database.Database, Int64, Int32) -> Array[CleanupIntentRow]
 
@@ -34,6 +38,8 @@ pub async fn find_lfs_token_by_hash(@database.Database, String) -> LfsTokenRow?
 pub async fn find_manifest(@database.Database, String, String) -> ManifestRow?
 
 pub async fn find_repo_lfs_object(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> RepoLfsObjectRow?
+
+pub async fn find_repository_scope(@database.Database, String, String) -> (@ids.Id[@ids.RepositoryTag], Int64)?
 
 pub async fn find_upload_session_by_hash(@database.Database, String) -> UploadSessionRow?
 

@@ -77,6 +77,7 @@ pub async fn serve(config : Config) -> Unit {
       None
     }
     let releases = @releases.Service::new(pool, config.root, storage?)
+    let cas_service = @cas.Service::new(pool, config.root, storage?)
     let release_origin = @config.env_value("MOONHUB_RELEASE_ORIGIN").unwrap_or(
       "",
     )
@@ -117,10 +118,18 @@ pub async fn serve(config : Config) -> Unit {
         @async.sleep(60000)
       }
     })
-    let coordinator = @runtime.Coordinator::new(pool)
+    let coordinator = @runtime.Coordinator::new(pool, storage?)
     let results = @results.Service::new(pool, storage?)
     let oidc_service = @oidc.Service::new(pool, oidc?)
     coordinator.start_lease_worker(group)
+    group.spawn_bg(no_wait=true, () => {
+      for ;; {
+        ignore(cas_service.run_gc_once()) catch {
+          _ => println("CAS GC failed; will retry")
+        }
+        @async.sleep(300000)
+      }
+    })
     group.spawn_bg(no_wait=true, () => {
       for ;; {
         results.cleanup_artifacts(config.root) catch {
@@ -166,6 +175,7 @@ pub async fn serve(config : Config) -> Unit {
       @moonback.Config::custom(@web_context.pipeline_results_key, results),
       @moonback.Config::custom(@web_context.pipeline_oidc_key, oidc_service),
       @moonback.Config::custom(@web_context.release_service_key, releases),
+      @moonback.Config::custom(@web_context.cas_service_key, cas_service),
       @moonback.Config::custom(@web_context.release_origin_key, release_origin),
       @moonback.Config::custom(
         @web_context.git_hook_binary_key, git_hook_binary,

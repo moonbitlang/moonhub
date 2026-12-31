@@ -117,6 +117,7 @@ pub let config_mirror : @moonback.TypedKey[@repository.MirrorConfig] = TypedKey(
 extenum @moonback.TypedBox += {
   GitHookBinary(String)
   GitHttpsOrigin(String?)
+  CasService(@cas.Service)
 }
 
 ///|
@@ -138,6 +139,18 @@ pub let git_https_origin_key : @moonback.TypedKey[String?] = TypedKey(
   unbox=value => {
     match value {
       GitHttpsOrigin(origin) => Some(origin)
+      _ => None
+    }
+  },
+)
+
+///|
+pub let cas_service_key : @moonback.TypedKey[@cas.Service] = TypedKey(
+  name="moonhub.cas_service",
+  box=value => CasService(value),
+  unbox=value => {
+    match value {
+      CasService(service) => Some(service)
       _ => None
     }
   },

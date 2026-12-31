@@ -15,6 +15,7 @@ import {
 }
 
 import {
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/database",
   "moonbitlang/core/debug",
@@ -36,6 +37,7 @@ import {
   "hackwaly/moonhub_server/web/testkit/http" @http_test,
   "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "moonbitlang/x/crypto",
 } for "wbtest"
 
 supported_targets = "native"

@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/git_transport",
@@ -9,10 +10,12 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/gzip",
+  "moonbitlang/async/http",
   "moonbitlang/async/io",
   "moonbitlang/async/process",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/moonback",
 }
@@ -24,6 +27,7 @@ import {
   "hackwaly/moonhub_server/web/assembly",
   "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "moonbitlang/x/crypto",
 } for "wbtest"
 
 supported_targets = "native"

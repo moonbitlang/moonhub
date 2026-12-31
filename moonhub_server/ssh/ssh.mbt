@@ -5,7 +5,14 @@ pub struct SshPublicKey {
 }
 
 ///|
+priv enum SshCommandKind {
+  GitPack
+  LfsAuthenticate
+}
+
+///|
 priv struct SshRequest {
+  kind : SshCommandKind
   repo : @domain.RepoId
   operation : @repository.RepoOperation
 }
@@ -46,13 +53,47 @@ pub fn parse_ssh_public_key(text : String) -> SshPublicKey raise {
 
 ///|
 fn parse_ssh_request(command : String) -> SshRequest raise {
-  guard command.length() <= 1024 else {
+  guard command.length() <= 1024 &&
+    !command.contains("\n") &&
+    !command.contains("\r") else {
     raise @domain.BadRequest(message="SSH command too long")
   }
   guard command.split_once(" ") is Some((service, argument)) else {
     raise @domain.BadRequest(
-      message="only Git fetch and push commands are allowed",
+      message="only Git fetch, push, and LFS authenticate commands are allowed",
     )
+  }
+  if service == "git-lfs-authenticate" {
+    let rest = argument.trim().to_owned()
+    guard rest.rev_split_once(" ") is Some((raw_repo, raw_op)) else {
+      raise @domain.BadRequest(
+        message="expected repository path and download or upload operation",
+      )
+    }
+    let operation = match raw_op.trim().to_owned() {
+      "download" => @repository.Read
+      "upload" => @repository.Write
+      _ =>
+        raise @domain.BadRequest(
+          message="git-lfs-authenticate only accepts download or upload",
+        )
+    }
+    let target = raw_repo.trim().to_owned()
+    let repo_arg = if target.has_prefix("'") &&
+      target.has_suffix("'") &&
+      target.length() > 2 {
+      target[1:target.length() - 1].to_owned()
+    } else {
+      guard !target.contains("'") &&
+        !target.contains("\"") &&
+        !target.contains(" ") &&
+        !target.contains("\t") else {
+        raise @domain.BadRequest(message="invalid LFS repository path")
+      }
+      target
+    }
+    let repo = @domain.parse_transport_repo(repo_arg)
+    return { kind: LfsAuthenticate, repo, operation, }
   }
   let operation = match service {
     "git-upload-pack" => @repository.Read
@@ -71,7 +112,69 @@ fn parse_ssh_request(command : String) -> SshRequest raise {
   let repo = @domain.parse_transport_repo(
     argument[1:argument.length() - 1].to_owned(),
   )
-  { repo, operation, }
+  { kind: GitPack, repo, operation, }
+}
+
+///|
+fn resolve_lfs_http_origin(
+  pool : @database.Database,
+  origin_override : String?,
+) -> String raise {
+  let raw = match origin_override {
+    Some(o) if !o.trim().is_empty() => o.trim().to_owned()
+    _ =>
+      match @env.get_env_var("MOONHUB_GIT_HTTPS_ORIGIN") {
+        Some(o) if !o.trim().is_empty() => o.trim().to_owned()
+        _ => {
+          let _ = pool
+          "http://127.0.0.1:8080"
+        }
+      }
+  }
+  guard (raw.has_prefix("https://") || raw.has_prefix("http://")) &&
+    !raw.contains("?") &&
+    !raw.contains("#") else {
+    raise @domain.BadRequest(message="invalid Git LFS HTTP origin")
+  }
+  if raw.has_suffix("/") {
+    raw[:raw.length() - 1].to_owned()
+  } else {
+    raw
+  }
+}
+
+///|
+/// Authorize an SSH `git-lfs-authenticate` request for a User SSH key or
+/// repository Deploy key and return the standard JSON response payload.
+pub async fn authenticate_git_lfs_ssh(
+  pool : @database.Database,
+  root : String,
+  credential : SshCredential,
+  repo : @domain.RepoId,
+  operation : @repository.RepoOperation,
+  origin? : String,
+) -> String {
+  let scope = authorize_git_operation(pool, credential, repo, operation)
+  @repository.require_current_scope(pool, scope)
+  let (actor_id, deploy_key_id, is_deploy, key_id) = match credential {
+    UserKey(id) => (Some(ssh_key_user(pool, id).id.0), None, false, id)
+    DeployKey(id) => (None, Some(id), true, id)
+  }
+  @queries.record_usage(pool, key_id, is_deploy)
+  let base = resolve_lfs_http_origin(pool, origin)
+  let cas_service = @cas.Service::new(pool, root)
+  let (token, expires_in) = cas_service.issue_ssh_lfs_token(
+    scope.id,
+    write=operation == @repository.Write,
+    actor_id?,
+    deploy_key_id?,
+  )
+  let payload : Json = {
+    "href": "\{base}/\{scope.repo.path()}.git/info/lfs",
+    "header": { "Authorization": "Bearer \{token}" },
+    "expires_in": expires_in,
+  }
+  payload.stringify()
 }
 
 ///|
@@ -163,6 +266,17 @@ pub async fn serve_git_ssh(
     return 0
   }
   let request = parse_ssh_request(command)
+  if request.kind is LfsAuthenticate {
+    let payload = authenticate_git_lfs_ssh(
+      pool,
+      root,
+      credential,
+      request.repo,
+      request.operation,
+    )
+    @stdio.stdout.write(payload + "\n")
+    return 0
+  }
   let scope = authorize_git_operation(
     pool,
     credential,

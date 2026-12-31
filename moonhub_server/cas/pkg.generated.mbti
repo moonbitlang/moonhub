@@ -92,6 +92,9 @@ pub struct Service {
   session_ttl_ms : Int64
   clock : () -> Int64
 }
+pub async fn Service::active_user_name_key(Self, Int64) -> String?
+pub async fn Service::deploy_key_valid(Self, Int64, @ids.Id[@ids.RepositoryTag], require_write~ : Bool) -> Bool
+pub async fn Service::find_object_size(Self, @ids.Id[@ids.RepositoryTag], String) -> Int64?
 pub async fn Service::get_manifest(Self, @repository.RepositoryScope, String) -> StoredManifest?
 pub async fn Service::issue_download_token(Self, @ids.Id[@ids.RepositoryTag], String, actor_id? : Int64) -> (String, Int32)
 pub async fn Service::issue_ssh_lfs_token(Self, @ids.Id[@ids.RepositoryTag], write~ : Bool, actor_id? : Int64, deploy_key_id? : Int64) -> (String, Int32)
@@ -100,11 +103,13 @@ pub fn Service::new(@database.Database, String, storage? : @storage.Config, max_
 pub async fn Service::plan_download(Self, @repository.RepositoryScope, String, expires_in? : Int32) -> DownloadPlan?
 pub async fn Service::plan_upload(Self, @repository.RepositoryScope, @moonhub_domain.CurrentUser?, ObjectSpec) -> UploadPlan
 pub async fn Service::put_manifest(Self, @repository.RepositoryScope, Array[ManifestEntry]) -> StoredManifest
+pub async fn Service::resolve_ssh_lfs_token(Self, String, @moonhub_domain.RepoId, write~ : Bool) -> (LfsAuthGrant, @repository.RepositoryScope)?
 pub async fn Service::run_gc_once(Self, grace_ms? : Int64, cleanup_delay_ms? : Int64, batch_limit? : Int32) -> GcReport
 pub async fn Service::upload_stream(Self, String, async () -> Bytes?) -> ObjectSpec
 pub async fn Service::verify_download_token(Self, String) -> LfsDownloadGrant?
 pub async fn Service::verify_ssh_lfs_token(Self, String, @ids.Id[@ids.RepositoryTag], write~ : Bool) -> LfsAuthGrant?
 pub async fn Service::verify_upload(Self, @repository.RepositoryScope, ObjectSpec, token? : String) -> Unit
+pub async fn Service::verify_upload_by_session(Self, @moonhub_domain.RepoId, ObjectSpec, String) -> Unit
 pub async fn Service::with_object_reader(Self, @ids.Id[@ids.RepositoryTag], String, async (Int64, @storage.Reader) -> Unit) -> Bool
 
 #derive(Eq, @debug.Debug)
