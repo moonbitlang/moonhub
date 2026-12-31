@@ -2,7 +2,7 @@ import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler
 import { semanticDisplayOrder, reorderNotice, defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { getFiletypeFromFileName, getResolvedOrResolveLanguage } from "@pierre/diffs";
 import { mountMarkdownEditors } from "./markdown-editor";
 import { mountDraftForms } from "./page-shell";
@@ -76,6 +76,9 @@ class Loader {
   scrollOffsets = new Map<string, [number, number]>();
   cache = new Map<string, { value: FileResult; bytes: number }>();
   bytes = 0;
+  peek(id: string, page: number, context: number): FileResult | undefined {
+    return this.cache.get(`${page}:${id}:${context}`)?.value;
+  }
   subscribe(id: string, page: number, context: number, priority: Priority): DiffSubscription<FileResult> {
     const key = `${page}:${id}:${context}`;
     const cached = this.cache.get(key);
@@ -357,10 +360,15 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
   // Keep the previous document readable, but only navigate to the result of
   // this request. A new loader can change the comparison for the same file.
   const request = useMemo(() => ({ loader, id: file.id, page, context, attempt }), [loader, file.id, page, context, attempt]);
-  const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string } | undefined>(() =>
-    initial && (initial.document || initial.error) && page === loader.manifest.page && initial.options.mode === loader.options.mode &&
-    initial.options.ignore_comments === loader.options.ignore_comments && initial.options.ignore_tests === loader.options.ignore_tests &&
-    (initial.options.context_lines ?? defaultContextLines()) === context ? { request, result: initial } : undefined);
+  const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string } | undefined>(() => {
+    if (initial && (initial.document || initial.error) && page === loader.manifest.page && initial.options.mode === loader.options.mode &&
+      initial.options.ignore_comments === loader.options.ignore_comments && initial.options.ignore_tests === loader.options.ignore_tests &&
+      (initial.options.context_lines ?? defaultContextLines()) === context) {
+      return { request, result: initial };
+    }
+    const cached = !file.path_error ? loader.peek(file.id, page, context) : undefined;
+    return cached ? { request, result: cached } : undefined;
+  });
   const result = completed?.result;
   const ready = !!file.path_error || completed?.request === request;
   const error = ready ? completed?.error || result?.error : undefined;
@@ -380,7 +388,9 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     const active = loader.subscribe(file.id, page, context, priority());
     subscription.current = active;
     active.promise.then(result => {
-      if (subscription.current === active) setCompleted({ request, result });
+      if (subscription.current === active) {
+        setCompleted(previous => previous?.request === request && previous.result === result ? previous : { request, result });
+      }
     }, error => {
       if (subscription.current === active && !loader.controller.signal.aborted && error.name !== "AbortError") {
         setCompleted(previous => ({ request, result: previous?.result?.document ? previous.result : undefined, error: String(error.message) }));
@@ -899,16 +909,23 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     return () => { observer.disconnect(); viewport.nodes.delete(file.id); };
   }, [file.id, viewport]);
   useLayoutEffect(() => { if (request) setOpen(true); }, [request]);
+  const measureBody = useCallback(() => {
+    const element = body.current;
+    if (!element?.querySelector(":scope > .structured-file-body[data-ready]")) return;
+    const measured = element.getBoundingClientRect().height;
+    if (measured > 0) setHeight(previous => Math.abs(previous - measured) > 0.01 ? measured : previous);
+  }, []);
   useLayoutEffect(() => {
     const element = body.current;
     const heading = header.current;
     if (!mounted || !element || !heading) return;
     const measureHeader = () => element.style.setProperty("--workspace-file-header-height", `${heading.offsetHeight}px`);
     measureHeader();
+    measureBody();
     const observer = new ResizeObserver(entries => {
       for (const entry of entries) {
         if (entry.target === heading) measureHeader();
-        else if (entry.target === element && element.offsetHeight) setHeight(element.offsetHeight);
+        else if (entry.target === element) measureBody();
       }
       viewport.schedule();
     });
@@ -916,7 +933,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     observer.observe(element);
     observer.observe(node.current!, { box: "border-box" });
     return () => observer.disconnect();
-  }, [mounted, viewport]);
+  }, [mounted, viewport, measureBody]);
   useEffect(() => {
     const current = node.current!;
     const update = () => setPinned(dirty(current) || current.contains(document.activeElement));
@@ -950,8 +967,8 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, se
     </header>
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {viewedError && <p role="status" className="workspace-file-notice">{viewedError}</p>}
-    {open && <div ref={body} style={mounted ? undefined : { height }} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => onSettled(file.id, loaded)} />}
+    {open && <div ref={body} style={(mounted ? { "--workspace-file-height": `${height}px` } : { height: `${height}px` }) as CSSProperties} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
+      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => { measureBody(); onSettled(file.id, loaded); }} />}
     </div>}
   </article>;
 }
