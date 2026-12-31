@@ -1,7 +1,7 @@
 const { readFileSync } = require('node:fs');
 const { Client } = require('pg');
 
-const SUPPORTED_SCHEMA_VERSIONS = Object.freeze(['84', '85', '86', '87', '88', '89']);
+const SUPPORTED_SCHEMA_VERSIONS = Object.freeze(['84', '85', '86', '87', '88', '89', '90']);
 
 async function requireSupportedSchema(db, versions = SUPPORTED_SCHEMA_VERSIONS) {
   const { rows } = await db.query('SELECT version::text FROM moonhub_schema');

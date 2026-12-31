@@ -2,6 +2,8 @@
 async test "schema 89 installs moonhub-cli client and upgrades schema 88 cleanly" {
   let downgrade_sql =
     // language = SQL
+    #|DROP TABLE cas_lfs_token; DROP TABLE cas_cleanup_intent; DROP TABLE cas_manifest;
+    #|DROP TABLE cas_upload_session; DROP TABLE repo_lfs_object; DROP TABLE cas_object;
     #|DROP TABLE oauth_device_code; DROP TABLE oauth_client;
     #|UPDATE moonhub_schema SET version = 88;
   let client_sql =

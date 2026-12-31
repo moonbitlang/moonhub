@@ -1,0 +1,118 @@
+// Generated file, DON'T EDIT IT
+package "hackwaly/moonhub_server/database/cas"
+
+import {
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_shared_types/ids",
+}
+
+// Values
+pub async fn bind_repo_lfs_object(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64?, Int64) -> Unit
+
+pub async fn complete_cleanup_intent(@database.Database, Int64) -> Unit
+
+pub async fn complete_upload_session(@database.DbTransaction, Int64, Int64) -> Bool
+
+pub async fn create_lfs_token(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], Int64?, Int64?, String, String?, Int64) -> Unit
+
+pub async fn create_upload_session(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Int64
+
+pub async fn due_cleanup_intents(@database.Database, Int64, Int32) -> Array[CleanupIntentRow]
+
+pub async fn enqueue_cleanup_intent(@database.DbTransaction, String, String, Int64, Int64) -> Unit
+
+pub async fn fail_cleanup_intent(@database.Database, Int64, Int64, String) -> Unit
+
+pub async fn find_cas_object(@database.Database, String, String) -> CasObjectRow?
+
+pub async fn find_existing_cas_oids(@database.Database, String, Array[String]) -> Map[String, Int64]
+
+pub async fn find_latest_open_session(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> UploadSessionRow?
+
+pub async fn find_lfs_token_by_hash(@database.Database, String) -> LfsTokenRow?
+
+pub async fn find_manifest(@database.Database, String, String) -> ManifestRow?
+
+pub async fn find_repo_lfs_object(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> RepoLfsObjectRow?
+
+pub async fn find_upload_session_by_hash(@database.Database, String) -> UploadSessionRow?
+
+pub async fn repo_lfs_total_bytes(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int64
+
+pub async fn save_manifest(@database.DbTransaction, String, String, String, Int64, Int64, Int64) -> Unit
+
+pub async fn sweep_expired_lfs_tokens(@database.DbTransaction, Int64) -> Int32
+
+pub async fn sweep_expired_upload_sessions(@database.DbTransaction, Int64, Int32) -> Int32
+
+pub async fn sweep_unreferenced_objects(@database.DbTransaction, Int64, Int64, Int64, Int32) -> Int32
+
+pub async fn upsert_cas_and_bind_repo(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) struct CasObjectRow {
+  storage_scope : String
+  oid : String
+  size : Int64
+  storage_location : String
+  storage_key : String
+  state : String
+  created_at : Int64
+  verified_at : Int64
+}
+
+pub(all) struct CleanupIntentRow {
+  id : Int64
+  storage_location : String
+  storage_key : String
+  remove_after_ms : Int64
+  attempts : Int64
+}
+
+pub(all) struct LfsTokenRow {
+  kind : String
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  actor_id : Int64?
+  deploy_key_id : Int64?
+  operation : String
+  oid : String?
+  expires_at_ms : Int64
+}
+
+pub(all) struct ManifestRow {
+  storage_scope : String
+  manifest_oid : String
+  payload_json : String
+  entry_count : Int64
+  total_bytes : Int64
+  created_at : Int64
+}
+
+pub(all) struct RepoLfsObjectRow {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  oid : String
+  storage_scope : String
+  size : Int64
+  storage_location : String
+  storage_key : String
+  created_at : Int64
+}
+
+pub(all) struct UploadSessionRow {
+  id : Int64
+  storage_scope : String
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  oid : String
+  expected_size : Int64
+  storage_location : String
+  staging_key : String
+  actor_id : Int64?
+  expires_at_ms : Int64
+  completed_at_ms : Int64?
+}
+
+// Type aliases
+
+// Traits

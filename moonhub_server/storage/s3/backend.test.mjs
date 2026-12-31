@@ -114,3 +114,58 @@ test('object keys cannot escape their configured prefix or combine different nam
   assert.throws(() => createStore({ ...location, endpoint: 'http://example.com' }));
   assert.throws(() => createStore({ ...location, prefix: '../escape' }));
 });
+
+test('putCas, head, and SigV4 presignPut/presignGet enforce digests and support path-style endpoints', async () => {
+  const objects = new Map();
+  const client = {
+    destroy() {},
+    async send(command) {
+      const x = command.input, type = command.constructor.name;
+      if (type === 'PutObjectCommand') {
+        if (x.IfNoneMatch === '*' && objects.has(x.Key)) {
+          const err = Error('PreconditionFailed');
+          err.name = 'PreconditionFailed';
+          throw err;
+        }
+        objects.set(x.Key, { body: Buffer.from(x.Body), checksum: x.ChecksumSHA256 });
+        return {};
+      }
+      if (type === 'HeadObjectCommand') {
+        if (!objects.has(x.Key)) {
+          const err = Error('NotFound');
+          err.name = 'NotFound';
+          throw err;
+        }
+        const entry = objects.get(x.Key);
+        return { ContentLength: entry.body.length, ChecksumSHA256: entry.checksum };
+      }
+      throw Error('Unexpected command ' + type);
+    },
+  };
+  const creds = { accessKeyId: 'AKIAEXAMPLE', secretAccessKey: 'SECRET' };
+  const store = createStore(location, { client, credentials: creds });
+  const emptySha = hash(Buffer.alloc(0));
+  await store.putCas(`cas/${emptySha}`, Buffer.alloc(0), emptySha);
+  await store.putCas(`cas/${emptySha}`, Buffer.alloc(0), emptySha); // idempotent
+  assert.deepEqual(await store.head(`cas/${emptySha}`), { exists: true, size: '0', sha256: emptySha });
+  assert.deepEqual(await store.head('cas/' + '0'.repeat(64)), { exists: false });
+  await assert.rejects(store.putCas(`cas/${emptySha}`, Buffer.from('bad'), emptySha));
+
+  const putReq = await store.presignPut(`cas/${emptySha}`, '0', emptySha, 600);
+  assert.ok(putReq.url.startsWith(`https://moonhub-test.s3.us-west-2.amazonaws.com/private/ci/cas/${emptySha}?`));
+  assert.ok(putReq.url.includes('X-Amz-Algorithm=AWS4-HMAC-SHA256'));
+  assert.ok(putReq.url.includes('X-Amz-Expires=600'));
+  assert.equal(putReq.headers['Content-Length'], '0');
+  assert.equal(putReq.headers['x-amz-checksum-sha256'], Buffer.from(emptySha, 'hex').toString('base64'));
+
+  const getReq = await store.presignGet(`cas/${emptySha}`, 300);
+  assert.ok(getReq.url.startsWith(`https://moonhub-test.s3.us-west-2.amazonaws.com/private/ci/cas/${emptySha}?`));
+  assert.ok(getReq.url.includes('X-Amz-Expires=300'));
+
+  const localStore = createStore(
+    { ...location, endpoint: 'http://127.0.0.1:9000', force_path_style: true },
+    { client, credentials: creds },
+  );
+  const localPut = await localStore.presignPut(`cas/${emptySha}`, '0', emptySha, 900);
+  assert.ok(localPut.url.startsWith(`http://127.0.0.1:9000/moonhub-test/private/ci/cas/${emptySha}?`));
+});

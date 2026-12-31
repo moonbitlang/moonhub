@@ -1,0 +1,131 @@
+// Generated file, DON'T EDIT IT
+package "hackwaly/moonhub_server/cas"
+
+import {
+  "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/storage",
+  "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub let default_gc_grace_ms : Int64
+
+pub let default_max_object_bytes : Int64
+
+pub let default_repo_quota_bytes : Int64
+
+pub let default_session_ttl_ms : Int64
+
+pub let max_batch_objects : Int32
+
+pub let max_missing_oids : Int32
+
+pub fn repo_storage_scope(@ids.Id[@ids.RepositoryTag]) -> String
+
+pub fn valid_oid(String) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DirectoryManifest {
+  version : Int32
+  hash_algo : String
+  entries : Array[ManifestEntry]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DownloadPlan {
+  oid : String
+  size : Int64
+  storage_location : String
+  storage_key : String
+  presigned_get : @storage.PresignedRequest?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GcReport {
+  expired_sessions : Int32
+  swept_objects : Int32
+  deleted_blobs : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LfsAuthGrant {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  actor_id : Int64?
+  deploy_key_id : Int64?
+  write : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LfsDownloadGrant {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  oid : String
+  actor_id : Int64?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ManifestEntry {
+  path : String
+  oid : String
+  size : Int64
+  content_type : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ObjectSpec {
+  oid : String
+  size : Int64
+}
+
+pub struct Service {
+  pool : @database.Database
+  root : String
+  storage : @storage.Config?
+  max_object_bytes : Int64
+  repo_quota_bytes : Int64
+  session_ttl_ms : Int64
+  clock : () -> Int64
+}
+pub async fn Service::get_manifest(Self, @repository.RepositoryScope, String) -> StoredManifest?
+pub async fn Service::issue_download_token(Self, @ids.Id[@ids.RepositoryTag], String, actor_id? : Int64) -> (String, Int32)
+pub async fn Service::issue_ssh_lfs_token(Self, @ids.Id[@ids.RepositoryTag], write~ : Bool, actor_id? : Int64, deploy_key_id? : Int64) -> (String, Int32)
+pub async fn Service::missing_oids(Self, @repository.RepositoryScope, Array[String]) -> Array[String]
+pub fn Service::new(@database.Database, String, storage? : @storage.Config, max_object_bytes? : Int64, repo_quota_bytes? : Int64, session_ttl_ms? : Int64, clock? : () -> Int64) -> Self
+pub async fn Service::plan_download(Self, @repository.RepositoryScope, String, expires_in? : Int32) -> DownloadPlan?
+pub async fn Service::plan_upload(Self, @repository.RepositoryScope, @moonhub_domain.CurrentUser?, ObjectSpec) -> UploadPlan
+pub async fn Service::put_manifest(Self, @repository.RepositoryScope, Array[ManifestEntry]) -> StoredManifest
+pub async fn Service::run_gc_once(Self, grace_ms? : Int64, cleanup_delay_ms? : Int64, batch_limit? : Int32) -> GcReport
+pub async fn Service::upload_stream(Self, String, async () -> Bytes?) -> ObjectSpec
+pub async fn Service::verify_download_token(Self, String) -> LfsDownloadGrant?
+pub async fn Service::verify_ssh_lfs_token(Self, String, @ids.Id[@ids.RepositoryTag], write~ : Bool) -> LfsAuthGrant?
+pub async fn Service::verify_upload(Self, @repository.RepositoryScope, ObjectSpec, token? : String) -> Unit
+pub async fn Service::with_object_reader(Self, @ids.Id[@ids.RepositoryTag], String, async (Int64, @storage.Reader) -> Unit) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StoredManifest {
+  manifest_oid : String
+  manifest : DirectoryManifest
+  entry_count : Int64
+  total_bytes : Int64
+  created_at : Int64
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct UploadPlan {
+  oid : String
+  size : Int64
+  already_present : Bool
+  session_token : String?
+  presigned_put : @storage.PresignedRequest?
+  expires_in : Int32
+}
+
+// Type aliases
+
+// Traits

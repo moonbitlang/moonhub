@@ -3,8 +3,12 @@ priv enum BridgeRequest {
   Verify
   Read(ReadObject)
   Put(PutObject)
+  PutCas(PutCasObject)
   Compose(ComposeObject)
   Remove(ObjectKey)
+  Head(ObjectKey)
+  PresignPut(PresignPutObject)
+  PresignGet(PresignGetObject)
 }
 
 ///|
@@ -13,8 +17,12 @@ impl ToJson for BridgeRequest with fn to_json(self) {
     Verify => {}
     Read(v) => ToJson::to_json(v)
     Put(v) => ToJson::to_json(v)
+    PutCas(v) => ToJson::to_json(v)
     Compose(v) => ToJson::to_json(v)
     Remove(v) => ToJson::to_json(v)
+    Head(v) => ToJson::to_json(v)
+    PresignPut(v) => ToJson::to_json(v)
+    PresignGet(v) => ToJson::to_json(v)
   }
 }
 
@@ -33,6 +41,35 @@ priv struct BridgeResponse {
   version : Int32?
   size : String?
   digest : String?
+  exists : Bool?
+  sha256 : String?
+  url : String?
+  headers : Map[String, String]?
+  expires_in : Int32?
+}
+
+///|
+#derive(ToJson)
+priv struct PutCasObject {
+  key : String
+  size : Int32
+  sha256 : String
+}
+
+///|
+#derive(ToJson)
+priv struct PresignPutObject {
+  key : String
+  size : String
+  sha256 : String
+  expires_in : Int32
+}
+
+///|
+#derive(ToJson)
+priv struct PresignGetObject {
+  key : String
+  expires_in : Int32
 }
 
 ///|

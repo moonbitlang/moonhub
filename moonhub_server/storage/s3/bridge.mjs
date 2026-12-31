@@ -36,7 +36,21 @@ async function main() {
       for (;;) { const next = await input.next();if (next.done) break;accept(next.value); }
       if (offset !== bytes.length) throw Error('InvalidRequest');
       await store.put(args.key, bytes);
-    } else if (operation === 'compose') { result = await store.compose(args.key, args.parts); }
+    } else if (operation === 'put_cas') {
+      if (!Number.isSafeInteger(args.size) || args.size < 0 || args.size > 128 * 1024 * 1024) throw Error('InvalidRequest');
+      const bytes = Buffer.allocUnsafe(args.size);let offset = 0;
+      const accept = chunk => {
+        if (offset + chunk.length > bytes.length) throw Error('InvalidRequest');
+        chunk.copy(bytes, offset); offset += chunk.length;
+      };
+      accept(rest);
+      for (;;) { const next = await input.next();if (next.done) break;accept(next.value); }
+      if (offset !== bytes.length) throw Error('InvalidRequest');
+      result = await store.putCas(args.key, bytes, args.sha256);
+    } else if (operation === 'head') { result = await store.head(args.key); }
+    else if (operation === 'presign_put') { result = await store.presignPut(args.key, args.size, args.sha256, args.expires_in); }
+    else if (operation === 'presign_get') { result = await store.presignGet(args.key, args.expires_in); }
+    else if (operation === 'compose') { result = await store.compose(args.key, args.parts); }
     else if (operation === 'remove') { await store.remove(args.key); }
     else if (operation === 'remove_namespace') { await store.removeNamespace(args.key); }
     else if (operation === 'read') {

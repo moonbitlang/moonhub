@@ -39,6 +39,21 @@ pub suberror StorageError {
 }
 
 ///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct PresignedRequest {
+  url : String
+  headers : Map[String, String]
+  expires_in : Int32
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct ObjectHead {
+  size : Int64
+  sha256 : String?
+}
+
+///|
 pub(all) struct ObjectInfo {
   size : Int64
   digest : String
@@ -80,6 +95,11 @@ struct Store {
 ///|
 pub fn Store::location(self : Store) -> String {
   ToJson::to_json(self.descriptor).stringify()
+}
+
+///|
+pub fn Store::is_s3(self : Store) -> Bool {
+  self.backend is S3
 }
 
 ///|
