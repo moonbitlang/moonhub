@@ -13,7 +13,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '24'
         cache: npm
@@ -102,7 +102,7 @@ runs:
           npm run test:browser -- "${specs[@]}" "${shard_args[@]}" --reporter=line,html --trace=retain-on-failure
     - name: Upload browser failure evidence
       if: ${{ failure() }}
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: browser-failure-evidence-${{ github.run_attempt }}${{ inputs.shard-index != '' && format('-shard-{0}-of-{1}', inputs.shard-index, inputs.shard-total) || '' }}
         path: |

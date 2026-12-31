@@ -23,6 +23,16 @@ async function action(config, name, yaml, scripts = {}) {
   for (const [filename, text] of Object.entries(scripts)) await fs.writeFile(path.join(dir, filename), text);
   return './' + name;
 }
+function captureStdout(t) {
+  const chunks = [];
+  t.mock.method(process.stdout, 'write', (chunk, encoding, callback) => {
+    chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+    if (typeof encoding === 'function') encoding();
+    else if (typeof callback === 'function') callback();
+    return true;
+  });
+  return () => chunks.join('');
+}
 
 test('setup-dotnet defaults to job-writable storage on Linux', { skip: process.platform !== 'linux' }, async t => {
   const { config, runtime } = await fixture(t);
@@ -459,7 +469,9 @@ test('pre failure preserves registered cleanup and literal false does not tolera
 
 test('error annotations do not change exit status and failed posts affect later post conditions', async t => {
   const { config, runtime } = await fixture(t);
+  const output = captureStdout(t);
   assert.equal((await runtime.script("printf '::error::annotation only\\n'", 'sh')).code, 0);
+  assert.equal(output(), '::error::annotation only\n');
   const first = await action(config, 'cleanup-if-failed', 'runs: {using: node24, main: main.cjs, post: post.cjs, post-if: failure()}', {
     'main.cjs':'', 'post.cjs':`require('fs').writeFileSync(process.env.GITHUB_WORKSPACE+'/post-failure-cleanup','yes')`,
   });
@@ -647,6 +659,7 @@ test('hashFiles hashes content digests, exclusions and lazy expressions within t
 
 test('hashFiles matches toolkit glob semantics and resolves top-level action inputs', async t => {
   const { config } = await fixture(t);
+  captureStdout(t);
   const { hashFiles } = await import('./hash-files.mjs');
   const { hashFiles: toolkitHash } = await import('@actions/glob');
   const root = await fs.realpath(config.workspace);
@@ -1034,6 +1047,7 @@ test('scheduler and runner share extended scheduling expression cases', async ()
 
 test('step reports combine summaries and mask structured annotations without changing exit status', async t => {
   const { config } = await fixture(t);
+  const output = captureStdout(t);
   config.reports_enabled = true;
   const first = await execute({ ...config, step: { id: 'one', run: `printf '::add-mask::report-secret\n'; printf '## First report-secret\n' >> "$GITHUB_STEP_SUMMARY"; printf '::error file=src/main.mbt,line=12,endLine=14,col=2,endColumn=5,title=Unsafe %%3Ctag%%3E::bad report-secret\n'` } });
   assert.equal(first.code, 0);
@@ -1047,10 +1061,13 @@ test('step reports combine summaries and mask structured annotations without cha
   assert.match(report.entries[1].summary, /<script>/); // Server applies the shared safe Markdown renderer.
   assert.equal(report.entries[1].annotations[0].severity, 'warning');
   assert.equal(reportSnapshot(second.state).revision, 2);
+  assert.ok(!output().includes('report-secret'));
+  assert.match(output(), /::error file=src\/main\.mbt,line=12,endLine=14,col=2,endColumn=5,title=Unsafe %3Ctag%3E::bad \*\*\*\n::warning::later warning\n/);
 });
 
 test('pre main and post reports retain the originating workflow step', async t => {
   const { config } = await fixture(t);
+  const output = captureStdout(t);
   config.reports_enabled = true;
   const uses = await action(config, 'reporting', 'runs:\n  using: node20\n  pre: pre.cjs\n  main: main.cjs\n  post: post.cjs\n', Object.fromEntries(['pre', 'main', 'post'].map(phase => [phase + '.cjs', `require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, '${phase}\\n'); console.log('::notice::${phase}');`])));
   const main = await execute({ ...config, step: { id: 'report-action', remote: true, uses, inputs: {}, env: {} } });
@@ -1062,6 +1079,7 @@ test('pre main and post reports retain the originating workflow step', async t =
   assert.equal(report.entries[0].step_id, 'report-action');
   assert.equal(report.entries[0].summary, 'pre\nmain\npost\n');
   assert.deepEqual(report.entries[0].annotations.map(a => a.message), ['pre', 'main', 'post']);
+  assert.equal(output(), '::notice::pre\n::notice::main\n::notice::post\n');
 });
 
 test('reports enforce aggregate byte count annotation count and source position bounds', async () => {
