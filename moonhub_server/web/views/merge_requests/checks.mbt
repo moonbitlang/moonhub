@@ -272,6 +272,7 @@ fn render_merge_box(
   queue_enabled : Bool,
   queue_items : Array[@collaboration.MergeQueueItem],
   can_dequeue : Bool,
+  stack~ : @collaboration.MergeStack = @collaboration.MergeStack::empty(""),
 ) -> @moonback.Html {
   let queue_url = @web_ui.repo_link(repo) +
     "/merge-queue?branch=" +
@@ -383,7 +384,41 @@ fn render_merge_box(
     if !branch_detail.is_empty() {
       b <+ "<p>\{branch_detail}</p>"
     }
-    b <+ "</div></li></ul>"
+    b <+ "</div></li>"
+    if !historical && stack.is_stacked() {
+      let total = stack.items.length()
+      let stack_tone = if stack.has_cycle || stack.has_fork || stack.truncated {
+        "attention"
+      } else {
+        "neutral"
+      }
+      let pos = if stack.current_index >= 0 {
+        stack.current_index + 1
+      } else {
+        1
+      }
+      b <+
+        "<li><span class=\"mr-merge-indicator\" data-tone=\"\{stack_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"git-branch\"></span></span><div><h3>Stacked pull request (\{pos.to_string()}/\{total.to_string()})</h3>"
+      if stack.has_cycle {
+        b <+
+          "<p>Circular branch dependency detected; automatic retargeting is disabled.</p>"
+      } else if stack.has_fork {
+        b <+
+          "<p>Branch fork detected in this stack; automatic retargeting is disabled.</p>"
+      } else if stack.truncated {
+        b <+
+          "<p>Stack exceeds \{@collaboration.max_stack_depth.to_string()} pull requests; automatic retargeting is disabled.</p>"
+      } else if stack.current_index > 0 {
+        let parent = stack.items[stack.current_index - 1]
+        b <+
+          "<p>Stacked on <a href=\"\{@web_ui.repo_link(repo)}/merge-requests/\{parent.number.to_string()}\">!\{parent.number.to_string()}</a>. Merging !\{parent.number.to_string()} automatically retargets this pull request to <code>\{parent.target}</code>.</p>"
+      } else {
+        b <+
+          "<p>Base of a \{total.to_string()}-PR stack onto <code>\{stack.base_branch}</code>. Merging automatically retargets the next pull request.</p>"
+      }
+      b <+ "</div></li>"
+    }
+    b <+ "</ul>"
     b <+
       "<footer class=\"mr-merge-decision\"><span class=\"mr-merge-indicator\" data-tone=\"\{tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{icon}\"></span></span><div class=\"mr-merge-decision-text\"><h3>\{title}</h3>"
     if historical {

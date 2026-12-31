@@ -36,6 +36,8 @@ pub fn job_response(@runtime.JobRun) -> @v1.JobResponse
 
 pub fn merge_checks_response(@hackwaly/moonhub_server/database/collaboration.MergeRequest, Array[@hackwaly/moonhub_server/collaboration.MergeCheck], @v1.MergeReadiness) -> @v1.MergeChecksResponse raise
 
+pub fn merge_stack_response(@hackwaly/moonhub_server/collaboration.MergeStack) -> @v1.MergeStackResponse raise
+
 pub fn mr_response(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @v1.MergeRequestResponse raise
 
 pub fn nonempty(String) -> String?

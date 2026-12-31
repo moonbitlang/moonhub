@@ -877,6 +877,31 @@ pub impl @json.FromJson for MergeRequestStatus
 pub impl @json.ToJson for MergeRequestStatus
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeStackItemResponse {
+  number : @ids.Id[@ids.ResourceNumberTag]
+  title : String
+  source_branch : String
+  target_branch : String
+  draft : Bool
+  current : Bool
+  depth : Int32
+  approvals : Count
+  requested_changes : Count
+  checks : String
+  in_queue : Bool
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeStackResponse {
+  base_branch : String
+  current_index : Int32
+  has_cycle : Bool
+  has_fork : Bool
+  truncated : Bool
+  items : Array[MergeStackItemResponse]
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct Mirror {
   id : @ids.Id[@ids.ResourceTag]
   version : @ids.Version[@ids.ResourceTag]

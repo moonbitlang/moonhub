@@ -40,6 +40,8 @@ pub async fn approved_source(@database.DbReadSnapshot, Int64, Int64, Int64, Stri
 
 pub async fn assignees(@database.Database, Int64) -> Array[Person]
 
+pub async fn auto_retarget(@database.DbTransaction, String, Int64, Int64, @ids.Version[@ids.MergeEditTag]) -> Int32
+
 pub async fn batch_entries(@database.Database, @ids.Id[@ids.RepositoryTag], String, Int64) -> Array[BatchEntry]
 
 pub async fn can_review(@database.DbTransaction, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag]) -> Unit?
@@ -379,6 +381,10 @@ pub async fn set_issue_status(@database.DbTransaction, String, @ids.Id[@ids.Issu
 pub async fn set_merge_status(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn skip_queue_check(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn stack_component_open_merges(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Array[StackNodeRow]
+
+pub async fn stack_edges_from_branches_tx(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> Array[StackEdgeRow]
 
 pub async fn start_batch(@database.DbTransaction, String, Int64, Int64, Bool, Int64) -> Int32
 
@@ -767,6 +773,28 @@ pub struct Scope {
   team_id : Int64
   owner : String
   name : String
+}
+
+pub struct StackEdgeRow {
+  id : Int64
+  number : Int64
+  source_branch : String
+  target_branch : String
+  queued_or_merging : Bool
+}
+
+pub struct StackNodeRow {
+  id : Int64
+  number : Int64
+  title : String
+  source_branch : String
+  target_branch : String
+  draft : Bool
+  job_status : String
+  approvals : Int64
+  requested_changes : Int64
+  checks : String
+  in_queue : Bool
 }
 
 pub struct Subscription {

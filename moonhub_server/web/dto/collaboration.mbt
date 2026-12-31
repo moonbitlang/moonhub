@@ -83,6 +83,32 @@ pub fn check_response(
 }
 
 ///|
+pub fn merge_stack_response(
+  stack : @collaboration.MergeStack,
+) -> @v1.MergeStackResponse raise {
+  {
+    base_branch: stack.base_branch,
+    current_index: stack.current_index,
+    has_cycle: stack.has_cycle,
+    has_fork: stack.has_fork,
+    truncated: stack.truncated,
+    items: stack.items.map(item => {
+      number: @v1.ResourceNumber::new(item.number),
+      title: item.title,
+      source_branch: item.source,
+      target_branch: item.target,
+      draft: item.draft,
+      current: item.current,
+      depth: item.depth,
+      approvals: @v1.Count::new(item.approvals),
+      requested_changes: @v1.Count::new(item.requested_changes),
+      checks: item.checks,
+      in_queue: item.in_queue,
+    }),
+  }
+}
+
+///|
 pub fn merge_checks_response(
   mr : @collaboration.MergeRequest,
   checks : Array[@collaboration.MergeCheck],

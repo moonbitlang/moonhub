@@ -82,6 +82,8 @@ pub async fn mark_notification_read(@database.Database, @moonhub_domain.CurrentU
 
 pub async fn mark_thread_notifications_read(@database.Database, @moonhub_domain.CurrentUser, Int64, Int64) -> Unit
 
+pub let max_stack_depth : Int32
+
 pub async fn merge_blocker(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> String
 
 pub async fn merge_check_annotations(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckAnnotation]
@@ -119,6 +121,8 @@ pub async fn merge_range(@database.Database, String, @hackwaly/moonhub_server/da
 pub async fn merge_review_counts(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> (Int64, Int64)
 
 pub async fn merge_self_approval_allowed(@database.Database, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Bool
+
+pub async fn merge_stack(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> MergeStack
 
 pub async fn mutate_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @ids.Id[@ids.IssueNumberTag], IssueMutation, delegated_token? : String) -> @hackwaly/moonhub_server/database/collaboration.Issue
 
@@ -389,6 +393,33 @@ pub(all) enum MergeReview {
   RequestChanges(String)
   Withdraw(String)
   Comment(String)
+}
+
+pub(all) struct MergeStack {
+  base_branch : String
+  items : Array[MergeStackItem]
+  current_index : Int32
+  has_cycle : Bool
+  has_fork : Bool
+  truncated : Bool
+}
+pub fn MergeStack::empty(String) -> Self
+pub fn MergeStack::is_stacked(Self) -> Bool
+
+pub(all) struct MergeStackItem {
+  id : Int64
+  number : Int64
+  title : String
+  source : String
+  target : String
+  draft : Bool
+  current : Bool
+  depth : Int32
+  approvals : Int64
+  requested_changes : Int64
+  checks : String
+  in_queue : Bool
+  job_status : String
 }
 
 pub(all) enum ObservationField {

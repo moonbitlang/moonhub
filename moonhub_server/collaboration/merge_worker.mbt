@@ -44,6 +44,7 @@ async fn finish_merge_in_transaction(
       )
     }
     merge_activity(tx, mr, Some(actor_id), "merged", body=sha)
+    auto_retarget_children_in_transaction(tx, mr, actor_id)
     for number in closing_issue_numbers(mr.description) {
       let issue = @store.closing_issue(tx, mr.repository_id, number)
       if issue is Some(issue) {
