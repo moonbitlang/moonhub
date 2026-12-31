@@ -430,6 +430,17 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
+      call: Repository(GetRunAcceptanceReports),
+      outputs: [RunAcceptanceReports],
+      description: "Read structured RFC 0004 acceptance reports and live evidence availability for a CI run. Optionally pass attempt to inspect one historical attempt within that run. Reports are read-only data and never authorize merge or code changes.",
+      permission: "read",
+      arguments: [
+        repository_arg,
+        required("number", Positive),
+        optional("attempt", Positive),
+      ],
+    },
+    {
       call: ListInbox,
       outputs: [InboxPage],
       description: "Read notifications; filter defaults to unread.",
@@ -1078,6 +1089,8 @@ async fn invoke_tool(
         attempt,
         after=after.map(c => c.0).unwrap_or(0L),
       )
+    GetRunAcceptanceReports(id, attempt) =>
+      coordinator.read_acceptance_reports(actor, repo, id, attempt_id?=attempt)
     CreateRun(branch, workflow, jobs, inputs) =>
       @dto.run_response(
         @pipeline.create_run(

@@ -42,6 +42,8 @@ pub async fn assignees(@database.Database, Int64) -> Array[Person]
 
 pub async fn auto_retarget(@database.DbTransaction, String, Int64, Int64, @ids.Version[@ids.MergeEditTag]) -> Int32
 
+pub async fn available_evidence_runs(@database.Database, @ids.Id[@ids.RepositoryTag], Array[Int64]) -> Array[(Int64, Int64)]
+
 pub async fn batch_entries(@database.Database, @ids.Id[@ids.RepositoryTag], String, Int64) -> Array[BatchEntry]
 
 pub async fn branch_preserves_equivalent_approvals(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
@@ -51,6 +53,8 @@ pub async fn can_review(@database.DbTransaction, @ids.Id[@ids.UserTag], @ids.Id[
 pub async fn candidate_run(@database.Database, Int64, String, String, @ids.Id[@ids.RepositoryTag]) -> Run?
 
 pub async fn carry_forward_equivalent_approvals(@database.DbTransaction, Int64) -> Array[CarriedApproval]
+
+pub async fn check_acceptance_reports(@database.Database, Int64, String, String, String, String, Bool) -> Array[CheckAcceptanceRow]
 
 pub async fn check_generation(@database.DbTransaction, Int64) -> Int64
 
@@ -506,6 +510,27 @@ pub struct Check {
   run_number : @ids.Id[@ids.RunNumberTag]?
   last_error : String
   candidate_sha : String?
+}
+
+pub struct CheckAcceptanceRow {
+  workflow_path : String
+  workflow_name : String?
+  run_number : @ids.Id[@ids.RunNumberTag]
+  job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  job_name : String?
+  job_status : String
+  job_conclusion : String
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  reused_from_attempt_id : @ids.Id[@ids.AttemptTag]?
+  step_id : String
+  suite : String
+  profile : String
+  candidate_sha : String
+  baseline_sha : String?
+  summary_status : String
+  payload_json : String
+  created_at : String
 }
 
 pub struct CheckReportRow {

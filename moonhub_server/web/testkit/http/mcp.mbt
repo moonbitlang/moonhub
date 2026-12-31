@@ -98,7 +98,8 @@ pub fn conforms(schema : Json, value : Json) -> Bool {
       rules.get("items") is Some(child) &&
       items.iter().all(item => conforms(child, item))
     (Some(String("integer")), Number(n, ..)) => n == n.to_int64().to_double()
-    (Some(String("boolean")), True | False)
+    (Some(String("number")), Number(_, ..))
+    | (Some(String("boolean")), True | False)
     | (Some(String("string")), String(_))
     | (Some(String("null")), Null) => true
     _ => false

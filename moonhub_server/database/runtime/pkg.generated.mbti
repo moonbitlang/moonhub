@@ -14,6 +14,8 @@ import {
 }
 
 // Values
+pub async fn acceptance_attempt_usage(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> AcceptanceAttemptUsage
+
 pub async fn active_attempt(@database.DbTransaction, Int64) -> Unit?
 
 pub async fn active_attempt_count(@database.DbTransaction, Int64) -> Int64
@@ -95,6 +97,8 @@ pub async fn attempt_steps(@database.Database, @ids.Id[@ids.AttemptTag]) -> Arra
 pub async fn authenticate_attempt(@database.Database, @ids.Id[@ids.AttemptTag], String) -> Bool
 
 pub async fn authenticated_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Attempt?
+
+pub async fn available_evidence_artifacts(@database.Database, @ids.Id[@ids.RepositoryTag], Array[Int64], Int64) -> Array[AvailableEvidenceArtifact]
 
 pub async fn available_provider(@database.DbTransaction, Int64) -> Unit?
 
@@ -270,6 +274,8 @@ pub async fn environment_version(@database.DbTransaction, @ids.Id[@ids.Repositor
 
 pub async fn environments(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[DeploymentEnvironment]
 
+pub async fn existing_acceptance_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> ExistingAcceptanceReport?
+
 pub async fn existing_chunk(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> ChunkHash?
 
 pub async fn expanded_jobs(@database.DbTransaction, Run) -> Array[ExpandedJob]
@@ -355,6 +361,8 @@ pub async fn has_waiting_job(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> B
 pub async fn historical_deployment_snapshot(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> EncodedDeploymentSnapshot?
 
 pub async fn historical_environment(@database.DbTransaction, Int64) -> Bool
+
+pub async fn insert_acceptance_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String, String?, String, String, String, String) -> Int32
 
 pub async fn insert_api_grant(@database.DbTransaction, String, @ids.Id[@ids.AttemptTag], String, Int64) -> Int32
 
@@ -596,6 +604,8 @@ pub async fn reviewer_access(@database.DbTransaction, @ids.Id[@ids.RepositoryTag
 
 pub async fn revoke_provider(@database.DbTransaction, Int64) -> Int32
 
+pub async fn run_acceptance_reports(@database.Database, @ids.Id[@ids.RunTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> Array[RunAcceptanceReportRow]
+
 pub async fn run_attempts(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> Array[Run]
 
 pub async fn run_outcomes(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> (Bool, Array[String])
@@ -676,6 +686,8 @@ pub async fn update_reviewers(@database.DbTransaction, Array[Int64], Int64, Int6
 
 pub async fn update_step(@database.DbTransaction, String, Int64, Int64, Int64, @ids.Id[@ids.AttemptTag], String) -> Int32
 
+pub async fn valid_attempt_evidence_artifacts(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.AttemptTag], Array[Int64], Int64) -> Array[Int64]
+
 pub async fn valid_reviewer(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Bool
 
 pub async fn variable_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> @ids.Version[@ids.ResourceTag]?
@@ -705,6 +717,11 @@ pub async fn workflow_run_jobs(@database.DbReadSnapshot, @ids.Id[@ids.Repository
 // Errors
 
 // Types and methods
+pub struct AcceptanceAttemptUsage {
+  count : Int64
+  total_bytes : Int64
+}
+
 pub struct ApiGrant {
   attempt_id : @ids.Id[@ids.AttemptTag]
   execution_id : String
@@ -759,6 +776,11 @@ pub struct Attempt {
   commit_sha : String
   job : JobDefinition
   environment : @hackwaly/moonhub_shared_types/environment.Definition?
+}
+
+pub struct AvailableEvidenceArtifact {
+  id : Int64
+  run_id : @ids.Id[@ids.RunTag]
 }
 
 pub struct BlobGrant {
@@ -971,6 +993,12 @@ pub struct EnvironmentValue {
 pub struct EnvironmentVersion {
   id : Int64
   version : Int64
+}
+
+pub struct ExistingAcceptanceReport {
+  step_id : String
+  payload_hash : String
+  summary_status : String
 }
 
 pub struct ExpandedJob {
@@ -1242,6 +1270,25 @@ pub struct Run {
   created_at : String
 }
 pub fn Run::summary(Self) -> RunSummary
+
+pub struct RunAcceptanceReportRow {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  reused_from_attempt_id : @ids.Id[@ids.AttemptTag]?
+  source_run_id : @ids.Id[@ids.RunTag]
+  job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  job_name : String?
+  job_status : String
+  job_conclusion : String
+  step_id : String
+  suite : String
+  profile : String
+  candidate_sha : String
+  baseline_sha : String?
+  summary_status : String
+  payload_json : String
+  created_at : String
+}
 
 pub struct RunSummary {
   public_id : @ids.Id[@ids.PublicRunTag]

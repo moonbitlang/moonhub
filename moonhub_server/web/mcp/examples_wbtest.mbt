@@ -251,6 +251,13 @@ fn Output::encoded_example(self : Output) -> Json raise {
         ),
         value => (@json.from_json(value) : @v1.LogPage),
       )
+    RunAcceptanceReports =>
+      encode_fixture(
+        (
+          #|{"run_number":"1","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","reports":[{"attempt_id":"10","job_id":"2","job_key":"verify","job_name":"Verify","job_status":"completed","job_conclusion":"failure","step_id":"check","version":1,"suite":"office.export","profile":"linux-x64.v1","candidate_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","baseline_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","summary_status":"fail","created_at":"2026-12-31T00:00:00Z","checks":[{"id":"page3.changed-pixels","kind":"metric","status":"fail","unit":"pixels","value":124,"baseline":80,"measured":44,"basis":"delta","op":"lte","target":20,"evidence":[{"artifact_id":"731","label":"diff","available":true,"download_path":"/alice/demo/actions/runs/1/artifacts/731"}]}]}]}
+        ),
+        value => (@json.from_json(value) : @v1.RunAcceptanceReports),
+      )
     InboxPage =>
       encode_fixture(
         (

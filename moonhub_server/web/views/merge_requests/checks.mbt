@@ -108,6 +108,7 @@ fn render_merge_checks(
   range : ReviewRange?,
   checks : Array[@collaboration.MergeCheckDetail],
   can_run : Bool,
+  acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
 ) -> @moonback.Html {
   let query = "?tab=checks\{range.map(r=>r.query()).unwrap_or("")}#pr-checks"
   Html(b => {
@@ -137,6 +138,100 @@ fn render_merge_checks(
         b <+ "<p class=\"flash-error\" role=\"alert\">\{check.error}</p>"
       }
       b <+ "</div>"
+    }
+    if !acceptance_reports.is_empty() {
+      b <+ "\{render_acceptance_reports(repo, acceptance_reports)}"
+    }
+    b <+ "</section>"
+  })
+}
+
+///|
+fn render_acceptance_reports(
+  repo : @domain.RepoId,
+  reports : Array[@collaboration.MergeAcceptanceReport],
+) -> @moonback.Html {
+  let repo_url = @web_ui.repo_link(repo)
+  Html(b => {
+    b <+
+      "<section class=\"mr-acceptance-reports\" aria-label=\"Acceptance reports\"><h4>Acceptance reports</h4>"
+    for entry in reports {
+      let item = entry.item
+      let (label, tone, icon) : (String, @web_ui.StatusTone, String) = match
+        item.summary_status {
+        "pass" => ("Pass", Passed, "check")
+        "fail" => ("Fail", Failed, "x")
+        _ => ("Incomplete", Pending, "history")
+      }
+      let badge = @web_ui.status_badge(
+        item.summary_status,
+        label,
+        tone,
+        extra_class="mr-acceptance-state",
+        icon~,
+      )
+      b <+
+        "<div class=\"mr-acceptance-suite\"><p><strong>\{item.suite}</strong> \{badge} <span class=\"muted\">\{item.profile}</span></p><p class=\"muted\"><a href=\"\{repo_url}/pipelines/\{entry.run_number.to_string()}\">\{entry.workflow} #\{entry.run_number.to_string()}</a> · \{item.job_name} · candidate <code title=\"\{item.candidate_sha}\">\{short_sha(item.candidate_sha)}</code>"
+      if item.reused_from_attempt_id is Some(reused) {
+        b <+ " · reused from attempt #\{reused.0.to_string()}"
+      }
+      b <+ "</p><ul>"
+      for check in item.checks {
+        let (c_label, c_tone, c_icon) : (String, @web_ui.StatusTone, String) = match
+          check.status {
+          "pass" => ("Pass", Passed, "check")
+          "fail" => ("Fail", Failed, "x")
+          _ => ("Unavailable", Pending, "history")
+        }
+        let c_badge = @web_ui.status_badge(
+          check.status,
+          c_label,
+          c_tone,
+          icon=c_icon,
+        )
+        b <+ "<li><code>\{check.id}</code> \{c_badge} "
+        match check.kind {
+          "metric" => {
+            let unit = check.unit.unwrap_or("")
+            let val = check.value.map(v => v.to_string()).unwrap_or("")
+            let target = check.target.map(v => v.to_string()).unwrap_or("")
+            let op = check.op.unwrap_or("")
+            if check.basis == Some("delta") {
+              let measured = check.measured
+                .map(v => v.to_string())
+                .unwrap_or("")
+              let base_val = check.baseline
+                .map(v => v.to_string())
+                .unwrap_or("")
+              b <+
+                "<span class=\"muted\">value=\{val} baseline=\{base_val} delta=\{measured} (\{op} \{target} \{unit})</span>"
+            } else {
+              b <+
+                "<span class=\"muted\">\{val} \{unit} (\{op} \{target})</span>"
+            }
+          }
+          "assertion" => {
+            let actual = check.actual.map(v => v.to_string()).unwrap_or("")
+            let expected = check.expected.map(v => v.to_string()).unwrap_or("")
+            b <+
+              "<span class=\"muted\">actual=\{actual} expected=\{expected}</span>"
+          }
+          _ => {
+            let reason = check.reason.unwrap_or("")
+            b <+ "<span class=\"muted\">\{reason}</span>"
+          }
+        }
+        for ev in check.evidence {
+          if ev.available && ev.download_path is Some(path) {
+            b <+ " · <a href=\"\{path}\">\{ev.label}</a>"
+          } else {
+            b <+
+              " · <span class=\"muted\">\{ev.label} (evidence unavailable)</span>"
+          }
+        }
+        b <+ "</li>"
+      }
+      b <+ "</ul></div>"
     }
     b <+ "</section>"
   })
@@ -273,6 +368,7 @@ fn render_merge_box(
   queue_items : Array[@collaboration.MergeQueueItem],
   can_dequeue : Bool,
   stack~ : @collaboration.MergeStack = @collaboration.MergeStack::empty(""),
+  acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
 ) -> @moonback.Html {
   let queue_url = @web_ui.repo_link(repo) +
     "/merge-queue?branch=" +
@@ -378,7 +474,7 @@ fn render_merge_box(
     b <+
       "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div>"
     b <+
-      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks)}"
+      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks, acceptance_reports~)}"
     b <+
       "</div></li><li><span class=\"mr-merge-indicator\" data-tone=\"\{branch_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{branch_icon}\"></span></span><div><h3>\{branch_title}</h3>"
     if !branch_detail.is_empty() {

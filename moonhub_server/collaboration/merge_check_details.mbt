@@ -350,3 +350,104 @@ pub async fn merge_check_annotations(
   })
   items
 }
+
+///|
+pub struct MergeAcceptanceReport {
+  workflow : String
+  run_number : Int64
+  item : @v1.AcceptanceReportItem
+}
+
+///|
+/// Load read-only structured acceptance reports for one MR comparison revision
+/// using the same RFC 0004 evaluation logic as the Native API, CLI, and MCP.
+pub async fn merge_check_acceptance_reports(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+  comparison : MergeRevision,
+) -> Array[MergeAcceptanceReport] {
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  let use_rules = mr.head_sha == Some(comparison.source_sha) &&
+    mr.target_sha == Some(comparison.target_sha) &&
+    mr.target == comparison.target_branch &&
+    mr.merge_base_sha == Some(comparison.base_sha) &&
+    mr.status == "open" &&
+    !mr.draft
+  let rows = @store.check_acceptance_reports(
+    pool,
+    mr.id,
+    comparison.source_sha,
+    comparison.target_sha,
+    comparison.target_branch,
+    comparison.base_sha,
+    use_rules,
+  )
+  let parsed : Array[(@store.CheckAcceptanceRow, @v1.AcceptanceReportDocument)] = []
+  let seen : Map[Int64, Bool] = Map([])
+  let all_ids : Array[Int64] = []
+  for row in rows {
+    let doc = @v1.parse_and_validate_acceptance_report_json(row.payload_json) catch {
+      _ => continue
+    }
+    for id in doc.artifact_ids() {
+      if !seen.contains(id) {
+        seen[id] = true
+        all_ids.push(id)
+      }
+    }
+    parsed.push((row, doc))
+  }
+  let available : Map[Int64, Int64] = Map([])
+  if !all_ids.is_empty() {
+    for pair in @store.available_evidence_runs(pool, scope.id, all_ids) {
+      available[pair.0] = pair.1
+    }
+  }
+  let repo = scope.repo
+  let out : Array[MergeAcceptanceReport] = []
+  for pair in parsed {
+    let (row, doc) = pair
+    let (summary_status, checks) = @v1.evaluate_acceptance_report(doc, resolve_evidence=raw_id => {
+      match @v1.parse_acceptance_artifact_id(raw_id) {
+        Some(art_id) =>
+          match available.get(art_id) {
+            Some(run_id) =>
+              (
+                true,
+                Some(
+                  "/\{repo.owner}/\{repo.name}/actions/runs/\{run_id}/artifacts/\{art_id}",
+                ),
+              )
+            None => (false, None)
+          }
+        None => (false, None)
+      }
+    })
+    out.push({
+      workflow: row.workflow_name.unwrap_or(row.workflow_path),
+      run_number: row.run_number.0,
+      item: {
+        attempt_id: row.attempt_id,
+        reused_from_attempt_id: row.reused_from_attempt_id,
+        job_id: @v1.ResourceId::new(row.job_id.0),
+        job_key: row.job_key,
+        job_name: row.job_name.unwrap_or(row.job_key),
+        job_status: row.job_status,
+        job_conclusion: row.job_conclusion,
+        step_id: row.step_id,
+        version: doc.version,
+        suite: doc.suite,
+        profile: doc.profile,
+        candidate_sha: doc.candidate_sha,
+        baseline_sha: doc.baseline_sha,
+        summary_status,
+        created_at: row.created_at,
+        checks,
+      },
+    })
+  }
+  out
+}

@@ -33,6 +33,7 @@ priv enum Output {
   CompactRunDetail
   WatchRun
   LogPage
+  RunAcceptanceReports
   InboxPage
   NotificationLink
   IssueResponse
@@ -94,6 +95,12 @@ let boolean_schema : JsonSchema = {
 let integer_schema : JsonSchema = {
   ..empty_schema,
   kind: Some(Single("integer")),
+}
+
+///|
+let number_schema : JsonSchema = {
+  ..empty_schema,
+  kind: Some(Single("number")),
 }
 
 ///|
@@ -511,6 +518,69 @@ fn Output::schema(self : Output) -> JsonSchema {
         "has_more": b,
         "complete": b,
       })
+    RunAcceptanceReports => {
+      let evidence = record_schema(
+        { "artifact_id": s, "label": s, "available": b, "download_path": s },
+        optional=["download_path"],
+      )
+      let check = record_schema(
+        {
+          "id": s,
+          "kind": {
+            ..empty_schema,
+            choices: Some(["metric", "assertion", "unavailable"]),
+          },
+          "status": {
+            ..empty_schema,
+            choices: Some(["pass", "fail", "unavailable"]),
+          },
+          "unit": s,
+          "value": number_schema,
+          "baseline": number_schema,
+          "measured": number_schema,
+          "basis": { ..empty_schema, choices: Some(["value", "delta"]), },
+          "op": { ..empty_schema, choices: Some(["lte", "gte", "eq"]), },
+          "target": number_schema,
+          "actual": b,
+          "expected": b,
+          "reason": s,
+          "evidence": array_schema(evidence),
+        },
+        optional=[
+          "unit", "value", "baseline", "measured", "basis", "op", "target", "actual",
+          "expected", "reason",
+        ],
+      )
+      let report = record_schema(
+        {
+          "attempt_id": s,
+          "reused_from_attempt_id": s,
+          "job_id": s,
+          "job_key": s,
+          "job_name": s,
+          "job_status": s,
+          "job_conclusion": s,
+          "step_id": s,
+          "version": integer_schema,
+          "suite": s,
+          "profile": s,
+          "candidate_sha": s,
+          "baseline_sha": s,
+          "summary_status": {
+            ..empty_schema,
+            choices: Some(["pass", "fail", "incomplete"]),
+          },
+          "created_at": s,
+          "checks": array_schema(check),
+        },
+        optional=["reused_from_attempt_id", "baseline_sha"],
+      )
+      record_schema({
+        "run_number": s,
+        "commit_sha": s,
+        "reports": array_schema(report),
+      })
+    }
     InboxPage =>
       record_schema({
         "unread": s,

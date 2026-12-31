@@ -477,6 +477,7 @@ fn render_merge_detail(
   inline_form~ : Map[String, String] = Map([]),
   diff_toolbar~ : @moonback.Html? = None,
   ci_annotations~ : Array[@collaboration.MergeCheckAnnotation] = [],
+  acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
   branches~ : Array[String] = [],
   available_refs~ : Array[String] = [],
   action_error~ : String? = None,
@@ -811,7 +812,7 @@ fn render_merge_detail(
         current
       if tab == "discussion" || tab == "checks" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~)}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~, acceptance_reports~)}"
       }
       if tab == "discussion" {
         b <+

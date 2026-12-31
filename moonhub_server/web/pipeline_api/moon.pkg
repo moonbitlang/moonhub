@@ -2,6 +2,7 @@ import {
   "moonbitlang/async",
   "moonbitlang/core/buffer",
   "hackwaly/moonhub_domain" @domain,
+  "hackwaly/moonhub_api/v1",
   "moonbitlang/async/http",
   "hackwaly/moonhub_server/identity",
   "moonbitlang/core/json",
