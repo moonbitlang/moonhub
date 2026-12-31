@@ -106,13 +106,14 @@ async fn hash_loose_ref_tree(
     dir,
     include_hidden=true,
     include_special=false,
-    sort=true,
+    sort=false,
   ) catch {
     _ => return false
   }
+  guard names.length() <= remaining.val else { return false }
+  remaining.val -= names.length()
+  names.sort()
   for name in names {
-    remaining.val -= 1
-    guard remaining.val >= 0 else { return false }
     if name.has_suffix(".lock") {
       return false
     }

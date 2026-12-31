@@ -134,6 +134,7 @@ pub async fn validate_diff_anchor(String, Revision, String?, String, String, Int
 pub(all) suberror DiffFailure {
   DiffFailure(String)
 }
+pub impl Show for DiffFailure
 
 pub(all) suberror GitError {
   GitCommandFailed(code~ : Int32, output~ : String)

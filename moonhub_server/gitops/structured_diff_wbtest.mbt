@@ -1,15 +1,16 @@
 ///|
-// Reaping the fixture writer guarantees that none of its writable descriptors
-// can survive into the worker timeout/cancellation checks.
+async fn write_worker_script(script : String, content : String) -> Unit {
+  @test_support.write_executable_script(script, content)
+}
+
+///|
 async fn write_cpu_worker_fixture(script : String, pid_file : String) -> Unit {
-  let (code, output) = @process.collect_output_merged("sh", [
-    "-c",
-    "printf '%s' \"$2\" > \"$1\" && chmod 700 \"$1\"",
-    "cpu-worker-fixture",
+  // Record the PID atomically at normal priority before lowering priority so
+  // loaded CI runners cannot starve startup before `await_worker_pid` observes it.
+  write_worker_script(
     script,
-    "#!/bin/sh\nexec nice -n 20 sh -c 'echo $$ > \"\{pid_file}\"; trap \"\" TERM; while :; do i=0; while [ $i -lt 3000 ]; do i=$((i + 1)); done; sleep 0.01; done'\n",
-  ])
-  assert_eq(code, 0, msg=output.text())
+    "#!/bin/sh\ntrap '' TERM\nprintf '%s\\n' \"$$\" > \"\{pid_file}.tmp\"\nmv \"\{pid_file}.tmp\" \"\{pid_file}\"\nexec nice -n 20 sh -c 'trap \"\" TERM; while :; do i=0; while [ $i -lt 3000 ]; do i=$((i + 1)); done; sleep 0.01; done'\n",
+  )
 }
 
 ///|
