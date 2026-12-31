@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const {test} = require('node:test');
 const {createRunnerFixture, runWithConcurrency} = require('./linux-ci-smoke.cjs');
 
@@ -188,4 +190,67 @@ test('Linux CI smoke runner bounds concurrency and waits for in-flight work on f
     /scenario failed/,
   );
   assert.equal(cleanedUp, true);
+});
+
+test('Linux CI container fixture awaits async cleanup without blocking concurrent diagnostics', async t => {
+  const tokenA = 'a'.repeat(64), tokenB = 'b'.repeat(64);
+  const execA = 'c'.repeat(32), execB = 'd'.repeat(32);
+  let releaseCleanup, cleanupStarted;
+  const started = new Promise(resolve => { cleanupStarted = resolve; });
+  const gate = new Promise(resolve => { releaseCleanup = resolve; });
+  let dockerCalls = 0;
+  const completing = createRunnerFixture({
+    token: tokenA, containerMode: 'cancel', cancel: true,
+    runDocker: async () => {
+      if (++dockerCalls === 1) {
+        cleanupStarted();
+        await gate;
+      }
+      return '';
+    },
+  });
+  const diagnosing = createRunnerFixture({token: tokenB, containerMode: 'failure', cancel: false});
+  for (const fixture of [completing, diagnosing]) {
+    t.after(async () => {
+      fixture.server.closeAllConnections();
+      await new Promise(resolve => fixture.server.close(resolve));
+    });
+    await new Promise((resolve, reject) => {
+      fixture.server.once('error', reject);
+      fixture.server.listen(0, '127.0.0.1', resolve);
+    });
+  }
+  const post = (server, token, operation, body) => fetch(
+    `http://127.0.0.1:${server.address().port}/-/runner-api/v1/attempts/1/${operation}`,
+    {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+      body: JSON.stringify({version: 1, ...body}),
+    },
+  );
+  assert.equal((await post(completing.server, tokenA, 'start', {execution_id: execA})).status, 200);
+  assert.equal((await post(diagnosing.server, tokenB, 'start', {execution_id: execB})).status, 200);
+
+  const completePromise = post(completing.server, tokenA, 'complete', {conclusion: 'cancelled'});
+  await started;
+  // While the peer fixture is awaiting Docker cleanup verification, diagnostics
+  // on the concurrent fixture must still be served immediately.
+  const diagRes = await post(diagnosing.server, tokenB, 'diagnostics', {
+    execution_id: execB,
+    event: {source: 'Executor', event_id: 1, phase: 'script', step_id: 'verify', kind: 'ProcessExit', exit_code: 17},
+  });
+  assert.equal(diagRes.status, 200);
+  assert.deepEqual(await diagRes.json(), {});
+  assert.equal(completing.cleanupVerified, false);
+  assert.deepEqual(diagnosing.events.at(-1).diagnostic, {kind: 'ProcessExit', step_id: 'verify', exit_code: 17});
+
+  releaseCleanup();
+  const completeRes = await completePromise;
+  assert.equal(completeRes.status, 200);
+  assert.equal(completing.cleanupVerified, true);
+  assert.equal(dockerCalls, 3);
+
+  const source = fs.readFileSync(path.join(__dirname, 'linux-ci-smoke.cjs'), 'utf8');
+  assert.doesNotMatch(source, /\bexecFileSync\b|\bexecSync\b|\bspawnSync\b/,
+    'linux-ci-smoke.cjs must not block the shared event loop with synchronous subprocess calls');
 });
