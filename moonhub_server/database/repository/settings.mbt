@@ -5,18 +5,22 @@ pub struct Access {
   visibility : String
   is_site_admin : Bool
   role : String?
+  collaborator_role : String?
 }
 
 ///|
 let select_repository_access_sql : String =
   // language = SQL
-  #|SELECT r.id, r.team_id, r.visibility, u.is_site_admin, m.role
+  #|SELECT r.id, r.team_id, r.visibility, u.is_site_admin, m.role,
+  #|  rc.role AS collaborator_role
   #|FROM repository r
   #|JOIN team t ON t.id = r.team_id
   #|JOIN "user" u ON u.id = $1
   #|  AND u.status = 'active'
   #|LEFT JOIN team_member m ON m.team_id = r.team_id
   #|  AND m.user_id = u.id
+  #|LEFT JOIN repository_collaborator rc ON rc.repository_id = r.id
+  #|  AND rc.user_id = u.id
   #|WHERE t.name_key = $2
   #|  AND r.name = $3
   #|  AND r.ready = TRUE
@@ -36,6 +40,7 @@ pub async fn access(
     visibility: row.get_name("visibility"),
     is_site_admin: row.get_name("is_site_admin"),
     role: row.get_name("role"),
+    collaborator_role: row.get_name("collaborator_role"),
   })
 }
 
@@ -227,5 +232,6 @@ pub async fn access_tx(
     visibility: row.get_name("visibility"),
     is_site_admin: row.get_name("is_site_admin"),
     role: row.get_name("role"),
+    collaborator_role: row.get_name("collaborator_role"),
   })
 }

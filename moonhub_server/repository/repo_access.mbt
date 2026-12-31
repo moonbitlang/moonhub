@@ -28,10 +28,13 @@ fn query_accessible_repository_scope(
   guard row is Some(row) else { return None }
   let is_admin : Bool = row.is_site_admin
   let role : String? = row.role
+  let collab : String? = row.collaborator_role
   let visibility : String = row.visibility
-  guard is_admin ||
+  let can_write = is_admin ||
     role is Some("owner" | "admin" | "member") ||
-    (operation == Read && visibility == "public") else {
+    collab is Some("write" | "maintain")
+  let can_read = can_write || collab == Some("read") || visibility == "public"
+  guard (operation == Write && can_write) || (operation == Read && can_read) else {
     return None
   }
   Some({ id: row.id, team_id: row.team_id, repo, })
@@ -85,8 +88,12 @@ pub async fn repository_read_access(
         raise @domain.NotFound(message="repository not found or access denied")
       }
       let can_write = row.is_site_admin ||
-        row.role is Some("owner" | "admin" | "member")
-      guard can_write || row.visibility == "public" else {
+        row.role is Some("owner" | "admin" | "member") ||
+        row.collaborator_role is Some("write" | "maintain")
+      let can_read = can_write ||
+        row.collaborator_role == Some("read") ||
+        row.visibility == "public"
+      guard can_read else {
         raise @domain.NotFound(message="repository not found or access denied")
       }
       ({ id: row.id, team_id: row.team_id, repo, }, can_write)

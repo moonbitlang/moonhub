@@ -90,6 +90,52 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
       }
     }),
   )
+  ctx.get(
+    "/repos/:owner/:repo/collaborators",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let items = @repository.list_repository_collaborators(
+        pool,
+        actor,
+        @web_context.repo_param(req),
+      )
+      { "items": Json::array(items.map(ToJson::to_json)) }
+    }),
+  )
+  ctx.add_route(
+    Put,
+    "/repos/:owner/:repo/collaborators/:username",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let username = req.params["username"].to_owned()
+      let body = @common.json_body(req, ["role"], body_limit=4096)
+      let role = @common.field(body, "role")
+      ToJson::to_json(
+        @repository.upsert_repository_collaborator(
+          pool,
+          actor,
+          @web_context.repo_param(req),
+          username,
+          role,
+        ),
+      )
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/repos/:owner/:repo/collaborators/:username",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let username = req.params["username"].to_owned()
+      @repository.remove_repository_collaborator(
+        pool,
+        actor,
+        @web_context.repo_param(req),
+        username,
+      )
+      ({ "ok": true } : Json)
+    }),
+  )
   let protection = "/repos/:owner/:repo/branch-protection"
   ctx.get(
     protection,
