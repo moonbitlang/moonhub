@@ -70,8 +70,6 @@ def split_moonbit_c(src_path):
         return None
 
     preamble = []
-    globals_hdr = []
-    globals_def = []
     i = 0
     while i < preamble_end:
         l = lines[i]
@@ -90,19 +88,14 @@ def split_moonbit_c(src_path):
             and not l.startswith("static ")
             and not l.startswith("extern ")
         ):
-            s = i
-            brace = l.count("{") - l.count("}")
-            while i + 1 < preamble_end and not (brace == 0 and lines[i] == "}\n"):
-                i += 1
-                brace += lines[i].count("{") - lines[i].count("}")
-            blk = "".join(lines[s : i + 1])
-            preamble.append(l.split("{", 1)[0].rstrip() + ";\n")
-            globals_def.append(blk)
+            preamble.append("static inline " + l)
             i += 1
             continue
         preamble.append(l)
         i += 1
 
+    globals_hdr = []
+    globals_def = []
     funcs = []
     anon_id = 0
     in_funcs = False
@@ -232,6 +225,12 @@ def main():
             weights[idx] += len(fn) ** 1.5
 
         jobs = []
+        if globals_def:
+            gc = os.path.join(tmp, "globals.c")
+            with open(gc, "w") as f:
+                f.writelines(globals_def)
+            jobs.append((gc, os.path.join(tmp, "globals.o")))
+
         for k, b in enumerate(bins):
             if not b:
                 continue
@@ -239,12 +238,6 @@ def main():
             with open(sc, "w") as f:
                 f.writelines(b)
             jobs.append((sc, os.path.join(tmp, f"shard_{k}.o")))
-
-        if globals_def:
-            gc = os.path.join(tmp, "globals.c")
-            with open(gc, "w") as f:
-                f.writelines(globals_def)
-            jobs.append((gc, os.path.join(tmp, "globals.o")))
 
         def compile_unit(pair):
             cfile, ofile = pair

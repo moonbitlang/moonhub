@@ -20,6 +20,14 @@ test('parallel-clang.py splits MoonBit-shaped C units, compiles in parallel, and
 #define ADD_ONE(x) \\
   ((x) + 1)
 
+#if 1
+static inline int32_t fast_builtin(int32_t x) { return x; }
+#else
+int32_t fast_builtin(int32_t x) {
+  return undeclared_fallback_table[x];
+}
+#endif
+
 double helper_mul(double x) {
   return x * 2.0;
 }
