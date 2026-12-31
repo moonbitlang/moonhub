@@ -392,6 +392,11 @@ moonhub-commit-diff pre[hidden], moonhub-file-view pre[hidden], moonhub-file-vie
   background: var(--color-surface-subtle);
 }
 .file-toolbar > code { flex: 1; overflow-wrap: anywhere; }
+html[data-ui-enhanced] .file-toolbar > button[hidden]:is([data-copy-path], [data-copy-file]) {
+  display: inline-flex !important;
+  visibility: hidden;
+  pointer-events: none;
+}
 .file-preview-tabs { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--color-border); }
 .file-preview-tabs [aria-pressed=true] { background: var(--color-accent-soft); color: var(--color-accent); }
 pre[data-file-content] {

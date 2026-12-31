@@ -483,10 +483,10 @@ async fn render_blob(
         b <+ ">\{entry.name}</a>"
       }
       b <+
-        "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden>Copy path</button>"
+        "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden disabled>Copy path</button>"
       if content is Some(_) {
         b <+
-          "<button class=\"secondary-button\" type=\"button\" data-copy-file hidden>Copy text</button>"
+          "<button class=\"secondary-button\" type=\"button\" data-copy-file hidden disabled>Copy text</button>"
       }
       b <+
         "<a class=\"button-link secondary-button\" href=\"\{@web_ui.repo_link(repo)}/blob/\{sha}/\{@web_context.url_escape_path(path)}?download=1\" download>Download file</a><span data-copy-status role=\"status\"></span></div>"

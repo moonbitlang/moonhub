@@ -114,6 +114,11 @@ test.describe('without JavaScript', () => {
     await expect(rows).toHaveCount(64);
     await expect(rows.first()).toContainText('wide-0064.txt');
     await expect(rows.first()).toContainText('Add 3,000 browse entries');
+
+    await page.goto(previewFileUrl);
+    await expect(page.locator('moonhub-file-view pre[data-file-content]')).toBeVisible();
+    await expect(page.locator('.file-toolbar [data-copy-path]')).toBeHidden();
+    await expect(page.locator('.file-toolbar [data-copy-file]')).toBeHidden();
   });
 });
 
@@ -124,6 +129,8 @@ type PreviewFrameSample = {
   line1Top: number | null;
   line1Left: number | null;
   textLeft: number | null;
+  toolbarHeight: number | null;
+  copyButtonsVisible: boolean;
   highlighted: boolean;
   duplicateHeaders: number;
 };
@@ -214,6 +221,14 @@ async function installPreviewFrameSampler(page: import('@playwright/test').Page)
           textLeft = firstTextLeft(fallbackLine1);
         }
 
+        const toolbar = document.querySelector<HTMLElement>('.file-toolbar');
+        const toolbarHeight = toolbar ? toolbar.getBoundingClientRect().height : null;
+        const copyPath = toolbar?.querySelector<HTMLButtonElement>('[data-copy-path]') ?? null;
+        const copyFile = toolbar?.querySelector<HTMLButtonElement>('[data-copy-file]') ?? null;
+        const copyButtonsVisible =
+          isVisibleElement(copyPath) && !copyPath.disabled &&
+          isVisibleElement(copyFile) && !copyFile.disabled;
+
         if (source !== 'none') seenCode = true;
         if (seenCode) {
           samples.push({
@@ -221,6 +236,8 @@ async function installPreviewFrameSampler(page: import('@playwright/test').Page)
             line1Top,
             line1Left,
             textLeft,
+            toolbarHeight,
+            copyButtonsVisible,
             highlighted,
             duplicateHeaders,
           });
@@ -244,10 +261,18 @@ async function waitForHighlightedViewer(page: import('@playwright/test').Page) {
     .toBe(true);
 }
 
-function assertStablePreviewFrames(samples: PreviewFrameSample[], requireFallback: boolean) {
+function assertStablePreviewFrames(
+  samples: PreviewFrameSample[],
+  requireFallback: boolean,
+  requireCopyReveal = false,
+) {
   expect(samples.length).toBeGreaterThan(0);
   if (requireFallback) {
     expect(samples.some(sample => sample.source === 'fallback')).toBe(true);
+  }
+  if (requireCopyReveal) {
+    expect(samples.some(sample => !sample.copyButtonsVisible)).toBe(true);
+    expect(samples.some(sample => sample.copyButtonsVisible)).toBe(true);
   }
   expect(samples.some(sample => sample.source === 'viewer')).toBe(true);
   expect(samples.some(sample => sample.highlighted)).toBe(true);
@@ -256,10 +281,14 @@ function assertStablePreviewFrames(samples: PreviewFrameSample[], requireFallbac
 
   const tops = samples.map(sample => sample.line1Top).filter((v): v is number => v !== null);
   const lefts = samples.map(sample => sample.textLeft ?? sample.line1Left).filter((v): v is number => v !== null);
+  const toolbarHeights = samples.map(sample => sample.toolbarHeight).filter((v): v is number => v !== null);
   expect(tops.length).toBeGreaterThan(0);
   expect(lefts.length).toBeGreaterThan(0);
+  expect(toolbarHeights.length).toBeGreaterThan(0);
   const verticalShift = Math.max(...tops) - Math.min(...tops);
   const horizontalShift = Math.max(...lefts) - Math.min(...lefts);
+  const toolbarShift = Math.max(...toolbarHeights) - Math.min(...toolbarHeights);
+  expect(toolbarShift).toBeLessThanOrEqual(1);
   expect(verticalShift).toBeLessThanOrEqual(1.5);
   expect(horizontalShift).toBeLessThanOrEqual(2);
 }
@@ -315,6 +344,45 @@ test('file preview stays visible and stationary across reload and directory navi
   const line7 = page.locator('moonhub-file-view [data-line="7"][data-selected-line]');
   await expect(line7).toHaveCount(1);
   await expect(line7).toBeInViewport();
+});
+
+test('narrow file preview reserves copy button space while app-shell loads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await installPreviewFrameSampler(page);
+  let delayedShellRequests = 0;
+
+  await page.route('**/assets/**', async route => {
+    const url = route.request().url();
+    if (/\/assets\/app-shell-.*\.mjs$/.test(url)) {
+      delayedShellRequests++;
+      await new Promise(resolve => setTimeout(resolve, 180));
+    } else if (/\/assets\/(?:code-view-elements-.*\.mjs|worker-portable-.*\.js|json-.*\.mjs|github-light-.*\.mjs)$/.test(url)) {
+      await new Promise(resolve => setTimeout(resolve, 140));
+    }
+    await route.continue();
+  });
+
+  await page.goto(previewFileUrl);
+  await waitForHighlightedViewer(page);
+  await expect(page.getByRole('button', { name: 'Copy path', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy path', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Copy text', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy text', exact: true })).toBeEnabled();
+  expect(delayedShellRequests).toBeGreaterThan(0);
+
+  const initialSamples = await page.evaluate(
+    () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
+  );
+  assertStablePreviewFrames(initialSamples, true, true);
+
+  await page.reload();
+  await waitForHighlightedViewer(page);
+  await expect(page.getByRole('button', { name: 'Copy path', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Copy text', exact: true })).toBeEnabled();
+  const reloadSamples = await page.evaluate(
+    () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
+  );
+  assertStablePreviewFrames(reloadSamples, true, true);
 });
 
 test('file preview stays readable when the viewer bundle fails to load', async ({ page }) => {

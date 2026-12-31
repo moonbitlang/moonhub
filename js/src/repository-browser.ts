@@ -342,7 +342,6 @@ export function mountRepositoryBrowser(signal: AbortSignal) {
   const source = document.querySelector<HTMLElement>('[data-file-source]')?.textContent ?? '';
   const path = document.querySelector<HTMLElement>('[data-file-name]')?.textContent ?? '';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-file], [data-copy-path], [data-copy-reference]')) {
-    button.hidden = false;
     button.addEventListener('click', async () => {
       const status = document.querySelector<HTMLElement>('[data-copy-status]');
       try {
@@ -352,6 +351,8 @@ export function mountRepositoryBrowser(signal: AbortSignal) {
         if (!signal.aborted && status) status.textContent = 'Clipboard unavailable. Select the text and copy it manually.';
       }
     }, { signal });
+    button.disabled = false;
+    button.hidden = false;
   }
   const preview = document.querySelector<HTMLElement>('[data-file-preview]');
   const code = document.querySelector<HTMLElement>('[data-file-code]');
