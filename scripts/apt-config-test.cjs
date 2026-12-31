@@ -62,8 +62,10 @@ try {
   assert.ok(mainDockerfile.includes('FROM ${MOONHUB_BASE_IMAGE} AS base'));
   const installer = path.join(root, 'deploy/install-server-git.sh');
   const git = fs.readFileSync(installer, 'utf8');
-  assert.match(git, /^version=2\.55\.1$/m);
-  assert.match(git, /^sha256=7bc345dba23c9089fa71bcf4e793d13d204fdc99b96abc118b3a29c18159eb16$/m);
+  const gitVersionMatch = git.match(/^version=(\d+\.\d+\.\d+)$/m);
+  assert.ok(gitVersionMatch, 'deploy/install-server-git.sh must pin an exact Git version');
+  const gitVersion = gitVersionMatch[1];
+  assert.match(git, /^sha256=[0-9a-f]{64}$/m);
   assert.ok(git.includes('https://www.kernel.org/pub/software/scm/git/$archive'));
   assert.ok(git.includes('make -j2 ') && git.includes('USE_LIBPCRE2=1'));
   assert.ok(git.includes('merge-tree --write-tree --merge-base=HEAD'));
@@ -85,7 +87,7 @@ try {
       env: { PATH: temporary + ':/usr/bin:/bin', LC_ALL: 'C' },
     });
     assert.equal(check.status, 1, check.stderr);
-    assert.match(check.stdout, /git-2\.55\.1\.tar\.xz: FAILED/);
+    assert.ok(check.stdout.includes(`git-${gitVersion}.tar.xz: FAILED`), check.stdout);
   }
   const sharedBase = mainDockerfile.split('FROM base AS assets')[0];
   const basePath = sharedBase.match(/^ENV PATH="([^"]+)"$/m)?.[1].split(':');

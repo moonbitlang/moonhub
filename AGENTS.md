@@ -114,13 +114,18 @@ You can browse and install extra skills here:
 
 ## Before Committing
 
-Before every commit, run these commands in this exact order, stopping on the
-first failure:
+Before every commit, run these commands in this exact order across workspace
+modules (derived from `scripts/workspace-modules.cjs`), stopping on the first
+failure:
 
 ```sh
-moon check --deny-warn
+for module in $(node -p "require('./scripts/workspace-modules.cjs').directories.join(' ')"); do
+  moon -C "$module" check --deny-warn
+done
 moon fmt
-moon info
+for module in $(node -p "require('./scripts/workspace-modules.cjs').directories.join(' ')"); do
+  moon -C "$module" info
+done
 ```
 
 Review formatting and generated `.mbti` changes. Stage only the intended changes,

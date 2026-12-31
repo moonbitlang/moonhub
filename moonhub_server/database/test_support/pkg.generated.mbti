@@ -290,6 +290,8 @@ pub async fn dependency_version(@database.Database) -> Int64
 
 pub async fn deployment_snapshot(@database.Database, @ids.Id[@ids.RunTag]) -> String
 
+pub async fn device_code_row_status(@database.Database, String) -> String?
+
 pub async fn disable_alice_by_name(@database.Database) -> Int32
 
 pub async fn disable_site_admin(@database.Database) -> Int32
@@ -335,6 +337,8 @@ pub async fn expire_artifact_runtime(@database.Database, Int64, String) -> Int32
 pub async fn expire_attempt_lease(@database.Database, Int64, Int64, @ids.Id[@ids.AttemptTag]) -> Int32
 
 pub async fn expire_delivery_claim(@database.Database) -> Int32
+
+pub async fn expire_device_code_by_hash(@database.Database, String) -> Int32
 
 pub async fn expire_download_artifact(@database.Database, Int64) -> Int32
 

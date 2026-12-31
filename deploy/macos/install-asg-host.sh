@@ -19,12 +19,14 @@ bundle=$1
 tart_app=$2
 softnet=$3
 guest=$4
-[[ -x "$bundle/bin/moonhub-runner" && -x "$tart_app/Contents/MacOS/tart" && -x "$softnet" && -s "$guest" ]]
-[[ $("$tart_app/Contents/MacOS/tart" --version) = 2.41.1 && $("$softnet" --version) = 'softnet 0.26.0-816f07a' ]]
+files=$(cd "$(dirname "$0")" && pwd)
+[[ -x "$bundle/bin/moonhub-runner" && -x "$tart_app/Contents/MacOS/tart" && -x "$softnet" && -s "$guest" && -s "$files/runtime.json" ]]
+tart_version=$(/usr/bin/plutil -extract tart.version raw "$files/runtime.json")
+softnet_version_output=$(/usr/bin/plutil -extract softnet.version_output raw "$files/runtime.json")
+[[ $("$tart_app/Contents/MacOS/tart" --version) = "$tart_version" && $("$softnet" --version) = "$softnet_version_output" ]]
 command -v aws >/dev/null
 /bin/launchctl print system/com.amazon.aws.ssm >/dev/null
 
-files=$(cd "$(dirname "$0")" && pwd)
 runtime=/usr/local/lib/moonhub-macos-asg
 state=/var/lib/moonhub-macos-asg
 [[ ! -e "$runtime" && ! -e "$state" ]]

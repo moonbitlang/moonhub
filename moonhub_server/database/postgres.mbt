@@ -171,9 +171,12 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         } else {
           None
         }
-        import_pr_evidence(tx, pr_ref_evidence)
-        tx.batch_execute(preserve_reviews)
-        install_sha_schema(tx)
+        if version <= 87L {
+          import_pr_evidence(tx, pr_ref_evidence)
+          tx.batch_execute(preserve_reviews)
+          install_sha_schema(tx)
+        }
+        install_oauth_schema(tx)
         guard tx.execute(upgrade_sql, params=[database_schema_version, version]) ==
           1 else {
           raise @domain.BadRequest(
@@ -192,6 +195,7 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         import_pr_evidence(tx, pr_ref_evidence)
         tx.batch_execute(preserve_reviews)
         install_sha_schema(tx)
+        install_oauth_schema(tx)
         ignore(
           tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
@@ -218,6 +222,13 @@ async fn install_sha_schema(tx : DbTransaction) -> Unit {
       @fs.read_file(database_asset_path("db/postgres/" + file)).text(),
     )
   }
+}
+
+///|
+async fn install_oauth_schema(tx : DbTransaction) -> Unit {
+  tx.batch_execute(
+    @fs.read_file(database_asset_path("db/postgres/migrate-88-to-89.sql")).text(),
+  )
 }
 
 ///|

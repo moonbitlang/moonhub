@@ -143,11 +143,13 @@ fi
 "${compose[@]}" up --no-build -d --wait --wait-timeout 180
 refresh_endpoints
 
+expected_git_version=$(sed -n 's/^version=//p' "$repo/deploy/install-server-git.sh")
+test -n "$expected_git_version"
 for service in web ssh; do
-  "${compose[@]}" exec -T --user git "$service" sh -eu <<'SH'
-test "$(git --version)" = 'git version 2.55.1'
-test "$(PATH=/usr/bin:/bin git --version)" = 'git version 2.55.1'
-test "$(/usr/bin/git --version)" = 'git version 2.55.1'
+  "${compose[@]}" exec -T -e "EXPECTED_GIT_VERSION=$expected_git_version" --user git "$service" sh -eu <<'SH'
+test "$(git --version)" = "git version $EXPECTED_GIT_VERSION"
+test "$(PATH=/usr/bin:/bin git --version)" = "git version $EXPECTED_GIT_VERSION"
+test "$(/usr/bin/git --version)" = "git version $EXPECTED_GIT_VERSION"
 test "$(git --exec-path)" = /opt/moonhub-git/libexec/git-core
 test -x "$(git --exec-path)/git-remote-https"
 dir=$(mktemp -d)
@@ -156,7 +158,7 @@ git init -q -b main "$dir"
 cd "$dir"
 git lfs install --local
 test "$(git config --local filter.lfs.process)" = 'git-lfs filter-process'
-git lfs env | grep -F 'git version 2.55.1'
+git lfs env | grep -F "git version $EXPECTED_GIT_VERSION"
 SH
 done
 
