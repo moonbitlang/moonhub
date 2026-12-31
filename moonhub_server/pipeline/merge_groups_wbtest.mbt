@@ -1021,3 +1021,149 @@ async test "merge queue and merge group workflow workers batch-merge promptly wi
     })
   })
 }
+
+///|
+async test "merge queue replaces successful speculative groups after an external target fast forward" {
+  let policy = {
+    ..@collaboration.MergeQueuePolicy::default(),
+    minimum_batch: @v1.Count::new(2L),
+    maximum_batch: @v1.Count::new(2L),
+  }
+  with_queue_fixture(policy, (pool, root, scope, actor, first, second, base) => {
+    let dir = protocol_repo.git_dir(root)
+    poll_queue_fixture(pool, root)
+    poll_queue_fixture(pool, root)
+    let original = @collaboration.merge_queue_items(
+      pool,
+      scope,
+      Some(actor),
+      "master",
+    )
+    let coordinator = merge_check_provider(pool)
+    finish_merge_check(coordinator)
+    finish_merge_check(coordinator)
+    let advanced = queue_test_commit(
+      dir, "master", base, "external.txt", "keep this\n",
+    )
+    poll_queue_fixture(pool, root)
+    poll_queue_fixture(pool, root)
+    assert_eq(@gitops.branch_sha(dir, "master"), advanced)
+    let rebuilt = @collaboration.merge_queue_items(
+      pool,
+      scope,
+      Some(actor),
+      "master",
+    )
+    assert_eq(rebuilt.map(group => group.number.0), [
+      first.number,
+      second.number,
+    ])
+    for i, group in rebuilt {
+      assert_true(group.candidate_sha != original[i].candidate_sha)
+      assert_true(group.run_numbers[0] != original[i].run_numbers[0])
+      let parent = if i == 0 { advanced } else { rebuilt[i - 1].candidate_sha }
+      assert_eq(
+        @gitops.merge_git(dir, ["rev-parse", group.candidate_sha + "^1"])
+        .trim()
+        .to_owned(),
+        parent,
+      )
+    }
+    finish_merge_check(coordinator)
+    finish_merge_check(coordinator)
+    poll_queue_fixture(pool, root)
+    assert_eq(@gitops.branch_sha(dir, "master"), rebuilt[1].candidate_sha)
+    assert_eq(
+      @gitops.merge_git(dir, ["show", "master:external.txt"]),
+      "keep this\n",
+    )
+    assert_eq(@db_test.merge_ref_event_count(pool), 1)
+  })
+}
+
+///|
+async test "strict queue removes stale sources after green builds and accepts an updated source" {
+  let policy = {
+    ..@collaboration.MergeQueuePolicy::default(),
+    minimum_batch: @v1.Count::new(2L),
+    maximum_batch: @v1.Count::new(2L),
+  }
+  with_queue_fixture(policy, check_policy="strict", (
+    pool,
+    root,
+    scope,
+    actor,
+    first,
+    second,
+    base,
+  ) => {
+    let dir = protocol_repo.git_dir(root)
+    poll_queue_fixture(pool, root)
+    poll_queue_fixture(pool, root)
+    let coordinator = merge_check_provider(pool)
+    finish_merge_check(coordinator)
+    finish_merge_check(coordinator)
+    let advanced = queue_test_commit(
+      dir, "master", base, "external.txt", "keep this\n",
+    )
+    for mr in [first, second] {
+      poll_queue_fixture(pool, root)
+      let removed = @collaboration.require_merge_request(pool, scope, mr.number)
+      assert_eq(removed.job_status, "failed")
+      assert_true(removed.job_error.contains("enqueue"))
+    }
+    assert_eq(@gitops.branch_sha(dir, "master"), advanced)
+    assert_eq(@db_test.merge_ref_event_count(pool), 0)
+    ignore(queue_test_commit(dir, "first", advanced, "first.txt", "first\n"))
+    let updated = @collaboration.refresh_merge_request(
+      pool,
+      scope,
+      dir,
+      @collaboration.require_merge_request(pool, scope, first.number),
+    )
+    @collaboration.prepare_merge_checks(pool, scope, dir, updated, actor~)
+    poll_merge_checks(pool, root)
+    @collaboration.enqueue_merge(
+      pool,
+      scope,
+      dir,
+      actor,
+      updated.number,
+      observed_merge(updated),
+    )
+    assert_eq(
+      @collaboration.merge_queue_items(pool, scope, Some(actor), "master").length(),
+      1,
+    )
+  })
+}
+
+///|
+async test "strict queue removes a stale follower while the leader still contains the real target" {
+  with_queue_fixture(
+    @collaboration.MergeQueuePolicy::default(),
+    advance_leader=true,
+    check_policy="strict",
+    (pool, root, scope, actor, first, second, base) => {
+      let dir = protocol_repo.git_dir(root)
+      let head = @gitops.branch_sha(dir, "external")
+      ignore(
+        @gitops.merge_git(dir, ["update-ref", "refs/heads/master", head, base]),
+      )
+      poll_queue_fixture(pool, root)
+      poll_queue_fixture(pool, root)
+      let remaining = @collaboration.merge_queue_items(
+        pool,
+        scope,
+        Some(actor),
+        "master",
+      )
+      assert_eq(remaining.map(g => g.number.0), [first.number])
+      assert_eq(
+        @collaboration.require_merge_request(pool, scope, second.number).job_status,
+        "failed",
+      )
+      assert_eq(@gitops.branch_sha(dir, "master"), head)
+    },
+  )
+}

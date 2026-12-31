@@ -432,3 +432,49 @@ async test "run_next_workflow_event defers when write lock is busy and scans wor
     workflow=source,
   )
 }
+
+///|
+async test "failed Git publication rolls back Ready activity and workflow event" {
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      let dir = scope.repo.git_dir(root)
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Draft(dir))
+      let draft = @collaboration.require_merge_request(pool, scope, mr.number)
+      ignore(
+        merge_check_commit(dir, "feature", draft.head_sha.unwrap(), "changed\n"),
+      )
+      // Git verifies the source ref after the transaction has inserted the activity.
+      @fs.write_file(dir + "/refs/heads/feature.lock", "")
+      try {
+        ignore(
+          @collaboration.activate_merge_request(
+            pool,
+            scope,
+            dir,
+            actor,
+            draft,
+            draft.edit_version,
+            MarkReady,
+          ),
+        )
+        fail("published a locked branch")
+      } catch {
+        @gitops.InternalFailure(details~) =>
+          assert_true(details.contains("refs/heads/feature"))
+        err => raise err
+      }
+      let current = @collaboration.require_merge_request(pool, scope, mr.number)
+      assert_true(current.draft)
+      assert_eq(current.edit_version, draft.edit_version)
+      assert_eq(current.check_generation, draft.check_generation)
+      assert_eq(current.range_activity_id, draft.range_activity_id)
+      assert_eq(current.head_sha, draft.head_sha)
+      assert_eq(
+        @collaboration.list_merge_activity(pool, current, 1L).map(a => a.kind),
+        ["draft", "opened"],
+      )
+      assert_false(run_next_workflow_event(pool, root))
+    },
+    required=false,
+  )
+}

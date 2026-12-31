@@ -2453,3 +2453,359 @@ async test "named required jobs wait for unresolved names that can collide" {
     required=false,
   )
 }
+
+///|
+async test "strict checks require the head to contain the latest target even when its candidate is green" {
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      let dir = protocol_repo.git_dir(root)
+      let target = @gitops.branch_sha(dir, "master")
+      let next = @gitops.merge_git(dir, [
+          "commit-tree",
+          target + "^{tree}",
+          "-p",
+          target,
+          "-m",
+          "advance",
+        ])
+        .trim()
+        .to_owned()
+      ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", next]))
+      poll_merge_checks(pool, root)
+      finish_merge_check(merge_check_provider(pool))
+      let (updated, checks, readiness) = @collaboration.observe_merge_checks(
+        pool,
+        actor,
+        scope,
+        mr.number,
+      )
+      assert_eq(updated.head_sha, mr.head_sha)
+      assert_eq(updated.target_sha, Some(next))
+      assert_eq(checks[0].conclusion, "success")
+      assert_true(readiness is Blocked(code="branch_update_required", ..))
+    },
+    check_policy="strict",
+  )
+}
+
+///|
+async test "loose checks only accept the exact push when no pull request workflow applies" {
+  for
+    (pr_trigger, branch) in [
+      (false, "feature"),
+      (true, "feature"),
+      (false, "other"),
+    ] {
+    let workflow = @test_support.single_job_workflow.replace_all(
+      old="on: workflow_dispatch",
+      new=if pr_trigger { "on: [push, pull_request]" } else { "on: push" },
+    )
+    with_merge_check_fixture(
+      (pool, root, scope, actor, mr) => {
+        let dir = protocol_repo.git_dir(root)
+        @repository.set_pipeline_push_enabled(
+          pool, root, actor, protocol_repo, true,
+        )
+        let feature = @gitops.branch_sha(dir, "feature")
+        let (old, head) = if branch == "feature" {
+          (feature, merge_check_commit(dir, branch, feature, "next head\n"))
+        } else {
+          // The push has identical commit and workflow bytes but a different ref.
+          ignore(
+            @gitops.merge_git(dir, ["update-ref", "refs/heads/other", feature]),
+          )
+          ("0".repeat(40), feature)
+        }
+        for phase in ["prepared", "committed"] {
+          @repository.record_received_transaction(
+            pool,
+            actor,
+            protocol_repo,
+            "d".repeat(32),
+            phase,
+            "\{old} \{head} refs/heads/\{branch}",
+          )
+        }
+        assert_true(run_next_ref_event(pool, root))
+        let coordinator = merge_check_provider(pool)
+        finish_merge_check(coordinator)
+        poll_merge_checks(pool, root)
+        if pr_trigger {
+          finish_merge_check(coordinator, result="failure")
+        }
+        let (current, checks, readiness) = @collaboration.observe_merge_checks(
+          pool,
+          actor,
+          scope,
+          mr.number,
+        )
+        if branch != "feature" {
+          assert_eq(current.head_sha, Some(head))
+          assert_false(readiness is Ready)
+          assert_true(checks[0].conclusion != "success")
+        } else if pr_trigger {
+          assert_eq(checks[0].candidate_sha, current.test_merge_sha)
+          assert_eq(checks[0].conclusion, "failure")
+          assert_true(readiness is Blocked(code="checks_failed", ..))
+        } else {
+          assert_eq(checks[0].candidate_sha, current.head_sha)
+          assert_eq(checks[0].conclusion, "success")
+          assert_true(readiness is Ready)
+          async fn summary() -> String {
+            @collaboration.merge_list_metadata(pool, scope, [current])[current.id].checks
+          }
+          assert_eq(summary(), "success")
+          let run = checks[0].run_number.unwrap()
+          ignore(rerun_run(pool, root, actor, protocol_repo, run))
+          assert_eq(summary(), "pending")
+          finish_merge_check(coordinator, result="failure")
+          assert_eq(summary(), "failure")
+          assert_eq(
+            @collaboration.merge_checks(pool, current)[0].conclusion,
+            "failure",
+          )
+          ignore(rerun_run(pool, root, actor, protocol_repo, run))
+          finish_merge_check(coordinator)
+          assert_eq(summary(), "success")
+          let target = current.target_sha.unwrap()
+          ignore(
+            @test_support.merge_test_commit(
+              dir,
+              "master",
+              target,
+              "advance target",
+              preserve_files=true,
+            ),
+          )
+          let advanced = @collaboration.refresh_merge_request(
+            pool, scope, dir, current,
+          )
+          for _ in 0..<2 {
+            pool.with_transaction(tx => {
+              assert_true(@queries.obsolete_checks(tx, current.id).is_empty())
+            })
+            assert_eq(
+              @collaboration.merge_checks(pool, current)[0].conclusion,
+              "success",
+            )
+          }
+          assert_true(advanced.target_sha != current.target_sha)
+          let newer = merge_check_commit(dir, branch, head, "yet another push")
+          record_merge_check_ref_update(pool, actor, branch, head, newer)
+          assert_eq(summary(), "")
+        }
+        assert_eq(
+          @collaboration.merge_check_history(pool, scope, current).length(),
+          if branch == "feature" && !pr_trigger {
+            3
+          } else {
+            1
+          },
+        )
+      },
+      workflow~,
+      check_policy="loose",
+    )
+  }
+}
+
+///|
+async test "invalid attachments leave the original target, green check and candidate refs intact" {
+  with_merge_check_fixture((pool, root, scope, actor, mr) => {
+    let dir = protocol_repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    ignore(queue_test_commit(dir, "release", base, "release.txt", "release"))
+    poll_merge_checks(pool, root)
+    finish_merge_check(merge_check_provider(pool))
+    let observed = @collaboration.require_merge_request(pool, scope, mr.number)
+    let candidate = observed.test_merge_sha.unwrap()
+    let pin = "refs/pull/1/merge"
+    assert_eq(
+      @gitops.merge_git(dir, ["rev-parse", pin]).trim().to_owned(),
+      candidate,
+    )
+    try
+      @collaboration.update_merge_request(
+        pool,
+        scope,
+        dir,
+        actor,
+        observed,
+        "Update",
+        "[file](/alice/demo/attachments/invalid)",
+        "release",
+        observed.edit_version,
+      )
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_eq(message, "invalid attachment URL")
+      err => raise err
+    } noraise {
+      _ => fail("invalid attachment accepted")
+    }
+    let after = @collaboration.require_merge_request(pool, scope, mr.number)
+    assert_eq(after.target_sha, Some(base))
+    assert_eq(after.test_merge_sha, Some(candidate))
+    assert_eq(
+      @gitops.merge_git(dir, ["rev-parse", "refs/moonhub/current/1/target"])
+      .trim()
+      .to_owned(),
+      base,
+    )
+    assert_eq(@gitops.read_pull_refs(dir, mr.number).merge, candidate)
+    assert_eq(@collaboration.merge_checks(pool, after)[0].conclusion, "success")
+  })
+}
+
+///|
+async test "a discovered candidate is archived only on first check binding, including a retry after pinning" {
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      let dir = protocol_repo.git_dir(root)
+      poll_merge_checks(pool, root)
+      let current = @collaboration.require_merge_request(pool, scope, mr.number)
+      let candidate = current.test_merge_sha.unwrap()
+      let archive_ref = "refs/moonhub/archive/" + candidate
+      assert_eq(
+        @gitops.merge_git_command(dir, [
+          "rev-parse", "--verify", "--quiet", archive_ref,
+        ]).0,
+        1,
+      )
+      // A workflow discovered later within this very generation must
+      // not inherit the unarchived discovery-only test_merge_sha.
+      @collaboration.prepare_merge_checks(pool, scope, dir, current, workflows=[
+        ".github/workflows/build.yml",
+      ])
+      assert_true(@queries.needs_archive(pool, mr.id, current.check_generation))
+      @collaboration.save_branch_rule(
+        pool,
+        scope,
+        dir,
+        actor,
+        "master",
+        Protect({
+          approvals: 0L,
+          checks: [
+            @collaboration.parse_required_check(".github/workflows/build.yml"),
+          ],
+          allow_self_approval: false,
+          merge_queue: Clear,
+        }),
+      )
+      let current = @collaboration.require_merge_request(pool, scope, mr.number)
+      @collaboration.prepare_merge_checks(pool, scope, dir, current, actor~)
+      assert_true(@queries.needs_archive(pool, mr.id, current.check_generation))
+      assert_true(
+        @collaboration.merge_checks(pool, current)[0].candidate_sha is None,
+      )
+      // Simulate a stop between the ref transaction and the database binding.
+      @gitops.archive_check(
+        dir,
+        mr.number,
+        @collaboration.current_comparison(current),
+        candidate~,
+      )
+      assert_eq(
+        @gitops.merge_git(dir, ["rev-parse", archive_ref]).trim().to_owned(),
+        candidate,
+      )
+      poll_merge_checks(pool, root)
+      assert_false(
+        @queries.needs_archive(pool, mr.id, current.check_generation),
+      )
+      assert_eq(
+        @collaboration.merge_checks(pool, current)[0].candidate_sha,
+        Some(candidate),
+      )
+      ignore(
+        @db_test.seed_pending_check(
+          pool,
+          mr.id,
+          mr.range_activity_id,
+          current.check_generation,
+          ".github/workflows/later.yml",
+          "awaiting_approval",
+        ),
+      )
+      assert_false(
+        @queries.needs_archive(pool, mr.id, current.check_generation),
+      )
+      poll_merge_checks(pool, root)
+      assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
+    },
+    required=false,
+  )
+}
+
+///|
+async test "conflicted checks retain target-only advances before a candidate exists" {
+  with_merge_check_fixture(required=false, (pool, root, scope, actor, mr) => {
+    let dir = protocol_repo.git_dir(root)
+    let base = mr.target_sha.unwrap()
+    let target = merge_check_commit(dir, "master", base, "conflicting target\n")
+    let current = @collaboration.refresh_merge_request(pool, scope, dir, mr)
+    assert_eq(current.range_activity_id, mr.range_activity_id)
+    assert_false(current.block_reason.is_empty())
+    let pin = "refs/moonhub/archive/" + target
+    assert_eq(
+      @gitops.merge_git_command(dir, ["rev-parse", "--verify", "--quiet", pin]).0,
+      1,
+    )
+    @collaboration.save_branch_rule(
+      pool,
+      scope,
+      dir,
+      actor,
+      "master",
+      Protect({
+        approvals: 0L,
+        checks: [
+          @collaboration.parse_required_check(".github/workflows/build.yml"),
+        ],
+        allow_self_approval: false,
+        merge_queue: Clear,
+      }),
+    )
+    let current = @collaboration.require_merge_request(pool, scope, mr.number)
+    // A failed Git transaction cannot leave a durable, unpinned check.
+    ignore(@gitops.merge_git(dir, ["update-ref", pin, base]))
+    try
+      @collaboration.approve_merge_checks(pool, scope, dir, actor, current)
+    catch {
+      @gitops.Failure(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted an unexpected archive ref")
+    }
+    assert_true(@collaboration.merge_checks(pool, current).is_empty())
+    ignore(@gitops.merge_git(dir, ["update-ref", "-d", pin, base]))
+    @collaboration.approve_merge_checks(pool, scope, dir, actor, current)
+    assert_eq(
+      @gitops.merge_git(dir, ["rev-parse", pin]).trim().to_owned(),
+      target,
+    )
+    poll_merge_checks(pool, root)
+    let check = @collaboration.merge_checks(pool, current)[0]
+    assert_eq(check.state, "error")
+    assert_true(check.candidate_sha is None)
+    @collaboration.save_branch_rule(pool, scope, dir, actor, "master", Remove)
+    let current = @collaboration.require_merge_request(pool, scope, mr.number)
+    ignore(
+      @gitops.merge_git(dir, ["update-ref", "refs/heads/master", base, target]),
+    )
+    ignore(@collaboration.refresh_merge_request(pool, scope, dir, current))
+    ignore(
+      @gitops.merge_git(dir, ["reflog", "expire", "--expire=now", "--all"]),
+    )
+    ignore(@gitops.merge_git(dir, ["gc", "--prune=now"]))
+    assert_eq(
+      @gitops.merge_git(dir, ["cat-file", "-t", target]).trim().to_owned(),
+      "commit",
+    )
+    assert_eq(
+      @repository.reconcile_pull_archive(pool, root, protocol_repo, apply=false),
+      (0, 0),
+    )
+  })
+}
