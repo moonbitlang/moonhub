@@ -102,6 +102,7 @@ try {
   }
   assert.ok(mainDockerfile.includes('COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/'));
   assert.ok(mainDockerfile.includes('COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s3/node_modules'));
+  assert.ok(mainDockerfile.includes('chmod a+rx /app /app/deploy /app/scripts'));
   assert.ok(mainDockerfile.includes('moon -C moonhub_server build --target native --release --deny-warn'));
   assert.ok(!/\bmoon\s+test\b/.test(mainDockerfile), 'image assembly must not execute the test suite');
   assert.ok(dockerfile.includes('RUN sh /tmp/configure-apt.sh && rm /tmp/configure-apt.sh'));

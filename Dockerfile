@@ -75,14 +75,14 @@ COPY LICENSE /usr/share/doc/moonhub/LICENSE
 COPY db/ /app/db/
 COPY moonhub_server/storage/s3/*.mjs /app/moonhub_server/storage/s3/
 COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s3/node_modules
-# The git service user needs to read the schema files and S3 bridge. Preserve
-# traversal on the bridge's directories and keep its scripts non-executable.
-RUN chmod -R a+rX /app/db \
-    && chmod a+rx /app /app/moonhub_server /app/moonhub_server/storage /app/moonhub_server/storage/s3 \
-    && chmod a+r /app/moonhub_server/storage/s3/*.mjs
 COPY --chmod=644 deploy/postgres-client.cjs deploy/pr-sha-inventory.cjs /app/deploy/
 COPY --chmod=644 scripts/pr-sha-refs.py /app/scripts/
 COPY --from=base /opt/moonhub-deploy/node_modules /app/deploy/node_modules
+# The git service user needs to read schema, S3 bridge and release helper scripts.
+# Preserve directory traversal while keeping helper scripts non-executable.
+RUN chmod -R a+rX /app/db \
+    && chmod a+rx /app /app/deploy /app/scripts /app/moonhub_server /app/moonhub_server/storage /app/moonhub_server/storage/s3 \
+    && chmod a+r /app/moonhub_server/storage/s3/*.mjs
 COPY deploy/sshd_config /etc/ssh/moonhub_sshd_config
 COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/moonhub-entrypoint
 COPY --chmod=755 deploy/import-ssh.sh /usr/local/bin/moonhub-import-ssh
