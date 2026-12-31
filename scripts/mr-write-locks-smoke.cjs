@@ -178,7 +178,7 @@ if test "$1" = committed; then date +%s%N >> ${quote(committed)}; fi
 `, { mode: 0o700 });
   run(executable, ['migrate', '--db', env.MOONHUB_POSTGRES_CONFIG]);
   const schema = db(c => Number(c.query('SELECT version FROM moonhub_schema').rows[0].version));
-  assert.ok(schema === 88 || (before && schema === 87), 'unexpected schema ' + schema);
+  assert.ok(schema >= 88 || (before && schema === 87), 'unexpected schema ' + schema);
   const current = () => db(c => c.query(benchmark.currentSql(schema)).rows[0]);
   const webArgs = [repos, '--assets', path.join(root, 'assets'), '--host', '127.0.0.1', '--port', String(port),
     '--root-user', 'root', '--root-password-file', passwordFile];
@@ -201,7 +201,7 @@ if test "$1" = committed; then date +%s%N >> ${quote(committed)}; fi
     assert.equal((await request('/-/change-password', { new_password: password, confirm_password: password })).status, 303);
     run(executable, ['repo-create', 'root/demo']);
     if (baseline && process.env.MOONHUB_BENCHMARK_REVIEWS === '1') {
-      assert.equal(schema, 88, 'review history fixtures require schema 88');
+      assert.ok(schema >= 88, 'review history fixtures require schema >= 88');
       const results = await benchmark.measureReviews({ sourceRoot, config: env.MOONHUB_POSTGRES_CONFIG, request });
       console.log(JSON.stringify({ label, schema, results }));
       return;
@@ -326,7 +326,7 @@ exec ${command.map(quote).join(' ')} ssh-serve ${quote(credential)}
       burstViews.push(request(detail).then(page => assert.equal(page.status, 200, web.output)));
       db(c => {
         const eventQueue = c.query("SELECT COUNT(*)::int AS n FROM repository_ref_event WHERE state IN ('prepared','committed','ready')").rows[0].n;
-        if (schema === 88 && !before) {
+        if (schema >= 88 && !before) {
           const backlog = c.query('SELECT count(*)::int AS n FROM merge_discussion_remap').rows[0].n;
           peak.remaps = Math.max(peak.remaps || 0, backlog);
         }
