@@ -245,3 +245,308 @@ pub async fn Store::visit_filesystem_namespaces(
     S3 => ()
   }
 }
+
+///|
+let cas_temp_seq : Ref[Int64] = Ref(0L)
+
+///|
+fn valid_sha256_hex(hex : String) -> Bool {
+  hex.length() == 64 &&
+  hex.iter().all(c => c.is_ascii_digit() || ('a' <= c && c <= 'f'))
+}
+
+///|
+fn next_cas_temp_suffix() -> String {
+  cas_temp_seq.val += 1L
+  "\{@async.now().to_string()}-\{cas_temp_seq.val.to_string()}"
+}
+
+///|
+/// Stream a content-addressed object with bounded memory, verifying both exact
+/// byte length and SHA-256 before atomic publication. Supports 0-byte objects
+/// and idempotent publication when the exact content already exists.
+pub async fn Store::put_stream(
+  self : Store,
+  key : String,
+  expected_size : Int64,
+  expected_sha256 : String,
+  next : async () -> Bytes?,
+) -> ObjectInfo {
+  object_key(key)
+  guard expected_size >= 0L && valid_sha256_hex(expected_sha256) else {
+    raise IntegrityFailure
+  }
+  match self.backend {
+    Filesystem(root) => {
+      let path = fs_path(root, key, true)
+      let tmp = path + ".tmp-" + next_cas_temp_suffix()
+      let file = @fs.open(
+        tmp,
+        mode=ReadWrite,
+        create_mode=CreateNew,
+        permission=0o600,
+      )
+      let mut published = false
+      defer (if !published { @fs.remove(tmp) catch { _ => () } })
+      let hasher = @crypto.SHA256::new()
+      let mut total = 0L
+      {
+        defer file.close()
+        while next() is Some(chunk) {
+          if chunk.is_empty() {
+            continue
+          }
+          total += chunk.length().to_int64()
+          guard total <= expected_size else { raise IntegrityFailure }
+          hasher.update(chunk)
+          file.write(chunk)
+        }
+        guard total == expected_size else { raise IntegrityFailure }
+        let actual = @crypto.bytes_to_hex_string(hasher.finalize())
+        guard actual == expected_sha256 else { raise IntegrityFailure }
+        file.sync()
+      }
+      @fs.rename(tmp, path, replace=false) catch {
+        _ => {
+          // Concurrent upload of the same content-addressed object: accept
+          // idempotently only if the existing file matches expected size.
+          let ok = (@fs.kind(path, follow_symlink=false) is Regular &&
+          @fs.file_size(path) == expected_size) catch {
+            _ => false
+          }
+          guard ok else { raise IntegrityFailure }
+          @fs.remove(tmp) catch {
+            _ => ()
+          }
+        }
+      }
+      published = true
+      { size: total, digest: "sha256:" + expected_sha256, }
+    }
+    S3 => {
+      let hasher = @crypto.SHA256::new()
+      let mut total = 0L
+      if expected_size <= 8388608L {
+        let buf : Array[Byte] = []
+        while next() is Some(chunk) {
+          if chunk.is_empty() {
+            continue
+          }
+          total += chunk.length().to_int64()
+          guard total <= expected_size else { raise IntegrityFailure }
+          hasher.update(chunk)
+          buf.append(chunk.to_array())
+        }
+        guard total == expected_size else { raise IntegrityFailure }
+        let actual = @crypto.bytes_to_hex_string(hasher.finalize())
+        guard actual == expected_sha256 else { raise IntegrityFailure }
+        let bytes = Bytes::from_array(buf)
+        ignore(
+          self.s3_command(
+            "put_cas",
+            PutCas(PutCasObject::{
+              key,
+              size: bytes.length(),
+              sha256: expected_sha256,
+            }),
+            bytes,
+          ),
+        )
+        return { size: total, digest: "sha256:" + expected_sha256, }
+      }
+      let (scope_key, _) = key.split_once("/").unwrap()
+      let stage_prefix = scope_key.to_owned() +
+        "/cas_stage_" +
+        next_cas_temp_suffix() +
+        "_"
+      let parts : Array[Part] = []
+      let buffer : Array[Byte] = []
+      defer @async.protect_from_cancel(() => {
+        for part in parts {
+          self.remove(part.key) catch {
+            _ => ()
+          }
+        }
+      })
+      let flush : async () -> Unit = () => {
+        guard !buffer.is_empty() && parts.length() < 256 else {
+          raise IntegrityFailure
+        }
+        let bytes = Bytes::from_array(buffer)
+        let part_key = stage_prefix + parts.length().to_string()
+        self.put(part_key, bytes)
+        parts.push({
+          key: part_key,
+          size: bytes.length().to_int64(),
+          digest: @crypto.bytes_to_hex_string(@crypto.sha256(bytes)),
+        })
+        buffer.clear()
+      }
+      while next() is Some(chunk) {
+        if chunk.is_empty() {
+          continue
+        }
+        total += chunk.length().to_int64()
+        guard total <= expected_size else { raise IntegrityFailure }
+        hasher.update(chunk)
+        for b in chunk {
+          buffer.push(b)
+          if buffer.length() == 8388608 {
+            flush()
+          }
+        }
+      }
+      if !buffer.is_empty() {
+        flush()
+      }
+      guard total == expected_size else { raise IntegrityFailure }
+      let actual = @crypto.bytes_to_hex_string(hasher.finalize())
+      guard actual == expected_sha256 else { raise IntegrityFailure }
+      let info = self.compose(key, parts) catch {
+        _ =>
+          match self.head(key) {
+            Some(existing) if existing.size == expected_size =>
+              { size: expected_size, digest: "sha256:" + expected_sha256, }
+            _ => raise IntegrityFailure
+          }
+      }
+      guard info.size == expected_size &&
+        info.digest == "sha256:" + expected_sha256 else {
+        raise IntegrityFailure
+      }
+      info
+    }
+  }
+}
+
+///|
+pub async fn Store::head(self : Store, key : String) -> ObjectHead? {
+  object_key(key)
+  match self.backend {
+    Filesystem(root) => {
+      if !@fs.exists(root) {
+        return None
+      }
+      let (scope_key, _) = key.split_once("/").unwrap()
+      if !@fs.exists(root + "/" + scope_key.to_owned()) {
+        return None
+      }
+      let path = fs_path(root, key, false)
+      if !@fs.exists(path) {
+        return None
+      }
+      guard @fs.kind(path, follow_symlink=false) is Regular else {
+        raise IntegrityFailure
+      }
+      Some({ size: @fs.file_size(path), sha256: None, })
+    }
+    S3 => {
+      let response = self.s3_command("head", Head(ObjectKey::{ key, }), b"")
+      guard response.exists == Some(true) && response.size is Some(size_str) else {
+        return None
+      }
+      let size : Int64 = @json.from_json(Json::string(size_str)) catch {
+        _ => raise Unavailable
+      }
+      Some({ size, sha256: response.sha256, })
+    }
+  }
+}
+
+///|
+/// Verify that an object exists at `key` with exact `expected_size` and
+/// `expected_sha256`. Uses S3's stored SHA-256 checksum when present and falls
+/// back to bounded streaming verification otherwise.
+pub async fn Store::verify_digest(
+  self : Store,
+  key : String,
+  expected_size : Int64,
+  expected_sha256 : String,
+) -> Bool {
+  guard expected_size >= 0L && valid_sha256_hex(expected_sha256) else {
+    return false
+  }
+  let head = self.head(key) catch { _ => return false }
+  guard head is Some(meta) && meta.size == expected_size else { return false }
+  if meta.sha256 is Some(actual) {
+    return actual == expected_sha256
+  }
+  let hasher = @crypto.SHA256::new()
+  let ok = try {
+    self.with_reader(key, expected_size, reader => {
+      while reader.read() is Some(chunk) {
+        hasher.update(chunk)
+      }
+    })
+    true
+  } catch {
+    _ => false
+  }
+  ok && @crypto.bytes_to_hex_string(hasher.finalize()) == expected_sha256
+}
+
+///|
+pub async fn Store::presign_put(
+  self : Store,
+  key : String,
+  size : Int64,
+  sha256 : String,
+  expires_in~ : Int32 = 900,
+) -> PresignedRequest? {
+  object_key(key)
+  guard size >= 0L &&
+    valid_sha256_hex(sha256) &&
+    expires_in >= 60 &&
+    expires_in <= 3600 else {
+    raise IntegrityFailure
+  }
+  match self.backend {
+    Filesystem(_) => None
+    S3 => {
+      let response = self.s3_command(
+        "presign_put",
+        PresignPut(PresignPutObject::{
+          key,
+          size: size.to_string(),
+          sha256,
+          expires_in,
+        }),
+        b"",
+      )
+      guard response is { url: Some(url), headers: Some(headers), .. } else {
+        raise Unavailable
+      }
+      Some({
+        url,
+        headers,
+        expires_in: response.expires_in.unwrap_or(expires_in),
+      })
+    }
+  }
+}
+
+///|
+pub async fn Store::presign_get(
+  self : Store,
+  key : String,
+  expires_in~ : Int32 = 900,
+) -> PresignedRequest? {
+  object_key(key)
+  guard expires_in >= 60 && expires_in <= 3600 else { raise IntegrityFailure }
+  match self.backend {
+    Filesystem(_) => None
+    S3 => {
+      let response = self.s3_command(
+        "presign_get",
+        PresignGet(PresignGetObject::{ key, expires_in, }),
+        b"",
+      )
+      guard response is { url: Some(url), .. } else { raise Unavailable }
+      Some({
+        url,
+        headers: response.headers.unwrap_or({}),
+        expires_in: response.expires_in.unwrap_or(expires_in),
+      })
+    }
+  }
+}

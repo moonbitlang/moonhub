@@ -2,6 +2,7 @@
 package "hackwaly/moonhub_server/storage"
 
 import {
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -23,11 +24,18 @@ pub struct Config {
   artifacts : String
   caches : String
   releases : String
+  cas : String
   // private fields
 }
 pub async fn Config::load(String, node? : String, helper? : String) -> Self
 pub fn Config::parse(@json.Json, node? : String, helper? : String) -> Self raise
 pub fn Config::resolve(Self, String, legacy_root~ : String) -> Store raise
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ObjectHead {
+  size : Int64
+  sha256 : String?
+}
 
 pub(all) struct ObjectInfo {
   size : Int64
@@ -40,15 +48,28 @@ pub(all) struct Part {
   digest : String
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PresignedRequest {
+  url : String
+  headers : Map[String, String]
+  expires_in : Int32
+}
+
 type Reader
 pub async fn Reader::read(Self) -> Bytes?
 
 type Store
 pub async fn Store::compose(Self, String, Array[Part]) -> ObjectInfo
+pub async fn Store::head(Self, String) -> ObjectHead?
+pub fn Store::is_s3(Self) -> Bool
 pub fn Store::location(Self) -> String
+pub async fn Store::presign_get(Self, String, expires_in? : Int32) -> PresignedRequest?
+pub async fn Store::presign_put(Self, String, Int64, String, expires_in? : Int32) -> PresignedRequest?
 pub async fn Store::put(Self, String, Bytes) -> Unit
+pub async fn Store::put_stream(Self, String, Int64, String, async () -> Bytes?) -> ObjectInfo
 pub async fn Store::remove(Self, String) -> Unit
 pub async fn Store::remove_namespace(Self, String) -> Unit
+pub async fn Store::verify_digest(Self, String, Int64, String) -> Bool
 pub async fn Store::visit_filesystem_namespaces(Self, async (String) -> Bool) -> Unit
 pub async fn Store::with_reader(Self, String, Int64, async (Reader) -> Unit) -> Unit
 

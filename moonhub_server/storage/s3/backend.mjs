@@ -4,13 +4,26 @@ import {
   AbortMultipartUploadCommand, ListMultipartUploadsCommand,
   ListObjectsV2Command, DeleteObjectsCommand,
 } from '@aws-sdk/client-s3';
-import { createHash } from 'node:crypto';
+import { SignatureV4 } from '@smithy/signature-v4';
+import { createHash, createHmac } from 'node:crypto';
+
+class NodeSha256 {
+  constructor(secret) {
+    this.hash = secret ? createHmac('sha256', secret) : createHash('sha256');
+  }
+  update(data) {
+    this.hash.update(data);
+  }
+  digest() {
+    return Promise.resolve(new Uint8Array(this.hash.digest()));
+  }
+}
 
 const partBytes = 8 * 1024 * 1024;
 const maximumBytes = 2 * 1024 * 1024 * 1024;
 const validSegment = s => typeof s === 'string' && /^[A-Za-z0-9_-]+$/.test(s);
 
-export function createStore(location, { signal, client } = {}) {
+export function createStore(location, { signal, client, credentials } = {}) {
   if (location?.type !== 's3' || !/^[a-z0-9.-]{3,63}$/.test(location.bucket ?? '') ||
       !/^[A-Za-z0-9-]{1,64}$/.test(location.region ?? '') ||
       !location.prefix?.split('/').every(validSegment)) throw Error('InvalidConfiguration');
@@ -43,11 +56,141 @@ export function createStore(location, { signal, client } = {}) {
     }
     return response.Body;
   };
+  const presignTarget = fullKey => {
+    const encodedKey = fullKey.split('/').map(encodeURIComponent).join('/');
+    if (location.endpoint) {
+      const base = new URL(location.endpoint);
+      const basePath = base.pathname.replace(/\/+$/, '');
+      const hostname = location.force_path_style ? base.hostname : `${Bucket}.${base.hostname}`;
+      const path = location.force_path_style
+        ? `${basePath}/${encodeURIComponent(Bucket)}/${encodedKey}`
+        : `${basePath}/${encodedKey}`;
+      return {
+        protocol: base.protocol,
+        hostname,
+        port: base.port ? Number(base.port) : undefined,
+        path,
+        hostHeader: base.port ? `${hostname}:${base.port}` : hostname,
+      };
+    }
+    if (location.force_path_style) {
+      const hostname = `s3.${location.region}.amazonaws.com`;
+      return { protocol: 'https:', hostname, path: `/${encodeURIComponent(Bucket)}/${encodedKey}`, hostHeader: hostname };
+    }
+    const hostname = `${Bucket}.s3.${location.region}.amazonaws.com`;
+    return { protocol: 'https:', hostname, path: `/${encodedKey}`, hostHeader: hostname };
+  };
+  const presign = async ({ method, fullKey, headers = {}, expiresIn = 900, unhoistableHeaders = [] }) => {
+    const ttl = Number(expiresIn);
+    if (!Number.isSafeInteger(ttl) || ttl < 60 || ttl > 3600) throw Error('IntegrityFailure');
+    const resolvedCreds = typeof credentials === 'function'
+      ? await credentials()
+      : credentials ?? (await client.config.credentials());
+    const target = presignTarget(fullKey);
+    const signer = new SignatureV4({
+      credentials: resolvedCreds,
+      region: location.region,
+      service: 's3',
+      sha256: NodeSha256,
+      uriEscapePath: false,
+    });
+    const signed = await signer.presign({
+      method,
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port,
+      path: target.path,
+      headers: { host: target.hostHeader, ...headers },
+    }, {
+      expiresIn: ttl,
+      unhoistableHeaders: new Set(unhoistableHeaders),
+    });
+    const query = new URLSearchParams();
+    for (const [k, v] of Object.entries(signed.query ?? {})) {
+      if (Array.isArray(v)) for (const item of v) query.append(k, String(item));
+      else if (v != null) query.append(k, String(v));
+    }
+    const portPart = signed.port ? `:${signed.port}` : '';
+    return { url: `${signed.protocol}//${signed.hostname}${portPart}${signed.path}?${query.toString()}`, expires_in: ttl };
+  };
   return {
     close: () => client.destroy(),
     async put(value, bytes) {
       if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) throw Error('IntegrityFailure');
       await send(new PutObjectCommand({ Bucket, Key: key(value), Body: bytes, ContentLength: bytes.length, IfNoneMatch: "*" }));
+    },
+    async putCas(value, bytes, expectedSha256) {
+      if (!Buffer.isBuffer(bytes) || bytes.length > 128 * 1024 * 1024 || !/^[0-9a-f]{64}$/.test(expectedSha256 ?? '')) {
+        throw Error('IntegrityFailure');
+      }
+      const actual = createHash('sha256').update(bytes).digest('hex');
+      if (actual !== expectedSha256) throw Error('IntegrityFailure');
+      const Key = key(value);
+      const ChecksumSHA256 = Buffer.from(expectedSha256, 'hex').toString('base64');
+      try {
+        await send(new PutObjectCommand({
+          Bucket, Key, Body: bytes, ContentLength: bytes.length, ChecksumSHA256, IfNoneMatch: '*',
+        }));
+      } catch (error) {
+        if (error.$metadata?.httpStatusCode === 412 || error.name === 'PreconditionFailed' || error.message === 'PreconditionFailed') {
+          const existing = await this.head(value);
+          if (existing.exists && Number(existing.size) === bytes.length) return {};
+        }
+        throw error;
+      }
+      return {};
+    },
+    async head(value) {
+      const Key = key(value);
+      try {
+        const response = await send(new HeadObjectCommand({ Bucket, Key, ChecksumMode: 'ENABLED' }));
+        const sha256 = typeof response.ChecksumSHA256 === 'string' && response.ChecksumSHA256.length > 0
+          ? Buffer.from(response.ChecksumSHA256, 'base64').toString('hex')
+          : undefined;
+        return {
+          exists: true,
+          size: String(response.ContentLength ?? 0),
+          ...(sha256 && /^[0-9a-f]{64}$/.test(sha256) ? { sha256 } : {}),
+        };
+      } catch (error) {
+        if (error.$metadata?.httpStatusCode === 404 || error.name === 'NotFound' || error.name === 'NoSuchKey') {
+          return { exists: false };
+        }
+        throw error;
+      }
+    },
+    async presignPut(value, size, sha256Hex, expiresIn = 900) {
+      const length = Number(size);
+      if (!Number.isSafeInteger(length) || length < 0 || !/^[0-9a-f]{64}$/.test(sha256Hex ?? '')) {
+        throw Error('IntegrityFailure');
+      }
+      const checksumB64 = Buffer.from(sha256Hex, 'hex').toString('base64');
+      const signed = await presign({
+        method: 'PUT',
+        fullKey: key(value),
+        headers: {
+          'content-length': String(length),
+          'x-amz-checksum-sha256': checksumB64,
+        },
+        expiresIn,
+        unhoistableHeaders: ['content-length', 'x-amz-checksum-sha256'],
+      });
+      return {
+        url: signed.url,
+        headers: {
+          'Content-Length': String(length),
+          'x-amz-checksum-sha256': checksumB64,
+        },
+        expires_in: signed.expires_in,
+      };
+    },
+    async presignGet(value, expiresIn = 900) {
+      const signed = await presign({
+        method: 'GET',
+        fullKey: key(value),
+        expiresIn,
+      });
+      return { url: signed.url, headers: {}, expires_in: signed.expires_in };
     },
     read,
     async compose(value, parts) {

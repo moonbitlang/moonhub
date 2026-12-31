@@ -3,6 +3,7 @@ pub struct Config {
   artifacts : String
   caches : String
   releases : String
+  cas : String
   priv node : String
   priv helper : String
 }
@@ -13,6 +14,7 @@ priv struct StorageConfig {
   artifacts : String
   caches : String
   releases : String?
+  cas : String?
   backends : Map[String, Location]
 }
 
@@ -25,7 +27,7 @@ pub fn Config::parse(
   guard value is Object(fields) &&
     fields
     .keys()
-    .all(k => ["artifacts", "caches", "releases", "backends"].contains(k)) &&
+    .all(k => ["artifacts", "caches", "releases", "cas", "backends"].contains(k)) &&
     fields.get("backends") is Some(Object(backends)) &&
     !backends.is_empty() &&
     backends.length() <= 16 &&
@@ -52,7 +54,12 @@ pub fn Config::parse(
     Some(name) =>
       locations.get(name).unwrap_or_else(() => raise InvalidConfiguration)
   }
-  { artifacts, caches, releases, node, helper, }
+  let cas = match config.cas {
+    None => artifacts
+    Some(name) =>
+      locations.get(name).unwrap_or_else(() => raise InvalidConfiguration)
+  }
+  { artifacts, caches, releases, cas, node, helper, }
 }
 
 ///|
@@ -70,7 +77,12 @@ pub async fn Config::load(
     helper~,
   )
   // Fail at startup for a missing/incompatible SDK bridge, not on the first job.
-  for location in [config.artifacts, config.caches, config.releases] {
+  let checked : Map[String, Bool] = Map([])
+  for location in [config.artifacts, config.caches, config.releases, config.cas] {
+    if checked.contains(location) {
+      continue
+    }
+    checked[location] = true
     let store = config.resolve(location, legacy_root="")
     if store.backend is S3 {
       let response = store.s3_command("verify", Verify, b"")

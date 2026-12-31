@@ -247,4 +247,92 @@ test "persisted S3 locations reject null optional settings and unknown fields" {
   } noraise {
     _ => fail("null releases backend accepted")
   }
+  let parsed = Config::parse({
+    "artifacts": "x",
+    "caches": "x",
+    "cas": "y",
+    "backends": {
+      "x": Json(fields),
+      "y": { "type": "fs", "root": "/tmp/moonhub-cas-test" },
+    },
+  })
+  assert_true(parsed.cas.contains("/tmp/moonhub-cas-test"))
+  assert_false(parsed.artifacts == parsed.cas)
+}
+
+///|
+async test "filesystem put_stream verifies digests handles empty objects and is idempotent" {
+  let root = @fs.tmpdir(prefix="moonhub-storage-cas-")
+  defer @fs.rmdir(root, recursive=true)
+  let store = filesystem(root)
+  let empty_sha = @crypto.bytes_to_hex_string(@crypto.sha256(b""))
+  let empty_info = store.put_stream("scope1/" + empty_sha, 0L, empty_sha, () => {
+    None
+  })
+  assert_eq(empty_info.size, 0L)
+  assert_eq(empty_info.digest, "sha256:" + empty_sha)
+  assert_eq(
+    store.head("scope1/" + empty_sha),
+    Some({ size: 0L, sha256: None, }),
+  )
+  assert_true(store.verify_digest("scope1/" + empty_sha, 0L, empty_sha))
+  assert_eq(storage_test_read(store, "scope1/" + empty_sha, 0L), b"")
+  assert_eq(store.presign_put("scope1/" + empty_sha, 0L, empty_sha), None)
+  assert_eq(store.presign_get("scope1/" + empty_sha), None)
+
+  let chunks : Array[Bytes] = [b"hello ", b"content ", b"addressed!"]
+  let payload = b"hello content addressed!"
+  let sha = @crypto.bytes_to_hex_string(@crypto.sha256(payload))
+  let idx = Ref(0)
+  let info = store.put_stream(
+    "scope1/" + sha,
+    payload.length().to_int64(),
+    sha,
+    () => {
+      if idx.val < chunks.length() {
+        let c = chunks[idx.val]
+        idx.val += 1
+        Some(c)
+      } else {
+        None
+      }
+    },
+  )
+  assert_eq(info.size, payload.length().to_int64())
+  assert_true(
+    store.verify_digest("scope1/" + sha, payload.length().to_int64(), sha),
+  )
+  // Idempotent second upload of the same content-addressed key succeeds.
+  let idx2 = Ref(0)
+  ignore(
+    store.put_stream("scope1/" + sha, payload.length().to_int64(), sha, () => {
+      if idx2.val == 0 {
+        idx2.val = 1
+        Some(payload)
+      } else {
+        None
+      }
+    }),
+  )
+  // Wrong digest or wrong length must fail without publishing the object.
+  let bad_sha = "f".repeat(64)
+  let idx3 = Ref(0)
+  try
+    ignore(
+      store.put_stream("scope1/" + bad_sha, 4L, bad_sha, () => {
+        if idx3.val == 0 {
+          idx3.val = 1
+          Some(b"evil")
+        } else {
+          None
+        }
+      }),
+    )
+  catch {
+    IntegrityFailure => ()
+    err => raise err
+  } noraise {
+    _ => fail("accepted corrupted put_stream digest")
+  }
+  assert_eq(store.head("scope1/" + bad_sha), None)
 }
