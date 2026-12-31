@@ -371,6 +371,7 @@ jobs:
             scripts/moonbit-install-test.cjs \
             scripts/parallel-clang-test.cjs \
             scripts/production-deploy-test.cjs
+          python3 scripts/pr-sha-refs-test.py
           python3 scripts/runner-release-test.py
           bash scripts/web-blue-green-test.sh
           if ! command -v nginx >/dev/null; then
