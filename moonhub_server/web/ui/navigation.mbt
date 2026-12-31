@@ -479,7 +479,7 @@ fn render_global_navigation(
 ) -> @moonback.Html {
   Html(b => {
     b <+
-      "<details class=\"global-navigation\" data-dismissable><summary class=\"icon-button\" aria-label=\"Global navigation\" title=\"Global navigation\"><span class=\"ui-icon\" data-icon=\"menu\" aria-hidden=\"true\"></span></summary><div class=\"global-navigation-scrim\"></div><nav class=\"global-navigation-panel\" aria-label=\"Global navigation\"><a class=\"brand\" href=\"/\">MoonHub</a><p class=\"nav-group-label\">Workspace</p>\{render_navigation_item("/", "Repositories", "folders", false)}\{render_navigation_item("/-/teams", "Teams", "users", false)}"
+      "<details class=\"global-navigation\" data-dismissable><summary class=\"icon-button\" aria-label=\"Global navigation\" title=\"Global navigation\"><span class=\"ui-icon\" data-icon=\"menu\" aria-hidden=\"true\"></span></summary><div class=\"global-navigation-scrim\"></div><nav class=\"global-navigation-panel\" aria-label=\"Global navigation\"><a class=\"brand\" href=\"/\" aria-label=\"moonhub home\"><span class=\"brand-mark\"><span class=\"ui-icon\" data-icon=\"moon\" aria-hidden=\"true\"></span></span><span class=\"brand-label\">moonhub</span></a><p class=\"nav-group-label\">Workspace</p>\{render_navigation_item("/", "Repositories", "folders", false)}\{render_navigation_item("/-/teams", "Teams", "users", false)}"
     if current_user is Some(user) {
       b <+
         "\{render_navigation_item("/-/notifications", "Inbox", "mail", false)}"

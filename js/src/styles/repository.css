@@ -1,5 +1,5 @@
 /* GitHub-style underline navigation: the header and tabs share one grey band. */
-body:has(.repository-shell) .site-header { border-bottom: 0; }
+body:has(.repository-shell) .site-header { box-shadow: none; }
 .repository-tabs {
   display: flex;
   gap: 8px;
@@ -80,7 +80,7 @@ body:has(.repository-shell) .sidebar-scrim { inset: 0; height: 100dvh; z-index: 
 }
 @media (max-width: 500px) {
   body:has(.repository-shell) .site-header__inner { gap: 4px; padding-right: 8px; }
-  body:has(.repository-shell) .brand-label { display: none; }
+  body:has(.repository-shell) .brand-area .brand-label { display: none; }
   body:has(.repository-shell) .page { padding: 16px 12px; }
 }
 

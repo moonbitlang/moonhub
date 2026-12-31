@@ -7,8 +7,12 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
 }
 
 .mr-page-heading .mr-title { overflow-wrap: anywhere; }
-.mr-branch-row { display: flex; align-items: flex-start; gap: 10px; }
-.mr-branch-row .mr-branch-summary { min-width: 0; margin: 2px 0 0; }
+.mr-branch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.mr-branch-row .mr-branch-summary { flex: 1 1 24rem; min-width: 0; margin: 0; }
+@media (max-width: 600px) {
+  .mr-branch-row { align-items: flex-start; }
+  .mr-branch-row .mr-branch-summary { flex-basis: 100%; }
+}
 .mr-branch-reference {
   display: inline-flex;
   align-items: center;
