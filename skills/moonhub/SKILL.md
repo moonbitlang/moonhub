@@ -64,10 +64,13 @@ again and recheck the changes. Never attach fresh coordinates to an old decision
 - Check existing credentials with `moonhub auth status --json` before asking the
   user to configure access. For the published client, prefix the command with
   `moonx hackwaly/moonhub/cmd/moonhub@latest`.
-- If sign-in is needed, direct the user to create a token under **Account >
-  Access tokens** on their MoonHub server, then use `auth setup` and `auth login`
-  with a private token file. Automation can use `MOONHUB_SERVER` and
-  `MOONHUB_TOKEN` from the agent's secret store.
+- If sign-in is needed, prefer interactive browser Device Code sign-in with
+  `moonhub auth login --server <url>` (optional `--scopes`, `--expires-days`,
+  `--device-name`), which prints a verification URL and user code and saves
+  credentials automatically without copying tokens by hand. Alternatively,
+  direct the user to create a token under **Account > Access tokens** and use
+  `auth setup` / `auth login --token-file`. Automation can use `MOONHUB_SERVER`
+  and `MOONHUB_TOKEN` from the agent's secret store.
 - Never ask the user to paste a token into chat, a prompt, or repository files.
   Do not print token values. HTTPS is required by default. Use `--allow-http`
   only for a trusted local development server when the user requests it.
