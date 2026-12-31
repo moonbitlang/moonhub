@@ -80,7 +80,8 @@ COPY --from=base /opt/moonhub-storage/node_modules /app/moonhub_server/storage/s
 RUN chmod -R a+rX /app/db \
     && chmod a+rx /app /app/moonhub_server /app/moonhub_server/storage /app/moonhub_server/storage/s3 \
     && chmod a+r /app/moonhub_server/storage/s3/*.mjs
-COPY deploy/postgres-client.cjs /app/deploy/postgres-client.cjs
+COPY --chmod=644 deploy/postgres-client.cjs deploy/pr-sha-inventory.cjs /app/deploy/
+COPY --chmod=644 scripts/pr-sha-refs.py /app/scripts/
 COPY --from=base /opt/moonhub-deploy/node_modules /app/deploy/node_modules
 COPY deploy/sshd_config /etc/ssh/moonhub_sshd_config
 COPY --chmod=755 deploy/entrypoint.sh /usr/local/bin/moonhub-entrypoint

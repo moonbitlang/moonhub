@@ -25,7 +25,7 @@ async test "baseline projects discussion targets and preserves notification read
     #|  title,
     #|  source_branch,
     #|  target_branch,
-    #|  current_version
+    #|  range_activity_id
     #|)
     #|VALUES (1, 1, 1, 1, 'Upgrade', 'source', 'master', 1);
     #|

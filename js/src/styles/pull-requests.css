@@ -254,8 +254,13 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   .mr-merge-summary { padding-inline: 12px; }
 }
 
-/* PR commit history and Files changed own their content width. */
-.mr-workspace[data-view="commits"], .mr-workspace[data-view="changes"] {
+.mr-range-summary { overflow-wrap: anywhere; }
+.mr-range-actions { margin: 12px 0; flex-wrap: wrap; }
+.mr-range-actions form { flex-wrap: wrap; margin-block: 10px; align-items: end; }
+.mr-range-actions input { width: min(42ch, 100%); font-family: var(--font-mono); }
+
+/* Commits, Checks and Files changed own their content width. */
+.mr-workspace[data-view="commits"], .mr-workspace[data-view="checks"], .mr-workspace[data-view="changes"] {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }

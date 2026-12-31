@@ -31,7 +31,7 @@ fn branch_protection_command() -> @argparse.Command {
           @argparse.OptionArg(
             "rules-file",
             required=true,
-            about="JSON with required_approvals, allow_self_approval and required_checks.",
+            about="JSON with required_approvals, allow_self_approval, required_checks and optional dismiss_stale_approvals, require_last_push_approval and check_policy (candidate, strict, loose).",
           ),
         ],
       ),
@@ -107,7 +107,7 @@ async fn run_branch_protection(
     }
     for item in list.items {
       println(
-        "\{terminal_text(item.branch)}\tapprovals: \{item.required_approvals.0}\tallow self-approval: \{item.allow_self_approval}",
+        "\{terminal_text(item.branch)}\tapprovals: \{item.required_approvals.0}\tallow self-approval: \{item.allow_self_approval}\tdismiss stale approvals: \{item.dismiss_stale_approvals}\trequire latest push approval: \{item.require_last_push_approval}\tcheck policy: \{terminal_text(item.check_policy)}",
       )
       for check in item.required_checks {
         let selector = check.selector()

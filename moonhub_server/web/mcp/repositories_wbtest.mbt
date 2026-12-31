@@ -111,7 +111,7 @@ async test "MCP repository content tools all support read tokens" {
       pool, scope, dir, alice, "Read MR source", "", "feature/review", "master",
       false,
     )
-    let sha = @collaboration.merge_revision(pool, mr).source_sha
+    let sha = @collaboration.current_comparison(mr).source_sha
     let (_, waited) = mcp_tool(
       port,
       reader,
@@ -120,7 +120,8 @@ async test "MCP repository content tools all support read tokens" {
         "repository": Json("alice/demo"),
         "number": Json(mr.number.to_string()),
         "timeout": Json("1"),
-        "version": Json(mr.version.to_string()),
+        "sha": Json(mr.head_sha.unwrap()),
+        "target": Json(mr.target),
       },
     )
     assert_true(
@@ -142,7 +143,8 @@ async test "MCP repository content tools all support read tokens" {
       {
         "repository": Json("alice/demo"),
         "number": Json(mr.number.to_string()),
-        "version": Json((mr.version + 1L).to_string()),
+        "sha": Json(base),
+        "target": Json("master"),
       },
     )
     assert_true(
@@ -151,7 +153,7 @@ async test "MCP repository content tools all support read tokens" {
         "result": {
           "isError": True,
           "structuredContent": {
-            "error": { "code": String("stale_version"), .. },
+            "error": { "code": String("stale_head"), .. },
             ..
           },
           ..

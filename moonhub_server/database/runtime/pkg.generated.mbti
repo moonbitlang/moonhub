@@ -1094,7 +1094,8 @@ pub struct MatrixGroup {
 
 pub struct MergeCheckContext {
   number : Int64
-  version : Int64
+  merge_base_sha : String
+  target_branch : String
   source_sha : String
   target_sha : String
 }

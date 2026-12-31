@@ -20,9 +20,16 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
     )
     @collaboration.submit_merge_review(
       pool,
+      scope,
+      dir,
       admin,
-      mr,
-      1L,
+      mr.number,
+      {
+        head_sha: mr.head_sha.unwrap(),
+        target: mr.target,
+        merge_base_sha: mr.merge_base_sha.unwrap(),
+        check_generation: mr.check_generation,
+      },
       RequestChanges("Review concern"),
     )
     let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id.to_string()
@@ -168,11 +175,11 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
     )
     ignore(@test_support.merge_test_commit(dir, "threads", base, "second\n"))
     let latest = @collaboration.refresh_merge_request(pool, scope, dir, mr)
-    assert_eq(latest.version, 2L)
+    assert_eq(latest.head_sha, Some(@gitops.branch_sha(dir, "threads")))
     let (replied, _) = @http_test.http_post_path_with_cookie(
       port,
       route + "/reply",
-      "csrf_token=\{token}&discussion=\{id}&version=1&body=%3Cscript%3Eold%3C%2Fscript%3E",
+      "csrf_token=\{token}&discussion=\{id}&body=%3Cscript%3Eold%3C%2Fscript%3E",
       cookie,
     )
     assert_eq(replied.code, 303)
@@ -195,7 +202,6 @@ async test "MR discussion API and browser enforce scopes state versions and CSRF
       result
       is {
         "discussion": {
-          "version": String("1"),
           "state_version": String("3"),
           "reply_count": String("2"),
           ..

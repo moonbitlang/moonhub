@@ -68,19 +68,16 @@ array of canonical decimal strings parsed from the description. This is the
 declaration, not a record of actual closures: entries may be missing or already
 closed. Read issue status/activity to confirm completion.
 
-When the declaration is nonempty, merge submission requires the MR's observed
-`edit_version` as well as its code `version`. Description edits do not change
-the code version; stale/missing metadata confirmation must not silently close
-newly declared issues. Browser merge forms send both values. CLI callers pass
-`--edit-version`, and API/MCP callers pass `edit_version`. MRs without closing
-directives retain the existing version-only merge interface; a supplied stale
-`edit_version` is always rejected.
+Every merge and queue jump requires the observed `edit_version`, even for an
+empty declaration. This prevents a later description edit from silently adding
+issue closures to an earlier confirmation. Browser forms include this value,
+CLI callers pass `--edit-version`, and API/MCP callers pass `edit_version`.
 
 ## Merge Requests
 
 Contributors create MRs between existing local branches with a single common
 ancestor. There is at most one open MR per source/target pair. MRs support draft,
-ready, closed, reopened and merged states, versioned comparison, discussion
+ready, closed, reopened and merged states, SHA comparisons, discussion
 threads, replies, resolve/reopen state, approval, requests for changes and review
 withdrawal. Authors cannot approve their own work unless the target branch
 explicitly permits self-approval; see [branch protection](#protection-and-concurrency).
@@ -106,15 +103,58 @@ must add the field. Use `None` for legacy data, `Some(Nullable(None))` for an
 unknown merger and `Some(Nullable(Some(user)))` for a known merger. Existing
 clients ignore the additional JSON key.
 
-Source and target commit IDs identify each comparison version. Branch updates
+All formal reviews (including a comment submitted as a review), merges and
+queue jumps must match the observed head SHA, target branch name, merge base
+and check generation. The generation distinguishes a return to the same
+source or target, a close and reopen, and a draft and ready cycle. Title and
+description changes leave the review range intact but require a new merge
+confirmation. Ordinary conversation comments need only a body.
+
+MoonHub compares the submitted values under the repository write lock,
+checks the saved comparison against Git and rechecks the original values
+under the MR row lock before writing. Queue authorization and job creation
+commit together. After a conflict, inspect the updated MR and diff before
+deciding again. A normal target advance permits a review once the comparison
+is current if the merge base stays the same. An explicitly selected
+historical target tip must still match.
+
+Source and target commit IDs identify each comparison. Branch updates
 schedule a background comparison for each affected open MR. The page keeps the
 saved comparison, discussion and checks available while the worker compares the
-latest branch tips. Reviews apply only to the saved version and require its SHAs
-to match the live branches. Inactive users and former contributors do not count
-toward approval. Internal refs under `refs/moonhub/` retain reviewed objects and
-are hidden from SSH clients. Draft and reopen transitions clear prior approvals.
+latest branch tips. Submitted reviews retain the head, merge base and target
+branch. Retargeting always dismisses approvals permanently. When the target
+advances and the head stays fixed, approvals survive an unchanged merge base.
+With stale dismissal enabled (the default), a different merge base requires
+an identical full diff. MoonHub compares hashes of the complete Git change
+lists including object IDs, paths, modes and submodules. If either list
+exceeds the size limit or the saved hash is missing, a changed merge base
+requires fresh approval. The [merge queue](merge-queue.md#queue-behavior)
+also applies this rule to changes introduced by earlier entries.
+Returning to an earlier head never restores a dismissed approval.
+Requests for changes continue to block until superseded or withdrawn.
+Comments preserve the last decision. The list and merge gate both
+exclude inactive users and former contributors. Draft and reopen transitions
+dismiss prior approvals.
 
-Diffs compare the merge base to the source. Mergeability is cached per version
+Conversation records each confirmed source push to an open PR, even if the
+comparison worker sees only the final tip of a sequence such as A → B → A.
+The entry names the pusher or deploy key and shows the original commit IDs.
+Deletion and restoration have separate entries. A push is labeled as a force
+push only when Git confirms that the previous tip is not an ancestor of the
+new one. A missing transaction acknowledgement triggers revalidation without
+attributing a push. Updates to the target alone create no source push entries.
+
+Push entries are audit records. An intermediate tip that was never compared,
+reviewed or used by a run may be garbage collected. Its full SHA stays visible
+in the timeline, without a link to a different comparison. Only a retained
+consumer can keep an object pinned or authorize reading it.
+
+Repository readers can fetch `refs/pull/<number>/head` and the prepared test
+commit at `refs/pull/<number>/merge`. Git rejects pushes to this namespace.
+Historical objects share internal `refs/moonhub/archive/<sha>` pins, hidden
+from HTTP and SSH clients.
+
+Diffs compare the merge base to the source. Mergeability is cached for the current comparison
 using Git's native merge algorithm. The worker prepares a commit from the saved
 tree and verifies the live branch tips and merge gate before publishing it. Resolve conflicts locally and push again.
 Required Pipeline
@@ -125,17 +165,17 @@ for a protected branch and choose merge commits, squash or rebase.
 
 Each comment starts a discussion; review decisions with a nonempty body also
 start one, without changing review semantics. Contributors can reply to current
-or historical revisions, including after an MR closes or merges. Replies remain
-on the original revision. Discussion authors, MR authors and team administrators
+or historical comparisons, including after an MR closes or merges. Replies remain
+on the original comparison. Discussion authors, MR authors and team administrators
 can resolve/reopen with an independent optimistic state version. Resolve state
 records its last actor/time and survives replies, source updates and comment
 deletion/restoration. Resolve never clears a changes-requested review, and
 unresolved discussions do not add a merge gate.
 
-Discussion filters and the unresolved count cover all MR revisions. Resolved
+Discussion filters and the unresolved count cover all MR comparisons. Resolved
 threads are collapsed in the overview with a root-text preview and stable ID;
 selecting a thread opens it. Deleted roots keep an explicit placeholder. Reply
-drafts are isolated by discussion and revision. The Web view uses native
+drafts are isolated by discussion and range. The Web view uses native
 disclosures and separator-based threads, with replies indented one level. Reply
 and resolve/reopen actions use CSRF-protected POST forms. Overview pages show
 at most 50 threads and the latest three replies per thread. Thread detail pages
@@ -150,7 +190,7 @@ and comment anchor. Discussion targets and read state persist without replaying
 notifications or mail at initialization.
 
 Inline code comments start the same discussions with an immutable anchor to a
-saved MR version and comparison: All changes or one commit, base/head object IDs,
+saved comparison. This includes the commit selection, base/head object IDs,
 old/new file paths, side, inclusive line range and saved code context. Select
 1–100 consecutive displayed lines on one side within one diff hunk, using the
 path on that side. Binary files, pure renames and positions without a displayed
@@ -159,10 +199,9 @@ an existing anchor. Replies, resolve/reopen and comment delete/restore retain
 the anchor and use the existing permissions and notification rules. Review and
 merge policy is unchanged.
 
-The Changes view shows code discussions for the exact selected version and
-comparison; the Discussion overview includes discussions across all revisions
-and comparisons. Notification and discussion links restore the historical
-Changes version and commit selection. The code-location link highlights the
+The Files changed view shows inline discussions at their displayed positions.
+The Discussion overview includes discussions across all comparisons.
+Notification and discussion links restore the historical range and commit selection. The code-location link highlights the
 anchored range. Saved context remains readable even after source updates; each
 selected code line is saved with up to 120 Unicode scalars plus an ellipsis
 when truncated.
@@ -174,7 +213,13 @@ form; Ctrl/Command+Enter also submits from the inline editor. Cancel or Escape
 closes the editor without clearing the draft. Nonempty drafts remain bound to
 their original location when another range is selected and survive file
 collapse. When session storage is available, drafts also survive reloads in the
-same browser tab for up to 24 hours, isolated by revision and comparison.
+same browser tab for up to 24 hours, isolated by user and comparison.
+Without JavaScript, open **Comment on a line range** in Files changed.
+Enter the file path on the selected side and the first and last line numbers.
+Use the same number twice for a single line. MoonHub validates the range
+against a Git hunk in the selected comparison or commit. If the location is
+invalid, correct it in the reopened form without retyping the comment.
+
 Discard draft explicitly clears the body before a different location can be
 used. The form submits the path, side, start line and end line. Validation
 errors retain the submitted location and body. Discussion threads appear below
@@ -192,33 +237,32 @@ content.
 
 Git output is bounded to 2 MiB with a 60-second operation timeout. Oversized diffs
 require local inspection instead of exhausting the server. The Commits view and
-Changes commit selector page through 100 commits at a time. Changes defaults to
-the entire selected version (merge base to source); selecting a commit compares
+Files changed commit selector page through 100 commits at a time. Files changed defaults to
+the current range (merge base to source); selecting a commit compares
 it with its first parent. Merge commits explicitly identify
 this first-parent comparison; parentless imported commits compare with the empty
-tree. Commit links from the MR remain in its Changes view, preserving the
-selected MR version and review context. A separate Commit details link opens the
-repository commit page. Selecting another MR version
-resets the commit selection to All changes.
+tree. Commit links from the MR remain in its Files changed view, preserving the
+selected range and review context. A separate Commit details link opens the
+repository commit page. Choose **All changes** to return to the full diff.
 
-The labeled Changes selector uses a URL-backed GET form. Long selected commit
+The labeled commit selector uses a URL-backed GET form. Long selected commit
 titles wrap within the existing workspace, including on mobile.
 
 Commit selection uses a full lowercase SHA and is validated against the saved
-version's source-minus-target ancestry, including commits beyond the first page.
-Commits outside that version are rejected even if they exist in the repository.
+comparison's source-minus-target ancestry, including commits beyond the first page.
+Commits outside that range are rejected even if they exist in the repository.
 Object IDs must name commits directly; annotated tag, tree and blob IDs are not
-accepted. Commit selectors and selected-commit headings use bounded previews
-(2048 UTF-8 bytes for subjects and 512 for author names, plus an ellipsis when
-truncated). Previews end at a complete Unicode scalar; stored Git data is unchanged.
+accepted. Git metadata previews retain up to 2048 UTF-8 bytes for subjects
+and 512 for author names. The PR commit list and selector show up to 128
+Unicode scalars per subject, adding an ellipsis when truncated. Stored Git
+data is unchanged.
 Metadata is drained as a stream, so large subjects do not block a small diff.
 Historical comparison URLs remain tied to the saved objects after branch updates
-or force pushes. Reviews still apply to the entire MR version, not the selected
-commit. Diffs use the existing renderer, with large files initially collapsed.
+or force pushes. Reviews cover the full reviewed range. Diffs use the existing renderer, with large files initially collapsed.
 
 ## Review Requests and Notifications
 
-Authors and administrators can request version-bound reviews from active
+Authors and administrators can request reviews from active
 contributors. Inbox combines unread updates, pending reviews and assigned Issues.
 Participants may unsubscribe from ordinary updates and opt in to email. See
 [notification behavior and upgrade requirements](notifications.md).
@@ -231,8 +275,8 @@ and deletion, including administrator pushes. Seed a branch before protecting
 it. Rules require zero or one approval. By default, authors cannot approve their
 own MRs. A team owner or administrator can enable **Allow authors to approve
 their own merge requests** for an exact protected target branch. Author approvals
-then count toward that branch's requirement, subject to the same current-version
-and contributor-access checks as other approvals. Disabling the option immediately
+then count toward that branch's requirement, subject to the same reviewed range
+and contributor access checks as other approvals. Disabling the option immediately
 excludes existing author approvals, including from queued merges. Authors can
 still only comment or approve; requests for changes and review withdrawal remain
 available only to other reviewers. This does not grant merge or CI execution
@@ -241,10 +285,19 @@ when upgrading. Unprotected branches require no approval, but current requests
 for changes still block merging. Existing branches are not protected
 automatically. Protection rule changes are recorded in `repository_audit`.
 
+Turn off **Dismiss approvals when changes differ** to allow approvals on
+previous changes to stand. Dismissed decisions stay dismissed. **Require
+approval from someone other than the latest pusher** is independent and off by
+default. When enabled it requires one approval after the latest source push,
+even when the ordinary minimum is zero. The reviewer must differ from the
+authenticated pusher. A deploy key, an unconfirmed transaction or a branch
+without recorded push provenance requires a new user push followed by review.
+Git author and committer fields never establish push identity.
+
 Rules can also name required workflow paths. The target branch's protection
 policy selects required paths; workflow content and execution use the pinned
 merged source/target candidate. Every required check must
-succeed for the current MR version and policy generation before merging.
+succeed for the current comparison and policy generation before merging.
 Execution authorization is separate from code-review approval; ordinary
 contributors cannot automatically execute new source revisions.
 
@@ -274,14 +327,24 @@ Missing or non-executable hooks fail closed. Docker installs both automatically.
 
 ## Recovery
 
-Before modifying Git, the job records its actor, selected version and proposed
-commit. One Git ref transaction verifies the source, compares-and-swaps the
-target and creates a receipt under `refs/moonhub/merges/`. PostgreSQL is then marked
-merged. On restart the receipt reconciles the job even if later pushes moved the
-target. A receipt mismatch fails closed for operator inspection. Stale refs,
+Before modifying Git, the job records its actor, expected head, target, proposed
+commit and publication order. One Git ref transaction verifies the source,
+compares-and-swaps the target and creates a receipt under `refs/moonhub/merges/`.
+The worker then records the merge in PostgreSQL. On restart the receipt
+reconciles the job even if later pushes moved the target. A receipt mismatch
+fails closed for operator inspection. Stale refs,
 conflicts, deleted branches and revoked merge/review permissions fail without
 advancing the target. Failed jobs can be retried after refreshing and addressing
-the cause; duplicate merge submissions are rejected.
+the cause. Duplicate merge submissions are rejected.
+
+Direct merges and queue batches reserve publication order from the PostgreSQL
+ref event sequence. Branch pushes, deletions, restorations, deploy key writes
+and unconfirmed updates also receive an order, even when CI is disabled.
+Recovery completes the merge, closes linked issues and records history once.
+The merge's pipeline event keeps its reserved position. Only a newer update
+can replace the latest pusher or invalidate reviews and workflow grants on
+PRs using that branch as their source. This holds even if later pushes bring
+the branch back to the merge SHA.
 
 Back up the database and repositories together before upgrades. Restoring only
 one side can invalidate recovery receipts and review history. No destructive

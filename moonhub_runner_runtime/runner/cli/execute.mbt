@@ -9,6 +9,12 @@ pub fn command() -> @argparse.Command {
     "runner",
     options=[
       @argparse.OptionArg(
+        "local-actions",
+        long="local-actions",
+        requires=["unsafe-local"],
+        about="Directory with node, node20 and runtime.mjs for --unsafe-local only.",
+      ),
+      @argparse.OptionArg(
         "server",
         long="server",
         about="MoonHub server URL, required to run an assignment.",
@@ -71,8 +77,28 @@ pub fn command() -> @argparse.Command {
 
 ///|
 pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
+  let paths = options.values.get("local-actions").map(p => p[0])
+  if paths is Some(_) {
+    guard execution_mode(options) is UnsafeLocal else {
+      raise @runner.InvalidConfiguration(
+        "--local-actions requires --unsafe-local",
+      )
+    }
+  }
+  let action_node = paths.map(p => p + "/node")
+  let action_node20 = paths.map(p => p + "/node20")
+  // Node resolves the script URL before comparing it with the CLI entry point.
+  let action_runtime = match paths {
+    Some(dir) => Some(@fs.realpath(dir + "/runtime.mjs"))
+    None => None
+  }
+  let probe = @runner.environment_probe(
+    action_node?,
+    action_node20?,
+    action_runtime?,
+  )
   if options.flags.get("probe-environment").unwrap_or(false) {
-    println(ToJson::to_json(@runner.environment_probe()).stringify())
+    println(ToJson::to_json(probe).stringify())
     return 0
   }
   let mode = execution_mode(options)
@@ -91,7 +117,7 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
     @json.parse(@fs.read_file(path).text()),
   )
   guard assignment.version == @runner_protocol.assignment_version &&
-    assignment.job.supported_by(@runner.environment_probe().capabilities) else {
+    assignment.job.supported_by(probe.capabilities) else {
     raise @runner.InvalidConfiguration(
       "assignment requires unsupported runner features",
     )
@@ -112,14 +138,21 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
   })
   let token = @utf8.decode(Bytes::from_array(bytes))
   @signal.set_global_cancellation_signals([SIGINT, SIGTERM, SIGHUP, SIGBREAK])
-  let report = @runner.run(assignment, token, {
-    server: cli_value(options, "server"),
-    workspace: cli_value(options, "workspace"),
-    launcher: cli_value(options, "launcher"),
-    allow_http: options.flags.get("allow-http").unwrap_or(false),
-    mode,
-    heartbeat_ms: 5000,
-  })
+  let report = @runner.run(
+    assignment,
+    token,
+    {
+      server: cli_value(options, "server"),
+      workspace: cli_value(options, "workspace"),
+      launcher: cli_value(options, "launcher"),
+      allow_http: options.flags.get("allow-http").unwrap_or(false),
+      mode,
+      heartbeat_ms: 5000,
+    },
+    action_node?,
+    action_node20?,
+    action_runtime?,
+  )
   println(ToJson::to_json(report).stringify())
   if !report.reported {
     2

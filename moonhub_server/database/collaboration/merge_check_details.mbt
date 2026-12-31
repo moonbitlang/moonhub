@@ -36,31 +36,62 @@ fn decode_details(row : @pgclient.Row) -> Details raise {
 pub async fn details(
   client : @database.Database,
   merge_id : Int64,
-  version : Int64,
+  head : String,
+  tip : String,
+  target : String,
+  base : String,
   use_rules : Bool,
 ) -> Array[Details] {
   let sql =
     // language = SQL
+    #|WITH request AS (
+    #|  SELECT id, check_generation, $6::boolean AS live
+    #|  FROM merge_request WHERE id=$1
+    #|), selected AS (
+    #|  SELECT id FROM merge_check
+    #|  WHERE merge_request_id=$1 AND active AND head_sha=$2 AND target_sha=$3 AND target_branch=$4 AND merge_base_sha=$5
+    #|    AND generation=(SELECT check_generation FROM request WHERE live)
+    #|  UNION ALL
+    #|  SELECT max(id) FROM merge_check
+    #|  WHERE merge_request_id=$1 AND head_sha=$2 AND target_sha=$3 AND target_branch=$4 AND merge_base_sha=$5
+    #|    AND NOT (SELECT live FROM request)
+    #|  GROUP BY workflow_path
+    #|)
     #|SELECT c.*, r.id AS run_id, r.number AS linked_run_number, r.workflow_name,
-    #|  r.commit_sha
-    #|FROM merge_check c
+    #|  COALESCE(c.candidate_sha,r.commit_sha) AS commit_sha
+    #|FROM selected s JOIN merge_check_result c ON c.id=s.id
     #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|LEFT JOIN pipeline_current_run r ON r.merge_check_id = c.id
+    #|LEFT JOIN pipeline_current_run r ON (r.merge_check_id = c.id OR COALESCE(r.public_run_id,r.id) = c.head_run_id)
     #|  AND r.number = c.run_number
     #|  AND r.repository_id = m.repository_id
-    #|WHERE m.id = $1
-    #|  AND c.version = $2
-    #|  AND c.generation = CASE
-    #|    WHEN $3 AND c.version = m.current_version THEN m.check_generation
-    #|    ELSE (
-    #|      SELECT MAX(n.generation)
-    #|      FROM merge_check n
-    #|      WHERE n.merge_request_id = c.merge_request_id
-    #|        AND n.version = c.version
-    #|    )
-    #|  END
     #|ORDER BY c.workflow_path
   client
-  .query_all(sql, params=[merge_id, version, use_rules])
+  .query_all(sql, params=[merge_id, head, tip, target, base, use_rules])
   .map(decode_details)
+}
+
+///|
+pub async fn merge_check_history(
+  client : @database.Database,
+  repository_id : @ids.RepositoryId,
+  merge_id : Int64,
+) -> Array[(String, String, Int64)] {
+  let sql =
+    // language = SQL
+    #|SELECT DISTINCT r.commit_sha, r.workflow_path, r.number
+    #|FROM merge_check c
+    #|JOIN pipeline_run r ON r.repository_id = $1 AND r.workflow_path = c.workflow_path
+    #|  AND (r.merge_check_id = c.id OR COALESCE(r.public_run_id, r.id) = c.head_run_id)
+    #|WHERE c.merge_request_id = $2
+    #|ORDER BY r.number DESC
+    #|LIMIT 30
+  client
+  .query_all(sql, params=[repository_id.0, merge_id])
+  .map(row => {
+    (
+      row.get_name("commit_sha"),
+      row.get_name("workflow_path"),
+      row.get_name("number"),
+    )
+  })
 }

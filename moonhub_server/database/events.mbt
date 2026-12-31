@@ -125,7 +125,7 @@ pub(all) struct MergeSnapshot {
   body : String
   state : String
   draft : Bool
-  version : String
+  merge_base_sha : @v1.Nullable[String]
   source_branch : String
   target_branch : String
   merged_sha : @v1.Nullable[String]
@@ -138,7 +138,7 @@ pub(all) struct MergeSnapshot {
 pub(all) struct MergeActivity {
   id : String
   body : String
-  version : String
+  head_sha : @v1.Nullable[String]
   discussion_id : @v1.Nullable[String]
 }
 
@@ -159,7 +159,7 @@ pub(all) struct ReviewRequestEvent {
 #derive(FromJson)
 pub(all) struct ReviewTarget {
   number : String
-  version : String
+  head_sha : @v1.Nullable[String]
 }
 
 ///|

@@ -152,7 +152,7 @@ test "response contract for IssueDetail" {
 test "response contract for Reviewer" {
   check_response(
     (
-      #|{"id":"1","display_name":"Alice","pending":true,"version":"0"}
+      #|{"id":"1","display_name":"Alice","pending":true,"request_round":"1"}
     ),
     value => (decode(value) : @v1.Reviewer?),
   )
@@ -162,7 +162,7 @@ test "response contract for Reviewer" {
 test "response contract for CompactMergeRequest" {
   check_response(
     (
-      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false}
+      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","draft":false,"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"comparison_state":"pending","merge_base_sha":null,"check_generation":"1","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false}
     ),
     value => (decode(value) : @v1.CompactMergeRequest?),
   )
@@ -172,7 +172,7 @@ test "response contract for CompactMergeRequest" {
 test "response contract for MergeRequestDetail" {
   check_response(
     (
-      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false,"source_sha":null,"reviewers":[],"review_candidates":[],"unresolved_discussions":"0"}
+      #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","draft":false,"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"comparison_state":"pending","merge_base_sha":null,"check_generation":"1","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[],"checks":[],"has_more":false,"reviewers":[],"review_candidates":[],"unresolved_discussions":"0"}
     ),
     value => (decode(value) : @v1.MergeRequestDetail?),
   )
@@ -192,7 +192,7 @@ test "response contract for DiscussionList" {
 test "response contract for DiscussionCreated" {
   check_response(
     (
-      #|{"discussion":{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"}}
+      #|{"discussion":{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"}}
     ),
     value => (decode(value) : @v1.DiscussionCreated?),
   )
@@ -202,7 +202,7 @@ test "response contract for DiscussionCreated" {
 test "response contract for DiscussionChanged" {
   check_response(
     (
-      #|{"discussion":{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"},"reply_id":null}
+      #|{"discussion":{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"},"reply_id":null}
     ),
     value => (decode(value) : @v1.DiscussionChanged?),
   )
@@ -368,7 +368,7 @@ test "patch content and flattened metadata" {
   )
   check_response(
     (
-      #|{"version":"1","source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"patch":"example"}
+      #|{"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"patch":"example"}
     ),
     value => (decode(value) : @v1.DiffResponse[@v1.PatchContent]?),
   )

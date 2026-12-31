@@ -1,7 +1,7 @@
 ///|
-pub async fn set_revision(
+pub async fn record_comparison_event(
   tx : @database.DbTransaction,
-  version : Int64,
+  range_activity_id : Int64,
   source_changed : Bool,
   merge_id : Int64,
 ) -> Int32 {
@@ -9,7 +9,7 @@ pub async fn set_revision(
     // language = SQL
     #|UPDATE merge_request
     #|SET
-    #|  current_version = $1,
+    #|  range_activity_id = $1,
     #|  workflow_event = CASE
     #|    WHEN $2 AND workflow_event_pending = FALSE THEN 'synchronize'
     #|    ELSE workflow_event
@@ -18,37 +18,35 @@ pub async fn set_revision(
     #|  checks_poll_after = 0,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $3
-  tx.execute(sql, params=[version, source_changed, merge_id])
+  tx.execute(sql, params=[range_activity_id, source_changed, merge_id])
 }
 
 ///|
-pub async fn insert_revision(
+pub async fn reserve_range_activity(tx : @database.DbTransaction) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT nextval(pg_get_serial_sequence('merge_activity','id')) AS id
+  tx.query_one(sql).get_name("id")
+}
+
+///|
+pub async fn save_comparison(
   tx : @database.DbTransaction,
   merge_id : Int64,
-  version : Int64,
-  target_branch : String,
   source_sha : String,
   target_sha : String,
   base_sha : String,
   merge_tree : String,
   block_reason : String,
+  review_diff_hash : String?,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_revision (
-    #|  merge_request_id,
-    #|  version,
-    #|  target_branch,
-    #|  source_sha,
-    #|  target_sha,
-    #|  base_sha,
-    #|  merge_tree,
-    #|  block_reason
-    #|)
-    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    #|UPDATE merge_request SET head_sha=$2, target_sha=$3, merge_base_sha=$4,
+    #|  merge_tree_sha=NULLIF($5, ''), block_reason=$6, test_merge_sha=NULL, review_diff_hash=$7
+    #|WHERE id=$1
   tx.execute(sql, params=[
-    merge_id, version, target_branch, source_sha, target_sha, base_sha, merge_tree,
-    block_reason,
+    merge_id, source_sha, target_sha, base_sha, merge_tree, block_reason, review_diff_hash,
   ])
 }
 
@@ -138,18 +136,16 @@ pub async fn insert_merge(
 }
 
 ///|
-pub async fn discard_merge(
-  client : @database.Database,
+// Preview under the repository lock so the journal can precede creation.
+// next_merge allocates and checks this number inside the creation transaction.
+pub async fn proposed_number(
+  pool : @database.Database,
   repository_id : @domain.RepositoryId,
-  number : Int64,
-) -> Int32 {
+) -> Int64 {
   let sql =
     // language = SQL
-    #|DELETE FROM merge_request
-    #|WHERE repository_id = $1
-    #|  AND number = $2
-    #|  AND current_version = 0
-  client.execute(sql, params=[repository_id.0, number])
+    #|SELECT COALESCE((SELECT last_number FROM merge_request_counter WHERE scope_id=$1),0)+1 AS number
+  pool.query_one(sql, params=[repository_id.0]).get_name("number")
 }
 
 ///|
@@ -187,11 +183,11 @@ pub async fn retarget(
   target : String,
   title : String,
   description : String,
-  version : Int64,
+  range_activity_id : Int64,
   changed : Bool,
   merge_id : Int64,
   expected : @ids.MergeEditVersion,
-  source_version : Int64,
+  previous_head : String?,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -200,7 +196,7 @@ pub async fn retarget(
     #|  target_branch = $1,
     #|  title = $2,
     #|  description = $3,
-    #|  current_version = $4,
+    #|  range_activity_id = $4,
     #|  edit_version = edit_version + 1,
     #|  check_generation = check_generation + 1,
     #|  checks_poll_after = 0,
@@ -212,7 +208,7 @@ pub async fn retarget(
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $6
     #|  AND edit_version = $7
-    #|  AND current_version = $8
+    #|  AND head_sha IS NOT DISTINCT FROM $8
     #|  AND status = 'open'
     #|  AND NOT EXISTS (
     #|    SELECT 1
@@ -224,11 +220,11 @@ pub async fn retarget(
     target,
     title,
     description,
-    version,
+    range_activity_id,
     changed,
     merge_id,
     expected.0,
-    source_version,
+    previous_head,
     merge_id,
   ])
 }
@@ -331,16 +327,22 @@ pub async fn advance_edit(
 }
 
 ///|
-pub async fn clear_reviews(
+pub async fn dismiss_approvals(
   tx : @database.DbTransaction,
   merge_id : Int64,
+  reason : String,
+  only_stale~ : Bool = false,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|DELETE FROM merge_review
-    #|WHERE merge_request_id = $1
-    #|  AND decision = 'approved'
-  tx.execute(sql, params=[merge_id])
+    #|INSERT INTO merge_review (merge_request_id, user_id, commit_sha, merge_base_sha,
+    #|  target_branch, decision, dismissal_reason)
+    #|SELECT d.merge_request_id, d.user_id, d.commit_sha, d.merge_base_sha,
+    #|  d.target_branch, 'dismissed', $2
+    #|FROM merge_review_status d
+    #|WHERE d.merge_request_id = $1 AND d.decision = 'approved'
+    #|  AND (NOT $3 OR NOT d.range_valid)
+  tx.execute(sql, params=[merge_id, reason, only_stale])
 }
 
 ///|
@@ -430,17 +432,20 @@ pub async fn submit_review(
   tx : @database.DbTransaction,
   merge_id : Int64,
   actor_id : @domain.UserId,
-  version : Int64,
   decision : String,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_review (merge_request_id, user_id, version, decision)
-    #|VALUES ($1, $2, $3, $4)
-    #|ON CONFLICT (merge_request_id, user_id) DO UPDATE
-    #|SET version = excluded.version,
-    #|  decision = excluded.decision
-  tx.execute(sql, params=[merge_id, actor_id.0, version, decision])
+    #|INSERT INTO merge_review (merge_request_id, user_id, commit_sha, merge_base_sha,
+    #|  target_branch, decision, dismissed_by, dismissal_reason, review_diff_hash, push_key)
+    #|SELECT m.id, $2, m.head_sha, m.merge_base_sha, m.target_branch,
+    #|  CASE $3 WHEN 'withdrawn' THEN 'dismissed' WHEN 'comment' THEN 'commented' ELSE $3 END,
+    #|  CASE WHEN $3 = 'withdrawn' THEN $2::bigint END,
+    #|  CASE WHEN $3 = 'withdrawn' THEN 'withdrawn' END, m.review_diff_hash, p.source_key
+    #|FROM merge_request m
+    #|LEFT JOIN repository_last_push p ON p.repository_id=m.repository_id AND p.branch=m.source_branch
+    #|WHERE m.id = $1 AND m.head_sha IS NOT NULL
+  tx.execute(sql, params=[merge_id, actor_id.0, decision])
 }
 
 ///|
@@ -456,47 +461,15 @@ fn decode_decision(row : @pgclient.Row) -> Decision raise {
 ///|
 pub async fn decisions(
   client : @database.Database,
-  team_id : Int64,
-  merge_id : Int64,
-  version : Int64,
-  author_id : @domain.UserId,
   repository_id : @domain.RepositoryId,
-  target : String,
+  merge_id : Int64,
 ) -> Array[Decision] {
   let sql =
     // language = SQL
-    #|SELECT r.decision
-    #|FROM merge_review AS r
-    #|JOIN "user" AS u ON u.id = r.user_id
-    #|LEFT JOIN team_member AS tm ON tm.user_id = u.id
-    #|  AND tm.team_id = $1
-    #|WHERE r.merge_request_id = $2
-    #|  AND r.version = $3
-    #|  AND (
-    #|    u.id <> $4
-    #|    OR (
-    #|      r.decision = 'approved'
-    #|      AND EXISTS (
-    #|        SELECT 1
-    #|        FROM branch_rule b
-    #|        WHERE b.repository_id = $5
-    #|          AND b.branch = $6
-    #|          AND b.allow_self_approval = TRUE
-    #|      )
-    #|    )
-    #|  )
-    #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))
-  client
-  .query_all(sql, params=[
-    team_id,
-    merge_id,
-    version,
-    author_id.0,
-    repository_id.0,
-    target,
-  ])
-  .map(decode_decision)
+    #|SELECT d.decision
+    #|FROM merge_effective_review d
+    #|WHERE d.repository_id = $1 AND d.merge_request_id = $2
+  client.query_all(sql, params=[repository_id.0, merge_id]).map(decode_decision)
 }
 
 ///|
@@ -528,7 +501,7 @@ pub async fn approvals(
 ) -> Approvals? {
   let sql =
     // language = SQL
-    #|SELECT required_approvals
+    #|SELECT CASE WHEN require_last_push_approval THEN 1 ELSE required_approvals END AS required_approvals
     #|FROM branch_rule
     #|WHERE repository_id = $1
     #|  AND branch = $2
@@ -571,24 +544,36 @@ pub async fn queue_enabled(
 ///|
 pub async fn enqueue_job(
   tx : @database.DbTransaction,
-  merge_id : Int64,
+  mr : MergeRequest,
   actor_id : @domain.UserId,
-  version : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_job (merge_request_id, actor_id, version)
-    #|VALUES ($1, $2, $3)
+    #|INSERT INTO merge_job (merge_request_id, actor_id)
+    #|SELECT id, $2 FROM merge_request
+    #|WHERE id = $1 AND head_sha = $3 AND target_branch = $4 AND edit_version = $5 AND check_generation = $6
     #|ON CONFLICT (merge_request_id) DO UPDATE
     #|SET
     #|  actor_id = excluded.actor_id,
-    #|  version = excluded.version,
+    #|  job_id = DEFAULT,
+    #|  expected_head_sha = excluded.expected_head_sha,
+    #|  expected_target_branch = excluded.expected_target_branch,
+    #|  expected_edit_version = excluded.expected_edit_version,
+    #|  expected_push_key = excluded.expected_push_key,
+    #|  publication_target_sha = NULL, publication_order = NULL,
     #|  status = 'pending',
     #|  result_sha = NULL,
     #|  last_error = NULL,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE merge_job.status = 'failed'
-  tx.execute(sql, params=[merge_id, actor_id.0, version])
+  tx.execute(sql, params=[
+    mr.id,
+    actor_id.0,
+    mr.head_sha,
+    mr.target,
+    mr.edit_version.0,
+    mr.check_generation,
+  ])
 }
 
 ///|

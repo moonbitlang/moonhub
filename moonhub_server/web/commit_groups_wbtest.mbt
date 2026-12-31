@@ -41,10 +41,15 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
         pool, scope, dir, actor, "Commit groups", "", "ux", "master", false,
       ),
     )
+    let reviewed = @collaboration.require_merge_request(pool, scope, 1L)
+    let (coords, _) = @repo_test.review_coords(
+      @collaboration.current_comparison(reviewed),
+      reviewed.check_generation,
+    )
     let detail = "/alice/demo/merge-requests/1"
     let (_, html) = @http_test.http_get_path_with_cookie(
       port,
-      detail + "?tab=commits&version=1",
+      detail + "?tab=commits&\{coords}",
       cookie,
     )
     assert_true(html.contains("Committed by Committer"))
@@ -88,7 +93,6 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
     assert_true(!html.contains("Source tip"))
     assert_true(!html.contains("Target tip"))
     ignore(@test_support.merge_test_commit(dir, "ux", parent, "new version\n"))
-
     ignore(@db_test.poll_comparison(pool, 1L))
     assert_true(
       @collaboration.refresh_next_merge_request(
@@ -99,10 +103,10 @@ async test "PR commit groups show only subjects with UTC committer dates and sco
     )
     let (_, old) = @http_test.http_get_path_with_cookie(
       port,
-      detail + "?tab=commits&version=1",
+      detail + "?tab=commits&\{coords}",
       cookie,
     )
-    assert_true(old.contains("Viewing an older version"))
+    assert_true(old.contains("Viewing a saved comparison"))
     assert_true(old.contains("commit=\{commits[0]}&amp;commit_page=1"))
   })
 }

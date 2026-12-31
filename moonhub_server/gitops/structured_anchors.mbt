@@ -34,12 +34,14 @@ pub async fn DiffExecutor::validate_anchor(
     comparison.base_sha,
     comparison.head_sha,
     page=selection.page,
+    object_mode=RawObjects,
   )
   let result = self.file(
     git_dir,
     manifest,
     selection.file_id,
     selection.options,
+    object_mode=RawObjects,
   ) catch {
     @domain.NotFound(_) =>
       raise @domain.StaleVersion(

@@ -202,6 +202,7 @@ async fn provision_repository(
         force_commit_graph=true,
       )
     }
+    @gitops.prepare_import_refs(stage, archive=true)
     @fs.write_file(
       "\{stage}/moonhub-provisioned",
       job.id.to_string(),
@@ -240,6 +241,7 @@ async fn provision_repository(
         message="repository data already exists and will not be overwritten",
       )
     }
+    @gitops.prepare_import_refs(destination, archive=true)
   } else {
     guard prepared else {
       raise @domain.BadRequest(

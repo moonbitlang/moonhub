@@ -81,6 +81,11 @@ async test "MR workflow settings and execution approval require current authoriz
       bob,
     )
     assert_eq(created.code, 303, msg=body)
+    let reviewed = @collaboration.require_merge_request(pool, scope, 1L)
+    let (coords, posted) = @repo_test.review_coords(
+      @collaboration.current_comparison(reviewed),
+      reviewed.check_generation,
+    )
     let detail = "/alice/demo/merge-requests/1"
     let (_, member_page) = @http_test.http_get_path_with_cookie(
       port, detail, bob,
@@ -101,7 +106,7 @@ async test "MR workflow settings and execution approval require current authoriz
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "csrf_token=\{member_csrf}&version=1",
+        "csrf_token=\{member_csrf}&\{posted}",
         bob,
       ).0.code,
       403,
@@ -117,7 +122,7 @@ async test "MR workflow settings and execution approval require current authoriz
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "version=1",
+        "\{posted}",
         alice,
       ).0.code,
       403,
@@ -125,7 +130,7 @@ async test "MR workflow settings and execution approval require current authoriz
     let (blocked, current) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/merge",
-      "csrf_token=\{manager_csrf}&version=1",
+      "csrf_token=\{manager_csrf}&\{posted}&edit_version=1",
       alice,
     )
     assert_eq(blocked.code, 400)
@@ -139,13 +144,13 @@ async test "MR workflow settings and execution approval require current authoriz
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "csrf_token=\{manager_csrf}&version=1",
+        "csrf_token=\{manager_csrf}&\{posted}",
         alice,
       ).0.code,
       303,
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
-    let checks_url = detail + "?tab=discussion&version=1"
+    let checks_url = detail + "?tab=discussion&\{coords}"
     let (_, queued) = @http_test.http_get_path_with_cookie(
       port, checks_url, alice,
     )
@@ -157,7 +162,7 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(run_page.contains("Pull request #1"))
     assert_true(
       run_page.contains(
-        "/alice/demo/merge-requests/1?tab=discussion&amp;version=1#pr-checks",
+        "/alice/demo/merge-requests/1?tab=checks&amp;\{@repo_test.escaped_coords(coords)}#pr-checks",
       ),
     )
     let run_url = "/alice/demo/pipelines/1"
@@ -210,7 +215,12 @@ async test "MR workflow settings and execution approval require current authoriz
     assert_true(rollup.contains(">Protocol fixture / coverage</span>"))
     assert_true(rollup.contains("data-state=\"missing\" data-tone=\"failed\""))
     assert_true(rollup.contains("#job-"))
-    assert_true(rollup.contains("?tab=discussion&amp;version=1#pr-checks"))
+    let ordinary = coords.split_once("&target_sha=").unwrap().0.to_owned()
+    assert_true(
+      rollup.contains(
+        "?tab=checks&amp;\{@repo_test.escaped_coords(ordinary)}#pr-checks",
+      ),
+    )
     assert_false(rollup.contains(rerun_label))
 
     let coordinator = @runtime.Coordinator::new(pool)
@@ -318,10 +328,10 @@ async test "MR workflow settings and execution approval require current authoriz
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/approve-checks",
-        "csrf_token=\{manager_csrf}&version=1",
+        "csrf_token=\{manager_csrf}&\{posted}",
         alice,
       ).0.code,
-      400,
+      409,
     )
     assert_true(
       @collaboration.refresh_next_merge_request(
@@ -332,10 +342,10 @@ async test "MR workflow settings and execution approval require current authoriz
     )
     let (_, historical) = @http_test.http_get_path_with_cookie(
       port,
-      detail + "?version=1",
+      detail + "?\{coords}",
       alice,
     )
-    assert_true(historical.contains("Viewing an older version"))
+    assert_true(historical.contains("Viewing a saved comparison"))
     assert_false(historical.contains(">Approve and run checks</button>"))
     assert_eq(
       @http_test.http_get_path_with_cookie(

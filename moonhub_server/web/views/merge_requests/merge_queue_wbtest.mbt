@@ -31,15 +31,54 @@ async test "branch protection and pull request forms configure, display and remo
       @collaboration.branch_rules(pool, scope)[0].merge_queue is Some(_),
     )
     let mr = @collaboration.create_merge_request(
-      pool, scope, dir, actor, "Queued pull request", "", "queued", "master", false,
+      pool,
+      scope,
+      dir,
+      actor,
+      "Queued pull request",
+      "",
+      "queued",
+      "master",
+      false,
+      authorize_checks=false,
     )
+    let (_, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/\{mr.number}"
     let (_, before) = @http_test.http_get_path_with_cookie(port, detail, alice)
     assert_true(before.contains("Add to merge queue"))
     let merge_csrf = @http_test.extract_attr(
       before, "name=\"csrf_token\"", "value=\"",
     )
-    let fields = "csrf_token=\{merge_csrf}&version=1&edit_version=1"
+    assert_eq(@db_test.execution_approval_count(pool), 0)
+    for action in ["merge", "jump-queue"] {
+      assert_eq(
+        @http_test.http_post_path_with_cookie(
+          port,
+          detail + "/" + action,
+          "csrf_token=\{merge_csrf}&\{posted}",
+          alice,
+        ).0.code,
+        400,
+      )
+      assert_eq(
+        @http_test.http_post_path_with_cookie(
+          port,
+          detail + "/" + action,
+          "csrf_token=\{merge_csrf}&\{posted}&edit_version=2",
+          alice,
+        ).0.code,
+        409,
+      )
+    }
+    assert_eq(@db_test.execution_approval_count(pool), 0)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, mr.number).job_status,
+      "",
+    )
+    assert_true(
+      @collaboration.merge_queue_items(pool, scope, Some(actor), "master").is_empty(),
+    )
+    let fields = "csrf_token=\{merge_csrf}&\{posted}&edit_version=1"
     assert_eq(
       @http_test.http_post_path_with_cookie(
         port,
@@ -49,6 +88,7 @@ async test "branch protection and pull request forms configure, display and remo
       ).0.code,
       303,
     )
+    assert_eq(@db_test.execution_approval_count(pool), 1)
     let (_, queue) = @http_test.http_get_path_with_cookie(
       port, "/alice/demo/merge-queue?branch=master", alice,
     )
@@ -74,8 +114,8 @@ async test "branch protection and pull request forms configure, display and remo
     assert_eq(
       @http_test.http_post_path_with_cookie(
         port,
-        detail + "/merge",
-        "csrf_token=\{merge_csrf}&version=1&edit_version=1",
+        detail + "/jump-queue",
+        "csrf_token=\{merge_csrf}&\{posted}&edit_version=1",
         alice,
       ).0.code,
       303,

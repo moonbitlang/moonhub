@@ -691,7 +691,9 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
     )
     let number = pipeline_number(req)
     let query = @runtime.merge_check_context(pool, actor, scope.repo, number)
-      .map(context => "?tab=discussion&version=\{context.version}#pr-checks")
+      .map(context => {
+        "?tab=discussion&base_sha=\{context.merge_base_sha}&head_sha=\{context.source_sha}&target=\{@web_context.url_escape_path(context.target_branch)}&target_sha=\{context.target_sha}#pr-checks"
+      })
       .unwrap_or("?tab=discussion#pr-checks")
     ignore(
       @pipeline.rerun_run(

@@ -55,6 +55,18 @@ pub fn diff_page(req : @moonback.Request) -> Int32 raise {
 pub fn diff_selection(
   form : Map[String, String],
 ) -> @gitops.DiffSelection? raise {
+  // The shared inline editor also posts ordinary Git ranges. Its unfilled
+  // MoonDiff fields carry no identity until a structured line is selected.
+  if [
+      "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments",
+      "ignore_tests",
+    ].all(key => form.get(key) == Some("")) &&
+    optional_form_value(form, "context_lines").unwrap_or(
+      @diff_protocol.context_lines.to_string(),
+    ) ==
+    @diff_protocol.context_lines.to_string() {
+    return None
+  }
   let page = form
     .get("diff_page")
     .map(value => {

@@ -134,29 +134,6 @@ pub impl @json.FromJson for Page with fn from_json(json, path) {
 }
 
 ///|
-#derive(Eq, Debug)
-pub struct RevisionVersion(Int64)
-
-///|
-pub impl ToJson for RevisionVersion with fn to_json(self) {
-  Json::string(self.0.to_string())
-}
-
-///|
-pub fn RevisionVersion::new(n : Int64) -> RevisionVersion raise Failure {
-  guard n >= 0L else { raise Failure::Failure("invalid RevisionVersion") }
-  RevisionVersion(n)
-}
-
-///|
-pub impl @json.FromJson for RevisionVersion with fn from_json(json, path) {
-  let n = @ids.decimal(json, path)
-  RevisionVersion::new(n) catch {
-    _ => raise path.error("invalid RevisionVersion")
-  }
-}
-
-///|
 pub type EditVersion = @ids.MergeEditVersion
 
 ///|

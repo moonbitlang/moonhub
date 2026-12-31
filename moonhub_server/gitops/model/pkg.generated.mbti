@@ -25,6 +25,16 @@ pub(all) struct DiffAnchor {
 pub fn DiffAnchor::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn DiffAnchor::to_json(Self) -> @json.Json
 
+#derive(Eq, @json.FromJson, @json.ToJson)
+pub(all) struct PullRefs {
+  head : String
+  merge : String
+  target : String
+  tree : String
+}
+pub fn PullRefs::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn PullRefs::to_json(Self) -> @json.Json
+
 // Type aliases
 
 // Traits

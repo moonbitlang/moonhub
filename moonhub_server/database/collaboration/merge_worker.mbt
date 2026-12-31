@@ -22,7 +22,9 @@ pub async fn mark_merged(
 pub async fn succeed_job(
   tx : @database.DbTransaction,
   merge_id : Int64,
-) -> Int32 {
+  sha : String,
+  actor : @domain.UserId,
+) -> Int64? {
   let sql =
     // language = SQL
     #|UPDATE merge_job
@@ -30,8 +32,12 @@ pub async fn succeed_job(
     #|  status = 'succeeded',
     #|  last_error = NULL,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE merge_request_id = $1
-  tx.execute(sql, params=[merge_id])
+    #|WHERE merge_request_id = $1 AND result_sha = $2 AND actor_id = $3
+    #|  AND status = 'running' AND publication_order IS NOT NULL
+    #|RETURNING publication_order
+  tx
+  .query_opt(sql, params=[merge_id, sha, actor.0])
+  .map(row => row.get_name("publication_order"))
 }
 
 ///|
@@ -153,28 +159,37 @@ pub async fn save_result(
   result : String,
   merge_id : Int64,
   actor : @domain.UserId,
-  version : Int64,
+  job_id : Int64,
+  target_sha : String,
   queued~ : Bool,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE merge_job
-    #|SET status = 'running', result_sha = $1,
+    #|SET status = 'running', result_sha = $1, publication_target_sha = $6,
+    #|  publication_order = nextval('repository_ref_event_id_seq'),
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE merge_request_id = $2 AND actor_id = $3 AND version = $4
+    #|WHERE merge_request_id = $2 AND actor_id = $3 AND job_id = $4
     #|  AND status = $5
     #|  AND EXISTS (SELECT 1 FROM merge_request m WHERE m.id = $2
-    #|    AND m.current_version = $4 AND m.status = 'open' AND NOT m.draft)
+    #|    AND m.head_sha = merge_job.expected_head_sha
+    #|    AND merge_job.expected_push_key IS NOT DISTINCT FROM (SELECT p.source_key
+    #|      FROM repository_last_push p WHERE p.repository_id=m.repository_id AND p.branch=m.source_branch)
+    #|    AND m.target_branch = merge_job.expected_target_branch
+    #|    AND m.edit_version = merge_job.expected_edit_version
+    #|    AND ($5 = 'pending' OR m.target_sha = $6)
+    #|    AND m.status = 'open' AND NOT m.draft)
   tx.execute(sql, params=[
     result,
     merge_id,
     actor.0,
-    version,
+    job_id,
     if queued {
       "pending"
     } else {
       "running"
     },
+    target_sha,
   ])
 }
 
@@ -205,7 +220,7 @@ pub async fn next_job(client : @database.Database) -> Job? {
     #|SELECT
     #|  j.merge_request_id,
     #|  j.actor_id,
-    #|  j.version,
+    #|  j.job_id,
     #|  r.id AS repository_id,
     #|  r.team_id,
     #|  r.name,
@@ -230,7 +245,11 @@ pub async fn next_job(client : @database.Database) -> Job? {
 ///|
 pub struct JobState {
   actor_id : @domain.UserId
-  version : Int64
+  job_id : Int64
+  expected_head_sha : String
+  expected_target_branch : String
+  expected_edit_version : Int64
+  push_current : Bool
   result_sha : String
 }
 
@@ -238,7 +257,11 @@ pub struct JobState {
 fn decode_jobstate(row : @pgclient.Row) -> JobState raise {
   {
     actor_id: @ids.Id::new(row.get_name("actor_id")),
-    version: row.get_name("version"),
+    job_id: row.get_name("job_id"),
+    expected_head_sha: row.get_name("expected_head_sha"),
+    expected_target_branch: row.get_name("expected_target_branch"),
+    expected_edit_version: row.get_name("expected_edit_version"),
+    push_current: row.get_name("push_current"),
     result_sha: row.get_name("result_sha"),
   }
 }
@@ -247,9 +270,11 @@ fn decode_jobstate(row : @pgclient.Row) -> JobState raise {
 pub async fn job(client : @database.Database, merge_id : Int64) -> JobState? {
   let sql =
     // language = SQL
-    #|SELECT actor_id, version, COALESCE(result_sha, '') AS result_sha
-    #|FROM merge_job
-    #|WHERE merge_request_id = $1
+    #|SELECT j.actor_id, j.job_id, j.expected_head_sha, j.expected_target_branch, j.expected_edit_version,
+    #|  COALESCE(j.result_sha, '') AS result_sha, j.expected_push_key IS NOT DISTINCT FROM p.source_key AS push_current
+    #|FROM merge_job j JOIN merge_request m ON m.id=j.merge_request_id
+    #|LEFT JOIN repository_last_push p ON p.repository_id=m.repository_id AND p.branch=m.source_branch
+    #|WHERE j.merge_request_id = $1
   client.query_opt(sql, params=[merge_id]).map(decode_jobstate)
 }
 

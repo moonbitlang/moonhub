@@ -27,13 +27,11 @@ pub async fn merge_event(
     #|  m.draft,
     #|  m.status,
     #|  m.source_branch,
-    #|  m.target_branch,
-    #|  v.source_sha,
-    #|  v.target_sha
+    #|  c.target_branch,
+    #|  c.head_sha AS source_sha,
+    #|  c.target_sha
     #|FROM merge_check c
     #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|JOIN merge_revision v ON v.merge_request_id = m.id
-    #|  AND v.version = c.version
     #|WHERE c.id = $1
   let row = tx.query_one(sql, params=[merge_check_id.0])
   {

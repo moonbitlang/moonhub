@@ -72,6 +72,7 @@ async test "native Git clones and pushes over TLS with repository authorization 
             (
               {
                 "port": port,
+                "gitDir": @fs.realpath(git_dir),
                 "read": read,
                 "write": write,
                 "collaboration": collaboration,

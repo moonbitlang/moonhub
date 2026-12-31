@@ -1,5 +1,5 @@
 ///|
-async test "review requests are versioned idempotent and separate from the merge gate" {
+async test "review requests are idempotent across source pushes and separate from the merge gate" {
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let alice = @identity.active_user_by_name(pool, "alice")
@@ -15,22 +15,30 @@ async test "review requests are versioned idempotent and separate from the merge
       pool, scope, git_dir, alice, "Review me", "", "review", "master", false,
     )
     for reviewer in [alice.id, bob.id] {
-      try request_merge_review(pool, alice, scope, mr, reviewer, 1L) catch {
+      try request_merge_review(pool, alice, scope, mr, reviewer) catch {
         @domain.BadRequest(_) => ()
         err => raise err
       } noraise {
         _ => fail("accepted author or outsider as reviewer")
       }
     }
-    request_merge_review(pool, alice, scope, mr, admin.id, 1L)
-    request_merge_review(pool, alice, scope, mr, admin.id, 1L)
+    request_merge_review(pool, alice, scope, mr, admin.id)
+    request_merge_review(pool, alice, scope, mr, admin.id)
     assert_eq(inbox_items(pool, admin, "unread", 1L).length(), 1)
     assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
     assert_eq(unread_notification_count(pool, alice), 0L)
     assert_eq(merge_review_counts(pool, scope, mr).0, 0L)
-    submit_merge_review(pool, admin, mr, 1L, Comment("A question"))
+    submit_merge_comment(pool, admin, mr, "A question")
     assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
-    submit_merge_review(pool, admin, mr, 1L, RequestChanges("Please fix"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      RequestChanges("Please fix"),
+    )
     assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
     assert_true(
       inbox_items(pool, alice, "unread", 1L)
@@ -38,7 +46,7 @@ async test "review requests are versioned idempotent and separate from the merge
       .any(item => item.kind == "changes_requested"),
     )
     assert_eq(merge_review_counts(pool, scope, mr).1, 1L)
-    request_merge_review(pool, alice, scope, mr, admin.id, 1L)
+    request_merge_review(pool, alice, scope, mr, admin.id)
     assert_eq(merge_review_counts(pool, scope, mr).1, 1L)
     let second = @test_support.merge_test_commit(
       git_dir, "review", first, "second\n",
@@ -55,20 +63,39 @@ async test "review requests are versioned idempotent and separate from the merge
       }),
     )
     let latest = require_merge_request(pool, scope, mr.number)
-    assert_eq(latest.version, 2L)
-    assert_eq(review_requests(pool, alice, scope, latest)[0].version.0, 2L)
+    assert_true(latest.range_activity_id != mr.range_activity_id)
+    assert_eq(
+      review_requests(pool, alice, scope, latest)[0].request_round.0,
+      2L,
+    )
     let count = unread_notification_count(pool, admin)
     ignore(refresh_merge_request(pool, scope, git_dir, latest))
     assert_eq(unread_notification_count(pool, admin), count)
-    try request_merge_review(pool, alice, scope, latest, admin.id, 1L) catch {
-      @domain.StaleVersion(_) => ()
-      err => raise err
-    } noraise {
-      _ => fail("accepted stale request")
-    }
-    submit_merge_review(pool, admin, latest, 2L, Approve(""))
+    // A pending request follows the reviewer and PR across pushes.
+    request_merge_review(pool, alice, scope, mr, admin.id)
+    assert_eq(
+      review_requests(pool, alice, scope, latest)[0].request_round.0,
+      2L,
+    )
+    assert_eq(unread_notification_count(pool, admin), count)
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      latest.number,
+      observed_range(latest),
+      Approve(""),
+    )
     assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
-    enqueue_merge(pool, scope, alice, latest, 2L)
+    enqueue_merge(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      latest.number,
+      observed_merge(latest),
+    )
     assert_true(run_next_merge_job(pool, root))
     assert_true(
       inbox_items(pool, admin, "unread", 1L)
@@ -302,17 +329,33 @@ async test "an administrator requesting review participates in the subsequent di
       pool, scope, git_dir, alice, "Delegated review", "", "manager-review", "master",
       false,
     )
-    request_merge_review(pool, alice, scope, mr, bob.id, 1L)
-    submit_merge_review(pool, bob, mr, 1L, Approve("First review"))
+    request_merge_review(pool, alice, scope, mr, bob.id)
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      bob,
+      mr.number,
+      observed_range(mr),
+      Approve("First review"),
+    )
     assert_true(
       !thread_subscription(pool, admin, scope, mr.id, false).subscribed,
     )
-    request_merge_review(pool, admin, scope, mr, bob.id, 1L)
+    request_merge_review(pool, admin, scope, mr, bob.id)
     assert_true(
       thread_subscription(pool, admin, scope, mr.id, false).subscribed,
     )
     assert_eq(unread_notification_count(pool, admin), 0L)
-    submit_merge_review(pool, bob, mr, 1L, Approve("Reviewed"))
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      bob,
+      mr.number,
+      observed_range(mr),
+      Approve("Reviewed"),
+    )
     assert_eq(inbox_items(pool, admin, "unread", 1L)[0].kind, "approved")
     assert_eq(inbox_items(pool, alice, "unread", 1L)[0].kind, "approved")
   })

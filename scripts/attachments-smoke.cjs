@@ -17,11 +17,12 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   assert.ok(mr.description.includes('/root/demo/attachments/'));
   cli(['mr', 'edit', mr.number, '--edit-version', mr.edit_version, '--body-file', bodyFile]);
   assert.ok(cli(['mr', 'view', mr.number]).mr.description.includes('/root/demo/attachments/'));
-  cli(['mr', 'comment', mr.number, '--version', mr.version, '--body-file', bodyFile]);
+  cli(['mr', 'comment', mr.number, '--body-file', bodyFile]);
   const thread = cli(['mr', 'discussions', mr.number]).items[0].id;
+  const comment = cli(['mr', 'view', mr.number]).activity.find(item => item.id === thread);
   const commentImageUrl = cli(['mr', 'discussions', mr.number, '--discussion', thread]).discussion.root.body.match(/\]\(([^)]+)\)/)[1];
   cli(['mr', 'reply', mr.number, '--discussion', thread, '--body-file', bodyFile]);
-  const inline = cli(['mr', 'inline-comment', mr.number, '--version', mr.version, '--path', 'README.md', '--side', 'new', '--start-line', '1', '--body-file', bodyFile]);
+  const inline = cli(['mr', 'inline-comment', mr.number, '--base-sha', mr.merge_base_sha, '--head-sha', mr.head.sha, '--target', mr.base.ref, '--path', 'README.md', '--side', 'new', '--start-line', '1', '--body-file', bodyFile]);
   assert.ok(inline.discussion.root.body.includes('/root/demo/attachments/'));
   const count = query('SELECT COUNT(*)::int AS count FROM attachment')[0].count;
   const largeFile = path.join(temp, 'large-image-body.md');
@@ -37,9 +38,9 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   const outsider = await browser.newContext();
   assert.notEqual((await outsider.request.get(base + imageUrl, { maxRedirects: 0 })).status(), 200);
   await outsider.close();
-  cli(['mr', 'delete-comment', mr.number, '--comment', thread, '--version', mr.version]);
+  cli(['mr', 'delete-comment', mr.number, '--comment', thread, '--version', comment.version]);
   assert.equal((await context.request.get(base + commentImageUrl)).status(), 200);
-  cli(['mr', 'restore-comment', mr.number, '--comment', thread, '--version', mr.version]);
+  cli(['mr', 'restore-comment', mr.number, '--comment', thread, '--version', comment.version]);
   assert.ok(cli(['mr', 'discussions', mr.number, '--discussion', thread]).discussion.root.body.includes(commentImageUrl));
 
   const archive = path.join(temp, '构建 [logs].zip');
@@ -57,9 +58,9 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   cli(['issue', 'comment', fileIssue.number, '--body-file', bodyFile]);
   const freshMr = cli(['mr', 'view', mr.number]).mr;
   cli(['mr', 'edit', mr.number, '--edit-version', freshMr.edit_version, '--body-file', bodyFile]);
-  cli(['mr', 'comment', mr.number, '--version', freshMr.version, '--body-file', bodyFile]);
+  cli(['mr', 'comment', mr.number, '--body-file', bodyFile]);
   cli(['mr', 'reply', mr.number, '--discussion', thread, '--body-file', bodyFile]);
-  cli(['mr', 'inline-comment', mr.number, '--version', freshMr.version, '--path', 'README.md', '--side', 'new', '--start-line', '1', '--body-file', bodyFile]);
+  cli(['mr', 'inline-comment', mr.number, '--base-sha', freshMr.merge_base_sha, '--head-sha', freshMr.head.sha, '--target', freshMr.base.ref, '--path', 'README.md', '--side', 'new', '--start-line', '1', '--body-file', bodyFile]);
   const fileDownload = await context.request.get(base + file.url);
   assert.equal(fileDownload.status(), 200);
   assert.equal(fileDownload.headers()['content-type'], 'application/octet-stream');
@@ -87,7 +88,7 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   await editor.getByRole('button', { name: 'Preview', exact: true }).click();
   await editor.locator('.markdown-editor-preview img').waitFor();
   await page.waitForFunction(() => { const img = document.querySelector('.markdown-editor-preview img'); return img?.complete && img.naturalWidth > 0; });
-  const review = path.join(root, '.impeccable/review/attachments');
+  const review = path.join(root, '_build/cli-smoke/attachments');
   fs.mkdirSync(review, { recursive: true });
   await page.screenshot({ path: path.join(review, 'desktop-preview.png'), fullPage: true });
   await editor.getByRole('button', { name: 'Write', exact: true }).click();
@@ -157,8 +158,10 @@ module.exports = async function attachmentSmoke({ page, cli, query, base, root, 
   const submittedResponse = await submitted;
   if (submittedResponse.status() !== 303) assert.fail(await submittedResponse.text());
   await page.waitForURL(/\/issues\/\d+$/);
+  await page.locator('.discussion-description img').nth(3).waitFor();
   assert.equal(await page.locator('.discussion-description img').count(), 4);
   await page.reload();
+  await page.locator('.discussion-description img').nth(3).waitFor();
   assert.equal(await page.locator('.discussion-description img').count(), 4);
   const downloadLink = page.locator('.discussion-description a', { hasText: 'pasted.pdf' });
   const [download] = await Promise.all([page.waitForEvent('download'), downloadLink.click()]);

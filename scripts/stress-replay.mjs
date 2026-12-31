@@ -226,6 +226,14 @@ function extractTeamScenario(sourceDir, workDir, requestedCommits, teamSize, ope
   return { defaultBranch, baseSha, members, realExtracted, scratchDir, transplanted: transplanted.reverse() };
 }
 
+function mergeBody({ head, base, merge_base_sha, check_generation, edit_version }) {
+  return { sha: head.sha, target: base.ref, merge_base_sha, check_generation, edit_version };
+}
+
+function approvalBody({ head, base, merge_base_sha, check_generation }, body) {
+  return { commit_id: head.sha, target: base.ref, merge_base_sha, check_generation, decision: 'approved', body };
+}
+
 function makeRepoClients({ baseUrl, owner, repoName, workDir, cliBin, pushGitDir }) {
   const tokenDir = join(workDir, 'tokens');
   mkdirSync(tokenDir, { recursive: true });
@@ -249,15 +257,17 @@ function makeRepoClients({ baseUrl, owner, repoName, workDir, cliBin, pushGitDir
   const op = (drv, u, cliArgs, method, path, body) => drv === 'cli' ? cli(u, cliArgs) : api(u, method, path, body);
   const pushRef = async (u, sha, targetRef) => {
     const t0 = performance.now(), hdr = 'Authorization: Basic ' + Buffer.from(`${u.nameKey}:${u.token}`).toString('base64');
-    const r = await spawnAsync('git', ['--git-dir', pushGitDir, '-c', `http.extraHeader=${hdr}`, '-c', 'http.postBuffer=67108864', 'push', '--quiet', `${baseUrl}/${owner}/${repoName}.git`, `${sha}:${targetRef}`]);
+    const r = await spawnAsync('git', ['--git-dir', pushGitDir, '--config-env=http.extraHeader=REPLAY_AUTH_HEADER', '-c', 'http.postBuffer=67108864', 'push', '--quiet', `${baseUrl}/${owner}/${repoName}.git`, `${sha}:${targetRef}`], { env: { ...process.env, REPLAY_AUTH_HEADER: hdr } });
     if (r.status !== 0) throw new Error(`git push (${u.nameKey}) ${sha.slice(0, 10)} -> ${targetRef} failed: ${r.stderr}`);
     return r1(performance.now() - t0);
   };
-  const inspectDiff = async (drv, u, num, ver, stages, rec) => {
-    const m = await op(drv, u, ['mr', 'diff', num, '--version', ver, '--format', 'structured'], 'GET', `/mrs/${num}/diff?version=${ver}&format=structured`);
+  const inspectDiff = async (drv, u, num, { head, base, merge_base_sha }, stages, rec) => {
+    const args = ['mr', 'diff', num, '--base-sha', merge_base_sha, '--head-sha', head.sha, '--target', base.ref, '--format', 'structured'];
+    const url = `/mrs/${num}/diff?` + new URLSearchParams({ base_sha: merge_base_sha, head_sha: head.sha, target: base.ref, format: 'structured' });
+    const m = await op(drv, u, args, 'GET', url);
     stages.mr_diff_manifest.push(rec.diffManifestMs = m.ms);
     const fid = (m.data.files ?? m.data.content?.files ?? [])[0]?.id;
-    if (fid) stages.mr_diff_file.push(rec.diffFileMs = (await op(drv, u, ['mr', 'diff', num, '--version', ver, '--format', 'structured', '--file-id', fid], 'GET', `/mrs/${num}/diff?version=${ver}&format=structured&file_id=${encodeURIComponent(fid)}`)).ms);
+    if (fid) stages.mr_diff_file.push(rec.diffFileMs = (await op(drv, u, [...args, '--file-id', fid], 'GET', `${url}&file_id=${encodeURIComponent(fid)}`)).ms);
   };
   return { api, cli, op, pushRef, inspectDiff };
 }
@@ -362,22 +372,22 @@ async function runTeamReplay(opts, { serverBin, workerBin, cliBin, assetsDir, so
       const reviewer = activeMaintainers.find(u => u.id !== author.id) ?? primaryOwner, branch = `open/pr-${String(i + 1).padStart(4, '0')}`;
       await pushRef(author, c.transplantedSha, `refs/heads/${branch}`);
       const cr = await api(author, 'POST', '/mrs', { title: `[Open] ${c.subject}`, source: branch, target: defaultBranch, description: c.body });
-      const num = String(cr.data.number), ver = String(cr.data.version ?? '1');
-      await api(author, 'POST', `/mrs/${num}/request-review`, { version: ver, reviewer: String(reviewer.id) });
+      const num = String(cr.data.number);
+      await api(author, 'POST', `/mrs/${num}/request-review`, { reviewer: String(reviewer.id) });
       openPrNums.push({ num });
     }
 
     const boundaryChecks = [], probeTarget = openPrNums[0]?.num;
     if (probeTarget) {
-      const m = (await api(probeMember, 'GET', `/mrs/${probeTarget}`)).data.mr, ver = String(m.version), editVer = String(m.edit_version);
-      const r1b = await api(probeMember, 'POST', `/mrs/${probeTarget}/merge`, { version: ver, edit_version: editVer }, { allowError: true });
+      const m = (await api(probeMember, 'GET', `/mrs/${probeTarget}`)).data.mr;
+      const r1b = await api(probeMember, 'POST', `/mrs/${probeTarget}/merge`, mergeBody(m), { allowError: true });
       const r2b = await api(probeMember, 'POST', bpPath, { required_approvals: '0', allow_self_approval: true, required_checks: [], merge_queue: null }, { allowError: true });
       await pushRef(primaryOwner, mergeSet[0].transplantedSha, 'refs/heads/probe/self-approval');
       const sMr = (await api(primaryOwner, 'POST', '/mrs', { title: '[Probe] Self-approval', source: 'probe/self-approval', target: defaultBranch, description: 'Boundary check' })).data;
-      const sNum = String(sMr.number), sVer = String(sMr.version ?? '1'), sEdit = String(sMr.edit_version ?? '1');
-      await api(primaryOwner, 'POST', `/mrs/${sNum}/review`, { version: sVer, decision: 'approved', body: 'Self probe' }, { allowError: true });
-      const r3b = await api(primaryOwner, 'POST', `/mrs/${sNum}/merge`, { version: sVer, edit_version: sEdit }, { allowError: true });
-      await api(primaryOwner, 'POST', `/mrs/${sNum}/close`, { edit_version: sEdit }, { allowError: true });
+      const sNum = String(sMr.number);
+      await api(primaryOwner, 'POST', `/mrs/${sNum}/review`, approvalBody(sMr, 'Self probe'), { allowError: true });
+      const r3b = await api(primaryOwner, 'POST', `/mrs/${sNum}/merge`, mergeBody(sMr), { allowError: true });
+      await api(primaryOwner, 'POST', `/mrs/${sNum}/close`, { edit_version: sMr.edit_version }, { allowError: true });
       boundaryChecks.push(
         { name: 'member_merge_forbidden', expected: '403', actual: String(r1b.status), passed: r1b.status === 403 },
         { name: 'member_branch_protection_forbidden', expected: '403', actual: String(r2b.status), passed: r2b.status === 403 },
@@ -386,7 +396,7 @@ async function runTeamReplay(opts, { serverBin, workerBin, cliBin, assetsDir, so
       if (demoteCandidate && demoteCandidate.id !== primaryOwner.id) {
         const csrf = (await measureReq(baseUrl, `/${orgName}?tab=members`, { headers: authHeaders })).text.match(new RegExp(`action="/${orgName}/-/members/${demoteCandidate.id}/role"[^>]*><input[^>]*name="csrf_token"[^>]*value="([^"]+)"`))?.[1];
         const dr = csrf ? await fetch(`${baseUrl}/${orgName}/-/members/${demoteCandidate.id}/role`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ csrf_token: csrf, role: 'member' }) }) : { status: 0 };
-        const pd = await api(demoteCandidate, 'POST', `/mrs/${probeTarget}/merge`, { version: ver, edit_version: editVer }, { allowError: true });
+        const pd = await api(demoteCandidate, 'POST', `/mrs/${probeTarget}/merge`, mergeBody(m), { allowError: true });
         boundaryChecks.push({ name: 'demoted_admin_merge_forbidden', expected: '303->403', actual: `${dr.status}->${pd.status}`, passed: dr.status === 303 && pd.status === 403 });
       }
     }
@@ -409,10 +419,15 @@ async function runTeamReplay(opts, { serverBin, workerBin, cliBin, assetsDir, so
     const stageSamples = Object.fromEntries(['git_push', 'mr_create', 'mr_diff_manifest', 'mr_diff_file', 'mr_request_review', 'mr_view', 'mr_approve', 'mr_approve_checks', 'mr_recompare_wait', 'mr_merge_submit', 'mr_merge_wait', 'post_write_team_home'].map(k => [k, []]));
     const commitRecords = [], errors = [], replayStart = performance.now();
     const recordErr = (rec, cStart, tag, err) => { rec.error = String(err); rec.totalMs = r1(performance.now() - cStart); commitRecords.push(rec); errors.push(`${tag}: ${err.message ?? err}`); console.error(`  ${tag} ERROR: ${err.message ?? err}`); };
-    const waitAdvance = async (u, num, prevVer) => {
+    const waitAdvance = async (u, num, previous) => {
       const t0 = performance.now();
-      for (let i = 0; i < 400; i++) { const d = (await api(u, 'GET', `/mrs/${num}`)).data.mr; if (Number(d.version) > Number(prevVer)) return { ms: r1(performance.now() - t0), mr: d }; await delay(50); }
-      throw new Error(`MR !${num} timed out waiting for re-comparison past version ${prevVer}`);
+      for (let i = 0; i < 400; i++) {
+        const mr = (await api(u, 'GET', `/mrs/${num}`)).data.mr;
+        if (mr.comparison_state === 'current' && mr.base.sha !== previous.base.sha)
+          return { ms: r1(performance.now() - t0), mr };
+        await delay(50);
+      }
+      throw new Error(`MR !${num} timed out waiting for target to advance past ${previous.base.sha}`);
     };
 
     for (let w = 0; w < mergeSet.length; w += opts.concurrency) {
@@ -431,34 +446,33 @@ async function runTeamReplay(opts, { serverBin, workerBin, cliBin, assetsDir, so
           const created = await op(driver, author, ['mr', 'create', '--title', c.subject, '--source', branch, '--target', defaultBranch, '--body-file', bFile], 'POST', '/mrs', { title: c.subject, source: branch, target: defaultBranch, description: c.body });
           stageSamples.mr_create.push(rec.createMs = created.ms);
           const num = (rec.mrNumber = String(created.data.number));
-          let ver = String(created.data.version ?? '1'), editVer = String(created.data.edit_version ?? '1');
-          await inspectDiff(driver, reviewer, num, ver, stageSamples, rec);
-          stageSamples.mr_request_review.push((await api(author, 'POST', `/mrs/${num}/request-review`, { version: ver, reviewer: String(reviewer.id) })).ms);
+          await inspectDiff(driver, reviewer, num, created.data, stageSamples, rec);
+          stageSamples.mr_request_review.push((await api(author, 'POST', `/mrs/${num}/request-review`, { reviewer: String(reviewer.id) })).ms);
           const viewed = await op(driver, reviewer, ['mr', 'view', num], 'GET', `/mrs/${num}`);
           stageSamples.mr_view.push(rec.viewMs = viewed.ms);
-          ver = String(viewed.data.mr?.version ?? ver); editVer = String(viewed.data.mr?.edit_version ?? editVer);
-          stageSamples.mr_approve.push((await api(reviewer, 'POST', `/mrs/${num}/review`, { version: ver, decision: 'approved', body: `r=${reviewer.nameKey} LGTM` })).ms);
-          return { ok: true, c, cStart, rec, num, ver, editVer, reviewer, maintainer };
+          const mr = viewed.data.mr;
+          stageSamples.mr_approve.push((await api(reviewer, 'POST', `/mrs/${num}/review`, approvalBody(mr, `r=${reviewer.nameKey} LGTM`))).ms);
+          return { ok: true, c, cStart, rec, num, mr, reviewer, maintainer };
         } catch (err) { recordErr(rec, cStart, `#${c.index} (${c.sha.slice(0, 10)})`, err); return { ok: false }; }
       }));
       const ready = prepared.filter(p => p.ok);
       const mergeOne = async item => {
         const { c, cStart, rec, num, reviewer, maintainer } = item;
-        let { ver, editVer } = item;
+        let { mr } = item;
         try {
           if (opts.mergeQueue) {
-            stageSamples.mr_approve_checks.push((await api(maintainer, 'POST', `/mrs/${num}/approve-checks`, { version: ver })).ms);
-            stageSamples.mr_merge_submit.push(rec.mergeSubmitMs = (await api(maintainer, 'POST', `/mrs/${num}/merge`, { version: ver, edit_version: editVer })).ms);
+            stageSamples.mr_approve_checks.push((await api(maintainer, 'POST', `/mrs/${num}/approve-checks`, { sha: mr.head.sha, target: mr.base.ref, check_generation: mr.check_generation })).ms);
+            stageSamples.mr_merge_submit.push(rec.mergeSubmitMs = (await api(maintainer, 'POST', `/mrs/${num}/merge`, mergeBody(mr))).ms);
           } else {
-            let sub = await api(maintainer, 'POST', `/mrs/${num}/merge`, { version: ver, edit_version: editVer }, { allowError: true });
+            let sub = await api(maintainer, 'POST', `/mrs/${num}/merge`, mergeBody(mr), { allowError: true });
             for (let retry = 0; retry < 5 && !sub.ok; retry++) {
-              if (sub.data?.error?.code !== 'stale_version' && !/approval/i.test(sub.data?.error?.message ?? '')) break;
-              const cur = (await api(maintainer, 'GET', `/mrs/${num}`)).data.mr;
-              if (Number(cur.version) > Number(ver)) { ver = String(cur.version); editVer = String(cur.edit_version); }
-              else { const adv = await waitAdvance(maintainer, num, ver); stageSamples.mr_recompare_wait.push(rec.recompareWaitMs = (rec.recompareWaitMs ?? 0) + adv.ms); ver = String(adv.mr.version); editVer = String(adv.mr.edit_version); }
-              const rv = await api(reviewer, 'POST', `/mrs/${num}/review`, { version: ver, decision: 'approved', body: 'Re-approved after target advance' }, { allowError: true });
-              if (rv.ok) stageSamples.mr_approve.push(rv.ms); else if (rv.data?.error?.code === 'stale_version') { sub = rv; continue; } else throw new Error(`POST /mrs/${num}/review failed (${rv.status}): ${rv.text.slice(0, 300)}`);
-              sub = await api(maintainer, 'POST', `/mrs/${num}/merge`, { version: ver, edit_version: editVer }, { allowError: true });
+              if (!['stale_comparison', 'stale_base', 'stale_generation'].includes(sub.data?.error?.code) && !/approval/i.test(sub.data?.error?.message ?? '')) break;
+              const adv = await waitAdvance(maintainer, num, mr);
+              stageSamples.mr_recompare_wait.push(rec.recompareWaitMs = (rec.recompareWaitMs ?? 0) + adv.ms);
+              mr = adv.mr;
+              const rv = await api(reviewer, 'POST', `/mrs/${num}/review`, approvalBody(mr, 'Re-approved after target advance'), { allowError: true });
+              if (rv.ok) stageSamples.mr_approve.push(rv.ms); else if (rv.data?.error?.code === 'stale_comparison') { sub = rv; continue; } else throw new Error(`POST /mrs/${num}/review failed (${rv.status}): ${rv.text.slice(0, 300)}`);
+              sub = await api(maintainer, 'POST', `/mrs/${num}/merge`, mergeBody(mr), { allowError: true });
             }
             if (!sub.ok) throw new Error(`POST /mrs/${num}/merge failed (${sub.status}): ${sub.text.slice(0, 300)}`);
             stageSamples.mr_merge_submit.push(rec.mergeSubmitMs = sub.ms);
@@ -475,11 +489,11 @@ async function runTeamReplay(opts, { serverBin, workerBin, cliBin, assetsDir, so
 
     let openPrDrainMs = null;
     if (openPrNums.length && mergeSet.length) {
-      const t0 = performance.now(), finalHead = git(serverRepoDir, ['rev-parse', defaultBranch]), seenVer = new Map(), seenTarget = new Map();
+      const t0 = performance.now(), finalHead = git(serverRepoDir, ['rev-parse', defaultBranch]), seenTarget = new Map();
       for (let i = 0; i < 400; i++) {
         await Promise.all(openPrNums.map(async o => {
           const mr = (await api(primaryOwner, 'GET', `/mrs/${o.num}`)).data.mr;
-          if (seenVer.get(o.num) !== mr.version) { seenVer.set(o.num, mr.version); seenTarget.set(o.num, (await api(primaryOwner, 'GET', `/mrs/${o.num}/diff?version=${mr.version}&format=structured`)).data.target_sha); }
+          seenTarget.set(o.num, mr.base.sha);
         }));
         if (openPrNums.every(o => seenTarget.get(o.num) === finalHead)) { openPrDrainMs = r1(performance.now() - t0); break; }
         await delay(50);
@@ -569,17 +583,22 @@ async function main() {
           if (driver === 'cli') writeFileSync(bodyFile, c.body);
           const created = await op(driver, benchUser, ['mr', 'create', '--title', c.subject, '--source', branch, '--target', defaultBranch, '--body-file', bodyFile], 'POST', '/mrs', { title: c.subject, source: branch, target: defaultBranch, description: c.body });
           stageSamples.mr_create.push(rec.createMs = created.ms);
-          const num = (rec.mrNumber = String(created.data.number)), ver = String(created.data.version ?? '1');
-          await inspectDiff(driver, benchUser, num, ver, stageSamples, rec);
+          const num = (rec.mrNumber = String(created.data.number));
+          await inspectDiff(driver, benchUser, num, created.data, stageSamples, rec);
           const viewed = await op(driver, benchUser, ['mr', 'view', num], 'GET', `/mrs/${num}`);
           stageSamples.mr_view.push(rec.viewMs = viewed.ms);
-          const editVer = String(viewed.data.mr?.edit_version ?? created.data.edit_version ?? '1');
+          const { head, base, merge_base_sha } = created.data;
+          const mr = viewed.data.mr;
+          if (mr.head.sha !== head.sha || mr.base.ref !== base.ref || mr.merge_base_sha !== merge_base_sha)
+            throw new Error(`MR !${num} comparison changed during replay`);
           if (opts.commentEvery > 0 && c.index % opts.commentEvery === 0) {
             const text = `Replay verification comment on MR !${num} (${c.sha.slice(0, 10)}).`;
             if (driver === 'cli') writeFileSync(commentFile, text);
-            stageSamples.mr_comment.push((await op(driver, benchUser, ['mr', 'comment', num, '--version', ver, '--body-file', commentFile], 'POST', `/mrs/${num}/comment`, { version: ver, body: text })).ms);
+            stageSamples.mr_comment.push((await op(driver, benchUser, ['mr', 'comment', num, '--body-file', commentFile], 'POST', `/mrs/${num}/comment`, { body: text })).ms);
           }
-          stageSamples.mr_merge_submit.push(rec.mergeSubmitMs = (await op(driver, benchUser, ['mr', 'merge', num, '--version', ver, '--edit-version', editVer], 'POST', `/mrs/${num}/merge`, { version: ver, edit_version: editVer })).ms);
+          const mergeArgs = ['mr', 'merge', num, '--match-head-commit', head.sha, '--target', base.ref,
+            '--merge-base-sha', merge_base_sha, '--check-generation', mr.check_generation, '--edit-version', mr.edit_version];
+          stageSamples.mr_merge_submit.push(rec.mergeSubmitMs = (await op(driver, benchUser, mergeArgs, 'POST', `/mrs/${num}/merge`, mergeBody(mr))).ms);
           stageSamples.mr_merge_wait.push(rec.mergeWaitMs = await waitMrMerged(n => api(benchUser, 'GET', `/mrs/${n}`), num));
           if (driver === 'cli' && c.index % 5 === 0) stageSamples.cli_repo_log.push((await cli(benchUser, ['repo', 'log', '--ref', defaultBranch])).ms);
         }

@@ -297,3 +297,64 @@ test "pipeline writes reject invalid field types and versions" {
     )
   }
 }
+
+///|
+test "MR code actions pin SHAs and reject legacy versions even alongside new fields" {
+  let sha = Json::string("a".repeat(40))
+  let base = Json::string("b".repeat(40))
+  let merge : Map[String, Json] = {
+    "sha": sha,
+    "target": "main",
+    "merge_base_sha": base,
+    "check_generation": "2",
+    "edit_version": "3",
+  }
+  let review : Map[String, Json] = {
+    "commit_id": sha,
+    "target": "main",
+    "merge_base_sha": base,
+    "check_generation": "2",
+    "decision": "approved",
+  }
+  for
+    (fields, accepts) in [
+      (
+        merge,
+        value => (decode_write(value) : @v1.MergeRequestAction?) is Some(_),
+      ),
+      (review, value => (decode_write(value) : @v1.ReviewRequest?) is Some(_)),
+    ] {
+    assert_true(accepts(Json::object(fields)))
+    for key, _ in fields {
+      let missing = fields.copy()
+      missing.remove(key)
+      assert_false(accepts(Json::object(missing)), msg=key)
+    }
+    for key in ["version", "check_generation", "edit_version"] {
+      let invalid = fields.copy()
+      invalid[key] = if key == "version" {
+        Json::string("9")
+      } else {
+        Json::number(2)
+      }
+      assert_false(accepts(Json::object(invalid)), msg=key)
+    }
+  }
+  assert_true(
+    (decode_write({ "body": "hello" }) : @v1.MergeComment?) is Some(_),
+  )
+  assert_true(
+    (decode_write({ "version": "1", "body": "hello" }) : @v1.MergeComment?)
+    is None,
+  )
+  assert_true(
+    (
+      decode_write({ "sha": sha, "target": "main", "check_generation": "2" }) :
+      @v1.ApproveChecks?)
+    is Some(_),
+  )
+  assert_true(
+    (decode_write({ "sha": sha, "target": "main" }) : @v1.ApproveChecks?)
+    is None,
+  )
+}

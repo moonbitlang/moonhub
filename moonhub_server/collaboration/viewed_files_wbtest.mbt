@@ -11,12 +11,27 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       pool, scope, dir, alice, "Progress", "", "paged-head", "paged-base", false,
     )
     let executor = @gitops.DiffExecutor::new()
-    let manifest = executor.manifest(dir, base, head)
+    ignore(@gitops.run_git(dir, ["replace", head, base]))
+    assert_true(executor.manifest(dir, base, head).files.is_empty())
+    let manifest = executor.manifest(dir, base, head, object_mode=RawObjects)
     let file = manifest.files[0]
     let set = (actor, state) => {
       set_merge_file_viewed(pool, scope, actor, mr, file, state)
     }
-    set(alice, true)
+    set_merge_file_viewed_from_comparison(
+      pool,
+      scope,
+      alice,
+      mr,
+      dir,
+      executor,
+      Activity(mr.range_activity_id),
+      None,
+      1,
+      file.id,
+      true,
+      root~,
+    )
     set(alice, true)
     assert_eq((@db_test.viewed_file_count(pool) : Int64), 1L)
     try set(bob, true) catch {
@@ -45,7 +60,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       ),
     )
     let latest = refresh_merge_request(pool, scope, dir, mr)
-    let revision = merge_revision(pool, latest)
+    let revision = current_comparison(latest)
     let next = executor.manifest(dir, revision.base_sha, revision.source_sha)
     let unchanged = next.files.iter().find_first(f => f.id == file.id).unwrap()
     assert_eq(unchanged.old_blob, file.old_blob)
@@ -68,7 +83,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       ),
     )
     let changed = refresh_merge_request(pool, scope, dir, latest)
-    let changed_revision = merge_revision(pool, changed)
+    let changed_revision = current_comparison(changed)
     let changed_manifest = executor.manifest(
       dir,
       changed_revision.base_sha,

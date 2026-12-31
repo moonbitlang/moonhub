@@ -114,10 +114,11 @@ pub async fn Coordinator::read_source(
       let process = @process.spawn(
         group,
         "git",
-        [
-          "-c", "core.hooksPath=/dev/null", "--git-dir", git_dir, "archive", "--format=tar",
-          sha,
-        ],
+        @gitops.git_args(
+          git_dir,
+          ["-c", "core.hooksPath=/dev/null", "archive", "--format=tar", sha],
+          object_mode=RawObjects,
+        ),
         inherit_env=false,
         extra_env={
           "PATH": "/usr/bin:/bin",
@@ -200,7 +201,7 @@ async fn run_source_git(
 ) -> Unit {
   let (code, diagnostic) = source_bundle_command(
     "git",
-    ["-c", "core.hooksPath=/dev/null", ..args],
+    ["--no-replace-objects", "-c", "core.hooksPath=/dev/null", ..args],
     env,
   )
   guard code == 0 else {
@@ -342,21 +343,23 @@ async fn source_bundle(
       let process = @process.spawn(
         group,
         "git",
-        [
-          "-c",
-          "core.hooksPath=/dev/null",
-          "--git-dir",
+        @gitops.git_args(
           repository,
-          "bundle",
-          "create",
-          "-",
-          "refs/heads/moonhub-source",
-          ..if full_history {
-            ["--tags"]
-          } else {
-            []
-          },
-        ],
+          [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "bundle",
+            "create",
+            "-",
+            "refs/heads/moonhub-source",
+            ..if full_history {
+              ["--tags"]
+            } else {
+              []
+            },
+          ],
+          object_mode=RawObjects,
+        ),
         inherit_env=false,
         extra_env=env,
         stdin=@process.redirect_from_file("/dev/null"),

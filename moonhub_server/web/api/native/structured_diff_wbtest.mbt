@@ -19,7 +19,7 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
       let _ = @collaboration.create_merge_request(
         pool, scope, dir, actor, "Queued", "", "feature", "master", false,
       )
-      let manifest = executor.manifest(dir, base, head)
+      let manifest = executor.manifest(dir, base, head, object_mode=RawObjects)
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "README.md")
@@ -29,10 +29,13 @@ async test "queued inline diff leaves ordinary HTTP requests and repository writ
         manifest,
         file.id,
         @gitops.diff_options(mode="line", context_lines=23),
+        object_mode=RawObjects,
       )
       let document = reference.document.unwrap()
       let body : Json = {
-        "version": "1",
+        "base_sha": base,
+        "head_sha": head,
+        "target": "master",
         "path": "README.md",
         "side": "new",
         "start_line": "1",

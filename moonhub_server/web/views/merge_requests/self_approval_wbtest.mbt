@@ -25,7 +25,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
     let (_, page) = @http_test.http_get_path_with_cookie(port, settings, alice)
     assert_true(page.contains("name=\"allow_self_approval\">"))
     let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
-    let fields = "branch=master&approvals=1&allow_self_approval=on"
+    let fields = "branch=master&approvals=1&allow_self_approval=on&check_policy=strict"
     assert_eq(
       @http_test.http_post_path_with_cookie(port, settings, fields, alice).0.code,
       403,
@@ -42,6 +42,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
     )
     let (_, saved) = @http_test.http_get_path_with_cookie(port, settings, alice)
     assert_true(saved.contains("Author approval allowed"))
+    assert_true(saved.contains("value=\"strict\" selected"))
     assert_true(saved.contains("name=\"allow_self_approval\" checked"))
     assert_eq(
       @http_test.http_get_path_with_cookie(port, settings, bob).0.code,
@@ -72,6 +73,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
       ).0.code,
       303,
     )
+    let (_, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/1"
     let (_, enabled) = @http_test.http_get_path_with_cookie(
       port,
@@ -86,7 +88,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/review",
-        "csrf_token=\{token}&version=1&decision=approved",
+        "csrf_token=\{token}&\{posted}&decision=approved",
         bob,
       ).0.code,
       303,
@@ -99,7 +101,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/merge",
-        "csrf_token=\{token}&version=1",
+        "csrf_token=\{token}&\{posted}&edit_version=1",
         bob,
       ).0.code,
       403,
@@ -123,7 +125,7 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
       @http_test.http_post_path_with_cookie(
         port,
         detail + "/review",
-        "csrf_token=\{token}&version=1&decision=approved",
+        "csrf_token=\{token}&\{posted}&decision=approved",
         bob,
       ).0.code,
       403,

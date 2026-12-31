@@ -72,12 +72,16 @@ pub async fn create_commit(
 async fn merge_git_bytes(
   git_dir : String,
   args : Array[String],
+  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
   committer~ : GitIdentity = system_git_identity,
   author_date? : String,
   stdout_only~ : Bool = false,
+  limit_error~ : Error = Failure(
+    message="Git output is too large; narrow the change or inspect it locally",
+  ),
 ) -> (Int32, Bytes) {
   @async.with_timeout(
     60000,
@@ -110,6 +114,7 @@ async fn merge_git_bytes(
             [
               "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", ..args,
             ],
+            object_mode~,
           ),
           inherit_env=false,
           extra_env=environment,
@@ -128,9 +133,7 @@ async fn merge_git_bytes(
         let bytes : Array[Byte] = []
         while reader.read_some(max_len=8192) is Some(chunk) {
           guard bytes.length() + chunk.length() <= limit else {
-            raise Failure(
-              message="Git output is too large; narrow the change or inspect it locally",
-            )
+            raise limit_error
           }
           for byte in chunk {
             bytes.push(byte)
@@ -151,6 +154,7 @@ async fn merge_git_bytes(
 pub async fn merge_git_command(
   git_dir : String,
   args : Array[String],
+  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
@@ -158,16 +162,19 @@ pub async fn merge_git_command(
   author_date? : String,
   stdout_only~ : Bool = false,
   strict_utf8~ : Bool = false,
+  limit_error? : Error,
 ) -> (Int32, String) {
   let (code, bytes) = merge_git_bytes(
     git_dir,
     args,
+    object_mode~,
     input~,
     limit~,
     author~,
     committer~,
     author_date?,
     stdout_only~,
+    limit_error?,
   )
   let text = if strict_utf8 {
     @utf8.decode(bytes) catch {
@@ -250,9 +257,10 @@ pub async fn batch_read_utf8_blobs(
 pub async fn merge_git(
   git_dir : String,
   args : Array[String],
+  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
 ) -> String {
-  let (code, output) = merge_git_command(git_dir, args, input~)
+  let (code, output) = merge_git_command(git_dir, args, object_mode~, input~)
   guard code == 0 else {
     raise InternalFailure(details="Git operation failed: \{output}")
   }
@@ -419,12 +427,13 @@ async fn open_lock_file(path : String) -> @fs.File {
 
 ///|
 pub(all) struct Revision {
-  version : Int64
+  range_activity_id : Int64
   target_branch : String
   source_sha : String
   target_sha : String
   base_sha : String
   merge_tree : String
+  review_diff_hash : String?
   block_reason : String
 }
 
@@ -448,33 +457,108 @@ pub async fn compare_commits(
   target_sha : String,
   target : String,
 ) -> Revision {
-  guard valid_commit_sha(source_sha) && valid_commit_sha(target_sha) else {
-    raise Failure(message="invalid comparison commits")
-  }
-  let (code, bases) = merge_git_command(git_dir, [
-    "merge-base", "--all", target_sha, source_sha,
-  ])
-  let lines = split_lines(bases)
-  guard code == 0 && lines.length() == 1 && valid_commit_sha(lines[0]) else {
+  guard compare_if_unique(git_dir, source_sha, target_sha, target)
+    is Some(revision) else {
     raise Failure(
       message="branches need exactly one common ancestor for this merge request",
     )
   }
-  {
-    version: 0L,
+  revision
+}
+
+///|
+// A missing or ambiguous merge base is a comparison result. A failed Git
+// command is not evidence of a change to the reviewed range.
+pub async fn compare_if_unique(
+  git_dir : String,
+  source_sha : String,
+  target_sha : String,
+  target : String,
+) -> Revision? {
+  guard valid_commit_sha(source_sha) && valid_commit_sha(target_sha) else {
+    raise Failure(message="invalid comparison commits")
+  }
+  let (code, bases) = merge_git_command(
+    git_dir,
+    ["merge-base", "--all", target_sha, source_sha],
+    stdout_only=true,
+  )
+  if code == 1 {
+    return None
+  }
+  let lines = split_lines(bases)
+  guard code == 0 && !lines.is_empty() && lines.iter().all(valid_commit_sha) else {
+    raise InternalFailure(
+      details="could not determine the comparison merge base",
+    )
+  }
+  if lines.length() != 1 {
+    return None
+  }
+  Some({
+    range_activity_id: 0L,
     target_branch: target,
     source_sha,
     target_sha,
     base_sha: lines[0],
     merge_tree: "",
+    review_diff_hash: None,
     block_reason: "",
-  }
+  })
 }
 
 ///|
+priv suberror ReviewDiffTooLarge {
+  ReviewDiffTooLarge
+}
+
+///|
+// Full object IDs, modes and quoted paths cover binaries, submodules and
+// renames without depending on diff rendering, filters or rename heuristics.
+pub async fn review_diff_hash(
+  git_dir : String,
+  revision : Revision,
+  retry_errors~ : Bool = false,
+) -> String? {
+  let (code, changes) = merge_git_command(
+    git_dir,
+    [
+      "-c",
+      "core.quotePath=true",
+      "diff-tree",
+      "--raw",
+      "--no-abbrev",
+      "-r",
+      "--no-renames",
+      "--no-ext-diff",
+      "--ignore-submodules=none",
+      revision.base_sha,
+      revision.source_sha,
+      "--",
+    ],
+    stdout_only=true,
+    strict_utf8=true,
+    limit_error=ReviewDiffTooLarge,
+  ) catch {
+    ReviewDiffTooLarge => return None
+    Failure(_) if !retry_errors => return None
+    err => raise err
+  }
+  guard code == 0 else {
+    if retry_errors {
+      raise InternalFailure(details="could not compare the reviewed changes")
+    }
+    return None
+  }
+  Some(@crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(changes))))
+}
+
+///|
+// A conflict or an already merged head is a definitive rejection. Propagate
+// command failures separately so the queue can retry without losing the job.
 pub async fn merged_tree(git_dir : String, revision : Revision) -> String {
   guard revision.base_sha != revision.source_sha else {
-    raise Failure(
+    raise @domain.BadRequest(
       message="source commits are already included in the target branch",
     )
   }
@@ -486,7 +570,7 @@ pub async fn merged_tree(git_dir : String, revision : Revision) -> String {
   ])
   guard code == 0 else {
     if code == 1 {
-      raise Failure(
+      raise @domain.BadRequest(
         message="branches have conflicts; resolve them locally and push the source branch",
       )
     }
@@ -494,7 +578,7 @@ pub async fn merged_tree(git_dir : String, revision : Revision) -> String {
   }
   let tree = output.trim().to_owned()
   guard valid_commit_sha(tree) else {
-    raise Failure(message="unexpected Git merge result")
+    raise InternalFailure(details="unexpected Git merge result")
   }
   tree
 }
@@ -528,6 +612,7 @@ async fn revision_commit_metadata(
       "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--pretty=tformat:%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%cd",
       ..selection, "--",
     ],
+    object_mode=RawObjects,
   )
   let rows = @async.with_timeout(
     60000,
@@ -552,6 +637,52 @@ async fn revision_commit_metadata(
 }
 
 ///|
+// A Git failure must never be interpreted as a negative ancestry result.
+pub async fn is_ancestor(dir : String, ancestor : String, tip : String) -> Bool {
+  let (code, output) = merge_git_command(dir, [
+    "merge-base", "--is-ancestor", ancestor, tip,
+  ])
+  match code {
+    0 => true
+    1 => false
+    _ =>
+      raise InternalFailure(
+        details="could not check commit ancestry: " + output,
+      )
+  }
+}
+
+///|
+fn review_commits(revision : Revision) -> Array[String] {
+  [
+    revision.source_sha,
+    "^" + revision.base_sha,
+    "^" + revision.target_sha,
+    "--",
+  ]
+}
+
+///|
+pub async fn contains_review_commit(
+  git_dir : String,
+  revision : Revision,
+  commit : String,
+) -> Bool {
+  guard valid_commit_sha(commit) else {
+    raise @domain.BadRequest(
+      message="commit must be a full lowercase commit SHA",
+    )
+  }
+  let (type_code, object_type) = merge_git_command(git_dir, [
+    "cat-file", "-t", commit,
+  ])
+  guard type_code == 0 && object_type.trim() == "commit" else { return false }
+  is_ancestor(git_dir, commit, revision.source_sha) &&
+  !is_ancestor(git_dir, commit, revision.base_sha) &&
+  !is_ancestor(git_dir, commit, revision.target_sha)
+}
+
+///|
 pub async fn revision_comparison(
   git_dir : String,
   revision : Revision,
@@ -565,45 +696,8 @@ pub async fn revision_comparison(
       parent_count: 0,
     }
   }
-  guard valid_commit_sha(commit) else {
-    raise @domain.BadRequest(
-      message="commit must be a full lowercase commit SHA",
-    )
-  }
-  let (type_code, object_type) = merge_git_command(git_dir, [
-    "cat-file", "-t", commit,
-  ])
-  guard type_code == 0 && object_type.trim() == "commit" else {
-    raise @domain.NotFound(
-      message="commit is not part of this merge request version",
-    )
-  }
-  let (source_code, _) = merge_git_command(git_dir, [
-    "merge-base",
-    "--is-ancestor",
-    commit,
-    revision.source_sha,
-  ])
-  guard source_code == 0 else {
-    raise @domain.NotFound(
-      message="commit is not part of this merge request version",
-    )
-  }
-  let (target_code, output) = merge_git_command(git_dir, [
-    "merge-base",
-    "--is-ancestor",
-    commit,
-    revision.target_sha,
-  ])
-  if target_code == 0 {
-    raise @domain.NotFound(
-      message="commit is not part of this merge request version",
-    )
-  }
-  guard target_code == 1 else {
-    raise InternalFailure(
-      details="could not check commit membership: \{output}",
-    )
+  guard contains_review_commit(git_dir, revision, commit) else {
+    raise @domain.NotFound(message="commit is not part of this comparison")
   }
   let metadata = revision_commit_metadata(git_dir, [
     "--no-walk", "--max-count=1", commit,
@@ -654,15 +748,18 @@ pub async fn revision_commits(
         let process = @process.spawn(
           group,
           "git",
-          git_args(git_dir, [
-            "-c",
-            "core.commitGraph=false",
-            "rev-list",
-            "--date-order",
-            "--reverse",
-            "\{revision.target_sha}..\{revision.source_sha}",
-            "--",
-          ]),
+          git_args(
+            git_dir,
+            [
+              "-c",
+              "core.commitGraph=false",
+              "rev-list",
+              "--date-order",
+              "--reverse",
+              ..review_commits(revision),
+            ],
+            object_mode=RawObjects,
+          ),
           inherit_env=false,
           extra_env={
             "PATH": "/usr/bin:/bin",
@@ -728,11 +825,10 @@ pub async fn revision_commit_count(
   git_dir : String,
   revision : Revision,
 ) -> Int64 {
-  let count = merge_git(git_dir, [
-    "rev-list",
-    "--count",
-    "\{revision.target_sha}..\{revision.source_sha}",
-  ])
+  let count = merge_git(
+    git_dir,
+    ["rev-list", "--count", ..review_commits(revision)],
+  )
   @string.parse_int64(count.trim().to_owned())
 }
 
@@ -817,4 +913,35 @@ fn decode_git_preview(bytes : Bytes, truncated : Bool) -> String {
 ///|
 pub fn is_merge_queue_branch(branch : String) -> Bool {
   branch == "gh-readonly-queue" || branch.has_prefix("gh-readonly-queue/")
+}
+
+///|
+// Inspect the raw commit header. Revision walks can hide parents at shallow
+// boundaries, and replacement objects must never change the code under test.
+pub async fn matches_test_merge(
+  git_dir : String,
+  revision : Revision,
+  sha : String,
+) -> Bool {
+  guard valid_commit_sha(sha) &&
+    valid_commit_sha(revision.merge_tree) &&
+    revision.block_reason.is_empty() else {
+    return false
+  }
+  let (status, raw) = merge_git_command(
+    git_dir,
+    ["cat-file", "--batch=%(objecttype)"],
+    input=sha + "\n",
+    stdout_only=true,
+  )
+  guard status == 0 && raw.split_once("\n\n") is Some((header, _)) else {
+    return false
+  }
+  let lines = header.split("\n").map(line => line.to_owned()).collect()
+  lines.length() >= 5 &&
+  lines[0] == "commit" &&
+  lines[1] == "tree \{revision.merge_tree}" &&
+  lines.filter(line => line.has_prefix("parent ")) ==
+  ["parent \{revision.target_sha}", "parent \{revision.source_sha}"] &&
+  lines.any(line => line.has_prefix("committer "))
 }

@@ -68,6 +68,7 @@ priv enum RepositoryKind {
   ListMergeRequests
   GetMergeRequest
   GetMergeRequestDiff
+  ListMergeRequestCommits
   GetMergeRequestChecks
   WaitMergeRequestChecks
   ListMergeDiscussions
@@ -84,6 +85,8 @@ priv enum RepositoryKind {
   ReopenIssue
   CreateMergeRequest
   CommentMergeRequest
+  ReviewMergeRequest
+  RequestMergeReview
   EditMergeRequest
   ReplyMergeDiscussion
   ResolveMergeDiscussion
@@ -107,6 +110,7 @@ fn RepositoryKind::name(self : RepositoryKind) -> String {
     ListMergeRequests => "moonhub_list_merge_requests"
     GetMergeRequest => "moonhub_get_merge_request"
     GetMergeRequestDiff => "moonhub_get_merge_request_diff"
+    ListMergeRequestCommits => "moonhub_list_merge_request_commits"
     GetMergeRequestChecks => "moonhub_get_merge_request_checks"
     WaitMergeRequestChecks => "moonhub_wait_merge_request_checks"
     ListMergeDiscussions => "moonhub_list_merge_discussions"
@@ -123,6 +127,8 @@ fn RepositoryKind::name(self : RepositoryKind) -> String {
     ReopenIssue => "moonhub_reopen_issue"
     CreateMergeRequest => "moonhub_create_merge_request"
     CommentMergeRequest => "moonhub_comment_merge_request"
+    ReviewMergeRequest => "moonhub_review_merge_request"
+    RequestMergeReview => "moonhub_request_merge_review"
     EditMergeRequest => "moonhub_edit_merge_request"
     ReplyMergeDiscussion => "moonhub_reply_merge_discussion"
     ResolveMergeDiscussion => "moonhub_resolve_merge_discussion"
@@ -157,13 +163,14 @@ priv enum ToolCall {
 
 ///|
 priv enum DiffFormat {
+  Commits(Int64)
   Patch
   Structured(@diff_protocol.Options, Int32, String)
 }
 
 ///|
 priv enum Watch {
-  Checks(@v1.ResourceNumber, @v1.RevisionVersion?)
+  Checks(@v1.ResourceNumber, String?, String?)
   Run(@v1.RunNumber)
 }
 
@@ -172,7 +179,15 @@ priv enum RepositoryCall {
   ListMergeQueue(String)
   ListMergeRequests(String, Int64)
   GetMergeRequest(@v1.ResourceNumber, Int64)
-  GetMergeRequestDiff(@v1.ResourceNumber, @v1.Version?, String?, DiffFormat)
+  GetMergeRequestDiff(
+    @v1.ResourceNumber,
+    String?,
+    String?,
+    String?,
+    String?,
+    String?,
+    DiffFormat,
+  )
   GetMergeRequestChecks(@v1.ResourceNumber)
   Wait(Watch, Int32)
   ListMergeDiscussions(@v1.ResourceNumber, Int64, @v1.ResourceId?, String)
@@ -275,16 +290,13 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
           } else {
             Checks(
               argument(args, "number"),
-              if args.contains("version") {
-                Some(argument(args, "version"))
-              } else {
-                None
-              },
+              args.get("sha").map(v => @json.from_json(v)),
+              args.get("target").map(v => @json.from_json(v)),
             )
           }
           Wait(watch, timeout.to_int())
         }
-        GetMergeRequestDiff => {
+        GetMergeRequestDiff | ListMergeRequestCommits => {
           let context = if args.contains("context_lines") {
             (argument(args, "context_lines") : @v1.Count).0
           } else {
@@ -293,12 +305,9 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
           guard context <= @diff_protocol.line_limit.to_int64() else {
             raise @domain.BadRequest(message="invalid context_lines")
           }
-          let format : DiffFormat = if string_arg(
-              args,
-              "format",
-              fallback="patch",
-            ) ==
-            "structured" {
+          let format : DiffFormat = if kind is ListMergeRequestCommits {
+            Commits(page)
+          } else if string_arg(args, "format", fallback="patch") == "structured" {
             Structured(
               @gitops.diff_options(
                 mode=string_arg(args, "mode", fallback="lexical"),
@@ -316,11 +325,10 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
           }
           GetMergeRequestDiff(
             argument(args, "number"),
-            if args.contains("version") {
-              Some(argument(args, "version"))
-            } else {
-              None
-            },
+            args.get("base_sha").map(v => @json.from_json(v)),
+            args.get("head_sha").map(v => @json.from_json(v)),
+            args.get("target").map(v => @json.from_json(v)),
+            args.get("target_sha").map(v => @json.from_json(v)),
             args.get("commit").map(v => @json.from_json(v)),
             format,
           )
@@ -354,12 +362,20 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
         ReopenIssue =>
           ChangeIssue(argument(args, "number"), Reopen(@commands.decode(args)))
         CreateMergeRequest => CreateMergeRequest(@commands.decode(args))
+        ReviewMergeRequest =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Review(@commands.decode(args)),
+          )
+        RequestMergeReview =>
+          ChangeMergeRequest(
+            argument(args, "number"),
+            Invite(@commands.decode(args)),
+          )
         CommentMergeRequest => {
           let action : @commands.MergeAction = if args
             .keys()
-            .any(key => {
-              !["repository", "number", "version", "body"].contains(key)
-            }) {
+            .any(key => !["repository", "number", "body"].contains(key)) {
             let inline : @v1.InlineComment = @commands.decode(args)
             if inline.context_lines is Some(n) &&
               n.0 > @diff_protocol.line_limit.to_int64() {

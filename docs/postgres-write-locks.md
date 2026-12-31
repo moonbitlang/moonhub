@@ -1,6 +1,6 @@
 # PostgreSQL write coordination
 
-Schema 87 uses Read Committed writes with a five-second lock timeout.
+Schema 88 uses Read Committed writes with a five-second lock timeout.
 Read-only snapshots retain Repeatable Read. Initialization uses two minutes.
 Only pure database callbacks may opt into `with_retryable_transaction`. A
 confirmed rollback on 40001 or 40P01 permits up to two further attempts.

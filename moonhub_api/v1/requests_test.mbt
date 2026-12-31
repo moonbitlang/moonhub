@@ -36,7 +36,10 @@ test "create and review defaults accept omission and reject invalid fields" {
   })
   assert_true(mr.description is None && mr.draft is None)
   let review : @v1.ReviewRequest = @json.from_json({
-    "version": "1",
+    "commit_id": "a".repeat(40),
+    "merge_base_sha": "b".repeat(40),
+    "target": "main",
+    "check_generation": "2",
     "decision": "approved",
   })
   assert_true(review.body is None)

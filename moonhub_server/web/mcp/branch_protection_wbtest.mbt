@@ -16,6 +16,8 @@ async test "MCP branch protection tools validate policy and enforce permissions"
       "branch": branch,
       "required_approvals": Json("1"),
       "allow_self_approval": Json::boolean(false),
+      "dismiss_stale_approvals": Json::boolean(false),
+      "require_last_push_approval": Json::boolean(true),
       "required_checks": [" .github/workflows/ci.yml"],
     }
     assert_eq(mcp_tool(port, read, set, policy).0, 403)
@@ -55,6 +57,8 @@ async test "MCP branch protection tools validate policy and enforce permissions"
             "items": [
               {
                 "branch": String("release/stable"),
+                "dismiss_stale_approvals": False,
+                "require_last_push_approval": True,
                 "required_checks": [
                   {
                     "kind": String("check"),

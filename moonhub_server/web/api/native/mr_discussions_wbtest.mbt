@@ -14,7 +14,7 @@ async test "discussion previews bound escaped multibyte list responses and retai
     let body = "中\n\"\\".repeat(4999)
     let mut first_id = 0L
     for _ in 0..<50 {
-      @collaboration.submit_merge_review(pool, alice, mr, 1L, Comment(body))
+      @collaboration.submit_merge_comment(pool, alice, mr, body)
       let id = @collaboration.list_merge_discussions(pool, scope, alice, mr, 1L)[0].id
       first_id = id
       for _ in 0..<3 {

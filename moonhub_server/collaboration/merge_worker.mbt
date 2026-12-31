@@ -19,7 +19,14 @@ async fn finish_merge_in_transaction(
   from_queue~ : Bool = false,
 ) -> Unit {
   let changed = @store.mark_merged(tx, sha, mr.id, actor_id)
-  let _ = @store.succeed_job(tx, mr.id)
+  if changed == 0 {
+    return
+  }
+  guard @store.succeed_job(tx, mr.id, sha, actor_id) is Some(publication_order) else {
+    raise @domain.StaleVersion(
+      message="publication no longer matches the merge job",
+    )
+  }
   ignore(@store.merge_group(tx, sha, mr.id))
   ignore(@store.leave_queue(tx, mr.id))
   if changed == 1 {
@@ -32,7 +39,8 @@ async fn finish_merge_in_transaction(
         mr.id,
         mr.target,
         sha,
-        previous=batch_base.unwrap_or(""),
+        publication_order,
+        previous=batch_base.unwrap_or(mr.target_sha.unwrap_or("")),
       )
     }
     merge_activity(tx, mr, Some(actor_id), "merged", body=sha)
@@ -115,7 +123,7 @@ async fn validate_merge_job(
   git_dir : String,
   mr : MergeRequest,
   actor_id : @domain.UserId,
-  version : Int64,
+  job : @store.JobState,
 ) -> (@domain.CurrentUser, MergeRevision) {
   let actor = validate_merging_actor(pool, scope, actor_id)
   guard merge_queue_policy(pool, scope.id, mr.target) is None else {
@@ -123,8 +131,16 @@ async fn validate_merge_job(
       message="the target now requires the merge queue; add this request to the queue",
     )
   }
-  require_current_merge_comparison(pool, git_dir, mr, version)
-  let revision = merge_revision(pool, mr)
+  guard job.push_current &&
+    mr.head_sha == Some(job.expected_head_sha) &&
+    mr.target == job.expected_target_branch &&
+    mr.edit_version.0 == job.expected_edit_version else {
+    raise @domain.StaleVersion(
+      message="Merge head, target or issue closure confirmation changed.",
+    )
+  }
+  require_current_merge_comparison(pool, git_dir, mr)
+  let revision = current_comparison(mr)
   let blocker = merge_blocker(pool, scope, mr, revision)
   guard blocker.is_empty() else { raise @domain.BadRequest(message=blocker) }
   (actor, revision)
@@ -187,6 +203,7 @@ async fn publish_merge_commit(
   actor_id : @domain.UserId,
   revision : MergeRevision,
   result : String,
+  job_id : Int64,
 ) -> Unit {
   // The intent precedes Git. Commit the marker and target update atomically so
   // recovery survives a crash followed by another push to the target.
@@ -199,7 +216,8 @@ async fn publish_merge_commit(
         result,
         mr.id,
         actor_id,
-        mr.version,
+        job_id,
+        revision.target_sha,
         queued=false,
       ) ==
       1 else {
@@ -212,7 +230,7 @@ async fn publish_merge_commit(
     @gitops.merge_git(
       git_dir,
       ["update-ref", "--no-deref", "--stdin"],
-      input="start\nverify refs/heads/\{mr.source} \{source_sha}\nupdate refs/heads/\{mr.target} \{result} \{target_sha}\ncreate refs/moonhub/merges/\{mr.id} \{result}\nprepare\ncommit\n",
+      input="start\nverify refs/heads/\{mr.source} \{source_sha}\nupdate refs/heads/\{mr.target} \{result} \{target_sha}\ndelete refs/pull/\{mr.number}/merge\ncreate refs/moonhub/merges/\{mr.id} \{result}\nprepare\ncommit\n",
     ),
   )
   finish_merge(pool, mr, actor_id, result)
@@ -254,7 +272,7 @@ async fn run_next_merge_job_step(
   }
   defer lifetime.close()
   let number = row.number
-  let (git_dir, mr, actor_id, version) = {
+  let (git_dir, mr, actor_id, intent) = {
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
       return Busy
     }
@@ -268,7 +286,6 @@ async fn run_next_merge_job_step(
     }
     let job = @store.job(pool, mr.id).unwrap()
     let actor_id : @domain.UserId = job.actor_id
-    let version : Int64 = job.version
     let previous : String = job.result_sha
     if recover_merge(pool, git_dir, mr, actor_id, previous) {
       return Processed
@@ -276,7 +293,7 @@ async fn run_next_merge_job_step(
     {
       let _ = @store.run_job(pool, mr.id)
     }
-    (git_dir, mr, actor_id, version)
+    (git_dir, mr, actor_id, job)
   }
   try {
     let (actor, revision) = {
@@ -286,7 +303,7 @@ async fn run_next_merge_job_step(
       }
       defer lock.close()
       @repository.require_current_scope(pool, scope)
-      validate_merge_job(pool, scope, git_dir, mr, actor_id, version)
+      validate_merge_job(pool, scope, git_dir, mr, actor_id, intent)
     }
     let result = prepare_merge_commit(git_dir, mr, revision, actor)
     guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
@@ -304,9 +321,24 @@ async fn run_next_merge_job_step(
       )
     }
     let (_, live) = validate_merge_job(
-      pool, scope, git_dir, current, actor_id, version,
+      pool, scope, git_dir, current, actor_id, intent,
     )
-    publish_merge_commit(pool, scope, git_dir, current, actor_id, live, result)
+    guard live.target_sha == revision.target_sha &&
+      live.merge_tree == revision.merge_tree else {
+      raise @domain.StaleVersion(
+        message="Merge target advanced during preparation.",
+      )
+    }
+    publish_merge_commit(
+      pool,
+      scope,
+      git_dir,
+      current,
+      actor_id,
+      live,
+      result,
+      intent.job_id,
+    )
   } catch {
     err if @async.is_being_cancelled() => {
       @async.pause()
@@ -319,7 +351,7 @@ async fn run_next_merge_job_step(
       println("merge request \{mr.id} failed: \{err}")
       guard @store.job(pool, mr.id) is Some(job) &&
         job.actor_id == actor_id &&
-        job.version == version else {
+        job.job_id == intent.job_id else {
         return Processed
       }
       let result = job.result_sha

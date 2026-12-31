@@ -1,7 +1,7 @@
 ///|
 test "all tools publish argument and success schemas" {
   let catalog = tool_catalog()
-  assert_eq(catalog.length(), 50)
+  assert_eq(catalog.length(), 53)
   let seen : Map[String, Bool] = Map([])
   for tool in catalog {
     assert_false(seen.contains(tool.call.name()))
@@ -23,6 +23,23 @@ test "all tools publish argument and success schemas" {
       tool.arguments.filter(a => a.required).length(),
     )
     assert_eq(properties.length(), tool.arguments.length())
+    if tool.call
+      is Repository(ReviewMergeRequest | MergeMergeRequest | JumpMergeQueue) {
+      let keys = [
+        "repository", "number", "target", "merge_base_sha", "check_generation",
+      ]
+      if tool.call is Repository(ReviewMergeRequest) {
+        keys.push("commit_id")
+        keys.push("decision")
+      } else {
+        keys.push("sha")
+        keys.push("edit_version")
+      }
+      assert_eq(required.length(), keys.length())
+      for key in keys {
+        assert_true(required.contains(Json(key)), msg=key)
+      }
+    }
     for spec in tool.arguments {
       assert_true(properties.contains(spec.name))
       assert_eq(required.contains(Json(spec.name)), spec.required)
@@ -36,7 +53,7 @@ test "all tools publish argument and success schemas" {
 }
 
 ///|
-test "all 50 output schemas accept encoded responses, alternative branches and tool errors" {
+test "all output schemas accept encoded responses, alternative branches and tool errors" {
   let error = ToJson::to_json(@v1.ToolErrorResponse::{
     error: { status: 403, code: "forbidden", message: "Denied", },
   })
@@ -114,9 +131,11 @@ test "numeric discovery constraints survive descriptions and match operation-spe
       ("merge_merge_request", "edit_version", positive, "9", "01"),
       ("jump_merge_queue", "edit_version", positive, "1", "0"),
       ("set_variable", "version", nonnegative, "0", "-1"),
-      ("wait_merge_request_checks", "version", nonnegative, "0", "00"),
+      ("review_merge_request", "check_generation", positive, "3", "0"),
+      ("merge_merge_request", "check_generation", positive, "3", "0"),
+      ("jump_merge_queue", "check_generation", positive, "3", "0"),
+      ("approve_merge_checks", "check_generation", positive, "1", "0"),
       ("delete_variable", "version", positive, "1", "0"),
-      ("get_merge_request_diff", "version", positive, "1", "0"),
       ("list_issues", "page", page, "100000", "100001"),
       ("comment_merge_request", "diff_page", page, "100000", "100001"),
       ("watch_run", "timeout", "^([1-9]|1[0-9]|2[0-5])$", "25", "26"),
@@ -134,13 +153,23 @@ test "numeric discovery constraints survive descriptions and match operation-spe
     let args : Map[String, Json] = Map([])
     for spec in tool.arguments {
       if spec.required {
-        args[spec.name] = Json("1")
+        args[spec.name] = if spec.constraint is Sha {
+          Json("a".repeat(40))
+        } else {
+          Json("1")
+        }
         if spec.name == "repository" {
           args[spec.name] = Json("alice/demo")
         }
       }
     }
+    if name == "review_merge_request" {
+      args["decision"] = "approved"
+    }
     if name == "comment_merge_request" {
+      args["base_sha"] = Json("a".repeat(40))
+      args["head_sha"] = Json("b".repeat(40))
+      args["target"] = "master"
       args["path"] = "file"
       args["side"] = "new"
       args["start_line"] = "1"
@@ -349,5 +378,30 @@ test "decoded tool calls own their parameters and cannot switch operations" {
     err => raise err
   } noraise {
     _ => fail("a missing policy must not remove branch protection")
+  }
+}
+
+///|
+test "legacy PR code versions prompt upgrades" {
+  for tool in tool_catalog() {
+    if tool.call
+      is Repository(
+        ReviewMergeRequest
+        | MergeMergeRequest
+        | ApproveMergeChecks
+        | ReplyMergeDiscussion
+        | EditMergeRequest
+        | JumpMergeQueue
+        | RequestMergeReview
+        | CommentMergeRequest,
+      ) {
+      try ignore(tool.decode({ "version": "1" })) catch {
+        @domain.BadRequest(message~) =>
+          assert_true(message.contains("Upgrade your client"))
+        err => raise err
+      } noraise {
+        _ => fail(tool.call.name())
+      }
+    }
   }
 }

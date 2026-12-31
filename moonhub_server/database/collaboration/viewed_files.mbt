@@ -88,7 +88,7 @@ pub async fn anchor_counts(
     #|  (anchor::jsonb ->> 'old_path') AS old_path,
     #|  (anchor::jsonb ->> 'new_path') AS new_path,
     #|  COUNT(*) AS n
-    #|FROM merge_discussion
+    #|FROM merge_discussion_position
     #|WHERE merge_request_id = $1
     #|  AND (anchor::jsonb ->> 'base_sha') = $2
     #|  AND (anchor::jsonb ->> 'head_sha') = $3
@@ -111,7 +111,7 @@ pub async fn discussions_for_file(
   let sql =
     // language = SQL
     #|SELECT id
-    #|FROM merge_discussion
+    #|FROM merge_discussion_position
     #|WHERE merge_request_id = $1
     #|  AND id > $2
     #|  AND (anchor::jsonb ->> 'base_sha') = $3

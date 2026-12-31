@@ -244,3 +244,166 @@ async test "batch_read_utf8_blobs decodes valid blobs and isolates invalid UTF-8
     assert_true(results[2] is Ok(_))
   })
 }
+
+///|
+async test "test merge requires exact ordered parents and tree even with replacements" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let target = branch_sha(dir, "master")
+    let tree = run_git(dir, ["rev-parse", "master^{tree}"]).trim().to_owned()
+    let commit = async fn(parents) {
+      create_commit(
+        dir,
+        tree~,
+        parents~,
+        message="test\n",
+        author=system_git_identity,
+        committer=system_git_identity,
+        failure_message="fixture commit failed",
+      )
+    }
+    let head = commit([target])
+    let comparison = compare_commits(dir, head, target, "master")
+    let revision = { ..comparison, merge_tree: tree, }
+    let candidate = commit([target, head])
+    let reversed = commit([head, target])
+    assert_true(matches_test_merge(dir, revision, candidate))
+    assert_false(matches_test_merge(dir, revision, reversed))
+    assert_false(matches_test_merge(dir, revision, head))
+    assert_false(matches_test_merge(dir, revision, tree))
+    assert_false(
+      matches_test_merge(dir, revision, commit([target, head, reversed])),
+    )
+    assert_false(
+      matches_test_merge(dir, { ..revision, merge_tree: head, }, candidate),
+    )
+    ignore(run_git(dir, ["update-ref", "refs/heads/feature", head]))
+    let after : PullRefs = { head, merge: "", target, tree, }
+    async fn publish(number : Int64) -> Unit {
+      let before = read_pull_refs(dir, number)
+      publish_pull_comparison(
+        dir,
+        number,
+        "feature",
+        Some(revision),
+        number,
+        before,
+        after,
+        retain_range=true,
+      )
+      recover_pull_comparison(dir, number, number, before, after, true)
+    }
+    publish(42L)
+    assert_eq(
+      run_git(dir, ["rev-parse", "refs/pull/42/head"]).trim().to_owned(),
+      head,
+    )
+    ignore(run_git(dir, ["update-ref", "refs/pull/42/merge", candidate]))
+    publish(43L)
+    assert_eq(
+      split_lines(run_git(dir, ["for-each-ref", "refs/moonhub/archive/"])).length(),
+      3,
+    )
+    assert_eq(run_git(dir, ["for-each-ref", "refs/moonhub/mr/"]), "")
+    publish(42L)
+    assert_eq(run_git(dir, ["for-each-ref", "refs/pull/42/merge"]), "")
+    ignore(run_git(dir, ["replace", reversed, candidate]))
+    assert_false(matches_test_merge(dir, revision, reversed))
+  })
+}
+
+///|
+async test "PR archive reconciliation verifies owners and never changes live or unrelated refs" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let head = branch_sha(dir, "master")
+    let tree = run_git(dir, ["rev-parse", "master^{tree}"]).trim().to_owned()
+    let prefix = "refs/moonhub/archive/"
+    let live = "refs/pull/42/head"
+    let owned : Map[String, String] = Map([])
+    owned[head] = "commit"
+    ignore(run_git(dir, ["update-ref", live, head]))
+    ignore(run_git(dir, ["update-ref", prefix + tree, tree]))
+    assert_eq(reconcile_pull_archive(dir, owned, apply=false), (1, 1))
+    assert_eq(reconcile_pull_archive(dir, owned, apply=true), (1, 1))
+    assert_eq(reconcile_pull_archive(dir, owned, apply=true), (0, 0))
+    assert_eq(run_git(dir, ["rev-parse", live]).trim().to_owned(), head)
+    ignore(run_git(dir, ["update-ref", prefix + tree, head]))
+    try reconcile_pull_archive(dir, owned, apply=true) catch {
+      Failure(_) => ()
+      e => raise e
+    } noraise {
+      _ => fail("archive name collision accepted")
+    }
+    assert_eq(
+      run_git(dir, ["rev-parse", prefix + tree]).trim().to_owned(),
+      head,
+    )
+    ignore(run_git(dir, ["update-ref", "-d", prefix + tree, head]))
+    for bad in ["a".repeat(40), tree] {
+      let invalid : Map[String, String] = Map([])
+      invalid[bad] = "commit"
+      try reconcile_pull_archive(dir, invalid, apply=true) catch {
+        Failure(_) => ()
+        e => raise e
+      } noraise {
+        _ => fail("missing or mistyped object accepted")
+      }
+      assert_eq(
+        run_git(dir, ["rev-parse", prefix + head]).trim().to_owned(),
+        head,
+      )
+    }
+  })
+}
+
+///|
+async test "import rejects symbolic refs and occupied destinations atomically" {
+  @test_support.with_git_test_repo((_, dir) => {
+    ignore(run_git(dir, ["update-ref", "refs/pull/1/head", "master"]))
+    for target in ["refs/heads/master", "refs/heads/missing"] {
+      ignore(run_git(dir, ["symbolic-ref", "refs/pull/2/head", target]))
+      try prepare_import_refs(dir, archive=true) catch {
+        Failure(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("accepted symbolic ref")
+      }
+      ignore(run_git(dir, ["symbolic-ref", "--delete", "refs/pull/2/head"]))
+    }
+    ignore(
+      run_git(dir, ["update-ref", "refs/moonhub/imported/pull/1/head", "master"]),
+    )
+    let before = run_git(dir, ["show-ref"])
+    try prepare_import_refs(dir, archive=true) catch {
+      Failure(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("accepted occupied archive")
+    }
+    assert_eq(run_git(dir, ["show-ref"]), before)
+  })
+}
+
+///|
+async test "review metadata, fingerprint and merge tree use raw imported objects" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let base = branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(dir, "topic", base, "actual")
+    let revision = compare_branches(dir, "topic", "master")
+    let fingerprint = review_diff_hash(dir, revision).unwrap()
+    let tree = run_git(dir, ["rev-parse", head + "^{tree}"]).trim().to_owned()
+    ignore(run_git(dir, ["replace", head, base]))
+    prepare_import_refs(dir, archive=true)
+    let diff = ["diff", base, head]
+    assert_eq(merge_git(dir, diff, object_mode=RespectReplacements), "")
+    assert_true(merge_git(dir, diff).contains("+actual"))
+    assert_eq(review_diff_hash(dir, revision), Some(fingerprint))
+    assert_eq(merged_tree(dir, revision), tree)
+    assert_eq(
+      revision_commits(dir, revision, 1L)[0].subject,
+      "Update topic: actual",
+    )
+    let selected = revision_comparison(dir, revision, Some(head))
+    assert_eq(selected.base_sha, base)
+    assert_eq(selected.commit.unwrap().subject, "Update topic: actual")
+  })
+}

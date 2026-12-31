@@ -53,6 +53,8 @@ try {
   db.query('UPDATE moonhub_schema SET version=87');
   assert.equal(probe(config).status, 0, 'schema 87 failed upgrade preflight');
   db.query('UPDATE moonhub_schema SET version=88');
+  assert.equal(probe(config).status, 0, 'schema 88 failed upgrade preflight');
+  db.query('UPDATE moonhub_schema SET version=89');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.query(`UPDATE moonhub_schema SET version=84; CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);

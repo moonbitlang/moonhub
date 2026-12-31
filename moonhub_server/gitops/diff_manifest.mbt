@@ -268,8 +268,9 @@ pub async fn DiffExecutor::changed_file_count(
   git_dir : String,
   base_sha : String,
   head_sha : String,
+  object_mode~ : GitObjectMode = RespectReplacements,
 ) -> Int32 {
-  self.full_manifest(git_dir, base_sha, head_sha, RespectReplacements).summary.total_files
+  self.full_manifest(git_dir, base_sha, head_sha, object_mode).summary.total_files
 }
 
 ///|
@@ -329,6 +330,7 @@ pub async fn DiffExecutor::locate_anchor(
   self : DiffExecutor,
   git_dir : String,
   anchor : DiffAnchor,
+  object_mode~ : GitObjectMode = RespectReplacements,
 ) -> (DiffManifest, String)? {
   let path = if anchor.side == "old" {
     anchor.old_path
@@ -342,7 +344,7 @@ pub async fn DiffExecutor::locate_anchor(
     git_dir,
     anchor.base_sha,
     anchor.head_sha,
-    RespectReplacements,
+    object_mode,
   )
   for i, file in full.files {
     if i % 256 == 0 {
@@ -359,7 +361,7 @@ pub async fn DiffExecutor::locate_anchor(
             anchor.head_sha,
             full,
             i / @diff_protocol.FILES_PER_PAGE + 1,
-            RespectReplacements,
+            object_mode,
           ),
           file.id,
         ),

@@ -4,7 +4,8 @@ fn render_review_composer(
   csrf : String,
   mr : @collaboration.MergeRequest,
   user : @domain.CurrentUser,
-  version : Int64,
+  revision : @collaboration.MergeRevision?,
+  selected : ReviewRange?,
   contributor : Bool,
   allow_self_approval : Bool,
   busy : Bool,
@@ -14,19 +15,28 @@ fn render_review_composer(
   recovered~ : Map[String, String] = Map([]),
   error~ : String? = None,
 ) -> @moonback.Html {
-  let review_version = if submitted is Some(_) {
-    recovered.get("version").unwrap_or(version.to_string())
-  } else {
-    version.to_string()
-  }
   let formal = tab == "changes" ||
+    (submitted is Some(_) && recovered.contains("decision"))
+  // Never pair a recovered review decision with newly read coordinates.
+  let recovering = formal && submitted is Some(_)
+  let observed = if recovering {
+    Some(ReviewRange::of_form(recovered))
+  } else {
+    selected
+  }
+  let generation = if recovering {
+    recovered.get("check_generation").unwrap_or("")
+  } else {
+    mr.check_generation.to_string()
+  }
+  let stale = formal &&
     (
-      submitted is Some(_) &&
-      recovered.get("decision").unwrap_or("comment") != "comment"
+      !current_range(revision, mr) ||
+      observed != selected ||
+      generation != mr.check_generation.to_string()
     )
-  let stale = review_version != mr.version.to_string()
   Html(b => {
-    if contributor && version > 0L {
+    if contributor && (observed is Some(_) || !formal) {
       if formal {
         if !stale || submitted is Some(_) {
           b <+
@@ -60,22 +70,26 @@ fn render_review_composer(
       }
       if formal {
         b <+
-          "<p class=\"muted\">Reviews apply to this entire version. Inline comments are published immediately.</p>"
+          "<p class=\"muted\">Reviews apply to the full pull request. Inline comments are published immediately.</p>"
       }
       if stale {
         b <+
-          "<p class=\"settings-notice\" role=\"alert\">This draft belongs to v\{review_version}. The pull request has a newer version. Your text is preserved; open the latest version to start a new review.</p>"
+          "<p class=\"settings-notice\" role=\"alert\">This comparison is no longer current. Your text is preserved. Open the current changes to start a new review.</p>"
       }
       b <+
-        "<form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/review?tab=\{tab}&amp;version=\{review_version}\""
+        "<form class=\"form-stack mr-form mr-review-form\" method=\"post\" action=\"\{base}/\{if formal { "review" } else { "comment" }}?tab=\{tab}\{observed.map(r => r.query()).unwrap_or("")}\""
       if !formal {
         b <+ " id=\"pr-comment-form\""
       }
       if submitted is Some(_) {
         b <+ " data-recovered-review-draft"
       }
-      b <+
-        "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{review_version}\"><label class=\"field\">"
+      b <+ "><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">"
+      if formal {
+        b <+
+          "\{observed.map(r => r.fields()).unwrap_or(Html(_ => ()))}<input type=\"hidden\" name=\"check_generation\" value=\"\{generation}\">"
+      }
+      b <+ "<label class=\"field\">"
       if formal {
         b <+ "<span>Comment</span>"
       }
@@ -86,8 +100,7 @@ fn render_review_composer(
       b <+
         " rows=\"\{if formal { "6" } else { "5" }}\" maxlength=\"20000\">\{submitted.unwrap_or("")}</textarea></label>"
       if !formal {
-        b <+
-          "<input type=\"hidden\" name=\"decision\" value=\"comment\"></form><div class=\"comment-actions\">"
+        b <+ "</form><div class=\"comment-actions\">"
         if !stale && state_action is Some(action) {
           b <+ "\{action}"
         }
@@ -130,7 +143,7 @@ fn render_review_composer(
         b <+ ">Comment</button></div></section>"
       }
     }
-    if (formal || stale || !contributor || version <= 0L) &&
+    if (formal || stale || !contributor || observed is None) &&
       state_action is Some(action) {
       b <+ "<div class=\"comment-actions\">\{action}</div>"
     }
@@ -143,13 +156,13 @@ fn merge_action(
   csrf : String,
   action : String,
   label : String,
-  version : Int64,
-  edit_version~ : Int64 = 1L,
+  mr : @collaboration.MergeRequest,
+  range~ : ReviewRange? = None,
   query~ : String = "",
 ) -> @moonback.Html {
   Html(b => {
     b <+
-      "<form method=\"post\" action=\"\{base}/\{action}\{query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{edit_version.to_string()}\"><button type=\"submit\""
+      "<form method=\"post\" action=\"\{base}/\{action}\{query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">\{range.map(r => r.fields()).unwrap_or(Html(_ => ()))}<input type=\"hidden\" name=\"check_generation\" value=\"\{mr.check_generation.to_string()}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><button type=\"submit\""
     if action == "close" || action == "reopen" {
       b <+ " class=\"secondary-button\""
     }
@@ -390,7 +403,7 @@ fn render_merge_target_field(
       }
     }
     b <+
-      "</select></label><p class=\"muted\" id=\"mr-target-notice\">Changing the target creates a new version and runs checks under the new target branch rules.</p>"
+      "</select></label><p class=\"muted\" id=\"mr-target-notice\">Changing the target dismisses approvals and runs checks under the new target branch rules.</p>"
   })
 }
 
@@ -422,6 +435,7 @@ fn render_merge_detail(
   scope : @repository.RepositoryScope,
   mr : @collaboration.MergeRequest,
   revision : @collaboration.MergeRevision?,
+  range : ReviewRange?,
   tab : String,
   timeline : Array[
     (@collaboration.MergeActivity, @collaboration.MergeDiscussion?),
@@ -455,6 +469,8 @@ fn render_merge_detail(
   candidates : Array[@collaboration.IssueAssignee],
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
+  last_review~ : String? = None,
+  timeline_ranges~ : Map[Int64, ReviewRange] = Map([]),
   queue_policy~ : @collaboration.MergeQueuePolicy? = None,
   queue_items~ : Array[@collaboration.MergeQueueItem] = [],
   inline_form~ : Map[String, String] = Map([]),
@@ -466,10 +482,11 @@ fn render_merge_detail(
   reply_body~ : String? = None,
   edit_mode~ : String = "",
   edit_values~ : Map[String, String] = Map([]),
+  header_conflict~ : Bool = false,
 ) -> @moonback.Html {
   let repo = @web_ui.repo_link(scope.repo)
   let base = "\{repo}/merge-requests/\{mr.number}"
-  let version = revision.map(value => value.version).unwrap_or(0L)
+  let current = current_range(revision, mr)
   let selected_commit : @gitops.RevisionCommitInfo? = comparison.bind(value => {
     value.commit
   })
@@ -477,8 +494,8 @@ fn render_merge_detail(
     .map(commit => "&commit=" + commit.hash)
     .unwrap_or("")
   let target = revision.map(value => value.target_branch).unwrap_or(mr.target)
-  let version_query = if version > 0L { "&version=\{version}" } else { "" }
-  let view_query = "tab=\{tab}" + version_query + commit_query
+  let range_query = range.map(r => r.query()).unwrap_or("")
+  let view_query = "tab=\{tab}" + range_query + commit_query
   let view_url = "\{base}?\{view_query}"
   let busy = mr.job_status == "pending" || mr.job_status == "running"
   let editable = contributor &&
@@ -502,8 +519,8 @@ fn render_merge_detail(
         csrf,
         action,
         label,
-        version,
-        edit_version=mr.edit_version.0,
+        mr,
+        range=if action == "reopen" { range } else { None },
       ),
     )
   } else {
@@ -538,28 +555,43 @@ fn render_merge_detail(
       }
       b <+ "\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
       if editable && edit_mode == "header" {
+        if header_conflict {
+          b <+ "<div class=\"form-stack mr-form mr-header-editor\">"
+        } else {
+          b <+
+            "<form class=\"form-stack mr-form mr-header-editor\" data-no-draft method=\"post\" action=\"\{base}/edit-header?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\">"
+        }
         b <+
-          "<form class=\"form-stack mr-form mr-header-editor\" data-no-draft method=\"post\" action=\"\{base}/edit-header?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"edit_version\" value=\"\{mr.edit_version.to_string()}\"><label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{edit_values.get("title").unwrap_or(mr.title)}\"></label>"
+          "<label class=\"field\"><span>Title</span><input name=\"title\" required maxlength=\"200\" value=\"\{edit_values.get("title").unwrap_or(mr.title)}\"></label>"
         if action_error is Some(message) {
           b <+ "\{@web_ui.form_error(message)}"
         }
-        if mr.status == "open" && version == mr.version {
+        if mr.status == "open" && current {
+          if !header_conflict && revision is Some(r) {
+            b <+
+              "\{ReviewRange::of_revision(r).fields(target_field="original_target")}<input type=\"hidden\" name=\"check_generation\" value=\"\{mr.check_generation.to_string()}\">"
+          }
           b <+
             "\{render_merge_target_field(branches, mr.source, edit_values.get("target").unwrap_or(mr.target))}"
         }
-        b <+
-          "<div class=\"mr-actions\"><button type=\"submit\">Save</button><a href=\"\{view_url}\">Cancel</a></div></form>"
+        if header_conflict {
+          b <+ "<a href=\"\{base}?edit=header\">Refresh pull request</a></div>"
+        } else {
+          b <+
+            "<div class=\"mr-actions\"><button type=\"submit\">Save</button><a href=\"\{view_url}\">Cancel</a></div></form>"
+        }
       }
       b <+ "<nav class=\"mr-tabs\" aria-label=\"Pull request views\">"
-      for value in ["discussion", "commits", "changes"] {
+      for value in ["discussion", "commits", "checks", "changes"] {
         b <+
-          "<a href=\"\{base}?tab=\{value}\{version_query}\{if value == "changes" { commit_query } else { "" }}\""
+          "<a href=\"\{base}?tab=\{value}\{range_query}\{if value == "changes" { commit_query } else { "" }}\""
         if value == tab {
           b <+ " aria-current=\"page\""
         }
         let (label, count) = match value {
           "discussion" => ("Conversation", Some(feedback_count))
           "commits" => ("Commits", commit_count)
+          "checks" => ("Checks", None)
           _ => ("Files changed", files_count.map(value => value.to_int64()))
         }
         b <+ ">\{label}"
@@ -569,23 +601,27 @@ fn render_merge_detail(
         b <+ "</a>"
       }
       b <+ "</nav>"
-      if mr.version > 0L {
-        b <+
-          "<form class=\"mr-version-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"\{tab}\"><label class=\"sr-only\" for=\"mr-version\">Version</label><select id=\"mr-version\" name=\"version\">"
-        for v = mr.version; v > 0L; v = v - 1L {
-          b <+ "<option value=\"\{v.to_string()}\""
-          if v == version {
-            b <+ " selected"
+      if range is Some(r) {
+        if !current {
+          b <+
+            "<p class=\"settings-notice\" role=\"status\">Viewing a saved comparison. <a href=\"\{base}?tab=\{tab}\">View current pull request</a></p>"
+        }
+        if tab != "discussion" || !current {
+          let start = comparison.map(c => c.base_sha).unwrap_or(r.base_sha)
+          let end = comparison.map(c => c.head_sha).unwrap_or(r.head_sha)
+          b <+
+            "<p class=\"mr-range-summary muted\">Comparing <code title=\"\{start}\">\{short_sha(start)}</code> to <code title=\"\{end}\">\{short_sha(end)}</code> · \{r.target}</p>"
+        }
+        if tab == "changes" {
+          b <+
+            "<div class=\"mr-actions mr-range-actions\"><a href=\"\{base}?tab=changes\">All changes</a>"
+          if last_review is Some(previous) && current {
+            b <+
+              "<a href=\"\{base}?tab=changes\{ReviewRange::{ ..r,base_sha:previous }.query()}\">Changes since your last review</a>"
           }
           b <+
-            ">v\{v.to_string()}\{if v == mr.version { " — Latest" } else { "" }}</option>"
+            "<details><summary>Compare commits</summary><form class=\"mr-actions\" method=\"get\"><input type=\"hidden\" name=\"tab\" value=\"changes\"><input type=\"hidden\" name=\"target\" value=\"\{r.target}\"><label class=\"field\">Start SHA<input name=\"base_sha\" required value=\"\{r.base_sha}\" spellcheck=\"false\"></label><label class=\"field\">End SHA<input name=\"head_sha\" required value=\"\{r.head_sha}\" spellcheck=\"false\"></label><button>Compare</button></form></details></div>"
         }
-        b <+
-          "</select><button class=\"secondary-button no-js-submit\" type=\"submit\">View</button></form>"
-      }
-      if version != mr.version {
-        b <+
-          "<p class=\"settings-notice\" role=\"status\">Viewing an older version. Reviews apply only to the latest version.</p>"
       }
       if !comparison_notice.is_empty() {
         b <+
@@ -597,14 +633,14 @@ fn render_merge_detail(
         b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
-        "<div class=\"mr-workspace\" data-view=\"\{tab}\"><div class=\"mr-main\">"
+        "<div class=\"mr-workspace\" data-view=\"\{tab}\" data-draft-actor=\"\{user.id.to_string()}\" data-draft-range=\"\{range_query}\"><div class=\"mr-main\">"
       if !contributor && review_body is Some(body) {
         b <+
-          "<section class=\"review-recovery\" aria-label=\"Unsent review\"><h2>Unsent review</h2><p class=\"muted\">Your review for v\{edit_values.get("version").unwrap_or(version.to_string())} is preserved below. You no longer have permission to submit it.</p><pre>\{body}</pre></section>"
+          "<section class=\"review-recovery\" aria-label=\"Unsent review\"><h2>Unsent review</h2><p class=\"muted\">Your review is preserved below. You no longer have permission to submit it.</p><pre>\{body}</pre></section>"
       }
       if tab == "changes" {
         b <+
-          "\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
+          "\{render_review_composer(base, csrf, mr, user, revision, range, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
       }
       if tab == "discussion" {
         b <+
@@ -631,18 +667,18 @@ fn render_merge_detail(
         }
         b <+ "</article>"
         b <+
-          "\{render_merge_timeline(scope.repo, base, csrf, user, mr, timeline, before, version_query, discussion_filter, selected_discussion, discussion_page, contributor, manager, reply_body)}"
+          "\{render_merge_timeline(scope.repo, base, csrf, user, mr, timeline, timeline_ranges, before, range_query, discussion_filter, selected_discussion, discussion_page, contributor, manager, reply_body)}"
       } else if tab == "changes" || tab == "commits" {
         if tab == "changes" {
           b <+
-            "<form class=\"mr-version-form mr-comparison-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"changes\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"commit_page\" value=\"\{commit_page.to_string()}\"><label class=\"sr-only\" for=\"mr-commit\">Changes</label><select id=\"mr-commit\" name=\"commit\"><option value=\"\">All changes</option>"
+            "<form class=\"mr-comparison-form\" method=\"get\" data-auto-submit><input type=\"hidden\" name=\"tab\" value=\"changes\">\{range.map(r => r.fields()).unwrap_or(Html(_ => ()))}<input type=\"hidden\" name=\"commit_page\" value=\"\{commit_page.to_string()}\"><label class=\"sr-only\" for=\"mr-commit\">Changes</label><select id=\"mr-commit\" name=\"commit\"><option value=\"\">All changes</option>"
           if selected_commit is Some(selected) &&
             !commits
             .iter()
             .take(100)
             .any(commit => commit.hash == selected.hash) {
             b <+
-              "<option value=\"\{selected.hash}\" selected>\{selected.hash[:12].to_owned()} · \{selected.subject}</option>"
+              "<option value=\"\{selected.hash}\" selected>\{selected.hash[:12].to_owned()} · \{commit_subject_preview(selected.subject)}</option>"
           }
           for i, commit in commits {
             if i < 100 {
@@ -652,24 +688,24 @@ fn render_merge_detail(
                 b <+ " selected"
               }
               b <+
-                ">\{commit.hash[:12].to_owned()} · \{commit.subject}</option>"
+                ">\{commit.hash[:12].to_owned()} · \{commit_subject_preview(commit.subject)}</option>"
             }
           }
           b <+
             "</select><button class=\"secondary-button no-js-submit\" type=\"submit\">View</button></form>"
         } else {
           b <+
-            "\{render_revision_commits(base, @web_ui.repo_link(scope.repo), version, commits, commit_page)}"
+            "\{render_revision_commits(base, @web_ui.repo_link(scope.repo), range_query, commits, commit_page)}"
         }
         if commit_page > 1L || commits.length() > 100 {
           b <+ "<nav class=\"mr-actions\" aria-label=\"Commit pagination\">"
           if commit_page > 1L {
             b <+
-              "<a href=\"\{base}?tab=\{tab}&amp;version=\{version.to_string()}&amp;commit_page=\{(commit_page - 1L).to_string()}\{commit_query}\">Older commits</a>"
+              "<a href=\"\{base}?tab=\{tab}\{range_query}&amp;commit_page=\{(commit_page - 1L).to_string()}\{commit_query}\">Older commits</a>"
           }
           if commits.length() > 100 {
             b <+
-              "<a href=\"\{base}?tab=\{tab}&amp;version=\{version.to_string()}&amp;commit_page=\{(commit_page + 1L).to_string()}\{commit_query}\">Newer commits</a>"
+              "<a href=\"\{base}?tab=\{tab}\{range_query}&amp;commit_page=\{(commit_page + 1L).to_string()}\{commit_query}\">Newer commits</a>"
           }
           b <+ "</nav>"
         }
@@ -677,13 +713,13 @@ fn render_merge_detail(
           if !diff_error.is_empty() {
             if edit_mode == "inline" {
               b <+
-                "\{render_inline_composer(user, base, csrf, version.to_string(), selected_commit.map(c => c.hash).unwrap_or(""), inline_form, action_error)}"
+                "\{render_inline_composer(user, base, csrf, range, selected_commit.map(c => c.hash).unwrap_or(""), inline_form, action_error)}"
             }
             b <+ "<p class=\"flash-error\" role=\"alert\">\{diff_error}</p>"
           } else if structured_view is Some(view) {
             if contributor && comparison is Some(comparison) {
               b <+
-                "\{render_inline_composer(user, base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), inline_form, if edit_mode == "inline" { action_error } else { None })}"
+                "\{render_inline_composer(user, base, csrf, range, comparison.commit.map(c => c.hash).unwrap_or(""), inline_form, if edit_mode == "inline" { action_error } else { None })}"
             }
             if diff_toolbar is Some(toolbar) {
               b <+ "\{toolbar}"
@@ -692,7 +728,7 @@ fn render_merge_detail(
           } else if patch.is_empty() {
             if edit_mode == "inline" {
               b <+
-                "\{render_inline_composer(user, base, csrf, version.to_string(), selected_commit.map(c => c.hash).unwrap_or(""), inline_form, action_error)}"
+                "\{render_inline_composer(user, base, csrf, range, selected_commit.map(c => c.hash).unwrap_or(""), inline_form, action_error)}"
             }
             b <+ "<p class=\"muted\">No file changes in this comparison.</p>"
           } else {
@@ -701,7 +737,7 @@ fn render_merge_detail(
                 "<section class=\"inline-review\" aria-label=\"Code discussions\">"
               if contributor {
                 b <+
-                  "\{render_inline_composer(user, base, csrf, version.to_string(), comparison.commit.map(c => c.hash).unwrap_or(""), inline_form, if edit_mode == "inline" { action_error } else { None })}"
+                  "\{render_inline_composer(user, base, csrf, range, comparison.commit.map(c => c.hash).unwrap_or(""), inline_form, if edit_mode == "inline" { action_error } else { None })}"
               }
               b <+ "</section>"
             }
@@ -710,8 +746,7 @@ fn render_merge_detail(
             for i, discussion in discussions {
               if i < 50 {
                 if discussion.anchor is Some(anchor) {
-                  if discussion.version == version &&
-                    anchor.base_sha ==
+                  if anchor.base_sha ==
                     comparison.map(c => c.base_sha).unwrap_or("") &&
                     anchor.head_sha ==
                     comparison.map(c => c.head_sha).unwrap_or("") &&
@@ -734,26 +769,26 @@ fn render_merge_detail(
             if i < 50 {
               let selected = selected_discussion == Some(discussion.id)
               b <+
-                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, author_id=mr.author_id, presentation=Inline, reply_body=if selected { reply_body } else { None })}"
+                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, author_id=mr.author_id, presentation=Inline, conversation=Some(view_query), reply_body=if selected { reply_body } else { None })}"
             }
           }
           if selected_discussion is Some(id) {
             if discussion_page > 1L {
               b <+
-                "<a href=\"\{base}?discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page - 1L).to_string()}#discussion-\{id.to_string()}\">Earlier replies</a>"
+                "<a href=\"\{base}?\{view_query}&amp;discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page - 1L).to_string()}#discussion-\{id.to_string()}\">Earlier replies</a>"
             }
             if discussions[0].reply_count > discussion_page * 50L {
               b <+
-                "<a href=\"\{base}?discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page + 1L).to_string()}#discussion-\{id.to_string()}\">Later replies</a>"
+                "<a href=\"\{base}?\{view_query}&amp;discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page + 1L).to_string()}#discussion-\{id.to_string()}\">Later replies</a>"
             }
           } else {
             if discussion_page > 1L {
               b <+
-                "<a href=\"\{base}?tab=changes&amp;version=\{version.to_string()}\{commit_query}&amp;discussion_page=\{(discussion_page - 1L).to_string()}\">Newer code discussions</a>"
+                "<a href=\"\{base}?tab=changes\{range_query}\{commit_query}&amp;discussion_page=\{(discussion_page - 1L).to_string()}\">Newer code discussions</a>"
             }
             if discussions.length() > 50 {
               b <+
-                "<a href=\"\{base}?tab=changes&amp;version=\{version.to_string()}\{commit_query}&amp;discussion_page=\{(discussion_page + 1L).to_string()}\">Older code discussions</a>"
+                "<a href=\"\{base}?tab=changes\{range_query}\{commit_query}&amp;discussion_page=\{(discussion_page + 1L).to_string()}\">Older code discussions</a>"
             }
           }
           b <+ "</div>"
@@ -765,18 +800,18 @@ fn render_merge_detail(
         !mr.draft &&
         !busy &&
         comparison_notice.is_empty() &&
-        version == mr.version
-      if tab == "discussion" {
+        current
+      if tab == "discussion" || tab == "checks" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id))}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id))}"
       }
       if tab == "discussion" {
         b <+
-          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, version, contributor, allow_self_approval, busy, tab, review_body, state_action~, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
+          "<div class=\"mr-conversation-actions\">\{render_review_composer(base, csrf, mr, user, revision, range, contributor, allow_self_approval, busy, tab, review_body, state_action~, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
         if user.id == mr.author_id &&
           mr.status == "open" &&
           !allow_self_approval &&
-          version == mr.version {
+          current {
           b <+
             "<p class=\"permission-hint mr-review-permission\">You authored this pull request and cannot approve it yourself.</p>"
         }
@@ -789,10 +824,10 @@ fn render_merge_detail(
         if editable &&
           mr.status == "open" &&
           !mr.draft &&
-          version == mr.version &&
+          current &&
           !candidates.is_empty() {
           b <+
-            "<form class=\"mr-actions reviewer-request-form\" method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><label class=\"field\"><span>Request a reviewer</span><select aria-label=\"Request a reviewer\" name=\"reviewer\" required><option value=\"\">Choose a reviewer</option>"
+            "<form class=\"mr-actions reviewer-request-form\" method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Request a reviewer</span><select aria-label=\"Request a reviewer\" name=\"reviewer\" required><option value=\"\">Choose a reviewer</option>"
           for candidate in candidates {
             b <+
               "<option value=\"\{candidate.id.to_string()}\">\{candidate.display_name} (@\{candidate.name_key})</option>"
@@ -806,14 +841,14 @@ fn render_merge_detail(
           b <+ "<ul class=\"mr-list\">"
           for reviewer in reviewers {
             b <+
-              "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }} · v\{reviewer.version.0.to_string()}</span>"
+              "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }}</span>"
             if editable &&
               mr.status == "open" &&
               !mr.draft &&
               !reviewer.pending &&
-              version == mr.version {
+              current {
               b <+
-                "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{version.to_string()}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
+                "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
             }
             b <+ "</div></li>"
           }
@@ -822,9 +857,9 @@ fn render_merge_detail(
         if (editable || can_withdraw) &&
           mr.status == "open" &&
           !mr.draft &&
-          version == mr.version {
+          current {
           b <+
-            "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", version, edit_version=mr.edit_version.0)}</div>"
+            "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", mr)}</div>"
         }
         b <+
           "</section><section class=\"mr-sidebar-section\" aria-labelledby=\"mr-notifications-heading\"><h2 id=\"mr-notifications-heading\">Notifications</h2>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</section>"
@@ -948,6 +983,17 @@ fn render_branch_rule_form(
   } else {
     submitted.get("allow_self_approval") == Some("on")
   }
+  let dismiss_stale = submitted
+    .get("dismiss_stale_approvals")
+    .map(v => v == "true")
+    .unwrap_or(rule.map(r => r.dismiss_stale_approvals).unwrap_or(true))
+  let last_push = submitted
+    .get("require_last_push_approval")
+    .map(v => v == "true")
+    .unwrap_or(rule.map(r => r.require_last_push_approval).unwrap_or(false))
+  let policy = submitted
+    .get("check_policy")
+    .unwrap_or(rule.map(r => r.check_policy).unwrap_or("candidate"))
   let saved_queue = rule.bind(rule => rule.merge_queue)
   let queue = saved_queue.unwrap_or(@collaboration.MergeQueuePolicy::default())
   let enabled = if submitted.is_empty() {
@@ -984,7 +1030,43 @@ fn render_branch_rule_form(
       b <+ " checked"
     }
     b <+
-      "><span>Allow authors to approve their own pull requests</span></label><p class=\"muted\">Author approval counts toward required approvals for this branch. Disabled by default.</p><label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name. Results must pass on the current merge candidate.</small></label>"
+      "><span>Allow authors to approve their own pull requests</span></label><p class=\"muted\">Author approval counts toward required approvals for this branch. Disabled by default.</p>"
+    for
+      (key, label, selected) in [
+        (
+          "dismiss_stale_approvals", "Dismiss approvals when changes differ", dismiss_stale,
+        ),
+        (
+          "require_last_push_approval", "Require approval from someone other than the latest pusher",
+          last_push,
+        ),
+      ] {
+      b <+
+        "<label class=\"field\"><span>\{label}</span><select name=\"\{key}\"><option value=\"true\""
+      if selected {
+        b <+ " selected"
+      }
+      b <+ ">Yes</option><option value=\"false\""
+      if !selected {
+        b <+ " selected"
+      }
+      b <+ ">No</option></select></label>"
+    }
+    b <+
+      "<label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name.</small></label><label class=\"field\"><span>Check policy</span><select name=\"check_policy\">"
+    for
+      (value, label) in [
+        ("candidate", "Test the merge candidate"),
+        ("strict", "Require the source branch to be up to date"),
+        ("loose", "Allow checks on the source commit"),
+      ] {
+      b <+ "<option value=\"\{value}\""
+      if value == policy {
+        b <+ " selected"
+      }
+      b <+ ">\{label}</option>"
+    }
+    b <+ "</select></label>"
     b <+
       "<fieldset><legend>Merge queue</legend><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"merge_queue\""
     if enabled {

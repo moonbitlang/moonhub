@@ -155,13 +155,17 @@ pub async fn current_run(
   let sql =
     // language = SQL
     #|SELECT r.id, r.commit_sha, c.state, c.conclusion, NULL::bigint AS finished_at_ms
-    #|FROM merge_check c
+    #|FROM merge_check_result c
     #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|LEFT JOIN pipeline_current_run r ON r.merge_check_id = c.id
-    #|  AND r.number = c.run_number
+    #|LEFT JOIN pipeline_current_run r ON r.number = c.run_number AND r.workflow_path = c.workflow_path
+    #|  AND r.commit_sha = c.candidate_sha AND (
+    #|    (r.merge_check_id = c.id AND c.candidate_sha = m.test_merge_sha)
+    #|    OR (COALESCE(r.public_run_id, r.id) = c.head_run_id AND c.candidate_sha = m.head_sha)
+    #|  )
     #|  AND r.repository_id = m.repository_id
     #|WHERE m.id = $1
-    #|  AND c.version = m.current_version
+    #|  AND c.active AND c.head_sha = m.head_sha AND c.target_sha = m.target_sha
+    #|  AND c.target_branch = m.target_branch
     #|  AND c.generation = m.check_generation
     #|  AND c.workflow_path = $2
   client.query_opt(sql, params=[merge_id, path]).map(decode_run)

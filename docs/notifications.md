@@ -9,23 +9,25 @@ at 50 items.
 
 ## Request and Complete a Review
 
-On a ready MR's **Discussion** tab, the author or a repository/team administrator
+On a ready MR's **Conversation** tab, the author or a repository/team administrator
 can choose an active contributor under **Reviewers** and select **Request review**.
 Site administrators are eligible reviewers. Authors cannot request their own
 review. Each MR supports up to 16 requested reviewers.
 
-An outstanding request for the same version is idempotent. Approving or
+An outstanding request for the same reviewer is idempotent. Approving or
 requesting changes completes that request; commenting alone does not. A completed
 request offers **Request review again**, which sends a new notification without
 withdrawing the existing review or weakening the merge gate. Withdrawing a review
 returns the request to pending. Draft and closed MRs are absent from the review
-queue; marking ready or reopening requests another review of the current version.
+queue; marking ready or reopening requests another review of the current head.
 
-When source or target changes, reviews remain attached to their original version
-and requested reviewers return to pending for the new comparison. The Web process
+Reviews retain the original head, merge base and target branch. A new head,
+a changed merge base or retargeting returns requested reviewers to pending.
+Advancing the target tip alone keeps existing requests and approvals when
+the reviewed range is unchanged. The Web process
 checks requested ready MRs in the background, including repositories without CI,
 using a persisted five-second polling cursor per MR. A missing branch does not
-prevent processing other MRs. A notification links to the version that generated
+prevent processing other MRs. A notification links to the comparison that generated
 it; the review queue links to the current MR. Historical notifications remain
 historical even after a request is completed.
 
@@ -42,7 +44,7 @@ subscribe. Direct review requests and assignments still reach their named
 recipient. Actors do not receive notifications for their own actions.
 
 Events include comments, approvals, changes requested, review withdrawal, MR
-versions/ready/reopen/close/merge, Issue assignment/close/reopen, checks awaiting
+pushes/ready/reopen/close/merge, Issue assignment/close/reopen, checks awaiting
 execution approval and current failed checks. Successful checks do not generate
 separate reminders. Obsolete check failures do not notify. Repeated refreshes,
 recovery and unchanged check results do not duplicate the same event.

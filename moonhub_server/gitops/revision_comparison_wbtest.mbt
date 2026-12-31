@@ -173,6 +173,10 @@ async test "revision commit pagination keeps commits beyond the first hundred se
     assert_eq(second.length(), 2)
     assert_eq(first[100].hash, second[0].hash)
     assert_eq(first[0].hash, oldest)
+    let interval = { ..revision, base_sha: oldest, }
+    assert_eq(revision_commit_count(git_dir, interval), 101L)
+    assert_eq(revision_commits(git_dir, interval, 2L).map(c => c.hash), [head])
+    assert_false(contains_review_commit(git_dir, interval, oldest))
     assert_eq(
       revision_comparison(git_dir, revision, Some(oldest)).base_sha,
       base,

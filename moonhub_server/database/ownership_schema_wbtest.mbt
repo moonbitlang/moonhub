@@ -44,11 +44,21 @@ async test "job outputs and latest releases enforce ownership on fresh and upgra
     // language = SQL
     #|SELECT (SELECT count(*) FROM pipeline_job_output) AS outputs,
     #|       (SELECT count(*) FROM repository_release_latest) AS latest
-  for version in [87L, 85L, 84L] {
-    @db_test.with_ssh_test_db(fresh=true, pool => {
+  let mut fresh : Array[(String, String)] = []
+  for version in [88L, 87L, 85L, 84L] {
+    @db_test.with_ssh_test_db(fresh=true, legacy=version != 88L, pool => {
       pool.batch_execute(parents)
-      if version != 87L {
-        migrate_ownership_fixture(pool, version, wrong_job, wrong_repo)
+      match version {
+        88L => fresh = schema_catalog(pool)
+        87L =>
+          initialize_db(
+            pool,
+            pr_ref_evidence=@db_test.fixture_pr_evidence(pool),
+          )
+        _ => migrate_ownership_fixture(pool, version, wrong_job, wrong_repo)
+      }
+      if version != 88L {
+        assert_eq(schema_catalog(pool), fresh)
       }
       for sql in [wrong_job, wrong_repo] {
         try pool.execute(sql) catch {
@@ -106,13 +116,6 @@ async fn migrate_ownership_fixture(
   let create_index =
     // language = SQL
     #|CREATE INDEX pipeline_run_repository ON pipeline_run(repository_id, number)
-  let catalog =
-    // language = SQL
-    #|SELECT conname::text AS name, pg_get_constraintdef(oid) AS definition
-    #|FROM pg_constraint WHERE connamespace = current_schema()::regnamespace
-    #|UNION ALL
-    #|SELECT indexname::text, indexdef FROM pg_indexes WHERE schemaname = current_schema()
-    #|ORDER BY 1, 2
   let contents =
     // language = SQL
     #|SELECT (SELECT array_agg(attempt_id ORDER BY job_id)::text FROM pipeline_job_output) AS attempts,
@@ -130,12 +133,6 @@ async fn migrate_ownership_fixture(
     // language = SQL
     #|DELETE FROM pipeline_job_output;
     #|DELETE FROM repository_release_latest;
-  let snapshot : async () -> Array[(String, String)] = () => {
-    pool
-    .query_all(catalog)
-    .map(row => (row.get_name("name"), row.get_name("definition")))
-  }
-  let fresh = snapshot()
   let current_routing : String = pool
     .query_one(routing_view)
     .get_name("definition")
@@ -168,7 +165,7 @@ async fn migrate_ownership_fixture(
   assert_eq((original.get_name("releases") : String), "{2,404}")
   pool.batch_execute(repair)
   pool.batch_execute(break_ddl)
-  let before = snapshot()
+  let before = schema_catalog(pool)
   try initialize_db(pool) catch {
     @pgclient.Database(detail) => assert_eq(detail.code, Some("42704"))
     err => raise err
@@ -176,30 +173,70 @@ async fn migrate_ownership_fixture(
     _ => fail("missing schema 85 index should abort migration")
   }
   assert_eq(@db_test.schema_version(pool), version)
-  assert_eq(snapshot(), before)
+  assert_eq(schema_catalog(pool), before)
   assert_eq(
     (pool.query_one(routing_view).get_name("definition") : String),
     previous_routing,
   )
   pool.batch_execute(create_index)
+  let evidence = @db_test.fixture_pr_evidence(pool)
   @async.with_task_group(group => {
     let ready : @async.Queue[Unit] = @async.Queue(kind=Unbounded)
     let first = group.spawn(() => {
       ready.put(())
-      initialize_db(pool)
+      initialize_db(pool, pr_ref_evidence=evidence)
     })
     ready.get()
-    initialize_db(pool)
+    initialize_db(pool, pr_ref_evidence=evidence)
     first.wait()
   })
-  assert_eq(@db_test.schema_version(pool), 87L)
+  assert_eq(@db_test.schema_version(pool), 88L)
   let migrated = pool.query_one(contents)
   assert_eq((migrated.get_name("attempts") : String), "{1}")
   assert_eq((migrated.get_name("releases") : String), "{1}")
-  assert_eq(snapshot(), fresh)
   assert_eq(
     (pool.query_one(routing_view).get_name("definition") : String),
     current_routing,
   )
   pool.batch_execute(clear)
+}
+
+///|
+/// Compare logical definitions independently of fixture schema names, OIDs,
+/// sequence positions and physical column order after ALTER TABLE.
+async fn schema_catalog(pool : Database) -> Array[(String, String)] {
+  let catalog =
+    // language = SQL
+    #|WITH relations AS (
+    #|  SELECT oid, relname, relkind FROM pg_class WHERE relnamespace = current_schema()::regnamespace
+    #|)
+    #|SELECT name, replace(definition,current_schema() || '.','') AS definition FROM (
+    #|SELECT 'column ' || c.relname || '.' || a.attname AS name,
+    #|       json_build_array(format_type(a.atttypid,a.atttypmod), a.attnotnull,
+    #|         a.attidentity, a.attgenerated, a.attcollation::regcollation::text,
+    #|         pg_get_expr(d.adbin,d.adrelid))::text AS definition
+    #|FROM relations c JOIN pg_attribute a ON a.attrelid=c.oid
+    #|LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+    #|WHERE c.relkind IN ('r','v') AND a.attnum>0 AND NOT a.attisdropped
+    #|UNION ALL
+    #|SELECT 'constraint ' || c.relname || '.' || k.conname, pg_get_constraintdef(k.oid)
+    #|FROM relations c JOIN pg_constraint k ON k.conrelid=c.oid
+    #|UNION ALL
+    #|SELECT 'index ' || relname, pg_get_indexdef(oid) FROM relations WHERE relkind='i'
+    #|UNION ALL
+    #|SELECT 'view ' || relname, pg_get_viewdef(oid) FROM relations WHERE relkind='v'
+    #|UNION ALL
+    #|SELECT 'trigger ' || c.relname || '.' || t.tgname, pg_get_triggerdef(t.oid)
+    #|FROM relations c JOIN pg_trigger t ON t.tgrelid=c.oid WHERE NOT t.tgisinternal
+    #|UNION ALL
+    #|SELECT 'function ' || proname, pg_get_functiondef(oid) FROM pg_proc
+    #|WHERE pronamespace=current_schema()::regnamespace
+    #|UNION ALL
+    #|SELECT 'sequence ' || c.relname, (to_jsonb(s) - 'seqrelid')::text
+    #|FROM relations c JOIN pg_sequence s ON s.seqrelid=c.oid
+    #|) definitions
+    #|ORDER BY 1, 2
+  pool
+  .query_all(catalog)
+  .map(row => (row.get_name("name"), row.get_name("definition")))
 }

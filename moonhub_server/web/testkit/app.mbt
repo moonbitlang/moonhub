@@ -33,6 +33,7 @@ pub(all) struct TestSessions {
 pub async fn with_server(
   module_ : @moonback.Module,
   f : async (Int32, @database.Database, TestSessions) -> Unit,
+  legacy~ : Bool = false,
   repo_root~ : String = test_repo_root,
   addresses~ : @repository.SshAddressConfig = @repository.no_ssh_address_config,
   import_config~ : @repository.RepoImportConfig? = None,
@@ -40,7 +41,7 @@ pub async fn with_server(
   body_read_started? : @async.Semaphore,
   configure~ : (Int32) -> Array[@moonback.CustomConfigEntry] raise = _ => [],
 ) -> Unit {
-  @db_test.with_ssh_test_db(pool => {
+  @db_test.with_ssh_test_db(legacy~, pool => {
     let sessions = pool.with_transaction(tx => {
       async fn session(id : Int64) -> @http.Cookie {
         @web_context.session_cookie(

@@ -2,6 +2,7 @@
 pub async fn with_repository_test_app(
   module_ : @moonback.Module,
   f : async (Int32, @database.Database, String, @web_testkit.TestSessions) -> Unit,
+  legacy~ : Bool = false,
   moondiff~ : Bool = false,
   job_git_binary~ : String = "/usr/local/bin/moonhub",
   diff_executor? : @gitops.DiffExecutor,
@@ -13,6 +14,7 @@ pub async fn with_repository_test_app(
     @web_testkit.with_server(
       module_,
       body_read_started?,
+      legacy~,
       (port, pool, sessions) => f(port, pool, root, sessions),
       repo_root=root,
       configure=port => {
@@ -114,4 +116,18 @@ pub fn mount(prefix : String, feature : @moonback.Module) -> @moonback.Module {
       ),
     )
   })
+}
+
+///|
+pub fn review_coords(
+  r : @gitops.Revision,
+  generation : Int64,
+) -> (String, String) {
+  let coords = "base_sha=\{r.base_sha}&head_sha=\{r.source_sha}&target=\{@web_context.url_escape_path(r.target_branch)}&target_sha=\{r.target_sha}"
+  (coords, coords + "&check_generation=\{generation}")
+}
+
+///|
+pub fn escaped_coords(value : String) -> String {
+  value.replace_all(old="&", new="&amp;")
 }

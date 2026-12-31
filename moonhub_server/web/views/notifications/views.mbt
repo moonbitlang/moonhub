@@ -81,9 +81,6 @@ fn render_inbox(
             for event in group.events {
               b <+
                 "<li><a href=\"\{event.url()}\">\{@collaboration.notification_label(event.kind)}</a><span class=\"muted\"> · \{event.actor}"
-              if event.version > 0L {
-                b <+ " · v\{event.version.to_string()}"
-              }
               b <+
                 " · \{@web_ui.timestamp(event.created_at, relative=true)}</span></li>"
             }

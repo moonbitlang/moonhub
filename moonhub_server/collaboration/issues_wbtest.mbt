@@ -150,7 +150,7 @@ async test "issues link only to merge requests in the same repository" {
     assert_eq(mr.issue_number, issue.0)
     let relation : Int64 = @db_test.linked_issue_id(pool, mr.id)
     assert_eq(relation, require_issue(pool, scope, issue).id.0)
-    enqueue_merge(pool, scope, alice, mr, mr.version)
+    enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
     assert_true(run_next_merge_job(pool, root))
     assert_eq(require_issue(pool, scope, issue).status, "open")
   })

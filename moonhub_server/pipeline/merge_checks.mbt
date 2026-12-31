@@ -36,15 +36,15 @@ async fn merge_check_snapshot(
       message="Resolve merge conflicts before running checks.",
     )
   }
-  let pin = "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate"
+  let pin = "refs/pull/\{mr.number}/merge"
   let (code, saved) = @gitops.merge_git_command(git_dir, [
     "rev-parse", "--verify", "--quiet", pin,
   ])
   if code == 0 {
     let sha = saved.trim().to_owned()
-    guard @gitops.valid_commit_sha(sha) else {
+    guard @gitops.matches_test_merge(git_dir, revision, sha) else {
       raise @domain.BadRequest(
-        message="Could not read the merge check snapshot.",
+        message="The saved test merge does not match the expected parents and tree.",
       )
     }
     return sha
@@ -54,7 +54,7 @@ async fn merge_check_snapshot(
     git_dir,
     tree~,
     parents=[revision.target_sha, revision.source_sha],
-    message="Check merge request !\{mr.number}, version \{mr.version}\n",
+    message="Check merge request !\{mr.number} at \{revision.source_sha}\n",
     author=@gitops.system_git_identity,
     committer=@gitops.system_git_identity,
     failure_message="Could not create the merge check snapshot.",
@@ -65,9 +65,13 @@ async fn merge_check_snapshot(
 async fn pin_merge_check_snapshot(
   git_dir : String,
   mr : @collaboration.MergeRequest,
+  revision : @gitops.Revision,
   sha : String,
 ) -> Bool {
-  let candidate = "refs/moonhub/mr/\{mr.id}/\{mr.version}/candidate"
+  guard @gitops.matches_test_merge(git_dir, revision, sha) else {
+    raise @domain.BadRequest(message="Invalid test merge parents or tree.")
+  }
+  let candidate = "refs/pull/\{mr.number}/merge"
   let (status, saved) = @gitops.merge_git_command(git_dir, [
     "rev-parse", "--verify", "--quiet", candidate,
   ])
@@ -79,7 +83,7 @@ async fn pin_merge_check_snapshot(
       @gitops.merge_git(
         git_dir,
         ["update-ref", "--no-deref", "--stdin"],
-        input="create \{candidate} \{sha}\n",
+        input="verify refs/pull/\{mr.number}/head \{revision.source_sha}\ncreate \{candidate} \{sha}\n",
       ),
     )
   }
@@ -98,7 +102,9 @@ async fn merge_check_input_current(
   !live.draft &&
   live.job_status != "pending" &&
   live.job_status != "running" &&
-  live.version == mr.version &&
+  live.head_sha == mr.head_sha &&
+  live.target_sha == mr.target_sha &&
+  live.target == mr.target &&
   live.check_generation == mr.check_generation &&
   live.comparison_requested == mr.comparison_requested &&
   @collaboration.merge_comparison_status(live) == "current"
@@ -130,13 +136,9 @@ async fn try_create_merge_check_run(
     }
     defer lock.close()
     @repository.require_current_scope(pool, scope)
+    @repository.recover_publication_locked(pool, scope, git_dir)
     guard merge_check_input_current(pool, scope, mr) else { return true }
-    @collaboration.require_current_merge_comparison(
-      pool,
-      git_dir,
-      mr,
-      mr.version,
-    )
+    @collaboration.require_current_merge_comparison(pool, git_dir, mr)
     ignore(@check_db.skip_queue_check(pool, check_id, scope.id, mr.target))
     return true
   }
@@ -154,12 +156,18 @@ async fn try_create_merge_check_run(
   }
   defer lock.close()
   @repository.require_current_scope(pool, scope)
+  @repository.recover_publication_locked(pool, scope, git_dir)
   guard merge_check_input_current(pool, scope, mr) else { return true }
-  @collaboration.require_current_merge_comparison(pool, git_dir, mr, mr.version)
+  @collaboration.require_current_merge_comparison(pool, git_dir, mr)
   let actor = @identity.active_user_by_name(pool, actor_name)
   ignore(@runtime.require_run_author(pool, actor, scope.repo))
   let eligible = @queries.may_approve_check(pool, check_id, actor.id) is Some(_)
   guard eligible else { return true }
+  if !trigger.pull_request &&
+    trigger.matches_push(mr.source) &&
+    @queries.link_push_check(pool, check_id, source, actor.id) {
+    return true
+  }
   let pin = "refs/moonhub/pipelines/mr-" + check_id.to_string()
   ignore(@gitops.merge_git(git_dir, ["update-ref", "--no-deref", pin, sha]))
   @runtime.with_source_archive(
@@ -210,29 +218,7 @@ async fn defer_busy_merge_check(
   pool : @database.Database,
   attempt : @queries.CheckClaim,
 ) -> Unit {
-  let id : Int64 = attempt.id
-  let version : Int64 = attempt.current_version
-  let generation : Int64 = attempt.check_generation
-  let requested : Int64 = attempt.comparison_requested
-  let deadline : Int64 = attempt.checks_poll_after
-  ignore(
-    @queries.defer_check(pool, id, version, generation, requested, deadline),
-  )
-}
-
-///|
-async fn advance_merge_check_poll(
-  pool : @database.Database,
-  attempt : @queries.CheckClaim,
-) -> Unit {
-  let id : Int64 = attempt.id
-  let version : Int64 = attempt.current_version
-  let generation : Int64 = attempt.check_generation
-  let requested : Int64 = attempt.comparison_requested
-  let deadline : Int64 = attempt.checks_poll_after
-  ignore(
-    @queries.finish_check(pool, id, version, generation, requested, deadline),
-  )
+  ignore(@queries.defer_check(pool, attempt))
 }
 
 ///|
@@ -277,18 +263,19 @@ pub async fn run_next_merge_check(
     }
     if mr.status != "open" ||
       mr.draft ||
-      mr.version == 0L ||
+      mr.head_sha is None ||
       @collaboration.merge_comparison_status(mr) != "current" {
-      advance_merge_check_poll(pool, attempt)
+      ignore(@queries.finish_check(pool, attempt))
       return true
     }
     let git_dir = @repository.resolve_repository_dir(root, scope.repo)
+    @repository.recover_publication_locked(pool, scope, git_dir)
     @repository.recover_pipeline_ref_events_locked(pool, scope, git_dir)
     let event : String = @queries.merge_workflow_event(pool, mr.id)
     (git_dir, mr, event)
   }
   let workflows : Array[String] = []
-  let revision = @collaboration.merge_revision(pool, mr)
+  let revision = @collaboration.current_comparison(mr)
   let (sha, snapshot_error) = try
     merge_check_snapshot(git_dir, mr, revision)
   catch {
@@ -348,12 +335,34 @@ pub async fn run_next_merge_check(
     }
     defer lock.close()
     @repository.require_current_scope(pool, scope)
+    @repository.recover_publication_locked(pool, scope, git_dir)
     guard merge_check_input_current(pool, scope, mr) else { return true }
-    if snapshot_error.is_empty() && !pin_merge_check_snapshot(git_dir, mr, sha) {
-      // Another worker already prepared this version's immutable candidate.
+    @collaboration.require_current_merge_comparison(pool, git_dir, mr)
+    if snapshot_error.is_empty() &&
+      !pin_merge_check_snapshot(git_dir, mr, revision, sha) {
+      // Another worker already prepared the candidate for these parents.
       return true
     }
-    @collaboration.prepare_merge_checks(pool, scope, mr, workflows~)
+    // Waiting checks retain their inputs independently of the candidate.
+    @collaboration.prepare_merge_checks(pool, scope, git_dir, mr, workflows~)
+    if snapshot_error.is_empty() {
+      let unbound = @queries.needs_archive(pool, mr.id, mr.check_generation)
+      if unbound {
+        @gitops.archive_check(git_dir, mr.number, revision, candidate=sha)
+      }
+      if (unbound || mr.test_merge_sha != Some(sha)) &&
+        !@queries.bind_candidate(
+          pool,
+          mr.id,
+          revision.source_sha,
+          revision.target_sha,
+          mr.target,
+          mr.check_generation,
+          sha,
+        ) {
+        return true
+      }
+    }
     @queries.queued_checks(pool, mr.id)
   }
   for check in checks {
@@ -383,6 +392,7 @@ pub async fn run_next_merge_check(
         }
         defer lock.close()
         @repository.require_current_scope(pool, scope)
+        @repository.recover_publication_locked(pool, scope, git_dir)
         guard merge_check_input_current(pool, scope, mr) else { return true }
         let message = match err {
           @workflow.InvalidWorkflow(message)
@@ -411,7 +421,7 @@ pub async fn run_next_merge_check(
         }
     }
   }
-  advance_merge_check_poll(pool, attempt)
+  ignore(@queries.finish_check(pool, attempt))
   true
 }
 
@@ -476,7 +486,7 @@ async fn validate_merge_check_rerun_refs(
   mr_number : Int64,
 ) -> Unit {
   let mr = @collaboration.require_merge_request(pool, scope, mr_number)
-  let revision = @collaboration.merge_revision(pool, mr)
+  let revision = @collaboration.current_comparison(mr)
   let branches_match = (@gitops.branch_sha(git_dir, mr.source) ==
   revision.source_sha &&
   @gitops.branch_sha(git_dir, mr.target) == revision.target_sha) catch {
@@ -488,7 +498,7 @@ async fn validate_merge_check_rerun_refs(
   }
   guard branches_match else {
     raise @domain.BadRequest(
-      message="The source or target branch changed. Open the pull request and run checks for its current version.",
+      message="The source or target branch changed. Open the pull request and run checks for its current head.",
     )
   }
   guard @collaboration.merge_comparison_status(mr) == "current" else {

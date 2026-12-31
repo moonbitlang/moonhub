@@ -46,7 +46,14 @@ async test "named merge results ignore optional failures but block missing ambig
           }),
           [selector],
         )
-        @collaboration.approve_merge_checks(pool, scope, actor, mr, mr.version)
+        let mr = @collaboration.require_merge_request(pool, scope, mr.number)
+        @collaboration.approve_merge_checks(
+          pool,
+          scope,
+          protocol_repo.git_dir(root),
+          actor,
+          mr,
+        )
         poll_merge_checks(pool, root)
         let c = merge_check_provider(pool)
         for _ in 0..<2 {
@@ -77,7 +84,7 @@ async test "named merge results ignore optional failures but block missing ambig
                 pool,
                 scope,
                 mr,
-                @collaboration.merge_revision(pool, mr),
+                @collaboration.current_comparison(mr),
               ).contains("has not passed") ||
               mode == "duplicate-check",
             )
@@ -106,7 +113,7 @@ async test "named merge results ignore optional failures but block missing ambig
           pool,
           scope,
           mr,
-          @collaboration.merge_revision(pool, mr),
+          @collaboration.current_comparison(mr),
         )
         if mode == "missing" {
           assert_true(blocker.contains("missing"), msg=blocker)
@@ -129,13 +136,13 @@ async test "named merge results ignore optional failures but block missing ambig
             scope,
             mr.number,
           )
-          assert_true(current.version > mr.version)
+          assert_true(current.range_activity_id > mr.range_activity_id)
           assert_false(
             @collaboration.merge_blocker(
               pool,
               scope,
               current,
-              @collaboration.merge_revision(pool, current),
+              @collaboration.current_comparison(current),
             ).is_empty(),
           )
         }

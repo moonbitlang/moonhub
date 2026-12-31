@@ -40,7 +40,7 @@ executable. The CLI does not depend on server or runner modules.
 | `repository` | Repository authorization, registration, provisioning/import jobs, SSH endpoint configuration, durable ref-update events, recovery, outbound push mirrors, settings and repository file cleanup |
 | `attachments` | Repository-scoped image/file metadata, filesystem storage, inline image conversion, transactional references and durable attachment file cleanup |
 | `webhooks` | Repository webhook configuration, signed delivery, leased retries and history; push capture belongs to repository and event projections to database triggers |
-| `collaboration` | Issues, merge requests, reviews, scoped queries, branch rules, versioned check requirements, review requests, transactional notifications and workers |
+| `collaboration` | Issues, merge requests, reviews, scoped queries, branch rules, SHA-bound check requirements, review requests, transactional notifications and workers |
 | `moonhub_runner_protocol/pipeline/actions` | Shared action-reference, path and input-name validation; no execution, database or Web dependency |
 | `moonhub_runner_protocol/pipeline/environment` | Runner profiles, probes and validation of shared environment definitions |
 | `pipeline/workflow` | Bounded GitHub Actions workflow subset, normalized definitions and validation; no database or Web dependency |
@@ -194,9 +194,9 @@ provider; use the dedicated Compose overlay or standalone controller. See
 [Pipeline operation](pipelines.md).
 
 MR checks add a one-way dependency from `pipeline` to `collaboration`.
-Collaboration owns required workflow policies, execution approval, versioned
+Collaboration owns required workflow policies, execution approval, SHA-bound
 check records and the merge gate; it does not import Pipeline or the workflow
-parser. Pipeline prepares workflows from saved revisions and publishes eligible
+parser. Pipeline prepares workflows from pinned candidate commits and publishes eligible
 immutable merged-tree runs under the repository write lock. The schema links
 each run to its check and propagates the latest linked run's state
 transactionally through a PostgreSQL trigger. Web owns the check worker lifetime.
@@ -271,7 +271,7 @@ worker under deadlines and cancellation. It imports only `diff/protocol`;
 MoonDiff calculation stays out of the server process. Shared rendering lives
 in `web/ui`; session endpoints remain in the MR/repository feature packages.
 Inline comment preparation happens before repository locking, then the write
-section rechecks authorization and immutable revision identity. See
+section rechecks authorization and the observed SHA range. See
 [Structured diff](moondiff.md) for the protocol, limits and runtime configuration.
 
 Repository ref-update events are below Pipeline in the dependency graph. SSH and

@@ -39,6 +39,8 @@ fn decode_revision(row : @pgclient.Row) -> Revision raise {
 }
 
 ///|
+// Activity links prefer the retained range or legacy mapping. The live
+// comparison can share the activity ID after a target-only fast-forward.
 pub async fn revision(
   client : @database.Database,
   merge_id : Int64,
@@ -46,11 +48,24 @@ pub async fn revision(
 ) -> Revision? {
   let sql =
     // language = SQL
-    #|SELECT *
-    #|FROM merge_revision
-    #|WHERE merge_request_id = $1
-    #|  AND version = $2
+    #|SELECT * FROM merge_range_history
+    #|WHERE merge_request_id = $1 AND version = $2
+    #|ORDER BY (priority IN (1,2)) DESC, priority LIMIT 1
   client.query_opt(sql, params=[merge_id, version]).map(decode_revision)
+}
+
+///|
+pub async fn activity_ranges(
+  client : @database.Database,
+  id : Int64,
+  versions : Array[Int64],
+) -> Array[Revision] {
+  let sql =
+    // language = SQL
+    #|SELECT DISTINCT ON (version) * FROM merge_range_history
+    #|WHERE merge_request_id=$1 AND version=ANY($2::bigint[])
+    #|ORDER BY version,(priority IN (1,2)) DESC, priority
+  client.query_all(sql, params=[id, versions]).map(decode_revision)
 }
 
 ///|
@@ -64,8 +79,17 @@ pub async fn insert_activity(
 ) -> Int64 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_activity (merge_request_id, actor_id, kind, body, version)
-    #|VALUES ($1, NULLIF(CAST($2 AS BIGINT), 0), $3, $4, $5)
+    #|INSERT INTO merge_activity (id, merge_request_id, actor_id, kind, body, version,
+    #|  head_sha, target_sha, merge_base_sha, target_branch, merge_tree_sha, block_reason)
+    #|SELECT CASE WHEN $3 IN ('opened','updated','retargeted') THEN $5::bigint
+    #|            ELSE nextval(pg_get_serial_sequence('merge_activity','id')) END,
+    #|  m.id, NULLIF($2::bigint, 0), $3, $4, $5,
+    #|  CASE WHEN $3 <> 'comment' THEN m.head_sha END,
+    #|  CASE WHEN $3 <> 'comment' THEN m.target_sha END,
+    #|  CASE WHEN $3 <> 'comment' THEN m.merge_base_sha END,
+    #|  CASE WHEN $3 <> 'comment' THEN m.target_branch END,
+    #|  CASE WHEN $3 <> 'comment' THEN m.merge_tree_sha END, m.block_reason
+    #|FROM merge_request m WHERE m.id = $1
     #|RETURNING id
   tx
   .query_one(sql, params=[merge_id, actor_id, kind, body, version])
@@ -253,22 +277,9 @@ pub async fn merge_meta(
     $|  \{merge_last_updated} AS updated_at,
     #|  (
     #|    SELECT COUNT(*)
-    #|    FROM merge_review v
-    #|    JOIN collaboration_access a ON a.repository_id = m.repository_id
-    #|      AND a.user_id = v.user_id
-    #|      AND a.contributor
-    #|    WHERE v.merge_request_id = m.id
-    #|      AND v.version = m.current_version
-    #|      AND (
-    #|        v.user_id <> m.author_id
-    #|        OR EXISTS (
-    #|          SELECT 1
-    #|          FROM branch_rule b
-    #|          WHERE b.repository_id = m.repository_id
-    #|            AND b.branch = m.target_branch
-    #|            AND b.allow_self_approval = TRUE
-    #|        )
-    #|      )
+    #|    FROM merge_effective_review v
+    #|    WHERE v.repository_id = m.repository_id
+    #|      AND v.merge_request_id = m.id
     #|      AND v.decision = 'approved'
     #|  ) AS approvals,
     #|  (
@@ -279,36 +290,24 @@ pub async fn merge_meta(
     #|      AND a.contributor
     #|    WHERE q.merge_request_id = m.id
     #|      AND q.pending = TRUE
-    #|  ) AS requested, CASE
-    #|    WHEN EXISTS (
-    #|      SELECT 1
-    #|      FROM merge_check c
-    #|      WHERE c.merge_request_id = m.id
-    #|        AND c.version = m.current_version
-    #|        AND c.generation = m.check_generation
-    #|        AND (
-    #|          c.state = 'error'
-    #|          OR c.conclusion IN ('failure', 'timed_out', 'lost', 'cancelled')
-    #|        )
-    #|    ) THEN 'failure'
-    #|    WHEN EXISTS (
-    #|      SELECT 1
-    #|      FROM merge_check c
-    #|      WHERE c.merge_request_id = m.id
-    #|        AND c.version = m.current_version
-    #|        AND c.generation = m.check_generation
-    #|        AND c.state <> 'completed'
-    #|    ) THEN 'pending'
-    #|    WHEN EXISTS (
-    #|      SELECT 1
-    #|      FROM merge_check c
-    #|      WHERE c.merge_request_id = m.id
-    #|        AND c.version = m.current_version
-    #|        AND c.generation = m.check_generation
-    #|    ) THEN 'success'
-    #|    ELSE ''
-    #|  END AS checks
+    #|  ) AS requested, coalesce(results.checks,'') AS checks
     #|FROM merge_request m
+    #|LEFT JOIN (
+    #|  SELECT c.merge_request_id, CASE
+    #|    WHEN bool_or(c.state = 'error' OR c.conclusion IN ('failure','timed_out','lost','cancelled')) THEN 'failure'
+    #|    WHEN bool_or(c.state <> 'completed') THEN 'pending'
+    #|    ELSE 'success'
+    #|  END AS checks
+    #|  FROM merge_check_result c
+    #|  JOIN merge_request live ON live.id=c.merge_request_id
+    #|  WHERE live.repository_id=$1 AND c.merge_request_id=ANY($2::bigint[])
+    #|    AND c.active AND c.generation=live.check_generation
+    #|    AND c.head_sha=live.head_sha AND c.target_sha=live.target_sha
+    #|    AND c.merge_base_sha=live.merge_base_sha AND c.target_branch=live.target_branch
+    #|    AND (c.candidate_sha IS NULL OR c.candidate_sha =
+    #|         CASE WHEN c.head_run_id IS NULL THEN live.test_merge_sha ELSE live.head_sha END)
+    #|  GROUP BY c.merge_request_id
+    #|) results ON results.merge_request_id=m.id
     #|WHERE m.repository_id = $1
     #|  AND m.id = ANY($2::bigint[])
   client.query_all(sql, params=[repository_id.0, values]).map(decode_meta)
@@ -391,11 +390,9 @@ pub async fn commit_merges(
     #|  WHERE m.repository_id = $1
     #|    AND m.merged_sha = ANY($2::text[])
     #|  UNION
-    #|  SELECT m.id, r.source_sha AS sha
-    #|  FROM merge_revision r
-    #|  JOIN merge_request m ON m.id = r.merge_request_id
-    #|    AND m.current_version = r.version
-    #|  WHERE r.source_sha = ANY($3::text[])
+    #|  SELECT m.id, m.head_sha AS sha
+    #|  FROM merge_request m
+    #|  WHERE m.head_sha = ANY($3::text[])
     #|    AND m.repository_id = $4
     #|) AS matches
     #|JOIN merge_request m ON m.id = matches.id
@@ -432,7 +429,14 @@ pub(all) struct MergeRequest {
   target : String
   draft : Bool
   status : String
-  version : Int64
+  range_activity_id : Int64
+  merge_tree_sha : String?
+  review_diff_hash : String?
+  block_reason : String
+  head_sha : String?
+  target_sha : String?
+  merge_base_sha : String?
+  test_merge_sha : String?
   merged_sha : String
   merged_by : @domain.UserSummary?
   job_status : String
@@ -485,7 +489,14 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     target: row.get_name("target_branch"),
     draft: row.get_name("draft"),
     status: row.get_name("status"),
-    version: row.get_name("current_version"),
+    range_activity_id: row.get_name("range_activity_id"),
+    merge_tree_sha: row.get_name("merge_tree_sha"),
+    review_diff_hash: row.get_name("review_diff_hash"),
+    block_reason: row.get_name("block_reason"),
+    head_sha: row.get_name("head_sha"),
+    target_sha: row.get_name("target_sha"),
+    merge_base_sha: row.get_name("merge_base_sha"),
+    test_merge_sha: row.get_name("test_merge_sha"),
     merged_sha: row.get_name("merged_commit"),
     merged_by: decode_merge_actor(row),
     job_status: row.get_name("job_status"),
@@ -497,4 +508,103 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     comparison_processed: row.get_name("comparison_processed"),
     comparison_state: row.get_name("comparison_state"),
   }
+}
+
+///|
+pub async fn range_by_sha(
+  client : @database.Database,
+  merge_id : Int64,
+  base : String,
+  head : String,
+  branch : String,
+  tip : String?,
+) -> Revision? {
+  let sql =
+    // language = SQL
+    #|SELECT r.version, r.target_branch, r.source_sha, r.target_sha, $2::text AS base_sha,
+    #|  CASE WHEN r.base_sha = $2 THEN r.merge_tree ELSE '' END AS merge_tree, r.block_reason
+    #|FROM merge_range_history r
+    #|WHERE r.merge_request_id = $1 AND r.source_sha = $3 AND r.target_branch = $4
+    #|  AND ($5::text IS NULL OR r.target_sha = $5)
+    #|  AND (r.base_sha = $2 OR EXISTS (
+    #|    SELECT FROM merge_range_history h WHERE h.merge_request_id = $1
+    #|      AND $2 IN (h.source_sha,h.target_sha,h.base_sha)))
+    #|ORDER BY (r.base_sha = $2) DESC, r.priority, r.version DESC LIMIT 1
+  client
+  .query_opt(sql, params=[merge_id, base, head, branch, tip])
+  .map(decode_revision)
+}
+
+///|
+// The exact-range lookup handles recorded endpoints. Only probe Git against
+// bounded, distinct comparisons from this PR and its original target.
+pub async fn range_contexts(
+  client : @database.Database,
+  merge_id : Int64,
+  head : String,
+  branch : String,
+  tip : String?,
+  offset : Int64,
+  limit : Int64,
+) -> Array[Revision] {
+  let sql =
+    // language = SQL
+    #|SELECT * FROM (
+    #|  SELECT DISTINCT ON (source_sha, target_sha) *
+    #|  FROM merge_range_history
+    #|  WHERE merge_request_id=$1 AND target_branch=$3
+    #|    AND ($4::text IS NULL OR target_sha=$4)
+    #|  ORDER BY source_sha, target_sha, priority, version DESC
+    #|) AS ranges
+    #|ORDER BY (source_sha=$2) DESC, priority, version DESC, source_sha, target_sha LIMIT $6 OFFSET $5
+  client
+  .query_all(sql, params=[merge_id, head, branch, tip, offset, limit])
+  .map(decode_revision)
+}
+
+///|
+pub async fn legacy_range(
+  client : @database.Database,
+  merge_id : Int64,
+  number : Int64,
+) -> Revision? {
+  let sql =
+    // language = SQL
+    #|SELECT * FROM merge_legacy_range WHERE merge_request_id = $1 AND version = $2
+  client.query_opt(sql, params=[merge_id, number]).map(decode_revision)
+}
+
+///|
+pub async fn last_review_sha(
+  client : @database.Database,
+  merge_id : Int64,
+  user : @domain.UserId,
+) -> String? {
+  let sql =
+    // language = SQL
+    #|SELECT commit_sha FROM merge_review
+    #|WHERE merge_request_id = $1 AND user_id = $2
+    #| AND decision IN ('approved','changes_requested','commented')
+    #|ORDER BY id DESC LIMIT 1
+  client
+  .query_opt(sql, params=[merge_id, user.0])
+  .map(row => row.get_name("commit_sha"))
+}
+
+///|
+pub async fn has_context(
+  client : @database.Database,
+  id : Int64,
+  version : Int64,
+  source : String,
+  base : String,
+  branch : String,
+  tip : String,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT 1 FROM merge_range_history WHERE merge_request_id=$1 AND version=$2
+    #| AND source_sha=$3 AND base_sha=$4 AND target_branch=$5 AND target_sha=$6 LIMIT 1
+  client.query_opt(sql, params=[id, version, source, base, branch, tip])
+  is Some(_)
 }

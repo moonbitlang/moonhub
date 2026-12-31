@@ -28,7 +28,7 @@ pub fn InboxItem::url(self : InboxItem) -> String {
       .unwrap_or("#discussion-\{discussion.to_string()}")
   }
   if !self.issue && self.version > 0L && self.id > 0L {
-    "\{path}?version=\{self.version}"
+    "\{path}?activity=\{self.version}"
   } else {
     path
   }

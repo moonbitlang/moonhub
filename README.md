@@ -16,7 +16,7 @@ AI clients can use the native [MCP 2.0 endpoint](docs/mcp.md) at `/-/mcp`
 Repository collaboration includes Issues and same-repository Merge Requests.
 Branch protection can require existing Pipeline workflows to pass against the
 merged source/target tree. See [MR Pipeline checks](docs/merge-checks.md) for
-setup, execution approval, version-bound results, and upgrade requirements.
+setup, execution approval, SHA-bound results, and upgrade requirements.
 See [collaboration architecture and supported behavior](docs/collaboration.md).
 Descriptions and comments support [managed Markdown image attachments](docs/attachments.md),
 including browser uploads and CLI inline image conversion.
@@ -38,10 +38,10 @@ agent. The agent should install the complete skill directory in the skill
 location supported by its host and verify that it can load the skill.
 
 ```text
-Install and enable the MoonHub skill `hackwaly/moonhub@0.2.0` from Mooncakes.
+Install and enable the MoonHub skill `hackwaly/moonhub@0.3.0` from Mooncakes.
 
 Use the Mooncakes Skills CLI to download the complete release with
-`moonx moonbit-community/skills download hackwaly/moonhub@0.2.0 --extract <new-skill-directory>`.
+`moonx moonbit-community/skills download hackwaly/moonhub@0.3.0 --extract <new-skill-directory>`.
 Choose a new destination under a personal or workspace skill directory that
 this agent actually loads, and replace `<new-skill-directory>` with that path.
 Preserve all files in the downloaded directory. If the release is already
@@ -207,8 +207,10 @@ export MOONHUB_POSTGRES_CONFIG=/absolute/path/to/postgres.json
 ```
 
 Before first startup, initialize the empty database from the checkout root.
-Web and SSH require [schema 87](db/README.md). On an existing site, stop writers
-and back up the site before using the same command to upgrade schema 84, 85 or 86, or verify 87.
+Web and SSH require [schema 88](db/README.md). To upgrade a site on schemas
+84 through 87, stop writers, back up PostgreSQL and Git together and follow the
+[combined Git and database upgrade](db/postgres/pr-sha-recovery.md#automated-upgrade).
+The following command only initializes or migrates the database.
 
 ```sh
 moon run moonhub_server -- migrate
@@ -225,6 +227,11 @@ After activating the root account, create an `alice` team and register the fixtu
 ```sh
 moon run moonhub_server -- repo-create alice/demo --root testdata/repos --import
 ```
+
+For existing mirrors, plain `--import` leaves Git untouched and rejects reserved
+refs. To preserve upstream PRs under hidden refs and free their numbers, use
+`moonhub repo-create alice/demo --import --archive-imported-refs`. The SSH
+import worker archives them automatically before publication.
 
 Then open these pages in a browser:
 

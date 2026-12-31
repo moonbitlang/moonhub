@@ -78,6 +78,9 @@ class SettingsParser(HTMLParser):
         if (sys.argv[1] == "csrf" and tag == "input" and attributes.get("name") == "csrf_token"
                 and (len(sys.argv) == 2 or self.action == sys.argv[2])):
             self.value = attributes.get("value")
+        if (sys.argv[1] == "field" and self.action == sys.argv[2]
+                and tag == "input" and attributes.get("name") == sys.argv[3]):
+            self.value = attributes.get("value")
         if sys.argv[1] == "revoke" and tag == "a":
             href = attributes.get("href", "")
             if href.startswith("/-/settings/ssh-keys/") and href.endswith("/revoke"):
@@ -105,7 +108,7 @@ class SettingsParser(HTMLParser):
 parser = SettingsParser()
 parser.feed(sys.stdin.read())
 if not parser.value:
-    raise SystemExit("missing SSH settings form value")
+    raise SystemExit("missing form value: " + sys.argv[-1])
 print(parser.value)
 ' "$@"
 }
@@ -136,7 +139,7 @@ if [ "${MOONHUB_SMOKE_SKIP_BUILD:-0}" != 1 ]; then
   "${compose[@]}" build web
 fi
 "${compose[@]}" up -d --wait --wait-timeout 180 postgres
-"${compose[@]}" run --rm --no-deps --pull never -T web moonhub migrate
+"${compose[@]}" run --rm --no-deps --pull never -T web python3 scripts/pr-sha-refs.py upgrade
 "${compose[@]}" up --no-build -d --wait --wait-timeout 180
 refresh_endpoints
 
@@ -375,11 +378,20 @@ curl --fail --silent --show-error -b "$tmp/cookies" "$http/root/demo" > /dev/nul
 
 # Exercise the queue worker through the same Web forms and SSH refs as a user.
 queue_form() {
-  local page=$1 action=$2 fields=$3 token code
+  local page=$1 action=$2 token code name value
+  local -a data=()
   curl -fsS -b "$tmp/cookies" "$http/root/demo/$page" > "$tmp/form"
   token=$(settings_value csrf "/root/demo/$action" < "$tmp/form")
+  if [[ "$action" = */merge ]]; then
+    for name in base_sha head_sha target check_generation edit_version; do
+      value=$(settings_value field "/root/demo/$action" "$name" < "$tmp/form")
+      data+=(--data-urlencode "$name=$value")
+    done
+  else
+    data=(-d "$3")
+  fi
   code=$(curl -sS -b "$tmp/cookies" -o "$tmp/result" -w '%{http_code}' \
-    --data-urlencode "csrf_token=$token" -d "$fields" "$http/root/demo/$action")
+    --data-urlencode "csrf_token=$token" "${data[@]}" "$http/root/demo/$action")
   test "$code" = 303
 }
 
@@ -401,7 +413,7 @@ queue_form() {
   queue_form settings/branches settings/branches \
     'branch=main&approvals=0&merge_queue=on&queue_merge_method=rebase&queue_only_passing=on'
   queue_form merge-requests/new merge-requests 'title=Replay&source=queue-topic&target=main'
-  queue_form merge-requests/1 merge-requests/1/merge 'version=1&edit_version=1'
+  queue_form merge-requests/1 merge-requests/1/merge
   for _ in $(seq 1 90); do
     curl -fsS -b "$tmp/cookies" "$http/root/demo/merge-requests/1" > "$tmp/detail"
     if grep -Fq 'data-state="merged"' "$tmp/detail"; then break; fi

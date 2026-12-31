@@ -33,7 +33,7 @@ pub let test_repo_root : String
 
 pub let test_ssh_addresses : @repository.SshAddressConfig
 
-pub async fn with_server(@moonback.Module, async (Int32, @database.Database, TestSessions) -> Unit, repo_root? : String, addresses? : @repository.SshAddressConfig, import_config? : @repository.RepoImportConfig?, mirror_config? : @repository.MirrorConfig, body_read_started? : @semaphore.Semaphore, configure? : (Int32) -> Array[@moonback.CustomConfigEntry] raise) -> Unit
+pub async fn with_server(@moonback.Module, async (Int32, @database.Database, TestSessions) -> Unit, legacy? : Bool, repo_root? : String, addresses? : @repository.SshAddressConfig, import_config? : @repository.RepoImportConfig?, mirror_config? : @repository.MirrorConfig, body_read_started? : @semaphore.Semaphore, configure? : (Int32) -> Array[@moonback.CustomConfigEntry] raise) -> Unit
 
 // Errors
 

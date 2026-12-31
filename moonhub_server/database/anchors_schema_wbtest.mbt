@@ -19,7 +19,7 @@ async test "baseline preserves unanchored discussions and prevents moving saved 
     #|  title,
     #|  source_branch,
     #|  target_branch,
-    #|  current_version
+    #|  range_activity_id
     #|)
     #|VALUES (1, 1, 1, 1, 'Upgrade', 'source', 'master', 1);
     #|

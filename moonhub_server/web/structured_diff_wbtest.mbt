@@ -12,11 +12,25 @@ async test "structured diff preserves patch compatibility permissions and valida
       let scope = @repository.repository_scope(pool, actor, repo)
       let dir = repo.git_dir(root)
       let base = @gitops.branch_sha(dir, "master")
-      let _ = @test_support.merge_test_commit(dir, "feature", base, "changed\n")
+      let head = @test_support.merge_test_commit(
+        dir, "feature", base, "changed\n",
+      )
+      let blob = @gitops.merge_git(dir, ["rev-parse", head + ":README.md"])
+        .trim()
+        .to_owned()
+      let other = @gitops.merge_git(
+          dir,
+          ["hash-object", "-w", "--stdin"],
+          input="decoy\n",
+        )
+        .trim()
+        .to_owned()
+      ignore(@gitops.run_git(dir, ["replace", blob, other]))
+      ignore(@gitops.run_git(dir, ["replace", head, base]))
       let mr = @collaboration.create_merge_request(
         pool, scope, dir, actor, "Structured", "", "feature", "master", false,
       )
-      let url = "/repos/alice/demo/mrs/1/diff?version=1"
+      let url = "/repos/alice/demo/mrs/1/diff?page=1"
       let (status, legacy) = @http_test.api_request(
         port,
         url + "&mode=invalid",
@@ -39,7 +53,7 @@ async test "structured diff preserves patch compatibility permissions and valida
         manifest,
       )
       assert_eq(page.content.protocol, "moonhub-diff/1")
-      assert_eq(page.metadata.version.0, 1L)
+      assert_eq(page.metadata.base_sha.0.0, base)
       let file_id = page.content.files
         .iter()
         .find_first(f => f.new_path == "README.md")
@@ -59,7 +73,9 @@ async test "structured diff preserves patch compatibility permissions and valida
       let document_id = detail.content.document_id
       let hunk_id = detail.content.document.unwrap().sections[0].hunks[0].id
       let body : Map[String, Json] = {
-        "version": Json("1"),
+        "base_sha": Json(base),
+        "head_sha": Json(mr.head_sha.unwrap()),
+        "target": Json("master"),
         "path": Json("README.md"),
         "side": Json("new"),
         "start_line": Json("1"),
@@ -139,26 +155,26 @@ async test "structured diff preserves patch compatibility permissions and valida
       )
       assert_eq(status, 400)
       let (page, html) = @http_test.http_get_path_with_cookie(
-        port, "/alice/demo/merge-requests/1?tab=changes&version=1", cookie,
+        port, "/alice/demo/merge-requests/1?tab=changes", cookie,
       )
       assert_eq(page.code, 200)
       assert_true(html.contains("<moonhub-structured-diff"))
       let (page, html) = @http_test.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1?tab=changes&version=1&file_id=" + file_id,
+        "/alice/demo/merge-requests/1?tab=changes&file_id=" + file_id,
         cookie,
       )
       assert_eq(page.code, 200)
       assert_true(html.contains("new 1: changed"))
       let (page, response) = @http_test.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1/diff?version=1&file_id=" + file_id,
+        "/alice/demo/merge-requests/1/diff?file_id=" + file_id,
         cookie,
       )
       assert_eq(page.code, 200)
       assert_eq(page.headers.get("Cache-Control"), Some("no-store"))
       assert_true(response.contains(document_id))
-      assert_eq(mr.version, 1L)
+      assert_eq(mr.range_activity_id, 1L)
       // Cache results never bypass revocation of repository access.
       ignore(@db_test.remove_team_member(pool, scope.team_id, actor.id))
       let (status, _) = @http_test.api_request(
@@ -203,7 +219,7 @@ async test "manifest admission failures return retryable HTTP responses and keep
         actor,
         mr,
         dir,
-        1L,
+        Activity(1L),
         None,
         "README.md",
         "new",
@@ -231,7 +247,7 @@ async test "manifest admission failures return retryable HTTP responses and keep
       )
       for
         path in [
-          "/alice/demo/merge-requests/1/diff?version=1",
+          "/alice/demo/merge-requests/1/diff",
           "/alice/demo/commit/\{head}/diff",
         ] {
         let (response, _) = @http_test.http_get_path_with_cookie(
@@ -272,7 +288,7 @@ async test "non UTF8 Git paths are isolated in API and server rendered file list
           false,
         ),
       )
-      let url = "/repos/alice/demo/mrs/1/diff?version=1&format=structured"
+      let url = "/repos/alice/demo/mrs/1/diff?format=structured"
       let (status, manifest) = @http_test.api_request(
         port,
         url,

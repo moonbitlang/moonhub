@@ -10,7 +10,7 @@ pub suberror CliError {
   ResponseTooLarge(Int32)
   TimedOut
   WatchTimedOut
-  StaleWatchVersion
+  StaleWatch(String)
 }
 
 ///|

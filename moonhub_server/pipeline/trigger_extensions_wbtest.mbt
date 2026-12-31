@@ -123,7 +123,13 @@ async test "PR ready edited and closed lifecycle runs stay outside merge gates" 
     )
   with_merge_check_fixture(
     (pool, root, scope, actor, mr) => {
-      @collaboration.edit_merge_request(pool, scope, actor, mr, Draft)
+      @collaboration.edit_merge_request(
+        pool,
+        scope,
+        actor,
+        mr,
+        Draft(scope.repo.git_dir(root)),
+      )
       let draft = @collaboration.require_merge_request(pool, scope, mr.number)
       ignore(
         @collaboration.activate_merge_request(
@@ -147,7 +153,13 @@ async test "PR ready edited and closed lifecycle runs stay outside merge gates" 
       )
       assert_true(run_next_workflow_event(pool, root))
       let edited = @collaboration.require_merge_request(pool, scope, mr.number)
-      @collaboration.edit_merge_request(pool, scope, actor, edited, Close)
+      @collaboration.edit_merge_request(
+        pool,
+        scope,
+        actor,
+        edited,
+        Close(scope.repo.git_dir(root)),
+      )
       assert_true(run_next_workflow_event(pool, root))
       assert_false(run_next_workflow_event(pool, root))
       let runs = @runtime.list_runs(pool, actor, protocol_repo)
@@ -249,7 +261,14 @@ async test "merged PR emits an independent closed workflow at the merge commit" 
       poll_merge_checks(pool, root)
       let c = merge_check_provider(pool)
       finish_merge_check(c)
-      @collaboration.enqueue_merge(pool, scope, actor, mr, mr.version)
+      @collaboration.enqueue_merge(
+        pool,
+        scope,
+        protocol_repo.git_dir(root),
+        actor,
+        mr.number,
+        observed_merge(mr),
+      )
       assert_true(@collaboration.run_next_merge_job(pool, root))
       let merged = @collaboration.require_merge_request(pool, scope, mr.number)
       assert_eq(merged.status, "merged")
@@ -411,5 +430,51 @@ async test "run_next_workflow_event defers when write lock is busy and scans wor
       assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 1)
     },
     workflow=source,
+  )
+}
+
+///|
+async test "failed Git publication rolls back Ready activity and workflow event" {
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      let dir = scope.repo.git_dir(root)
+      @collaboration.edit_merge_request(pool, scope, actor, mr, Draft(dir))
+      let draft = @collaboration.require_merge_request(pool, scope, mr.number)
+      ignore(
+        merge_check_commit(dir, "feature", draft.head_sha.unwrap(), "changed\n"),
+      )
+      // Git verifies the source ref after the transaction has inserted the activity.
+      @fs.write_file(dir + "/refs/heads/feature.lock", "")
+      try {
+        ignore(
+          @collaboration.activate_merge_request(
+            pool,
+            scope,
+            dir,
+            actor,
+            draft,
+            draft.edit_version,
+            MarkReady,
+          ),
+        )
+        fail("published a locked branch")
+      } catch {
+        @gitops.InternalFailure(details~) =>
+          assert_true(details.contains("refs/heads/feature"))
+        err => raise err
+      }
+      let current = @collaboration.require_merge_request(pool, scope, mr.number)
+      assert_true(current.draft)
+      assert_eq(current.edit_version, draft.edit_version)
+      assert_eq(current.check_generation, draft.check_generation)
+      assert_eq(current.range_activity_id, draft.range_activity_id)
+      assert_eq(current.head_sha, draft.head_sha)
+      assert_eq(
+        @collaboration.list_merge_activity(pool, current, 1L).map(a => a.kind),
+        ["draft", "opened"],
+      )
+      assert_false(run_next_workflow_event(pool, root))
+    },
+    required=false,
   )
 }

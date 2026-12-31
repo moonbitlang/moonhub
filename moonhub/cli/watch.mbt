@@ -39,26 +39,31 @@ async fn watch(
   @async.with_timeout(
     seconds.to_int() * 1000,
     () => {
-      let mut expected_version = None
+      let mut expected_head = None
+      let mut expected_target = None
       while true {
         let result = read()
         if merge_request {
           let (result, checks) : (Json, @v1.MergeChecksResponse) = checked_output(
             result,
           )
-          if expected_version is Some(expected) && checks.version != expected {
-            raise StaleWatchVersion
+          if expected_target is Some(target) && checks.base.reference != target {
+            raise StaleWatch("stale_target")
           }
-          expected_version = Some(checks.version)
+          if expected_head is Some(head) && checks.head.sha.0 != Some(head) {
+            raise StaleWatch("stale_head")
+          }
+          expected_head = checks.head.sha.0
+          expected_target = Some(checks.base.reference)
           match checks.merge_readiness {
             Ready => return (result, true, "Merge request is ready.")
             Waiting(code~, ..) =>
-              if code == "stale_version" {
-                raise StaleWatchVersion
+              if code == "stale_head" || code == "stale_target" {
+                raise StaleWatch(code)
               }
             Blocked(code~, message~) => {
-              if code == "stale_version" {
-                raise StaleWatchVersion
+              if code == "stale_head" || code == "stale_target" {
+                raise StaleWatch(code)
               }
               return (result, false, code + ": " + message)
             }

@@ -97,7 +97,7 @@ pub async fn[G] open_configured_database(
 }
 
 ///|
-pub async fn initialize_db(pool : Database) -> Unit {
+pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
   let create_schema_version_sql =
     // language = SQL
     #|CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)
@@ -111,6 +111,10 @@ pub async fn initialize_db(pool : Database) -> Unit {
   let upgrade_sql =
     // language = SQL
     #|UPDATE moonhub_schema SET version = $1 WHERE version = $2
+  let preserve_reviews =
+    // language = SQL
+    #|CREATE TEMP TABLE previous_review ON COMMIT DROP AS TABLE merge_review;
+    #|DROP TABLE merge_review;
   let counts = pool.with_transaction(tx => {
     tx.batch_execute(budget)
     tx.lock(SchemaInit)
@@ -144,7 +148,13 @@ pub async fn initialize_db(pool : Database) -> Unit {
             ).text(),
           )
         }
-        if version == 84L || version == 85L || version == 86L {
+        guard version >= 84L && version <= database_schema_version else {
+          raise @domain.BadRequest(message="unsupported database version")
+        }
+        if version == database_schema_version {
+          return None
+        }
+        let attribution = if version <= 86L {
           tx.batch_execute(
             @fs.read_file(
               database_asset_path("db/postgres/migrate-86-to-87.sql"),
@@ -157,18 +167,20 @@ pub async fn initialize_db(pool : Database) -> Unit {
           )
           let attributed : Int64 = counts.get_name("attributed")
           let unknown : Int64 = counts.get_name("unknown")
-          guard tx.execute(upgrade_sql, params=[
-              database_schema_version, version,
-            ]) ==
-            1 else {
-            raise @domain.BadRequest(
-              message="schema version changed during migration",
-            )
-          }
-          return Some((attributed, unknown))
-        } else if version != database_schema_version {
-          raise @domain.BadRequest(message="unsupported database version")
+          Some((attributed, unknown))
+        } else {
+          None
         }
+        import_pr_evidence(tx, pr_ref_evidence)
+        tx.batch_execute(preserve_reviews)
+        install_sha_schema(tx)
+        guard tx.execute(upgrade_sql, params=[database_schema_version, version]) ==
+          1 else {
+          raise @domain.BadRequest(
+            message="schema version changed during migration",
+          )
+        }
+        return attribution
       }
       None => {
         for
@@ -177,6 +189,9 @@ pub async fn initialize_db(pool : Database) -> Unit {
           ] {
           tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
         }
+        import_pr_evidence(tx, pr_ref_evidence)
+        tx.batch_execute(preserve_reviews)
+        install_sha_schema(tx)
         ignore(
           tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
@@ -190,4 +205,80 @@ pub async fn initialize_db(pool : Database) -> Unit {
     )
   }
   require_current_schema(pool)
+}
+
+///|
+async fn install_sha_schema(tx : DbTransaction) -> Unit {
+  for
+    file in [
+      "sha-comparisons.sql", "reviews.sql", "migrate-87-to-88.sql", "sha-checks.sql",
+      "sha-history.sql",
+    ] {
+    tx.batch_execute(
+      @fs.read_file(database_asset_path("db/postgres/" + file)).text(),
+    )
+  }
+}
+
+///|
+// Hash the exact rows streamed by the read-only probe. Retain the server's
+// classifications in this transaction so the file cannot prescribe CI policy.
+async fn frozen_pr_inventory(tx : DbTransaction) -> String {
+  let identity = @fs.read_file(
+    database_asset_path("db/postgres/pr-inventory-identity.sql"),
+  ).text()
+  let sql = @fs.read_file(
+    database_asset_path("db/postgres/preflight-87-to-88.sql"),
+  ).text()
+  guard sql.split_once("-- BEGIN FROZEN INVENTORY") is Some((_, rest)) &&
+    rest.split_once("-- END FROZEN INVENTORY") is Some((rows, _)) else {
+    raise @domain.BadRequest(message="missing PR migration inventory query")
+  }
+  tx.batch_execute(
+    "CREATE TEMP TABLE pr_inventory ON COMMIT DROP AS " + rows.to_owned(),
+  )
+  tx.query_one(identity).get_name("identity")
+}
+
+///|
+async fn import_pr_evidence(tx : DbTransaction, evidence : String?) -> Unit {
+  let sites =
+    // language = SQL
+    #|SELECT EXISTS (SELECT FROM repository) AS populated
+  let create =
+    // language = SQL
+    #|CREATE TEMP TABLE verified_candidate (
+    #|  repository bigint NOT NULL, mr bigint PRIMARY KEY, number bigint NOT NULL,
+    #|  comparison bigint NOT NULL, generation bigint NOT NULL, head text NOT NULL,
+    #|  target text NOT NULL, ancestor text NOT NULL, branch text NOT NULL,
+    #|  tree text NOT NULL, candidate text NOT NULL CHECK(candidate ~ '^([0-9a-f]{40}|[0-9a-f]{64})$')
+    #|) ON COMMIT DROP
+  let validate =
+    // language = SQL
+    #|SELECT (($1::text::jsonb - 'candidates') = $2::text::jsonb
+    #|  AND jsonb_typeof($1::text::jsonb->'candidates') = 'array') IS TRUE AS valid
+  let load =
+    // language = SQL
+    #|INSERT INTO verified_candidate
+    #|SELECT * FROM jsonb_populate_recordset(NULL::verified_candidate, $1::text::jsonb->'candidates')
+  tx.batch_execute(create)
+  if !(tx.query_one(sites).get_name("populated") : Bool) {
+    tx.batch_execute(
+      "CREATE TEMP TABLE pr_inventory (item json) ON COMMIT DROP",
+    )
+    return
+  }
+  guard evidence is Some(data) else {
+    raise @domain.BadRequest(
+      message="Existing repositories require --pr-ref-evidence. Run scripts/pr-sha-refs.py upgrade with writers stopped.",
+    )
+  }
+  let identity = frozen_pr_inventory(tx)
+  guard (
+    tx.query_one(validate, params=[data, identity]).get_name("valid") : Bool) else {
+    raise @domain.BadRequest(
+      message="PR evidence does not match this database, schema or frozen inventory",
+    )
+  }
+  ignore(tx.execute(load, params=[data]))
 }
