@@ -13,6 +13,12 @@ async test "anonymous homepage sets data-ui-enhanced before first paint to preve
     assert_true(html.contains(">1 repository</span>"))
     assert_true(
       html.contains(
+        "document.documentElement.dataset.fileToolbarReserved='true'",
+      ),
+      msg=html,
+    )
+    assert_true(
+      html.contains(
         "onerror=\"document.documentElement.removeAttribute(&#39;data-ui-enhanced&#39;);document.documentElement.removeAttribute(&#39;data-sidebar-collapsed&#39;)\"",
       ),
       msg=html,

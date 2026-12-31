@@ -131,6 +131,7 @@ type PreviewFrameSample = {
   textLeft: number | null;
   toolbarHeight: number | null;
   copyButtonsVisible: boolean;
+  uiEnhanced: boolean;
   highlighted: boolean;
   duplicateHeaders: number;
 };
@@ -228,6 +229,7 @@ async function installPreviewFrameSampler(page: import('@playwright/test').Page)
         const copyButtonsVisible =
           isVisibleElement(copyPath) && !copyPath.disabled &&
           isVisibleElement(copyFile) && !copyFile.disabled;
+        const uiEnhanced = document.documentElement.hasAttribute('data-ui-enhanced');
 
         if (source !== 'none') seenCode = true;
         if (seenCode) {
@@ -238,6 +240,7 @@ async function installPreviewFrameSampler(page: import('@playwright/test').Page)
             textLeft,
             toolbarHeight,
             copyButtonsVisible,
+            uiEnhanced,
             highlighted,
             duplicateHeaders,
           });
@@ -383,6 +386,118 @@ test('narrow file preview reserves copy button space while app-shell loads', asy
     () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
   );
   assertStablePreviewFrames(reloadSamples, true, true);
+});
+
+test('narrow file toolbar gives the path its own row at 430px', async ({ page }) => {
+  for (const width of [430, 415]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(previewFileUrl);
+    await waitForHighlightedViewer(page);
+
+    const metrics = await page.locator('.file-toolbar').evaluate(toolbar => {
+      const code = toolbar.querySelector<HTMLElement>(':scope > code');
+      if (!code) throw new Error('Missing file toolbar path.');
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const lineTops = new Set(
+        Array.from(range.getClientRects())
+          .filter(rect => rect.width > 0 && rect.height > 0)
+          .map(rect => Math.round(rect.top)),
+      );
+      const toolbarRect = toolbar.getBoundingClientRect();
+      const codeRect = code.getBoundingClientRect();
+      const actions = Array.from(
+        toolbar.querySelectorAll<HTMLElement>(':scope > :is(button, a)'),
+      ).map(el => el.getBoundingClientRect());
+      return {
+        lineCount: lineTops.size,
+        codeWidth: codeRect.width,
+        codeBottom: codeRect.bottom,
+        minActionTop: Math.min(...actions.map(rect => rect.top)),
+        toolbarWidth: toolbarRect.width,
+      };
+    });
+
+    expect(metrics.lineCount).toBeGreaterThanOrEqual(1);
+    expect(metrics.lineCount).toBeLessThanOrEqual(2);
+    expect(metrics.codeWidth).toBeGreaterThanOrEqual(metrics.toolbarWidth * 0.8);
+    expect(metrics.minActionTop).toBeGreaterThanOrEqual(metrics.codeBottom - 1);
+    await expect(page.locator('moonhub-file-view [data-line="1"]').first()).toBeInViewport();
+  }
+});
+
+test('narrow file preview keeps toolbar geometry when delayed app-shell fails', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await installPreviewFrameSampler(page);
+  let failedShellRequests = 0;
+  let releaseShellFailure!: () => void;
+  const shellFailureGate = new Promise<void>(resolve => {
+    releaseShellFailure = resolve;
+  });
+
+  await page.route('**/assets/app-shell-*.mjs', async route => {
+    failedShellRequests++;
+    await shellFailureGate;
+    await route.fulfill({ status: 503, contentType: 'text/plain', body: 'Service Unavailable' });
+  });
+
+  await page.goto(previewFileUrl, { waitUntil: 'commit' });
+  await expect
+    .poll(async () => {
+      if (failedShellRequests === 0) return false;
+      return page.evaluate(() => {
+        const samples = (window as unknown as { __previewSamples?: PreviewFrameSample[] }).__previewSamples ?? [];
+        return samples.some(sample => sample.source === 'fallback' && sample.uiEnhanced);
+      });
+    })
+    .toBe(true);
+  releaseShellFailure();
+
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.hasAttribute('data-ui-enhanced')))
+    .toBe(false);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.hasAttribute('data-file-toolbar-reserved')))
+    .toBe(true);
+  await page.evaluate(
+    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+
+  const fallback = page.locator('moonhub-file-view pre[data-file-content]');
+  await expect(fallback).toBeVisible();
+  await expect(fallback).toContainText('"$schema"');
+  await expect(fallback).toContainText('"name": { "type": "string" }');
+  const copyPath = page.locator('.file-toolbar [data-copy-path]');
+  const copyFile = page.locator('.file-toolbar [data-copy-file]');
+  await expect(copyPath).toBeHidden();
+  await expect(copyPath).toBeDisabled();
+  await expect(copyFile).toBeHidden();
+  await expect(copyFile).toBeDisabled();
+
+  const samples = await page.evaluate(
+    () => (window as unknown as { __previewSamples: PreviewFrameSample[] }).__previewSamples,
+  );
+  expect(samples.length).toBeGreaterThan(0);
+  expect(samples.some(sample => sample.uiEnhanced)).toBe(true);
+  expect(samples.some(sample => !sample.uiEnhanced)).toBe(true);
+  expect(samples.every(sample => sample.source === 'fallback')).toBe(true);
+  expect(samples.every(sample => !sample.copyButtonsVisible)).toBe(true);
+
+  const tops = samples.map(sample => sample.line1Top).filter((v): v is number => v !== null);
+  const lefts = samples.map(sample => sample.textLeft ?? sample.line1Left).filter((v): v is number => v !== null);
+  const toolbarHeights = samples.map(sample => sample.toolbarHeight).filter((v): v is number => v !== null);
+  expect(tops.length).toBeGreaterThan(0);
+  expect(lefts.length).toBeGreaterThan(0);
+  expect(toolbarHeights.length).toBeGreaterThan(0);
+  expect(Math.max(...toolbarHeights) - Math.min(...toolbarHeights)).toBeLessThanOrEqual(1);
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1.5);
+  expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(2);
+
+  const wrap = page.getByLabel('Wrap lines', { exact: true });
+  await expect(wrap).toBeChecked();
+  await wrap.uncheck();
+  await expect(wrap).not.toBeChecked();
+  await expect(fallback).toBeVisible();
 });
 
 test('file preview stays readable when the viewer bundle fails to load', async ({ page }) => {
