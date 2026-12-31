@@ -441,6 +441,17 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
+      call: Repository(GetRunReports),
+      outputs: [RunReportsResponse],
+      description: "Read persisted structured CI step summaries and file/line annotations (compiler errors, test failures, warnings) for a workflow run. Optionally pass attempt to inspect one historical attempt.",
+      permission: "read",
+      arguments: [
+        repository_arg,
+        required("number", Positive),
+        optional("attempt", Positive),
+      ],
+    },
+    {
       call: ListInbox,
       outputs: [InboxPage],
       description: "Read notifications; filter defaults to unread.",
@@ -911,7 +922,10 @@ async fn invoke_tool(
         scope,
         id.0,
       )
-      @dto.merge_checks_response(mr, checks, readiness)
+      let annotations = @collaboration.current_merge_check_annotations(
+        pool, scope, mr,
+      )
+      @dto.merge_checks_response(mr, checks, readiness, annotations~)
     }
     GetMergeRequestStack(id) => {
       let mr = @collaboration.require_merge_request(pool, scope, id.0)
@@ -1091,6 +1105,8 @@ async fn invoke_tool(
       )
     GetRunAcceptanceReports(id, attempt) =>
       coordinator.read_acceptance_reports(actor, repo, id, attempt_id?=attempt)
+    GetRunReports(id, attempt) =>
+      coordinator.read_run_reports(actor, repo, id, attempt_id?=attempt)
     CreateRun(branch, workflow, jobs, inputs) =>
       @dto.run_response(
         @pipeline.create_run(

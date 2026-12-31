@@ -34,6 +34,7 @@ priv enum Output {
   WatchRun
   LogPage
   RunAcceptanceReports
+  RunReportsResponse
   InboxPage
   NotificationLink
   IssueResponse
@@ -409,16 +410,38 @@ fn Output::schema(self : Output) -> JsonSchema {
         "code": s,
         "message": s,
       })
-      record_schema({
-        "head": record_schema({ "ref": s, "sha": n }),
-        "base": record_schema({ "ref": s, "sha": n }),
-        "candidate_sha": n,
-        "checks": checks_schema(),
-        "merge_readiness": {
+      let annotation = record_schema({
+        "workflow": s,
+        "run_number": s,
+        "job_id": s,
+        "job_name": s,
+        "step_id": s,
+        "file": s,
+        "start_line": integer_schema,
+        "end_line": integer_schema,
+        "start_column": integer_schema,
+        "end_column": integer_schema,
+        "level": {
           ..empty_schema,
-          alternatives: Some([ready, reason]),
+          choices: Some(["error", "warning", "notice"]),
         },
+        "title": s,
+        "message": s,
       })
+      record_schema(
+        {
+          "head": record_schema({ "ref": s, "sha": n }),
+          "base": record_schema({ "ref": s, "sha": n }),
+          "candidate_sha": n,
+          "checks": checks_schema(),
+          "merge_readiness": {
+            ..empty_schema,
+            alternatives: Some([ready, reason]),
+          },
+          "annotations": array_schema(annotation),
+        },
+        optional=["annotations"],
+      )
     }
     MergeStackResponse =>
       record_schema({
@@ -579,6 +602,45 @@ fn Output::schema(self : Output) -> JsonSchema {
         "run_number": s,
         "commit_sha": s,
         "reports": array_schema(report),
+      })
+    }
+    RunReportsResponse => {
+      let annotation = record_schema({
+        "file": s,
+        "start_line": integer_schema,
+        "end_line": integer_schema,
+        "start_column": integer_schema,
+        "end_column": integer_schema,
+        "level": {
+          ..empty_schema,
+          choices: Some(["error", "warning", "notice"]),
+        },
+        "title": s,
+        "message": s,
+      })
+      let step = record_schema({
+        "step_id": s,
+        "summary": s,
+        "annotations": array_schema(annotation),
+      })
+      let job = record_schema(
+        {
+          "attempt_id": s,
+          "reused_from_attempt_id": s,
+          "job_id": s,
+          "job_key": s,
+          "job_name": s,
+          "job_status": s,
+          "job_conclusion": s,
+          "truncated": b,
+          "steps": array_schema(step),
+        },
+        optional=["reused_from_attempt_id"],
+      )
+      record_schema({
+        "run_number": s,
+        "commit_sha": s,
+        "jobs": array_schema(job),
       })
     }
     InboxPage =>

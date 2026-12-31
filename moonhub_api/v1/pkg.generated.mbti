@@ -868,6 +868,23 @@ pub(all) struct MergeCheck {
   error : Nullable[String]
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct MergeCheckAnnotationItem {
+  workflow : String
+  run_number : @ids.Id[@ids.RunNumberTag]
+  job_id : @ids.Id[@ids.ResourceTag]
+  job_name : String
+  step_id : String
+  file : String
+  start_line : Int32
+  end_line : Int32
+  start_column : Int32
+  end_column : Int32
+  level : String
+  title : String
+  message : String
+}
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeChecksResponse {
   head : MergeBranch
@@ -875,6 +892,7 @@ pub(all) struct MergeChecksResponse {
   candidate_sha : Nullable[CommitId]
   checks : Array[MergeCheck]
   merge_readiness : MergeReadiness
+  annotations : Array[MergeCheckAnnotationItem]?
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -1358,10 +1376,49 @@ pub(all) struct RunIdentity {
   created_at : String
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunJobReport {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  reused_from_attempt_id : @ids.Id[@ids.AttemptTag]?
+  job_id : @ids.Id[@ids.ResourceTag]
+  job_key : String
+  job_name : String
+  job_status : String
+  job_conclusion : String
+  truncated : Bool
+  steps : Array[RunReportStep]
+}
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RunObservation {
   run : RunResponse
   deployments : Array[JobDeployment]
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunReportAnnotation {
+  file : String
+  start_line : Int32
+  end_line : Int32
+  start_column : Int32
+  end_column : Int32
+  level : String
+  title : String
+  message : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunReportStep {
+  step_id : String
+  summary : String
+  annotations : Array[RunReportAnnotation]
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunReportsResponse {
+  run_number : @ids.Id[@ids.RunNumberTag]
+  commit_sha : String
+  jobs : Array[RunJobReport]
 }
 
 pub(all) struct RunResponse {

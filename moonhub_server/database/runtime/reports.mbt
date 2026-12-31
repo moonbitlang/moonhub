@@ -123,3 +123,125 @@ pub async fn attempt_report(
     @json.from_json(@json.parse((row.get_name("content_json") : String)))
   })
 }
+
+///|
+pub struct RunReportRow {
+  attempt_id : @ids.AttemptId
+  reused_from_attempt_id : @ids.AttemptId?
+  job_id : @ids.JobId
+  job_key : String
+  job_name : String?
+  job_status : String
+  job_conclusion : String
+  content_json : String
+}
+
+///|
+fn decode_run_report_row(row : @pgclient.Row) -> RunReportRow raise {
+  {
+    attempt_id: @ids.Id::new(row.get_name("attempt_id")),
+    reused_from_attempt_id: match
+      (row.get_name("reused_from_attempt_id") : Int64?) {
+      Some(id) => Some(@ids.Id::new(id))
+      None => None
+    },
+    job_id: @ids.Id::new(row.get_name("job_id")),
+    job_key: row.get_name("job_key"),
+    job_name: row.get_name("job_name"),
+    job_status: row.get_name("job_status"),
+    job_conclusion: row.get_name("job_conclusion"),
+    content_json: row.get_name("content_json"),
+  }
+}
+
+///|
+/// List persisted structured run reports (summaries + annotations) for all jobs
+/// in a workflow run (including explicitly reused jobs on failed-only reruns)
+/// or for one specific historical attempt within that run.
+pub async fn run_reports(
+  client : @database.Database,
+  run_id : @ids.RunId,
+  attempt_id? : @ids.AttemptId,
+) -> Array[RunReportRow] {
+  match attempt_id {
+    Some(target_attempt) => {
+      let sql =
+        // language = SQL
+        #|SELECT
+        #|  a.id AS attempt_id,
+        #|  NULL::bigint AS reused_from_attempt_id,
+        #|  j.id AS job_id,
+        #|  j.job_key,
+        #|  COALESCE(d.definition_json::jsonb ->> 'name', j.job_key) AS job_name,
+        #|  j.status AS job_status,
+        #|  COALESCE(j.conclusion, '') AS job_conclusion,
+        #|  rep.content_json
+        #|FROM pipeline_run r
+        #|JOIN pipeline_job j ON j.run_id = r.id
+        #|JOIN pipeline_job_attempt a ON a.job_id = j.id AND a.id = $2
+        #|JOIN pipeline_attempt_report rep ON rep.attempt_id = a.id
+        #|LEFT JOIN pipeline_job_definition d ON d.job_id = j.id
+        #|WHERE r.id = $1
+        #|ORDER BY j.ordinal, j.id
+      client
+      .query_all(sql, params=[run_id.0, target_attempt.0])
+      .map(decode_run_report_row)
+    }
+    None => {
+      let sql =
+        // language = SQL
+        #|SELECT
+        #|  eff.effective_attempt_id AS attempt_id,
+        #|  eff.reused_from_attempt_id,
+        #|  j.id AS job_id,
+        #|  j.job_key,
+        #|  COALESCE(
+        #|    prev_def.definition_json::jsonb ->> 'name',
+        #|    cur_def.definition_json::jsonb ->> 'name',
+        #|    j.job_key
+        #|  ) AS job_name,
+        #|  j.status AS job_status,
+        #|  COALESCE(j.conclusion, '') AS job_conclusion,
+        #|  rep.content_json
+        #|FROM pipeline_job j
+        #|LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id = j.id
+        #|LEFT JOIN pipeline_job_definition cur_def ON cur_def.job_id = j.id
+        #|LEFT JOIN pipeline_job_definition prev_def ON prev_def.job_id = reuse.source_job_id
+        #|CROSS JOIN LATERAL (
+        #|  SELECT
+        #|    COALESCE(
+        #|      (
+        #|        SELECT la.id
+        #|        FROM pipeline_job_attempt la
+        #|        WHERE la.job_id = j.id
+        #|        ORDER BY la.number DESC
+        #|        LIMIT 1
+        #|      ),
+        #|      (
+        #|        SELECT sa.id
+        #|        FROM pipeline_job_attempt sa
+        #|        WHERE sa.job_id = reuse.source_job_id
+        #|        ORDER BY sa.number DESC
+        #|        LIMIT 1
+        #|      )
+        #|    ) AS effective_attempt_id,
+        #|    CASE
+        #|      WHEN reuse.source_job_id IS NOT NULL AND NOT EXISTS (
+        #|        SELECT 1 FROM pipeline_job_attempt la WHERE la.job_id = j.id
+        #|      ) THEN (
+        #|        SELECT sa.id
+        #|        FROM pipeline_job_attempt sa
+        #|        WHERE sa.job_id = reuse.source_job_id
+        #|        ORDER BY sa.number DESC
+        #|        LIMIT 1
+        #|      )
+        #|      ELSE NULL
+        #|    END AS reused_from_attempt_id
+        #|) eff
+        #|JOIN pipeline_attempt_report rep ON rep.attempt_id = eff.effective_attempt_id
+        #|WHERE j.run_id = $1
+        #|ORDER BY j.ordinal, j.id
+      client.query_all(sql, params=[run_id.0]).map(decode_run_report_row)
+    }
+  }
+}
