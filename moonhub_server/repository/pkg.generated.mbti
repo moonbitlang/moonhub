@@ -10,7 +10,7 @@ import {
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/repository/model",
   "hackwaly/moonhub_shared_types/ids",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -152,13 +152,13 @@ pub async fn set_repository_visibility(@database.Database, String, @moonhub_doma
 
 pub fn ssh_address_config_from_env() -> SshAddressConfig raise
 
-pub fn start_mirror_worker(@database.Database, String, MirrorConfig, @async.TaskGroup[Unit]) -> Unit
+pub fn start_mirror_worker(@database.Database, String, MirrorConfig, @async.TaskGroup) -> Unit
 
-pub fn start_repository_cleanup_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_repository_cleanup_worker(@database.Database, String, @async.TaskGroup) -> Unit
 
-pub fn start_repository_maintenance_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_repository_maintenance_worker(@database.Database, String, @async.TaskGroup) -> Unit
 
-pub fn start_repository_worker(@database.Database, String, RepoImportConfig?, @async.TaskGroup[Unit], addresses? : SshAddressConfig) -> Unit
+pub fn start_repository_worker(@database.Database, String, RepoImportConfig?, @async.TaskGroup, addresses? : SshAddressConfig) -> Unit
 
 pub async fn sync_next_mirror(@database.Database, String, MirrorConfig) -> Bool
 

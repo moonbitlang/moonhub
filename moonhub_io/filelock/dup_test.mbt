@@ -1,6 +1,7 @@
 ///|
 #cfg(not(platform="windows"))
-extern "C" fn dup(fd : Int32) -> Int32 = "dup"
+#borrow(fd)
+extern "C" fn dup(fd : @types.Fd) -> Int32 = "dup"
 
 ///|
 #cfg(not(platform="windows"))
@@ -10,7 +11,7 @@ extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
 #cfg(not(platform="windows"))
 async test "close releases shared and exclusive locks while dup remains open" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-dup-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   for blocking in [false, true] {
     for mode in [@fs.Shared, @fs.Exclusive] {
@@ -46,7 +47,7 @@ async test "close releases shared and exclusive locks while dup remains open" {
 #cfg(not(platform="windows"))
 async test "timeout racing with acquisition cannot leave a duplicate locked" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-timeout-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   for _ in 0..<64 {
     let file = @fs.open(path, mode=ReadWrite, create_mode=OpenOrCreate)

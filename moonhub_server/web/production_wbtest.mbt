@@ -34,6 +34,6 @@ async fn with_production_test_app(
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    f(app, server.addr.port(), pool)
+    f(app, server.local_addr().port.to_int(), pool)
   })
 }

@@ -4,7 +4,7 @@ import {
   "hackwaly/moonhub_server/database/results" @queries,
   "hackwaly/moonhub_shared_types/ids",
   "moonbitlang/core/json",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/x/codec/base64",
   "moonbitlang/x/crypto",
   "hackwaly/moonhub_server/database",

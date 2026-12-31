@@ -190,25 +190,31 @@ async test "system names reject HTTP resource creation while compatibility RPC a
       200,
     )
     assert_eq(@http_test.http_get_path(port, "/api/v3").0.code, 404)
-    let client = @http.Client("http://127.0.0.1:" + port.to_string())
+    let client = @http.ClientConnection("http://127.0.0.1:" + port.to_string())
     defer client.close()
     // These remain protocol endpoints; browser authentication does not own them.
     for
       path in [
         "/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts", "/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL",
       ] {
-      let response = client.post(path, "{}", extra_headers={
-        "Content-Type": "application/json",
-      })
+      let response = client
+        ..request(Post, path, extra_headers={
+          "Content-Type": "application/json",
+        })
+        ..write(@utf8.encode("{}"))
+        .end_request()
       assert_eq(response.code, 401)
       ignore(client.read_all())
     }
-    let response = client.post("/api/graphql", "{}", extra_headers={
-      "Content-Type": "application/json",
-    })
+    let response = client
+      ..request(Post, "/api/graphql", extra_headers={
+        "Content-Type": "application/json",
+      })
+      ..write(@utf8.encode("{}"))
+      .end_request()
     assert_eq(response.code, 422)
     assert_true(
-      @json.parse(client.read_all().text()) is { "message": String(_), .. },
+      @json.parse(client.text.read_all()) is { "message": String(_), .. },
     )
   })
 }
@@ -288,19 +294,18 @@ async test "native release create upload publish uses native fields string IDs a
       ).0,
       400,
     )
-    let client = @http.Client("http://127.0.0.1:" + port.to_string())
+    let client = @http.ClientConnection("http://127.0.0.1:" + port.to_string())
     defer client.close()
-    let uploaded = client.post(
-      "/-/api/v1" + route + "/" + id + "/assets?name=app.zip",
-      "native asset",
-      extra_headers={
+    let uploaded = client
+      ..request(Post, "/-/api/v1" + route + "/" + id + "/assets?name=app.zip", extra_headers={
         "Authorization": "Bearer " + writer,
         "Content-Type": "application/zip",
-      },
-    )
+      })
+      ..write(@utf8.encode("native asset"))
+      .end_request()
     assert_eq(uploaded.code, 200)
     assert_true(
-      @json.parse(client.read_all().text())
+      @json.parse(client.text.read_all())
       is { "id": String(_), "release_id": String(parent), "size": "12", .. } &&
       parent == id,
     )

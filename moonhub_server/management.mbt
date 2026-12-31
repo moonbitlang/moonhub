@@ -290,6 +290,7 @@ fn cli_timeout_seconds(
 ///|
 async fn run_management(command : String, options : @argparse.Matches) -> Int32 {
   let db_path = cli_value(options, "db")
+  let mut exit_code = 0
   @async.with_task_group(group => {
     let pool = @database.open_configured_database(
       group,
@@ -303,7 +304,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
         seconds * 1000,
         () => {
           let evidence = match single_value(options, "pr-ref-evidence") {
-            Some(path) => Some(@fs.read_file(path).text())
+            Some(path) => Some(@fs.read_text(path))
             None => None
           }
           @database.initialize_db(pool, pr_ref_evidence?=evidence)
@@ -313,7 +314,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
         ),
       )
       println("Verified PostgreSQL schema \{@database.database_schema_version}")
-      return 0
+      return
     }
     @database.require_current_schema(pool)
     match command {
@@ -330,18 +331,18 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
           cli_value(options, "phase"),
         )
       "ssh-authorized-key" => {
-        guard cli_value(options, "system-user") == "git" else { return 0 }
+        guard cli_value(options, "system-user") == "git" else { return }
         let key = @ssh.parse_ssh_public_key(
           "\{cli_value(options, "type")} \{cli_value(options, "key")}",
         ) catch {
-          _ => return 0
+          _ => return
         }
         if @ssh.authorized_ssh_key(pool, key) is Some(line) {
           println(line)
         }
       }
       "ssh-serve" =>
-        return @ssh.serve_git_ssh(
+        exit_code = @ssh.serve_git_ssh(
           pool,
           @ssh.SshCredential::parse(cli_value(options, "id")),
           cli_value(options, "root"),
@@ -370,9 +371,9 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
           cli_value(options, "user"),
         )
         let text = if single_value(options, "file") is Some(path) {
-          @fs.read_file(path).text()
+          @fs.read_text(path)
         } else {
-          @stdio.stdin.read_all().text()
+          @stdio.stdin.text.read_all()
         }
         let key = @ssh.parse_ssh_public_key(text)
         let id = @ssh.add_ssh_key(pool, user, cli_value(options, "title"), key)
@@ -419,7 +420,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
           "PR archive \{repo.path()} missing=\{missing} orphaned=\{orphaned} applied=\{apply}",
         )
         if !apply && (missing > 0 || orphaned > 0) {
-          return 1
+          exit_code = 1
         }
       }
       "repo-create" => {
@@ -455,7 +456,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
                 message="public key file must be a regular small file",
               )
             }
-            let key = @ssh.parse_ssh_public_key(@fs.read_file(path).text())
+            let key = @ssh.parse_ssh_public_key(@fs.read_text(path))
             let id = @ssh.add_repository_deploy_key(
               pool,
               actor,
@@ -487,7 +488,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
             message="provider token file must be a regular small file",
           )
         }
-        let token = @fs.read_file(token_path).text().trim().to_owned()
+        let token = @fs.read_text(token_path).trim().to_owned()
         let labels = cli_value(options, "labels")
           .split(",")
           .filter(label => !label.trim().is_empty())
@@ -522,7 +523,7 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
             message="provider token file must be a regular small file",
           )
         }
-        let token = @fs.read_file(token_path).text().trim().to_owned()
+        let token = @fs.read_text(token_path).trim().to_owned()
         let labels = cli_value(options, "labels")
           .split(",")
           .filter(label => !label.trim().is_empty())
@@ -578,6 +579,6 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       }
       _ => raise @domain.BadRequest(message="unknown management command")
     }
-    0
   })
+  exit_code
 }

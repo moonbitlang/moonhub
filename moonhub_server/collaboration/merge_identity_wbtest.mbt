@@ -76,12 +76,12 @@ async test "queue rebase rejects invalid raw bytes, unsupported encodings and lo
         ("User", "encoding ISO-8859-1\n", false),
         ("User ", "", false),
       ] {
-      @fs.write_file(
+      @fs.write_text(
         path,
         "tree \{tree}\nparent \{base}\nauthor \{name} <user@example.com> 1700000000 +0000\ncommitter \{ident}\n\{encoding}\nmessage",
       )
       if bad_bytes {
-        @fs.write_file(path, b"\xff", create_mode=OpenExisting, append=true)
+        @fs.write_binary(path, b"\xff", create_mode=OpenExisting, append=true)
       }
       let sha = @gitops.merge_git(dir, [
           "hash-object", "-t", "commit", "-w", path,

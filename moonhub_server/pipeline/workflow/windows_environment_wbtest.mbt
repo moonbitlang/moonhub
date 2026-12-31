@@ -19,9 +19,9 @@ test "Windows aliases resolve to a concrete immutable environment" {
 
 ///|
 async test "original pinned openseek Windows workflows parse without repository-specific rewriting" {
-  let source = @fs.read_file(
+  let source = @fs.read_text(
     "pipeline/workflow/fixtures/openseek-ci-windows.yml",
-  ).text()
+  )
   let jobs = parse(source).jobs
   let windows = jobs.iter().find_first(job => job.id == "tui-windows").unwrap()
   let selected = parse(source, jobs=["tui-windows"])
@@ -44,7 +44,7 @@ async test "original pinned openseek Windows workflows parse without repository-
     windows.steps[5].kind is Run(script) && script.run.contains("git ls-files"),
   )
   let desktop = parse(
-      @fs.read_file("pipeline/workflow/fixtures/openseek-desktop-windows.yml").text(),
+      @fs.read_text("pipeline/workflow/fixtures/openseek-desktop-windows.yml"),
     ).jobs[0]
   assert_eq(desktop.runs_on, windows.runs_on)
   assert_eq(desktop.timeout_minutes, 60)

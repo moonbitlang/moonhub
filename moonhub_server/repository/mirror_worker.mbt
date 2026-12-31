@@ -94,7 +94,7 @@ async fn transfer_mirror(
   }
   let stage = "\{directory}/\{job.lease}.git"
   @fs.mkdir(stage, permission=0o700)
-  defer @fs.rmdir(stage, recursive=true)
+  defer @fs.remove(stage, recursive=true)
   let environment = {
     "PATH": "/usr/bin:/bin",
     "LANG": "C.UTF-8",
@@ -167,10 +167,10 @@ async fn transfer_mirror(
     row.private_key
   }
   let identity = stage + "/mirror_identity"
-  @fs.write_file(identity, key, create_mode=@fs.CreateNew, permission=0o600)
+  @fs.write_text(identity, key, create_mode=@fs.CreateNew, permission=0o600)
   defer @fs.remove(identity)
   let hosts_file = stage + "/known_hosts"
-  @fs.write_file(
+  @fs.write_text(
     hosts_file,
     known_hosts,
     create_mode=@fs.CreateNew,
@@ -300,7 +300,7 @@ pub fn start_mirror_worker(
   pool : @database.Database,
   root : String,
   config : MirrorConfig,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     let mut cursor = 0L

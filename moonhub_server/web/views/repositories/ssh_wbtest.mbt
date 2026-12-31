@@ -1,7 +1,7 @@
 ///|
 async test "unborn repositories show first-push guidance according to SSH access and write permission" {
   let root = @fs.tmpdir(prefix="moonhub-empty-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   @page_test.with_test_app(
     browser_pages,
     (port, pool, sessions) => {

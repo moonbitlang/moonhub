@@ -23,16 +23,15 @@ async fn post_once(
   operation : String,
   body : Json,
 ) -> @protocol.LeaseState {
-  let client = @http.Client(server)
+  let client = @http.ClientConnection(server)
   defer client.close()
-  let response = client.post(
-    "/-/runner-api/v1/attempts/\{id}/\{operation}",
-    body.stringify(),
-    extra_headers={
+  let response = client
+    ..request(Post, "/-/runner-api/v1/attempts/\{id}/\{operation}", extra_headers={
       "Authorization": "Bearer " + token,
       "Content-Type": "application/json",
-    },
-  )
+    })
+    ..write(@utf8.encode(body.stringify()))
+    .end_request()
   guard response.code == 200 else { raise Rejected(response.code) }
   guard @client_io.read_limited(client, 65536) is Some(bytes) else {
     raise InvalidResponse
@@ -95,16 +94,15 @@ async fn fetch_secrets(
   token : String,
   request : @protocol.SecretRequest,
 ) -> @protocol.SecretResponse {
-  let client = @http.Client(server)
+  let client = @http.ClientConnection(server)
   defer client.close()
-  let response = client.post(
-    "/-/runner-api/v1/attempts/\{id}/secrets",
-    ToJson::to_json(request).stringify(),
-    extra_headers={
+  let response = client
+    ..request(Post, "/-/runner-api/v1/attempts/\{id}/secrets", extra_headers={
       "Authorization": "Bearer " + token,
       "Content-Type": "application/json",
-    },
-  )
+    })
+    ..write(@utf8.encode(ToJson::to_json(request).stringify()))
+    .end_request()
   guard response.code == 200 else { raise Rejected(response.code) }
   // 256 KiB of raw secrets may expand sixfold when JSON escapes controls.
   guard @client_io.read_limited(client, 2097152) is Some(bytes) else {
@@ -116,19 +114,24 @@ async fn fetch_secrets(
 }
 
 ///|
-async fn read_source_error(client : @http.Client, code : Int32) -> Unit {
+async fn read_source_error(
+  client : @http.ClientConnection,
+  code : Int32,
+) -> Unit {
   guard code == 200 else {
     if code < 400 || code >= 500 || [401, 408, 409, 425, 429].contains(code) {
       raise Rejected(code)
     }
-    let body = @buffer.Buffer()
-    while body.length() < 4096 {
-      guard client.read_some(max_len=4096 - body.length()) is Some(chunk) else {
+    let body = FixedArray::make(4096, b'\x00')
+    let mut length = 0
+    while length < body.length() {
+      let n = client.read_into(body.mut_view(start=length))
+      if n == 0 {
         break
       }
-      body.write_bytesview(chunk[:])
+      length += n
     }
-    let detail = @utf8.decode_lossy(body.to_bytes())
+    let detail = @utf8.decode_lossy(Bytes::from_array(body[:length]))
       .replace_all(old="\r", new=" ")
       .replace_all(old="\n", new=" ")
     raise ServiceFailure(code, detail)
@@ -137,14 +140,16 @@ async fn read_source_error(client : @http.Client, code : Int32) -> Unit {
 
 ///|
 async fn fetch_source(server : String, id : String, token : String) -> Bytes {
-  let client = @http.Client(server)
+  let client = @http.ClientConnection(server)
   defer client.close()
-  let response = client.get("/-/runner-api/v1/attempts/\{id}/source", extra_headers={
-    "Authorization": "Bearer " + token,
-  })
+  let response = client
+    ..request(Get, "/-/runner-api/v1/attempts/\{id}/source", extra_headers={
+      "Authorization": "Bearer " + token,
+    })
+    .end_request()
   read_source_error(client, response.code)
   let bytes = @buffer.Buffer()
-  while client.read_some(max_len=65536) is Some(chunk) {
+  while client.read() is Some(chunk) {
     guard bytes.length().to_int64() + chunk.length().to_int64() <=
       @protocol.max_source_bytes else {
       raise InvalidResponse
@@ -161,12 +166,13 @@ async fn fetch_implicit_source(
   token : String,
   path : String,
 ) -> Unit {
-  let client = @http.Client(server)
+  let client = @http.ClientConnection(server)
   defer client.close()
-  let response = client.get(
-    "/-/runner-api/v1/attempts/\{id}/source?format=archive",
-    extra_headers={ "Authorization": "Bearer " + token },
-  )
+  let response = client
+    ..request(Get, "/-/runner-api/v1/attempts/\{id}/source?format=archive", extra_headers={
+      "Authorization": "Bearer " + token,
+    })
+    .end_request()
   read_source_error(client, response.code)
   let file = @fs.open(
     path,
@@ -175,7 +181,7 @@ async fn fetch_implicit_source(
     permission=0o600,
   )
   defer file.close()
-  while client.read_some(max_len=65536) is Some(chunk) {
+  while client.read() is Some(chunk) {
     file.write(chunk)
   }
 }
@@ -271,16 +277,15 @@ async fn[T : @json.FromJson] fetch_action_grant(
   operation : String,
   request : Json,
 ) -> T {
-  let client = @http.Client(server)
+  let client = @http.ClientConnection(server)
   defer client.close()
-  let response = client.post(
-    "/-/runner-api/v1/attempts/" + id + "/" + operation,
-    request.stringify(),
-    extra_headers={
+  let response = client
+    ..request(Post, "/-/runner-api/v1/attempts/" + id + "/" + operation, extra_headers={
       "Authorization": "Bearer " + token,
       "Content-Type": "application/json",
-    },
-  )
+    })
+    ..write(@utf8.encode(request.stringify()))
+    .end_request()
   guard response.code == 200 else { raise Rejected(response.code) }
   guard @client_io.read_limited(client, 16384) is Some(bytes) else {
     raise InvalidResponse

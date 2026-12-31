@@ -89,10 +89,7 @@ fn parse_target(url : String, policy : Policy) -> Target raise {
 
 ///|
 fn public_address(addr : @socket.Addr) -> Bool {
-  if addr.is_ipv6() {
-    return false
-  }
-  let ip = addr.ip()
+  guard addr.ip is Ipv4(ip) else { return false }
   let a = ip >> 24
   let b = (ip >> 16) & 255
   !(a == 0 ||
@@ -125,7 +122,7 @@ priv suberror DeliveryError {
 }
 
 ///|
-async fn[T : @io.Reader + @io.Writer] post_request(
+async fn[T : @io.BinaryReader + @io.BinaryWriter] post_request(
   stream : T,
   target : Target,
   kind : String,
@@ -135,17 +132,17 @@ async fn[T : @io.Reader + @io.Writer] post_request(
   body : String,
 ) -> Int32 {
   let request = "POST \{target.path} HTTP/1.1\r\nHost: \{target.authority}\r\nUser-Agent: MoonHub-Webhooks/1\r\nContent-Type: application/json\r\nContent-Length: \{@utf8.encode(body).length()}\r\nConnection: close\r\nX-MoonHub-Event: \{kind}\r\nX-MoonHub-Delivery: \{delivery_id}\r\nX-MoonHub-Event-ID: \{event_id}\r\nX-MoonHub-Signature-256: \{signature(secret,body)}\r\n\r\n\{body}"
-  @io.Writer::write(stream, request)
+  @io.BinaryWriter::write(stream, @utf8.encode(request))
   read_response_status(stream)
 }
 
 ///|
 // Informational responses can precede the final status, even in one read.
 // Count only header bytes, across every block, under the caller's deadline.
-async fn[R : @io.Reader] read_response_status(stream : R) -> Int32 {
+async fn[R : @io.BinaryReader] read_response_status(stream : R) -> Int32 {
   let block : Array[Byte] = []
   let mut header_bytes = 0
-  while @io.Reader::read_some(stream, max_len=1024) is Some(chunk) {
+  while @io.BinaryReader::read(stream) is Some(chunk) {
     for byte in chunk {
       header_bytes += 1
       guard header_bytes <= 32768 else { raise Rejected }
@@ -191,7 +188,7 @@ async fn send_delivery(
   // Resolve once and connect to this exact checked address, preventing DNS rebinding.
   let addr = @socket.Addr::resolve(
     target.host,
-    port=target.port,
+    port=target.port.to_uint16(),
     protocol=OnlyV4,
   )
   guard target.private_allowed || public_address(addr) else { raise Rejected }

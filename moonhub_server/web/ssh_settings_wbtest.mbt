@@ -60,17 +60,16 @@ async test "SSH site settings require admin access and session-bound CSRF" {
       .authority(),
       "git.example.com:12222",
     )
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let cross_site = client.post(
-      "/-/admin/settings/ssh",
-      "csrf_token=\{token}&host=other.example&port=22",
-      extra_headers={
+    let cross_site = client
+      ..request(Post, "/-/admin/settings/ssh", extra_headers={
         "Cookie": "\{admin.name}=\{admin.value}",
         "Sec-Fetch-Site": "cross-site",
         "Content-Type": "application/x-www-form-urlencoded",
-      },
-    )
+      })
+      ..write(@utf8.encode("csrf_token=\{token}&host=other.example&port=22"))
+      .end_request()
     client.skip_response_body()
     assert_eq(cross_site.code, 403)
   })

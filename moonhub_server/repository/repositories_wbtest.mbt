@@ -114,14 +114,14 @@ async test "interrupted repository jobs recover publication and honor the worker
     defer lock.close()
     assert_true(!run_next_repository_job(pool, root, None))
     lock.close()
-    let (code, _) = @process.collect_output_merged("git", [
-      "init",
-      "--bare",
-      "--initial-branch=main",
-      repo.git_dir(root),
-    ])
+    let code = @process.run(
+        "git",
+        ["init", "--bare", "--initial-branch=main", repo.git_dir(root)],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      ).exit_code
     assert_eq(code, 0)
-    @fs.write_file(
+    @fs.write_text(
       "\{repo.git_dir(root)}/moonhub-provisioned",
       job.id.to_string(),
     )
@@ -143,13 +143,10 @@ async test "publication never overwrites an unrelated repository at the destinat
       pool, root, alice, team, "collision", "private", "",
     )
     @fs.mkdir(repo.git_dir(root))
-    @fs.write_file("\{repo.git_dir(root)}/keep", "existing data")
+    @fs.write_text("\{repo.git_dir(root)}/keep", "existing data")
     assert_true(run_next_repository_job(pool, root, None))
     assert_eq(require_repository_job(pool, team, repo.name).status, "failed")
-    assert_eq(
-      @fs.read_file("\{repo.git_dir(root)}/keep").text(),
-      "existing data",
-    )
+    assert_eq(@fs.read_text("\{repo.git_dir(root)}/keep"), "existing data")
     assert_true(!can_access_repository(pool, alice, repo, Read))
     try discard_repository_job(pool, root, alice, team, repo.name) catch {
       @domain.BadRequest(_) => ()
@@ -173,7 +170,7 @@ async test "interrupted clones remove their previous staging directory before re
     let token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     let previous = "\{work}/\{job.id}-\{token}.git"
     @fs.mkdir(previous)
-    @fs.write_file("\{previous}/partial", "interrupted clone")
+    @fs.write_text("\{previous}/partial", "interrupted clone")
     {
       let _ = @db_test.claim_repository_job(pool, token, job.id)
     }
@@ -198,7 +195,7 @@ async test "a failed staging recovery marks its job failed and lets the queue ad
     let work = repository_work_directory(root)
     let token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     let previous = "\{work}/\{job.id}-\{token}.git"
-    @fs.write_file(previous, "unexpected file in staging")
+    @fs.write_text(previous, "unexpected file in staging")
     ignore(@db_test.claim_repository_job(pool, token, job.id))
     assert_true(run_next_repository_job(pool, root, None))
     let failed = require_repository_job(pool, team, interrupted.name)
@@ -225,7 +222,7 @@ async test "SSH imports time out without publishing a repository" {
       root,
       "\{root}/alice/demo.git",
     )
-    @fs.write_file(
+    @fs.write_text(
       config.ssh_wrapper,
       "#!/bin/sh\nexec sleep 1\n",
       permission=0o700,
@@ -253,12 +250,12 @@ async test "manual registration is read only unless archival is requested and to
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "manual", }
     let dir = repo.git_dir(root)
-    let (code, _) = @process.collect_output_merged("git", [
-      "clone",
-      "--bare",
-      "\{root}/alice/demo.git",
-      dir,
-    ])
+    let code = @process.run(
+        "git",
+        ["clone", "--bare", "\{root}/alice/demo.git", dir],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      ).exit_code
     assert_eq(code, 0)
     let sha = @test_support.merge_test_commit(
       dir,

@@ -4,7 +4,7 @@ async test "native action execution preserves environment secrets output state a
     let source_dir = root + "/source"
     let action = source_dir + "/.github/actions/fixture"
     @fs.mkdir(action, recursive=true)
-    @fs.write_file(
+    @fs.write_text(
       action + "/action.yml",
       (
         #|inputs:
@@ -16,7 +16,7 @@ async test "native action execution preserves environment secrets output state a
         #|  post: post.cjs
       ),
     )
-    @fs.write_file(
+    @fs.write_text(
       action + "/main.cjs",
       (
         #|const fs = require('fs');
@@ -31,7 +31,7 @@ async test "native action execution preserves environment secrets output state a
         #|fs.writeFileSync(process.env.GITHUB_WORKSPACE + '/executed', 'yes');
       ),
     )
-    @fs.write_file(
+    @fs.write_text(
       action + "/post.cjs",
       (
         #|require('fs').writeFileSync(process.env.GITHUB_WORKSPACE + '/post', process.env.STATE_saved);
@@ -39,10 +39,10 @@ async test "native action execution preserves environment secrets output state a
     )
     let archive = root + "/source.tar"
     assert_eq(
-      @process.run("tar", ["-cf", archive, "-C", source_dir, ".github"]),
+      @process.run("tar", ["-cf", archive, "-C", source_dir, ".github"]).exit_code,
       0,
     )
-    let bytes = @fs.read_file(archive).binary()
+    let bytes = @fs.read_binary(archive)
     let fixture = {
       ..test_step("action", "", shell=""),
       kind: Action({
@@ -80,9 +80,13 @@ async test "native action execution preserves environment secrets output state a
       version: @protocol.assignment_version,
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let runtime = @fs.realpath("runner/actions/runtime.mjs")
     let report = execute_assignment(
@@ -92,7 +96,7 @@ async test "native action execution preserves environment secrets output state a
       }),
       (operation, body, until) => server.post(operation, body, until),
       source=() => bytes,
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=runtime,
       artifacts=request => {
         assert_eq(request.origin, "https://moonhub.example")
@@ -119,15 +123,10 @@ async test "native action execution preserves environment secrets output state a
     assert_eq(report.steps.map(step => step.progress.state()), [
       "success", "success",
     ])
-    assert_eq(
-      @fs.read_file(workspace + "/repository/post").text(),
-      "cleanup-value",
-    )
+    assert_eq(@fs.read_text(workspace + "/repository/post"), "cleanup-value")
     assert_true(@fs.exists(workspace + "/.home/.moon"))
     assert_true(
-      !@fs.read_file(workspace + "/.tmp/state.json")
-      .text()
-      .contains("issued-value"),
+      !@fs.read_text(workspace + "/.tmp/state.json").contains("issued-value"),
     )
   })
 }
@@ -159,14 +158,18 @@ async test "native runtime continues status cleanup after failure and reports sk
       version: @protocol.assignment_version,
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(report.conclusion, "failure")
@@ -197,14 +200,18 @@ async test "native cancellation stops action runtime child process groups" {
       version: @protocol.assignment_version,
     }
     let server = fake_server(cancel_after=2)
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(report.conclusion, "cancelled")
@@ -218,13 +225,13 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
   @test_support.with_runner_workspace((root, launcher, workspace) => {
     let source_dir = root + "/source"
     @fs.mkdir(source_dir)
-    @fs.write_file(source_dir + "/README.md", "pinned")
+    @fs.write_text(source_dir + "/README.md", "pinned")
     let archive = root + "/source.tar"
     assert_eq(
-      @process.run("tar", ["-cf", archive, "-C", source_dir, "README.md"]),
+      @process.run("tar", ["-cf", archive, "-C", source_dir, "README.md"]).exit_code,
       0,
     )
-    let bytes = @fs.read_file(archive).binary()
+    let bytes = @fs.read_binary(archive)
     let assignment = {
       ..action_assignment([
         setup_step("setup", "nightly"),
@@ -248,16 +255,20 @@ async test "native action jobs keep MoonBit setup outside the checkout directory
       version: @protocol.assignment_version,
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => bytes,
       moonbit_installer=() => @utf8.encode(fixture_installer),
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(report.conclusion, "success")
@@ -303,9 +314,13 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
       version: @protocol.assignment_version,
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
@@ -315,7 +330,7 @@ async test "a source grant rejection does not fail skipped checkout or an unrela
         assert_eq(request.execution_id, server.execution_id)
         raise Rejected(403)
       },
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(report.conclusion, "success")
@@ -362,16 +377,20 @@ async test "contents none jobs do not fetch source or expose a source token" {
       },
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => fail("unexpected source"),
       source_runtime=_ => fail("unexpected source credential"),
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(report.conclusion, "success")
@@ -462,14 +481,18 @@ async test "version six passes typed matrix and strategy through the native runt
       },
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (op, body, until) => server.post(op, body, until),
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(report.conclusion, "success")
@@ -500,9 +523,13 @@ async test "typed scheduling plans cannot be smuggled through assignment version
 ///|
 async test "rejected dataflow outputs report failure without replaying execution or ambiguous completion" {
   @test_support.with_runner_workspace((root, launcher, _) => {
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     for rejection in [400, 409, 0] {
       let workspace = root + "/rejected-" + rejection.to_string()
@@ -538,7 +565,7 @@ async test "rejected dataflow outputs report failure without replaying execution
           }
           server.post(operation, body, until)
         },
-        action_node=node.text().trim().to_owned(),
+        action_node=node_result.stdout_text().trim().to_owned(),
         action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
       )
       assert_eq(report.reported, rejection == 400)
@@ -551,7 +578,7 @@ async test "rejected dataflow outputs report failure without replaying execution
         },
       )
       assert_eq(completions.length(), if rejection == 400 { 2 } else { 1 })
-      assert_eq(@fs.read_file(workspace + "/repository/executed").text(), "x")
+      assert_eq(@fs.read_text(workspace + "/repository/executed"), "x")
     }
   })
 }
@@ -560,14 +587,14 @@ async test "rejected dataflow outputs report failure without replaying execution
 async test "implicit checkout uses the server archive and preserves source tags" {
   @test_support.with_runner_workspace((root, launcher, workspace) => {
     let source = root + "/source"
-    assert_eq(@process.run("git", ["init", "-q", source]), 0)
-    @fs.write_file(source + "/README.md", "pinned\n")
-    @fs.write_file(
+    assert_eq(@process.run("git", ["init", "-q", source]).exit_code, 0)
+    @fs.write_text(source + "/README.md", "pinned\n")
+    @fs.write_text(
       source + "/.gitattributes",
       "ignored.txt export-ignore\nversion.txt export-subst\n",
     )
-    @fs.write_file(source + "/ignored.txt", "excluded\n")
-    @fs.write_file(
+    @fs.write_text(source + "/ignored.txt", "excluded\n")
+    @fs.write_text(
       source + "/version.txt",
       "$Format:%H$\n$Format:%(describe:tags)$\n",
     )
@@ -576,7 +603,7 @@ async test "implicit checkout uses the server archive and preserves source tags"
       @process.run("git", [
         "-C", source, "add", ".gitattributes", "README.md", "readme-link", "ignored.txt",
         "version.txt",
-      ]),
+      ]).exit_code,
       0,
     )
     assert_eq(
@@ -587,21 +614,25 @@ async test "implicit checkout uses the server archive and preserves source tags"
         "--add",
         "--cacheinfo",
         "160000," + "b".repeat(40) + ",submodule",
-      ]),
+      ]).exit_code,
       0,
     )
     assert_eq(
       @process.run("git", [
         "-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
         "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Pinned source",
-      ]),
+      ]).exit_code,
       0,
     )
-    let (code, stdout) = @process.collect_output_merged("git", [
-      "-C", source, "rev-parse", "HEAD",
-    ])
+    let stdout_result = @process.run(
+      "git",
+      ["-C", source, "rev-parse", "HEAD"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = stdout_result.exit_code
     assert_eq(code, 0)
-    assert_eq(@process.run("git", ["-C", source, "tag", "v1.2.3"]), 0)
+    assert_eq(@process.run("git", ["-C", source, "tag", "v1.2.3"]).exit_code, 0)
     let archive_file = root + "/fixture.tar.gz"
     assert_eq(
       @process.run("git", [
@@ -611,7 +642,7 @@ async test "implicit checkout uses the server archive and preserves source tags"
         "--format=tar.gz",
         "--output=" + archive_file,
         "HEAD",
-      ]),
+      ]).exit_code,
       0,
     )
     let assignment = {
@@ -632,21 +663,25 @@ async test "implicit checkout uses the server archive and preserves source tags"
         ),
       ]),
       version: @protocol.assignment_version,
-      commit_sha: stdout.text().trim().to_owned(),
+      commit_sha: stdout_result.stdout_text().trim().to_owned(),
     }
     let server = fake_server()
-    let (code, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = node_result.exit_code
     assert_eq(code, 0)
     let report = execute_assignment(
       validate_assignment(assignment, test_options(launcher, workspace)),
       (operation, body, until) => server.post(operation, body, until),
       source=() => raise Rejected(400),
       implicit_source=path => {
-        @fs.write_file(path, @fs.read_file(archive_file).binary())
+        @fs.write_binary(path, @fs.read_binary(archive_file))
       },
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(

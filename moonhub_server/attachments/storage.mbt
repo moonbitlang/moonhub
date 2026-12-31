@@ -102,7 +102,7 @@ pub async fn upload(
       _ => ()
     }
   })
-  @fs.write_file(
+  @fs.write_binary(
     path + ".tmp",
     bytes,
     create_mode=CreateNew,
@@ -144,7 +144,7 @@ pub async fn read(
     }
     result
   }
-  let bytes = @fs.read_file(storage_path(root, id)).binary() catch {
+  let bytes = @fs.read_binary(storage_path(root, id)) catch {
     _ => raise @domain.NotFound(message="attachment not found")
   }
   @repository.require_current_scope(pool, scope)
@@ -170,7 +170,7 @@ pub async fn cleanup_pending(pool : @database.Database, root : String) -> Unit {
 pub fn start_cleanup_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {

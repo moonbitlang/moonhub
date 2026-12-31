@@ -20,7 +20,7 @@ async test "busy cleanup beyond a full batch cannot starve later Git and mirror 
     }
     @fs.mkdir("\{root}/.mirrors/999", recursive=true)
     @fs.mkdir("\{root}/alice/gone.git")
-    @fs.write_file("\{root}/alice/gone.git/HEAD", "deleted repository data")
+    @fs.write_text("\{root}/alice/gone.git/HEAD", "deleted repository data")
     let mirror = mirror_lock(root, 999L)
     defer mirror.close()
     @db_test.seed_repository_garbage(pool)
@@ -129,7 +129,7 @@ async test "cleanup retains dangling symlinks and never releases their names" {
     let actor = @identity.active_user_by_name(pool, "alice")
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     delete_repository(pool, root, actor, repo, 1L, repo.path())
-    @fs.rmdir(repo.git_dir(root), recursive=true)
+    @fs.remove(repo.git_dir(root), recursive=true)
     @fs.symlink(target="\{root}/missing.git", repo.git_dir(root))
     cleanup_deleted_repositories(pool, root)
     assert_eq(@db_test.repository_garbage_count(pool), 1)
@@ -158,7 +158,7 @@ async test "cleanup journals survive reopening and validate paths and missing fi
         name: "demo",
       })
       defer control.close()
-      @fs.rmdir("\{root}/alice/demo.git", recursive=true)
+      @fs.remove("\{root}/alice/demo.git", recursive=true)
       control.close()
       pool.close()
       let reopened = @database.open_configured_database(
@@ -186,7 +186,7 @@ async test "cleanup serializes workers and removes mirror directories after a sa
     let mirror = mirror_lock(root, 45L)
     mirror.close()
     @fs.mkdir("\{root}/.mirrors/45", recursive=true)
-    @fs.write_file("\{root}/.mirrors/45/partial", "mirror staging")
+    @fs.write_text("\{root}/.mirrors/45/partial", "mirror staging")
     ignore(@db_test.seed_mirror(pool))
     delete_repository(pool, root, alice, repo, 1L, repo.path())
     @fs.mkdir("\{root}/.repository-cleanup")
@@ -202,7 +202,7 @@ async test "cleanup serializes workers and removes mirror directories after a sa
     assert_true(@fs.exists(repo.git_dir(root)))
     worker.close()
     // Git was removed by an interrupted worker, while mirror data remains.
-    @fs.rmdir(repo.git_dir(root), recursive=true)
+    @fs.remove(repo.git_dir(root), recursive=true)
     cleanup_deleted_repositories(pool, root)
     create_managed_repository(pool, root, repo, "private", false)
     cleanup_deleted_repositories(pool, root)
@@ -212,13 +212,13 @@ async test "cleanup serializes workers and removes mirror directories after a sa
     let live = mirror_lock(root, 46L)
     live.close()
     @fs.mkdir("\{root}/.mirrors/46", recursive=true)
-    @fs.write_file("\{root}/.mirrors/46/keep", "live mirror")
+    @fs.write_text("\{root}/.mirrors/46/keep", "live mirror")
     let rebuilt = repository_settings(pool, alice, repo)
     {
       ignore(@db_test.seed_rebuilt_mirror(pool, rebuilt.scope.id))
       ignore(@db_test.seed_mirror_cleanup(pool))
     }
     cleanup_deleted_repositories(pool, root)
-    assert_eq(@fs.read_file("\{root}/.mirrors/46/keep").text(), "live mirror")
+    assert_eq(@fs.read_text("\{root}/.mirrors/46/keep"), "live mirror")
   })
 }

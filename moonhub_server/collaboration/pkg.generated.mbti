@@ -11,7 +11,7 @@ import {
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_shared_types",
   "hackwaly/moonhub_shared_types/ids",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/json",
 }
 
@@ -176,9 +176,9 @@ pub async fn set_notification_email(@database.Database, @moonhub_domain.CurrentU
 
 pub async fn set_thread_subscription(@database.Database, @moonhub_domain.CurrentUser, Int64, Bool) -> String
 
-pub fn start_merge_comparison_worker(@database.Database, String, @async.TaskGroup[Unit], request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Unit
+pub fn start_merge_comparison_worker(@database.Database, String, @async.TaskGroup, request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Unit
 
-pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit], on_queue_group? : () -> Unit) -> Unit
+pub fn start_merge_worker(@database.Database, String, @async.TaskGroup, on_queue_group? : () -> Unit) -> Unit
 
 pub async fn submit_merge_comment(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String) -> Unit
 

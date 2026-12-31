@@ -444,7 +444,7 @@ async test "failed Git publication rolls back Ready activity and workflow event"
         merge_check_commit(dir, "feature", draft.head_sha.unwrap(), "changed\n"),
       )
       // Git verifies the source ref after the transaction has inserted the activity.
-      @fs.write_file(dir + "/refs/heads/feature.lock", "")
+      @fs.write_text(dir + "/refs/heads/feature.lock", "")
       try {
         ignore(
           @collaboration.activate_merge_request(

@@ -168,7 +168,7 @@ fn credential_paths() -> (@path.Path, String) raise CliError {
 async fn credential_directory_exists(directory : @path.Path) -> Bool {
   let kind = @fs.kind(directory.to_string(), follow_symlink=false) catch {
     err if @async.is_being_cancelled() => raise err
-    @os_error.OSError(_) as err if err.is_ENOENT() => return false
+    @os_error.OsError(NotFound, ..) => return false
     _ =>
       raise Invalid(
         "Cannot inspect the local credential directory; check its permissions",
@@ -193,11 +193,11 @@ async fn read_credentials() -> (String, String)? {
   )
   let data = try {
     let kind = @fs.kind(path, follow_symlink=false) catch {
-      @os_error.OSError(_) as err if err.is_ENOENT() => return None
+      @os_error.OsError(NotFound, ..) => return None
       err => raise err
     }
     guard kind is Regular && @fs.file_size(path) <= 4096L else { raise invalid }
-    @fs.read_file(path).binary()
+    @fs.read_binary(path)
   } catch {
     err if @async.is_being_cancelled() => raise err
     Invalid(_) as err => raise err
@@ -252,7 +252,7 @@ async fn save_credentials(
   errdefer (@fs.remove(temporary) catch { _ => () })
   {
     defer output.close()
-    output.write(ToJson::to_json(config).stringify())
+    output.text.write(ToJson::to_json(config).stringify())
   }
   @fs.rename(temporary, path, replace=true)
 }

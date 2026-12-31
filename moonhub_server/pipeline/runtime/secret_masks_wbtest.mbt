@@ -126,7 +126,7 @@ test "multi pattern matching agrees with an independent direct comparison oracle
 ///|
 async test "server and runner share secret expansion and masking fixtures" {
   let fixture = @json.parse(
-    @fs.read_file("pipeline/workflow/fixtures/secret-masks.json").text(),
+    @fs.read_text("pipeline/workflow/fixtures/secret-masks.json"),
   )
   guard fixture is { "cases": Array(cases), .. } else {
     fail("invalid secret-masks fixture")

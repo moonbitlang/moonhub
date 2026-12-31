@@ -34,10 +34,9 @@ async fn lfs_source_objects(
   sha : String,
 ) -> Array[LfsSourceObject] {
   let scan_storage = @fs.tmpdir(prefix="moonhub-lfs-scan-")
-  defer @fs.rmdir(scan_storage, recursive=true)
-  let listing = @async.with_task_group(group => {
-    let (reader, stdout) = @process.read_from_process()
-    defer reader.close()
+  defer @fs.remove(scan_storage, recursive=true)
+  let mut listing = Json::null()
+  @async.with_task_group(group => {
     let child = @process.spawn(
       group,
       "git",
@@ -67,13 +66,15 @@ async fn lfs_source_objects(
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_TERMINAL_PROMPT": "0",
       },
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout~,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Discard,
       cancel_handler=@process.hard_cancel(),
     )
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
     let bytes : Array[Byte] = []
-    while reader.read_some(max_len=8192) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       guard bytes.length() + chunk.length() <= 4194304 else {
         raise @domain.BadRequest(
           message="Git LFS pointer listing exceeds 4 MiB",
@@ -86,7 +87,7 @@ async fn lfs_source_objects(
         message="cannot enumerate Git LFS pointers; verify git-lfs is installed",
       )
     }
-    @json.parse(@utf8.decode(Bytes::from_array(bytes))) catch {
+    listing = @json.parse(@utf8.decode(Bytes::from_array(bytes))) catch {
       _ => raise @domain.BadRequest(message="invalid Git LFS pointer listing")
     }
   })

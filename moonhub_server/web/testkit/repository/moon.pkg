@@ -7,7 +7,7 @@ import {
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/moonback",
 }
 

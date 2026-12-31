@@ -91,11 +91,14 @@ async test "recovery pages remain public for invitation sessions and reject unpr
         port, path, invitation_cookie,
       )
       assert_eq(response.code, 200)
-      let client = @http.Client("http://127.0.0.1:\{port}")
+      let client = @http.ClientConnection("http://127.0.0.1:\{port}")
       defer client.close()
-      let response = client.post(path, "email=alice%40example.com", extra_headers={
-        "Content-Type": "application/x-www-form-urlencoded",
-      })
+      let response = client
+        ..request(Post, path, extra_headers={
+          "Content-Type": "application/x-www-form-urlencoded",
+        })
+        ..write(@utf8.encode("email=alice%40example.com"))
+        .end_request()
       client.skip_response_body()
       assert_eq(response.code, 403)
     }
@@ -107,17 +110,16 @@ async test "recovery pages remain public for invitation sessions and reject unpr
         port, path, "email=alice%40example.com&csrf_token=wrong", cookie,
       )
       assert_eq(response.code, 403)
-      let client = @http.Client("http://127.0.0.1:\{port}")
+      let client = @http.ClientConnection("http://127.0.0.1:\{port}")
       defer client.close()
-      let response = client.post(
-        path,
-        "email=alice%40example.com&csrf_token=\{csrf}",
-        extra_headers={
+      let response = client
+        ..request(Post, path, extra_headers={
           "Cookie": "\{cookie.name}=\{cookie.value}",
           "Content-Type": "application/x-www-form-urlencoded",
           "Sec-Fetch-Site": "cross-site",
-        },
-      )
+        })
+        ..write(@utf8.encode("email=alice%40example.com&csrf_token=\{csrf}"))
+        .end_request()
       client.skip_response_body()
       assert_eq(response.code, 403)
     }

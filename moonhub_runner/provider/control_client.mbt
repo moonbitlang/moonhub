@@ -16,12 +16,15 @@ pub async fn control_request(
 ) -> Json {
   validate_origin(server, allow_http)
   @async.with_timeout(15000, () => {
-    let client = @http.Client(server)
+    let client = @http.ClientConnection(server)
     defer client.close()
-    let response = client.post("/-/runner-api/v1" + path, body.stringify(), extra_headers={
-      "Authorization": "Bearer " + token,
-      "Content-Type": "application/json",
-    })
+    let response = client
+      ..request(Post, "/-/runner-api/v1" + path, extra_headers={
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+      })
+      ..write(@utf8.encode(body.stringify()))
+      .end_request()
     guard response.code == 200 else { raise Rejected(response.code) }
     guard @client_io.read_limited(client, 1048576) is Some(bytes) else {
       raise InvalidConfiguration("Control response too large.")
@@ -252,7 +255,7 @@ async fn run_backend_worker(
         validate_assignment(claimed.assignment, runner_os=backend.os)
         state.val = "busy"
         if base.single_use {
-          @fs.write_file(
+          @fs.write_text(
             base.workspace_root + "/ci-consumed",
             claimed.assignment.attempt_id,
             create_mode=@fs.CreateNew,
@@ -331,7 +334,7 @@ async fn run_backend_worker(
         allow_http=base.allow_http,
       ),
     )
-    group.return_immediately(())
+    group.return_immediately()
   })
 }
 

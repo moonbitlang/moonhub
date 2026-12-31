@@ -22,14 +22,16 @@ async test "clone URLs use live site configuration and never request host header
     @repository.save_ssh_endpoint(
       pool, admin, @repository.no_ssh_address_config, "new.example.com", "22",
     )
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.get("/alice/demo", extra_headers={
-      "Cookie": "\{alice.name}=\{alice.value}",
-      "Host": "forged.example",
-      "X-Forwarded-Host": "forged.example",
-    })
-    let body = client.read_all().text()
+    let response = client
+      ..request(Get, "/alice/demo", extra_headers={
+        "Cookie": "\{alice.name}=\{alice.value}",
+        "Host": "forged.example",
+        "X-Forwarded-Host": "forged.example",
+      })
+      .end_request()
+    let body = client.text.read_all()
     assert_eq(response.code, 200)
     assert_true(body.contains("ssh://git@new.example.com:22/alice/demo.git"))
     assert_true(!body.contains("forged.example"))

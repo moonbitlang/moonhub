@@ -13,7 +13,6 @@ keywords = [ "cli", "git", "collaboration" ]
 description = "MoonHub collaboration CLI for merge requests, issues and CI"
 
 import {
-  "moonbitlang/async@0.22.9",
   "hackwaly/moonhub_shared_types@0.1.1",
   "hackwaly/moonhub_domain@0.1.2",
   "hackwaly/moonhub_api@0.2.1",

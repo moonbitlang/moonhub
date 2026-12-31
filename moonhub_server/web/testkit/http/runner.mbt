@@ -7,7 +7,7 @@ pub async fn runner_post_json(
   cookie~ : String = "",
   content_type~ : String = "application/json",
 ) -> (Int32, Json) {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
   let headers : Map[@client.CaseInsensitiveString, String] = {
     "Content-Type": content_type,
@@ -18,12 +18,11 @@ pub async fn runner_post_json(
   if !cookie.is_empty() {
     headers["Cookie"] = cookie
   }
-  let response = client.post(
-    "/-/runner-api/v1" + path,
-    body,
-    extra_headers=headers,
-  )
-  let text = client.read_all().text()
+  let response = client
+    ..request(Post, "/-/runner-api/v1" + path, extra_headers=headers)
+    ..write(@utf8.encode(body))
+    .end_request()
+  let text = client.text.read_all()
   assert_true(response.headers.get("cache-control") is Some("no-store"))
   assert_true(response.headers.get("location") is None)
   assert_true(

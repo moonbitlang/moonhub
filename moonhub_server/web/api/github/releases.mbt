@@ -490,7 +490,7 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
             .get("content-type")
             .map(v => v.to_owned())
             .unwrap_or("application/octet-stream"),
-            () => reader.read_some(max_len=65536),
+            () => reader.read(),
           )
         },
         timeout_error=@domain.ServiceUnavailable(

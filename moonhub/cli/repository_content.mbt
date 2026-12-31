@@ -65,7 +65,7 @@ async fn run_repository_content(
       let file : @v1.RepositoryFile = decode_response(result)
       if !json {
         if file.encoding is Utf8 {
-          @stdio.stdout.write(terminal_text(file.content, multiline=true))
+          @stdio.stdout.text.write(terminal_text(file.content, multiline=true))
         } else {
           println(terminal_text(file.content))
         }

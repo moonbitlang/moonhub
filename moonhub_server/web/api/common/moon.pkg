@@ -1,7 +1,7 @@
 import {
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/moonback",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
@@ -10,5 +10,5 @@ import {
 supported_targets = "native"
 
 import {
-  "moonbitlang/async/http",
+  "moonbitlang/core/async/http",
 } for "wbtest"

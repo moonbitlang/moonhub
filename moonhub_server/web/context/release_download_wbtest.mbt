@@ -1,12 +1,36 @@
 ///|
 priv struct ReleaseWriter {
+  controller : @io.BinaryWriterController
   mut written : Int32
   stall : Bool
   disconnected : Bool
 }
 
 ///|
-impl @io.Writer for ReleaseWriter with fn write_once(self, _data, offset~, len~) {
+impl @io.BinaryWriter for ReleaseWriter
+
+///|
+impl @io.BinaryWriterImpl for ReleaseWriter with fn name(_) {
+  "ReleaseWriter"
+}
+
+///|
+impl @io.BinaryWriterImpl for ReleaseWriter with fn get_controller(self) {
+  self.controller
+}
+
+///|
+impl @io.BinaryWriterImpl for ReleaseWriter with fn flush_partial_data(_) {
+  ()
+}
+
+///|
+impl @io.BinaryWriterImpl for ReleaseWriter with fn raw_write_impl(
+  self,
+  _data,
+  offset~,
+  len~,
+) {
   ignore(offset)
   if self.stall {
     @async.Semaphore(1, initial_value=0).acquire()
@@ -23,6 +47,7 @@ async test "release downloads bound read and write stalls and release permits on
   let transfers = @async.Semaphore(1)
   for failure in ["read", "write", "disconnect", "revoked"] {
     let writer : ReleaseWriter = {
+      controller: @io.BinaryWriterController(),
       written: 0,
       stall: failure == "write",
       disconnected: failure == "disconnect",
@@ -56,7 +81,8 @@ async test "release downloads bound read and write stalls and release permits on
       @async.TimeoutError =>
         assert_true(failure == "read" || failure == "write")
       @domain.Forbidden(_) => assert_eq(failure, "revoked")
-      Failure::Failure("peer disconnected") => assert_eq(failure, "disconnect")
+      @io.WriterError::TransportError(Failure::Failure("peer disconnected"), ..) =>
+        assert_eq(failure, "disconnect")
       err => raise err
     } noraise {
       _ => fail(failure)
@@ -103,8 +129,8 @@ async test "with_semaphore_timeout does not leak permits when cancel races with 
       })
       started.acquire()
       @async.sleep(1)
-      // Cancel before release on the same turn so Semaphore::acquire() swallows
-      // Cancelled while holding the permit and with_timeout raises Cancelled.
+      // Grant the permit before the cancelled waiter resumes. It must release
+      // the permit without starting the transfer.
       waiter.cancel()
       sem.release()
     })

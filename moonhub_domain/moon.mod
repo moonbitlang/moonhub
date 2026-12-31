@@ -14,7 +14,7 @@ description = "MoonHub domain models, attachment limits and diagnostics"
 
 import {
   "hackwaly/moonhub_shared_types@0.1.1",
-  "moonbit-community/email@0.0.1",
+  "moonbit-community/email@0.0.3",
 }
 
 preferred_target = "native"

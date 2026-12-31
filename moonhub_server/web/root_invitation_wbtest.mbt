@@ -58,9 +58,9 @@ async test "root invitation creates team and revoked membership invitations cann
     let outbox_row = @db_test.invitation_delivery(pool, outbox_id)
     assert_eq((outbox_row.status : String), "sent")
     assert_eq((outbox_row.provider_message_id : String), "file-\{outbox_id}")
-    let mail_text = @fs.read_file(
+    let mail_text = @fs.read_text(
       "\{@test_support.test_mail_outbox_dir}/\{outbox_id}.eml",
-    ).text()
+    )
     assert_true(mail_text.contains("To: invited-admin@example.com"))
     assert_true(!mail_text.contains("One-time password:"))
     let invitation_row = @db_test.admin_invitation(pool)

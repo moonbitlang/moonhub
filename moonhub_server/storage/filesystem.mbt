@@ -6,14 +6,14 @@ async fn fs_directory(
 ) -> String {
   namespace_key(scope_key)
   if create {
-    @fs.mkdir(root, recursive=true, permission=0o700, allow_exist=true)
+    @fs.mkdir(root, recursive=true, permission=0o700, allow_existing=true)
   }
   guard @fs.kind(root, follow_symlink=false) is Directory else {
     raise IntegrityFailure
   }
   let directory = root + "/" + scope_key
   if create {
-    @fs.mkdir(directory, permission=0o700, allow_exist=true)
+    @fs.mkdir(directory, permission=0o700, allow_existing=true)
   }
   guard @fs.kind(directory, follow_symlink=false) is Directory else {
     raise IntegrityFailure

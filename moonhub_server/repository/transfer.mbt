@@ -51,7 +51,7 @@ fn transfer_lock_order(
 ///|
 async fn transfer_path_present(path : String) -> Bool {
   try @fs.kind(path, follow_symlink=false) catch {
-    @os_error.OSError(_) as err if err.is_ENOENT() => false
+    @os_error.OsError(NotFound, ..) => false
     err => raise err
   } noraise {
     _ => true
@@ -130,7 +130,7 @@ pub async fn transfer_repository(
   let git_dir = resolve_repository_dir(root, repo)
   recover_ref_events_locked(pool, scope, git_dir)
   let parent = "\{root}/\{target.owner}"
-  @fs.mkdir(parent, permission=0o750, allow_exist=true)
+  @fs.mkdir(parent, permission=0o750, allow_existing=true)
   guard @fs.kind(parent, follow_symlink=false) is Directory &&
     @fs.realpath(parent) == parent else {
     raise @domain.BadRequest(message="invalid destination namespace directory")

@@ -56,10 +56,7 @@ pub fn mirror_config_from_env() -> MirrorConfig raise {
 
 ///|
 fn public_mirror_address(addr : @socket.Addr) -> Bool {
-  if addr.is_ipv6() {
-    return false
-  }
-  let ip = addr.ip()
+  guard addr.ip is Ipv4(ip) else { return false }
   let a = ip >> 24
   let b = (ip >> 16) & 255
   !(a == 0 ||
@@ -125,11 +122,7 @@ async fn resolve_mirror_host(
     return addr.to_string().split_once(":").unwrap().0.to_owned()
   }
   let addr = @async.with_timeout(5000, () => {
-    @socket.Addr::resolve(
-      target.host,
-      port=target.port.to_int(),
-      protocol=OnlyV4,
-    )
+    @socket.Addr::resolve(target.host, port=target.port, protocol=OnlyV4)
   }) catch {
     _ =>
       raise @domain.BadRequest(

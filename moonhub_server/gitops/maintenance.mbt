@@ -161,7 +161,7 @@ async fn run_maintenance_git(
   ]
   ignore(
     @async.with_timeout_opt(timeout_ms, () => {
-      @process.collect_output("git", command)
+      @process.run("git", command, stdout=Collect, stderr=Collect)
     }) catch {
       err if @async.is_being_cancelled() => raise err
       _ => None

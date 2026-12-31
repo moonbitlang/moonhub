@@ -4,8 +4,8 @@ import {
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
 }

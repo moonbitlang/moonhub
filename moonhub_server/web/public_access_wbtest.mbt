@@ -58,12 +58,14 @@ async test "production browser serves public repositories anonymously and rechec
       assert_true(!body.contains("/alice/unregistered"))
       assert_true(!body.contains("/alice/-/repositories/new"))
     }
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.get("/alice/demo/blob/master/src/main.mbt", extra_headers={
-      "Accept": "application/vnd.moonhub.page+json",
-    })
-    let body = client.read_all().text()
+    let response = client
+      ..request(Get, "/alice/demo/blob/master/src/main.mbt", extra_headers={
+        "Accept": "application/vnd.moonhub.page+json",
+      })
+      .end_request()
+    let body = client.text.read_all()
     assert_eq(response.code, 200, msg=body)
     assert_eq(
       response.headers.get("content-type"),
@@ -120,15 +122,18 @@ async test "anonymous browsing never opens account management team data or write
       assert_eq(response.code, 303, msg=path)
       assert_eq(response.headers.get("location"), Some("/-/login"), msg=path)
     }
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     for
       path in [
         "/", "/alice/demo", "/alice/-/repositories", "/alice/demo/issues", "/workshop/-/invitations",
       ] {
-      let response = client.post(path, "name=anonymous-write", extra_headers={
-        "Content-Type": "application/x-www-form-urlencoded",
-      })
+      let response = client
+        ..request(Post, path, extra_headers={
+          "Content-Type": "application/x-www-form-urlencoded",
+        })
+        ..write(@utf8.encode("name=anonymous-write"))
+        .end_request()
       client.skip_response_body()
       assert_eq(response.code, 303, msg=path)
       assert_eq(response.headers.get("location"), Some("/-/login"), msg=path)

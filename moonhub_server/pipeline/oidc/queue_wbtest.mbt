@@ -135,6 +135,7 @@ async fn[A, B] ordered_oidc_writes(
   before_second? : async (@database.DbTransaction) -> Unit,
   while_blocked? : async () -> Unit,
 ) -> (A, B) {
+  let mut result = None
   @async.with_task_group(group => {
     let (one, two) = pool.with_transaction(tx => {
       hold(tx)
@@ -156,8 +157,9 @@ async fn[A, B] ordered_oidc_writes(
         (one, two)
       })
     })
-    (one.wait(), two.wait())
+    result = Some((one.wait(), two.wait()))
   })
+  result.unwrap()
 }
 
 ///|

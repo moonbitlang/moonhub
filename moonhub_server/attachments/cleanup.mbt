@@ -12,7 +12,7 @@ async fn open_attachment_storage_lock(root : String) -> @fs.File {
   }
   let path = "\{directory}/storage.lock"
   let kind = Some(@fs.kind(path, follow_symlink=false)) catch {
-    @os_error.OSError(_) as err if err.is_ENOENT() => None
+    @os_error.OsError(NotFound, ..) => None
     err => raise err
   }
   guard kind is (None | Some(Regular)) else {
@@ -35,7 +35,7 @@ async fn cleanup_attachment_garbage(
       for suffix in ["", ".tmp"] {
         let path = storage_path(root, id) + suffix
         let kind = Some(@fs.kind(path, follow_symlink=false)) catch {
-          @os_error.OSError(_) as err if err.is_ENOENT() => None
+          @os_error.OsError(NotFound, ..) => None
           err => raise err
         }
         if kind is Some(kind) {

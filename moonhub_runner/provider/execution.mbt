@@ -4,7 +4,7 @@ async fn read_bounded(
   limit : Int32,
 ) -> String {
   let bytes : Array[Byte] = []
-  while reader.read_some(max_len=4096) is Some(chunk) {
+  while reader.read() is Some(chunk) {
     // Continue draining a noisy subprocess after reaching the retained limit.
     for byte in chunk {
       if bytes.length() < limit {
@@ -27,12 +27,6 @@ async fn run_assignment_process(
   @async.with_timeout(timeout, () => {
     // Reader handles must outlive their task group, including cancellation
     // of the child while an overlapped Windows read is pending.
-    let (stdout, stdout_writer) = @process.read_from_process()
-    defer stdout.close()
-    let (stderr, stderr_writer) = @process.read_from_process()
-    defer stderr.close()
-    let (stdin, stdin_writer) = @process.write_to_process()
-    defer stdin_writer.close()
     @async.with_task_group(group => {
       let process = @process.spawn(
         group,
@@ -40,18 +34,24 @@ async fn run_assignment_process(
         args,
         inherit_env=false,
         extra_env=environment,
-        stdin~,
-        stdout=stdout_writer,
-        stderr=stderr_writer,
+        stdin=FeedFromParent,
+        stdout=Collect,
+        stderr=Collect,
         cancel_handler=@process.graceful_cancel(timeout=15000),
       )
+      let stdin_writer = process.stdin
+      group.add_defer(() => stdin_writer.close())
+      let stdout = process.stdout
+      group.add_defer(() => stdout.close())
+      let stderr = process.stderr
+      group.add_defer(() => stderr.close())
       let output = group.spawn(() => read_bounded(stdout, 65537))
       let diagnostic = group.spawn(() => read_bounded(stderr, 8192))
       group.spawn_bg(() => {
         if attempt_token is Some(token) {
           // A crashing executor may close stdin before reading its token.
           // Still collect its exit status and bounded protocol output.
-          stdin_writer.write(token + "\n") catch {
+          stdin_writer.text.write(token + "\n") catch {
             _ => ()
           }
         }

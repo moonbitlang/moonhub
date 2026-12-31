@@ -88,12 +88,12 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             "attempt_id": a.attempt_id,
             "server": origin,
           }
-          @fs.write_file(
+          @fs.write_text(
             directory + "/config.json",
             config.stringify(),
             permission=0o600,
           )
-          let (code, output) = @async.with_task_group(group => {
+          @async.with_task_group(group => {
             let heartbeat : @async.Task[Unit] = group.spawn(() => {
               for ;; {
                 @async.sleep(5000)
@@ -101,16 +101,22 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
               }
             })
             defer heartbeat.cancel()
-            @async.with_timeout(180000, () => {
-              @process.collect_output_merged("node", [
-                "../scripts/artifact-upstream-smoke.mjs",
-                directory + "/config.json",
-              ])
+            let result = @async.with_timeout(180000, () => {
+              @process.run(
+                "node",
+                [
+                  "../scripts/artifact-upstream-smoke.mjs",
+                  directory + "/config.json",
+                ],
+                stdout=Collect,
+                stderr=DuplicateStdout,
+              )
             })
+            let output = result.stdout_text()
+            assert_eq(result.exit_code, 0, msg=output)
+            assert_false(output.contains(api))
+            assert_false(output.contains(dependency))
           })
-          assert_eq(code, 0, msg=output.text())
-          assert_false(output.text().contains(api))
-          assert_false(output.text().contains(dependency))
           if i == 0 {
             artifact_id = @db_test.binary_artifact_id(pool)
           }
@@ -278,12 +284,15 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
               ).0,
               403,
             )
-            let client = @http.Client(origin)
+            let client = @http.ClientConnection(origin)
             defer client.close()
-            let response = client.get(
-              prefix + base + "/artifacts/" + artifact_id.to_string() + "/zip",
-              extra_headers={ "Authorization": "Bearer " + api },
-            )
+            let response = client
+              ..request(
+                Get,
+                prefix + base + "/artifacts/" + artifact_id.to_string() + "/zip",
+                extra_headers={ "Authorization": "Bearer " + api },
+              )
+              .end_request()
             assert_eq(response.code, 302)
             let location = response.headers
               .get("location")
@@ -292,15 +301,15 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
               .unwrap()
               .to_owned()
             ignore(client.read_all())
-            assert_eq(client.get(location).code, 200)
-            let bytes = client.read_all().binary()
+            assert_eq(client..request(Get, location).end_request().code, 200)
+            let bytes = client.read_all()
             if !upstream {
               assert_eq(bytes, b"archive")
             } else {
               assert_true(bytes.length() > 0)
             }
             ignore(@db_test.expire_api_capability(pool))
-            assert_eq(client.get(location).code, 401)
+            assert_eq(client..request(Get, location).end_request().code, 401)
             ignore(client.read_all())
           }
           // Same-run Twirp never inherits the cross-run REST capability.
@@ -331,15 +340,18 @@ async test "cross-run artifact API is Actions-read scoped expiring and compatibl
             ).1,
             { "total_count": 0, "artifacts": [] },
           )
-          let client = @http.Client(origin)
+          let client = @http.ClientConnection(origin)
           defer client.close()
           assert_eq(
-            client.get(
+            client
+            ..request(
+              Get,
               "/api/v3/repos/alice/demo/actions/artifacts/" +
               artifact_id.to_string() +
               "/zip",
               extra_headers={ "Authorization": "Bearer " + api },
-            ).code,
+            )
+            .end_request().code,
             404,
           )
           ignore(client.read_all())

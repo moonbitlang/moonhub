@@ -16,15 +16,14 @@ keywords = [ "cli", "git", "collaboration" ]
 description = "MoonHub server and collaboration services"
 
 import {
-  "moonbitlang/async@0.22.9",
   "moonbitlang/x@0.5.9",
-  "moonbitlang/moonback@0.8.10",
-  "moonbit-community/rabbita@0.17.0",
-  "moonbit-community/email@0.0.1",
+  "moonbitlang/moonback@0.10.0",
+  "moonbit-community/rabbita@0.20.0",
+  "moonbit-community/email@0.0.3",
   "moonbit-community/moondiff@0.1.7",
   "moonbit-community/yaml@0.0.10",
   "moonbit-community/cmark@0.4.17",
-  "moonbit-community/postgres@0.1.4",
+  "moonbit-community/postgres@0.1.5",
   "hackwaly/moonhub_shared_types@0.1.1",
   "hackwaly/moonhub_domain@0.1.2",
   "hackwaly/moonhub_api@0.2.1",

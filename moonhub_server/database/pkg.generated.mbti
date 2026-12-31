@@ -4,7 +4,7 @@ package "hackwaly/moonhub_server/database"
 import {
   "hackwaly/moonhub_api/v1",
   "moonbit-community/postgres/client",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/json",
 }
 
@@ -13,7 +13,7 @@ pub let database_schema_version : Int64
 
 pub async fn initialize_db(Database, pr_ref_evidence? : String) -> Unit
 
-pub async fn[G] open_configured_database(@async.TaskGroup[G], connections? : Int32, postgres_config? : String) -> Database
+pub async fn open_configured_database(@async.TaskGroup, connections? : Int32, postgres_config? : String) -> Database
 
 pub async fn require_current_schema(Database) -> Unit
 

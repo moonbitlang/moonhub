@@ -140,7 +140,12 @@ async test "persistent diff worker pool recovers transparently when an idle work
         @async.WaitedTaskAlreadyCancelled => ()
         err => raise err
       }
-      let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+      let code = @process.run(
+          "kill",
+          ["-0", pid],
+          stdout=Collect,
+          stderr=Collect,
+        ).exit_code
       assert_true(code != 0)
       assert_eq(executor.worker_spawns, 3L)
       assert_true(executor.idle_workers.is_empty())
@@ -169,7 +174,12 @@ async test "persistent diff worker pool recovers transparently when an idle work
       })
       let pid = await_worker_pid(pid_file)
       request.wait()
-      let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+      let code = @process.run(
+          "kill",
+          ["-0", pid],
+          stdout=Collect,
+          stderr=Collect,
+        ).exit_code
       assert_true(code != 0)
       assert_eq(executor.worker_spawns, 1L)
       assert_true(executor.idle_workers.is_empty())

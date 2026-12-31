@@ -80,7 +80,7 @@ async fn request_json(
   @async.with_timeout(
     10000,
     () => {
-      while reader.read_some(max_len=4096) is Some(chunk) {
+      while reader.read() is Some(chunk) {
         guard bytes.length() + chunk.length() <= limit else {
           raise PayloadTooLarge
         }

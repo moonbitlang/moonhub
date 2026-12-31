@@ -165,18 +165,21 @@ async fn tart_control(
   timeout~ : Int32 = 15000,
 ) -> String {
   @async.with_timeout(timeout, () => {
-    let (code, output) = @process.collect_output_merged(
+    let output_result = @process.run(
       macos.tart,
       args,
       inherit_env=false,
       extra_env=tart_environment(macos),
+      stdout=Collect,
+      stderr=DuplicateStdout,
     )
+    let code = output_result.exit_code
     guard code == 0 else {
       raise InvalidConfiguration(
         "Mac VM backend command failed; inspect the dedicated backend log.",
       )
     }
-    let text = output.text()
+    let text = output_result.stdout_text()
     guard @utf8.encode(text).length() <= 65536 else {
       raise InvalidConfiguration("Mac VM backend response exceeds limits")
     }
@@ -318,12 +321,12 @@ async fn run_tart_worker(
         guard @fs.kind(directory, follow_symlink=false) is Directory else {
           raise CleanupFailure
         }
-        @fs.rmdir(directory, recursive=true)
+        @fs.remove(directory, recursive=true)
       }
       guard !@fs.exists(directory) else { raise CleanupFailure }
       slot.val = ""
       running.val = None
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "runner: macOS VM cleanup_ms=" +
         (@env.now().reinterpret_as_int64() - before).to_string() +
         "\n",
@@ -428,7 +431,7 @@ async fn run_tart_worker(
           macos.home + "/vm.log",
           permission=0o600,
         )
-        let input = @process.redirect_from_file("/dev/null")
+        defer log.close()
         let name = slot.val
         let args = [
           "run", name, "--no-graphics", "--no-audio", "--no-clipboard", "--no-usb-accessories",
@@ -445,18 +448,18 @@ async fn run_tart_worker(
               args,
               inherit_env=false,
               extra_env=tart_environment(macos),
-              stdin=input,
-              stdout=log,
-              stderr=log,
+              stdin=Empty,
+              stdout=Shared(log),
+              stderr=Shared(log),
               cancel_handler=@process.hard_cancel(),
-            ) catch {
+            ).exit_code catch {
               _ => 125
             }
           }),
         )
         @async.with_timeout(macos.prepare_timeout_ms, () => health(true))
         started.val = @env.now().reinterpret_as_int64()
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "runner: macOS VM prepared_ms=" +
           (started.val - begin).to_string() +
           "\n",
@@ -476,12 +479,6 @@ async fn run_tart_worker(
           assignment,
           token: credential,
         })
-        let (stdin, writer) = @process.write_to_process()
-        defer writer.close()
-        let (stdout, output) = @process.read_from_process()
-        defer stdout.close()
-        let (stderr, diagnostic) = @process.read_from_process()
-        defer stderr.close()
         let name = slot.val
         let begin = @env.now().reinterpret_as_int64()
         defer @async.protect_from_cancel(cleanup)
@@ -496,14 +493,20 @@ async fn run_tart_worker(
               ],
               inherit_env=false,
               extra_env=tart_environment(macos),
-              stdin~,
-              stdout=output,
-              stderr=diagnostic,
+              stdin=FeedFromParent,
+              stdout=Collect,
+              stderr=Collect,
               cancel_handler=@process.hard_cancel(),
             )
+            let writer = child.stdin
+            group.add_defer(() => writer.close())
+            let stdout = child.stdout
+            group.add_defer(() => stdout.close())
+            let stderr = child.stderr
+            group.add_defer(() => stderr.close())
             let result = group.spawn(() => read_bounded(stdout, 65537))
             let errors = group.spawn(() => read_bounded(stderr, 8192))
-            writer.write(payload.stringify() + "\n") catch {
+            writer.text.write(payload.stringify() + "\n") catch {
               _ => ()
             }
             writer.close()
@@ -513,7 +516,7 @@ async fn run_tart_worker(
             check_completion(text, code, events, guest=true)
           })
         })
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "runner: macOS VM attempt_ms=" +
           (@env.now().reinterpret_as_int64() - begin).to_string() +
           " standby_age_ms=" +

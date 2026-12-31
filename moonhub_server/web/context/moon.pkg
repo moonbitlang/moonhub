@@ -13,15 +13,15 @@ import {
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/webhooks",
   "hackwaly/moonhub_server/web/ui" @web_ui,
-  "moonbitlang/async",
-  "moonbitlang/async/http",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/percent",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/moonback",
   "moonbitlang/x/crypto",
-  "moonbitlang/async/io",
+  "moonbitlang/core/async/io",
   "hackwaly/moonhub_server/pipeline/oidc",
   "hackwaly/moonhub_server/pipeline/results",
   "hackwaly/moonhub_server/pipeline/runtime",
@@ -29,7 +29,7 @@ import {
 
 import {
   "hackwaly/moonhub_server/web/assets" @web_assets,
-  "moonbitlang/async/fs",
+  "moonbitlang/core/async/fs",
 } for "wbtest"
 
 supported_targets = "native"

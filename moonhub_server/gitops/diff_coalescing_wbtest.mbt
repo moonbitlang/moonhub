@@ -586,7 +586,12 @@ async test "last shared worker cancellation waits for process reaping and permit
           @async.WaitedTaskAlreadyCancelled => ()
           err => raise err
         }
-        let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+        let code = @process.run(
+            "kill",
+            ["-0", pid],
+            stdout=Collect,
+            stderr=Collect,
+          ).exit_code
         assert_eq(code, 0)
         assert_true(!executor.slots.try_acquire())
         last.cancel()
@@ -594,7 +599,12 @@ async test "last shared worker cancellation waits for process reaping and permit
           @async.WaitedTaskAlreadyCancelled => ()
           err => raise err
         }
-        let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+        let code = @process.run(
+            "kill",
+            ["-0", pid],
+            stdout=Collect,
+            stderr=Collect,
+          ).exit_code
         assert_true(code != 0)
       })
       if @fs.exists(pid_file) {

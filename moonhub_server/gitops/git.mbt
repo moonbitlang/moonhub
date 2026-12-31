@@ -42,9 +42,15 @@ pub async fn run_git(
   object_mode~ : GitObjectMode = RespectReplacements,
 ) -> String {
   let full_args = git_args(git_dir, args, object_mode~)
-  let (code, output) = @process.collect_output_merged("git", full_args)
-  let output = output.text() catch {
-    _ => output.binary().to_unchecked_string()
+  let output_result = @process.run(
+    "git",
+    full_args,
+    stdout=Collect,
+    stderr=DuplicateStdout,
+  )
+  let code = output_result.exit_code
+  let output = output_result.stdout_text() catch {
+    _ => output_result.stdout_binary().to_unchecked_string()
   }
   guard code == 0 else { raise GitCommandFailed(code~, output~) }
   output
@@ -78,8 +84,7 @@ async fn read_bounded_regular_file(
   }
   let size = @fs.file_size(path) catch { _ => return None }
   guard size <= max_bytes else { return None }
-  let data = @fs.read_file(path) catch { _ => return None }
-  let bytes = data.binary()
+  let bytes = @fs.read_binary(path) catch { _ => return None }
   guard bytes.length().to_int64() <= max_bytes else { return None }
   Some(bytes)
 }
@@ -178,7 +183,7 @@ pub async fn commit_at_ref(
   rev : String,
   object_mode~ : GitObjectMode = RespectReplacements,
 ) -> String? {
-  let (code, output, diagnostic) = @process.collect_output(
+  let output_result = @process.run(
     "git",
     git_args(
       git_dir,
@@ -191,14 +196,17 @@ pub async fn commit_at_ref(
       ],
       object_mode~,
     ),
+    stdout=Collect,
+    stderr=Collect,
   )
+  let code = output_result.exit_code
   if code == 1 {
     return None
   }
   guard code == 0 else {
-    raise GitCommandFailed(code~, output=diagnostic.text())
+    raise GitCommandFailed(code~, output=output_result.stderr_text())
   }
-  Some(output.text().trim().to_owned())
+  Some(output_result.stdout_text().trim().to_owned())
 }
 
 ///|
@@ -355,17 +363,20 @@ pub async fn list_tree(
   path : String,
 ) -> Array[TreeEntry] {
   let spec = if path.is_empty() { rev } else { "\{rev}:\{path}" }
-  let (code, output, diagnostic) = @process.collect_output(
+  let output_result = @process.run(
     "git",
     git_args(git_dir, ["ls-tree", "-z", "--full-tree", "--", spec]),
+    stdout=Collect,
+    stderr=Collect,
   )
+  let code = output_result.exit_code
   guard code == 0 else {
     raise GitCommandFailed(
       code~,
-      output=@utf8.decode_lossy(diagnostic.binary()),
+      output=@utf8.decode_lossy(output_result.stderr_binary()),
     )
   }
-  let entries = parse_tree_entries(output.binary())
+  let entries = parse_tree_entries(output_result.stdout_binary())
   sort_tree_entries(entries)
   entries
 }
@@ -481,8 +492,7 @@ async fn stream_blob_paths(
     Some(q) => ascii_needle_bytes(q)
     None => None
   }
-  let (reader, stdout) = @process.read_from_process()
-  defer reader.close()
+  let mut truncated = false
   @async.with_task_group(group => {
     let child = @process.spawn(
       group,
@@ -492,17 +502,20 @@ async fn stream_blob_paths(
         ["ls-tree", "-r", "-z", tree, "--"],
         object_mode=RawObjects,
       ),
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout~,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Discard,
       cancel_handler=@process.hard_cancel(),
     )
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
     let record : Array[Byte] = []
     let mut remaining = byte_limit
-    while reader.read_some(max_len=16384) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       for byte in chunk {
         if remaining == 0 {
-          group.return_immediately(true)
+          truncated = true
+          group.return_immediately()
         }
         remaining -= 1
         if byte != 0 {
@@ -520,7 +533,8 @@ async fn stream_blob_paths(
           @domain.valid_repo_path(entry.name) &&
           (needle is None || entry.name.to_lower().contains(needle.unwrap())) {
           if paths.length() == match_limit {
-            group.return_immediately(true)
+            truncated = true
+            group.return_immediately()
           }
           paths.push(entry.name)
         }
@@ -530,8 +544,8 @@ async fn stream_blob_paths(
     guard child.wait() == 0 else {
       raise InternalFailure(details="Git file index failed")
     }
-    false
   })
+  truncated
 }
 
 ///|

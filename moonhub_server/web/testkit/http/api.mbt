@@ -7,7 +7,7 @@ pub async fn api_request(
   verb? : @client.RequestMethod,
   prefix~ : String,
 ) -> (Int32, Json) {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
   let headers : @client.Headers = {
     "Authorization": "Bearer " + token,
@@ -19,9 +19,9 @@ pub async fn api_request(
     extra_headers=headers,
   )
   if body is Some(body) {
-    client.write(body.stringify())
+    client.text.write(body.stringify())
   }
   let response = client.end_request()
   assert_eq(response.headers.get("cache-control"), Some("no-store"))
-  (response.code, @json.parse(client.read_all().text()))
+  (response.code, @json.parse(client.text.read_all()))
 }

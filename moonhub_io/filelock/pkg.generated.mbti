@@ -2,7 +2,7 @@
 package "hackwaly/moonhub_io/filelock"
 
 import {
-  "moonbitlang/async/fs",
+  "moonbitlang/core/async/fs",
 }
 
 // Values

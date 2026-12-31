@@ -159,7 +159,9 @@ pub async fn serve_git_ssh(
         "deploy key for \{scope.repo.path()}"
       }
     }
-    @stdio.stderr.write("Authenticated as \{name}. Shell access is disabled.\n")
+    @stdio.stderr.text.write(
+      "Authenticated as \{name}. Shell access is disabled.\n",
+    )
     return 0
   }
   let request = parse_ssh_request(command)
@@ -242,6 +244,7 @@ pub async fn serve_git_ssh(
     return @async.with_timeout(
       read_max_seconds * 1000,
       () => {
+        let mut code = 0
         @async.with_task_group(group => {
           group.spawn_bg(no_wait=true, () => {
             for ;; {
@@ -263,27 +266,28 @@ pub async fn serve_git_ssh(
             args,
             inherit_env=false,
             extra_env=environment,
-            stdin=@stdio.stdin,
-            stdout=@stdio.stdout,
-            stderr=@stdio.stderr,
+            stdin=Stdin,
+            stdout=Stdout,
+            stderr=Stderr,
             cancel_handler=@process.graceful_cancel(timeout=5000),
           )
-          process.wait()
+          code = process.wait()
         })
+        code
       },
       error=@domain.BadRequest(message="SSH read exceeded its maximum duration"),
     )
   }
   args.push(git_dir)
   let code = @process.run(
-    git,
-    args,
-    inherit_env=false,
-    extra_env=environment,
-    stdin=@stdio.stdin,
-    stdout=@stdio.stdout,
-    stderr=@stdio.stderr,
-  )
+      git,
+      args,
+      inherit_env=false,
+      extra_env=environment,
+      stdin=Stdin,
+      stdout=Stdout,
+      stderr=Stderr,
+    ).exit_code
   if request.operation == @repository.Write {
     @repository.recover_ref_events_locked(pool, scope, git_dir)
   }

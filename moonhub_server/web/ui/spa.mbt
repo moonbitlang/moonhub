@@ -1,10 +1,39 @@
 ///|
 priv struct PageBuffer {
+  controller : @io.BinaryWriterController
   bytes : @buffer.Buffer
 }
 
 ///|
-impl @io.Writer for PageBuffer with fn write_once(self, bytes, offset~, len~) {
+fn PageBuffer::PageBuffer() -> PageBuffer {
+  { controller: @io.BinaryWriterController(), bytes: @buffer.Buffer(), }
+}
+
+///|
+impl @io.BinaryWriter for PageBuffer
+
+///|
+impl @io.BinaryWriterImpl for PageBuffer with fn name(_) {
+  "PageBuffer"
+}
+
+///|
+impl @io.BinaryWriterImpl for PageBuffer with fn get_controller(self) {
+  self.controller
+}
+
+///|
+impl @io.BinaryWriterImpl for PageBuffer with fn flush_partial_data(_) {
+  ()
+}
+
+///|
+impl @io.BinaryWriterImpl for PageBuffer with fn raw_write_impl(
+  self,
+  bytes,
+  offset~,
+  len~,
+) {
   self.bytes.write_bytesview(bytes[offset:offset + len])
   len
 }
@@ -26,7 +55,7 @@ pub fn page_middleware(
   Middleware(next => {
     (req, res) => {
       let pending : Ref[(Int32, @moonback.Headers)?] = { val: None, }
-      let buffer = PageBuffer::{ bytes: @buffer.Buffer(), }
+      let buffer = PageBuffer()
       let responder = @moonback.Responder((status, headers) => {
         if headers.get("Content-Type").unwrap_or("").has_prefix("text/html") {
           pending.val = Some((status, headers))
@@ -40,7 +69,7 @@ pub fn page_middleware(
       let source = @utf8.decode(buffer.bytes.to_bytes())
       // Markdown preview and other fragments retain their original protocol.
       guard source.has_prefix("<!doctype html>") else {
-        res.respond(status~, headers~).write(source)
+        res.respond(status~, headers~).write(@utf8.encode(source))
         return
       }
       let page = @spa.parse_page(source)
@@ -58,7 +87,9 @@ pub fn page_middleware(
         .unwrap_or("")
         .contains("application/vnd.moonhub.page+json") {
         headers.set("Content-Type", "application/vnd.moonhub.page+json")
-        res.respond(status~, headers~).write(page.to_json().stringify())
+        res
+        .respond(status~, headers~)
+        .write(@utf8.encode(page.to_json().stringify()))
       } else {
         let app = @rabbita.new(() => {
           @rabbita.Val::constant(@spa.document(page, 0))
@@ -72,7 +103,7 @@ pub fn page_middleware(
             [@html.text(@spa.bootstrap_json(page))],
           ),
         ])
-        res.respond(status~, headers~).write(output)
+        res.respond(status~, headers~).write(@utf8.encode(output))
       }
     }
   })

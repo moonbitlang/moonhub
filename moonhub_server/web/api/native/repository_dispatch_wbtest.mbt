@@ -35,17 +35,17 @@ async test "repository dispatch requires execution authority snapshots payload a
       prefix="/-/api/v1",
     )
     assert_eq(status, 200)
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     let response = client
       ..request(Post, "/-/api/v1" + route, extra_headers={
         "Authorization": "Bearer " + execute,
         "Content-Type": "application/json",
       })
-      ..write(body.stringify())
+      ..write(@utf8.encode(body.stringify()))
       .end_request()
     assert_eq(response.code, 200)
-    assert_eq(@json.parse(client.read_all().text()), accepted)
+    assert_eq(@json.parse(client.text.read_all()), accepted)
     assert_eq(
       @http_test.api_request(
         port,

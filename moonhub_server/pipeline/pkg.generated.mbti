@@ -7,7 +7,7 @@ import {
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_shared_types/dispatch",
   "hackwaly/moonhub_shared_types/ids",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/json",
 }
 
@@ -40,9 +40,9 @@ pub async fn scheduled_runs_status(@database.Database, @moonhub_domain.CurrentUs
 
 pub async fn set_scheduled_runs(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Bool, now_ms? : Int64) -> Unit
 
-pub fn start_merge_checks_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_merge_checks_worker(@database.Database, String, @async.TaskGroup) -> Unit
 
-pub fn start_ref_event_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_ref_event_worker(@database.Database, String, @async.TaskGroup) -> Unit
 
 pub fn wake_ref_event_worker() -> Unit
 

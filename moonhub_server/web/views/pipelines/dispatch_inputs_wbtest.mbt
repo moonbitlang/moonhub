@@ -363,18 +363,24 @@ async test "browser dispatch requires authentication repository permission and C
       bob,
     )
     assert_eq(reader.code, 404)
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let anonymous = client.post(route, fields, extra_headers={
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let anonymous = client
+      ..request(Post, route, extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode(fields))
+      .end_request()
     assert_eq(anonymous.code, 303)
     ignore(client.read_all())
-    let cross_site = client.post(route, fields + "&csrf_token=" + csrf, extra_headers={
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Cookie": "\{cookie.name}=\{cookie.value}",
-      "Sec-Fetch-Site": "cross-site",
-    })
+    let cross_site = client
+      ..request(Post, route, extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "\{cookie.name}=\{cookie.value}",
+        "Sec-Fetch-Site": "cross-site",
+      })
+      ..write(@utf8.encode(fields + "&csrf_token=" + csrf))
+      .end_request()
     assert_eq(cross_site.code, 403)
     ignore(client.read_all())
     assert_true(

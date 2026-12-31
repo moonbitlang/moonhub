@@ -4,14 +4,16 @@ async fn oidc_get(
   path : String,
   token~ : String = "",
 ) -> (Int32, Json) {
-  let client = @http.Client("http://127.0.0.1:" + port.to_string())
+  let client = @http.ClientConnection("http://127.0.0.1:" + port.to_string())
   defer client.close()
-  let response = client.get(path, extra_headers={
-    "Authorization": "Bearer " + token,
-    "X-Forwarded-Host": "attacker.example",
-  })
+  let response = client
+    ..request(Get, path, extra_headers={
+      "Authorization": "Bearer " + token,
+      "X-Forwarded-Host": "attacker.example",
+    })
+    .end_request()
   assert_eq(response.headers.get("cache-control"), Some("no-store"))
-  (response.code, @json.parse(client.read_all().text()))
+  (response.code, @json.parse(client.text.read_all()))
 }
 
 ///|
@@ -104,11 +106,15 @@ async test "OIDC HTTP discovery keys and scoped token exchange enforce execution
 
 ///|
 async test "real runner carries OIDC through shell JavaScript pre main post and denies the next job" {
-  let (node_code, node_output) = @process.collect_output_merged("node", [
-    "-p", "process.execPath",
-  ])
+  let node_output_result = @process.run(
+    "node",
+    ["-p", "process.execPath"],
+    stdout=Collect,
+    stderr=DuplicateStdout,
+  )
+  let node_code = node_output_result.exit_code
   assert_eq(node_code, 0)
-  let test_node = node_output.text().trim().to_owned()
+  let test_node = node_output_result.stdout_text().trim().to_owned()
   let workflow =
     #|name: OIDC runner acceptance
     #|on: workflow_dispatch
@@ -148,9 +154,13 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
   with_artifact_http(
     (port, c, pool, _, first, lease) => {
       @test_support.with_runner_workspace((root, launcher, _) => {
-        let (code, node) = @process.collect_output_merged("node", [
-          "-p", "process.execPath",
-        ])
+        let node_result = @process.run(
+          "node",
+          ["-p", "process.execPath"],
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        )
+        let code = node_result.exit_code
         assert_eq(code, 0)
         let mut assignment = first
         let mut token = lease
@@ -168,7 +178,7 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
               mode: UnsafeLocal,
               heartbeat_ms: 50,
             },
-            action_node=node.text().trim().to_owned(),
+            action_node=node_result.stdout_text().trim().to_owned(),
             action_runtime=@fs.realpath(
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),
@@ -183,7 +193,7 @@ async test "real runner carries OIDC through shell JavaScript pre main post and 
           assert_true(report.reported)
           if index == 0 {
             assert_eq(
-              @fs.read_file(workspace + "/repository/proof-count").text(),
+              @fs.read_text(workspace + "/repository/proof-count"),
               "1111",
             )
             assert_true(!text.contains("eyJ"))
@@ -250,12 +260,18 @@ async test "OIDC upstream AWS Action exchanges a verifiable identity through rea
         "repository_id": repository_id.to_string(),
       }
       let path = root + "/oidc-upstream.json"
-      @fs.write_file(path, config.stringify(), permission=0o600)
-      let (code, output) = @process.collect_output_merged("node", [
-        "../scripts/oidc-upstream-smoke.mjs", path,
-      ])
-      assert_eq(code, 0, msg=output.text())
-      assert_true(output.text().contains("OIDC upstream acceptance passed"))
+      @fs.write_text(path, config.stringify(), permission=0o600)
+      let output_result = @process.run(
+        "node",
+        ["../scripts/oidc-upstream-smoke.mjs", path],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let code = output_result.exit_code
+      assert_eq(code, 0, msg=output_result.stdout_text())
+      assert_true(
+        output_result.stdout_text().contains("OIDC upstream acceptance passed"),
+      )
     },
     workflow="permissions: {id-token: write}\n" + artifact_http_workflow,
     oidc=true,

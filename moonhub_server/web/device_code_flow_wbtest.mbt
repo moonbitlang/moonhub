@@ -1,18 +1,21 @@
 ///|
 async test "device code end-to-end token authenticates API v1 and revokes in Account settings" {
   @web_testkit.with_server(app_module, (port, _, sessions) => {
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     let form_hdr : @http.Headers = {
       "Content-Type": "application/x-www-form-urlencoded",
     }
-    let start_res = client.post(
-      "/-/oauth/device/code",
-      "client_id=moonhub-cli&scope=read%20write&device_name=e2e-cli&expires_days=7",
-      extra_headers=form_hdr,
-    )
+    let start_res = client
+      ..request(Post, "/-/oauth/device/code", extra_headers=form_hdr)
+      ..write(
+        @utf8.encode(
+          "client_id=moonhub-cli&scope=read%20write&device_name=e2e-cli&expires_days=7",
+        ),
+      )
+      .end_request()
     assert_eq(start_res.code, 200)
-    guard @json.parse(client.read_all().text())
+    guard @json.parse(client.text.read_all())
       is {
         "device_code": String(device_code),
         "user_code": String(user_code),
@@ -39,13 +42,16 @@ async test "device code end-to-end token authenticates API v1 and revokes in Acc
       ).0.code,
       200,
     )
-    let token_res = client.post(
-      "/-/oauth/token",
-      "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id=moonhub-cli&device_code=\{device_code}",
-      extra_headers=form_hdr,
-    )
+    let token_res = client
+      ..request(Post, "/-/oauth/token", extra_headers=form_hdr)
+      ..write(
+        @utf8.encode(
+          "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id=moonhub-cli&device_code=\{device_code}",
+        ),
+      )
+      .end_request()
     assert_eq(token_res.code, 200)
-    guard @json.parse(client.read_all().text())
+    guard @json.parse(client.text.read_all())
       is { "access_token": String(access_token), .. } else {
       fail("unexpected device token response")
     }

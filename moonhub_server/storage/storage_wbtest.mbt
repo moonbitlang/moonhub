@@ -60,7 +60,7 @@ async fn storage_test_contract(store : Store) -> Unit {
 ///|
 async test "filesystem stores ordered immutable streams and rejects corruption before publication" {
   let root = @fs.tmpdir(prefix="moonhub-storage-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   storage_test_contract(filesystem(root))
   for
     key in [
@@ -76,9 +76,24 @@ async test "filesystem stores ordered immutable streams and rejects corruption b
 }
 
 ///|
+async test "filesystem streams preserve retained bytes across the 64 KiB boundary" {
+  let root = @fs.tmpdir(prefix="moonhub-storage-chunks-")
+  defer @fs.remove(root, recursive=true)
+  let store = filesystem(root)
+  let first = Bytes::make(65536, b'a')
+  store.put("sample/large", first + b"tail")
+  store.with_reader("sample/large", 65540L, reader => {
+    let start = reader.read()
+    assert_eq(reader.read(), Some(b"tail"))
+    assert_eq(reader.read(), None)
+    assert_eq(start, Some(first))
+  })
+}
+
+///|
 async test "filesystem backend rejects symlink directories and files" {
   let root = @fs.tmpdir(prefix="moonhub-storage-links-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   @fs.mkdir(root + "/outside")
   @fs.symlink(target=root + "/outside", root + "/link")
   try filesystem(root).put("link/file", b"x") catch {
@@ -87,7 +102,7 @@ async test "filesystem backend rejects symlink directories and files" {
   } noraise {
     _ => fail("followed symlink namespace")
   }
-  @fs.write_file(root + "/outside/data", b"x")
+  @fs.write_binary(root + "/outside/data", b"x")
   @fs.symlink(target=root + "/outside/data", root + "/outside/link")
   try ignore(storage_test_read(filesystem(root), "outside/link", 1L)) catch {
     IntegrityFailure => ()
@@ -169,9 +184,9 @@ async test "S3 live storage preserves the filesystem contract without local stag
     return
   }
   let directory = @fs.tmpdir(prefix="moonhub-s3-config-")
-  defer @fs.rmdir(directory, recursive=true)
+  defer @fs.remove(directory, recursive=true)
   let path = directory + "/storage.json"
-  @fs.write_file(path, value)
+  @fs.write_text(path, value)
   let config = Config::load(path)
   storage_test_contract(config.resolve(config.artifacts, legacy_root="unused"))
 }

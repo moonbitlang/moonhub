@@ -35,7 +35,7 @@ pub async fn Store::put(self : Store, key : String, bytes : Bytes) -> Unit {
   match self.backend {
     Filesystem(root) => {
       let path = fs_path(root, key, true)
-      @fs.write_file(
+      @fs.write_binary(
         path,
         bytes,
         create_mode=CreateNew,
@@ -96,7 +96,7 @@ pub async fn Store::compose(
         guard input.size() == part.size else { raise IntegrityFailure }
         let part_hash = @crypto.SHA256::new()
         let mut size = 0L
-        while input.read_some(max_len=65536) is Some(chunk) {
+        while input.read() is Some(chunk) {
           size += chunk.length().to_int64()
           guard size <= part.size else { raise IntegrityFailure }
           part_hash.update(chunk)
@@ -156,19 +156,7 @@ pub async fn Store::with_reader(
       let file = @fs.open(path, mode=ReadOnly)
       defer file.close()
       guard file.size() == size else { raise IntegrityFailure }
-      let mut remaining = size
-      consume({
-        next: () => {
-          let chunk = file.read_some(max_len=65536)
-          if chunk is Some(bytes) {
-            remaining -= bytes.length().to_int64()
-          }
-          guard remaining >= 0L && (chunk is Some(_) || remaining == 0L) else {
-            raise IntegrityFailure
-          }
-          chunk
-        },
-      })
+      consume(Reader(file, size))
     }
     S3 => self.s3_stream(key, size, consume)
   }
@@ -203,7 +191,7 @@ pub async fn Store::remove_namespace(self : Store, scope_key : String) -> Unit {
       if !@fs.exists(root) || !@fs.exists(root + "/" + scope_key) {
         return
       }
-      @fs.rmdir(fs_directory(root, scope_key, false), recursive=true)
+      @fs.remove(fs_directory(root, scope_key, false), recursive=true)
     }
     S3 =>
       ignore(

@@ -140,7 +140,7 @@ test "scheduling JSON functions and relational comparisons require extended poli
 ///|
 async test "scheduler and runner share extended scheduling expression cases" {
   let data = @json.parse(
-    @fs.read_file("pipeline/workflow/fixtures/expression-scheduling.json").text(),
+    @fs.read_text("pipeline/workflow/fixtures/expression-scheduling.json"),
   )
   guard data
     is {

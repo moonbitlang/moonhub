@@ -666,7 +666,7 @@ pub async fn Coordinator::cancel_run(
 ///|
 pub fn Coordinator::start_lease_worker(
   self : Coordinator,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {

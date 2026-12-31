@@ -197,13 +197,14 @@ async test "repository API creates through namespace authorization and reports p
       prefix="/-/api/v1",
     )
     assert_eq(squad, 403)
-    let (code, output) = @process.collect_output_merged("git", [
-      "init",
-      "--bare",
-      "--initial-branch=main",
-      "\{root}/alice/public.git",
-    ])
-    assert_eq(code, 0, msg=output.text())
+    let output_result = @process.run(
+      "git",
+      ["init", "--bare", "--initial-branch=main", "\{root}/alice/public.git"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = output_result.exit_code
+    assert_eq(code, 0, msg=output_result.stdout_text())
     let (existing, json) = @http_test.api_request(
       port,
       "/repos/alice/public",

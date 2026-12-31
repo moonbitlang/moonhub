@@ -396,7 +396,7 @@ pub async fn refresh_next_merge_request(
 }
 
 ///|
-let merge_comparison_cond : @async.CondVar = @async.CondVar::Cond()
+let merge_comparison_cond : @async.Cond = @async.Cond::Cond()
 
 ///|
 let merge_comparison_generation : Ref[Int64] = Ref(0L)
@@ -411,7 +411,7 @@ pub fn wake_merge_comparison_worker() -> Unit {
 pub fn start_merge_comparison_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
   request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {

@@ -58,7 +58,7 @@ test "deployment association supports the reusable deployment syntax and typed c
 
 ///|
 async test "the repository deployment environment declaration retains its protected target" {
-  let source = @fs.read_file("../.github/workflows/release.yml").text()
+  let source = @fs.read_text("../.github/workflows/release.yml")
   let fields = yaml_as_obj(read_yaml(source), "workflow")
   let jobs = yaml_as_obj(fields["jobs"], "jobs")
   let publish = yaml_as_obj(jobs["publish"], "publish")

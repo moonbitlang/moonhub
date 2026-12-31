@@ -1,6 +1,6 @@
 import {
   "hackwaly/moonhub_server/web/testkit/http" @http_test,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "hackwaly/moonhub_server/web/testkit/page" @page_test,
 } for "wbtest"
 

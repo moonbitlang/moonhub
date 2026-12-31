@@ -19,7 +19,7 @@ async test "implicit archive bytes are released only after Git succeeds" {
   let env : Map[String, String] = { "PATH": "/bin:/usr/bin" }
   let delivered = Ref(0)
   let scratch = @fs.tmpdir(prefix="moonhub-source-archive-failure-")
-  defer @fs.rmdir(scratch, recursive=true)
+  defer @fs.remove(scratch, recursive=true)
   let path = scratch + "/archive.tar.gz"
   let result = try {
     ignore(
@@ -111,7 +111,7 @@ async test "saved source archive stops at the compressed byte limit" {
   @test_support.with_git_test_repo((_, dir) => {
     let sha = @gitops.commit_at_ref(dir, "HEAD").unwrap()
     let scratch = @fs.tmpdir(prefix="moonhub-test-archive-limit-")
-    defer @fs.rmdir(scratch, recursive=true)
+    defer @fs.remove(scratch, recursive=true)
     let view = scratch + "/repo.git"
     prepare_source_archive_repository(dir, sha, view)
     let path = scratch + "/source.tar.gz"

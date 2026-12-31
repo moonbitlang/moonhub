@@ -414,10 +414,7 @@ async test "steps share workspace but not shell environment and upload both stre
     let installed_config = "/opt/moon/config.json"
     let job_config = workspace + "/.home/.moon/config.json"
     if @fs.exists(installed_config) {
-      assert_eq(
-        @fs.read_file(job_config).text(),
-        @fs.read_file(installed_config).text(),
-      )
+      assert_eq(@fs.read_text(job_config), @fs.read_text(installed_config))
     } else {
       assert_false(@fs.exists(job_config))
     }
@@ -668,7 +665,7 @@ async test "reserved loader environment and reused workspaces fail before start"
       }
       assert_eq(server.execution_id, "")
     }
-    @fs.write_file(workspace + "/existing", "keep")
+    @fs.write_text(workspace + "/existing", "keep")
     let server = fake_server()
     try
       ignore(
@@ -686,7 +683,7 @@ async test "reserved loader environment and reused workspaces fail before start"
     } noraise {
       _ => fail("reused existing workspace")
     }
-    assert_eq(@fs.read_file(workspace + "/existing").text(), "keep")
+    assert_eq(@fs.read_text(workspace + "/existing"), "keep")
   })
 }
 
@@ -695,13 +692,13 @@ async test "checkout materializes pinned source at its own step and logs a succe
   @test_support.with_runner_workspace((root, launcher, workspace) => {
     let source_dir = root + "/source"
     @fs.mkdir(source_dir)
-    @fs.write_file(source_dir + "/README.md", "pinned\n")
+    @fs.write_text(source_dir + "/README.md", "pinned\n")
     let archive = root + "/source.tar"
     assert_eq(
-      @process.run("tar", ["-cf", archive, "-C", source_dir, "README.md"]),
+      @process.run("tar", ["-cf", archive, "-C", source_dir, "README.md"]).exit_code,
       0,
     )
-    let bytes = @fs.read_file(archive).binary()
+    let bytes = @fs.read_binary(archive)
     let server = fake_server()
     let mut fetched = 0
     let checkout : @protocol.StepPlan = {

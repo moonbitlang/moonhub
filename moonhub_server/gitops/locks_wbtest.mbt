@@ -52,7 +52,7 @@ async test "nonblocking locks share safe opens and close contended handles" {
       }
     }
     try ignore(try_file_lock("\{root}/missing/lock")) catch {
-      @os_error.OSError(_) => ()
+      @os_error.OsError(_, ..) => ()
       err => raise err
     } noraise {
       _ => fail("open failure was reported as contention")

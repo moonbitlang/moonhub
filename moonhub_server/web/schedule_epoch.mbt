@@ -21,10 +21,10 @@ async fn join_schedule_epoch(
   let epoch = dir + "/minute"
   let since = if @gitops.try_file_lock(live) is Some(first) {
     defer first.close()
-    @fs.write_file(epoch, started_minute.to_string())
+    @fs.write_text(epoch, started_minute.to_string())
     started_minute
   } else {
-    @string.parse_int64(@fs.read_file(epoch).text())
+    @string.parse_int64(@fs.read_text(epoch))
   }
   let membership = @gitops.file_lock(live, mode=Shared)
   (since, membership, dir + "/scan.lock")

@@ -190,22 +190,21 @@ async fn browse_refs_fingerprint(dir : String) -> String? {
     guard packed_kind is Regular else { return None }
     let packed_size = @fs.file_size(packed_path) catch { _ => return None }
     if packed_size <= 262144L {
-      let data = @fs.read_file(packed_path) catch { _ => return None }
-      let packed_bytes = data.binary()
+      let packed_bytes = @fs.read_binary(packed_path) catch { _ => return None }
       guard packed_bytes.length().to_int64() <= 262144L else { return None }
       hasher.update(b"P\x00")
       hasher.update(packed_bytes)
       hasher.update(b"\x00")
     } else {
-      let (mtime_s, mtime_ns) = @fs.mtime(packed_path, follow_symlink=false) catch {
+      let mtime = @fs.mtime(packed_path, follow_symlink=false) catch {
         _ => return None
       }
-      let (ctime_s, ctime_ns) = @fs.ctime(packed_path, follow_symlink=false) catch {
+      let ctime = @fs.ctime(packed_path, follow_symlink=false) catch {
         _ => return None
       }
       hasher.update(
         @utf8.encode(
-          "PM\u{0}\{packed_size}:\{mtime_s}:\{mtime_ns}:\{ctime_s}:\{ctime_ns}\u{0}",
+          "PM\u{0}\{packed_size}:\{mtime.sec()}:\{mtime.subsec_nanos()}:\{ctime.sec()}:\{ctime.subsec_nanos()}\u{0}",
         ),
       )
     }

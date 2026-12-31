@@ -56,9 +56,9 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
     let id = @runtime.parse_attempt_id(assignment.attempt_id)
     ignore(c.start(id, attempt, 1, execution_id=execution))
     let origin = "http://127.0.0.1:\{port}"
-    let (grant, body) = @http.post(
+    let (grant, body) = @http.post_json(
       origin + "/-/runner-api/v1/attempts/\{id}/source-runtime",
-      ({ "version": 1, "execution_id": execution } : Json).stringify(),
+      ({ "version": 1, "execution_id": execution } : Json),
       headers={
         "Authorization": "Bearer " + attempt,
         "Content-Type": "application/json",
@@ -88,9 +88,9 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
     )
     assert_eq(denied.code, 403)
     let checkout = @fs.tmpdir(prefix="moonhub-pinned-fetch-")
-    defer @fs.rmdir(checkout, recursive=true)
-    assert_eq(@process.run("git", ["init", "--quiet", checkout]), 0)
-    let (code, output) = @process.collect_output_merged(
+    defer @fs.remove(checkout, recursive=true)
+    assert_eq(@process.run("git", ["init", "--quiet", checkout]).exit_code, 0)
+    let output_result = @process.run(
       "git",
       [
         "-C", checkout, "-c", "protocol.version=2", "fetch", "--depth=1", "--no-tags",
@@ -101,17 +101,23 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
         "GIT_CONFIG_KEY_0": "http.extraHeader",
         "GIT_CONFIG_VALUE_0": "Authorization: " + auth,
       },
+      stdout=Collect,
+      stderr=DuplicateStdout,
     )
-    assert_eq(code, 0, msg=output.text())
+    let code = output_result.exit_code
+    assert_eq(code, 0, msg=output_result.stdout_text())
     assert_eq(
       @gitops.merge_git(checkout + "/.git", ["rev-list", "FETCH_HEAD"])
       .trim()
       .to_owned(),
       sha,
     )
-    let (code, _) = @process.collect_output_merged("git", [
-      "-C", checkout, "cat-file", "-e", base,
-    ])
+    let code = @process.run(
+        "git",
+        ["-C", checkout, "cat-file", "-e", base],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      ).exit_code
     assert_true(code != 0)
     let (head_refs, advertised) = @http.get(url + advertisement, headers={
       "Authorization": auth,
@@ -121,10 +127,10 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
     assert_true(advertised.text().contains(head))
     assert_false(advertised.text().contains(sha))
     assert_eq(
-      @process.run("git", ["-C", checkout, "checkout", "--detach", "FETCH_HEAD"]),
+      @process.run("git", ["-C", checkout, "checkout", "--detach", "FETCH_HEAD"]).exit_code,
       0,
     )
-    let (head_code, head_output) = @process.collect_output_merged(
+    let head_output_result = @process.run(
       "git",
       ["-C", checkout, "fetch", "--depth=1", "--no-tags", url, head],
       extra_env={
@@ -134,8 +140,11 @@ async test "CI Git fetch retrieves the pinned MR commit with an attempt-scoped c
         "GIT_CONFIG_KEY_1": "http.extraHeader",
         "GIT_CONFIG_VALUE_1": "X-MoonHub-Source-Commit: " + head,
       },
+      stdout=Collect,
+      stderr=DuplicateStdout,
     )
-    assert_eq(head_code, 0, msg=head_output.text())
+    let head_code = head_output_result.exit_code
+    assert_eq(head_code, 0, msg=head_output_result.stdout_text())
     assert_eq(
       @gitops.merge_git(checkout + "/.git", ["rev-parse", "FETCH_HEAD"]).trim(),
       head[:],

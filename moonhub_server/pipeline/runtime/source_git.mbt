@@ -122,9 +122,9 @@ pub async fn Coordinator::with_source_git(
   let git_dir = @repository.resolve_repository_dir(root, repo)
   validate_archive_tree(git_dir, sha)
   let view = @fs.tmpdir(prefix="moonhub-source-git-")
-  defer @async.protect_from_cancel(() => @fs.rmdir(view, recursive=true))
+  defer @async.protect_from_cancel(() => @fs.remove(view, recursive=true))
   prepare_source_archive_repository(git_dir, sha, view)
-  @fs.write_file(view + "/shallow", sha + "\n", permission=0o600)
+  @fs.write_text(view + "/shallow", sha + "\n", permission=0o600)
   let env = archive_git_env(git_dir)
   run_source_git(
     "set the pinned source ref",

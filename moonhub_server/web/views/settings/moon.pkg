@@ -13,9 +13,10 @@ import {
 import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/test_support",
-  "moonbitlang/async",
-  "moonbitlang/async/http",
-  "moonbitlang/async/socket",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
   "hackwaly/moonhub_server/database/test_support" @db_test,
   "hackwaly/moonhub_server/web/testkit/http" @http_test,

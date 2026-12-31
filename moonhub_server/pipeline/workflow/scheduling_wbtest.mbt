@@ -1,6 +1,6 @@
 ///|
 async test "original Editor workflow expands its cross platform matrix and concurrency without YAML edits" {
-  let source = @fs.read_file("pipeline/workflow/fixtures/openseek-editor.yml").text()
+  let source = @fs.read_text("pipeline/workflow/fixtures/openseek-editor.yml")
   let workflow = parse(source)
   assert_eq(workflow.jobs.length(), 3)
   let matrix = workflow.jobs.filter(job => job.matrix_group == "moon-gates")

@@ -88,13 +88,16 @@ async test "all form entry points reject oversized or invalid UTF8 bodies safely
           (Bytes::make(65537, b'x'), "form is too large"),
           (b"\xff", "invalid form encoding"),
         ] {
-        let client = @http.Client("http://127.0.0.1:\{port}")
+        let client = @http.ClientConnection("http://127.0.0.1:\{port}")
         defer client.close()
-        let response = client.post(path, body, extra_headers={
-          "Content-Type": "application/x-www-form-urlencoded",
-          "Cookie": "\{admin.name}=\{admin.value}",
-        })
-        let html = client.read_all().text()
+        let response = client
+          ..request(Post, path, extra_headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "\{admin.name}=\{admin.value}",
+          })
+          ..write(body)
+          .end_request()
+        let html = client.text.read_all()
         assert_eq(response.code, 400, msg=path)
         assert_true(html.contains(message), msg=path)
       }

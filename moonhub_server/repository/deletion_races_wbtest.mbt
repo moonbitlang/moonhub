@@ -37,7 +37,7 @@ async test "a waiting writer rejects a replacement identity and leaves its refs 
         started.release()
         try
           with_repository_write(pool, root, actor, scope, (_, dir) => {
-            @fs.write_file("\{dir}/corrupt", "stale request")
+            @fs.write_text("\{dir}/corrupt", "stale request")
             ignore(
               @gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/master"]),
             )
@@ -58,23 +58,26 @@ async test "a waiting writer rejects a replacement identity and leaves its refs 
         ignore(@db_test.recreate_demo(tx))
       })
       @fs.rename(repo.git_dir(root), "\{root}/retired.git")
-      let (code, output) = @process.collect_output_merged("git", [
-        "clone",
-        "--bare",
-        "--no-hardlinks",
-        "\{root}/retired.git",
-        repo.git_dir(root),
-      ])
-      assert_eq(code, 0, msg=output.text())
-      @fs.write_file("\{repo.git_dir(root)}/keep", "replacement")
+      let output_result = @process.run(
+        "git",
+        [
+          "clone",
+          "--bare",
+          "--no-hardlinks",
+          "\{root}/retired.git",
+          repo.git_dir(root),
+        ],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let code = output_result.exit_code
+      assert_eq(code, 0, msg=output_result.stdout_text())
+      @fs.write_text("\{repo.git_dir(root)}/keep", "replacement")
       let refs = @gitops.run_git(repo.git_dir(root), ["show-ref"])
       lock.close()
       writer.wait()
       assert_eq(@gitops.run_git(repo.git_dir(root), ["show-ref"]), refs)
-      assert_eq(
-        @fs.read_file("\{repo.git_dir(root)}/keep").text(),
-        "replacement",
-      )
+      assert_eq(@fs.read_text("\{repo.git_dir(root)}/keep"), "replacement")
       assert_false(@fs.exists("\{repo.git_dir(root)}/corrupt"))
     })
   })
@@ -187,7 +190,7 @@ async test "control paths reject symlinks directories and dangling lock symlinks
         _ => fail("accepted an invalid control file")
       }
       if directory {
-        @fs.rmdir(path)
+        @fs.remove(path)
       } else {
         @fs.remove(path)
       }

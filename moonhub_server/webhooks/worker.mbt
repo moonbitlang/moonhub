@@ -47,7 +47,7 @@ pub fn start_worker(
   pool : @database.Database,
   root : String,
   policy : Policy,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     let mut recovery_after = 0L

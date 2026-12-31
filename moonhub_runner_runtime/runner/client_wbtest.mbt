@@ -3,17 +3,17 @@ async test "archive downloads preserve short and bounded HTTP error bodies" {
   @async.with_task_group(group => {
     let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
     defer server.close()
-    let origin = "http://127.0.0.1:\{server.addr.port()}"
+    let origin = "http://127.0.0.1:\{server.local_addr().port.to_int()}"
     let detail = "pinned source is unavailable"
     group.spawn_bg(no_wait=true, () => {
-      server.run_forever((req, _, conn) => {
+      server.run_forever((req, conn) => {
         let message = if req.path.contains("/1/") {
           detail + "\r\n"
         } else {
           detail + " ".repeat(5000)
         }
         conn.send_response(400, "Bad Request")
-        conn.write(message)
+        conn.text.write(message)
         conn.end_response()
       })
     })

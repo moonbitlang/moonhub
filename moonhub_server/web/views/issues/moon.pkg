@@ -2,7 +2,7 @@ import {
   "hackwaly/moonhub_server/database/test_support" @db_test,
   "hackwaly/moonhub_server/web/testkit/http" @http_test,
   "hackwaly/moonhub_server/web/testkit/page" @page_test,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
 } for "wbtest"
 
 import {

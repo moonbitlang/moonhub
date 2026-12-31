@@ -6,11 +6,11 @@ import {
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/web/context" @web_context,
-  "moonbitlang/async",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/gzip",
-  "moonbitlang/async/io",
-  "moonbitlang/async/process",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/compress/gzip",
+  "moonbitlang/core/async/io",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
@@ -27,3 +27,7 @@ import {
 } for "wbtest"
 
 supported_targets = "native"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/compress/gzip" ],
+)

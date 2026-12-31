@@ -14,17 +14,17 @@ pub async fn job_git_hook(
   context_file : String,
   phase : String,
 ) -> Unit {
-  let bytes = @fs.read_file(context_file)
-  guard bytes.binary().length() <= 4096 else {
+  let bytes = @fs.read_binary(context_file)
+  guard bytes.length() <= 4096 else {
     raise @domain.BadRequest(message="invalid job Git context")
   }
   let { token, repository, push_id, } : JobGitContext = @json.from_json(
-    @json.parse(bytes.text()),
+    @json.parse(@utf8.decode(bytes)),
   ) catch {
     _ => raise @domain.BadRequest(message="invalid job Git context")
   }
   let data : Array[Byte] = []
-  while @stdio.stdin.read_some(max_len=8192) is Some(chunk) {
+  while @stdio.stdin.read() is Some(chunk) {
     guard data.length() + chunk.length() <= 1048576 else {
       raise @domain.BadRequest(message="too many ref updates")
     }
@@ -73,9 +73,9 @@ pub async fn job_git_exchange(
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     let temporary = @fs.tmpdir(prefix="moonhub-job-git-")
-    defer @async.protect_from_cancel(() => @fs.rmdir(temporary, recursive=true))
+    defer @async.protect_from_cancel(() => @fs.remove(temporary, recursive=true))
     let context_file = temporary + "/context.json"
-    @fs.write_file(
+    @fs.write_text(
       context_file,
       ToJson::to_json(JobGitContext::{
         token,
@@ -84,12 +84,12 @@ pub async fn job_git_exchange(
       }).stringify(),
       permission=0o600,
     )
-    @fs.write_file(
+    @fs.write_text(
       temporary + "/pre-receive",
       "#!/bin/sh\nexec \"$MOONHUB_BIN\" job-git-hook \"$MOONHUB_JOB_CONTEXT\" check\n",
       permission=0o700,
     )
-    @fs.write_file(
+    @fs.write_text(
       temporary + "/reference-transaction",
       "#!/bin/sh\nexec \"$MOONHUB_BIN\" job-git-hook \"$MOONHUB_JOB_CONTEXT\" \"$1\"\n",
       permission=0o700,
@@ -102,15 +102,8 @@ pub async fn job_git_exchange(
     hook_environment["MOONHUB_BIN"] = binary
     hook_environment["MOONHUB_JOB_CONTEXT"] = context_file
     let output = @async.with_timeout(60000, () => {
+      let bytes : Array[Byte] = []
       @async.with_task_group(group => {
-        let (input, writer) = @process.write_to_process()
-        defer writer.close()
-        group.spawn_bg(() => {
-          writer.write(body)
-          writer.close()
-        })
-        let (reader, output) = @process.read_from_process()
-        defer reader.close()
         ignore(coordinator.authenticate_job_api(token, repo, GitWrite))
         @repository.require_current_scope(pool, scope)
         let child = @process.spawn(
@@ -140,21 +133,29 @@ pub async fn job_git_exchange(
           ],
           inherit_env=false,
           extra_env=hook_environment,
-          stdin=input,
-          stdout=output,
-          stderr=@process.redirect_to_file("/dev/null"),
+          stdin=FeedFromParent,
+          stdout=Collect,
+          stderr=Discard,
         )
+        let writer = child.stdin
+        group.add_defer(() => writer.close())
+        let reader = child.stdout
+        group.add_defer(() => reader.close())
+        group.spawn_bg(() => {
+          writer.write(body)
+          writer.close()
+        })
         group.spawn_bg(no_wait=true, () => {
           for ;; {
             ignore(coordinator.authenticate_job_api(token, repo, GitWrite))
             @async.sleep(250)
           }
         })
-        let bytes : Array[Byte] = []
+
         if advertise {
           bytes.push_iter(b"001f# service=git-receive-pack\n0000".iter())
         }
-        while reader.read_some(max_len=8192) is Some(chunk) {
+        while reader.read() is Some(chunk) {
           guard bytes.length() + chunk.length() <= 4194304 else {
             raise @domain.BadRequest(message="Git response exceeds limits")
           }
@@ -163,8 +164,8 @@ pub async fn job_git_exchange(
         guard child.wait() == 0 else {
           raise @domain.BadRequest(message="Git push was rejected")
         }
-        Bytes::from_array(bytes)
       })
+      Bytes::from_array(bytes)
     })
     @repository.recover_ref_events_locked(pool, scope, dir)
     output

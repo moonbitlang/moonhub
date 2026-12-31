@@ -73,11 +73,14 @@ test "tar rejects symlinks and submodules while both formats reject unsafe paths
 ///|
 async test "full source history budget includes annotated tags" {
   let root = @fs.tmpdir(prefix="moonhub-history-budget-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let repo : @domain.RepoId = { owner: "alice", name: "source", }
   @fs.mkdir(root + "/alice")
   let dir = repo.git_dir(root)
-  assert_eq(@process.run("git", ["init", "--bare", "--quiet", dir]), 0)
+  assert_eq(
+    @process.run("git", ["init", "--bare", "--quiet", dir]).exit_code,
+    0,
+  )
   let tree = @gitops.merge_git(dir, ["mktree"]).trim().to_owned()
   let sha = @gitops.merge_git(dir, ["commit-tree", tree, "-m", "source"])
     .trim()

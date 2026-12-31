@@ -32,11 +32,7 @@ pub async fn read_ref_updates() -> String {
   let bytes = FixedArray::make(1048577, b'\x00')
   let mut length = 0
   while length < bytes.length() {
-    let count = @stdio.stdin.read(
-      bytes,
-      offset=length,
-      max_len=bytes.length() - length,
-    )
+    let count = @stdio.stdin.read_into(bytes.mut_view(start=length))
     if count == 0 {
       break
     }
@@ -65,7 +61,7 @@ pub async fn http_receive_hook(
     raise @domain.BadRequest(message="invalid Git push context")
   }
   let { token_hash, repository, push_id, } : GitHttpContext = @json.from_json(
-    @json.parse(file.read_all().text()),
+    @json.parse(file.text.read_all()),
   ) catch {
     _ => raise @domain.BadRequest(message="invalid Git push context")
   }

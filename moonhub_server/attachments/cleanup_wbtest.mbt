@@ -6,7 +6,7 @@ async test "repository deletion journals attachments and retries partial cleanup
     let scope = @repository.repository_scope(pool, actor, repo)
     let file = upload(pool, root, scope, actor, "test.txt", b"attachment")
     let path = storage_path(root, file.id)
-    @fs.write_file(path + ".tmp", "partial upload")
+    @fs.write_text(path + ".tmp", "partial upload")
     @repository.delete_repository(
       pool,
       root,
@@ -35,7 +35,7 @@ async test "repository deletion journals attachments and retries partial cleanup
       assert_false((row.last_error : String).is_empty())
       ignore(@db_test.retry_attachment_cleanup(pool))
     }
-    @fs.rmdir(path + ".tmp")
+    @fs.remove(path + ".tmp")
     cleanup_pending(pool, root)
     cleanup_pending(pool, root)
     assert_true(@db_test.attachment_garbage_count(pool) == 0)
@@ -55,7 +55,7 @@ async test "attachment cleanup survives restart and refuses traversal and storag
       let id = "a".repeat(64)
       let lock = open_attachment_storage_lock(root)
       lock.close()
-      @fs.write_file(storage_path(root, id), "persisted")
+      @fs.write_text(storage_path(root, id), "persisted")
       ignore(@db_test.enqueue_attachment_cleanup(pool, id))
       pool.close()
       let reopened = @database.open_configured_database(

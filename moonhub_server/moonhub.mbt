@@ -61,7 +61,7 @@ async fn parse_config(matches : @argparse.Matches) -> @web.Config {
       matches, "root-password-file",
     )
     is Some(path) {
-    @fs.read_file(path).text().trim().to_owned()
+    @fs.read_text(path).trim().to_owned()
   } else {
     single_value(matches, "root-password").unwrap_or("")
   }
@@ -99,7 +99,7 @@ async fn normalize_config(config : @web.Config) -> @web.Config {
 
 ///|
 async fn report_startup_error(message : String) -> Unit {
-  @stdio.stderr.write("moonhub: \{message}\n")
+  @stdio.stderr.text.write("moonhub: \{message}\n")
   @env.exit(1)
 }
 
@@ -180,7 +180,9 @@ async fn run_native_command(
         0
       } catch {
         _ => {
-          @stdio.stderr.write("moonhub: invalid blob storage configuration\n")
+          @stdio.stderr.text.write(
+            "moonhub: invalid blob storage configuration\n",
+          )
           2
         }
       }
@@ -196,18 +198,22 @@ async fn run_native_command(
         0
       } catch {
         _ => {
-          @stdio.stderr.write("moonhub: invalid workflow OIDC configuration\n")
+          @stdio.stderr.text.write(
+            "moonhub: invalid workflow OIDC configuration\n",
+          )
           2
         }
       }
     "runner" =>
       @runner_cli.execute_matches(options) catch {
         @runner.InvalidConfiguration(message) => {
-          @stdio.stderr.write("runner: \{message}\n")
+          @stdio.stderr.text.write("runner: \{message}\n")
           2
         }
         _ => {
-          @stdio.stderr.write("runner: execution failed or was interrupted\n")
+          @stdio.stderr.text.write(
+            "runner: execution failed or was interrupted\n",
+          )
           2
         }
       }
@@ -232,7 +238,7 @@ async fn run_native_command(
                 err.to_string()
               }
           }
-          @stdio.stderr.write("moonhub: \{message}\n")
+          @stdio.stderr.text.write("moonhub: \{message}\n")
           1
         }
       }
@@ -261,7 +267,7 @@ async fn main {
       return
     }
     Failed(err) => {
-      @stdio.stderr.write("moonhub_server: \{err}\n")
+      @stdio.stderr.text.write("moonhub_server: \{err}\n")
       @env.exit(2)
       return
     }

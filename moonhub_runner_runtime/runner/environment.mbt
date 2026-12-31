@@ -65,17 +65,20 @@ async fn check_runner_environment(labels : Array[String]) -> Unit {
     guard !@platform.windows() else {
       raise InvalidConfiguration("Linux distribution jobs require Linux")
     }
-    let release = @fs.read_file("/etc/os-release").text() catch { _ => "" }
-    let (code, arch) = @process.collect_output_merged(
+    let release = @fs.read_text("/etc/os-release") catch { _ => "" }
+    let arch_result = @process.run(
       "/usr/bin/uname",
       ["-m"],
       inherit_env=false,
       extra_env=@platform.environment(),
+      stdout=Collect,
+      stderr=DuplicateStdout,
     )
+    let code = arch_result.exit_code
     guard code == 0 else {
       raise InvalidConfiguration("cannot inspect runner architecture")
     }
-    validate_runner_environment(labels, release, arch.text())
+    validate_runner_environment(labels, release, arch_result.stdout_text())
   }
 }
 
@@ -102,7 +105,7 @@ pub async fn environment_probe(
       )
     }),
     os_release: if @platform.os() == "linux" {
-      @fs.read_file("/etc/os-release").text()
+      @fs.read_text("/etc/os-release")
     } else {
       ""
     },

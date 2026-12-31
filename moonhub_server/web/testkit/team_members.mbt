@@ -32,7 +32,7 @@ pub async fn post_member(
   suffix : String,
   scope : String,
   extra~ : String = "",
-) -> (@http.Response, String) {
+) -> (@http.ResponseHeader, String) {
   let csrf = @web_context.form_csrf_token(cookie.value, "\{scope}:\{team.id}")
   let body = if extra == "" {
     "csrf_token=\{csrf}"

@@ -46,7 +46,7 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
     )
     let response = c.oidc.oidc_token(id, grant.token, "sts.amazonaws.com")
     let jwt = artifact_test_string(response, "value")
-    let (code, output, _) = @process.collect_output(
+    let output_result = @process.run(
       "node",
       [
         "-e",
@@ -55,9 +55,12 @@ async test "OIDC signs verifiable JWTs from immutable snapshots with separate ma
         c.oidc.oidc_jwks().stringify(),
       ],
       inherit_env=false,
+      stdout=Collect,
+      stderr=Collect,
     )
+    let code = output_result.exit_code
     assert_eq(code, 0)
-    let claims = @json.parse(output.text())
+    let claims = @json.parse(output_result.stdout_text())
     assert_eq(artifact_test_string(claims, "iss"), "https://issuer.example")
     assert_eq(artifact_test_string(claims, "aud"), "sts.amazonaws.com")
     assert_eq(

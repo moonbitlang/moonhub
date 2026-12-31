@@ -64,7 +64,7 @@ async fn post_claim(
   environments : Array[String]?,
   capabilities : Array[String],
 ) -> @protocol.Assignment? {
-  let client = @http.Client(options.server)
+  let client = @http.ClientConnection(options.server)
   defer client.close()
   let request : @protocol.ClaimRequest = {
     assignment_version: @protocol.assignment_version,
@@ -75,14 +75,13 @@ async fn post_claim(
     request_id,
     attempt_token,
   }
-  let response = client.post(
-    "/-/runner-api/v1/claims",
-    ToJson::to_json(request).stringify(),
-    extra_headers={
+  let response = client
+    ..request(Post, "/-/runner-api/v1/claims", extra_headers={
       "Authorization": "Bearer " + provider_token,
       "Content-Type": "application/json",
-    },
-  )
+    })
+    ..write(@utf8.encode(ToJson::to_json(request).stringify()))
+    .end_request()
   guard response.code == 200 else {
     if response.code >= 500 || response.code == 429 {
       raise TransportFailure

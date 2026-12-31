@@ -131,7 +131,12 @@ async test "commit list timeout and cancellation reap the worker and return fore
           @async.WaitedTaskAlreadyCancelled => assert_eq(mode, "cancel")
           err => raise err
         }
-        let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+        let code = @process.run(
+            "kill",
+            ["-0", pid],
+            stdout=Collect,
+            stderr=Collect,
+          ).exit_code
         assert_true(code != 0)
         assert_true(history.front_slots.try_acquire())
         for _ in 0..<4 {

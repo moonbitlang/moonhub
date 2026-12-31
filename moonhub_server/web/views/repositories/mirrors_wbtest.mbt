@@ -283,7 +283,7 @@ async test "mirror creation and key rotation work without SSH import or trusted 
 async test "repository managers initialize and explicitly confirm a destination before enabling it" {
   @test_support.with_git_test_repo((root, _) => {
     let scanner = root + "/keyscan"
-    @fs.write_file(
+    @fs.write_text(
       scanner,
       "#!/bin/sh\nprintf '%s\\n' 'source.example " +
       @test_support.test_ssh_public_key +

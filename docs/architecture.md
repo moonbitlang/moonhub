@@ -470,7 +470,7 @@ Shared subscription rendering lives in `web/ui`.
 
 The two REST adapters are separate packages and cannot import each other,
 including in tests. `web/api/common` depends in production only on `domain`,
-Moonback, async and core. It takes callbacks for protocol error policy and
+Moonback and core (including `core/async`). It takes callbacks for protocol error policy and
 parameters for accepted authorization headers; credential acceptance, DTOs,
 error mapping and URL generation remain in each adapter. Response tracking
 prevents rewriting a response after its headers have been committed. Native

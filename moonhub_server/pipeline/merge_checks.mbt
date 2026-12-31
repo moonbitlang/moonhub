@@ -512,7 +512,7 @@ async fn validate_merge_check_rerun_refs(
 pub fn start_merge_checks_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {

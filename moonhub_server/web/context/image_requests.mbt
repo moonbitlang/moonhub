@@ -23,7 +23,7 @@ pub async fn read_bounded_body(req : @moonback.Request, limit : Int32) -> Bytes 
   @async.with_timeout(
     10000,
     () => {
-      while reader.read_some(max_len=65536) is Some(chunk) {
+      while reader.read() is Some(chunk) {
         size += chunk.length()
         guard size <= limit else {
           raise @domain.BadRequest(message="request body is too large")

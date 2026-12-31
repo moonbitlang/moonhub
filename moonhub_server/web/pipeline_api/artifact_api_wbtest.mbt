@@ -39,7 +39,7 @@ async fn with_artifact_http(
       let path = root + "/oidc.json"
       @test_support.create_oidc_config(
         path,
-        "http://127.0.0.1:" + listener.addr.port().to_string(),
+        "http://127.0.0.1:" + listener.local_addr().port.to_int().to_string(),
       )
       Some(@oidc.OidcIssuer::load(path, allow_http=true))
     } else {
@@ -147,7 +147,7 @@ async fn with_artifact_http(
     @async.with_task_group(group => {
       let server = group.spawn(() => app.serve(listener))
       defer server.cancel()
-      f(listener.addr.port(), c, pool, root, assignment, lease)
+      f(listener.local_addr().port.to_int(), c, pool, root, assignment, lease)
     })
   })
 }
@@ -179,7 +179,7 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
       )
       assert_eq(status, 200)
       let grant : @protocol.ArtifactRuntime = @json.from_json(granted)
-      let client = @http.Client(origin)
+      let client = @http.ClientConnection(origin)
       defer client.close()
       let endpoint = "/twirp/github.actions.results.api.v1.ArtifactService/"
       let request : Json = {
@@ -188,48 +188,60 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
         "name": "http",
         "version": 4,
       }
-      let bad = client.post(endpoint + "CreateArtifact", request.stringify(), extra_headers={
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + lease,
-      })
+      let bad = client
+        ..request(Post, endpoint + "CreateArtifact", extra_headers={
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + lease,
+        })
+        ..write(@utf8.encode(request.stringify()))
+        .end_request()
       assert_eq(bad.code, 401)
-      assert_true(client.read_all().json() is { "code": "unauthenticated", .. })
-      let response = client.post(
-        endpoint + "CreateArtifact",
-        request.stringify(),
-        extra_headers={
+      assert_true(
+        @json.parse(client.text.read_all()) is { "code": "unauthenticated", .. },
+      )
+      let response = client
+        ..request(Post, endpoint + "CreateArtifact", extra_headers={
           "Content-Type": "application/json",
           "Authorization": "Bearer " + grant.token,
-        },
-      )
+        })
+        ..write(@utf8.encode(request.stringify()))
+        .end_request()
       assert_eq(response.code, 200)
-      guard client.read_all().json() is { "signed_upload_url": String(url), .. } else {
+      guard @json.parse(client.text.read_all())
+        is { "signed_upload_url": String(url), .. } else {
         fail("missing upload URL")
       }
       let path = url.strip_prefix(origin).unwrap().to_owned()
       let metrics = @db_test.measure_transfer(pool, archive=false, chunks => {
-        let upload = client.put(
-          path + "&comp=block&blockid=YQ%3D%3D",
-          b"archive",
-        )
+        let upload = client
+          ..request(Put, path + "&comp=block&blockid=YQ%3D%3D")
+          ..write(b"archive")
+          .end_request()
         assert_eq(upload.code, 201)
         ignore(client.read_all())
         chunks.val += 1L
         let entries : Array[String] = ["<Latest>YQ==</Latest>"]
         for i = 1; i < 256; i = i + 1 {
           let block = "part" + i.to_string()
-          let staged = client.put(path + "&comp=block&blockid=" + block, b"x")
+          let staged = client
+            ..request(Put, path + "&comp=block&blockid=" + block)
+            ..write(b"x")
+            .end_request()
           assert_eq(staged.code, 201)
           ignore(client.read_all())
           chunks.val += 1L
           entries.push("<Latest>" + block + "</Latest>")
         }
-        let commit = client.put(
-          path + "&comp=blocklist",
-          "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>" +
-          entries.join("") +
-          "</BlockList>",
-        )
+        let commit = client
+          ..request(Put, path + "&comp=blocklist")
+          ..write(
+            @utf8.encode(
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>" +
+              entries.join("") +
+              "</BlockList>",
+            ),
+          )
+          .end_request()
         assert_eq(commit.code, 201)
         assert_true(commit.headers.get("etag") is Some(_))
         ignore(client.read_all())
@@ -241,7 +253,10 @@ async test "artifact HTTP mounts validate credentials Twirp fields and Azure blo
         assert_eq(m.checks, 4L * (m.chunks + 1L))
         assert_true(m.locks <= 2L * (m.chunks + 1L) + m.renewals + 1L)
       }
-      let oversized = client.put(path + "&comp=blocklist", " ".repeat(65537))
+      let oversized = client
+        ..request(Put, path + "&comp=blocklist")
+        ..write(@utf8.encode(" ".repeat(65537)))
+        .end_request()
       assert_eq(oversized.code, 413)
       ignore(client.read_all())
     })
@@ -291,7 +306,7 @@ async fn upstream_service_smoke(
   guard @env.get_env_vars().get(enabled) == Some("1") else { return }
   with_artifact_http((port, c, pool, repository_root, first, lease) => {
     let root = @fs.tmpdir(prefix="moonhub-artifact-upstream-")
-    defer @fs.rmdir(root, recursive=true)
+    defer @fs.remove(root, recursive=true)
     let origin = "http://127.0.0.1:\{port}"
     let script = @fs.realpath("../scripts/" + script_name)
     let phases = if rerun {
@@ -354,12 +369,12 @@ async fn upstream_service_smoke(
         "attempt_id": a.attempt_id,
         "server": origin,
       }
-      @fs.write_file(
+      @fs.write_text(
         directory + "/config.json",
         config.stringify(),
         permission=0o600,
       )
-      let (code, output) = @async.with_task_group(group => {
+      @async.with_task_group(group => {
         let heartbeat : @async.Task[Unit] = group.spawn(() => {
           for ;; {
             @async.sleep(5000)
@@ -367,16 +382,19 @@ async fn upstream_service_smoke(
           }
         })
         defer heartbeat.cancel()
-        @async.with_timeout(180000, () => {
-          @process.collect_output_merged("node", [
-            script,
-            directory + "/config.json",
-          ])
+        let result = @async.with_timeout(180000, () => {
+          @process.run(
+            "node",
+            [script, directory + "/config.json"],
+            stdout=Collect,
+            stderr=DuplicateStdout,
+          )
         })
+        let output = result.stdout_text()
+        assert_eq(result.exit_code, 0, msg=output)
+        assert_false(output.contains(grant.token))
+        assert_false(output.contains("http://moonhub.localhost/"))
       })
-      assert_eq(code, 0, msg=output.text())
-      assert_false(output.text().contains(grant.token))
-      assert_false(output.text().contains("http://moonhub.localhost/"))
       let failed = rerun && phase == "consume"
       let request : @protocol.StepRequest = {
         version: 1,
@@ -425,13 +443,32 @@ async fn upstream_service_smoke(
 
 ///|
 priv struct ArtifactTestWriter {
+  controller : @io.BinaryWriterController
   blocked : @async.Semaphore
   bytes : @buffer.Buffer
   stall : Bool
 }
 
 ///|
-impl @io.Writer for ArtifactTestWriter with fn write_once(
+impl @io.BinaryWriter for ArtifactTestWriter
+
+///|
+impl @io.BinaryWriterImpl for ArtifactTestWriter with fn name(_) {
+  "ArtifactTestWriter"
+}
+
+///|
+impl @io.BinaryWriterImpl for ArtifactTestWriter with fn get_controller(self) {
+  self.controller
+}
+
+///|
+impl @io.BinaryWriterImpl for ArtifactTestWriter with fn flush_partial_data(_) {
+  ()
+}
+
+///|
+impl @io.BinaryWriterImpl for ArtifactTestWriter with fn raw_write_impl(
   self,
   data,
   offset~,
@@ -447,12 +484,13 @@ impl @io.Writer for ArtifactTestWriter with fn write_once(
 ///|
 async test "artifact streams time out stalled writers and release transfer capacity" {
   let root = @fs.tmpdir(prefix="moonhub-artifact-stream-")
-  defer @fs.rmdir(root, recursive=true)
-  @fs.write_file(root + "/zip", b"archive")
+  defer @fs.remove(root, recursive=true)
+  @fs.write_binary(root + "/zip", b"archive")
   let file = @fs.open(root + "/zip", mode=ReadOnly)
   defer file.close()
   let transfers = @async.Semaphore(1)
   let writer : ArtifactTestWriter = {
+    controller: @io.BinaryWriterController(),
     blocked: @async.Semaphore(1, initial_value=0),
     bytes: @buffer.Buffer(),
     stall: true,
@@ -460,7 +498,7 @@ async test "artifact streams time out stalled writers and release transfer capac
   try
     with_artifact_transfer(transfers, () => (), _ => {
       @web_context.stream_artifact(
-        () => file.read_some(max_len=65536),
+        () => file.read(),
         writer,
         () => (),
         timeout_ms=10,
@@ -535,18 +573,19 @@ async test "artifact transfers bound queue waits and reauthorize before sending 
 ///|
 async test "artifact streams stop on authorization revocation before the next chunk" {
   let root = @fs.tmpdir(prefix="moonhub-artifact-revoke-stream-")
-  defer @fs.rmdir(root, recursive=true)
-  @fs.write_file(root + "/zip", Bytes::make(65537, 0x61))
+  defer @fs.remove(root, recursive=true)
+  @fs.write_binary(root + "/zip", Bytes::make(65537, 0x61))
   let file = @fs.open(root + "/zip", mode=ReadOnly)
   defer file.close()
   let writer : ArtifactTestWriter = {
+    controller: @io.BinaryWriterController(),
     blocked: @async.Semaphore(1),
     bytes: @buffer.Buffer(),
     stall: false,
   }
   let calls = Ref(0)
   try
-    @web_context.stream_artifact(() => file.read_some(max_len=65536), writer, () => {
+    @web_context.stream_artifact(() => file.read(), writer, () => {
       calls.val += 1
       if calls.val > 1 {
         raise @domain.Unauthorized(message="revoked")
@@ -586,15 +625,18 @@ async test "Cache HTTP authenticates RPCs handles single PUT replay and accepts 
       execution_id: "e".repeat(32),
       origin,
     })
-    let client = @http.Client(origin)
+    let client = @http.ClientConnection(origin)
     defer client.close()
     let endpoint = "/twirp/github.actions.results.api.v1.CacheService/"
     let payload : Json = { "key": "http-cache", "version": "v1" }
     assert_eq(
-      client.post(endpoint + "CreateCacheEntry", payload.stringify(), extra_headers={
+      client
+      ..request(Post, endpoint + "CreateCacheEntry", extra_headers={
         "Content-Type": "application/json",
         "Authorization": "Bearer " + lease,
-      }).code,
+      })
+      ..write(@utf8.encode(payload.stringify()))
+      .end_request().code,
       401,
     )
     ignore(client.read_all())
@@ -603,75 +645,104 @@ async test "Cache HTTP authenticates RPCs handles single PUT replay and accepts 
       "Authorization": "Bearer " + grant.token,
     }
     assert_eq(
-      client.post(
-        endpoint + "CreateCacheEntry",
-        payload.stringify(),
-        extra_headers=headers,
-      ).code,
+      client
+      ..request(Post, endpoint + "CreateCacheEntry", extra_headers=headers)
+      ..write(@utf8.encode(payload.stringify()))
+      .end_request().code,
       200,
     )
-    guard client.read_all().json() is { "signed_upload_url": String(url), .. } else {
+    guard @json.parse(client.text.read_all())
+      is { "signed_upload_url": String(url), .. } else {
       fail("missing upload capability")
     }
     let path = url.strip_prefix(origin).unwrap().to_owned()
-    assert_eq(client.put(path, b"single-body").code, 201)
-    ignore(client.read_all())
-    assert_eq(client.put(path, b"single-body").code, 201)
+    assert_eq(
+      client..request(Put, path)..write(b"single-body").end_request().code,
+      201,
+    )
     ignore(client.read_all())
     assert_eq(
-      client.post(
+      client..request(Put, path)..write(b"single-body").end_request().code,
+      201,
+    )
+    ignore(client.read_all())
+    assert_eq(
+      client
+      ..request(
+        Post,
         endpoint + "FinalizeCacheEntryUpload",
-        "{\"key\":\"http-cache\",\"version\":\"v1\",\"size_bytes\":\"11\"}",
         extra_headers=headers,
-      ).code,
+      )
+      ..write(
+        @utf8.encode(
+          "{\"key\":\"http-cache\",\"version\":\"v1\",\"size_bytes\":\"11\"}",
+        ),
+      )
+      .end_request().code,
       200,
     )
-    assert_true(client.read_all().json() is { "ok": true, .. })
+    assert_true(@json.parse(client.text.read_all()) is { "ok": true, .. })
     assert_eq(
-      client.post(
+      client
+      ..request(
+        Post,
         endpoint + "GetCacheEntryDownloadURL",
-        payload.stringify(),
         extra_headers=headers,
-      ).code,
+      )
+      ..write(@utf8.encode(payload.stringify()))
+      .end_request().code,
       200,
     )
-    guard client.read_all().json() is { "signed_download_url": String(url), .. } else {
+    guard @json.parse(client.text.read_all())
+      is { "signed_download_url": String(url), .. } else {
       fail("missing download capability")
     }
     assert_eq(
-      client.get(url.strip_prefix(origin).unwrap().to_owned()).code,
+      client
+      ..request(Get, url.strip_prefix(origin).unwrap().to_owned())
+      .end_request().code,
       200,
     )
-    assert_eq(client.read_all().text(), "single-body")
+    assert_eq(client.text.read_all(), "single-body")
     let second : Json = { "key": "block-cache", "version": "v1" }
     assert_eq(
-      client.post(
-        endpoint + "CreateCacheEntry",
-        second.stringify(),
-        extra_headers=headers,
-      ).code,
+      client
+      ..request(Post, endpoint + "CreateCacheEntry", extra_headers=headers)
+      ..write(@utf8.encode(second.stringify()))
+      .end_request().code,
       200,
     )
-    guard client.read_all().json() is { "signed_upload_url": String(url), .. } else {
+    guard @json.parse(client.text.read_all())
+      is { "signed_upload_url": String(url), .. } else {
       fail("missing block capability")
     }
     let path = url.strip_prefix(origin).unwrap().to_owned()
     let large = Bytes::make(9 * 1024 * 1024, b'z')
     assert_eq(
-      client.put(path + "&comp=block&blockid=YQ%3D%3D", large).code,
+      client
+      ..request(Put, path + "&comp=block&blockid=YQ%3D%3D")
+      ..write(large)
+      .end_request().code,
       201,
     )
     ignore(client.read_all())
     assert_eq(
-      client.put(path + "&comp=block&blockid=Yg%3D%3D", b"tail").code,
+      client
+      ..request(Put, path + "&comp=block&blockid=Yg%3D%3D")
+      ..write(b"tail")
+      .end_request().code,
       201,
     )
     ignore(client.read_all())
     assert_eq(
-      client.put(
-        path + "&comp=blocklist",
-        "<BlockList><Latest>YQ==</Latest><Latest>Yg==</Latest></BlockList>",
-      ).code,
+      client
+      ..request(Put, path + "&comp=blocklist")
+      ..write(
+        @utf8.encode(
+          "<BlockList><Latest>YQ==</Latest><Latest>Yg==</Latest></BlockList>",
+        ),
+      )
+      .end_request().code,
       201,
     )
     ignore(client.read_all())
@@ -682,14 +753,17 @@ async test "Cache HTTP authenticates RPCs handles single PUT replay and accepts 
       "size_bytes": size,
     }
     assert_eq(
-      client.post(
+      client
+      ..request(
+        Post,
         endpoint + "FinalizeCacheEntryUpload",
-        finalize.stringify(),
         extra_headers=headers,
-      ).code,
+      )
+      ..write(@utf8.encode(finalize.stringify()))
+      .end_request().code,
       200,
     )
-    assert_true(client.read_all().json() is { "ok": true, .. })
+    assert_true(@json.parse(client.text.read_all()) is { "ok": true, .. })
   })
 }
 
@@ -715,15 +789,17 @@ async test "artifact upload rejects an expired attempt with an otherwise valid c
     guard created is { "signed_upload_url": String(url), .. } else {
       fail("missing upload URL")
     }
-    let client = @http.Client(origin)
+    let client = @http.ClientConnection(origin)
     defer client.close()
     let path = url.strip_prefix(origin).unwrap().to_owned() +
       "&comp=block&blockid=YQ%3D%3D"
     now.val += @protocol.lease_ms - 1L
-    assert_eq(client.put(path, b"x").code, 201)
+    assert_eq(client..request(Put, path)..write(b"x").end_request().code, 201)
     ignore(client.read_all())
     now.val += 1L
-    assert_eq(client.put(path, b"y").code, 401)
-    assert_true(client.read_all().json() is { "code": "unauthenticated", .. })
+    assert_eq(client..request(Put, path)..write(b"y").end_request().code, 401)
+    assert_true(
+      @json.parse(client.text.read_all()) is { "code": "unauthenticated", .. },
+    )
   })
 }

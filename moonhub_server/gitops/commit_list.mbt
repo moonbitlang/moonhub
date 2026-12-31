@@ -68,9 +68,8 @@ async fn stream_commit_metadata(
   max_rows~ : Int32 = 50,
   byte_limit~ : Int32? = Some(2097152),
 ) -> Array[CommitInfo] {
+  let rows : Array[CommitInfo] = []
   @async.with_task_group(group => {
-    let (reader, output) = @process.read_from_process()
-    defer reader.close()
     let process = @process.spawn(
       group,
       command,
@@ -86,16 +85,18 @@ async fn stream_commit_metadata(
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_TERMINAL_PROMPT": "0",
       },
-      stdout=output,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stdout=Collect,
+      stderr=Discard,
     )
-    let rows : Array[CommitInfo] = []
+    let reader = process.stdout
+    group.add_defer(() => reader.close())
+
     let fields : Array[String] = []
     let bytes : Array[Byte] = []
     let mut discarded = false
     let mut incomplete_identity = false
     let mut remaining = byte_limit
-    while reader.read_some(max_len=8192) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       if remaining is Some(n) {
         guard chunk.length() <= n else {
           raise InternalFailure(details="Git commit list exceeds output limit")
@@ -157,6 +158,6 @@ async fn stream_commit_metadata(
     guard fields.is_empty() && bytes.is_empty() && !discarded else {
       raise InternalFailure(details="could not read commit metadata")
     }
-    rows
   })
+  rows
 }

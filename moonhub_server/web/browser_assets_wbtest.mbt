@@ -11,7 +11,7 @@ async test "serves browser assets from mounted assets app" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let html = @browser_test.rendered_commit_page(port)
     assert_false(html.contains("fonts.googleapis.com"))
     assert_false(html.contains("fonts.gstatic.com"))
@@ -81,7 +81,7 @@ async test "serves browser assets from configured absolute path" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let html = @browser_test.rendered_commit_page(port)
     let asset_path = @web_assets.vite_manifest_entry_path(
       @web_assets.load_entry_to_asset_path_map(

@@ -1,6 +1,6 @@
 ///|
 async fn assert_repository_tab_counts(
-  client : @http.Client,
+  client : @http.ClientConnection,
   path : String,
   cookie : @http.Cookie?,
   status : Int32,
@@ -14,8 +14,10 @@ async fn assert_repository_tab_counts(
     if spa {
       headers.set("Accept", "application/vnd.moonhub.page+json")
     }
-    let response = client.get(path, extra_headers=headers)
-    let body = client.read_all().text()
+    let response = client
+      ..request(Get, path, extra_headers=headers)
+      .end_request()
+    let body = client.text.read_all()
     assert_eq(response.code, status, msg=path)
     let nodes = if spa {
       let page : @spa.Page = @json.from_json(@json.parse(body))
@@ -97,7 +99,7 @@ async test "repository navigation counts all open rows independently of paginati
   @web_testkit.with_server(app_module, (port, pool, sessions) => {
     let alice = sessions.alice
     let bob = sessions.bob
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     let repo = "/alice/demo"
     assert_repository_tab_counts(client, repo, Some(alice), 200, Some((0, 0)))
@@ -126,7 +128,7 @@ async test "repository navigation counts all open rows independently of paginati
 async test "repository navigation refreshes counts after issue and pull request state changes" {
   @repo_test.with_repository_test_app(app_module, (port, pool, root, sessions) => {
     let alice = sessions.alice
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     let repo = "/alice/demo"
     let post = async fn(path : String, form : String) {

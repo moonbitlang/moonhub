@@ -227,13 +227,16 @@ async test "cross-site and oversized requests cannot add SSH keys" {
   @page_test.with_test_app(account_module, (port, pool, sessions) => {
     let alice = sessions.alice
     let token = @http_test.settings_form_token(port, alice)
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.post("/-/settings/ssh-keys", "csrf_token=\{token}", extra_headers={
-      "Cookie": "\{alice.name}=\{alice.value}",
-      "Sec-Fetch-Site": "cross-site",
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let response = client
+      ..request(Post, "/-/settings/ssh-keys", extra_headers={
+        "Cookie": "\{alice.name}=\{alice.value}",
+        "Sec-Fetch-Site": "cross-site",
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode("csrf_token=\{token}"))
+      .end_request()
     client.skip_response_body()
     assert_eq(response.code, 403)
     let (large, _) = @http_test.http_post_path_with_cookie(

@@ -136,7 +136,7 @@ pub async fn team_import_credentials(
       )
     }
   }
-  let allowed = @fs.read_file("\{directory}/allowed_hosts").text()
+  let allowed = @fs.read_text("\{directory}/allowed_hosts")
   let hosts : Array[String] = []
   for line in allowed.split("\n") {
     let line = line.trim()

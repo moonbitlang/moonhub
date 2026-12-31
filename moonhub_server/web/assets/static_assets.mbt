@@ -102,8 +102,8 @@ async fn send_static_asset(
       }
     }
   } catch {
-    @os_error.OSError(_) as err if err.is_ENOENT() => on_missing(req, res)
-    @os_error.OSError(_) as err if err.is_EACCES() => res.send_void(status=403)
+    @os_error.OsError(NotFound, ..) => on_missing(req, res)
+    @os_error.OsError(AccessDenied, ..) => res.send_void(status=403)
     _ => res.send_void(status=500)
   }
 }

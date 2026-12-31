@@ -36,7 +36,7 @@ async test "does not serve vite manifest as public asset" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let (get_response, _) = @http.get(
       "http://127.0.0.1:\{port}/assets/.vite/manifest.json",
     )

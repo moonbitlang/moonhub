@@ -74,7 +74,7 @@ async fn artifact_request_bytes(
   }
   let reader = req.body.reader()
   @async.with_timeout(30000, () => {
-    while reader.read_some(max_len=65536) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       guard bytes.length() + chunk.length() <= limit else {
         raise PayloadTooLarge
       }
@@ -190,7 +190,7 @@ pub let artifact_blob_module : @moonback.Module = Module(ctx => {
               "Cache-Control": "no-store",
             })
           })
-          writer.write("")
+          writer.write(b"")
         },
       )
     } catch {

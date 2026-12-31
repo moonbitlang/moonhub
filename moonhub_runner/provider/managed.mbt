@@ -259,7 +259,7 @@ async fn private_token(path : String) -> String {
     @fs.file_size(path) <= 256L else {
     raise InvalidConfiguration("Invalid token file.")
   }
-  let token = @fs.read_file(path).text().trim().to_owned()
+  let token = @fs.read_text(path).trim().to_owned()
   guard token.length() == 64 &&
     token.iter().all(c => c.is_ascii_digit() || (c >= 'a' && c <= 'f')) else {
     raise InvalidConfiguration("Invalid token.")
@@ -322,7 +322,7 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
     private_token(token_path)
   } else {
     let token = random_hex(32)
-    @fs.write_file(
+    @fs.write_text(
       token_path,
       token,
       create_mode=@fs.CreateNew,
@@ -333,7 +333,7 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
   let registered_path = options.state_dir + "/registered.json"
   if @fs.exists(registered_path) {
     let binding : RegistrationBinding = @json.from_json(
-      @json.parse(@fs.read_file(registered_path).text()),
+      @json.parse(@fs.read_text(registered_path)),
     )
     guard binding.server == options.base.server &&
       binding.name == options.name &&
@@ -377,7 +377,7 @@ pub async fn run_managed(options : ManagedOptions, macos? : MacOptions) -> Unit 
         None
       },
     }
-    @fs.write_file(
+    @fs.write_text(
       registered_path,
       ToJson::to_json(binding).stringify(),
       create_mode=@fs.CreateNew,

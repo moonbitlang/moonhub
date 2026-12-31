@@ -33,7 +33,7 @@ async fn spool_request(
     let output = directory + "/decoded"
     let file = @fs.open(input, mode=ReadOnly)
     defer file.close()
-    let decoder = @gzip.Decoder(file)
+    let decoder = @gzip.StreamDecoder(file)
     spool_body(decoder, output, limit) catch {
       BodyTooLarge as err => raise err
       err if @async.is_being_cancelled() => raise err
@@ -46,7 +46,11 @@ async fn spool_request(
 }
 
 ///|
-async fn spool_body(reader : &@io.Reader, path : String, limit : Int32) -> Unit {
+async fn spool_body(
+  reader : &@io.BinaryReader,
+  path : String,
+  limit : Int32,
+) -> Unit {
   let file = @fs.open(
     path,
     mode=WriteOnly,
@@ -55,11 +59,7 @@ async fn spool_body(reader : &@io.Reader, path : String, limit : Int32) -> Unit 
   )
   defer file.close()
   let mut size = 0
-  while @async.with_timeout(
-          30000,
-          () => reader.read_some(max_len=65536),
-          error=BodyTimedOut,
-        )
+  while @async.with_timeout(30000, () => reader.read(), error=BodyTimedOut)
         is Some(chunk) {
     size += chunk.length()
     guard size <= limit else { raise BodyTooLarge }
@@ -109,7 +109,7 @@ async fn receive_exchange(
   respond : async () -> &@moonback.WriteFlusher,
 ) -> Unit {
   let context = directory + "/context.json"
-  @fs.write_file(
+  @fs.write_text(
     context,
     ToJson::to_json(@git_transport.GitHttpContext::{
       token_hash: credential.token_hash,
@@ -118,12 +118,12 @@ async fn receive_exchange(
     }).stringify(),
     permission=0o600,
   )
-  @fs.write_file(
+  @fs.write_text(
     directory + "/pre-receive",
     "#!/bin/sh\nexec \"$MOONHUB_BIN\" git-http-hook \"$MOONHUB_GIT_HTTP_CONTEXT\" check\n",
     permission=0o700,
   )
-  @fs.write_file(
+  @fs.write_text(
     directory + "/reference-transaction",
     "#!/bin/sh\nexec \"$MOONHUB_BIN\" git-http-hook \"$MOONHUB_GIT_HTTP_CONTEXT\" \"$1\"\n",
     permission=0o700,
@@ -200,20 +200,23 @@ async fn git_exchange(
   }
   args.push(dir)
   @async.with_task_group(group => {
-    let (reader, output) = @process.read_from_process()
-    defer reader.close()
     let process = @process.spawn(
       group,
       "git",
       args,
       inherit_env=false,
       extra_env=env,
-      stdin=@process.redirect_from_file(input.unwrap_or("/dev/null")),
-      stdout=output,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stdin=match input {
+        Some(path) => FromFile(path)
+        None => Empty
+      },
+      stdout=Collect,
+      stderr=Discard,
       cancel_handler=@process.graceful_cancel(timeout=5000),
     )
-    let first = reader.read_some(max_len=65536)
+    let reader = process.stdout
+    group.add_defer(() => reader.close())
+    let first = reader.read()
     if first is None {
       guard process.wait() == 0 else { raise GitFailed }
     }
@@ -235,7 +238,7 @@ async fn git_exchange(
           writer.flush()
         }
       })
-      while reader.read_some(max_len=65536) is Some(chunk) {
+      while reader.read() is Some(chunk) {
         size += chunk.length().to_int64()
         guard !(source_limit is Some(limit) && size > limit) else {
           raise SourceTooLarge

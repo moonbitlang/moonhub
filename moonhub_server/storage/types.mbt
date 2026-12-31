@@ -53,12 +53,44 @@ pub(all) struct Part {
 
 ///|
 struct Reader {
-  next : async () -> Bytes?
+  input : &@io.BinaryReader
+  buffer : FixedArray[Byte]
+  timeout_ms : Int32?
+  mut remaining : Int64
+}
+
+///|
+// Each chunk can trigger an authorization query. Keep 64 KiB reads on
+// both backends and return a separate byte string that consumers may retain.
+fn Reader::Reader(
+  input : &@io.BinaryReader,
+  size : Int64,
+  timeout_ms? : Int32,
+) -> Reader {
+  {
+    input,
+    buffer: FixedArray::make(65536, b'\x00'),
+    timeout_ms,
+    remaining: size,
+  }
 }
 
 ///|
 pub async fn Reader::read(self : Reader) -> Bytes? {
-  (self.next)()
+  let n = match self.timeout_ms {
+    Some(ms) =>
+      @async.with_timeout(ms, () => self.input.read_into(self.buffer.mut_view()))
+    None => self.input.read_into(self.buffer.mut_view())
+  }
+  self.remaining -= n.to_int64()
+  guard self.remaining >= 0L && (n > 0 || self.remaining == 0L) else {
+    raise IntegrityFailure
+  }
+  if n == 0 {
+    None
+  } else {
+    Some(Bytes::from_array(self.buffer[:n]))
+  }
 }
 
 ///|

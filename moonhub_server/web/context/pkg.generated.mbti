@@ -13,9 +13,9 @@ import {
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/webhooks",
-  "moonbitlang/async/http",
-  "moonbitlang/async/io",
-  "moonbitlang/async/semaphore",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/io",
+  "moonbitlang/core/async/semaphore",
   "moonbitlang/core/json",
   "moonbitlang/moonback",
 }
@@ -145,7 +145,7 @@ pub fn session_cookie(String, secure? : Bool) -> @http.Cookie
 
 pub let session_cookie_name : String
 
-pub async fn stream_artifact(async () -> Bytes?, &@io.Writer, async () -> Unit, read_timeout_ms? : Int32, timeout_ms? : Int32) -> Unit
+pub async fn stream_artifact(async () -> Bytes?, &@io.BinaryWriter, async () -> Unit, read_timeout_ms? : Int32, timeout_ms? : Int32) -> Unit
 
 pub fn structured_diff_options(@moonback.Request) -> @moonhub_diff_protocol.Options raise
 

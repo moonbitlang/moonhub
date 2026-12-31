@@ -149,7 +149,7 @@ pub async fn mail_transport_from_db(
 ///|
 pub fn start_mail_worker(
   pool : @database.Database,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   let worker_id = mail_worker_id()
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
@@ -241,7 +241,7 @@ async fn deliver_email_to_file(
   let provider_message_id = "file-\{message.id}"
   let outbox_dir = @domain.trim_trailing_slash(outbox_dir)
   @fs.mkdir(outbox_dir, recursive=true) catch {
-    @os_error.OSError(_) => ()
+    @os_error.OsError(_, ..) => ()
     err => raise err
   }
   let path = "\{outbox_dir}/\{message.id}.eml"
@@ -250,7 +250,7 @@ async fn deliver_email_to_file(
     $|Subject: \{message.subject}
     $|
     $|\{message.body}
-  @fs.write_file(path, content, create_mode=CreateOrTruncate)
+  @fs.write_text(path, content, create_mode=CreateOrTruncate)
   provider_message_id
 }
 

@@ -114,7 +114,7 @@ test "Markdown references preserve inline code existing links images and escapes
 
 ///|
 async test "Markdown block references share context and fenced code stays literal" {
-  let buffer = PageBuffer::{ bytes: @buffer.Buffer(), }
+  let buffer = PageBuffer()
   let responder = @moonback.Responder((_, _) => {
     (buffer : &@moonback.WriteFlusher)
   })

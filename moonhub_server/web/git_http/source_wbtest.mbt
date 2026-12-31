@@ -65,9 +65,9 @@ async test "CI Git reruns fetch the original commit after the source branch move
         @base64.encode(@utf8.encode("x-access-token:" + grant.token))
       let url = "http://127.0.0.1:\{port}/-/ci-source/\{id}/alice/demo.git"
       let checkout = @fs.tmpdir(prefix="moonhub-pinned-rerun-")
-      defer @fs.rmdir(checkout, recursive=true)
-      assert_eq(@process.run("git", ["init", "--quiet", checkout]), 0)
-      let (code, output) = @process.collect_output_merged(
+      defer @fs.remove(checkout, recursive=true)
+      assert_eq(@process.run("git", ["init", "--quiet", checkout]).exit_code, 0)
+      let output_result = @process.run(
         "git",
         ["-C", checkout, "fetch", "--depth=1", "--no-tags", url, sha],
         extra_env={
@@ -75,8 +75,11 @@ async test "CI Git reruns fetch the original commit after the source branch move
           "GIT_CONFIG_KEY_0": "http.extraHeader",
           "GIT_CONFIG_VALUE_0": "Authorization: " + auth,
         },
+        stdout=Collect,
+        stderr=DuplicateStdout,
       )
-      assert_eq(code, 0, msg=output.text())
+      let code = output_result.exit_code
+      assert_eq(code, 0, msg=output_result.stdout_text())
       assert_eq(
         @gitops.merge_git(checkout + "/.git", ["rev-parse", "FETCH_HEAD"]).trim(),
         sha,

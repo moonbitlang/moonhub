@@ -29,7 +29,7 @@ async test "HTTP error boundary hides internal diagnostics and preserves public 
               output=@http_test.private_error_test_detail,
             )
           "filesystem" =>
-            ignore(@fs.read_file("/private-diagnostic-sentinel/missing"))
+            ignore(@fs.read_text("/private-diagnostic-sentinel/missing"))
           "unknown" => fail(@http_test.private_error_test_detail)
           "bad-request" => raise @domain.BadRequest(message="invalid input")
           "unauthorized" => raise @domain.Unauthorized(message="login required")
@@ -52,7 +52,7 @@ async test "HTTP error boundary hides internal diagnostics and preserves public 
     let listener = @moonback.listen(port=0)
     let server = group.spawn(() => app.serve(listener))
     defer server.cancel()
-    let port = listener.addr.port()
+    let port = listener.local_addr().port.to_int()
     for
       kind in [
         "query", "type", "closed", "git", "command", "filesystem", "unknown",

@@ -103,7 +103,7 @@ test('the checked tree must contain exactly the generated CLI version, even if t
       });
       git('read-tree', synced);
     }
-    fs.appendFileSync(manifest, 'import { "moonbitlang/async@0.22.9" }\n');
+    fs.appendFileSync(manifest, 'import { "moonbitlang/x@0.5.9" }\n');
     git('add', 'moonhub/moon.mod');
     assert.deepEqual(classifyDiff(base, git('write-tree'), run), {
       linux: true, postgres: true, frontend: true, windows: true, mooncakes: true,

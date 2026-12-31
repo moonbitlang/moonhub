@@ -119,7 +119,7 @@ async fn exchange_api(
       30000
     },
     () => {
-      let client = @http.Client(server)
+      let client = @http.ClientConnection(server)
       defer client.close()
       let headers : @http.Headers = {
         "Authorization": "Bearer " + token,
@@ -178,7 +178,7 @@ async fn request_oauth_json(
   @async.with_timeout(
     30000,
     () => {
-      let client = @http.Client(server)
+      let client = @http.ClientConnection(server)
       defer client.close()
       let headers : @http.Headers = {
         "Content-Type": "application/json",

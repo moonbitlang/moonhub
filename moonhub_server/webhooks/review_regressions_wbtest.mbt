@@ -23,7 +23,7 @@ async test "informational responses preserve final status across response bounda
     ] {
     let reader = @io.MemoryReader(writer => {
       for chunk in chunks {
-        writer.write(chunk)
+        writer.write(@utf8.encode(chunk))
         @async.pause()
       }
     })
@@ -45,7 +45,7 @@ async test "informational responses retain cumulative limits and reject invalid 
       "\r\n\r\n").repeat(2) +
       "HTTP/1.1 204 No Content\r\n\r\n",
     ] {
-    let reader = @io.MemoryReader(writer => writer.write(response))
+    let reader = @io.MemoryReader(writer => writer.write(@utf8.encode(response)))
     defer reader.close()
     try ignore(read_response_status(reader)) catch {
       Rejected => ()
@@ -55,7 +55,7 @@ async test "informational responses retain cumulative limits and reject invalid 
     }
   }
   let reader = @io.MemoryReader(writer => {
-    writer.write("HTTP/1.1 103 Early Hints\r\n\r\n")
+    writer.write(b"HTTP/1.1 103 Early Hints\r\n\r\n")
     @async.sleep(1000)
   })
   defer reader.close()
@@ -81,13 +81,13 @@ async test "delivery records final success after actual informational HTTP respo
     @async.with_task_group(group => {
       let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
-      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      let origin = "http://127.0.0.1:\{server.local_addr().port.to_int()}"
       group.spawn_bg(no_wait=true, () => {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         defer conn.close()
-        ignore(conn.read_some(max_len=4096))
-        @io.Writer::write(
-          conn, "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n",
+        ignore(conn.read())
+        @io.BinaryWriter::write(
+          conn, b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n",
         )
       })
       let actor = @identity.active_user_by_name(pool, "alice")
@@ -178,7 +178,7 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
     @async.with_task_group(group => {
       let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
-      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      let origin = "http://127.0.0.1:\{server.local_addr().port.to_int()}"
       let policy = Policy::new(allowed_origins=[origin])
       let actor = @identity.active_user_by_name(pool, "alice")
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -196,8 +196,8 @@ async test "manual redelivery restarts backoff while retaining cumulative attemp
       )
       let mut code = 503
       group.spawn_bg(no_wait=true, () => {
-        server.run_forever((_, body, conn) => {
-          ignore(body.read_all())
+        server.run_forever((_, conn) => {
+          ignore(conn.read_all())
           conn.send_response(code, "Fixture", extra_headers={
             "Content-Length": "0",
           })

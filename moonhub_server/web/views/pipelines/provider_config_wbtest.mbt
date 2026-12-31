@@ -51,7 +51,7 @@ async test "worker display separates terminal history without hiding unfinished 
     let listener = @moonback.listen(port=0)
     let serving = group.spawn(() => app.serve(listener))
     defer serving.cancel()
-    let port = listener.addr.port()
+    let port = listener.local_addr().port.to_int()
     let (_, empty) = @http_test.http_get_path(port, "/empty")
     assert_true(empty.contains("Current workers (0)"))
     assert_true(empty.contains("No current workers."))

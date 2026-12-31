@@ -4,7 +4,7 @@ import {
   "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_shared_types" @core,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/attachments",
   "hackwaly/moonhub_domain" @domain,
@@ -15,7 +15,7 @@ import {
 }
 
 import {
-  "moonbitlang/async/fs",
+  "moonbitlang/core/async/fs",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"

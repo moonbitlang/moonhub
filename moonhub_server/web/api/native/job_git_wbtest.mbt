@@ -63,9 +63,10 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
       for prefix in ["/-/api/v1"] {
         @async.with_task_group(group => {
           let (stdin, writer) = @process.write_to_process()
+          defer stdin.close()
           defer writer.close()
           group.spawn_bg(() => {
-            writer.write(
+            writer.text.write(
               (
                 {
                   "port": port,
@@ -77,13 +78,18 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
             )
             writer.close()
           })
-          let (code, stdout, stderr) = @process.collect_output(
+          let stdout_result = @process.run(
             "node",
             ["../scripts/job-git-smoke.mjs"],
-            stdin~,
+            stdin=Shared(stdin),
+            stdout=Collect,
+            stderr=Collect,
           )
-          assert_eq(code, 0, msg=stderr.text())
-          assert_true(stdout.text().contains("JOB_GIT_PUSH_AND_POLICY_OK"))
+          let code = stdout_result.exit_code
+          assert_eq(code, 0, msg=stdout_result.stderr_text())
+          assert_true(
+            stdout_result.stdout_text().contains("JOB_GIT_PUSH_AND_POLICY_OK"),
+          )
         })
       }
       assert_eq((@db_test.ref_event_total(pool) : Int64), 0L)
@@ -110,9 +116,10 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
       )
       @async.with_task_group(group => {
         let (stdin, writer) = @process.write_to_process()
+        defer stdin.close()
         defer writer.close()
         group.spawn_bg(() => {
-          writer.write(
+          writer.text.write(
             (
               {
                 "port": port,
@@ -125,12 +132,15 @@ async test "job Git smart HTTP pushes obey protected refs live scope and nonrecu
           )
           writer.close()
         })
-        let (code, _, stderr) = @process.collect_output(
+        let stderr_result = @process.run(
           "node",
           ["../scripts/job-git-smoke.mjs"],
-          stdin~,
+          stdin=Shared(stdin),
+          stdout=Collect,
+          stderr=Collect,
         )
-        assert_eq(code, 0, msg=stderr.text())
+        let code = stderr_result.exit_code
+        assert_eq(code, 0, msg=stderr_result.stderr_text())
       })
       let read_workflow = @test_support.single_job_workflow +
         "\npermissions: {contents: read}"

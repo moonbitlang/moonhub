@@ -1,7 +1,7 @@
 ///|
 pub async fn stream_artifact(
   read : async () -> Bytes?,
-  writer : &@io.Writer,
+  writer : &@io.BinaryWriter,
   authorize : async () -> Unit,
   read_timeout_ms? : Int32,
   timeout_ms~ : Int32 = 30000,

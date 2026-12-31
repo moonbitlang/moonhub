@@ -133,7 +133,7 @@ async fn Runtime::execute_action_step(
     phase,
   )
   let filename = scratch + "/action-\{index}.json"
-  @fs.write_file(
+  @fs.write_text(
     filename,
     ToJson::to_json(config).stringify(),
     create_mode=CreateNew,
@@ -157,7 +157,7 @@ async fn Runtime::execute_action_runtime(
   secrets : Map[String, String],
 ) -> Int32 {
   let script = filename + ".sh"
-  @fs.write_file(
+  @fs.write_text(
     script,
     if @platform.windows() {
       (
@@ -307,7 +307,7 @@ async fn Runtime::execute_action_posts(
   let timeout = Int64::min(self.deadline - monotonic_ms(), 2147483647L).to_int()
   let config = self.action_config(failed, scratch + "/job-outputs.json", Post)
   let filename = scratch + "/post.json"
-  @fs.write_file(
+  @fs.write_text(
     filename,
     ToJson::to_json(config).stringify(),
     create_mode=CreateNew,
@@ -338,7 +338,7 @@ async fn Runtime::cleanup_containers(self : Runtime) -> Int32 {
       [base.to_owned() + "containers.mjs", "cleanup", self.execution_id],
       inherit_env=false,
       extra_env=@platform.environment(),
-    )
+    ).exit_code
   })
 }
 
@@ -359,8 +359,8 @@ async fn Runtime::read_action_result(
     return None
   }
   let reports = self.assignment.job.reports
-  let file = @fs.read_file(filename)
-  guard file.binary().length() <=
+  let file = @fs.read_binary(filename)
+  guard file.length() <=
     (if reports {
       @protocol.report_max_envelope_bytes
     } else if post {
@@ -370,7 +370,11 @@ async fn Runtime::read_action_result(
     }) else {
     raise InvalidResponse
   }
-  let result = ActionResult::decode(@json.parse(file.text()), post~, reports~)
+  let result = ActionResult::decode(
+    @json.parse(@utf8.decode(file)),
+    post~,
+    reports~,
+  )
   if result.report is Some(report) {
     ignore(
       self.request(

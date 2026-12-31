@@ -19,7 +19,7 @@ async test "reset mail delivers through SMTP and removes the delivered code from
       })
       let config = @transport.SmtpConfig::new(
         "127.0.0.1",
-        server.addr.port(),
+        server.local_addr().port.to_int(),
         auth=Plain("smtp-user", "smtp-password"),
       )
       assert_true(

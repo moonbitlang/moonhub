@@ -29,29 +29,37 @@ async test "release browser pages escape text enforce CSRF and stream authorized
         }
       },
     )
-    let client = @http.Client("http://127.0.0.1:" + port.to_string())
+    let client = @http.ClientConnection("http://127.0.0.1:" + port.to_string())
     defer client.close()
     let route = "/alice/demo/releases/" + release.id.to_string()
-    let response = client.get(route, extra_headers={
-      "Cookie": cookie.name + "=" + cookie.value,
-    })
+    let response = client
+      ..request(Get, route, extra_headers={
+        "Cookie": cookie.name + "=" + cookie.value,
+      })
+      .end_request()
     assert_eq(response.code, 200)
-    let html = client.read_all().text()
+    let html = client.text.read_all()
     assert_true(
       html.contains("&lt;script&gt;") &&
       !html.contains("<script>alert(1)</script>"),
     )
     let csrf = @http_test.extract_attr(html, "name=\"csrf_token\"", "value=\"")
-    let denied = client.post(route + "/publish", "csrf_token=wrong", extra_headers={
-      "Cookie": cookie.name + "=" + cookie.value,
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let denied = client
+      ..request(Post, route + "/publish", extra_headers={
+        "Cookie": cookie.name + "=" + cookie.value,
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode("csrf_token=wrong"))
+      .end_request()
     assert_eq(denied.code, 403)
     ignore(client.read_all())
-    let published = client.post(route + "/publish", "csrf_token=" + csrf, extra_headers={
-      "Cookie": cookie.name + "=" + cookie.value,
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let published = client
+      ..request(Post, route + "/publish", extra_headers={
+        "Cookie": cookie.name + "=" + cookie.value,
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode("csrf_token=" + csrf))
+      .end_request()
     assert_eq(published.code, 303)
     ignore(client.read_all())
     let events = @runtime.list_trigger_events(pool, actor, repo)
@@ -59,22 +67,28 @@ async test "release browser pages escape text enforce CSRF and stream authorized
     assert_eq(events[0].reference, "refs/tags/v4.0.0")
     assert_eq(events[0].state, "ready")
     ignore(@db_test.make_repository_public(pool))
-    let download = client.get(
-      "/alice/demo/releases/assets/" + asset.id.to_string() + "/download",
-    )
+    let download = client
+      ..request(
+        Get,
+        "/alice/demo/releases/assets/" + asset.id.to_string() + "/download",
+      )
+      .end_request()
     assert_eq(download.code, 200)
     assert_eq(download.headers.get("x-content-type-options"), Some("nosniff"))
     assert_true(
       download.headers.get("content-disposition").unwrap().contains("%22"),
     )
-    assert_eq(client.read_all().binary(), b"download payload")
+    assert_eq(client.read_all(), b"download payload")
     ignore(@db_test.make_repository_private(pool))
     assert_eq(
-      client.get(
+      client
+      ..request(
+        Get,
         "/api/v3/repos/alice/demo/release-assets/" +
         asset.id.to_string() +
         "/download",
-      ).code,
+      )
+      .end_request().code,
       404,
     )
     ignore(client.read_all())

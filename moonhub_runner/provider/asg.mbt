@@ -99,7 +99,7 @@ async fn reconcile_group(
           !macos_cleanup_expired(options, instance.id, now) {
           continue
         }
-        @fs.write_file(
+        @fs.write_text(
           options.state_dir + "/" + instance.id + ".ci-retire",
           "retire",
           permission=0o600,
@@ -194,7 +194,7 @@ async fn cleanup_retired_ci(
     let receipt = options.state_dir + "/" + id + ".ci-volumes"
     if @fs.exists(receipt) {
       let volumes : Array[String] = @json.from_json(
-        @json.parse(@fs.read_file(receipt).text()),
+        @json.parse(@fs.read_text(receipt)),
       )
       let present = aws_request(options, [
         "ec2",

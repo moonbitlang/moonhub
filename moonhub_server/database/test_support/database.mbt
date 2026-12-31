@@ -59,7 +59,7 @@ async fn ensure_template(
     })
     let file = dir + "/template.json"
     config["database"] = Json::string("moonhub_fixture")
-    @fs.write_file(file, Json::object(config).stringify(), permission=0o600)
+    @fs.write_text(file, Json::object(config).stringify(), permission=0o600)
     @async.with_task_group(group => {
       let db = @database.open_configured_database(
         group,
@@ -83,8 +83,8 @@ async fn ensure_template(
 ///|
 /// The private config follows child Git hooks and reopened connections.
 /// Raw configs default to empty namespaces for schema tests.
-pub async fn[G] test_database_config(
-  group : @async.TaskGroup[G],
+pub async fn test_database_config(
+  group : @async.TaskGroup,
   initialized~ : Bool = false,
 ) -> String {
   let generate_name_sql =
@@ -94,11 +94,11 @@ pub async fn[G] test_database_config(
     !path.is_empty() else {
     fail("set MOONHUB_TEST_POSTGRES_CONFIG to a disposable PostgreSQL database")
   }
-  guard @json.parse(@fs.read_file(path).text()) is Object(config) else {
+  guard @json.parse(@fs.read_text(path)) is Object(config) else {
     fail("invalid test database configuration")
   }
   let dir = @fs.tmpdir(prefix="moonhub-db-test-")
-  group.add_defer(() => @fs.rmdir(dir, recursive=true))
+  group.add_defer(() => @fs.remove(dir, recursive=true))
   let admin = @database.open_configured_database(
     group,
     postgres_config=path,
@@ -158,13 +158,13 @@ pub async fn[G] test_database_config(
     name,
   )
   let file = dir + "/postgres.json"
-  @fs.write_file(file, Json::object(config).stringify(), permission=0o600)
+  @fs.write_text(file, Json::object(config).stringify(), permission=0o600)
   file
 }
 
 ///|
-pub async fn[G] open_test_database(
-  group : @async.TaskGroup[G],
+pub async fn open_test_database(
+  group : @async.TaskGroup,
   connections~ : Int32 = 8,
   fresh~ : Bool = false,
 ) -> @database.Database {
@@ -190,7 +190,7 @@ pub async fn install_legacy_schema(pool : @database.Database) -> Unit {
   for name in ["schema", "time", "objects"] {
     let file = "db/postgres/" + name + ".sql"
     let path = if @fs.exists(file) { file } else { "../" + file }
-    pool.batch_execute(@fs.read_file(path).text())
+    pool.batch_execute(@fs.read_text(path))
   }
 }
 
@@ -261,7 +261,7 @@ pub async fn fixture_pr_evidence(pool : @database.Database) -> String {
   } else {
     "../db/postgres/"
   }
-  let sql = @fs.read_file(dir + "preflight-87-to-88.sql").text()
+  let sql = @fs.read_text(dir + "preflight-87-to-88.sql")
   guard sql.split_once("-- BEGIN FROZEN INVENTORY") is Some((_, rest)) &&
     rest.split_once("-- END FROZEN INVENTORY") is Some((rows, _)) else {
     fail("missing inventory SQL")
@@ -269,7 +269,7 @@ pub async fn fixture_pr_evidence(pool : @database.Database) -> String {
   let query = "WITH pr_inventory AS (" +
     rows.trim().trim_end(chars=";").to_owned() +
     ") " +
-    @fs.read_file(dir + "pr-inventory-identity.sql").text()
+    @fs.read_text(dir + "pr-inventory-identity.sql")
   let identity : String = pool.query_one(query).get_name("identity")
   guard @json.parse(identity) is Object(fields) else {
     fail("invalid inventory")

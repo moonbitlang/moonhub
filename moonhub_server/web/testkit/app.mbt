@@ -2,8 +2,8 @@
 pub let test_repo_root : String = "../testdata/repos"
 
 ///|
-pub async fn[G] test_app_config(
-  group : @async.TaskGroup[G],
+pub async fn test_app_config(
+  group : @async.TaskGroup,
   repo_root~ : String = test_repo_root,
   assets_root~ : String = @http_test.test_assets_root,
 ) -> @moonback.Config {
@@ -56,7 +56,7 @@ pub async fn with_server(
     })
     let listener = @moonback.listen(port=0)
     defer listener.close()
-    let port = listener.addr.port()
+    let port = listener.local_addr().port.to_int()
     let custom = configure(port)
     custom.push(@moonback.Config::custom(@web_context.config_root, repo_root))
     custom.push(

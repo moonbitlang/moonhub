@@ -5,10 +5,10 @@ import {
   "hackwaly/moonhub_runner_runtime/runner/platform",
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
-  "moonbitlang/async",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/process",
-  "moonbitlang/async/http",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/http",
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
@@ -16,7 +16,7 @@ import {
 
 import {
   "hackwaly/moonhub_runner_runtime/test_support",
-  "moonbitlang/async/socket",
+  "moonbitlang/core/async/socket",
 } for "wbtest"
 
 supported_targets = "native"

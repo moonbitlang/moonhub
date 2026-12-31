@@ -78,7 +78,7 @@ async fn mirror_fixture(
       ssh_command: wrapper,
       allowed_hosts: ["source.example", "different.example"],
     }
-    @fs.write_file(
+    @fs.write_text(
       config.ssh_command,
       "#!/bin/sh\nexec git receive-pack '\{remote}'\n",
       permission=0o700,
@@ -410,7 +410,7 @@ async test "empty source prunes final refs and failed workers exhaust retry budg
     push_mirror_action(pool, root, actor, repo, id, 1L, "sync")
     assert_true(sync_next_mirror(pool, root, config))
     assert_eq(mirror_refs(remote), "")
-    @fs.write_file(
+    @fs.write_text(
       config.ssh_command,
       "#!/bin/sh\nprintf 'sensitive diagnostic' >&2\nexit 1\n",
       permission=0o700,
@@ -459,7 +459,7 @@ async test "updates arriving during a mirror transfer stay queued and source wri
     )
     let marker = root + "/transfer-started"
     let release = root + "/transfer-release"
-    @fs.write_file(
+    @fs.write_text(
       config.ssh_command,
       "#!/bin/sh\ntouch '\{marker}'\nwhile [ ! -f '\{release}' ]; do sleep 0.05; done\nexec git receive-pack '\{remote}'\n",
       permission=0o700,
@@ -503,7 +503,7 @@ async test "updates arriving during a mirror transfer stay queued and source wri
           )
         },
       )
-      @fs.write_file(release, "")
+      @fs.write_text(release, "")
       assert_true(transfer.wait())
     })
     assert_eq(push_mirrors(pool, actor, repo)[0].status, "pending")
@@ -551,27 +551,27 @@ async test "mirror keys are independent durable rotated with versions and cleane
     assert_false(public_key == mirrors[1].public_key)
     let path = root + "/last-identity-path"
     let expected = root + "/expected-public-key"
-    @fs.write_file(expected, public_key.split(" ").take(2).join(" "))
-    @fs.write_file(
+    @fs.write_text(expected, public_key.split(" ").take(2).join(" "))
+    @fs.write_text(
       config.ssh_command,
       "#!/bin/sh\nset -eu\nactual=$(/usr/bin/ssh-keygen -y -f \"$MOONHUB_MIRROR_IDENTITY\" | cut -d ' ' -f 1-2)\ntest \"$actual\" = \"$(cat '\{expected}')\"\nprintf '%s' \"$MOONHUB_MIRROR_IDENTITY\" > '\{path}'\nexec git receive-pack '\{root}/remote.git'\n",
       permission=0o700,
     )
     assert_true(sync_next_mirror(pool, root, config))
     assert_eq(push_mirrors(pool, actor, repo)[0].status, "succeeded")
-    assert_false(@fs.exists(@fs.read_file(path).text()))
+    assert_false(@fs.exists(@fs.read_text(path)))
     assert_false(
       @fs.readdir(root + "/.mirrors").any(name => name.has_prefix("key-")),
     )
     // The same cleanup must run when the SSH process fails.
-    @fs.write_file(
+    @fs.write_text(
       config.ssh_command,
       "#!/bin/sh\nprintf '%s' \"$MOONHUB_MIRROR_IDENTITY\" > '\{path}'\nexit 1\n",
       permission=0o700,
     )
     push_mirror_action(pool, root, actor, repo, first, 1L, "sync")
     assert_true(sync_next_mirror(pool, root, config))
-    assert_false(@fs.exists(@fs.read_file(path).text()))
+    assert_false(@fs.exists(@fs.read_text(path)))
     ignore(
       save_fixture_mirror(
         pool,
@@ -693,15 +693,15 @@ async test "mirror trust is scoped versioned and temporary host files are cleane
     }
     let observed = root + "/host-path"
     let expected = root + "/expected-hosts"
-    @fs.write_file(expected, "source.example " + key + "\n")
-    @fs.write_file(
+    @fs.write_text(expected, "source.example " + key + "\n")
+    @fs.write_text(
       config.ssh_command,
       "#!/bin/sh\nset -eu\ntest -f \"$MOONHUB_MIRROR_IDENTITY\"\ncat \"$MOONHUB_MIRROR_KNOWN_HOSTS\" | cmp - '\{expected}'\nprintf '%s' \"$MOONHUB_MIRROR_KNOWN_HOSTS\" > '\{observed}'\nexec git receive-pack '\{remote}'\n",
       permission=0o700,
     )
     assert_true(sync_next_mirror(pool, root, config))
     assert_eq(push_mirrors(pool, actor, repo)[0].status, "succeeded")
-    assert_false(@fs.exists(@fs.read_file(observed).text()))
+    assert_false(@fs.exists(@fs.read_text(observed)))
     ignore(
       save_fixture_mirror(
         pool, root, actor, repo, id, 1L, "git@source.example:org/demo.git", false,

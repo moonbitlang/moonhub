@@ -80,7 +80,7 @@ async test "queued local imports keep source identity across public address chan
       root,
       "\{root}/alice/demo.git",
     )
-    @fs.write_file(
+    @fs.write_text(
       "\{config.credentials_root}/alice/allowed_hosts",
       "ssh:2222\n",
       permission=0o600,

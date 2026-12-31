@@ -30,24 +30,27 @@ async test "webhook API enforces manager permissions and never returns secrets" 
       is { "items": [], .. },
     )
     let base = "http://127.0.0.1:\{port}"
-    let client = @http.Client(base)
+    let client = @http.ClientConnection(base)
     defer client.close()
-    let response = client.post(
-      "/-/api/v1/repos/alice/demo/hooks",
-      (
-        {
-          "url": "https://example.com/hook",
-          "secret": "0123456789abcdef",
-          "events": ["review", "push", "review"],
-          "active": true,
-        } : Json).stringify(),
-      extra_headers={
+    let response = client
+      ..request(Post, "/-/api/v1/repos/alice/demo/hooks", extra_headers={
         "Authorization": "Bearer " + token,
         "Content-Type": "application/json",
-      },
-    )
+      })
+      ..write(
+        @utf8.encode(
+          (
+            {
+              "url": "https://example.com/hook",
+              "secret": "0123456789abcdef",
+              "events": ["review", "push", "review"],
+              "active": true,
+            } : Json).stringify(),
+        ),
+      )
+      .end_request()
     assert_eq(response.code, 200)
-    let body = client.read_all().text()
+    let body = client.text.read_all()
     assert_false(body.contains("0123456789abcdef"))
     assert_true(body.contains("example.com"))
     assert_true(
@@ -90,24 +93,25 @@ async test "webhook API enforces manager permissions and never returns secrets" 
       ).0,
       200,
     )
-    let client = @http.Client(base)
+    let client = @http.ClientConnection(base)
     defer client.close()
-    let response = client.post(
-      "/-/api/v1/repos/alice/demo/hooks/1/ping",
-      "{}",
-      extra_headers={
+    let response = client
+      ..request(Post, "/-/api/v1/repos/alice/demo/hooks/1/ping", extra_headers={
         "Authorization": "Bearer " + read,
         "Content-Type": "application/json",
-      },
-    )
+      })
+      ..write(@utf8.encode("{}"))
+      .end_request()
     assert_eq(response.code, 403)
     ignore(client.read_all())
-    let client = @http.Client(base)
+    let client = @http.ClientConnection(base)
     defer client.close()
-    let response = client.get("/-/api/v1/repos/alice/demo/hooks/1/deliveries", extra_headers={
-      "Authorization": "Bearer " + read,
-    })
+    let response = client
+      ..request(Get, "/-/api/v1/repos/alice/demo/hooks/1/deliveries", extra_headers={
+        "Authorization": "Bearer " + read,
+      })
+      .end_request()
     assert_eq(response.code, 200)
-    assert_false(client.read_all().text().contains("0123456789abcdef"))
+    assert_false(client.text.read_all().contains("0123456789abcdef"))
   })
 }

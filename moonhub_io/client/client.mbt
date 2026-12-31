@@ -68,10 +68,10 @@ pub fn validate_origin(
 
 ///|
 /// Returns None on overflow. Transport errors propagate to the caller.
-pub async fn read_limited(reader : &@io.Reader, limit : Int32) -> Bytes? {
+pub async fn read_limited(reader : &@io.BinaryReader, limit : Int32) -> Bytes? {
   guard limit >= 0 else { return None }
   let bytes = @buffer.Buffer()
-  while reader.read_some(max_len=8192) is Some(chunk) {
+  while reader.read() is Some(chunk) {
     guard chunk.length() <= limit - bytes.length() else { return None }
     bytes.write_bytesview(chunk[:])
   }

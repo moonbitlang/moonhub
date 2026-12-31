@@ -81,7 +81,7 @@ pub async fn cleanup_deleted_repositories(
         "\{root}/.mirrors"
       }
       let parent_kind = Some(@fs.kind(parent, follow_symlink=false)) catch {
-        @os_error.OSError(_) as err if err.is_ENOENT() => None
+        @os_error.OsError(NotFound, ..) => None
         err => raise err
       }
       guard parent_kind is (None | Some(Directory)) else {
@@ -94,14 +94,14 @@ pub async fn cleanup_deleted_repositories(
       }
       let path = "\{root}/\{relative}"
       let target_kind = Some(@fs.kind(path, follow_symlink=false)) catch {
-        @os_error.OSError(_) as err if err.is_ENOENT() => None
+        @os_error.OsError(NotFound, ..) => None
         err => raise err
       }
       if target_kind is Some(kind) {
         guard kind is Directory && @fs.realpath(path) == path else {
           raise @domain.BadRequest(message="invalid repository cleanup target")
         }
-        @fs.rmdir(path, recursive=true)
+        @fs.remove(path, recursive=true)
       }
       ignore(@repo_db.delete_garbage(pool, id))
     } catch {
@@ -129,7 +129,7 @@ async fn defer_busy_cleanup(pool : @database.Database, id : Int64) -> Unit {
 pub fn start_repository_cleanup_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     let mut transfer_cursor = 0L

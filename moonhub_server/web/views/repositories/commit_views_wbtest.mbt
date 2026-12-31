@@ -254,7 +254,7 @@ async test "commit changes escape patch content and normalize merge patches" {
       defer task.cancel()
       for commit in [source, merged] {
         let (response, html) = @http_test.http_get_path(
-          server.addr.port(),
+          server.local_addr().port.to_int(),
           "/alice/demo/commit/\{commit}",
         )
         assert_eq(response.code, 200)
@@ -284,7 +284,7 @@ async test "commit changes escape patch content and normalize merge patches" {
         assert_true(!html.contains("\u{1b}["))
       }
       let (response, html) = @http_test.http_get_path(
-        server.addr.port(),
+        server.local_addr().port.to_int(),
         "/alice/demo/commit/\{empty}",
       )
       assert_eq(response.code, 200)
@@ -313,7 +313,12 @@ async test "commit statistics timeout keeps the root navigable and a retry resto
       // A root comparison needs no attributes for --raw. Git reads the FIFO
       // when computing --numstat, so only the statistics command blocks.
       let fifo = dir + "/info/attributes"
-      let (code, _) = @process.collect_output_merged("mkfifo", [fifo])
+      let code = @process.run(
+          "mkfifo",
+          [fifo],
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        ).exit_code
       assert_eq(code, 0)
       let (response, html) = @async.with_timeout(10000, () => {
         @http_test.http_get_path_with_cookie(port, url, cookie)

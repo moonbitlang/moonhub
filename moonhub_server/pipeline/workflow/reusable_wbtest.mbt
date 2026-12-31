@@ -143,7 +143,7 @@ test "reusable workflows reject moving refs cycles undeclared inputs and wrong t
 
 ///|
 async test "CI required selects the fail-fast release matrix and the Windows bundle" {
-  let source = @fs.read_file("../.github/workflows/ci.yml").text()
+  let source = @fs.read_text("../.github/workflows/ci.yml")
   let workflow = parse(source, jobs=["required"]) catch {
     InvalidWorkflow(message) => fail(message)
   }

@@ -2,9 +2,13 @@
 async test "real runner obtains step secrets through HTTP and stores only masked logs" {
   @test_support.with_repository_test_data((pool, root) => {
     @test_support.with_runner_workspace((_, launcher, workspace) => {
-      let (code, node) = @process.collect_output_merged("node", [
-        "-p", "process.execPath",
-      ])
+      let node_result = @process.run(
+        "node",
+        ["-p", "process.execPath"],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let code = node_result.exit_code
       assert_eq(code, 0)
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let actor = @identity.active_user_by_name(pool, "alice")
@@ -86,14 +90,14 @@ async test "real runner obtains step secrets through HTTP and stores only masked
           assignment,
           token,
           {
-            server: "http://127.0.0.1:\{listener.addr.port()}",
+            server: "http://127.0.0.1:\{listener.local_addr().port.to_int()}",
             workspace,
             launcher,
             allow_http: true,
             mode: UnsafeLocal,
             heartbeat_ms: 50,
           },
-          action_node=node.text().trim().to_owned(),
+          action_node=node_result.stdout_text().trim().to_owned(),
           action_runtime=@fs.realpath(
             "../moonhub_runner_runtime/runner/actions/runtime.mjs",
           ),

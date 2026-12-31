@@ -129,7 +129,7 @@ extern "C" fn protect_directory(
 
 ///|
 pub async fn private_directory(path : String, readable~ : Bool = false) -> Unit {
-  @fs.mkdir(path, permission=0o700, allow_exist=true, recursive=true)
+  @fs.mkdir(path, permission=0o700, allow_existing=true, recursive=true)
   guard @fs.kind(path, follow_symlink=false) is Directory else {
     raise PlatformError("Private state directory must not be a symlink")
   }

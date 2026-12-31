@@ -593,6 +593,7 @@ pub fn http_method_name(meth : @http.RequestMethod) -> String {
     Options => "OPTIONS"
     Trace => "TRACE"
     Patch => "PATCH"
+    Extension(_) => "OTHER"
   }
 }
 

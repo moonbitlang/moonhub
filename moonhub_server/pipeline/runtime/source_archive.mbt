@@ -143,25 +143,26 @@ async fn source_archive_bytes(
     permission=0o600,
   )
   defer file.close()
+  let mut size = 0L
   @async.with_task_group(group => {
-    let (reader, output) = @process.read_from_process()
-    defer reader.close()
-    let (error_reader, error_output) = @process.read_from_process()
-    defer error_reader.close()
     let child = @process.spawn(
       group,
       command,
       args,
       inherit_env=false,
       extra_env=env,
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout=output,
-      stderr=error_output,
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Collect,
       cancel_handler=@process.hard_cancel(),
     )
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
+    let error_reader = child.stderr
+    group.add_defer(() => error_reader.close())
     let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-    let mut size = 0L
-    while reader.read_some(max_len=65536) is Some(chunk) {
+
+    while reader.read() is Some(chunk) {
       size += chunk.length().to_int64()
       guard size <= limit else {
         raise @domain.BadRequest(
@@ -179,8 +180,8 @@ async fn source_archive_bytes(
         ),
       )
     }
-    size
   })
+  size
 }
 
 ///|
@@ -191,9 +192,15 @@ async fn stream_source_archive_file(
 ) -> Unit {
   let file = @fs.open(path, mode=ReadOnly)
   defer file.close()
-  while file.read_some(max_len=65536) is Some(bytes) {
+  // Each chunk requires an authorization query. Keep the 64 KiB transfer size.
+  let buffer = FixedArray::make(65536, b'\x00')
+  for ;; {
+    let n = file.read_into(buffer.mut_view())
+    if n == 0 {
+      break
+    }
     recheck()
-    consume(bytes)
+    consume(Bytes::from_array(buffer[:n]))
   }
 }
 
@@ -213,14 +220,14 @@ async fn write_archive_refs(
     guard code == 0 && manifest.split_once("\n") is Some((head, refs)) else {
       raise InvalidRecord
     }
-    @fs.write_file(temporary + "/packed-refs", refs.to_owned())
+    @fs.write_text(temporary + "/packed-refs", refs.to_owned())
     head.to_owned()
   } else {
     // Archive substitutions can inspect refs. Limit the view to public refs
     // and stream it directly to disk so long ref names do not fill a buffer.
-    let (code, diagnostic) = @async.with_task_group(group => {
-      let (error_reader, error_output) = @process.read_from_process()
-      defer error_reader.close()
+    let mut code = 0
+    let mut diagnostic = ""
+    @async.with_task_group(group => {
       let process = @process.spawn(
         group,
         "git",
@@ -240,13 +247,15 @@ async fn write_archive_refs(
         ),
         inherit_env=false,
         extra_env=archive_git_env(git_dir),
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=@process.redirect_to_file(temporary + "/packed-refs"),
-        stderr=error_output,
+        stdin=Empty,
+        stdout=ToFile(temporary + "/packed-refs"),
+        stderr=Collect,
         cancel_handler=@process.hard_cancel(),
       )
-      let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-      (process.wait(), diagnostic.wait())
+      let error_reader = process.stderr
+      group.add_defer(() => error_reader.close())
+      diagnostic = read_source_diagnostic(error_reader)
+      code = process.wait()
     })
     guard code == 0 else {
       raise @domain.BadRequest(
@@ -269,7 +278,7 @@ async fn write_archive_refs(
       "ref: refs/moonhub/archive-head"
     }
   }
-  @fs.write_file(temporary + "/HEAD", head + "\n")
+  @fs.write_text(temporary + "/HEAD", head + "\n")
 }
 
 ///|
@@ -287,8 +296,6 @@ async fn check_source_archive_capacity(
   let orphaned = StringBuilder()
   let mut retained = 0L
   @async.with_task_group(group => {
-    let (reader, stdout) = @process.read_from_process()
-    defer reader.close()
     let child = @process.spawn(
       group,
       "git",
@@ -301,12 +308,14 @@ async fn check_source_archive_capacity(
       ),
       inherit_env=false,
       extra_env=archive_git_env(git_dir),
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout~,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Discard,
       cancel_handler=@process.hard_cancel(),
     )
-    while reader.read_until("\n") is Some(line) {
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
+    while reader.text.read_until("\n") is Some(line) {
       guard line.split(" ").collect() is [object, bytes, reference] &&
         reference.strip_prefix(prefix) is Some(suffix) &&
         @gitops.valid_commit_sha(object.to_owned()) else {
@@ -357,25 +366,26 @@ async fn write_bounded_source_archive(
     permission=0o600,
   )
   defer file.close()
+  let mut size = 0L
   @async.with_task_group(group => {
-    let (reader, stdout) = @process.read_from_process()
-    defer reader.close()
-    let (error_reader, stderr) = @process.read_from_process()
-    defer error_reader.close()
     let child = @process.spawn(
       group,
       "git",
       archive_git_args(view, sha),
       inherit_env=false,
       extra_env=archive_git_env(git_dir),
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout~,
-      stderr~,
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Collect,
       cancel_handler=@process.hard_cancel(),
     )
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
+    let error_reader = child.stderr
+    group.add_defer(() => error_reader.close())
     let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-    let mut size = 0L
-    while reader.read_some(max_len=65536) is Some(chunk) {
+
+    while reader.read() is Some(chunk) {
       size += chunk.length().to_int64()
       guard size <= limit else {
         raise @domain.BadRequest(
@@ -393,8 +403,8 @@ async fn write_bounded_source_archive(
         ),
       )
     }
-    size
   })
+  size
 }
 
 ///|
@@ -410,7 +420,7 @@ async fn store_source_archive(
     timeout_ms,
     () => {
       let temporary = @fs.tmpdir(prefix="moonhub-source-archive-")
-      defer @fs.rmdir(temporary, recursive=true)
+      defer @fs.remove(temporary, recursive=true)
       let view = temporary + "/repo.git"
       prepare_source_archive_repository(git_dir, sha, view)
       write_archive_refs(git_dir, sha, view, metadata)
@@ -586,7 +596,7 @@ pub async fn Coordinator::stream_source_archive(
       None
     }
     let temporary = @fs.tmpdir(prefix="moonhub-archive-refs-")
-    defer @fs.rmdir(temporary, recursive=true)
+    defer @fs.remove(temporary, recursive=true)
     let args = if archive is Some(object) {
       @gitops.git_args(
         git_dir,

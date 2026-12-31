@@ -41,11 +41,24 @@ async fn github_dependency(
   archive : Bool,
 ) -> Bytes {
   @async.with_timeout(65000, () => {
+    let bytes : Array[Byte] = []
     @async.with_task_group(group => {
-      let (input, writer) = @process.write_to_process()
-      defer writer.close()
+      let child = @process.spawn(
+        group,
+        "node",
+        ["-e", github_dependency_program],
+        stdin=FeedFromParent,
+        stdout=Collect,
+        stderr=Discard,
+        inherit_env=false,
+        extra_env={ "PATH": "/usr/bin:/bin:/usr/local/bin" },
+      )
+      let writer = child.stdin
+      group.add_defer(() => writer.close())
+      let reader = child.stdout
+      group.add_defer(() => reader.close())
       group.spawn_bg(() => {
-        writer.write(
+        writer.text.write(
           ToJson::to_json(PrivateActionDownload::{
             repository,
             reference,
@@ -55,20 +68,8 @@ async fn github_dependency(
         )
         writer.close()
       })
-      let (reader, output) = @process.read_from_process()
-      defer reader.close()
-      let child = @process.spawn(
-        group,
-        "node",
-        ["-e", github_dependency_program],
-        stdin=input,
-        stdout=output,
-        stderr=@process.redirect_to_file("/dev/null"),
-        inherit_env=false,
-        extra_env={ "PATH": "/usr/bin:/bin:/usr/local/bin" },
-      )
-      let bytes : Array[Byte] = []
-      while reader.read_some(max_len=8192) is Some(chunk) {
+
+      while reader.read() is Some(chunk) {
         guard bytes.length() + chunk.length() <= 67108864 else {
           raise @domain.BadRequest(
             message="private action archive exceeds 64 MiB",
@@ -81,8 +82,8 @@ async fn github_dependency(
           message="private action download failed; verify the repository grant and GitHub Contents read credential",
         )
       }
-      Bytes::from_array(bytes)
     })
+    Bytes::from_array(bytes)
   })
 }
 

@@ -53,11 +53,17 @@ pub async fn create_managed_repository(
         message="repository owner directory must not be a symbolic link",
       )
     }
-    let (code, output) = @process.collect_output_merged("git", [
-      "init", "--bare", "--initial-branch=main", git_dir,
-    ])
+    let output_result = @process.run(
+      "git",
+      ["init", "--bare", "--initial-branch=main", git_dir],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = output_result.exit_code
     guard code == 0 else {
-      raise @domain.BadRequest(message="git init failed: \{output.text()}")
+      raise @domain.BadRequest(
+        message="git init failed: \{output_result.stdout_text()}",
+      )
     }
   }
   let bare = @gitops.run_git(git_dir, ["rev-parse", "--is-bare-repository"])

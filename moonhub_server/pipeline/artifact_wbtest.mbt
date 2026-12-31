@@ -851,7 +851,7 @@ async test "artifact storage enforces limits and reaps expired and cascade-orpha
     assert_eq(@fs.readdir(artifact_directory(root, key)).length(), 1)
     let orphan = "d".repeat(64)
     @fs.mkdir(artifact_directory(root, orphan), permission=0o700)
-    @fs.write_file(artifact_directory(root, orphan) + "/data", b"orphan")
+    @fs.write_binary(artifact_directory(root, orphan) + "/data", b"orphan")
     clock.val += 604800001L
     c.results.cleanup_artifacts(root)
     assert_false(@fs.exists(artifact_directory(root, key)))

@@ -115,24 +115,30 @@ let oidc_crypto_program : String =
 ///|
 async fn oidc_crypto(node : String, config : SigningRequest) -> Json {
   @async.with_timeout(10000, () => {
+    let mut result = Json::null()
     @async.with_task_group(group => {
       let (input, writer) = @process.write_to_process()
+      defer input.close()
       defer writer.close()
       group.spawn_bg(() => {
-        writer.write(ToJson::to_json(config).stringify())
+        writer.text.write(ToJson::to_json(config).stringify())
         writer.close()
       })
-      let (code, output, _) = @process.collect_output(
+      let output_result = @process.run(
         node,
         ["-e", oidc_crypto_program],
-        stdin=input,
+        stdin=Shared(input),
         inherit_env=false,
+        stdout=Collect,
+        stderr=Collect,
       )
-      guard code == 0 && output.binary().length() <= 16384 else {
+      let code = output_result.exit_code
+      guard code == 0 && output_result.stdout_binary().length() <= 16384 else {
         raise @domain.BadRequest(message="invalid OIDC signing configuration")
       }
-      @json.parse(output.text())
+      result = @json.parse(output_result.stdout_text())
     })
+    result
   })
 }
 
@@ -142,11 +148,11 @@ pub async fn OidcIssuer::load(
   node~ : String = "node",
   allow_http~ : Bool = false,
 ) -> OidcIssuer {
-  let bytes = @fs.read_file(path)
-  guard bytes.binary().length() <= 65536 else {
+  let bytes = @fs.read_binary(path)
+  guard bytes.length() <= 65536 else {
     raise @domain.BadRequest(message="OIDC configuration exceeds 64 KiB")
   }
-  let config = @json.parse(bytes.text())
+  let config = @json.parse(@utf8.decode(bytes))
   guard config is Object(fields) &&
     fields
     .keys()
