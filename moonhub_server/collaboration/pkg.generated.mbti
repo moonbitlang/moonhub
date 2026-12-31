@@ -166,7 +166,7 @@ pub async fn set_thread_subscription(@database.Database, @moonhub_domain.Current
 
 pub fn start_merge_comparison_worker(@database.Database, String, @async.TaskGroup[Unit], request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Unit
 
-pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
+pub fn start_merge_worker(@database.Database, String, @async.TaskGroup[Unit], on_queue_group? : () -> Unit) -> Unit
 
 pub async fn submit_merge_review(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, MergeReview) -> Unit
 
@@ -177,6 +177,10 @@ pub async fn unread_notification_count(@database.Database, @moonhub_domain.Curre
 pub async fn unresolved_merge_discussions(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Int64
 
 pub async fn update_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String, String, String, @ids.Version[@ids.MergeEditTag], authorize_checks? : Bool) -> Unit
+
+pub fn wake_merge_comparison_worker() -> Unit
+
+pub fn wake_merge_worker() -> Unit
 
 // Errors
 

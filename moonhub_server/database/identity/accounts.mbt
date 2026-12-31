@@ -580,6 +580,19 @@ pub async fn team_members(
 }
 
 ///|
+pub async fn count_team_members(
+  client : @database.Database,
+  team_id : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS n
+    #|FROM team_member
+    #|WHERE team_id = $1
+  client.query_one(sql, params=[team_id]).get_name("n")
+}
+
+///|
 pub async fn count_team_owners_tx(
   tx : @database.DbTransaction,
   team_id : Int64,

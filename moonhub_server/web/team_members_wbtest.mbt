@@ -40,6 +40,18 @@ async test "team owners manage roles enforce admin boundaries and guard the last
       @web_testkit.invite_and_accept(port, pool, alice, name, team, "member")
     }
 
+    // Default repositories tab reports accurate member count without rendering hidden member forms.
+    let (repo_page, repo_body) = get(alice, "/workshop")
+    assert_eq(repo_page.code, 200)
+    assert_true(
+      repo_body.contains("3 members") &&
+      repo_body.contains("id=\"team-members\""),
+    )
+    assert_true(
+      !repo_body.contains("member-role-form") &&
+      !repo_body.contains("Confirm remove"),
+    )
+
     // Sole owner sees disabled Leave team with visible inline guidance and confirm popovers for removals.
     let (page, body) = get(alice, "/workshop?tab=members")
     assert_eq(page.code, 200)

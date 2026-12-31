@@ -62,7 +62,12 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
     }
     let can_manage = actor.is_site_admin ||
       actor_role is Some("owner" | "admin")
-    let members = @identity.list_team_members(pool, team)
+    let (members, member_count) = if active_tab == "members" {
+      let rows = @identity.list_team_members(pool, team)
+      (rows, rows.length().to_int64())
+    } else {
+      ([], @identity.count_team_members(pool, team))
+    }
     let invitations = @identity.list_invitations(pool, team)
     res.send_html(
       render_team_detail(
@@ -72,6 +77,7 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
         team,
         members,
         invitations,
+        member_count=Some(member_count),
         repositories=@repository.team_repositories(pool, team),
         can_manage~,
         actor_role~,

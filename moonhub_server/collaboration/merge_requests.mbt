@@ -721,6 +721,7 @@ pub async fn require_current_merge_comparison(
     target == Some(revision.target_sha) &&
     revision.target_branch == mr.target else {
     ignore(@store.request_comparison(pool, mr.id))
+    wake_merge_comparison_worker()
     if source is None || target is None {
       let branch = if source is None { mr.source } else { mr.target }
       raise @domain.BadRequest(

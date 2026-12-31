@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -320,12 +321,12 @@ export function resolveBenchBins(opts, { needCli = false } = {}) {
   };
 }
 
-export async function startBenchServer({ reposMount, repoDefs, serverBin, workerBin, assetsDir, port = 0, maintenanceEnabled = true, workDir, seedMegaPr = false }) {
+export async function startBenchServer({ reposMount, repoDefs, serverBin, workerBin, assetsDir, port = 0, maintenanceEnabled = true, workDir, seedMegaPr = false, org = null }) {
   port = port || await pickFreePort();
   const database = createTestDatabase();
   migrateTestDatabase(serverBin, database);
   const server = spawn(serverBin, [reposMount, '--assets', assetsDir, '--host', '127.0.0.1', '--port', String(port), '--root-user', 'bench-root', '--root-password', 'bench-test-password'], {
-    cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: workDir, stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...process.env, MOONHUB_DIFF_WORKER: workerBin, MOONHUB_POSTGRES_CONFIG: database, MOONHUB_GIT_HTTPS_ORIGIN: 'https://git.bench.invalid', MOONHUB_REPOSITORY_MAINTENANCE: maintenanceEnabled ? 'true' : 'false' },
   });
   const logs = [];
@@ -341,12 +342,29 @@ export async function startBenchServer({ reposMount, repoDefs, serverBin, worker
     if (!ready) throw new Error(`Server failed to start:\n${logs.join('')}`);
     const db = new PostgresFixture(database);
     const { password_hash } = db.query('SELECT password_hash FROM invitation WHERE kind = $1', ['root']).rows[0];
-    db.query('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)', ['bench', 'Bench', password_hash]);
-    db.query("INSERT INTO team (name_key, display_name, kind) VALUES ('bench', 'Bench', 'personal')");
-    db.query("INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner')");
+    let teamId = 1, loginName = 'bench', orgUsers = [], token = null;
+    const mintToken = id => {
+      const t = 'mh_' + randomBytes(32).toString('hex');
+      db.query("INSERT INTO access_token (user_id, name, token_hash, permission, permission_set, expires_at) VALUES ($1, 'bench', $2, 'read', 'read,write,execute,merge,git:write', '2099-01-01 00:00:00')", [id, createHash('sha256').update(t).digest('hex')]);
+      return t;
+    };
+    if (org) {
+      teamId = Number(db.query("INSERT INTO team (name_key, display_name, kind) VALUES ($1, $2, 'org') RETURNING id", [org.nameKey, org.displayName]).rows[0].id);
+      for (const m of org.members) {
+        const id = Number(db.query('INSERT INTO "user" (name_key, display_name, email, password_hash, is_site_admin) VALUES ($1, $2, $3, $4, FALSE) RETURNING id', [m.nameKey, m.displayName, m.email ?? `${m.nameKey}@team.bench.invalid`, password_hash]).rows[0].id);
+        db.query('INSERT INTO team_member (team_id, user_id, role) VALUES ($1, $2, $3)', [teamId, id, m.role]);
+        orgUsers.push({ id, nameKey: m.nameKey, displayName: m.displayName, role: m.role, token: mintToken(id) });
+      }
+      loginName = (orgUsers.find(u => u.role === 'owner') ?? orgUsers[0]).nameKey;
+    } else {
+      db.query('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)', ['bench', 'Bench', password_hash]);
+      db.query("INSERT INTO team (name_key, display_name, kind) VALUES ('bench', 'Bench', 'personal')");
+      db.query("INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner')");
+      token = mintToken(1);
+    }
     const repoIds = {};
     for (const r of repoDefs)
-      repoIds[r.name] = Number(db.query("INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, $1, 'public', $2) RETURNING id", [r.name, r.defaultBranch]).rows[0].id);
+      repoIds[r.name] = Number(db.query("INSERT INTO repository (team_id, name, visibility, default_branch) VALUES ($1, $2, 'public', $3) RETURNING id", [teamId, r.name, r.defaultBranch]).rows[0].id);
     if (seedMegaPr && repoIds['synth-mega-diff'])
       db.query("INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES ($1, 1, 1, 'Mega 1500-file refactor', 'mega-pr', 'master', FALSE)", [repoIds['synth-mega-diff']]);
     db.close();
@@ -357,10 +375,10 @@ export async function startBenchServer({ reposMount, repoDefs, serverBin, worker
     const loginPost = await fetch(`${baseUrl}/-/login`, {
       method: 'POST', redirect: 'manual',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(preCookie ? { Cookie: preCookie } : {}) },
-      body: new URLSearchParams({ ...(csrf ? { csrf_token: csrf } : {}), name_key: 'bench', password: 'bench-test-password' }),
+      body: new URLSearchParams({ ...(csrf ? { csrf_token: csrf } : {}), name_key: loginName, password: 'bench-test-password' }),
     });
     const cookie = (loginPost.headers.getSetCookie?.() ?? []).map(c => c.split(';')[0]).join('; ');
-    return { server, baseUrl, repoIds, cookie, authHeaders: { Cookie: cookie }, spaHeaders: { Accept: 'application/vnd.moonhub.page+json', Cookie: cookie }, stop };
+    return { server, baseUrl, repoIds, teamId, token, users: orgUsers, cookie, authHeaders: { Cookie: cookie }, spaHeaders: { Accept: 'application/vnd.moonhub.page+json', Cookie: cookie }, stop };
   } catch (err) {
     await stop();
     throw err;

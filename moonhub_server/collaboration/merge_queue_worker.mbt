@@ -184,6 +184,7 @@ async fn prepare_queue_group(
   predecessors : Array[String],
   actor : @domain.CurrentUser,
   policy : MergeQueuePolicy,
+  on_queue_group~ : () -> Unit = () => (),
 ) -> Unit {
   let exclusions = if policy.merge_method == "squash" &&
     base != revision.target_sha {
@@ -227,6 +228,7 @@ async fn prepare_queue_group(
       policy.timeout_minutes.0 * 60L,
     ),
   )
+  on_queue_group()
 }
 
 ///|
@@ -380,6 +382,7 @@ async fn finish_queue_batch(
       )
     }
   })
+  wake_merge_comparison_worker()
 }
 
 ///|
@@ -537,6 +540,7 @@ async fn process_merge_queue(
   scope : @repository.RepositoryScope,
   dir : String,
   branch : String,
+  on_queue_group~ : () -> Unit = () => (),
 ) -> Unit {
   if recover_queue_batch(pool, scope, dir, branch) {
     return
@@ -642,8 +646,22 @@ async fn process_merge_queue(
           })
         }
         prepare_queue_group(
-          pool, dir, mr, id, base, parent, revision, predecessors, actor, policy,
+          pool,
+          dir,
+          mr,
+          id,
+          base,
+          parent,
+          revision,
+          predecessors,
+          actor,
+          policy,
+          on_queue_group~,
         )
+        if position + 1 < entries.length() &&
+          building + 1L < policy.build_concurrency.0 {
+          ignore(@store.poll_queue_db(pool, scope.id, branch))
+        }
         if passing == 0 {
           return
         }
@@ -685,6 +703,9 @@ async fn process_merge_queue(
         base,
         batch[:passing].to_owned(),
       )
+      if passing < entries.length() {
+        ignore(@store.poll_queue_db(pool, scope.id, branch))
+      }
     }
   } else if !following_pending &&
     leader_failure is Some((mr, id, actor, message)) {
@@ -697,56 +718,64 @@ pub async fn run_next_merge_queue(
   pool : @database.Database,
   root : String,
 ) -> Bool {
-  let cleaned = clean_merge_queue_ref(pool, root)
+  run_next_merge_queue_step(pool, root) is Processed
+}
+
+///|
+async fn run_next_merge_queue_step(
+  pool : @database.Database,
+  root : String,
+  on_queue_group~ : () -> Unit = () => (),
+) -> MergeJobStep {
+  let clean_step = clean_merge_queue_ref(pool, root)
   let row = @store.next_queue(pool)
-  guard row is Some(row) else { return cleaned }
+  guard row is Some(row) else { return clean_step }
   let scope : @repository.RepositoryScope = {
     id: row.repository_id,
     team_id: row.team_id,
     repo: { owner: row.owner, name: row.name, },
   }
   let branch : String = row.target_branch
-  // Advance the cursor before touching Git so a busy or broken repository
-  // leaves room for the other branches on this worker.
-  ignore(@store.defer_queue(pool, scope.id, branch))
+  let busy_or_clean = if clean_step is Processed { Processed } else { Busy }
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
-    return true
+    return busy_or_clean
   }
   defer work.close()
   guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
-    return true
+    return busy_or_clean
   }
   defer lifetime.close()
   guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
-    return true
+    return busy_or_clean
   }
   defer lock.close()
+  ignore(@store.defer_queue(pool, scope.id, branch))
   @repository.require_current_scope(pool, scope)
   let dir = @repository.resolve_repository_dir(root, scope.repo)
   @repository.recover_ref_events_locked(pool, scope, dir)
-  process_merge_queue(pool, scope, dir, branch)
-  true
+  process_merge_queue(pool, scope, dir, branch, on_queue_group~)
+  Processed
 }
 
 ///|
 async fn clean_merge_queue_ref(
   pool : @database.Database,
   root : String,
-) -> Bool {
+) -> MergeJobStep {
   let row = @store.cleanup_group(pool)
-  guard row is Some(row) else { return false }
+  guard row is Some(row) else { return Idle }
   let id : Int64 = row.id
   let repository : @domain.RepositoryId = row.repository_id
   let repo : @domain.RepoId = { owner: row.owner, name: row.name, }
-  ignore(@store.delay_cleanup(pool, id))
   guard @repository.try_repository_reader_lock(root, repository) is Some(reader) else {
-    return true
+    return Busy
   }
   defer reader.close()
   guard @repository.try_repository_write_lock(root, repo) is Some(lock) else {
-    return true
+    return Busy
   }
   defer lock.close()
+  ignore(@store.delay_cleanup(pool, id))
   @repository.require_current_scope(pool, {
     id: repository,
     team_id: row.team_id,
@@ -768,5 +797,5 @@ async fn clean_merge_queue_ref(
     head.strip_prefix("refs/heads/").unwrap().to_owned()
   ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", "-d", pin, sha]))
   ignore(@store.complete_cleanup(pool, id))
-  true
+  Processed
 }

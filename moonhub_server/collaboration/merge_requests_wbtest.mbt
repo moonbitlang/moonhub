@@ -906,7 +906,19 @@ async test "commit PRs match current revisions and merges once within the reposi
 }
 
 ///|
-async test "start_merge_worker wakes immediately when enqueue_merge commits" {
+async fn wait_until(timeout_ms : Int32, check : async () -> Bool) -> Unit {
+  @async.with_timeout(timeout_ms, () => {
+    for ;; {
+      if check() {
+        break
+      }
+      @async.sleep(15)
+    }
+  })
+}
+
+///|
+async test "start_merge_worker and comparison worker wake promptly on merge and lock contention" {
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
     let git_dir = repo.git_dir(root)
@@ -914,55 +926,40 @@ async test "start_merge_worker wakes immediately when enqueue_merge commits" {
     let scope = @repository.repository_scope(pool, alice, repo)
     let base = @gitops.branch_sha(git_dir, "master")
     ignore(@test_support.merge_test_commit(git_dir, "wake", base, "wake\n"))
-    let mr = create_merge_request(
-      pool, scope, git_dir, alice, "Wake merge worker", "", "wake", "master", false,
+    ignore(@test_support.merge_test_commit(git_dir, "peer", base, "peer\n"))
+    let first = create_merge_request(
+      pool, scope, git_dir, alice, "Wake merge", "", "wake", "master", false,
+    )
+    let peer = create_merge_request(
+      pool, scope, git_dir, alice, "Peer recompare", "", "peer", "master", false,
     )
     @async.with_task_group(group => {
       start_merge_worker(pool, root, group)
+      start_merge_comparison_worker(pool, root, group, request_run_cancellation=(
+        _,
+        _,
+      ) => ())
       @async.sleep(30)
-      enqueue_merge(pool, scope, alice, mr, 1L)
-      @async.with_timeout(700, () => {
-        for ;; {
-          if require_merge_request(pool, scope, mr.number).status == "merged" {
-            break
-          }
-          @async.sleep(15)
-        }
+      enqueue_merge(pool, scope, alice, first, 1L)
+      wait_until(700, () => {
+        require_merge_request(pool, scope, first.number).status == "merged" &&
+        require_merge_request(pool, scope, peer.number).version > 1L
       })
-    })
-  })
-}
-
-///|
-async test "start_merge_worker retries promptly after repository write lock contention" {
-  @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
-    let git_dir = repo.git_dir(root)
-    let alice = @identity.active_user_by_name(pool, "alice")
-    let scope = @repository.repository_scope(pool, alice, repo)
-    let base = @gitops.branch_sha(git_dir, "master")
-    ignore(@test_support.merge_test_commit(git_dir, "busy", base, "busy\n"))
-    let mr = create_merge_request(
-      pool, scope, git_dir, alice, "Busy retry", "", "busy", "master", false,
-    )
-    @async.with_task_group(group => {
-      start_merge_worker(pool, root, group)
-      @async.sleep(30)
       // Hold the repository write lock across enqueue_merge so the worker's
       // first woken attempt sees Busy instead of Idle.
+      let head = @gitops.branch_sha(git_dir, "master")
+      ignore(@test_support.merge_test_commit(git_dir, "busy", head, "busy\n"))
+      let busy = create_merge_request(
+        pool, scope, git_dir, alice, "Busy retry", "", "busy", "master", false,
+      )
       {
         let lock = @repository.repository_write_lock(root, repo)
         defer lock.close()
-        enqueue_merge(pool, scope, alice, mr, 1L)
+        enqueue_merge(pool, scope, alice, busy, 1L)
         @async.sleep(50)
       }
-      @async.with_timeout(500, () => {
-        for ;; {
-          if require_merge_request(pool, scope, mr.number).status == "merged" {
-            break
-          }
-          @async.sleep(15)
-        }
+      wait_until(500, () => {
+        require_merge_request(pool, scope, busy.number).status == "merged"
       })
     })
   })

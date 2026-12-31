@@ -244,6 +244,8 @@ pub async fn poll_merge(@database.DbTransaction, Int64) -> Int32
 
 pub async fn poll_queue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
+pub async fn poll_queue_db(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
 pub async fn priority(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int64
 
 pub async fn protected_branch(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?

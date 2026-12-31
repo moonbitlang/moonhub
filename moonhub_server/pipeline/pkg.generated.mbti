@@ -44,6 +44,8 @@ pub fn start_merge_checks_worker(@database.Database, String, @async.TaskGroup[Un
 
 pub fn start_ref_event_worker(@database.Database, String, @async.TaskGroup[Unit]) -> Unit
 
+pub fn wake_ref_event_worker() -> Unit
+
 // Errors
 
 // Types and methods

@@ -95,6 +95,7 @@ fn render_team_detail(
   team : @identity.TeamSummary,
   members : Array[@identity.TeamMemberSummary],
   invitations : Array[@identity.InvitationSummary],
+  member_count~ : Int64? = None,
   repositories~ : Array[@repository.TeamRepository],
   can_manage~ : Bool,
   actor_role~ : String? = None,
@@ -109,28 +110,13 @@ fn render_team_detail(
     req,
     "invitation-credentials:\{team.id}",
   )
-  let member_role_csrf = @web_context.request_form_token(
-    req,
-    "team-member-role:\{team.id}",
-  )
-  let member_remove_csrf = @web_context.request_form_token(
-    req,
-    "team-member-remove:\{team.id}",
-  )
-  let leave_team_csrf = @web_context.request_form_token(
-    req,
-    "team-leave:\{team.id}",
-  )
-  let owner_count = members.filter(person => person.role == "owner").length()
-  let actor_can_manage_owners = user.is_site_admin ||
-    actor_role == Some("owner")
-  let actor_is_sole_owner = actor_role == Some("owner") && owner_count <= 1
+  let total_members = member_count.unwrap_or(members.length().to_int64())
   @web_ui.layout(
     team.display_name,
     asset_path_map,
     Html(b => {
       b <+
-        "<section class=\"page-heading team-heading\"><span class=\"team-avatar team-avatar-large\" aria-hidden=\"true\">\{team.name_key[:1].to_owned().to_upper()}</span><div><h1>\{team.display_name}</h1><p class=\"page-subtitle\">\{team.name_key}<span class=\"metadata-separator\" aria-hidden=\"true\">/</span>\{repositories.length().to_string()} repositories<span class=\"metadata-separator\" aria-hidden=\"true\">/</span>\{members.length().to_string()} members</p></div></section>"
+        "<section class=\"page-heading team-heading\"><span class=\"team-avatar team-avatar-large\" aria-hidden=\"true\">\{team.name_key[:1].to_owned().to_upper()}</span><div><h1>\{team.display_name}</h1><p class=\"page-subtitle\">\{team.name_key}<span class=\"metadata-separator\" aria-hidden=\"true\">/</span>\{repositories.length().to_string()} repositories<span class=\"metadata-separator\" aria-hidden=\"true\">/</span>\{total_members.to_string()} members</p></div></section>"
       if notice is Some(notice) {
         b <+
           "<p class=\"settings-success\" role=\"status\"><span class=\"ui-icon\" data-icon=\"circle-check\" aria-hidden=\"true\"></span>\{notice}</p>"
@@ -142,100 +128,120 @@ fn render_team_detail(
       b <+
         ">\{@web_ui.render_team_repositories(team, repositories, can_manage)}</div><section id=\"team-members\""
       if active_tab != "members" {
-        b <+ " hidden"
-      }
-      b <+ "><div class=\"section-heading\"><h2>Members</h2>"
-      if actor_role is Some(_) || can_manage {
-        b <+ "<div class=\"section-heading-actions\">"
-        if actor_role is Some(_) {
-          if actor_is_sole_owner {
-            b <+
-              "<button class=\"danger-button secondary-button\" type=\"button\" disabled aria-describedby=\"team-sole-owner-hint\">Leave team</button>"
-          } else {
-            b <+
-              "<details class=\"row-menu member-confirm-menu\" data-dismissable><summary class=\"button-link danger-button secondary-button\">Leave team</summary><div class=\"row-menu-panel member-confirm-panel\"><p class=\"member-confirm-text\">Leave <strong>\{team.display_name}</strong>? You will immediately lose access to this team and its private repositories.</p><div class=\"member-confirm-actions\"><button class=\"secondary-button\" type=\"button\" data-close-details>Cancel</button><form method=\"post\" action=\"/\{team.name_key}/-/members/leave\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{leave_team_csrf}\"><button class=\"danger-button\" type=\"submit\">Confirm leave</button></form></div></div></details>"
+        b <+ " hidden></section><section id=\"team-invitations\""
+      } else {
+        let member_role_csrf = @web_context.request_form_token(
+          req,
+          "team-member-role:\{team.id}",
+        )
+        let member_remove_csrf = @web_context.request_form_token(
+          req,
+          "team-member-remove:\{team.id}",
+        )
+        let leave_team_csrf = @web_context.request_form_token(
+          req,
+          "team-leave:\{team.id}",
+        )
+        let owner_count = members
+          .filter(person => person.role == "owner")
+          .length()
+        let actor_can_manage_owners = user.is_site_admin ||
+          actor_role == Some("owner")
+        let actor_is_sole_owner = actor_role == Some("owner") &&
+          owner_count <= 1
+        b <+ "><div class=\"section-heading\"><h2>Members</h2>"
+        if actor_role is Some(_) || can_manage {
+          b <+ "<div class=\"section-heading-actions\">"
+          if actor_role is Some(_) {
+            if actor_is_sole_owner {
+              b <+
+                "<button class=\"danger-button secondary-button\" type=\"button\" disabled aria-describedby=\"team-sole-owner-hint\">Leave team</button>"
+            } else {
+              b <+
+                "<details class=\"row-menu member-confirm-menu\" data-dismissable><summary class=\"button-link danger-button secondary-button\">Leave team</summary><div class=\"row-menu-panel member-confirm-panel\"><p class=\"member-confirm-text\">Leave <strong>\{team.display_name}</strong>? You will immediately lose access to this team and its private repositories.</p><div class=\"member-confirm-actions\"><button class=\"secondary-button\" type=\"button\" data-close-details>Cancel</button><form method=\"post\" action=\"/\{team.name_key}/-/members/leave\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{leave_team_csrf}\"><button class=\"danger-button\" type=\"submit\">Confirm leave</button></form></div></div></details>"
+            }
           }
-        }
-        if can_manage {
-          b <+
-            "<a class=\"button-link\" href=\"/\{team.name_key}?tab=invitations&amp;invite=1\"><span class=\"ui-icon\" data-icon=\"user-plus\" aria-hidden=\"true\"></span>Invite member</a>"
+          if can_manage {
+            b <+
+              "<a class=\"button-link\" href=\"/\{team.name_key}?tab=invitations&amp;invite=1\"><span class=\"ui-icon\" data-icon=\"user-plus\" aria-hidden=\"true\"></span>Invite member</a>"
+          }
+          b <+ "</div>"
         }
         b <+ "</div>"
-      }
-      b <+ "</div>"
-      if actor_is_sole_owner {
-        b <+
-          "<p id=\"team-sole-owner-hint\" class=\"member-sole-owner-note\">You are the only owner of this team. Promote another member to owner before leaving.</p>"
-      }
-      if member_error is Some(err) {
-        b <+ "<p class=\"flash-error\" role=\"alert\">\{err}</p>"
-      }
-      let table_class = if can_manage {
-        "members-table members-table--manageable"
-      } else {
-        "members-table"
-      }
-      b <+
-        "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"\{table_class}\"><thead><tr><th>Member</th><th>Email</th><th>Role</th>"
-      if can_manage {
-        b <+ "<th><span class=\"sr-only\">Actions</span></th>"
-      }
-      b <+ "</tr></thead><tbody>"
-      if members.is_empty() {
-        let colspan = if can_manage { "4" } else { "3" }
-        b <+
-          "<tr><td colspan=\"\{colspan}\" class=\"muted\">No members.</td></tr>"
-      } else {
-        for person in members {
-          let email = person.email.unwrap_or("")
-          let member_id = person.user_id.0.to_string()
-          let is_sole_owner = person.role == "owner" && owner_count <= 1
-          let can_edit_role = can_manage &&
-            !is_sole_owner &&
-            (actor_can_manage_owners || person.role != "owner")
-          let can_remove = can_manage &&
-            !is_sole_owner &&
-            person.user_id != user.id &&
-            (actor_can_manage_owners || person.role != "owner")
+        if actor_is_sole_owner {
           b <+
-            "<tr><td><div class=\"identity-cell\"><span class=\"avatar\" aria-hidden=\"true\">\{person.name_key[:1].to_owned().to_upper()}</span><span><strong>\{person.display_name}</strong><span class=\"cell-secondary\">\{person.name_key}</span></span></div></td><td class=\"muted\">\{email}</td><td>"
-          if can_edit_role {
+            "<p id=\"team-sole-owner-hint\" class=\"member-sole-owner-note\">You are the only owner of this team. Promote another member to owner before leaving.</p>"
+        }
+        if member_error is Some(err) {
+          b <+ "<p class=\"flash-error\" role=\"alert\">\{err}</p>"
+        }
+        let table_class = if can_manage {
+          "members-table members-table--manageable"
+        } else {
+          "members-table"
+        }
+        b <+
+          "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"\{table_class}\"><thead><tr><th>Member</th><th>Email</th><th>Role</th>"
+        if can_manage {
+          b <+ "<th><span class=\"sr-only\">Actions</span></th>"
+        }
+        b <+ "</tr></thead><tbody>"
+        if members.is_empty() {
+          let colspan = if can_manage { "4" } else { "3" }
+          b <+
+            "<tr><td colspan=\"\{colspan}\" class=\"muted\">No members.</td></tr>"
+        } else {
+          for person in members {
+            let email = person.email.unwrap_or("")
+            let member_id = person.user_id.0.to_string()
+            let is_sole_owner = person.role == "owner" && owner_count <= 1
+            let can_edit_role = can_manage &&
+              !is_sole_owner &&
+              (actor_can_manage_owners || person.role != "owner")
+            let can_remove = can_manage &&
+              !is_sole_owner &&
+              person.user_id != user.id &&
+              (actor_can_manage_owners || person.role != "owner")
             b <+
-              "<form class=\"member-role-form\" data-change-guard method=\"post\" action=\"/\{team.name_key}/-/members/\{member_id}/role\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{member_role_csrf}\"><select name=\"role\" data-initial-value=\"\{person.role}\" aria-label=\"Role for \{person.name_key}\"><option value=\"member\""
-            if person.role == "member" {
-              b <+ " selected"
-            }
-            b <+ ">Member</option><option value=\"admin\""
-            if person.role == "admin" {
-              b <+ " selected"
-            }
-            b <+ ">Admin</option>"
-            if actor_can_manage_owners {
-              b <+ "<option value=\"owner\""
-              if person.role == "owner" {
+              "<tr><td><div class=\"identity-cell\"><span class=\"avatar\" aria-hidden=\"true\">\{person.name_key[:1].to_owned().to_upper()}</span><span><strong>\{person.display_name}</strong><span class=\"cell-secondary\">\{person.name_key}</span></span></div></td><td class=\"muted\">\{email}</td><td>"
+            if can_edit_role {
+              b <+
+                "<form class=\"member-role-form\" data-change-guard method=\"post\" action=\"/\{team.name_key}/-/members/\{member_id}/role\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{member_role_csrf}\"><select name=\"role\" data-initial-value=\"\{person.role}\" aria-label=\"Role for \{person.name_key}\"><option value=\"member\""
+              if person.role == "member" {
                 b <+ " selected"
               }
-              b <+ ">Owner</option>"
-            }
-            b <+
-              "</select><button class=\"secondary-button\" type=\"submit\">Update</button></form>"
-          } else {
-            b <+ "<span class=\"role-label\">\{person.role}</span>"
-          }
-          b <+ "</td>"
-          if can_manage {
-            b <+ "<td><div class=\"row-action-group\">"
-            if can_remove {
+              b <+ ">Member</option><option value=\"admin\""
+              if person.role == "admin" {
+                b <+ " selected"
+              }
+              b <+ ">Admin</option>"
+              if actor_can_manage_owners {
+                b <+ "<option value=\"owner\""
+                if person.role == "owner" {
+                  b <+ " selected"
+                }
+                b <+ ">Owner</option>"
+              }
               b <+
-                "<details class=\"row-menu member-confirm-menu\" data-dismissable><summary class=\"button-link danger-button secondary-button\" aria-label=\"Remove \{person.name_key}\">Remove</summary><div class=\"row-menu-panel member-confirm-panel\"><p class=\"member-confirm-text\">Remove <strong>\{person.display_name}</strong> (\{person.name_key}) from \{team.display_name}? They will immediately lose access to private repositories.</p><div class=\"member-confirm-actions\"><button class=\"secondary-button\" type=\"button\" data-close-details>Cancel</button><form method=\"post\" action=\"/\{team.name_key}/-/members/\{member_id}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{member_remove_csrf}\"><button class=\"danger-button\" type=\"submit\">Confirm remove</button></form></div></div></details>"
+                "</select><button class=\"secondary-button\" type=\"submit\">Update</button></form>"
+            } else {
+              b <+ "<span class=\"role-label\">\{person.role}</span>"
             }
-            b <+ "</div></td>"
+            b <+ "</td>"
+            if can_manage {
+              b <+ "<td><div class=\"row-action-group\">"
+              if can_remove {
+                b <+
+                  "<details class=\"row-menu member-confirm-menu\" data-dismissable><summary class=\"button-link danger-button secondary-button\" aria-label=\"Remove \{person.name_key}\">Remove</summary><div class=\"row-menu-panel member-confirm-panel\"><p class=\"member-confirm-text\">Remove <strong>\{person.display_name}</strong> (\{person.name_key}) from \{team.display_name}? They will immediately lose access to private repositories.</p><div class=\"member-confirm-actions\"><button class=\"secondary-button\" type=\"button\" data-close-details>Cancel</button><form method=\"post\" action=\"/\{team.name_key}/-/members/\{member_id}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{member_remove_csrf}\"><button class=\"danger-button\" type=\"submit\">Confirm remove</button></form></div></div></details>"
+              }
+              b <+ "</div></td>"
+            }
+            b <+ "</tr>"
           }
-          b <+ "</tr>"
         }
+        b <+
+          "</tbody></table></div></div></section><section id=\"team-invitations\""
       }
-      b <+
-        "</tbody></table></div></div></section><section id=\"team-invitations\""
       if active_tab != "invitations" {
         b <+ " hidden"
       }

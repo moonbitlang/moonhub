@@ -84,9 +84,9 @@ pub async fn due_comparisons(
     #|  AND m.status = 'open'
     #|  AND m.comparison_poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
     #|  AND COALESCE(j.status, '') NOT IN ('pending', 'running')
-    #|ORDER BY (m.comparison_requested > m.comparison_processed) DESC,
+    #|ORDER BY (m.comparison_requested - m.comparison_processed) DESC,
     #|  m.comparison_poll_after, m.id
-    #|LIMIT 8
+    #|LIMIT 16
   client.query_all(sql, params=[repository_id.0]).map(MergeRequest::from_row)
 }
 

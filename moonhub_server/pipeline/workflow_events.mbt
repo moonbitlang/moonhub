@@ -76,6 +76,7 @@ pub async fn dispatch_repository_event(
       event,
     )
     committed = true
+    wake_ref_event_worker()
     id
   })
 }
@@ -157,7 +158,6 @@ pub async fn run_next_workflow_event(
       Pull(value) => PullRequest(event_id, value)
       Dispatch(value) => RepositoryDispatch(event_id, value)
     }
-    let context = run_trigger.context(repo.path(), sha)
     let listing = list_workflow_entries(dir, sha)
     guard listing.entries.length() <= 64 else {
       raise @domain.BadRequest(
@@ -222,68 +222,28 @@ pub async fn run_next_workflow_event(
         if !matches {
           continue
         }
-        let definition = @workflow.resolve_context(
-          read_workflow_definition(dir, sha, source),
-          context,
-        )
-        let freeze = @runtime.source_archive_needs_freeze(dir, sha, definition)
-        let run_pin = pin + "/" + @identity.hash_token(path)
-        // Git refs cannot have both a name and its children, so use a separate namespace.
-        let run_pin = run_pin.replace_all(
-          old="refs/moonhub/workflow-events/",
-          new="refs/moonhub/pipelines/events/",
-        )
-        guard @repository.try_repository_write_lock(root, scope.repo)
-          is Some(lock) else {
+        if publish_matched_workflow_run(
+            pool,
+            root,
+            scope,
+            dir,
+            selected.actor,
+            run_trigger,
+            branch,
+            sha,
+            path,
+            source,
+            pin.replace_all(
+              old="refs/moonhub/workflow-events/",
+              new="refs/moonhub/pipelines/events/",
+            ) +
+            "/" +
+            @identity.hash_token(path),
+            () => @queries.event_run(pool, id, path) is Some(_),
+          ) {
           ignore(@queries.defer_busy_event(pool, id))
           return true
         }
-        defer lock.close()
-        @repository.require_current_scope(pool, scope)
-        let actor = @identity.active_user_by_name(pool, selected.actor)
-        ignore(@runtime.require_run_author(pool, actor, repo))
-        if @queries.event_run(pool, id, path) is Some(_) {
-          continue
-        }
-        ignore(
-          @gitops.merge_git(dir, ["update-ref", "--no-deref", run_pin, sha]),
-        )
-        @runtime.with_source_archive(
-          pool,
-          dir,
-          run_pin,
-          sha,
-          definition,
-          () => {
-            @repository.require_current_scope(pool, scope)
-            ignore(@runtime.require_run_author(pool, actor, repo))
-            pool.with_transaction(tx => {
-              ignore(
-                insert_run_snapshot(
-                  tx,
-                  Initial(run_trigger, {
-                    repository_id: scope.id,
-                    actor_id: actor.id,
-                    workflow_path: path,
-                    workflow_name: if definition.name.is_empty() {
-                      path
-                    } else {
-                      definition.name
-                    },
-                    branch,
-                    sha,
-                    pin: run_pin,
-                    source,
-                    definition,
-                    repository: context.repository,
-                  }),
-                ),
-              )
-            })
-            ((), true)
-          },
-          freeze~,
-        )
       } catch {
         @workflow.InvalidWorkflow(message)
         | @domain.BadRequest(message~)
