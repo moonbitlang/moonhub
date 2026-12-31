@@ -28,22 +28,54 @@ function storage(schema, db, run, gitDir) {
 // Read the actual query from each checkout. Fail if its interpolation or
 // filtering contract changes instead of timing a stale copy of the SQL.
 function storeSql(sourceRoot, marker, file = 'merge_store.mbt') {
-  const source = fs.readFileSync(path.join(sourceRoot, 'moonhub_server/database/collaboration', file), 'utf8');
+  const target = path.join(sourceRoot, 'moonhub_server/database/collaboration', file);
+  const pkgDir = path.dirname(target);
+  const primary = fs.readFileSync(target, 'utf8');
+  const siblings = fs.readdirSync(pkgDir)
+    .filter(name =>
+      name.endsWith('.mbt')
+      && !name.endsWith('_test.mbt')
+      && !name.endsWith('_wbtest.mbt')
+      && path.join(pkgDir, name) !== target)
+    .sort()
+    .map(name => fs.readFileSync(path.join(pkgDir, name), 'utf8'));
+  function findDeclaration(key) {
+    const primaryParts = primary.split(key);
+    if (primaryParts.length > 1) {
+      assert.equal(primaryParts.length, 2, file + ': expected one declaration for ' + key);
+      return primaryParts[1];
+    }
+    const matches = siblings.flatMap(source => {
+      const parts = source.split(key);
+      return parts.length > 1 ? parts.slice(1) : [];
+    });
+    assert.equal(matches.length, 1, file + ': expected one declaration for ' + key);
+    return matches[0];
+  }
   // Older checkouts inline these queries. Newer ones pass a package let
-  // directly to query_all and interpolate other SQL constants inside it.
-  function resolve(key, parents = []) {
+  // directly to query_all and interpolate other SQL constants or helpers inside it.
+  function resolve(key, parents = [], bindings = {}) {
     assert.ok(!parents.includes(key), file + ': circular SQL reference ' + key);
-    const parts = source.split(key);
-    assert.equal(parts.length, 2, file + ': expected one declaration for ' + key);
-    const block = parts[1].split('///|')[0];
+    const block = findDeclaration(key).split('///|')[0];
     const lines = block.split('\n').filter(s => /^ +[#$]\|/.test(s));
-    const constant = name => resolve('let ' + name + ' :', [...parents, key]);
+    const constant = name => (Object.prototype.hasOwnProperty.call(bindings, name)
+      ? bindings[name]
+      : resolve('let ' + name + ' :', [...parents, key]));
+    const helper = (name, rawArgs) => {
+      const args = [...rawArgs.matchAll(/"([^"]*)"/g)].map(m => m[1]);
+      const fnKey = 'fn ' + name + '(';
+      const signature = findDeclaration(fnKey).split(')')[0];
+      const params = [...signature.matchAll(/(\w+)\s*:/g)].map(m => m[1]);
+      assert.equal(params.length, args.length, file + ': argument count mismatch for ' + fnKey);
+      return resolve(fnKey, [...parents, key], Object.fromEntries(params.map((p, i) => [p, args[i]])));
+    };
     if (!lines.length) {
       const call = block.match(/\.query_all\(\s*(\w+),\s*params=/);
       assert.ok(call, file + ': missing SQL for ' + key);
       return constant(call[1]);
     }
     const sql = lines.map(s => s.replace(/^ +[#$]\|/, '')).join('\n')
+      .replace(/\\\{(\w+)\(((?:\s*"[^"]*"\s*,)*\s*"[^"]*"\s*)\)\}/g, (_, name, rawArgs) => helper(name, rawArgs))
       .replace(/\\\{(\w+)\}/g, (_, name) => constant(name));
     assert.ok(sql.trim() && !sql.includes('\\{'), file + ': empty or unresolved SQL for ' + key);
     return sql;
