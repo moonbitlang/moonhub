@@ -1,7 +1,7 @@
 ///|
 test "all tools publish argument and success schemas" {
   let catalog = tool_catalog()
-  assert_eq(catalog.length(), 53)
+  assert_eq(catalog.length(), 54)
   let seen : Map[String, Bool] = Map([])
   for tool in catalog {
     assert_false(seen.contains(tool.call.name()))
@@ -251,6 +251,7 @@ test "branch policy selectors and queue options have closed shapes" {
 test "operation specific enums reject invalid values without echoing them" {
   for
     (name, key, allowed) in [
+      ("set_repository_visibility", "visibility", ["private", "public"]),
       ("list_merge_requests", "status", ["open", "closed", "merged"]),
       ("list_issues", "status", ["open", "closed"]),
       ("list_merge_discussions", "filter", ["all", "unresolved", "resolved"]),

@@ -84,6 +84,49 @@ pub async fn change_repository_visibility(
 }
 
 ///|
+pub async fn set_repository_visibility(
+  pool : @database.Database,
+  root : String,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  target : @v1.RepositoryVisibility,
+  addresses : SshAddressConfig,
+  write_token~ : String,
+) -> @v1.RepositoryResponse {
+  let expected = repository_settings(pool, actor, repo).scope
+  let target = target.to_string()
+  {
+    let lock = repository_write_lock(root, repo)
+    defer lock.close()
+    pool.with_transaction(tx => {
+      let live = @identity.authenticate_access_token_tx(
+        tx, write_token, "write",
+      )
+      guard live.id == actor.id else {
+        raise @domain.Forbidden(message="repository owner or admin required")
+      }
+      let current = authorized_settings(
+        @repo_db.access_tx(tx, live.id, repo.owner, repo.name, exclusive=true),
+        repo,
+      )
+      check_settings_identity(current, expected.id.0)
+      require_current_scope_tx(tx, expected)
+      if current.visibility != target {
+        ignore(@repo_db.set_visibility(tx, target, expected.id.0))
+      }
+    })
+  }
+  repository_details(
+    pool,
+    root,
+    actor,
+    repo,
+    addresses,
+    expected_id=expected.id,
+  )
+}
+
+///|
 async fn require_repository_idle(
   client : @database.DbReadSnapshot,
   id : Int64,

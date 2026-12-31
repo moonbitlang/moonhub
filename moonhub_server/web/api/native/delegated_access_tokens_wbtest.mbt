@@ -102,6 +102,16 @@ async test "repository tokens restrict scope and stop working after parent revoc
     assert_eq(
       @http_test.api_request(
         port,
+        "/repos/alice/demo/visibility",
+        child,
+        Some({ "visibility": "public" }),
+        prefix="/-/api/v1",
+      ).0,
+      401,
+    )
+    assert_eq(
+      @http_test.api_request(
+        port,
         "/repos/alice/demo/runs",
         child,
         Some({}),

@@ -4,9 +4,15 @@ fn repo_command() -> @argparse.Command {
     "ref",
     about="Branch, tag or full commit SHA. Defaults to HEAD.",
   )
+  let optional_repo = @argparse.PositionArg(
+    "repository",
+    num_args=@argparse.ValueRange(lower=0, upper=1),
+    env="MOONHUB_REPOSITORY",
+    about="OWNER/NAME. Defaults to MOONHUB_REPOSITORY or a matching Git origin.",
+  )
   @argparse.Command(
     "repo",
-    about="Find or create repositories and inspect their contents.",
+    about="Find, create, edit and inspect repositories.",
     arg_required_else_help=true,
     subcommand_required=true,
     subcommands=[
@@ -48,13 +54,31 @@ fn repo_command() -> @argparse.Command {
           #|Show visibility, provisioning state, default branch and SSH clone URL.
           #|Example: moonhub repo view owner/demo
         ),
-        positionals=[
-          @argparse.PositionArg(
-            "repository",
-            num_args=@argparse.ValueRange(lower=0, upper=1),
-            env="MOONHUB_REPOSITORY",
-            about="OWNER/NAME. Defaults to MOONHUB_REPOSITORY or a matching Git origin.",
+        positionals=[optional_repo],
+      ),
+      @argparse.Command(
+        "edit",
+        about=(
+          #|Edit repository settings.
+          #|Changing visibility to public exposes code, issues, merge requests and releases to anonymous readers; changing to private revokes anonymous access.
+          #|When --visibility is used, --accept-visibility-change-consequences is required.
+          #|Example: moonhub repo edit owner/demo --visibility public --accept-visibility-change-consequences
+        ),
+        positionals=[optional_repo],
+        options=[
+          @argparse.OptionArg(
+            "visibility",
+            about="Change repository visibility to private or public.",
           ),
+        ],
+        flags=[
+          @argparse.FlagArg(
+            "accept-visibility-change-consequences",
+            about="Accept the consequences of changing repository visibility.",
+          ),
+        ],
+        groups=[
+          @argparse.ArgGroup("changes", required=true, args=["visibility"]),
         ],
       ),
       @argparse.Command(
@@ -138,6 +162,7 @@ async fn run_repository(
     return 0
   }
   let create = action == "create"
+  let edit = action == "edit"
   let repo = match selected {
     Some(repo) => repo
     None => discover_repo(server)
@@ -148,17 +173,24 @@ async fn run_repository(
     return 0
   }
   let result = if create {
-    let visibility : @v1.RepositoryVisibility = @json.from_json(
-      Json::string(required(options, "visibility")),
-    ) catch {
-      _ => raise Invalid("--visibility must be private or public")
-    }
+    let visibility = parse_repository_visibility(
+      required(options, "visibility"),
+    )
     let input : @v1.CreateRepositoryRequest = {
       owner: repo.owner,
       name: repo.name,
       visibility: Some(visibility),
     }
     request(server, token, "/repos", Some(ToJson::to_json(input)), allow_http~)
+  } else if edit {
+    let input = repository_edit_request(options)
+    request(
+      server,
+      token,
+      path + "/visibility",
+      Some(ToJson::to_json(input)),
+      allow_http~,
+    )
   } else {
     request(server, token, path, None, allow_http~)
   }
@@ -179,13 +211,37 @@ async fn run_repository(
   if options.flags.get("json").unwrap_or(false) {
     println(result.stringify())
   } else {
-    render_repository(details, server, repo, create)
+    render_repository(details, server, repo, create, edit)
   }
   if create && details.state is Failed {
     1
   } else {
     0
   }
+}
+
+///|
+fn parse_repository_visibility(
+  value : String,
+) -> @v1.RepositoryVisibility raise CliError {
+  @json.from_json(Json::string(value)) catch {
+    _ => raise Invalid("--visibility must be private or public")
+  }
+}
+
+///|
+fn repository_edit_request(
+  options : @argparse.Matches,
+) -> @v1.SetRepositoryVisibilityRequest raise CliError {
+  let visibility = parse_repository_visibility(required(options, "visibility"))
+  guard options.flags
+    .get("accept-visibility-change-consequences")
+    .unwrap_or(false) else {
+    raise Invalid(
+      "changing repository visibility requires --accept-visibility-change-consequences",
+    )
+  }
+  { visibility, }
 }
 
 ///|
@@ -200,11 +256,14 @@ fn render_repository(
   server : String,
   repo : @domain.RepoId,
   create : Bool,
+  edit : Bool,
 ) -> Unit {
   let name = terminal_text(details.full_name)
   let visibility = details.visibility.to_string()
   if create && details.state is Ready {
     println("Created \{name} (\{visibility}).")
+  } else if edit {
+    println("Updated \{name} (\{visibility}).")
   } else {
     println("\{name}\t\{visibility}\t\{details.state.to_string()}")
   }

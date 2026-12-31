@@ -32,6 +32,7 @@ priv enum ToolKind {
   SetBranchProtection
   RemoveBranchProtection
   CreateRepository
+  SetRepositoryVisibility
   ListInbox
   MarkNotificationRead
   Repository(RepositoryKind)
@@ -54,6 +55,7 @@ fn ToolKind::name(self : ToolKind) -> String {
     SetBranchProtection => "moonhub_set_branch_protection"
     RemoveBranchProtection => "moonhub_remove_branch_protection"
     CreateRepository => "moonhub_create_repository"
+    SetRepositoryVisibility => "moonhub_set_repository_visibility"
     ListInbox => "moonhub_list_inbox"
     MarkNotificationRead => "moonhub_mark_notification_read"
     Repository(action) => action.name()
@@ -156,6 +158,7 @@ priv enum ToolCall {
   ListBranchProtection(@domain.RepoId)
   Protection(@domain.RepoId, String, @v1.SetBranchProtection?)
   CreateRepository(@v1.CreateRepositoryRequest)
+  SetRepositoryVisibility(@domain.RepoId, @v1.SetRepositoryVisibilityRequest)
   ListInbox(String, Int64)
   MarkNotificationRead(@v1.ResourceNumber)
   Repository(@domain.RepoId, RepositoryCall)
@@ -264,6 +267,10 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
         visibility: args.get("visibility").map(v => @json.from_json(v)),
       })
     }
+    SetRepositoryVisibility =>
+      SetRepositoryVisibility(tool_repo(args), {
+        visibility: argument(args, "visibility"),
+      })
     ListInbox => ListInbox(string_arg(args, "filter", fallback="unread"), page)
     MarkNotificationRead => MarkNotificationRead(argument(args, "number"))
     Repository(kind) => {

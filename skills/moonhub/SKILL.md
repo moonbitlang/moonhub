@@ -71,7 +71,7 @@ again and recheck the changes. Never attach fresh coordinates to an old decision
 - Never ask the user to paste a token into chat, a prompt, or repository files.
   Do not print token values. HTTPS is required by default. Use `--allow-http`
   only for a trusted local development server when the user requests it.
-- Use `repo create OWNER/NAME` and `repo view [OWNER/NAME]`. For repository
+- Use `repo create OWNER/NAME`, `repo view [OWNER/NAME]`, and `repo edit [OWNER/NAME] --visibility private|public --accept-visibility-change-consequences`. For repository
   content, MR, issue, CI and other repository actions, use `-R OWNER/NAME` or
   `--repo OWNER/NAME`. An explicit repository takes precedence over
   `MOONHUB_REPOSITORY`, then a Git origin matching the configured server.

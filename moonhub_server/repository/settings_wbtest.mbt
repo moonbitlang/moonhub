@@ -180,3 +180,68 @@ async test "deletion rejects unfinished Actions syncing mirrors and sending webh
     assert_eq(@db_test.release_garbage_count(pool), 1)
   })
 }
+
+///|
+async test "set_repository_visibility enforces managers, idempotency and live write tokens" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let alice_write = @identity.create_access_token(
+      pool, alice, "alice-write", "write", 1,
+    )
+    let bob_write = @identity.create_access_token(
+      pool, bob, "bob-write", "write", 1,
+    )
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let set_vis = async fn(actor, token, target) {
+      set_repository_visibility(
+        pool,
+        root,
+        actor,
+        repo,
+        target,
+        no_ssh_address_config,
+        write_token=token,
+      )
+    }
+    try ignore(set_vis(bob, bob_write, Public)) catch {
+      @domain.NotFound(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("outsider changed repository visibility")
+    }
+    let updated = set_vis(alice, alice_write, Public)
+    assert_eq((updated.visibility, updated.state), (Public, Ready))
+    assert_true(can_read_repository(pool, None, repo))
+    assert_eq(set_vis(alice, alice_write, Public).visibility, Public)
+    ignore(@db_test.set_bob_role(pool, "member"))
+    try ignore(set_vis(bob, bob_write, Private)) catch {
+      @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("non-manager changed repository visibility")
+    }
+    let token_id = @identity.access_tokens(pool, alice)[0].id
+    let lock = repository_write_lock(root, repo)
+    @async.with_task_group(group => {
+      let waiting = group.spawn(() => {
+        try ignore(set_vis(alice, alice_write, Private)) catch {
+          @domain.Unauthorized(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("revoked write token changed visibility after waiting")
+        }
+      })
+      @async.sleep(50)
+      @identity.revoke_access_token(pool, alice, token_id)
+      lock.close()
+      waiting.wait()
+    })
+    assert_true(can_read_repository(pool, None, repo))
+    let fresh = @identity.create_access_token(
+      pool, alice, "alice-write-2", "write", 1,
+    )
+    assert_eq(set_vis(alice, fresh, Private).visibility, Private)
+    assert_false(can_read_repository(pool, None, repo))
+  })
+}

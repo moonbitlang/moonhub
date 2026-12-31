@@ -91,6 +91,12 @@ pub(all) struct CreateRepositoryRequest {
 
 ///|
 #derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct SetRepositoryVisibilityRequest {
+  visibility : RepositoryVisibility
+}
+
+///|
+#derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct RepositoryResponse {
   owner : String
   name : String
@@ -104,4 +110,9 @@ pub(all) struct RepositoryResponse {
 ///|
 pub impl WriteRequest for CreateRepositoryRequest with fn fields() {
   ["owner", "name", "visibility"]
+}
+
+///|
+pub impl WriteRequest for SetRepositoryVisibilityRequest with fn fields() {
+  ["visibility"]
 }

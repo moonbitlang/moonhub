@@ -397,6 +397,17 @@ Use the `CLONE_URL` printed by `repo create`. The REST endpoints are
 `POST /-/api/v1/repos` with `owner`, `name` and optional `visibility`, and
 `GET /-/api/v1/repos/OWNER/NAME`.
 
+```sh
+moonhub repo edit OWNER/NAME --visibility public --accept-visibility-change-consequences
+moonhub repo edit --visibility private --accept-visibility-change-consequences --json
+```
+
+`repo edit` requires an account `write` token with repository team owner/admin
+(or site admin) access and `--accept-visibility-change-consequences` when
+changing `--visibility` (matching `gh repo edit`). `OWNER/NAME` defaults to
+`MOONHUB_REPOSITORY` or a matching Git origin. The REST endpoint is
+`POST /-/api/v1/repos/OWNER/NAME/visibility` with `{"visibility": "public"|"private"}`.
+
 ## Read repository contents
 
 ```sh

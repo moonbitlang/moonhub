@@ -203,3 +203,74 @@ async test "MCP repository content tools all support read tokens" {
     }
   })
 }
+
+///|
+async test "MCP visibility tool switches public and private with manager checks" {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let read = @identity.create_access_token(pool, alice, "reader", "read", 1)
+    let write = @identity.create_access_token(pool, alice, "writer", "write", 1)
+    let bob_write = @identity.create_access_token(
+      pool, bob, "bob-write", "write", 1,
+    )
+    let set_vis = async fn(token, vis) {
+      mcp_tool(port, token, "moonhub_set_repository_visibility", {
+        "repository": Json("alice/demo"),
+        "visibility": Json(vis),
+      })
+    }
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    assert_eq(set_vis(read, "public").0, 403)
+    assert_true(
+      set_vis(bob_write, "public").1
+      is { "result": { "isError": True, .. }, .. },
+    )
+    let (status, opened) = set_vis(write, "public")
+    assert_eq(status, 200)
+    assert_true(
+      opened
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "full_name": String("alice/demo"),
+            "visibility": String("public"),
+            "state": String("ready"),
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
+    assert_true(@repository.can_read_repository(pool, None, repo))
+    ignore(@db_test.set_bob_role(pool, "member"))
+    assert_true(
+      set_vis(bob_write, "private").1
+      is {
+        "result": {
+          "isError": True,
+          "structuredContent": {
+            "error": { "code": String("forbidden"), .. },
+            ..
+          },
+          ..
+        },
+        ..
+      },
+    )
+    assert_true(
+      set_vis(write, "private").1
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": { "visibility": String("private"), .. },
+          ..
+        },
+        ..
+      },
+    )
+    assert_false(@repository.can_read_repository(pool, None, repo))
+  })
+}

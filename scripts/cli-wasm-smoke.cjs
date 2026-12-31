@@ -424,7 +424,11 @@ async function testApiAndRepoProvisioning(base, connection) {
   execFileSync('git', ['-C', temp, 'remote', 'add', 'origin', base + '/fixture/demo.git']);
   const beforeCreate = requests.length;
   for (const args of [
-    ['repo', 'view', ''], ['repo', 'create', ''], ['repo', 'view', '--repo', 'fixture/demo'],
+    ['repo', 'view', ''], ['repo', 'create', ''], ['repo', 'edit', ''],
+    ['repo', 'view', '--repo', 'fixture/demo'],
+    ['repo', 'edit', '--repo', 'fixture/demo', '--visibility', 'public', '--accept-visibility-change-consequences'],
+    ['repo', 'edit', 'fixture/demo', '--visibility', 'public'],
+    ['repo', 'edit', 'fixture/demo', '--visibility', 'internal', '--accept-visibility-change-consequences'],
     ['repo', 'branches', 'fixture/demo'], ['issue', 'list', '--repo='], ['issue', 'list', '-R', 'invalid'],
   ]) await cli([...args, ...connection], 2, { MOONHUB_REPOSITORY: 'fixture/demo' });
   await cli(['auth', 'token', 'create', '--name', 'review', '--permission', 'read', '--minutes', '60',
@@ -448,6 +452,18 @@ async function testApiAndRepoProvisioning(base, connection) {
   assert.doesNotMatch(failedText.stdout, /Created|git push/);
   const viewed = await cli(['repo', 'view', ...connection]);
   assert.deepEqual(JSON.parse(viewed.stdout), repository('demo', 'ready'));
+  const editedJson = await cli([
+    'repo', 'edit', '--visibility', 'public', '--accept-visibility-change-consequences', ...connection,
+  ]);
+  assert.deepEqual(JSON.parse(editedJson.stdout), { ...repository('demo', 'ready'), visibility: 'public' });
+  assert.equal(requests.at(-1).method, 'POST');
+  assert.equal(requests.at(-1).url, '/-/api/v1/repos/fixture/demo/visibility');
+  assert.deepEqual(JSON.parse(requests.at(-1).body), { visibility: 'public' });
+  const editedText = await cli([
+    'repo', 'edit', 'fixture/demo', '--visibility', 'private',
+    '--accept-visibility-change-consequences', ...connection.slice(0, -1),
+  ], 0, { MOONHUB_REPOSITORY: 'fixture/other' });
+  assert.match(editedText.stdout, /^Updated fixture\/demo \(private\)\.$/m);
   const incomplete = await cli(['repo', 'view', 'fixture/incomplete', ...connection], 1);
   assert.equal(JSON.parse(incomplete.stderr).error.code, 'invalid_response');
   const branches = await cli(['repo', 'branches', '-R', 'fixture/demo', '--page', '2', ...connection], 0, { MOONHUB_REPOSITORY: 'fixture/other' });

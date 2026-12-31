@@ -121,6 +121,9 @@ function createCliWasmMockServer({ token }) {
       response.end(JSON.stringify(incomplete));
     } else if (request.url === '/-/api/v1/repos/fixture/demo') {
       response.end(JSON.stringify(repository('demo', repositoryReads++ === 0 ? 'running' : 'ready')));
+    } else if (request.url === repositoryPrefix + '/visibility' && request.method === 'POST') {
+      const { visibility } = JSON.parse(requests.at(-1).body);
+      response.end(JSON.stringify({ ...repository('demo', 'ready'), visibility }));
     } else if (request.url === repositoryPrefix + '/branches?page=2') {
       response.end(JSON.stringify({ default_branch: null, items: [{ name: 'release/stable', sha: 'a'.repeat(40) }], has_more: false }));
     } else if (request.url === repositoryPrefix + '/tree?ref=release%2Fstable&page=1&path=src') {

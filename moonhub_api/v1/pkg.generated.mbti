@@ -1275,6 +1275,12 @@ pub(all) struct SetEnvironmentValue {
 }
 pub impl WriteRequest for SetEnvironmentValue
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SetRepositoryVisibilityRequest {
+  visibility : RepositoryVisibility
+}
+pub impl WriteRequest for SetRepositoryVisibilityRequest
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct SetSchedule {
   enabled : Bool?
