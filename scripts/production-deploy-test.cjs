@@ -63,7 +63,7 @@ try {
   db.query('UPDATE moonhub_schema SET version=89');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.query(`UPDATE moonhub_schema SET version=84; CREATE TABLE pipeline_job_attempt(status TEXT);
-    CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT);
+    CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT, applied_revision BIGINT NOT NULL DEFAULT 1);
     CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, repository_scope TEXT, revoked BOOLEAN, paused BOOLEAN, mode TEXT, config_revision BIGINT, applied_revision BIGINT);`);
   const check = (provider, idle = false) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-readiness.cjs', ...(provider ? [provider] : []), ...(idle ? ['--allow-idle-workers'] : [])], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
   const providerState = (operation, argument) => spawnSync(process.execPath, ['--no-warnings', 'deploy/production-provider-state.cjs', operation, argument], {env:{...process.env,MOONHUB_POSTGRES_CONFIG:config},encoding:'utf8'});
@@ -94,7 +94,9 @@ try {
   assert.notEqual(check('asg',true).status,0,'cleanup in progress bypassed readiness');
   db.query("UPDATE pipeline_worker SET state='ready'; UPDATE pipeline_provider SET config_revision=2");
   assert.notEqual(check('asg',true).status,0,'pending execution settings bypassed drain');
-  db.query("UPDATE pipeline_provider SET applied_revision=2; INSERT INTO pipeline_provider VALUES(2,'secondary','all',false,false,'vm',1,1); INSERT INTO pipeline_worker VALUES('ready',2)");
+  db.query("UPDATE pipeline_provider SET applied_revision=2");
+  assert.notEqual(check('asg',true).status,0,'stale worker applied_revision bypassed readiness');
+  db.query("UPDATE pipeline_worker SET applied_revision=2 WHERE provider_id=1; INSERT INTO pipeline_provider VALUES(2,'secondary','all',false,false,'vm',1,1); INSERT INTO pipeline_worker VALUES('ready',2,1)");
   assert.notEqual(check('asg',true).status,0,'another provider can claim');
   const allPaused = providerState('pause-all','asg');
   assert.equal(allPaused.status,0,allPaused.stderr);
@@ -464,10 +466,10 @@ exit "$result"
   const upgradeConfig=createTestDatabase();
   const upgradeDb=new PostgresFixture(upgradeConfig);
   upgradeDb.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(84); CREATE TABLE pipeline_job_attempt(status TEXT);
-    CREATE TABLE pipeline_worker(state TEXT,provider_id BIGINT);
+    CREATE TABLE pipeline_worker(state TEXT,provider_id BIGINT,applied_revision BIGINT NOT NULL DEFAULT 1);
     CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY,name TEXT,repository_scope TEXT,revoked BOOLEAN,paused BOOLEAN,mode TEXT,config_revision BIGINT,applied_revision BIGINT);
     INSERT INTO pipeline_provider VALUES(1,'asg','all',false,false,'asg',1,1),(2,'secondary','all',false,false,'vm',1,1);
-    INSERT INTO pipeline_worker VALUES('ready',1),('ready',2);`);
+    INSERT INTO pipeline_worker VALUES('ready',1,1),('ready',2,1);`);
   const serviceState=path.join(root,'service-active');
   const controllerState=path.join(root,'controller-state');
   fs.mkdirSync(controllerState);

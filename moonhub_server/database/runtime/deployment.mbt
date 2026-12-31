@@ -284,13 +284,10 @@ pub async fn deployment_gates(
     #|  j.status AS job_status,
     #|  EXISTS (
     #|    SELECT 1
-    #|    FROM "user" u
-    #|    JOIN repository repo ON repo.id = $1
-    #|    LEFT JOIN team_member tm ON tm.team_id = repo.team_id
-    #|      AND tm.user_id = u.id
-    #|    WHERE u.id = $2
-    #|      AND u.status = 'active'
-    #|      AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))
+    #|    FROM collaboration_access access
+    #|    WHERE access.repository_id = $1
+    #|      AND access.user_id = $2
+    #|      AND access.contributor
     #|  ) AS reviewer_access
     #|FROM pipeline_job j
     #|LEFT JOIN pipeline_job_reuse reuse ON reuse.job_id = j.id
@@ -390,14 +387,11 @@ pub async fn deployment_for_review(
 ///|
 let select_user_sql : String =
   // language = SQL
-  #|SELECT u.id
-  #|FROM "user" u
-  #|JOIN repository r ON r.id = $1
-  #|LEFT JOIN team_member tm ON tm.team_id = r.team_id
-  #|  AND tm.user_id = u.id
-  #|WHERE u.id = $2
-  #|  AND u.status = 'active'
-  #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))
+  #|SELECT user_id
+  #|FROM collaboration_access
+  #|WHERE repository_id = $1
+  #|  AND user_id = $2
+  #|  AND contributor
 
 ///|
 pub async fn reviewer_access(
