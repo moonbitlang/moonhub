@@ -44,5 +44,10 @@
     "version": "1.13.2",
     "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip",
     "sha256": "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65"
+  },
+  "aws_cli": {
+    "version": "2.38.6",
+    "url": "https://awscli.amazonaws.com/AWSCLIV2-2.38.6.msi",
+    "sha256": "d954d0a917b486e0d68c357ab6caa24a930573f12849b5f6770347b7a7db1353"
   }
 }

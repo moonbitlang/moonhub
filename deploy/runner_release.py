@@ -147,6 +147,8 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
                 '/usr/local/bin/node --check /usr/local/lib/moonhub/actions/runtime.mjs']
     else:
         archive = r'C:\Windows\Temp\moonhub-release-runtime.zip'
+        aws_cli = json.loads((ROOT / 'windows/runtime.json').read_text())['aws_cli']
+        aws_cli_version_regex = aws_cli['version'].replace('.', r'\.')
         commands = [
             "$ErrorActionPreference = 'Stop'",
             f"if ((Get-FileHash '{archive}' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '{bundle_sha}') {{ throw 'Release bundle checksum mismatch' }}",
@@ -155,14 +157,14 @@ def component(pool, revision, bundle_uri, bundle_sha, region):
             "$awsCliReady = $false",
             "if ($awsCommand) {",
             "  $awsVersion = (& $awsCommand.Source --version 2>&1 | Out-String).Trim()",
-            "  $awsCliReady = ($LASTEXITCODE -eq 0 -and $awsVersion -match '^aws-cli/2\\.38\\.6(?:\\s|$)')",
+            f"  $awsCliReady = ($LASTEXITCODE -eq 0 -and $awsVersion -match '^aws-cli/{aws_cli_version_regex}(?:\\s|$)')",
             "}",
             "if (!$awsCliReady) {",
             "$awsCliMsi = Join-Path $env:SystemRoot 'Temp\\moonhub-aws-cli.msi'",
             "$awsCliLog = [IO.Path]::ChangeExtension($awsCliMsi, '.log')",
             "try {",
-            "  Invoke-WebRequest 'https://awscli.amazonaws.com/AWSCLIV2-2.38.6.msi' -OutFile $awsCliMsi -UseBasicParsing -TimeoutSec 300",
-            "  if ((Get-FileHash $awsCliMsi -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'd954d0a917b486e0d68c357ab6caa24a930573f12849b5f6770347b7a7db1353') { throw 'AWS CLI MSI checksum mismatch' }",
+            f"  Invoke-WebRequest '{aws_cli['url']}' -OutFile $awsCliMsi -UseBasicParsing -TimeoutSec 300",
+            f"  if ((Get-FileHash $awsCliMsi -Algorithm SHA256).Hash.ToLowerInvariant() -ne '{aws_cli['sha256']}') {{ throw 'AWS CLI MSI checksum mismatch' }}",
             "  $args = '/i \"{0}\" /qn /norestart /l*v \"{1}\"' -f $awsCliMsi, $awsCliLog",
             "  $installer = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru",
             "  if ($installer.ExitCode -notin 0,3010) {",

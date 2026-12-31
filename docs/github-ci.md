@@ -114,9 +114,10 @@ The matrix also runs these checks on separate runners:
   the fixture while the container runs all tests in `js/tests`. This avoids the
   hosted image's unavailable APT mirror. Failed runs upload the HTML report, traces and
   test results for seven days.
-- `Build and deployment regressions` in `ci.yml` runs the eight build/deployment
+- `Build and deployment regressions` in `ci.yml` runs the build/deployment
   script regressions (`apt-config`, `base-image`, `deploy-script`, `github-deploy`,
-  `moonbit-install` and `production-deploy`). The same job runs the Python identity
+  `linux-ci-smoke-test`, `moonbit-install`, `production-deploy`, and `runner-release-test`).
+  The same job runs the Python identity
   transfer test, including its Node interoperability checks. These use disposable
   local fixtures and do not deploy to production.
 
