@@ -44,6 +44,26 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
     }),
   )
   ctx.post(
+    "/repos/:owner/:repo/visibility",
+    api_handler(req => {
+      let write_token = api_bearer_token(req)
+      let actor = @identity.authenticate_access_token(
+        pool, write_token, "write",
+      )
+      let repo = @web_context.repo_param(req)
+      let body : @v1.SetRepositoryVisibilityRequest = read_request(req)
+      @repository.set_repository_visibility(
+        pool,
+        root,
+        actor,
+        repo,
+        body.visibility,
+        addresses,
+        write_token~,
+      )
+    }),
+  )
+  ctx.post(
     "/repos/:owner/:repo/access-tokens",
     api_handler(req => {
       let token = api_bearer_token(req)

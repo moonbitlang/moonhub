@@ -148,6 +148,8 @@ pub async fn save_ssh_endpoint(@database.Database, @moonhub_domain.CurrentUser, 
 
 pub async fn set_pipeline_push_enabled(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Bool) -> Unit
 
+pub async fn set_repository_visibility(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @v1.RepositoryVisibility, SshAddressConfig, write_token~ : String) -> @v1.RepositoryResponse
+
 pub fn ssh_address_config_from_env() -> SshAddressConfig raise
 
 pub fn start_mirror_worker(@database.Database, String, MirrorConfig, @async.TaskGroup[Unit]) -> Unit

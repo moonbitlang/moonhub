@@ -21,6 +21,32 @@ test "v1 create accepts optional lowercase visibility" {
 }
 
 ///|
+test "v1 visibility update requires lowercase public or private" {
+  for value in ["public", "private"] {
+    let json : Json = { "visibility": value }
+    let request : @v1.SetRepositoryVisibilityRequest = @v1.decode_request(json)
+    assert_eq(ToJson::to_json(request), json)
+  }
+  for
+    invalid in (
+      [
+        {},
+        { "visibility": null },
+        { "visibility": "Public" },
+        { "visibility": "internal" },
+        { "visibility": true },
+        { "visibility": "public", "extra": true },
+      ] : Array[Json]) {
+    try {
+      let _ : @v1.SetRepositoryVisibilityRequest = @v1.decode_request(invalid)
+      fail("accepted invalid visibility: " + invalid.stringify())
+    } catch {
+      _ => ()
+    }
+  }
+}
+
+///|
 test "v1 repository responses require all seven keys including nullable values" {
   let fixture : Json = {
     "owner": "org",

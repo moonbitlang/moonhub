@@ -30,7 +30,10 @@ fn Tool::definition(self : Tool) -> ToolDefinition {
   let properties = properties(self.arguments)
   let access = match self.call {
     CreateRepository => " and namespace management access."
-    ListBranchProtection | SetBranchProtection | RemoveBranchProtection =>
+    SetRepositoryVisibility
+    | ListBranchProtection
+    | SetBranchProtection
+    | RemoveBranchProtection =>
       " and repository team owner or administrator access."
     ListSshKeys | AddSshKey | RevokeSshKey => " for the authenticated account."
     _ => " and existing repository access."
@@ -211,6 +214,16 @@ fn tool_catalog() -> Array[Tool] {
           Choice(["private", "public"]),
           default_value="private",
         ),
+      ],
+    },
+    {
+      call: SetRepositoryVisibility,
+      outputs: [RepositoryResponse],
+      description: "Change a repository's visibility between private and public. Making a repository public exposes its code, issues, merge requests and releases to anonymous readers; making it private revokes anonymous access. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        repository_arg,
+        required("visibility", Choice(["private", "public"])),
       ],
     },
     {
@@ -831,6 +844,16 @@ async fn invoke_tool(
     CreateRepository(input) =>
       return @commands.create_repository(
         pool, root, actor, addresses, token, input,
+      )
+    SetRepositoryVisibility(repo, input) =>
+      return @repository.set_repository_visibility(
+        pool,
+        root,
+        actor,
+        repo,
+        input.visibility,
+        addresses,
+        write_token=token,
       )
     ListInbox(filter, page) => {
       let rows = @collaboration.inbox_items(pool, actor, filter, page)

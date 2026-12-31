@@ -200,7 +200,7 @@ async test "MCP 2 discovery and tools work without initialization or connection 
     guard first is { "result": { "tools": Array(tools), .. }, .. } else {
       abort("missing tools")
     }
-    assert_eq(tools.length(), 53)
+    assert_eq(tools.length(), 54)
     assert_true(
       tools
       .iter()
@@ -217,7 +217,8 @@ async test "MCP 2 discovery and tools work without initialization or connection 
     for
       name in [
         "moonhub_list_ssh_keys", "moonhub_add_ssh_key", "moonhub_revoke_ssh_key",
-        "moonhub_wait_merge_request_checks", "moonhub_watch_run",
+        "moonhub_set_repository_visibility", "moonhub_wait_merge_request_checks",
+        "moonhub_watch_run",
       ] {
       assert_true(
         tools

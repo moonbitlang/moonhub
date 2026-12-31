@@ -47,7 +47,7 @@ test "every action has one parseable example and equivalent help forms" {
     assert_true(cli.parse_outcome(argv~) is Parsed(_), msg=help)
     count += 1
   }
-  assert_eq(count, 92)
+  assert_eq(count, 93)
 }
 
 ///|
@@ -134,6 +134,7 @@ test "syntax is rejected before authentication or HTTP" {
       ["mr", "checks", "1", "--timeout", "60"],
       ["mr", "edit", "1", "--edit-version", "2"],
       ["issue", "edit", "1", "--edit-version", "2"],
+      ["repo", "edit", "alice/demo"],
       ["mirror", "edit", "1", "--version", "2"],
       ["mirror", "edit", "1", "--branch", "main", "--all-branches"],
       ["api", "POST", "/user", "--input", "body.json", "--field", "a=b"],

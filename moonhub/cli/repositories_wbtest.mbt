@@ -10,6 +10,9 @@ test "repository arguments and environment follow each action's scope" {
       ["repo", "create"],
       ["repo", "create", "--repo", "alice/demo"],
       ["repo", "view", "-R", "alice/demo"],
+      [
+        "repo", "edit", "-R", "alice/demo", "--visibility", "public", "--accept-visibility-change-consequences",
+      ],
       ["repo", "list", "--repo", "alice/demo"],
       ["repo", "tree", "alice/demo"],
       ["repo", "log", "alice/demo"],
@@ -42,6 +45,18 @@ test "explicit repository overrides the environment and invalid values never fal
     (argv, expected) in [
       (["repo", "view"], "env/demo"),
       (["repo", "view", "alice/demo"], "alice/demo"),
+      (
+        [
+          "repo", "edit", "--visibility", "public", "--accept-visibility-change-consequences",
+        ],
+        "env/demo",
+      ),
+      (
+        [
+          "repo", "edit", "alice/demo", "--visibility", "private", "--accept-visibility-change-consequences",
+        ],
+        "alice/demo",
+      ),
       (["repo", "branches", "-R", "alice/demo"], "alice/demo"),
       (["mr", "list", "--repo", "alice/demo"], "alice/demo"),
       (["ci", "list"], "env/demo"),
@@ -64,6 +79,33 @@ test "explicit repository overrides the environment and invalid values never fal
       err => raise err
     } noraise {
       _ => fail("invalid repository accepted")
+    }
+  }
+}
+
+///|
+test "repo edit mirrors gh visibility confirmation and value validation" {
+  let edit = (args : Array[String]) => {
+    let parsed = command().parse(argv=["repo", "edit", "alice/demo", ..args])
+    repository_edit_request(parsed.subcommand.unwrap().1.subcommand.unwrap().1)
+  }
+  assert_eq(
+    edit(["--visibility", "public", "--accept-visibility-change-consequences"]),
+    { visibility: Public, },
+  )
+  for
+    (args, expected) in [
+      (["--visibility", "public"], "--accept-visibility-change-consequences"),
+      (
+        ["--visibility", "internal", "--accept-visibility-change-consequences"],
+        "--visibility must be private or public",
+      ),
+    ] {
+    try ignore(edit(args)) catch {
+      Invalid(message) => assert_true(message.contains(expected))
+      err => raise err
+    } noraise {
+      _ => fail("accepted invalid repo edit: " + args.join(" "))
     }
   }
 }

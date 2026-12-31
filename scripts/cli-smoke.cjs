@@ -894,6 +894,19 @@ async function repositoryAcceptance(base, cliEnv, write, tokenFile) {
   assert.equal(createdJson.clone_url, 'ssh://git@127.0.0.2:2222/root/cli-created.git.git');
   assert.ok(fs.existsSync(path.join(temp, 'repos', repoName + '.git', 'HEAD')));
   assert.match(accountCli(['repo', 'view', repoName]), /^root\/cli-created\.git\tpublic\tready$/m);
+  accountCli(['repo', 'edit', repoName, '--visibility', 'private'], write, 2);
+  accountCli(['repo', 'edit', repoName, '--visibility', 'private', '--accept-visibility-change-consequences'], reader, 1);
+  const editedPrivate = JSON.parse(accountCli([
+    'repo', 'edit', repoName, '--visibility', 'private', '--accept-visibility-change-consequences', '--json',
+  ]));
+  assert.equal(editedPrivate.full_name, repoName);
+  assert.equal(editedPrivate.visibility, 'private');
+  assert.match(accountCli(['repo', 'view', repoName]), /^root\/cli-created\.git\tprivate\tready$/m);
+  assert.match(
+    accountCli(['repo', 'edit', repoName, '--visibility', 'public', '--accept-visibility-change-consequences']),
+    /^Updated root\/cli-created\.git \(public\)\.$/m,
+  );
+  assert.match(accountCli(['repo', 'view', repoName]), /^root\/cli-created\.git\tpublic\tready$/m);
   accountCli(['repo', 'create', repoName], write, 1);
 
   // Route Git's SSH command to the local server entry point and production hooks.

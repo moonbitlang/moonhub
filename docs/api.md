@@ -92,7 +92,7 @@ The named actions are the bounded operations described in [CLI](cli.md),
 | Methods | Paths and operations |
 | --- | --- |
 | GET | `/user`; `/repos`; `R` |
-| POST | `/repos` (create); `R/access-tokens` (delegate) |
+| POST | `/repos` (create); `R/visibility` (change visibility); `R/access-tokens` (delegate) |
 | GET, POST | `/user/ssh-keys`; POST `/user/ssh-keys/ID/revoke` |
 | GET | `R/branches`, `R/tree`, `R/file`, `R/commits` |
 | GET, POST, DELETE | `R/branch-protection` |

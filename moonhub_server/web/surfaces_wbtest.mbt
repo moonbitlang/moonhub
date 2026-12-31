@@ -96,8 +96,8 @@ async test "REST surfaces own their routes and reject the former aliases with in
       // Native writes must also remain unavailable with valid credentials in v3.
       for
         path in [
-          "/repos", "/repos/alice/demo/runs", "/repos/alice/demo/schedules", "/repos/alice/demo/dispatches",
-          "/repos/alice/demo/git/git-receive-pack",
+          "/repos", "/repos/alice/demo/visibility", "/repos/alice/demo/runs", "/repos/alice/demo/schedules",
+          "/repos/alice/demo/dispatches", "/repos/alice/demo/git/git-receive-pack",
         ] {
         assert_eq(
           @http_test.api_request(port, path, token, Some({}), prefix="/api/v3").0,

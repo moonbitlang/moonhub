@@ -374,6 +374,29 @@ async test "repository creation requires a write token at the job insert" {
         () => @identity.revoke_access_token(pool, alice, id),
       )
       assert_eq(status, 401)
+      let vis_token = @identity.create_access_token(
+        pool, alice, "write-vis", "write", 1,
+      )
+      let vis_id = @identity.access_tokens(pool, alice).filter(t => {
+          t.name == "write-vis"
+        })[0].id
+      assert_eq(
+        partial_authenticated_api_request(
+          port,
+          started,
+          vis_token,
+          "/-/api/v1/repos/alice/demo/visibility",
+          ({ "visibility": "public" } : Json).stringify(),
+          () => @identity.revoke_access_token(pool, alice, vis_id),
+        ),
+        401,
+      )
+      assert_false(
+        @repository.can_read_repository(pool, None, {
+          owner: "alice",
+          name: "demo",
+        }),
+      )
       let read = @identity.create_access_token(pool, alice, "read", "read", 1)
       assert_eq(
         @http_test.api_request(
@@ -388,4 +411,78 @@ async test "repository creation requires a write token at the job insert" {
     },
     body_read_started=started,
   )
+}
+
+///|
+async test "repository visibility API switches private and public with manager authorization" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let read = @identity.create_access_token(pool, alice, "read", "read", 1)
+    let write = @identity.create_access_token(pool, alice, "write", "write", 1)
+    let bob_read = @identity.create_access_token(
+      pool, bob, "bob-read", "read", 1,
+    )
+    let bob_write = @identity.create_access_token(
+      pool, bob, "bob-write", "write", 1,
+    )
+    let post = async fn(token, body : Json) {
+      @http_test.api_request(
+        port,
+        "/repos/alice/demo/visibility",
+        token,
+        Some(body),
+        prefix="/-/api/v1",
+      )
+    }
+    let view = async fn(token) {
+      @http_test.api_request(
+        port,
+        "/repos/alice/demo",
+        token,
+        None,
+        prefix="/-/api/v1",
+      ).0
+    }
+    let pub_body : Json = { "visibility": "public" }
+    let priv_body : Json = { "visibility": "private" }
+    assert_eq(post("", pub_body).0, 401)
+    assert_eq(post(read, pub_body).0, 403)
+    assert_eq(post(bob_write, pub_body).0, 404)
+    for
+      bad in (
+        [
+          { "visibility": "internal" },
+          { "visibility": "public", "extra": true },
+        ] : Array[Json]) {
+      let (status, error) = post(write, bad)
+      assert_eq(status, 400)
+      assert_true(error is { "error": { "code": "invalid_request", .. }, .. })
+    }
+    assert_eq(view(bob_read), 404)
+    let (status, json) = post(write, pub_body)
+    assert_eq(status, 200)
+    assert_true(
+      json
+      is {
+        "full_name": String("alice/demo"),
+        "visibility": String("public"),
+        "state": String("ready"),
+        ..
+      },
+    )
+    assert_eq(view(bob_read), 200)
+    assert_eq(post(write, pub_body).0, 200)
+    ignore(@db_test.set_bob_role(pool, "member"))
+    assert_eq(post(bob_write, priv_body).0, 403)
+    let (reverted, json) = post(write, priv_body)
+    assert_eq(reverted, 200)
+    assert_true(json is { "visibility": String("private"), .. })
+    assert_false(
+      @repository.can_read_repository(pool, None, {
+        owner: "alice",
+        name: "demo",
+      }),
+    )
+  })
 }

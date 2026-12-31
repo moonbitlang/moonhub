@@ -88,6 +88,9 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
     return 0
   }
   let selected = explicit_repo(options)
+  if group == "repo" && action == "edit" {
+    ignore(repository_edit_request(options))
+  }
   let (server, token) = credentials(matches, allow_http)
   match group {
     "api" => run_api(options, server, token, allow_http~)
