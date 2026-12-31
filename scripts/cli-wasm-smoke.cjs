@@ -35,7 +35,7 @@ const mock = createCliWasmMockServer({ token });
 const {
   server, requests, checksReads, publicKey, author, issue, sshKey, repository,
   sha, baseSha, comparison, run, runDetail, unapproved, secretMetadata, delegatedValue,
-  repositoryPrefix, mirror, mirrorPath,
+  repositoryPrefix, mirror, mirrorPath, deviceCode, deviceUserCode,
 } = mock;
 
 function assertPermissions(file, mode) {
@@ -102,7 +102,7 @@ async function cli(args, expected = 0, extraEnv = {}, { gitBash, failWrites } = 
     clearTimeout(timeout);
   }
   assert.ok(!stdout.includes(token) && !stderr.includes(token), 'CLI exposed a token');
-  for (const hidden of [unapproved, delegatedValue]) {
+  for (const hidden of [unapproved, delegatedValue, deviceCode]) {
     assert.ok(!stdout.includes(hidden) && !stderr.includes(hidden), 'CLI exposed credential data');
   }
   assert.equal(code, expected, args.slice(0, 3).join(' ') + '\n' + stdout + stderr);
@@ -226,6 +226,21 @@ async function testAuthAndCredentialStorage(base, connection) {
   await cli(['api', 'GET', '/user', ...connection]);
   await cli(login);
   await checkLogin(credentials);
+
+  // Device Code login (RFC 8628) works interactively without --token-file and saves auth.json.
+  const deviceConfig = { XDG_CONFIG_HOME: path.join(temp, 'device-config') };
+  const deviceLogin = await cli([
+    'auth', 'login', '--server', base, '--scopes', 'read,write',
+    '--expires-days', '14', '--device-name', 'smoke-box', '--allow-http', '--json',
+  ], 0, deviceConfig);
+  assert.equal(JSON.parse(deviceLogin.stdout).username, 'fixture');
+  assert.ok(deviceLogin.stderr.includes(base + '/-/device'));
+  assert.ok(deviceLogin.stderr.includes(deviceUserCode));
+  await checkLogin(path.join(deviceConfig.XDG_CONFIG_HOME, 'moonhub/auth.json'), deviceConfig);
+  await cli([
+    'auth', 'login', '--server', base, '--token-file', tokenFile,
+    '--scopes', 'read', '--allow-http',
+  ], 2, deviceConfig);
 
   const custom = path.join(temp, 'custom config');
   const home = path.join(temp, 'home');
@@ -946,7 +961,7 @@ async function main() {
   await testSecretsTokensBranchRulesAndSshKeys(connection, repoArgs);
   await testWatchesAndErrorHandling(connection);
 
-  assert.ok(requests.every(request => request.authorized));
+  assert.ok(requests.every(request => request.authorized || request.url.startsWith('/-/oauth/')));
   await cli(['auth', 'logout']);
   assert.ok(!fs.existsSync(credentials));
   console.log(runtime + ' CLI smoke passed: auth, repository provisioning, push mirrors, account SSH keys, Git discovery and errors.');

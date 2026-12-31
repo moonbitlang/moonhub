@@ -23,9 +23,23 @@ fn auth_command() -> @argparse.Command {
       @argparse.Command(
         "login",
         about=(
-          #|Verify a token and save a local login. Windows inherits directory permissions.
-          #|Example: moonhub auth login --server https://moonhub.example --token-file moonhub.token
+          #|Sign in via browser Device Code flow (default) or verify a --token-file, and save a local login. Windows inherits directory permissions.
+          #|Example: moonhub auth login --server https://moonhub.example
         ),
+        options=[
+          @argparse.OptionArg(
+            "scopes",
+            about="Comma- or space-separated permissions for Device Code login (default: read,write). Choices: read, write, execute, merge, ssh.",
+          ),
+          @argparse.OptionArg(
+            "expires-days",
+            about="Token lifetime in days for Device Code login (1-90, default: 30).",
+          ),
+          @argparse.OptionArg(
+            "device-name",
+            about="Device label shown on the browser consent page and in Account > Access tokens (max 64 ASCII chars).",
+          ),
+        ],
       ),
       @argparse.Command(
         "status",
@@ -73,6 +87,7 @@ fn setup_instructions(server : String) -> String {
   "     On Windows, choose a private directory. Credential files inherit its permissions.\n" +
   "  3. Sign in:\n" +
   "     moonx hackwaly/moonhub/cmd/moonhub@latest auth login --server \{server} --token-file \{token_path}\{transport_option}\n" +
+  "     Or omit --token-file for interactive browser Device Code login.\n" +
   "  4. Verify:\n" +
   "     moonx hackwaly/moonhub/cmd/moonhub@latest auth status --json\{transport_option}\n" +
   "With the native executable, use moonhub in place of moonx hackwaly/moonhub/cmd/moonhub@latest."
@@ -328,7 +343,16 @@ async fn run_auth(
   } else {
     None
   }
-  let (server, token) = credentials(options, allow_http)
+  let (server, token) = if action == "login" && should_use_device_login(options) {
+    device_code_login(options, allow_http)
+  } else {
+    if action == "login" && has_device_login_options(options) {
+      raise Invalid(
+        "--scopes, --expires-days and --device-name cannot be used with --token-file",
+      )
+    }
+    credentials(options, allow_http)
+  }
   let user = request(server, token, "/user", None, allow_http~)
   let (user, account) : (Json, @v1.CurrentUserResponse) = checked_output(user)
   guard !account.username.is_empty() else { raise InvalidResponse }

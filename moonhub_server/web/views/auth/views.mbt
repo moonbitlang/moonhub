@@ -3,6 +3,7 @@ fn render_login(
   asset_path_map : Map[String, String],
   message : String?,
   identifier~ : String = "",
+  next~ : String? = None,
 ) -> @moonback.Html {
   @web_ui.layout(
     "Sign in",
@@ -14,6 +15,9 @@ fn render_login(
       }
       b <+
         #|<form class="form-stack" method="post" action="/-/login">
+      if next is Some(next) {
+        b <+ "<input type=\"hidden\" name=\"next\" value=\"\{next}\">"
+      }
       b <+
         "<label class=\"field\"><span>Username or email</span><input name=\"name_key\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" value=\"\{identifier}\" required></label>"
       b <+

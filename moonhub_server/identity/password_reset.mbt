@@ -69,6 +69,8 @@ pub async fn reset_password(
 
     let _ = @queries.revoke_user_tokens(tx, user_id)
 
+    let _ = @queries.revoke_user_device_codes(tx, user_id)
+
     let _ = @queries.consume_resets(tx, user_id)
 
     let _ = @outbox.invalidate_resets(tx, user_id)

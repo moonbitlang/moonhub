@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**88**. Package the entire `db/postgres` directory with the server. From the
+**89**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -9,9 +9,15 @@ command is `moonhub migrate`.
 Stop all writers before running the command. On an empty database, it takes
 the initialization lock and installs `schema.sql`, `time.sql` and `objects.sql`.
 New and upgraded databases then share the same finalization sequence in
-`sha-comparisons.sql`, `reviews.sql`, `migrate-87-to-88.sql`, `sha-checks.sql`
-and `sha-history.sql`. The schema marker is recorded in the same transaction. It can upgrade 84 through 87 or verify 88.
-All other versions are rejected. Web, SSH and ordinary commands require 88.
+`sha-comparisons.sql`, `reviews.sql`, `migrate-87-to-88.sql`, `sha-checks.sql`,
+`sha-history.sql` and `migrate-88-to-89.sql`. The schema marker is recorded in
+the same transaction. It can upgrade 84 through 88 or verify 89.
+All other versions are rejected. Web, SSH and ordinary commands require 89.
+
+Schema 89 adds `oauth_client` (seeding the built-in public `moonhub-cli` client)
+and `oauth_device_code` for RFC 8628 Device Code CLI login. Upgrading directly
+from schema 88 applies `migrate-88-to-89.sql` and does not require
+`--pr-ref-evidence`.
 
 For schemas 84 through 87, rehearse the [Git and database cutover](postgres/pr-sha-recovery.md)
 on an isolated copy first. The deployment wrapper creates and verifies the new
@@ -45,7 +51,7 @@ keys for job outputs and latest releases, drops
 the old foreign keys and redundant pipeline_run_repository index, and updates
 the version atomically. Allow space for two new unique indexes.
 
-After migration, verify version 88, the runner routing view, both validated
+After migration, verify version 89, the runner routing view, both validated
 composite foreign keys and the absence of `pipeline_run_repository`. Check service health before resuming
 claims. [Webhook attempt statistics](postgres/webhook-attempt-stats.sql)
 can identify historical unfinished attempts whose end times are unknown.

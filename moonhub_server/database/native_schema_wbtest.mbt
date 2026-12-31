@@ -1,5 +1,5 @@
 ///|
-async test "schema 88 rejects other versions and preserves native flags on reopen" {
+async test "schema 89 rejects other versions and preserves native flags on reopen" {
   let set_schema_version_sql =
     // language = SQL
     #|UPDATE moonhub_schema
@@ -59,7 +59,7 @@ async test "schema 88 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     @db_test.install_legacy_schema(db)
-    for version in [80L, 81L, 82L, 83L, 89L] {
+    for version in [80L, 81L, 82L, 83L, 90L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -79,7 +79,7 @@ async test "schema 88 rejects other versions and preserves native flags on reope
     db.batch_execute(update_moonhub_schema_sql)
     initialize_db(db, pr_ref_evidence=@db_test.fixture_pr_evidence(db))
     assert_true(db.query_one(select_admin_flag_sql).get_name("is_site_admin"))
-    assert_eq(@db_test.schema_version(db), 88L)
+    assert_eq(@db_test.schema_version(db), database_schema_version)
     let flags = db.query_one(select_repository_sql)
     let repo_id : @domain.RepositoryId = @domain.RepositoryId::new(
       flags.get_name("id"),
@@ -139,7 +139,7 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 }
 
 ///|
-async test "schema 88 rolls back failed backfill and preserves only unambiguous historical mergers" {
+async test "schema 89 rolls back failed backfill and preserves only unambiguous historical mergers" {
   let legacy =
     // language = SQL
     #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;
@@ -182,7 +182,7 @@ async test "schema 88 rolls back failed backfill and preserves only unambiguous 
     initialize_db(pool, pr_ref_evidence=@db_test.fixture_pr_evidence(pool))
     pool.batch_execute(remove)
     initialize_db(pool)
-    assert_eq(@db_test.schema_version(pool), 88L)
+    assert_eq(@db_test.schema_version(pool), database_schema_version)
     assert_eq(
       pool
       .query_all(mergers)
@@ -292,7 +292,7 @@ async test "schema 87 rejects uncertain publication and preserves reconciled pen
     assert_eq((job.get_name("priority") : Int64), 12L)
     assert_eq((job.get_name("ranges") : Int64), 2L)
     initialize_db(pool)
-    assert_eq(@db_test.schema_version(pool), 88L)
+    assert_eq(@db_test.schema_version(pool), database_schema_version)
     assert_eq((pool.query_one(intent).get_name("job_id") : Int64), id)
     assert_eq((pool.query_one(events).get_name("counts") : String), before)
     @async.with_task_group(group => {

@@ -1,24 +1,46 @@
 ///|
+
+///|
+fn safe_login_next(raw : String?) -> String? {
+  guard raw is Some(value) else { return None }
+  if value == "/-/device" {
+    return Some("/-/device")
+  }
+  if value.strip_prefix("/-/device?user_code=") is Some(code) {
+    return @identity.normalize_user_code(code.to_owned()).map(normalized => {
+      "/-/device?user_code=\{normalized}"
+    })
+  }
+  None
+}
+
+///|
 pub let auth_module : @moonback.Module = Module(ctx => {
   ctx.use_(password_recovery_module)
   ctx.use_(registration_module)
+  ctx.use_(device_code_module)
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
   let login_limiter = LoginRateLimiter::new()
   ctx.get("/-/login", async fn(req, res) {
+    let next = safe_login_next(req.query().get("next"))
     if @web_context.current_user_from_request(req) is Some(_) {
-      res.send_void(status=303, headers=@web_context.redirect_headers("/"))
+      res.send_void(
+        status=303,
+        headers=@web_context.redirect_headers(next.unwrap_or("/")),
+      )
     } else if @web_context.current_invitation_from_request(req) is Some(_) {
       res.send_void(
         status=303,
         headers=@web_context.redirect_headers("/-/change-password"),
       )
     } else {
-      res.send_html(render_login(asset_path_map, None))
+      res.send_html(render_login(asset_path_map, None, next~))
     }
   })
   ctx.post("/-/login", async fn(req, res) {
     let form = @web_context.read_form(req)
+    let next = safe_login_next(form.get("next"))
     let identifier = @web_context.required_form_value(
         form, "name_key", "username or email",
       )
@@ -36,6 +58,7 @@ pub let auth_module : @moonback.Module = Module(ctx => {
           asset_path_map,
           Some(login_rate_limit_message(retry_after)),
           identifier~,
+          next~,
         ),
         status=429,
         headers=login_rate_limit_headers(retry_after),
@@ -47,7 +70,7 @@ pub let auth_module : @moonback.Module = Module(ctx => {
       let location = if login.invitation is Some(_) {
         "/-/change-password"
       } else {
-        "/"
+        next.unwrap_or("/")
       }
       res.send_void(
         status=303,
@@ -60,6 +83,7 @@ pub let auth_module : @moonback.Module = Module(ctx => {
           asset_path_map,
           Some("Invalid username, email, or password."),
           identifier~,
+          next~,
         ),
         status=401,
       )

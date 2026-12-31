@@ -73,6 +73,9 @@ function createCliWasmMockServer({ token }) {
   const mirrorPath = mirrors + '/6';
   let scannedKeys = ['SHA256:fixture'];
   let nextResponse;
+  const deviceCode = 'dev-' + randomBytes(16).toString('hex');
+  const deviceUserCode = 'ABCD-EFGH';
+  let devicePolls = 0;
 
   const server = http.createServer(async (request, response) => {
     const chunks = [];
@@ -85,6 +88,47 @@ function createCliWasmMockServer({ token }) {
       bytes, body: bytes.toString('utf8'),
     });
     response.setHeader('Content-Type', 'application/json');
+    if (request.url === '/-/oauth/device/code' && request.method === 'POST') {
+      const payload = JSON.parse(requests.at(-1).body);
+      assert.equal(payload.client_id, 'moonhub-cli');
+      assert.equal(payload.scope, 'read write');
+      assert.equal(payload.expires_days, 14);
+      assert.equal(payload.device_name, 'smoke-box');
+      devicePolls = 0;
+      const origin = 'http://' + request.headers.host;
+      response.setHeader('Cache-Control', 'no-store');
+      response.end(JSON.stringify({
+        device_code: deviceCode,
+        user_code: deviceUserCode,
+        verification_uri: origin + '/-/device',
+        verification_uri_complete: origin + '/-/device?user_code=' + deviceUserCode,
+        expires_in: 600,
+        interval: 1,
+      }));
+      return;
+    }
+    if (request.url === '/-/oauth/token' && request.method === 'POST') {
+      const payload = JSON.parse(requests.at(-1).body);
+      assert.equal(payload.grant_type, 'urn:ietf:params:oauth:grant-type:device_code');
+      assert.equal(payload.client_id, 'moonhub-cli');
+      assert.equal(payload.device_code, deviceCode);
+      devicePolls += 1;
+      response.setHeader('Cache-Control', 'no-store');
+      if (devicePolls === 1) {
+        response.writeHead(400).end(JSON.stringify({
+          error: 'authorization_pending',
+          error_description: 'The authorization request is still pending.',
+        }));
+      } else {
+        response.end(JSON.stringify({
+          access_token: token,
+          token_type: 'Bearer',
+          expires_in: 1209600,
+          scope: 'read write',
+        }));
+      }
+      return;
+    }
     if (request.headers.authorization !== 'Bearer ' + token) {
       response.writeHead(401).end(JSON.stringify({ error: { message: 'unauthorized' } }));
     } else if (nextResponse !== undefined) {
@@ -240,6 +284,8 @@ function createCliWasmMockServer({ token }) {
     repositoryPrefix,
     mirror,
     mirrorPath,
+    deviceCode,
+    deviceUserCode,
     getNextResponse: () => nextResponse,
     setNextResponse: value => { nextResponse = value; },
     getScannedKeys: () => scannedKeys,
