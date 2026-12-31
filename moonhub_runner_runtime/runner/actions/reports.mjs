@@ -1,22 +1,6 @@
-import { maskText } from './masking.mjs';
+import { expandMasks, maskText } from './masking.mjs';
 export const summaryLimit = 1048576;
 const annotationLimit = 262144;
-// Match the server's delivered-secret policy before any report is clipped,
-// including individual lines and decoded strings inside credential files.
-function reportMasks(masks) {
-  const values = new Set(masks);
-  for (const mask of masks) {
-    for (const line of mask.split('\n')) { const value = line.replace(/\r+$/, ''); if (value) values.add(value); }
-    let value; try { value = JSON.parse(mask); } catch { continue; }
-    const pending = [value];
-    while (pending.length) {
-      const item = pending.pop();
-      if (typeof item === 'string' && item) values.add(item);
-      else if (item && typeof item === 'object') for (const value of Object.values(item)) pending.push(value);
-    }
-  }
-  return [...values];
-}
 export function boundedText(value, bytes) {
   const text = String(value ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
   if (Buffer.byteLength(text) <= bytes) return text;
@@ -25,7 +9,7 @@ export function boundedText(value, bytes) {
 export function annotation(severity, message, props, state = { masks: [] }) {
   // Normalize only after masking complete values: cutting a credential first
   // leaves a prefix that neither runner nor server masking can recognize.
-  const masks = reportMasks(state.masks);
+  const masks = expandMasks(state.masks);
   const field = (value, bytes) => {
     const masked = maskText(String(value ?? ''), masks);
     if (Buffer.byteLength(masked) > bytes) state.report_truncated = true;
@@ -43,7 +27,7 @@ export function captureReport(state, stepId, summary, annotations) {
   const entries = state.reports ||= [];
   let entry = entries.find(item => item.step_id === stepId);
   if (!entry) { if (entries.length >= 64) { state.report_truncated = true; return; } entries.push(entry = { step_id: stepId, summary: '', annotations: [] }); }
-  const masks = reportMasks(state.masks);
+  const masks = expandMasks(state.masks);
   const used = entries.reduce((n, item) => n + Buffer.byteLength(item.summary), 0);
   const maskedSummary = maskText(summary, masks);
   const text = boundedText(maskedSummary, Math.max(0, summaryLimit - used));

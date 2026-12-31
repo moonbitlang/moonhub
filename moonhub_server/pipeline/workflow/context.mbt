@@ -30,7 +30,7 @@ fn env_segments(
   let mut rest = value
   while rest.split_once("${{") is Some((before, expression)) {
     result.push(Literal(before.to_owned()))
-    guard expression.split_once("}}") is Some((field, after)) else {
+    guard split_expression_delimiter(expression) is Some((field, after)) else {
       raise InvalidWorkflow("\{ctx}: unterminated env expression")
     }
     let field = field.trim().to_owned()
@@ -42,7 +42,7 @@ fn env_segments(
       raise InvalidWorkflow("\{ctx}: unsupported env expression \{field}")
     }
     result.push(Field(field))
-    rest = after.to_owned()
+    rest = after
   }
   result.push(Literal(rest))
   result

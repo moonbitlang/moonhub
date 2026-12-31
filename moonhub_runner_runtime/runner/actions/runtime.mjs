@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { parseDocument } from 'yaml';
 import { reference, resolveCommit, downloadArchive, extractArchive } from './download.mjs';
 import { evaluateAsync as evaluate, interpolateAsync as interpolate, truthy, string } from './expression.mjs';
-import { LogCommands, parseFileCommands, validEnvName, maskText } from './commands.mjs';
+import { LogCommands, parseFileCommands, validEnvName, expandMasks, maskText } from './commands.mjs';
 import { encodeState, decodeState } from './state.mjs';
 import { DependencyClient, gitSetting, sourceEnvironment } from './dependencies.mjs';
 import { ContainerSession, imageName, argumentWords } from './containers.mjs';
@@ -504,7 +504,7 @@ export class ActionRuntime {
     const raw = error instanceof Error ? error.message : 'Action execution failed';
     // Mask before sanitizing so multiline secrets cannot become unmasked fragments.
     const message = Buffer.byteLength(raw) > limit ? 'Action error exceeds limits' :
-      maskText(raw, this.state.masks).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 4096);
+      maskText(raw, expandMasks(this.state.masks)).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 4096);
     process.stderr.write(`runner: ${message}\n`);
   }
   async posts() {
@@ -576,12 +576,13 @@ export async function execute(config, state = {}, adapters = {}) {
 
 export async function resolveJobOutputs(templates, context, masks = []) {
   if (!templates || typeof templates !== 'object' || Array.isArray(templates) || Object.keys(templates).length > 100) throw new Error('Invalid job output definitions');
+  const expandedMasks = expandMasks(masks);
   const outputs = Object.create(null);
   for (const [name, template] of Object.entries(templates)) {
     if (!/^[A-Za-z_][A-Za-z0-9_-]{0,99}$/.test(name) || ['__proto__','prototype','constructor'].includes(name.toLowerCase()) || typeof template !== 'string') throw new Error('Invalid job output definition');
     const value = await interpolate(template, context);
     if (value === '') continue;
-    if (masks.some(mask => mask && value.includes(mask))) {
+    if (expandedMasks.some(mask => mask && value.includes(mask))) {
       process.stderr.write('runner: skipped a job output because it may contain a secret\n');
       continue;
     }

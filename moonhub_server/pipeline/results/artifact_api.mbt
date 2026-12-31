@@ -20,7 +20,7 @@ pub async fn Service::list_run_artifacts(
   @repository.authorize_repository(self.pool, actor, repo, Read)
   guard name.length() <= 255 &&
     page >= 1L &&
-    page <= 10000L &&
+    page <= 100000L &&
     per_page >= 1L &&
     per_page <= 100L else {
     raise @domain.BadRequest(message="invalid artifact query")

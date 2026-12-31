@@ -375,6 +375,18 @@ async fn Runtime::execute_script(
       permission=0o600,
     )
     filename
+  } else if @platform.windows() && shell == "cmd" {
+    let filename = script + ".cmd"
+    let normalized = @fs.read_file(script)
+      .text()
+      .replace_all(old="\r\n", new="\n")
+      .replace_all(old="\n", new="\r\n")
+    @fs.write_file(
+      filename,
+      "@echo off\r\n" + normalized + "\r\nexit /b %errorlevel%\r\n",
+      permission=0o600,
+    )
+    filename
   } else {
     script
   }
