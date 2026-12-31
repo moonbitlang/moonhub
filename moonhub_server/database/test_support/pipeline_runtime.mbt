@@ -133,14 +133,13 @@ pub async fn seed_display_runs(
     #|  title,
     #|  source_branch,
     #|  target_branch,
-    #|  current_version
+    #|  range_activity_id
     #|)
     #|VALUES (1, 1, 1, 1, 'check', 'feature', 'main', 1);
     #|
-    #|INSERT INTO merge_revision (merge_request_id, version, source_sha, target_sha, base_sha)
-    $|VALUES (1, 1, '\{sha}', 't', 'b');
+    $|UPDATE merge_request SET head_sha='\{sha}',target_sha='t',merge_base_sha='b',test_merge_sha='\{sha}' WHERE id=1;
     #|
-    #|INSERT INTO merge_check (id, merge_request_id, version, generation, workflow_path)
+    #|INSERT INTO merge_check (id, merge_request_id, range_activity_id, generation, workflow_path)
     #|VALUES (1, 1, 1, 1, 'build');
     #|
     #|INSERT INTO pipeline_run (

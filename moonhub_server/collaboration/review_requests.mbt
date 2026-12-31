@@ -41,7 +41,6 @@ pub async fn request_merge_review(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
   reviewer : @domain.UserId,
-  version : Int64,
 ) -> Unit {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
@@ -55,9 +54,6 @@ pub async fn request_merge_review(
   }
   require_mutable_merge(mr)
   let reload_message = "reload the current ready merge request before requesting a review"
-  guard mr.version == version else {
-    raise @domain.StaleVersion(message=reload_message)
-  }
   guard mr.status == "open" && !mr.draft else {
     raise @domain.BadRequest(message=reload_message)
   }
@@ -67,7 +63,7 @@ pub async fn request_merge_review(
     )
   }
   pool.with_transaction(tx => {
-    guard @store.check_review_version(tx, mr.id, scope.id, version) is Some(_) else {
+    guard @store.ready_for_review(tx, mr.id, scope.id) is Some(_) else {
       raise @domain.StaleVersion(
         message="merge request changed; reload before requesting a review",
       )
@@ -85,6 +81,6 @@ pub async fn request_merge_review(
     }
     // Repeated submission of an outstanding request is idempotent. A completed
     // request can be deliberately sent again without clearing its review gate.
-    ignore(@store.request_review(tx, mr.id, reviewer, actor.id, version))
+    ignore(@store.request_review(tx, mr.id, reviewer, actor.id))
   })
 }

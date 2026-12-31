@@ -29,6 +29,7 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, actor, "Retarget", "", "feature", "master", false,
     )
+    let (coords, posted) = review_fixture(pool, scope)
     let path = "/alice/demo/merge-requests/" + mr.number.to_string()
     let (_, html) = @http_test.http_get_path_with_cookie(
       port,
@@ -48,31 +49,31 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     let (invalid, error) = @http_test.http_post_path_with_cookie(
       port,
       path + "/retarget",
-      "csrf_token=\{token}&target=missing&edit_version=1",
+      "csrf_token=\{token}&target=missing&\{retarget_fields(mr)}",
       cookie,
     )
     assert_eq(invalid.code, 400)
     assert_true(error.contains("role=\"alert\""))
     assert_true(error.contains("value=\"missing\" selected"))
     assert_eq(
-      @collaboration.require_merge_request(pool, scope, mr.number).version,
-      1L,
+      @collaboration.require_merge_request(pool, scope, mr.number).target,
+      "master",
     )
     let (body_saved, _) = @http_test.http_post_path_with_cookie(
       port,
-      path + "/edit-body?tab=discussion&version=1",
+      path + "/edit-body?tab=discussion&\{coords}",
       "csrf_token=\{token}&description=%23+Body+heading&edit_version=1",
       cookie,
     )
     assert_eq(body_saved.code, 303)
     let (stale, stale_html) = @http_test.http_post_path_with_cookie(
       port,
-      path + "/edit-header?tab=discussion&version=1",
-      "csrf_token=\{token}&title=Retained+title&target=release&edit_version=1",
+      path + "/edit-header?tab=discussion&\{coords}",
+      "csrf_token=\{token}&title=Retained+title&target=release&\{retarget_fields(mr)}",
       cookie,
     )
-    assert_eq(stale.code, 400)
-    assert_true(stale_html.contains("merge request changed"))
+    assert_eq(stale.code, 409)
+    assert_true(stale_html.contains("Refresh pull request"))
     assert_true(stale_html.contains("value=\"Retained title\""))
     assert_true(stale_html.contains("value=\"release\" selected"))
     let after_body = @collaboration.require_merge_request(
@@ -85,10 +86,13 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     let (saved, _) = @http_test.http_post_path_with_cookie(
       port,
       path + "/edit-header",
-      "csrf_token=\{token}&title=Retained+title&target=release&edit_version=2",
+      "csrf_token=\{token}&title=Retained+title&target=release&\{retarget_fields(after_body)}",
       cookie,
     )
     assert_eq(saved.code, 303)
+    assert_true(
+      @db_test.execution_approval_targets(pool).contains(Some("release")),
+    )
     let (_, latest) = @http_test.http_get_path_with_cookie(port, path, cookie)
     assert_true(
       latest.contains(
@@ -100,7 +104,7 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     assert_true(latest.contains("Body heading"))
     let (_, old) = @http_test.http_get_path_with_cookie(
       port,
-      path + "?version=1",
+      path + "?\{coords}",
       cookie,
     )
     assert_true(
@@ -111,7 +115,7 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     assert_false(old.contains("action=\"\{path}/retarget\""))
     let (cleared, _) = @http_test.http_post_path_with_cookie(
       port,
-      path + "/edit-body?tab=discussion&version=2",
+      path + "/edit-body?tab=discussion",
       "csrf_token=\{token}&description=&edit_version=3",
       cookie,
     )
@@ -119,6 +123,29 @@ async test "retarget form enforces CSRF preserves errors and shows each revision
     let updated = @collaboration.require_merge_request(pool, scope, mr.number)
     assert_eq(updated.title, "Retained title")
     assert_eq(updated.description, "")
-    assert_eq(updated.version, 2L)
+    assert_eq(updated.head_sha, mr.head_sha)
+    assert_eq(updated.target, "release")
+    let (returned, _) = @http_test.http_post_path_with_cookie(
+      port,
+      path + "/retarget",
+      "csrf_token=\{token}&target=master&\{retarget_fields(updated)}",
+      cookie,
+    )
+    assert_eq(returned.code, 303)
+    let (stale, recovery) = @http_test.http_post_path_with_cookie(
+      port,
+      path + "/review?tab=changes&\{coords}",
+      "csrf_token=\{token}&\{posted}&decision=approved&body=Original",
+      cookie,
+    )
+    assert_eq(stale.code, 409)
+    assert_true(recovery.contains("Original</textarea>"))
+    assert_true(recovery.contains("data-review-stale"))
   })
+}
+
+///|
+fn retarget_fields(mr : @collaboration.MergeRequest) -> String raise {
+  let r = @collaboration.current_comparison(mr)
+  "original_target=\{@web_context.url_escape_path(r.target_branch)}&target_sha=\{r.target_sha}&head_sha=\{r.source_sha}&base_sha=\{r.base_sha}&check_generation=\{mr.check_generation}&edit_version=\{mr.edit_version}"
 }

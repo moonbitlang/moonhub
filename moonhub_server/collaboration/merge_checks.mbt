@@ -5,6 +5,7 @@ pub struct MergeCheck {
   state : String
   conclusion : String
   run_number : @ids.RunNumber?
+  candidate_sha : String?
   error : String
 }
 
@@ -21,15 +22,14 @@ pub async fn required_merge_checks(
 pub async fn merge_checks(
   pool : @database.Database,
   mr : MergeRequest,
-  version? : Int64,
 ) -> Array[MergeCheck] {
-  let version = version.unwrap_or(mr.version)
-  @store.merge_checks(pool, mr.id, version).map(row => {
+  @store.merge_checks(pool, mr).map(row => {
     workflow_path: row.workflow_path,
     required: !(row.automatic : Bool),
     state: row.state,
     conclusion: row.conclusion,
     run_number: row.run_number,
+    candidate_sha: row.candidate_sha,
     error: row.last_error,
   })
 }
@@ -40,113 +40,141 @@ pub async fn merge_checks(
 pub async fn prepare_merge_checks(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
+  git_dir : String,
   mr : MergeRequest,
   actor? : @domain.CurrentUser,
   workflows~ : Array[String] = [],
+  reapprove~ : Bool = false,
 ) -> Unit {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }
-  if mr.status != "open" || mr.draft || mr.version == 0L {
+  if mr.status != "open" || mr.draft || mr.head_sha is None {
     return
   }
-  let revision = merge_revision(pool, mr)
-  let mut approved_by : @domain.UserId? = None
-  if actor is Some(actor) &&
+  let revision = current_comparison(mr)
+  let manager = if actor is Some(actor) &&
     @identity.can_manage_team(pool, actor, scope.team_id) &&
     @repository.can_access_repository(pool, actor, scope.repo, Write) {
-    approved_by = Some(actor.id)
+    Some(actor.id)
+  } else {
+    None
   }
   pool.with_transaction(tx => {
-    if approved_by is None {
-      if @store.ref_actor(
-          tx,
-          scope.team_id,
-          scope.id,
-          "refs/heads/" + mr.source,
-          revision.source_sha,
-        )
-        is Some(row) {
-        approved_by = Some(row.actor_id)
-      }
+    let generation = @store.check_generation(tx, mr.id)
+    guard generation == mr.check_generation else { return }
+    prepare_merge_checks_tx(
+      tx, scope, git_dir, mr, revision, manager, workflows, reapprove,
+    )
+  })
+}
+
+///|
+async fn prepare_merge_checks_tx(
+  tx : @database.DbTransaction,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  mr : MergeRequest,
+  revision : MergeRevision,
+  manager : @domain.UserId?,
+  workflows : Array[String],
+  reapprove : Bool,
+) -> Unit {
+  let generation = mr.check_generation
+  // A recorded push may grant fresh permission, but cannot resolve an
+  // ambiguous target left by the schema 87 migration.
+  let explicit = manager is Some(_)
+  let requester = if explicit {
+    manager
+  } else {
+    @store.ref_actor(
+      tx,
+      scope.team_id,
+      scope.id,
+      mr.source,
+      revision.source_sha,
+    ).map(row => row.actor_id)
+  }
+  let approved_by = if requester is Some(user_id) &&
+    @store.approve_execution(
+      tx,
+      mr.id,
+      generation,
+      revision.source_sha,
+      user_id,
+      explicit~,
+    ) ==
+    1 {
+    requester
+  } else {
+    // A conflict can mean an inactive grant. Reuse only a valid approval
+    // for this target, preferring the requester on a repeated approval.
+    @store.approved_execution(
+      tx,
+      scope.team_id,
+      mr.id,
+      generation,
+      revision.source_sha,
+      requester,
+    ).map(row => row.requested_by_user_id)
+  }
+  let paths = @store.required_paths(tx, scope.id, mr.target)
+  let required : Array[String] = paths.map(row => row.workflow_path)
+  let selected = required.copy()
+  for path in workflows {
+    if !selected.contains(path) {
+      selected.push(path)
     }
-    let generation : Int64 = @store.check_generation(tx, mr.id)
+  }
+  for row in @store.reconcile_check_paths(tx, mr.id, generation) {
+    let path : String = row.workflow_path
+    if !selected.contains(path) {
+      selected.push(path)
+    }
+  }
+  let mut inserted = false
+  for path in selected {
+    if @store.insert_check(
+        tx,
+        mr.id,
+        generation,
+        path,
+        !required.contains(path),
+      ) ==
+      1 {
+      inserted = true
+    }
     if approved_by is Some(approved_by) {
       ignore(
-        @store.approve_execution(
+        @store.request_check(
           tx,
-          mr.id,
-          generation,
-          revision.source_sha,
           approved_by,
-        ),
-      )
-    }
-    // A target advance requires new results, but not renewed permission to
-    // execute the identical source within this ready/reopen generation.
-    if approved_by is None {
-      if @store.approved_execution(
-          tx,
-          scope.team_id,
           mr.id,
-          generation,
-          revision.source_sha,
-        )
-        is Some(row) {
-        approved_by = Some(row.requested_by_user_id)
-      }
-    }
-    let paths = @store.required_paths(tx, scope.id, mr.target)
-    let required : Array[String] = paths.map(row => row.workflow_path)
-    let selected = required.copy()
-    for path in workflows {
-      if !selected.contains(path) {
-        selected.push(path)
-      }
-    }
-    for row in @store.check_paths(tx, mr.id, mr.version, generation) {
-      let path : String = row.workflow_path
-      if !selected.contains(path) {
-        selected.push(path)
-      }
-    }
-    for path in selected {
-      ignore(
-        @store.insert_check(
-          tx,
-          mr.id,
-          mr.version,
           generation,
           path,
-          !required.contains(path),
+          explicit,
+          reapprove && explicit,
         ),
       )
-      if approved_by is Some(approved_by) {
-        ignore(
-          @store.request_check(
-            tx,
-            approved_by,
-            mr.id,
-            mr.version,
-            generation,
-            path,
-            actor is Some(_),
-          ),
-        )
-      }
     }
-  })
+  }
+  // Every new row owns its inputs, even when a conflict prevents creation
+  // of a candidate. Pin once per batch before the transaction can commit.
+  if inserted {
+    @gitops.archive_check(git_dir, mr.number, revision)
+  }
 }
 
 ///|
 pub async fn approve_merge_checks(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
+  git_dir : String,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
-  version : Int64,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, Write)
+  let observed = mr
   let mr = require_merge_request(pool, scope, mr.number)
   guard @identity.can_manage_team(pool, actor, scope.team_id) else {
     raise @domain.Forbidden(
@@ -154,8 +182,9 @@ pub async fn approve_merge_checks(
     )
   }
   require_mutable_merge(mr)
-  let reload_message = "Reload and approve the current ready merge request version."
-  guard mr.version == version else {
+  let reload_message = "Reload and approve the current pull request head."
+  guard same_review_range(observed, mr) &&
+    observed.check_generation == mr.check_generation else {
     raise @domain.StaleVersion(message=reload_message)
   }
   guard mr.status == "open" && !mr.draft else {
@@ -166,7 +195,7 @@ pub async fn approve_merge_checks(
       message="Wait for the branch comparison to be current before approving checks.",
     )
   }
-  prepare_merge_checks(pool, scope, mr, actor~)
+  prepare_merge_checks(pool, scope, git_dir, mr, actor~, reapprove=true)
   pool.with_transaction(tx => {
     ignore(@store.poll_checks(tx, mr.id))
     merge_activity(tx, mr, Some(actor.id), "checks_approved")
@@ -182,13 +211,13 @@ pub async fn observe_merge_checks(
   actor : @domain.CurrentUser,
   scope : @repository.RepositoryScope,
   number : Int64,
-) -> (Int64, Array[MergeCheck], MergeReadiness) {
+) -> (MergeRequest, Array[MergeCheck], MergeReadiness) {
   @repository.require_repository_read(pool, Some(actor), scope)
   let mr = require_merge_request(pool, scope, number)
-  let revision = if mr.version == 0L {
+  let revision = if mr.head_sha is None {
     None
   } else {
-    Some(merge_revision(pool, mr))
+    Some(current_comparison(mr))
   }
   let readiness : MergeReadiness = if mr.job_status == "pending" ||
     mr.job_status == "running" {
@@ -200,7 +229,7 @@ pub async fn observe_merge_checks(
     merge_readiness(pool, scope, mr, revision)
   }
   @repository.require_repository_read(pool, Some(actor), scope)
-  (mr.version, merge_checks(pool, mr), readiness)
+  (mr, merge_checks(pool, mr), readiness)
 }
 
 ///|
@@ -221,10 +250,16 @@ async fn merge_checks_readiness(
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
 ) -> MergeReadiness {
-  guard @store.find_version(pool, mr.id, scope.id, mr.version) is Some(_) else {
+  guard @store.current_check_inputs(pool, mr.id, scope.id, mr) is Some(policy) else {
     return Blocked(
-      code="stale_version",
-      message="Merge request version changed; reload before merging.",
+      code="stale_head",
+      message="Merge request inputs changed; reload before merging.",
+    )
+  }
+  if policy == "strict" && mr.merge_base_sha != mr.target_sha {
+    return Blocked(
+      code="branch_update_required",
+      message="Update the source branch with the latest target before merging.",
     )
   }
   let missing = @store.incomplete_check(pool, mr.id, scope.id, mr.target)

@@ -24,7 +24,7 @@ fn decode_review(row : @pgclient.Row) -> @v1.Reviewer raise {
   {
     id: @ids.Id::new(row.get_name("user_id")),
     display_name: row.get_name("display_name"),
-    version: @v1.RevisionVersion::new(row.get_name("version")),
+    request_round: @v1.Version::new(row.get_name("generation")),
     pending: row.get_name("pending"),
   }
 }
@@ -49,11 +49,10 @@ pub async fn requests(
 }
 
 ///|
-pub async fn check_review_version(
+pub async fn ready_for_review(
   tx : @database.DbTransaction,
   merge_id : Int64,
   repository_id : @domain.RepositoryId,
-  version : Int64,
 ) -> Unit? {
   let sql =
     // language = SQL
@@ -61,10 +60,9 @@ pub async fn check_review_version(
     #|FROM merge_request m
     #|WHERE m.id = $1
     #|  AND m.repository_id = $2
-    #|  AND m.current_version = $3
     #|  AND m.status = 'open'
     #|  AND m.draft = FALSE
-  tx.query_opt(sql, params=[merge_id, repository_id.0, version]).map(_ => ())
+  tx.query_opt(sql, params=[merge_id, repository_id.0]).map(_ => ())
 }
 
 ///|
@@ -104,19 +102,16 @@ pub async fn request_review(
   merge_id : Int64,
   reviewer : @domain.UserId,
   actor_id : @domain.UserId,
-  version : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, version)
-    #|VALUES ($1, $2, $3, $4)
+    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by)
+    #|VALUES ($1, $2, $3)
     #|ON CONFLICT (merge_request_id, user_id) DO UPDATE
     #|SET
     #|  requested_by = excluded.requested_by,
-    #|  version = excluded.version,
     #|  generation = merge_review_request.generation + 1,
     #|  pending = TRUE
     #|WHERE merge_review_request.pending = FALSE
-    #|  OR merge_review_request.version <> excluded.version
-  tx.execute(sql, params=[merge_id, reviewer.0, actor_id.0, version])
+  tx.execute(sql, params=[merge_id, reviewer.0, actor_id.0])
 }

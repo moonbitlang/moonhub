@@ -1,5 +1,5 @@
 ///|
-async test "View file hides raw blob links on replacement-aware MR pages only" {
+async test "View file uses the raw reviewed revision even with Git replacements" {
   @repo_test.with_repository_test_app(
     app_module,
     (port, pool, root, sessions) => {
@@ -41,13 +41,13 @@ async test "View file hides raw blob links on replacement-aware MR pages only" {
       ignore(@gitops.run_git(dir, ["replace", blob, replacement_blob]))
       let (response, html) = @http_test.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/\{mr.number}?tab=changes&version=1",
+        "/alice/demo/merge-requests/\{mr.number}?tab=changes&base_sha=\{base}&head_sha=\{head}&target=master",
         cookie,
       )
       assert_eq(response.code, 200, msg=html)
-      assert_true(html.contains("replacement-only.txt"))
-      assert_true(html.contains("data-repo-url=\"\""))
-      assert_false(html.contains(">View file</a>"))
+      assert_false(html.contains("replacement-only.txt"))
+      assert_true(html.contains("data-repo-url=\"/alice/demo\""))
+      assert_true(html.contains("href=\"/alice/demo/blob/\{head}/README.md\""))
       let (response, commit) = @http_test.http_get_path_with_cookie(
         port,
         "/alice/demo/commit/\{head}?fixed=1",

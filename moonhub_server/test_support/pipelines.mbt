@@ -15,6 +15,7 @@ pub async fn workflow_commit(
   git_dir : String,
   source : String,
   mode~ : String = "100644",
+  include_verify~ : Bool = false,
 ) -> String {
   let blob = @gitops.merge_git(
       git_dir,
@@ -26,7 +27,8 @@ pub async fn workflow_commit(
   let workflows = @gitops.merge_git(
       git_dir,
       ["mktree"],
-      input="\{mode} blob \{blob}\tbuild.yml\n",
+      input="\{mode} blob \{blob}\tbuild.yml\n" +
+        (if include_verify { "\{mode} blob \{blob}\tverify.yml\n" } else { "" }),
     )
     .trim()
     .to_owned()

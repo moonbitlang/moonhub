@@ -93,7 +93,7 @@ priv enum ArgumentConstraint {
   Edit
   State
   Nonnegative
-  Revision
+  Sha
   Page
   Timeout
   Context
@@ -154,7 +154,13 @@ fn ArgumentConstraint::schema(self : ArgumentConstraint) -> JsonSchema {
         kind: Some(Single("string")),
         pattern: Some("^[1-9][0-9]*$"),
       }
-    Nonnegative | Revision =>
+    Sha =>
+      {
+        ..empty_schema,
+        kind: Some(Single("string")),
+        pattern: Some("^([0-9a-f]{40}|[0-9a-f]{64})$"),
+      }
+    Nonnegative =>
       {
         ..empty_schema,
         kind: Some(Single("string")),
@@ -289,6 +295,11 @@ fn ArgumentSpec::decode(self : ArgumentSpec, value : Json) -> Unit raise {
     @domain.BadRequest(message=key + " must be " + expected)
   }
   match self.constraint {
+    Sha => {
+      guard value is String(sha) && @gitops.valid_commit_sha(sha) else {
+        raise invalid("a full lowercase Git SHA")
+      }
+    }
     Text => {
       guard value is String(_) else { raise invalid("a string") }
     }
@@ -349,7 +360,6 @@ fn ArgumentSpec::decode(self : ArgumentSpec, value : Json) -> Unit raise {
     | Edit
     | State
     | Nonnegative
-    | Revision
     | Page
     | Timeout
     | Context => if value is Null { raise invalid("a decimal string") }
@@ -359,6 +369,28 @@ fn ArgumentSpec::decode(self : ArgumentSpec, value : Json) -> Unit raise {
 ///|
 fn Tool::decode(self : Tool, fields : Map[String, Json]) -> ToolCall raise {
   for key, _ in fields {
+    if key == "version" &&
+      self.call
+      is Repository(
+        CreateMergeRequest
+        | EditMergeRequest
+        | ReplyMergeDiscussion
+        | ResolveMergeDiscussion
+        | ReopenMergeDiscussion
+        | RemoveMergeQueueEntry
+        | CommentMergeRequest
+        | RequestMergeReview
+        | ReviewMergeRequest
+        | ApproveMergeChecks
+        | MergeMergeRequest
+        | JumpMergeQueue
+        | WaitMergeRequestChecks
+        | GetMergeRequestDiff,
+      ) {
+      raise @domain.BadRequest(
+        message="Upgrade your client. Use full Git SHAs instead of a pull request version.",
+      )
+    }
     guard self.arguments.any(a => a.name == key) else {
       raise @domain.BadRequest(message="Unsupported argument: " + key)
     }

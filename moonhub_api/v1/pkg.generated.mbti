@@ -36,6 +36,14 @@ pub(all) struct ApiError {
 }
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct ApproveChecks {
+  sha : CommitId
+  target : String
+  check_generation : @ids.Version[@ids.ResourceTag]
+}
+pub impl WriteRequest for ApproveChecks
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct Attachment {
   id : String
   url : String
@@ -63,6 +71,9 @@ pub(all) struct BranchProtection {
   branch : String
   required_approvals : Count
   allow_self_approval : Bool
+  dismiss_stale_approvals : Bool
+  require_last_push_approval : Bool
+  check_policy : String
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueuePolicy]
 }
@@ -115,7 +126,7 @@ pub(all) struct CommentDetail {
   kind : String
   body : String
   body_truncated : Bool
-  version : RevisionVersion
+  version : Count
   created_at : String
   discussion_id : Nullable[@ids.Id[@ids.ResourceTag]]
 }
@@ -363,7 +374,6 @@ pub impl WriteRequest for DequeueMerge
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiffMetadata {
-  version : @ids.Version[@ids.ResourceTag]
   source_sha : CommitId
   target_sha : CommitId
   target : String
@@ -410,7 +420,6 @@ pub(all) struct DiscussionCreated {
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionDetail {
   id : @ids.Id[@ids.ResourceTag]
-  version : RevisionVersion
   resolved : Bool
   state_version : @ids.Version[@ids.DiscussionStateTag]
   state_actor : String
@@ -453,7 +462,6 @@ pub impl WriteRequest for DiscussionReply
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct DiscussionSummary {
   id : @ids.Id[@ids.ResourceTag]
-  version : RevisionVersion
   resolved : Bool
   state_version : @ids.Version[@ids.DiscussionStateTag]
   root : CommentDetail
@@ -547,7 +555,10 @@ pub(all) struct InboxPage {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct InlineComment {
-  version : @ids.Version[@ids.ResourceTag]
+  target_sha : CommitId?
+  base_sha : CommitId
+  head_sha : CommitId
+  target : String
   body : String
   commit : String?
   path : String
@@ -713,8 +724,15 @@ pub(all) struct LogPage {
 }
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct MergeBranch {
+  reference : String
+  sha : Nullable[CommitId]
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeCheck {
   workflow : String
+  candidate_sha : Nullable[CommitId]
   required : Bool
   status : CheckStatus
   conclusion : Nullable[JobConclusion]
@@ -724,14 +742,15 @@ pub(all) struct MergeCheck {
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeChecksResponse {
-  version : RevisionVersion
+  head : MergeBranch
+  base : MergeBranch
+  candidate_sha : Nullable[CommitId]
   checks : Array[MergeCheck]
   merge_readiness : MergeReadiness
 }
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeComment {
-  version : @ids.Version[@ids.ResourceTag]
   body : String
 }
 pub impl WriteRequest for MergeComment
@@ -789,8 +808,11 @@ pub impl @json.ToJson for MergeReadiness
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct MergeRequestAction {
-  version : @ids.Version[@ids.ResourceTag]
-  edit_version : @ids.Version[@ids.MergeEditTag]?
+  sha : CommitId
+  target : String
+  merge_base_sha : CommitId
+  check_generation : @ids.Version[@ids.ResourceTag]
+  edit_version : @ids.Version[@ids.MergeEditTag]
 }
 pub impl WriteRequest for MergeRequestAction
 
@@ -800,7 +822,6 @@ pub(all) struct MergeRequestDetail {
   activity : Array[CommentDetail]
   checks : Array[MergeCheck]
   has_more : Bool
-  source_sha : Nullable[CommitId]
   reviewers : Array[Reviewer]
   review_candidates : Array[CurrentUserResponse]
   unresolved_discussions : Count
@@ -821,11 +842,13 @@ pub(all) struct MergeRequestResponse {
   title : String
   description : String
   author : UserSummary
-  source : String
-  target : String
+  head : MergeBranch
+  base : MergeBranch
+  merge_base_sha : Nullable[CommitId]
+  comparison_state : String
+  check_generation : @ids.Version[@ids.ResourceTag]
   draft : Bool
   status : MergeRequestStatus
-  version : RevisionVersion
   edit_version : @ids.Version[@ids.MergeEditTag]
   merged_sha : Nullable[CommitId]
   merged_by : Nullable[UserSummary]?
@@ -1063,7 +1086,6 @@ pub impl @json.ToJson for RepositoryVisibility
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RequestReviewer {
-  version : @ids.Version[@ids.ResourceTag]
   reviewer : @ids.Id[@ids.UserTag]
 }
 pub impl WriteRequest for RequestReviewer
@@ -1110,7 +1132,10 @@ pub impl @json.ToJson for ReviewOutcome
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct ReviewRequest {
-  version : @ids.Version[@ids.ResourceTag]
+  commit_id : CommitId
+  merge_base_sha : CommitId
+  target : String
+  check_generation : @ids.Version[@ids.ResourceTag]
   decision : ReviewDecision
   body : String?
 }
@@ -1121,14 +1146,8 @@ pub(all) struct Reviewer {
   id : @ids.Id[@ids.UserTag]
   display_name : String
   pending : Bool
-  version : RevisionVersion
+  request_round : @ids.Version[@ids.ResourceTag]
 }
-
-#derive(Eq, @debug.Debug)
-pub struct RevisionVersion(Int64)
-pub fn RevisionVersion::new(Int64) -> Self raise Failure
-pub impl @json.FromJson for RevisionVersion
-pub impl @json.ToJson for RevisionVersion
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RunConclusion {
@@ -1220,6 +1239,9 @@ pub(all) struct SecretMetadata {
 pub(all) struct SetBranchProtection {
   required_approvals : Count
   allow_self_approval : Bool
+  dismiss_stale_approvals : Bool?
+  require_last_push_approval : Bool?
+  check_policy : String?
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueueOptions]?
 }
@@ -1330,7 +1352,6 @@ pub(all) struct Variable {
   updated_at : String
 }
 
-#alias(ApproveChecks)
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct VersionRequest {
   version : @ids.Version[@ids.ResourceTag]

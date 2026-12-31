@@ -41,7 +41,7 @@ async test "legacy repository and merge diagnostics are never rendered" {
         tx,
         mr.id,
         actor.id,
-        mr.version,
+        mr.range_activity_id,
         @http_test.private_error_test_detail,
       )
       let _ = @db_test.block_revision(
@@ -54,7 +54,7 @@ async test "legacy repository and merge diagnostics are never rendered" {
         mr.id,
         actor.id,
         @http_test.private_error_test_detail,
-        mr.version,
+        mr.range_activity_id,
       )
     })
     let (response, body) = @http_test.http_get_path_with_cookie(
@@ -67,7 +67,9 @@ async test "legacy repository and merge diagnostics are never rendered" {
     assert_true(!body.contains("private-diagnostic-sentinel"))
     assert_true(!body.contains("password_hash"))
     assert_eq(
-      @collaboration.merge_revision(pool, mr).block_reason,
+      @collaboration.current_comparison(
+        @collaboration.require_merge_request(pool, scope, mr.number),
+      ).block_reason,
       @domain.merge_error_message,
     )
   })

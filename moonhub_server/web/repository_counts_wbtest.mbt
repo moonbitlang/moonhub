@@ -179,8 +179,21 @@ async test "repository navigation refreshes counts after issue and pull request 
     assert_repository_tab_counts(client, repo, Some(alice), 200, Some((1, 0)))
     post("/merge-requests/1/reopen", "csrf_token=\{pr_token}&edit_version=2")
     assert_repository_tab_counts(client, repo, Some(alice), 200, Some((1, 1)))
-    post("/merge-requests/1/ready", "csrf_token=\{pr_token}&edit_version=3")
-    post("/merge-requests/1/merge", "csrf_token=\{pr_token}&version=1")
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, {
+      owner: "alice",
+      name: "demo",
+    })
+    let draft = @collaboration.require_merge_request(pool, scope, 1L)
+    post(
+      "/merge-requests/1/ready",
+      "csrf_token=\{pr_token}&head_sha=\{draft.head_sha.unwrap()}&base_sha=\{draft.merge_base_sha.unwrap()}&target=master&check_generation=\{draft.check_generation}&edit_version=\{draft.edit_version}",
+    )
+    let pr = @collaboration.require_merge_request(pool, scope, 1L)
+    post(
+      "/merge-requests/1/merge",
+      "csrf_token=\{pr_token}&head_sha=\{pr.head_sha.unwrap()}&base_sha=\{pr.merge_base_sha.unwrap()}&target=master&target_sha=\{pr.target_sha.unwrap()}&check_generation=\{pr.check_generation}&edit_version=\{pr.edit_version}",
+    )
     assert_true(@collaboration.run_next_merge_job(pool, root))
     assert_repository_tab_counts(client, repo, Some(alice), 200, Some((1, 0)))
   })

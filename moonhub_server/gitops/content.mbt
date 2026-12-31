@@ -9,7 +9,7 @@ pub async fn resolve_content_commit(
   if valid_commit_sha(revision) {
     guard commit_at_ref(git_dir, revision, object_mode=RawObjects) ==
       Some(revision) else {
-      return None
+      raise @domain.NotFound(message="repository revision not found")
     }
     let (code, containing) = merge_git_command(
       git_dir,

@@ -34,6 +34,17 @@ async fn finish_comparison(
   mr : MergeRequest,
   state : String,
 ) -> Unit {
+  // Even an unchanged tip can follow a sequence of superseding pushes.
+  if mr.head_sha is Some(_) && state == "current" {
+    ignore(
+      @store.dismiss_approvals(
+        tx,
+        mr.id,
+        "review range changed",
+        only_stale=true,
+      ),
+    )
+  }
   ignore(@store.finish_comparison(tx, mr.comparison_requested, state, mr.id))
 }
 
@@ -80,6 +91,7 @@ async fn capture_comparisons(
   scope : @repository.RepositoryScope,
   dir : String,
 ) -> Array[ComparisonInput] {
+  @repository.recover_publication_locked(pool, scope, dir)
   @repository.recover_comparison_refs_locked(pool, scope)
   let abandoned : Array[Int64] = @store.comparison_work(pool, scope.id).map(row => {
     row.merge_request_id
@@ -101,8 +113,8 @@ async fn capture_comparisons(
         mr,
         source_sha: heads.get(mr.source).unwrap_or(""),
         target_sha: heads.get(mr.target).unwrap_or(""),
-        previous: if mr.version > 0L {
-          Some(merge_revision(pool, mr))
+        previous: if mr.head_sha is Some(_) {
+          Some(current_comparison(mr))
         } else {
           None
         },
@@ -156,7 +168,7 @@ async fn compare_input(
       input.target_sha,
       input.mr.target,
     )
-    ("current", Some(calculate_merge_revision(dir, input.mr, base)))
+    ("current", Some(calculate_comparison(dir, base)))
   } catch {
     @gitops.Failure(_) | @gitops.InternalFailure(_) =>
       ("comparison_unavailable", None)
@@ -173,13 +185,12 @@ async fn publish_comparisons(
   request_run_cancellation : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Unit {
   @repository.require_current_scope(pool, scope)
+  @repository.recover_publication_locked(pool, scope, dir)
   @repository.recover_comparison_refs_locked(pool, scope)
   let heads = @gitops.branch_shas(
     dir,
     comparison_branches(results.map(result => result.0.mr)),
   )
-  let ready : Array[(ComparisonInput, MergeRequest, String, MergeRevision?)] = []
-  let stale : Array[MergeRequest] = []
   for result in results {
     let (input, state, revision) = result
     let original = input.mr
@@ -188,7 +199,8 @@ async fn publish_comparisons(
       mr.job_status == "pending" ||
       mr.job_status == "running" ||
       mr.id != original.id ||
-      mr.version != original.version ||
+      !same_review_range(mr, original) ||
+      mr.target_sha != original.target_sha ||
       mr.edit_version != original.edit_version ||
       mr.check_generation != original.check_generation ||
       mr.comparison_requested != original.comparison_requested ||
@@ -197,10 +209,29 @@ async fn publish_comparisons(
       heads.get(mr.target).unwrap_or("") != input.target_sha {
       // The newer request can already be due. Only change its scheduling
       // cursor if this capture is still responsible for the retry delay.
-      stale.push(original)
+      pool.with_transaction(tx => retry_comparison(tx, original))
       continue
     }
-    ready.push((input, mr, state, revision))
+    with_comparison_change(
+      pool,
+      scope,
+      dir,
+      mr,
+      revision,
+      remove_candidate=state != "current",
+      (tx, _) => {
+        // A restored branch can reuse the same SHA. Fence its old runs
+        // before publishing either unavailability or recovery from it.
+        if state != "current" || mr.comparison_state != "current" {
+          ignore(@store.fail_checks(tx, mr.id))
+          request_run_cancellation(tx, mr.id)
+        }
+        if revision is Some(revision) {
+          publish_comparison_state(tx, mr, revision, input.previous)
+        }
+        finish_comparison(tx, mr, state)
+      },
+    )
   }
   let pinned = results.filter_map(result => {
     let (input, _, _) = result
@@ -212,72 +243,14 @@ async fn publish_comparisons(
       None
     }
   })
-  let commands = StringBuilder()
-  let verified : Set[String] = Set([])
-  let verify_ref = (branch : String, sha : String) => {
-    if !verified.contains(branch) {
-      commands.write_string("verify refs/heads/\{branch} \{sha}\n")
-      verified.insert(branch)
-    }
-  }
-  for item in ready {
-    let (_, mr, _, revision) = item
-    if revision is Some(rev) {
-      verify_ref(mr.source, rev.source_sha)
-      verify_ref(rev.target_branch, rev.target_sha)
-      commands.write_string(
-        "update refs/moonhub/mr/\{mr.id}/\{rev.version}/source \{rev.source_sha}\nupdate refs/moonhub/mr/\{mr.id}/\{rev.version}/target \{rev.target_sha}\n",
-      )
-      if !rev.merge_tree.is_empty() {
-        commands.write_string(
-          "update refs/moonhub/mr/\{mr.id}/\{rev.version}/tree \{rev.merge_tree}\n",
-        )
-      }
-    }
-  }
-  for id in pinned {
-    commands.write_string(
-      "delete refs/moonhub/comparisons/\{id}/source\ndelete refs/moonhub/comparisons/\{id}/target\n",
-    )
-  }
-  let ref_ops = commands.to_string()
-  if !ref_ops.is_empty() {
-    ignore(
-      @gitops.merge_git(
-        dir,
-        ["update-ref", "--no-deref", "--stdin"],
-        input="start\n" + ref_ops + "prepare\ncommit\n",
-      ),
-    )
-  }
-  pool.with_transaction(tx => {
-    @repository.require_current_scope_tx(tx, scope)
-    for original in stale {
-      retry_comparison(tx, original)
-    }
-    for item in ready {
-      let (input, mr, state, revision) = item
-      // A restored branch can reuse the same version. Fence its old runs
-      // before publishing either unavailability or recovery from it.
-      if state != "current" || mr.comparison_state != "current" {
-        ignore(@store.fail_checks(tx, mr.id))
-        request_run_cancellation(tx, mr.id)
-      }
-      if revision is Some(revision) {
-        record_merge_revision(
-          tx,
-          mr,
-          revision,
-          input.previous is Some(previous) &&
-          previous.source_sha != input.source_sha,
-        )
-      }
-      finish_comparison(tx, mr, state)
-    }
-    for id in pinned {
-      ignore(@store.delete_work(tx, id))
-    }
-  })
+  remove_comparison_refs(pool, dir, pinned)
+}
+
+///|
+priv enum ComparisonOutcome {
+  Processed
+  Contended
+  Idle
 }
 
 ///|
@@ -286,19 +259,20 @@ async fn refresh_repository_comparisons(
   root : String,
   scope : @repository.RepositoryScope,
   request_run_cancellation : async (@database.DbTransaction, Int64) -> Unit,
-) -> MergeJobStep {
+  compare~ : async (String, ComparisonInput) -> (String, MergeRevision?) = compare_input,
+) -> ComparisonOutcome {
   guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
-    return Busy
+    return Idle
   }
   defer work.close()
   guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
-    return Busy
+    return Idle
   }
   defer lifetime.close()
   let (dir, inputs) = {
     guard @repository.try_repository_write_lock(root, scope.repo)
       is Some(writer) else {
-      return Busy
+      return Contended
     }
     defer writer.close()
     @repository.require_current_scope(pool, scope)
@@ -310,7 +284,7 @@ async fn refresh_repository_comparisons(
   }
   let results = []
   for input in inputs {
-    let (state, revision) = compare_input(dir, input)
+    let (state, revision) = compare(dir, input)
     results.push((input, state, revision))
   }
   guard @repository.try_repository_write_lock(root, scope.repo) is Some(writer) else {
@@ -321,11 +295,93 @@ async fn refresh_repository_comparisons(
         retry_comparison(tx, input.mr)
       }
     })
-    return Busy
+    return Contended
   }
   defer writer.close()
   publish_comparisons(pool, scope, dir, results, request_run_cancellation)
   Processed
+}
+
+///|
+priv struct ComparisonRetry {
+  delay : Int32
+  deadline : Int64
+}
+
+///|
+priv struct ComparisonSchedule {
+  mut retries : Map[@domain.RepositoryId, ComparisonRetry]
+}
+
+///|
+fn ComparisonSchedule::wait_ms(self : ComparisonSchedule, now : Int64) -> Int32 {
+  let mut wait = 1000L
+  for retry in self.retries.values() {
+    wait = wait.min(retry.deadline - now)
+  }
+  wait.max(0L).to_int()
+}
+
+///|
+// The background worker makes a full pass, even if the first repository
+// always has another batch. One-shot callers still stop after one batch.
+async fn scan_comparisons(
+  pool : @database.Database,
+  refresh : async (@repository.RepositoryScope) -> ComparisonOutcome,
+  schedule? : ComparisonSchedule,
+  now~ : () -> Int64 = @async.now,
+) -> Bool {
+  let next = Map([])
+  let mut processed = false
+  for after = 0L {
+    let scopes = @store.comparison_scopes(pool, after)
+    if scopes.is_empty() {
+      break
+    }
+    for row in scopes {
+      let previous = match schedule {
+        Some(state) => state.retries.get(row.id)
+        None => None
+      }
+      if previous is Some(retry) && retry.deadline > now() {
+        next[row.id] = retry
+        continue
+      }
+      let outcome = refresh({
+        id: row.id,
+        team_id: row.team_id,
+        repo: { owner: row.owner, name: row.name, },
+      }) catch {
+        err if @async.is_being_cancelled() => raise err
+        err => {
+          println("merge comparison worker for repository \{row.id}: \{err}")
+          Idle
+        }
+      }
+      match outcome {
+        Processed => {
+          if schedule is None {
+            return true
+          }
+          processed = true
+        }
+        Contended => {
+          let delay = match previous {
+            None => 50
+            Some(retry) => (retry.delay * 2).min(1000)
+          }
+          next[row.id] = { delay, deadline: now() + delay.to_int64(), }
+        }
+        Idle => ()
+      }
+    }
+    continue scopes[scopes.length() - 1].id.0
+  }
+  // Forget resolved contention and repositories no longer in the due set.
+  if schedule is Some(state) {
+    state.retries = next
+  }
+  processed
 }
 
 ///|
@@ -334,47 +390,9 @@ pub async fn refresh_next_merge_request(
   root : String,
   request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Bool {
-  refresh_next_merge_request_step(pool, root, request_run_cancellation~)
-  is Processed
-}
-
-///|
-async fn refresh_next_merge_request_step(
-  pool : @database.Database,
-  root : String,
-  request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
-) -> MergeJobStep {
-  let mut saw_busy = false
-  for after = 0L {
-    let scopes = @store.comparison_scopes(pool, after).map(row => {
-      (
-        {
-          id: row.id,
-          team_id: row.team_id,
-          repo: { owner: row.owner, name: row.name, },
-        } : @repository.RepositoryScope)
-    })
-    if scopes.is_empty() {
-      return if saw_busy { Busy } else { Idle }
-    }
-    for scope in scopes {
-      let step = refresh_repository_comparisons(
-        pool, root, scope, request_run_cancellation,
-      ) catch {
-        err if @async.is_being_cancelled() => raise err
-        err => {
-          println("merge comparison worker for repository \{scope.id}: \{err}")
-          Idle
-        }
-      }
-      match step {
-        Processed => return Processed
-        Busy => saw_busy = true
-        Idle => ()
-      }
-    }
-    continue scopes[scopes.length() - 1].id.0
-  }
+  scan_comparisons(pool, scope => {
+    refresh_repository_comparisons(pool, root, scope, request_run_cancellation)
+  })
 }
 
 ///|
@@ -396,18 +414,44 @@ pub fn start_merge_comparison_worker(
   group : @async.TaskGroup[Unit],
   request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Unit {
-  spawn_wakeup_worker(
-    group,
-    merge_comparison_cond,
-    merge_comparison_generation,
-    () => {
-      refresh_next_merge_request_step(pool, root, request_run_cancellation~) catch {
+  group.spawn_bg(no_wait=true, () => {
+    for ;; {
+      let processed = remap_next_discussion(pool, root) catch {
+        err if @async.is_being_cancelled() => raise err
+        err => {
+          println("merge discussion worker: \{err}")
+          false
+        }
+      }
+      if !processed {
+        @async.sleep(1000)
+      }
+    }
+  })
+  group.spawn_bg(no_wait=true, () => {
+    let schedule : ComparisonSchedule = { retries: Map([]), }
+    for ;; {
+      let seen = merge_comparison_generation.val
+      let processed = scan_comparisons(pool, schedule~, scope => {
+        refresh_repository_comparisons(
+          pool, root, scope, request_run_cancellation,
+        )
+      }) catch {
         err if @async.is_being_cancelled() => raise err
         err => {
           println("merge comparison worker: \{err}")
-          Idle
+          @async.sleep(1000)
+          continue
         }
       }
-    },
-  )
+      if !processed && seen == merge_comparison_generation.val {
+        let wait_ms = schedule.wait_ms(@async.now())
+        if wait_ms > 0 {
+          ignore(
+            @async.with_timeout_opt(wait_ms, () => merge_comparison_cond.wait()),
+          )
+        }
+      }
+    }
+  })
 }

@@ -84,6 +84,7 @@ pub impl ToJson for MergeReadiness with fn to_json(self) {
 #derive(ToJson, FromJson)
 pub(all) struct MergeCheck {
   workflow : String
+  candidate_sha : Nullable[CommitId]
   required : Bool
   status : CheckStatus
   conclusion : Nullable[JobConclusion]
@@ -94,7 +95,9 @@ pub(all) struct MergeCheck {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct MergeChecksResponse {
-  version : RevisionVersion
+  head : MergeBranch
+  base : MergeBranch
+  candidate_sha : Nullable[CommitId]
   checks : Array[MergeCheck]
   merge_readiness : MergeReadiness
 }

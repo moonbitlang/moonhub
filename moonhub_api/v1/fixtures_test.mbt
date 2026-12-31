@@ -51,7 +51,7 @@ test "wire example for Branch" {
 test "wire example for BranchProtection" {
   check_fixture(
     (
-      #|{"branch":"main","required_approvals":"0","allow_self_approval":false,"required_checks":[],"merge_queue":null}
+      #|{"branch":"main","required_approvals":"0","allow_self_approval":false,"dismiss_stale_approvals":true,"require_last_push_approval":false,"check_policy":"candidate","required_checks":[],"merge_queue":null}
     ),
     value => (decode(value) : @v1.BranchProtection?) is Some(_),
   )
@@ -171,7 +171,7 @@ test "wire example for DeploymentReviewRequest" {
 test "wire example for DiffMetadata" {
   check_fixture(
     (
-      #|{"version":"1","source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1}
+      #|{"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1}
     ),
     value => (decode(value) : @v1.DiffMetadata?) is Some(_),
   )
@@ -181,7 +181,7 @@ test "wire example for DiffMetadata" {
 test "wire example for DiscussionDetail" {
   check_fixture(
     (
-      #|{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"}
+      #|{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"}
     ),
     value => (decode(value) : @v1.DiscussionDetail?) is Some(_),
   )
@@ -201,7 +201,7 @@ test "wire example for DiscussionMutationResult" {
 test "wire example for DiscussionPage" {
   check_fixture(
     (
-      #|{"discussion":{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"},"has_more":false}
+      #|{"discussion":{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"},"has_more":false}
     ),
     value => (decode(value) : @v1.DiscussionPage?) is Some(_),
   )
@@ -221,7 +221,7 @@ test "wire example for DiscussionReply" {
 test "wire example for DiscussionSummary" {
   check_fixture(
     (
-      #|{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"replies":[],"reply_count":"0"}
+      #|{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"replies":[],"reply_count":"0"}
     ),
     value => (decode(value) : @v1.DiscussionSummary?) is Some(_),
   )
@@ -291,7 +291,7 @@ test "wire example for LogPage" {
 test "wire example for MergeCheck" {
   check_fixture(
     (
-      #|{"workflow":"ci.yml","required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}
+      #|{"workflow":"ci.yml","candidate_sha":null,"required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}
     ),
     value => (decode(value) : @v1.MergeCheck?) is Some(_),
   )
@@ -301,7 +301,7 @@ test "wire example for MergeCheck" {
 test "wire example for MergeChecksResponse" {
   check_fixture(
     (
-      #|{"version":"1","checks":[],"merge_readiness":{"status":"ready"}}
+      #|{"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"candidate_sha":null,"checks":[],"merge_readiness":{"status":"ready"}}
     ),
     value => (decode(value) : @v1.MergeChecksResponse?) is Some(_),
   )
@@ -331,10 +331,9 @@ test "wire example for MergeQueuePolicy" {
 test "wire example for MergeRequestAction" {
   check_fixture(
     (
-      #|{"version":"1","edit_version":"1"}
+      #|{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","merge_base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","check_generation":"2","edit_version":"1"}
     ),
     value => (decode(value) : @v1.MergeRequestAction?) is Some(_),
-    optional=["edit_version"],
   )
 }
 
@@ -443,7 +442,7 @@ test "wire example for RepositoryTree" {
 test "wire example for RequestReviewer" {
   check_fixture(
     (
-      #|{"version":"1","reviewer":"1"}
+      #|{"reviewer":"1"}
     ),
     value => (decode(value) : @v1.RequestReviewer?) is Some(_),
   )
@@ -453,7 +452,7 @@ test "wire example for RequestReviewer" {
 test "wire example for ReviewRequest" {
   check_fixture(
     (
-      #|{"version":"1","decision":"approved","body":""}
+      #|{"commit_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","merge_base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"main","check_generation":"2","decision":"approved","body":""}
     ),
     value => (decode(value) : @v1.ReviewRequest?) is Some(_),
     optional=["body"],

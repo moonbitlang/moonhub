@@ -17,11 +17,19 @@ pub fn mr_response(
       @v1.ResourceNumber::new,
     ),
     author: { id: mr.author_id, display_name: mr.author, },
-    source: mr.source,
-    target: mr.target,
+    head: {
+      reference: mr.source,
+      sha: Nullable(mr.head_sha.map(@v1.CommitId::parse)),
+    },
+    base: {
+      reference: mr.target,
+      sha: Nullable(mr.target_sha.map(@v1.CommitId::parse)),
+    },
+    merge_base_sha: Nullable(mr.merge_base_sha.map(@v1.CommitId::parse)),
+    comparison_state: @collaboration.merge_comparison_status(mr),
+    check_generation: @v1.Version::new(mr.check_generation),
     draft: mr.draft,
     status: @v1.MergeRequestStatus::parse(mr.status),
-    version: @v1.RevisionVersion::new(mr.version),
     edit_version: mr.edit_version,
     merged_sha: Nullable(nonempty(mr.merged_sha).map(@v1.CommitId::parse)),
     merged_by: Some(
@@ -63,6 +71,7 @@ pub fn check_response(
 ) -> @v1.MergeCheck raise {
   {
     workflow: check.workflow_path,
+    candidate_sha: Nullable(check.candidate_sha.map(@v1.CommitId::parse)),
     required: check.required,
     status: @v1.CheckStatus::parse(check.state),
     conclusion: Nullable(
@@ -75,12 +84,20 @@ pub fn check_response(
 
 ///|
 pub fn merge_checks_response(
-  version : Int64,
+  mr : @collaboration.MergeRequest,
   checks : Array[@collaboration.MergeCheck],
   readiness : @collaboration.MergeReadiness,
 ) -> @v1.MergeChecksResponse raise {
   {
-    version: @v1.RevisionVersion::new(version),
+    head: {
+      reference: mr.source,
+      sha: Nullable(mr.head_sha.map(@v1.CommitId::parse)),
+    },
+    base: {
+      reference: mr.target,
+      sha: Nullable(mr.target_sha.map(@v1.CommitId::parse)),
+    },
+    candidate_sha: Nullable(mr.test_merge_sha.map(@v1.CommitId::parse)),
     checks: checks.map(check_response),
     merge_readiness: readiness,
   }
@@ -104,7 +121,7 @@ fn activity_response(
     kind: a.kind,
     body: excerpt,
     body_truncated: excerpt != body,
-    version: @v1.RevisionVersion::new(a.version),
+    version: @v1.Count::new(a.version),
     created_at: timestamp(a.created_at),
     discussion_id: optional_id(a.discussion_id),
   }
@@ -117,7 +134,6 @@ pub fn discussion_response(
 ) -> @v1.DiscussionDetail raise {
   {
     id: @v1.ResourceId::new(d.id),
-    version: @v1.RevisionVersion::new(d.version),
     resolved: d.resolved,
     state_version: d.state_version,
     state_actor: d.state_actor,

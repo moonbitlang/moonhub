@@ -93,7 +93,7 @@ const packageRules = {
       'database/runtime': ['database', 'pipeline/workflow'],
       database: ['domain', 'mail', 'repository'],
       'database/webhooks': ['database'],
-      'database/repository': ['repository/model', 'database'],
+      'database/repository': ['repository/model', 'gitops/model', 'database'],
       diff: [],
       'diff/compute': ['diff/protocol'],
       git_transport: ['collaboration', 'database', 'domain', 'identity', 'repository'],

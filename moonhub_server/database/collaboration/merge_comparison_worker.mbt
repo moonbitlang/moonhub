@@ -128,6 +128,7 @@ pub async fn fail_checks(
     #|  state = 'error',
     #|  last_error = 'Branch comparison unavailable. Approve checks again after it is restored.'
     #|WHERE merge_request_id = $1
+    #|  AND NOT requires_explicit_approval
     #|  AND state IN ('pending', 'awaiting_approval')
   tx.execute(sql, params=[merge_id])
 }
@@ -173,6 +174,8 @@ pub async fn comparison_scopes(
     #|  SELECT repository_id
     #|  FROM merge_comparison_work
     #|  WHERE repository_id > $3
+    #|  UNION
+    #|  SELECT repository_id FROM merge_ref_publication WHERE repository_id > $1
     #|)
     #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
     #|FROM due

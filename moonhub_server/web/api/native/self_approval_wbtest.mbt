@@ -19,7 +19,13 @@ async test "MR API self approval shares branch policy without granting execution
       pool, scope, dir, alice, "API self approval", "", "self", "master", false,
     )
     let review = "/repos/alice/demo/mrs/1/review"
-    let body : Json = { "version": "1", "decision": "approved" }
+    let body : Json = {
+      "commit_id": mr.head_sha.unwrap(),
+      "merge_base_sha": mr.merge_base_sha.unwrap(),
+      "check_generation": mr.check_generation.to_string(),
+      "target": mr.target,
+      "decision": "approved",
+    }
     assert_eq(
       @http_test.api_request(
         port,
@@ -74,7 +80,13 @@ async test "MR API self approval shares branch policy without granting execution
           port,
           review,
           write,
-          Some({ "version": "1", "decision": decision }),
+          Some({
+            "commit_id": mr.head_sha.unwrap(),
+            "merge_base_sha": mr.merge_base_sha.unwrap(),
+            "check_generation": mr.check_generation.to_string(),
+            "target": mr.target,
+            "decision": decision,
+          }),
           prefix="/-/api/v1",
         ).0,
         403,

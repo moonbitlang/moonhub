@@ -36,12 +36,17 @@ pub async fn merge_check_details(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
   mr : MergeRequest,
-  version : Int64,
+  comparison : MergeRevision,
 ) -> Array[MergeCheckDetail] {
   guard mr.repository_id == scope.id else {
     raise @domain.NotFound(message="merge request not found")
   }
-  let use_rules = version == mr.version && mr.status == "open" && !mr.draft
+  let use_rules = mr.head_sha == Some(comparison.source_sha) &&
+    mr.target_sha == Some(comparison.target_sha) &&
+    mr.target == comparison.target_branch &&
+    mr.merge_base_sha == Some(comparison.base_sha) &&
+    mr.status == "open" &&
+    !mr.draft
   let requirements = if use_rules {
     required_merge_checks(pool, scope, mr.target)
   } else {
@@ -57,7 +62,15 @@ pub async fn merge_check_details(
       rules.get_or_init(path, () => []).push((kind, name))
     }
   }
-  let rows = @store.details(pool, mr.id, version, use_rules)
+  let rows = @store.details(
+    pool,
+    mr.id,
+    comparison.source_sha,
+    comparison.target_sha,
+    comparison.target_branch,
+    comparison.base_sha,
+    use_rules,
+  )
   let groups : Map[String, MergeCheckDetail] = Map([])
   for row in rows {
     let path : String = row.workflow_path
@@ -162,4 +175,18 @@ pub async fn merge_check_details(
   let paths = groups.keys().collect()
   paths.sort()
   paths.map(path => groups[path])
+}
+
+///|
+// Include detached candidates and earlier attempts, including results replaced
+// by a target-only refresh that generated no new source activity.
+pub async fn merge_check_history(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+) -> Array[(String, String, Int64)] {
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  @store.merge_check_history(pool, scope.id, mr.id)
 }

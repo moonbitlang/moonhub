@@ -118,11 +118,12 @@ pub async fn merged_ref(
   sha : String,
   pin : String,
   repository_id : @domain.RepositoryId,
+  publication_order : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|INSERT INTO repository_ref_event (
-    #|  repository_id,
+    #|  id, repository_id,
     #|  actor_id,
     #|  source_key,
     #|  reference,
@@ -131,7 +132,7 @@ pub async fn merged_ref(
     #|  pin_ref,
     #|  state
     #|)
-    #|SELECT id, $1, $2, $3, $4, $5, $6, 'ready'
+    #|SELECT $8, id, $1, $2, $3, $4, $5, $6, 'ready'
     #|FROM repository
     #|WHERE id = $7
     #|  AND (
@@ -157,6 +158,7 @@ pub async fn merged_ref(
     sha,
     pin,
     repository_id.0,
+    publication_order,
   ])
 }
 

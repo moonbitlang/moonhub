@@ -48,6 +48,11 @@ pub async fn protect_branch(
         })
     },
     write_token=token,
+    dismiss_stale_approvals?=input.bind(rule => rule.dismiss_stale_approvals),
+    require_last_push_approval?=input.bind(rule => {
+      rule.require_last_push_approval
+    }),
+    check_policy?=input.bind(rule => rule.check_policy),
   )
   { branch, enabled: input is Some(_), }
 }

@@ -38,6 +38,7 @@ async test "browser merge forms confirm closing directives with the displayed me
       "master",
       false,
     )
+    let (_, posted) = review_fixture(pool, scope)
     let base = "/alice/demo/merge-requests/\{mr.number}"
     let (_, html) = @http_test.http_get_path_with_cookie(port, base, cookie)
     let merge_start = html.find("action=\"\{base}/merge\"").unwrap()
@@ -54,15 +55,15 @@ async test "browser merge forms confirm closing directives with the displayed me
     let (stale, _) = @http_test.http_post_path_with_cookie(
       port,
       base + "/merge",
-      "csrf_token=\{csrf}&version=1&edit_version=1",
+      "csrf_token=\{csrf}&\{posted}&edit_version=1",
       cookie,
     )
-    assert_eq(stale.code, 400)
+    assert_eq(stale.code, 409)
     assert_eq(@collaboration.require_issue(pool, scope, number).status, "open")
     let (queued, _) = @http_test.http_post_path_with_cookie(
       port,
       base + "/merge",
-      "csrf_token=\{csrf}&version=1&edit_version=2",
+      "csrf_token=\{csrf}&\{posted}&edit_version=2",
       cookie,
     )
     assert_eq(queued.code, 303)

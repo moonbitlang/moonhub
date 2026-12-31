@@ -155,6 +155,7 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     // anchor when a successful mutation comes back to the current page.
     if (!rejected && (destination.pathname === url.pathname && destination.search === url.search || mutation && url.hash && destination.pathname === currentURL.pathname)) destination.hash = url.hash;
     committing = true;
+    if (mutation && !rejected) options.form?.dispatchEvent(new Event('moonhub:submission-accepted'));
     lifetime.abort();
     if (options.pop !== undefined) historyIndex = options.pop;
     else if (options.replace || (rejected && destination.href !== currentURL.href)) {

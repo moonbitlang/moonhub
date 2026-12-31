@@ -350,7 +350,11 @@ pub async fn insert_run_snapshot(
   }
   snapshot_deployments(tx, repository_id, run.id, request.source_run())
   if merge_check_id is Some(id) {
-    @check_db.queue_merge_check(tx, number, actor_id, id)
+    guard @check_db.queue_merge_check(tx, number, actor_id, id) == 1 else {
+      raise @domain.StaleVersion(
+        message="Merge check candidate changed before publication.",
+      )
+    }
   }
   ignore(@queries.insert_jobs(tx, run.id, definition.jobs))
   if request is Rerun({ selection: FailedJobs, previous, .. }) {

@@ -835,11 +835,12 @@ pub async fn transfer_count(client : @database.Database) -> Int32 {
 pub async fn seed_active_merge(client : @database.Database) -> Unit {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch)
-    #|VALUES (1, 1, 1, 'Queued PR', 'feature', 'master');
+    #|INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch,
+    #|                           head_sha, target_sha, merge_base_sha)
+    #|VALUES (1, 1, 1, 'Queued PR', 'feature', 'master', repeat('a', 40), repeat('b', 40), repeat('b', 40));
     #|
-    #|INSERT INTO merge_job (merge_request_id, actor_id, version)
-    #|VALUES (1, 1, 1);
+    #|INSERT INTO merge_job (merge_request_id, actor_id)
+    #|VALUES (1, 1);
   client.batch_execute(sql)
 }
 
@@ -1414,4 +1415,40 @@ pub async fn delete_repositories(client : @database.Database) -> Int32 {
     // language = SQL
     #|DELETE FROM repository
   client.execute(sql)
+}
+
+///|
+// Give every class of consumer distinct SHAs, then detach the check so none
+// of its inputs are also authorized by the live comparison.
+pub async fn archive_read_matrix(
+  client : @database.Database,
+) -> Array[(String, Bool)] {
+  let seed =
+    // language = SQL
+    #|INSERT INTO merge_request(repository_id,number,author_id,title,source_branch,target_branch,
+    #| head_sha,target_sha,merge_base_sha,range_activity_id)
+    #|VALUES(1,1,1,'Archive','topic','master',repeat('1',40),repeat('2',40),repeat('3',40),1);
+    #|INSERT INTO merge_check(merge_request_id,generation,workflow_path) VALUES(1,1,'test');
+    #|UPDATE merge_check SET candidate_sha=repeat('4',40);
+    #|INSERT INTO pipeline_run(repository_id, number, requested_by_user_id, workflow_path, workflow_name,
+    #| source_branch,commit_sha,source_ref,definition_version,workflow_source,definition_json,merge_check_id)
+    #|VALUES (1,1,1,'test','test','topic',repeat('5',40),'refs/runs/1',10,'build','{}',1);
+    #|UPDATE merge_request SET head_sha=repeat('6',40),target_sha=repeat('7',40),merge_base_sha=repeat('8',40);
+    #|INSERT INTO merge_activity(merge_request_id,actor_id,kind,version,head_sha,merge_tree_sha)
+    #|VALUES (1,1,'updated',1,repeat('9',40),repeat('a',40)),(1,1,'comment',1,repeat('b',40),NULL);
+    #|UPDATE merge_discussion SET anchor=json_build_object('head_sha',repeat('c',40),'base_sha',repeat('d',40))::text,
+    #| display_anchor=json_build_object('head_sha',repeat('e',40))::text;
+    #|INSERT INTO merge_review(merge_request_id,user_id,commit_sha,merge_base_sha,target_branch,decision)
+    #|VALUES(1,1,repeat('f',40),repeat('0',40),'master','commented');
+  let expected =
+    // language = SQL
+    #|SELECT sha, EXISTS(SELECT FROM merge_archive_consumer a
+    #| WHERE a.repository_id=1 AND a.readable AND a.sha=s.sha) OR
+    #| EXISTS(SELECT FROM merge_request m WHERE m.repository_id=1
+    #| AND s.sha IN (m.head_sha,m.merge_base_sha,m.target_sha)) AS readable
+    #|FROM (SELECT repeat(to_hex(i),40) AS sha FROM generate_series(0,15) i) s
+  client.batch_execute(seed)
+  client
+  .query_all(expected)
+  .map(row => (row.get_name("sha"), row.get_name("readable")))
 }

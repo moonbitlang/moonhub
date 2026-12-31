@@ -24,7 +24,7 @@ async test "repository content API reads pinned commits with read tokens" {
       pool, scope, dir, alice, "Read retained source", "", "release/stable", "master",
       false,
     )
-    assert_eq(@collaboration.merge_revision(pool, mr).source_sha, head)
+    assert_eq(@collaboration.current_comparison(mr).source_sha, head)
     let later = @test_support.merge_test_commit(
       dir,
       "release/stable",

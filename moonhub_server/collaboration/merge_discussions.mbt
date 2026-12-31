@@ -11,6 +11,8 @@ pub struct MergeDiscussion {
   replies : Array[MergeActivity]
   reply_count : Int64
   anchor : @gitops.DiffAnchor?
+  remapping : Bool
+  display_anchor : @gitops.DiffAnchor?
 }
 
 ///|
@@ -41,12 +43,19 @@ fn MergeActivity::from_activity(row : @store.Activity) -> MergeActivity {
   {
     id: row.id,
     actor_id: row.actor_id,
-    actor: row.actor,
-    kind: row.kind,
-    body: if (row.kind : String) == "comment_deleted" {
-      ""
+    actor: if row.push_deploy_key_id is Some(id) {
+      "Deploy key #\{id}"
     } else {
-      row.body
+      row.actor
+    },
+    before_sha: row.before_sha,
+    after_sha: row.after_sha,
+    kind: row.kind,
+    body: match (row.before_sha, row.after_sha) {
+      (Some(old), Some(next)) => "\{old} → \{next}"
+      (Some(old), None) => old
+      (None, Some(next)) => next
+      (None, None) => if row.kind == "comment_deleted" { "" } else { row.body }
     },
     created_at: row.created_at,
     version: row.version,
@@ -146,7 +155,16 @@ async fn load_merge_discussions(
       root: root_map.get(id).unwrap(),
       replies: reply_map.get(id).unwrap_or([]),
       reply_count: row.reply_count,
-      anchor: row.anchor,
+      remapping: row.remapping,
+      display_anchor: row.display_anchor,
+      anchor: if comparison is Some(range) &&
+        row.display_anchor is Some(mapped) &&
+        mapped.base_sha == range.base_sha &&
+        mapped.head_sha == range.head_sha {
+        Some(mapped)
+      } else {
+        row.anchor
+      },
     }
   })
 }
@@ -387,7 +405,7 @@ pub async fn prepare_anchored_merge_discussion(
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   git_dir : String,
-  version : Int64,
+  selection : ReviewSelection,
   commit : String?,
   path : String,
   side : String,
@@ -403,7 +421,8 @@ pub async fn prepare_anchored_merge_discussion(
       message="comment must contain 1–20000 characters",
     )
   }
-  let revision = merge_revision(pool, mr, version~)
+  let range = selection.prepare(pool, git_dir, mr)
+  let revision = range.revision
   let anchor = match structured {
     Some((executor, selection)) =>
       executor.validate_anchor(
@@ -415,15 +434,7 @@ pub async fn prepare_anchored_merge_discussion(
       )
   }
   require_discussion_access(pool, scope, actor, mr, true)
-  {
-    actor_id: actor.id,
-    scope_id: scope.id,
-    mr_id: mr.id,
-    version,
-    revision,
-    anchor,
-    body,
-  }
+  { actor_id: actor.id, scope_id: scope.id, mr_id: mr.id, range, anchor, body, }
 }
 
 ///|
@@ -431,8 +442,7 @@ struct PreparedDiscussion {
   actor_id : @domain.UserId
   scope_id : @domain.RepositoryId
   mr_id : Int64
-  version : Int64
-  revision : MergeRevision
+  range : PreparedRange
   anchor : @gitops.DiffAnchor
   body : String
 }
@@ -446,22 +456,25 @@ pub async fn create_prepared_merge_discussion(
   prepared : PreparedDiscussion,
 ) -> Int64 {
   require_discussion_access(pool, scope, actor, mr, true)
-  let { actor_id, scope_id, mr_id, version, revision, anchor, body, } = prepared
-  let current = merge_revision(pool, mr, version~)
-  guard actor.id == actor_id &&
-    scope.id == scope_id &&
-    mr.id == mr_id &&
-    current.base_sha == revision.base_sha &&
-    current.source_sha == revision.source_sha &&
-    current.target_sha == revision.target_sha else {
+  let { actor_id, scope_id, mr_id, range, anchor, body, } = prepared
+  guard actor.id == actor_id && scope.id == scope_id && mr.id == mr_id else {
     raise @domain.StaleVersion(
       message="comparison changed; refresh before commenting",
     )
   }
+  let version = range.revalidate(pool, mr, !anchor.commit_sha.is_empty())
   // Root trigger, anchor and notifications commit atomically.
   pool.with_transaction(tx => {
+    let mr = @store.lock_merge(tx, scope.id, mr.id)
     let id : Int64 = @store.insert_root(tx, mr.id, actor.id, body, version)
     ignore(@store.anchor(tx, anchor, id, mr.id))
+    if anchor.commit_sha.is_empty() &&
+      (
+        Some(anchor.base_sha) != mr.merge_base_sha ||
+        Some(anchor.head_sha) != mr.head_sha
+      ) {
+      @store.schedule_historical_anchor(tx, mr.id)
+    }
     @attachments.replace_references(
       tx,
       scope.id,
@@ -471,4 +484,48 @@ pub async fn create_prepared_merge_discussion(
     )
     id
   })
+}
+
+///|
+async fn remap_next_discussion(
+  pool : @database.Database,
+  root : String,
+  compute~ : async (String, String, String, Array[(Int64, @gitops.DiffAnchor)]) -> Array[
+    (Int64, @gitops.DiffAnchor),
+  ] = @gitops.remap_anchors,
+) -> Bool {
+  guard @store.claim_remap(pool) is Some(job) else { return false }
+  try {
+    let mapped = {
+      guard @repository.try_repository_reader_lock(root, job.repository_id)
+        is Some(reader) else {
+        @store.defer_remap(pool, job, failed=false)
+        return true
+      }
+      defer reader.close()
+      let repo : @domain.RepoId = { owner: job.owner, name: job.name, }
+      @repository.require_current_scope(pool, {
+        id: job.repository_id,
+        team_id: job.team_id,
+        repo,
+      })
+      let dir = @repository.resolve_repository_dir(root, repo)
+      let anchors = @store.original_anchors(pool, job.id)
+      @async.with_timeout(
+        3000,
+        () => compute(dir, job.base, job.head, anchors),
+        error=@domain.BadRequest(message="discussion remapping timed out"),
+      )
+    }
+    if !pool.with_transaction(tx => @store.publish_remap(tx, job, mapped)) {
+      @store.defer_remap(pool, job, failed=false)
+    }
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    err => {
+      @store.defer_remap(pool, job, failed=true)
+      raise err
+    }
+  }
+  true
 }

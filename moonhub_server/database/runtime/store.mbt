@@ -74,7 +74,8 @@ pub struct JobRun {
 ///|
 pub struct MergeCheckContext {
   number : Int64
-  version : Int64
+  merge_base_sha : String
+  target_branch : String
   source_sha : String
   target_sha : String
 }
@@ -169,19 +170,18 @@ pub async fn merge_check_context(
 ) -> MergeCheckContext? {
   let sql =
     // language = SQL
-    #|SELECT m.number, c.version, v.source_sha, v.target_sha
+    #|SELECT m.number, c.head_sha AS source_sha, c.target_sha, c.target_branch, c.merge_base_sha
     #|FROM pipeline_current_run p
     #|JOIN merge_check c ON c.id = p.merge_check_id
     #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|JOIN merge_revision v ON v.merge_request_id = c.merge_request_id
-    #|  AND v.version = c.version
     #|WHERE p.id = $1
     #|  AND m.repository_id = p.repository_id
   client
   .query_opt(sql, params=[run_id.0])
   .map(row => {
     number: row.get_name("number"),
-    version: row.get_name("version"),
+    merge_base_sha: row.get_name("merge_base_sha"),
+    target_branch: row.get_name("target_branch"),
     source_sha: row.get_name("source_sha"),
     target_sha: row.get_name("target_sha"),
   })

@@ -12,7 +12,10 @@ let merge_check_execution_allowed : String =
   #|      AND m.status = 'open'
   #|      AND m.draft = FALSE
   #|      AND m.comparison_state = 'current'
-  #|      AND c.version = m.current_version
+  #|      AND c.active AND c.head_sha = m.head_sha AND c.target_sha = m.target_sha
+  #|      AND c.target_branch = m.target_branch
+  #|      AND c.candidate_sha = r.commit_sha AND c.candidate_sha = m.test_merge_sha
+  #|      AND r.repository_id = m.repository_id AND r.workflow_path = c.workflow_path
   #|      AND c.generation = m.check_generation
   #|      AND c.run_number = r.number
   #|      AND (

@@ -129,6 +129,8 @@ async test "branch protection API enforces scopes and applies complete policies"
             "branch": String("release/stable"),
             "required_approvals": String("1"),
             "allow_self_approval": True,
+            "dismiss_stale_approvals": True,
+            "require_last_push_approval": False,
             "required_checks": [
               {
                 "kind": String("job"),
@@ -402,7 +404,13 @@ async test "merge queue API preserves rules across older clients and binds remov
       authorize_checks=false,
     )
     let mr_path = "/repos/alice/demo/mrs/\{mr.number}"
-    let body : Json? = Some({ "version": mr.version.to_string() })
+    let body : Json? = Some({
+      "sha": mr.head_sha.unwrap(),
+      "target": mr.target,
+      "merge_base_sha": mr.merge_base_sha.unwrap(),
+      "check_generation": mr.check_generation.to_string(),
+      "edit_version": mr.edit_version.to_string(),
+    })
     assert_eq(
       @http_test.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
       403,
@@ -412,13 +420,23 @@ async test "merge queue API preserves rules across older clients and binds remov
         port,
         mr_path + "/approve-checks",
         execute,
-        body,
+        Some({
+          "sha": mr.head_sha.unwrap(),
+          "target": mr.target,
+          "check_generation": mr.check_generation.to_string(),
+        }),
         prefix~,
       ).0,
       200,
     )
     assert_eq(
-      @http_test.api_request(port, mr_path + "/merge", merge, body, prefix~).0,
+      @http_test.api_request(
+        port,
+        mr_path + "/jump-queue",
+        merge,
+        body,
+        prefix~,
+      ).0,
       200,
     )
     let queue = "/repos/alice/demo/merge-queue?branch=master"

@@ -1,6 +1,5 @@
 ///|
 pub fn diff_metadata(
-  version : Int64,
   source_sha~ : String,
   target_sha~ : String,
   target~ : String,
@@ -10,7 +9,6 @@ pub fn diff_metadata(
   parent_count~ : Int32,
 ) -> @v1.DiffMetadata raise {
   {
-    version: @v1.Version::new(version),
     source_sha: @v1.CommitId::parse(source_sha),
     target_sha: @v1.CommitId::parse(target_sha),
     target,

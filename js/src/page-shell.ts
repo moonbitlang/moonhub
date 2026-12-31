@@ -417,18 +417,37 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
     const target = releaseDraft ? form.querySelector<HTMLInputElement>('input[name=target]') : null;
     if (target) fields.push(target);
     if (!actor || !fields.length) continue;
-    const version = form.querySelector<HTMLInputElement>('input[name=version]')?.value ?? document.querySelector<HTMLSelectElement>('#mr-version')?.value ?? '';
-    const discussion = form.querySelector<HTMLInputElement>('input[name=discussion]')?.value;
-    const key = `moonhub.draft:${actor}:${form.matches('.mr-review-form, [data-inline-form]') ? new URL(form.action).origin + new URL(form.action).pathname : form.action || location.pathname}:${version}${discussion ? `:discussion:${discussion}` : ''}`;
-    const draftKey = key + (form.closest(".review-composer") ? ":comment" : "") + (form.hasAttribute('data-inline-form') ? ':commit:' + (form.querySelector<HTMLInputElement>('input[name=commit]')?.value ?? '') : '');
+    const workspace = document.querySelector<HTMLElement>('[data-draft-actor]');
+    const action = new URL(form.action || location.href);
+    const fieldValue = (name: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value;
+    const discussion = fieldValue('discussion');
+    const inline = form.hasAttribute('data-inline-form');
+    const comment = Boolean(form.closest('.review-composer'));
+    const suffix = (discussion ? `:discussion:${discussion}` : '') + (comment ? ':comment' : '') + (inline ? ':commit:' + (fieldValue('commit') ?? '') : '');
+    // Conversation drafts were saved under /review before comments got a separate endpoint.
+    const path = action.origin + (comment ? action.pathname.replace(/\/comment$/, '/review') : action.pathname);
+    const keys = ['base_sha', 'head_sha', 'target'];
+    const comparison = new URLSearchParams(workspace?.dataset.draftRange?.slice(1));
+    const coordinates = keys.map(name => fieldValue(name) ?? action.searchParams.get(name) ?? comparison.get(name) ?? '');
+    const draftKey = workspace
+      ? 'moonhub.draft:' + JSON.stringify([workspace.dataset.draftActor, path, ...coordinates, suffix])
+      : `moonhub.draft:${actor}:${form.action || location.pathname}:${suffix}`;
     let canStore = true, dirty = false;
     try {
       const raw = sessionStorage.getItem(draftKey);
       if (raw) {
-        const draft = JSON.parse(raw) as { at: number; fields: Record<string, string>; pending: boolean };
-        if (Date.now() - draft.at > 86400000 || draft.pending && contentFields.every(field => !field.value)) sessionStorage.removeItem(draftKey);
+        const draft = JSON.parse(raw) as { at: number; fields: Record<string, string>; pending: boolean; generation?: string };
+        if (Date.now() - draft.at > 86400000 || !workspace && draft.pending && contentFields.every(field => !field.value)) sessionStorage.removeItem(draftKey);
         else if (contentFields.every(field => !field.value)) {
+          // A retarget and return can resolve to identical coordinates.
+          // Preserve the text, but ask for a new decision in the new context.
+          const reconfirm = draft.fields.decision && draft.fields.decision !== 'comment' &&
+            draft.generation !== fieldValue('check_generation');
           for (const field of fields) {
+            if (field.name === 'decision' && reconfirm) {
+              field.value = 'comment';
+              continue;
+            }
             const value = draft.fields[field.name] ?? '';
             if (field instanceof HTMLSelectElement && field.name === 'decision' && value && ![...field.options].some(option => option.value === value)) {
               const option = new Option(`${value} (unavailable)`, value); option.disabled = true; field.add(option);
@@ -445,7 +464,12 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
             const discussion = composer.closest<HTMLDetailsElement>('details.mr-discussion');
             if (discussion) discussion.open = true;
           }
-          const notice = document.createElement('p'); notice.className = 'draft-notice muted'; notice.setAttribute('role', 'status'); notice.textContent = releaseDraft ? 'Unsent release draft restored.' : 'Unsent draft restored for this version.'; form.prepend(notice);
+          const notice = document.createElement('p');
+          notice.className = 'draft-notice muted';
+          notice.setAttribute('role', 'status');
+          notice.textContent = reconfirm ? 'Review context changed. Your draft was restored. Choose a new decision before submitting.' :
+            releaseDraft ? 'Unsent release draft restored.' : 'Unsent draft restored.';
+          form.prepend(notice);
         }
       }
     } catch { canStore = false; }
@@ -469,9 +493,54 @@ export function mountDraftForms(signal: AbortSignal, root: ParentNode = document
       decision.addEventListener('change', validate, { signal });
     }
     const save = (pending = false) => {
-      try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), pending, fields: Object.fromEntries(fields.map(field => [field.name, field.value])) })); }
+      try { sessionStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), pending, generation: fieldValue('check_generation'), fields: Object.fromEntries(fields.map(field => [field.name, field.value])) })); }
       catch { canStore = false; }
     };
+    // Do not discard a draft on an ambiguous response, navigation or validation error.
+    if (workspace) {
+      form.addEventListener('moonhub:submission-accepted', () => {
+        try { sessionStorage.removeItem(draftKey); } catch { /* Storage disabled. */ }
+      }, { signal });
+      // The previous client keyed drafts by the actor name and version. Only
+      // migrate unambiguous coordinates resolved by a same-repository redirect.
+      const prefix = `moonhub.draft:${actor}:${path}`;
+      try {
+        for (const key of Object.keys(sessionStorage)) {
+          if (!key.startsWith(prefix) || !key.endsWith(suffix)) continue;
+          const old = key.slice(prefix.length, key.length - suffix.length);
+          const match = /^(?:\?[^:]*)?:(\d+)$/.exec(old);
+          if (!match) continue;
+          const raw = sessionStorage.getItem(key);
+          if (!raw) continue;
+          const draft = JSON.parse(raw) as { fields?: { body?: string } };
+          const body = draft.fields?.body;
+          if (typeof body !== 'string' || !body.trim()) continue;
+          const legacy = new URL(path.slice(0, path.lastIndexOf('/')));
+          legacy.searchParams.set('version', match[1]);
+          void (async () => {
+            try {
+              const response = await fetch(legacy, { credentials: 'same-origin', cache: 'no-store', signal });
+              const fixed = new URL(response.url);
+              if (response.ok && response.redirected && fixed.origin === legacy.origin && fixed.pathname === legacy.pathname &&
+                  keys.every((name, i) => coordinates[i] && fixed.searchParams.get(name) === coordinates[i]) &&
+                  !sessionStorage.getItem(draftKey) && sessionStorage.getItem(key) === raw) {
+                sessionStorage.setItem(draftKey, raw);
+                sessionStorage.removeItem(key);
+              }
+            } catch { /* Keep the original text available when resolution fails. */ }
+            if (signal.aborted || !form.isConnected) return;
+            const recovery = document.createElement('details');
+            recovery.className = 'draft-notice';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Unsent draft from an earlier comparison. Review the text and choose a location.';
+            const text = document.createElement('pre');
+            text.textContent = body;
+            recovery.append(summary, text);
+            workspace.prepend(recovery);
+          })();
+        }
+      } catch { /* Never remove malformed or inaccessible legacy drafts. */ }
+    }
     // Preserve server-rendered recovery drafts across navigation after a native POST.
     if ((form.hasAttribute('data-recovered-review-draft') || form.closest('[data-inline-recovery]')) && contentFields.some(field => field.value)) {
       dirty = true;

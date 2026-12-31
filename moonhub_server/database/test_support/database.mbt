@@ -181,7 +181,22 @@ pub async fn[G] open_test_database(
 }
 
 ///|
+pub async fn install_legacy_schema(pool : @database.Database) -> Unit {
+  let marker =
+    // language = SQL
+    #|CREATE TABLE moonhub_schema(version BIGINT PRIMARY KEY);
+    #|INSERT INTO moonhub_schema VALUES(87)
+  pool.batch_execute(marker)
+  for name in ["schema", "time", "objects"] {
+    let file = "db/postgres/" + name + ".sql"
+    let path = if @fs.exists(file) { file } else { "../" + file }
+    pool.batch_execute(@fs.read_file(path).text())
+  }
+}
+
+///|
 pub async fn with_ssh_test_db(
+  legacy~ : Bool = false,
   f : async (@database.Database) -> Unit,
   fresh~ : Bool = false,
   connections~ : Int32 = 8,
@@ -218,10 +233,47 @@ pub async fn with_ssh_test_db(
   database_test_slot.acquire()
   defer database_test_slot.release()
   @async.with_task_group(group => {
-    let pool = open_test_database(group, connections~, fresh~)
+    let pool = if legacy {
+      @database.open_configured_database(
+        group,
+        connections~,
+        postgres_config=test_database_config(group),
+      )
+    } else {
+      open_test_database(group, connections~, fresh~)
+    }
     defer pool.close()
+    if legacy {
+      install_legacy_schema(pool)
+    }
     pool.batch_execute(insert_user_sql)
     pool.batch_execute(reset_sequences_sql)
     f(pool)
   })
+}
+
+///|
+// These database-only fixtures have no Git candidates. Exercise the same
+// identity and digest checks as an offline export with an empty candidate list.
+pub async fn fixture_pr_evidence(pool : @database.Database) -> String {
+  let dir = if @fs.exists("db/postgres") {
+    "db/postgres/"
+  } else {
+    "../db/postgres/"
+  }
+  let sql = @fs.read_file(dir + "preflight-87-to-88.sql").text()
+  guard sql.split_once("-- BEGIN FROZEN INVENTORY") is Some((_, rest)) &&
+    rest.split_once("-- END FROZEN INVENTORY") is Some((rows, _)) else {
+    fail("missing inventory SQL")
+  }
+  let query = "WITH pr_inventory AS (" +
+    rows.trim().trim_end(chars=";").to_owned() +
+    ") " +
+    @fs.read_file(dir + "pr-inventory-identity.sql").text()
+  let identity : String = pool.query_one(query).get_name("identity")
+  guard @json.parse(identity) is Object(fields) else {
+    fail("invalid inventory")
+  }
+  fields["candidates"] = Json::array([])
+  Json::object(fields).stringify()
 }

@@ -28,14 +28,13 @@ async test "inbox requests enforce session CSRF recipient ownership and current 
       html, "action=\"/alice/demo/merge-requests/1/request-review\"", "value=\"",
     )
     let (no_token, _) = @http_test.http_post_path_with_cookie(
-      port, "/alice/demo/merge-requests/1/request-review", "reviewer=2&version=1",
-      alice_cookie,
+      port, "/alice/demo/merge-requests/1/request-review", "reviewer=2", alice_cookie,
     )
     assert_eq(no_token.code, 403)
     let (requested, body) = @http_test.http_post_path_with_cookie(
       port,
       "/alice/demo/merge-requests/1/request-review",
-      "csrf_token=\{csrf}&reviewer=2&version=1",
+      "csrf_token=\{csrf}&reviewer=2",
       alice_cookie,
     )
     assert_eq(requested.code, 303, msg=body)
@@ -76,7 +75,7 @@ async test "inbox requests enforce session CSRF recipient ownership and current 
     assert_eq(read.code, 303)
     assert_eq(
       read.headers.get("location"),
-      Some("/alice/demo/merge-requests/1?version=1"),
+      Some("/alice/demo/merge-requests/1?activity=\{mr.range_activity_id}"),
     )
     let (_, count) = @http_test.http_get_path_with_cookie(
       port, "/-/notifications/count", bob_cookie,

@@ -95,7 +95,7 @@ pub async fn seed_pending_check(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, state, automatic)
+    #|INSERT INTO merge_check (merge_request_id, range_activity_id, generation, workflow_path, state, automatic)
     #|VALUES ($1, $2, $3, $4, $5, TRUE)
   client.execute(sql, params=[
     mr_id, mr_version, mr_check_generation, path, state,

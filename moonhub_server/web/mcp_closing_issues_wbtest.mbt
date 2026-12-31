@@ -97,10 +97,7 @@ async test "MCP agents can discover declare preview edit and confirm merge closu
     )
     assert_eq(status, 200)
     guard rest is Object(full) else { fail("invalid MR detail") }
-    for
-      key in [
-        "source_sha", "reviewers", "review_candidates", "unresolved_discussions",
-      ] {
+    for key in ["reviewers", "review_candidates", "unresolved_discussions"] {
       assert_true(full.contains(key))
       full.remove(key)
     }
@@ -113,12 +110,18 @@ async test "MCP agents can discover declare preview edit and confirm merge closu
         {
           "repository": Json("alice/demo"),
           "number": Json("1"),
-          "version": Json("1"),
+          "sha": Json(@gitops.branch_sha(dir, "closing")),
+          "merge_base_sha": Json(@gitops.branch_sha(dir, "master")),
+          "check_generation": Json("1"),
+          "target": Json("master"),
         },
         {
           "repository": Json("alice/demo"),
           "number": Json("1"),
-          "version": Json("1"),
+          "sha": Json(@gitops.branch_sha(dir, "closing")),
+          "merge_base_sha": Json(@gitops.branch_sha(dir, "master")),
+          "check_generation": Json("1"),
+          "target": Json("master"),
           "edit_version": Json("1"),
         },
       ] {
@@ -128,7 +131,10 @@ async test "MCP agents can discover declare preview edit and confirm merge closu
     let (_, data) = mcp_tool(port, token, "moonhub_merge_merge_request", {
       "repository": Json("alice/demo"),
       "number": Json("1"),
-      "version": Json("1"),
+      "sha": Json(@gitops.branch_sha(dir, "closing")),
+      "merge_base_sha": Json(@gitops.branch_sha(dir, "master")),
+      "check_generation": Json("1"),
+      "target": Json("master"),
       "edit_version": Json("2"),
     })
     assert_true(

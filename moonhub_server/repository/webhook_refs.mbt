@@ -90,6 +90,7 @@ pub async fn record_deploy_key_webhook_transaction(
   source_key : String,
   phase : String,
   updates : String,
+  git_dir? : String,
 ) -> Unit {
   guard ref_phase(source_key, phase) is Some(phase) else { return }
   pool.with_transaction(tx => {
@@ -97,7 +98,15 @@ pub async fn record_deploy_key_webhook_transaction(
       raise @domain.Forbidden(message="deploy key cannot write this repository")
     }
     let updates = parse_ref_updates(tx, scope.id, phase, updates)
-    record_comparison_refs(tx, scope.id, source_key, phase, updates)
+    record_comparison_refs(
+      tx,
+      scope.id,
+      source_key,
+      phase,
+      updates,
+      deploy_key=key_id,
+      git_dir?,
+    )
     record_mirror_refs(tx, scope.id, source_key, phase, updates)
     record_webhook_refs(
       tx,

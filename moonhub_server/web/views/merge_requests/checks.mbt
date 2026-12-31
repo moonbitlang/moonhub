@@ -59,7 +59,8 @@ fn checks_rollup(
 fn render_check_approval(
   base : String,
   csrf : String,
-  version : Int64,
+  mr : @collaboration.MergeRequest,
+  range : ReviewRange?,
   checks : Array[@collaboration.MergeCheckDetail],
   can_run : Bool,
   query : String,
@@ -70,7 +71,7 @@ fn render_check_approval(
       .iter()
       .any(check => ["awaiting_approval", "error"].contains(check.state)) {
       b <+
-        "\{merge_action(base, csrf, "approve-checks", "Approve and run checks", version, query~)}"
+        "\{merge_action(base, csrf, "approve-checks", "Approve and run checks", mr, range~, query~)}"
     }
   })
 }
@@ -103,18 +104,15 @@ fn render_merge_checks(
   repo : @domain.RepoId,
   base : String,
   csrf : String,
-  version : Int64,
+  mr : @collaboration.MergeRequest,
+  range : ReviewRange?,
   checks : Array[@collaboration.MergeCheckDetail],
   can_run : Bool,
 ) -> @moonback.Html {
-  let query = if version > 0L {
-    "?tab=discussion&version=\{version}#pr-checks"
-  } else {
-    "?tab=discussion#pr-checks"
-  }
+  let query = "?tab=checks\{range.map(r=>r.query()).unwrap_or("")}#pr-checks"
   Html(b => {
     b <+
-      "<section class=\"mr-checks\" id=\"pr-checks\" aria-label=\"Checks\"><div class=\"mr-checks-heading\"><a href=\"\{base}\{query}\">Refresh checks</a>\{render_check_approval(base, csrf, version, checks, can_run, query)}</div>"
+      "<section class=\"mr-checks\" id=\"pr-checks\" aria-label=\"Checks\"><div class=\"mr-checks-heading\"><a href=\"\{base}\{query}\">Refresh checks</a>\{render_check_approval(base, csrf, mr, range, checks, can_run, query)}</div>"
     let rows = merge_check_rows(repo, checks)
     let rollup = checks_rollup(
       rows.map(row => row.state),
@@ -131,6 +129,10 @@ fn render_merge_checks(
     for check in ordered_merge_checks(checks) {
       b <+
         "<div class=\"mr-check-workflow\"><p><strong>\{check.name}</strong> <span class=\"muted\">\{if check.whole_required { "Required for merge" } else if check.recorded_required { "Recorded as required" } else if check.results.iter().any(result => result.required) { "Includes required results" } else { "Optional for merge" }}</span></p><p class=\"path muted\">\{check.path}</p>"
+      if !check.candidate.is_empty() {
+        b <+
+          "<p class=\"muted\">Checked commit <code title=\"\{check.candidate}\">\{short_sha(check.candidate)}</code></p>"
+      }
       if !check.error.is_empty() {
         b <+ "<p class=\"flash-error\" role=\"alert\">\{check.error}</p>"
       }
@@ -257,6 +259,7 @@ fn render_merge_box(
   csrf : String,
   mr : @collaboration.MergeRequest,
   revision : @collaboration.MergeRevision?,
+  range : ReviewRange?,
   blocker : String,
   comparison_stale : Bool,
   approved : Int64,
@@ -274,17 +277,12 @@ fn render_merge_box(
     "/merge-queue?branch=" +
     @web_context.url_escape_path(mr.target)
   let entry = queue_items.iter().find_first(item => item.number.0 == mr.number)
-  let version = revision.map(value => value.version).unwrap_or(0L)
-  let historical = version != mr.version
-  let checks_query = if version > 0L {
-    "?tab=discussion&version=\{version}#pr-checks"
-  } else {
-    "?tab=discussion#pr-checks"
-  }
+  let historical = !current_range(revision, mr)
+  let checks_query = "?tab=checks\{range.map(r=>r.query()).unwrap_or("")}#pr-checks"
   let busy = mr.job_status == "pending" || mr.job_status == "running"
   let failed = !mr.job_error.is_empty()
   let (title, tone, icon) = if historical {
-    ("Saved comparison for v\{version}", "neutral", "history")
+    ("Saved comparison", "neutral", "history")
   } else if mr.status == "merged" {
     ("Pull request merged", "merged", "git-pull-request")
   } else if busy {
@@ -379,7 +377,7 @@ fn render_merge_box(
     b <+
       "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div>"
     b <+
-      "\{render_merge_checks(repo, base, csrf, version, checks, can_run_checks)}"
+      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks)}"
     b <+
       "</div></li><li><span class=\"mr-merge-indicator\" data-tone=\"\{branch_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{branch_icon}\"></span></span><div><h3>\{branch_title}</h3>"
     if !branch_detail.is_empty() {
@@ -417,9 +415,9 @@ fn render_merge_box(
         "<form class=\"mr-merge-action\" method=\"post\" action=\"\{base}/dequeue\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"queue_entry\" value=\"\{item.id.to_string()}\"><button type=\"submit\">Remove from queue</button></form>"
     }
     if !historical && mr.status == "open" && !busy {
-      if mr.draft && editable {
+      if mr.draft && editable && range is Some(_) {
         b <+
-          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", version, edit_version=mr.edit_version.0)}</div>"
+          "<div class=\"mr-merge-action\">\{merge_action(base, csrf, "ready", "Ready for review", mr, range~)}</div>"
       } else if !mr.draft && can_merge {
         b <+ "<div class=\"mr-merge-action\">"
         let label = if queue_enabled {
@@ -428,11 +426,10 @@ fn render_merge_box(
           "Merge pull request"
         }
         if blocker.is_empty() {
-          b <+
-            "\{merge_action(base, csrf, "merge", label, version, edit_version=mr.edit_version.0)}"
+          b <+ "\{merge_action(base, csrf, "merge", label, mr, range~)}"
           if queue_enabled && !queue_items.is_empty() {
             b <+
-              "\{merge_action(base, csrf, "jump-queue", "Add to front of queue", version, edit_version=mr.edit_version.0)}"
+              "\{merge_action(base, csrf, "jump-queue", "Add to front of queue", mr, range~)}"
           }
         } else {
           b <+

@@ -167,6 +167,7 @@ async test "pull request branch summaries distinguish open closed and merged req
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, author, "Review", "", "feature", "master", false,
     )
+    let (original, _) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/\{mr.number}"
     let (open, html) = @http_test.http_get_path_with_cookie(port, detail, bob)
     assert_eq(open.code, 200)
@@ -216,15 +217,16 @@ async test "pull request branch summaries distinguish open closed and merged req
     let (retargeted, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/retarget",
-      "csrf_token=\{csrf}&target=release&edit_version=\{reopened.edit_version}",
+      "csrf_token=\{csrf}&target=release&\{retarget_fields(reopened)}",
       alice,
     )
     assert_eq(retargeted.code, 303)
     let updated = @collaboration.require_merge_request(pool, scope, mr.number)
+    let (_, posted) = review_fixture(pool, scope)
     let (queued, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/merge",
-      "csrf_token=\{csrf}&version=\{updated.version}",
+      "csrf_token=\{csrf}&\{posted}&edit_version=\{updated.edit_version}",
       alice,
     )
     assert_eq(queued.code, 303)
@@ -248,7 +250,7 @@ async test "pull request branch summaries distinguish open closed and merged req
     ignore(@gitops.merge_git(dir, ["update-ref", "-d", "refs/heads/feature"]))
     let (response, html) = @http_test.http_get_path_with_cookie(
       port,
-      detail + "?version=1",
+      detail + "?\{original}",
       alice,
     )
     assert_eq(response.code, 200)
@@ -300,13 +302,7 @@ async test "MR descriptions discussion roots and replies link local references" 
       pool, scope, git_dir, actor, "References", "See #34 and !12", "feature", "master",
       false,
     )
-    @collaboration.submit_merge_review(
-      pool,
-      actor,
-      mr,
-      mr.version,
-      Comment("Related #56 and !78"),
-    )
+    @collaboration.submit_merge_comment(pool, actor, mr, "Related #56 and !78")
     let root = @collaboration.list_merge_discussions(pool, scope, actor, mr, 1L)[0]
     ignore(
       @collaboration.reply_merge_discussion(
@@ -354,13 +350,7 @@ async test "conversation cursor pages chronological roots and preserves old repl
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, alice, "Timeline", "", "feature", "master", false,
     )
-    @collaboration.submit_merge_review(
-      pool,
-      alice,
-      mr,
-      1L,
-      Comment("First comment"),
-    )
+    @collaboration.submit_merge_comment(pool, alice, mr, "First comment")
     let first = @collaboration.list_merge_activity(pool, mr, 1L)[0].id
     let reply = @collaboration.reply_merge_discussion(
       pool, scope, alice, mr, first, "First reply",
@@ -421,5 +411,17 @@ async fn reconcile_direct_branch_change(
       root,
       request_run_cancellation=@pipeline.request_merge_check_run_cancellation,
     ),
+  )
+}
+
+///|
+async fn review_fixture(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+) -> (String, String) {
+  let mr = @collaboration.require_merge_request(pool, scope, 1L)
+  @repo_test.review_coords(
+    @collaboration.current_comparison(mr),
+    mr.check_generation,
   )
 }

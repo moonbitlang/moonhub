@@ -17,15 +17,22 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         pool, scope, dir, actor, "Workspace HTTP", "", "paged-head", "paged-base",
         false,
       )
+      let (coords, posted) = review_fixture(pool, scope)
       let url = "/alice/demo/merge-requests/1"
-      let manifest = executor.manifest(dir, base, head, page=2)
+      let manifest = executor.manifest(
+        dir,
+        base,
+        head,
+        page=2,
+        object_mode=RawObjects,
+      )
       let file = manifest.files
         .iter()
         .find_first(f => f.new_path == "z-add.txt")
         .unwrap()
       let (index, body) = @http_test.http_get_path_with_cookie(
         port,
-        url + "/diff/files?version=1&page=2",
+        url + "/diff/files?\{coords}&page=2",
         cookie,
       )
       assert_eq(index.code, 200)
@@ -33,13 +40,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(body.contains(file.id))
       let (denied, _) = @http_test.http_get_path_with_cookie(
         port,
-        url + "/diff/files?version=1",
+        url + "/diff/files?\{coords}",
         outsider,
       )
       assert_eq(denied.code, 404)
       let (_, html) = @http_test.http_get_path_with_cookie(
         port,
-        url + "?tab=changes&version=1&page=2",
+        url + "?tab=changes&\{coords}&page=2",
         cookie,
       )
       assert_true(html.contains("data-repo-url=\"/alice/demo\""))
@@ -50,7 +57,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       let token = @http_test.extract_attr(
         html, "name=\"csrf_token\"", "value=\"",
       )
-      let form = "version=1&page=2&file_id=\{file.id}&viewed=true&format=json"
+      let form = "\{posted}&page=2&file_id=\{file.id}&viewed=true&format=json"
       let (csrf, _) = @http_test.http_post_path_with_cookie(
         port,
         url + "/viewed",
@@ -68,7 +75,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       let (wrong_page, _) = @http_test.http_post_path_with_cookie(
         port,
         url + "/viewed",
-        "csrf_token=\{token}&version=1&page=1&file_id=\{file.id}&viewed=true",
+        "csrf_token=\{token}&\{posted}&page=1&file_id=\{file.id}&viewed=true",
         cookie,
       )
       assert_eq(wrong_page.code, 404)
@@ -77,12 +84,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         manifest,
         file.id,
         @gitops.diff_options(mode="line", context_lines=23),
+        object_mode=RawObjects,
       )
       let hunk = result.document.unwrap().sections[0].hunks[0]
-      let rejected_form = "csrf_token=\{token}&version=1&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
+      let rejected_form = "csrf_token=\{token}&\{posted}&document_id=\{result.document_id}&file_id=\{file.id}&hunk_id=\{@web_context.url_escape_path(hunk.id)}&diff_page=2&mode=line&ignore_comments=true&ignore_tests=true&context_lines=23&path=z-add.txt&side=new&start_line=1&end_line=1&body=+++"
       let (rejected, recovery) = @http_test.http_post_path_with_cookie(
         port,
-        url + "/inline-comment?tab=changes&version=1",
+        url + "/inline-comment?tab=changes&\{coords}",
         rejected_form,
         cookie,
       )
@@ -103,7 +111,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         .replace_all(old="body=+++", new="body=Keep+my+inline+draft")
       let (unavailable, draft) = @http_test.http_post_path_with_cookie(
         port,
-        url + "/inline-comment?tab=changes&version=1",
+        url + "/inline-comment?tab=changes&\{coords}",
         missing_file_form,
         cookie,
       )
@@ -116,7 +124,13 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
       assert_true(
         draft.contains("Saved location: z-add.txt · new lines 1–1"),
       )
-      assert_true(draft.contains("name=\"version\" value=\"1\""))
+      assert_true(draft.contains("name=\"head_sha\" value=\"\{head}\""))
+      assert_true(draft.contains("name=\"base_sha\" value=\"\{base}\""))
+      assert_true(
+        draft.contains(
+          "href=\"\{url}?tab=changes&amp;\{@repo_test.escaped_coords(coords)}&amp;commit=\"",
+        ),
+      )
       assert_true(draft.contains("name=\"file_id\" value=\"\{missing_file}\""))
       assert_true(draft.contains(">Keep my inline draft</textarea>"))
       assert_true(draft.contains(">Back to changes</a>"))
@@ -131,7 +145,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         actor,
         mr,
         dir,
-        1L,
+        Activity(1L),
         None,
         "z-add.txt",
         "new",
@@ -165,7 +179,7 @@ async test "workspace index Viewed and discussion cursors enforce read access CS
         )
       }
       let endpoint = url +
-        "/diff/discussions?version=1&page=2&file_id=" +
+        "/diff/discussions?\{coords}&page=2&file_id=" +
         file.id
       let (threads, fragments) = @http_test.http_get_path_with_cookie(
         port, endpoint, cookie,

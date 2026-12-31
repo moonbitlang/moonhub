@@ -89,12 +89,55 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(created, 200)
-    assert_true(mr is { "version": String("1"), .. })
+    let head = @gitops.branch_sha(git_dir, "cli")
+    let base = @gitops.branch_sha(git_dir, "master")
+    assert_true(
+      mr
+      is {
+        "head": { "sha": String(h), .. },
+        "base": { "sha": String(b), .. },
+        ..
+      } &&
+      h == head &&
+      b == base,
+    )
+    for
+      legacy in (
+        [
+          { "version": "1", "decision": "approved" },
+          {
+            "version": "1",
+            "commit_id": head,
+            "merge_base_sha": base,
+            "check_generation": "1",
+            "target": "master",
+            "decision": "approved",
+          },
+        ] : Array[Json]) {
+      let (status, rejected) = @http_test.api_request(
+        port,
+        "/repos/alice/demo/mrs/1/review",
+        reviewer,
+        Some(legacy),
+        prefix="/-/api/v1",
+      )
+      assert_eq(status, 400)
+      assert_true(
+        rejected is { "error": { "message": String(message), .. }, .. } &&
+        message.contains("Upgrade your client"),
+      )
+    }
     let (approved, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/review",
       reviewer,
-      Some({ "version": "1", "decision": "approved" }),
+      Some({
+        "commit_id": head,
+        "merge_base_sha": base,
+        "check_generation": "1",
+        "target": "master",
+        "decision": "approved",
+      }),
       prefix="/-/api/v1",
     )
     assert_eq(approved, 200)
@@ -102,13 +145,17 @@ async test "user API token authentication scope repository isolation and version
       port,
       "/repos/alice/demo/mrs/1/review",
       reviewer,
-      Some({ "version": "2", "decision": "approved" }),
+      Some({
+        "commit_id": base,
+        "merge_base_sha": base,
+        "check_generation": "1",
+        "target": "master",
+        "decision": "approved",
+      }),
       prefix="/-/api/v1",
     )
-    assert_eq(stale, 400)
-    assert_true(
-      error is { "error": { "code": String("stale_version"), .. }, .. },
-    )
+    assert_eq(stale, 409)
+    assert_true(error is { "error": { "code": String("stale_head"), .. }, .. })
     let (execute_denied, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/approve-checks",
@@ -173,7 +220,11 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     let scope = @repository.repository_scope(pool, alice, repo)
     let git_dir = repo.git_dir(root)
     let workflow = "name: test\non: workflow_dispatch\njobs:\n  check:\n    runs-on: [self-hosted, linux]\n    steps:\n      - run: echo test\n"
-    let base = @test_support.workflow_commit(git_dir, workflow)
+    let base = @test_support.workflow_commit(
+      git_dir,
+      workflow,
+      include_verify=true,
+    )
     ignore(
       @gitops.merge_git(git_dir, ["update-ref", "refs/heads/master", base]),
     )
@@ -238,7 +289,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     assert_true(
       checks
       is {
-        "version": String("1"),
+        "head": { "sha": String(_), .. },
         "checks": Array([{ "status": String("awaiting_approval"), .. }, ..]),
         "merge_readiness": {
           "status": String("blocked"),
@@ -252,15 +303,44 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
       port,
       "/repos/alice/demo/mrs/1/merge",
       merge,
-      Some({ "version": "1" }),
+      Some({
+        "sha": mr.head_sha.unwrap(),
+        "target": mr.target,
+        "merge_base_sha": mr.merge_base_sha.unwrap(),
+        "check_generation": mr.check_generation.to_string(),
+        "edit_version": mr.edit_version.to_string(),
+      }),
       prefix="/-/api/v1",
     )
     assert_eq(gated, 400)
+    let (status, rejected) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs/1/approve-checks",
+      execute,
+      Some({
+        "sha": mr.head_sha.unwrap(),
+        "target": mr.target,
+        "check_generation": (mr.check_generation + 1L).to_string(),
+      }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(status, 409)
+    assert_true(
+      rejected is { "error": { "code": String("stale_authorization"), .. }, .. },
+    )
+    assert_eq(
+      @collaboration.merge_checks(pool, mr)[0].state,
+      "awaiting_approval",
+    )
     let (approved, _) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs/1/approve-checks",
       execute,
-      Some({ "version": "1" }),
+      Some({
+        "sha": mr.head_sha.unwrap(),
+        "target": mr.target,
+        "check_generation": mr.check_generation.to_string(),
+      }),
       prefix="/-/api/v1",
     )
     assert_eq(approved, 200)
@@ -282,8 +362,10 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    ignore(
+    assert_true(@pipeline.run_next_merge_check(pool, root))
+    assert_eq(
       @db_test.fail_workflow_check(pool, mr.id, ".github/workflows/verify.yml"),
+      1,
     )
     let (_, checks) = @http_test.api_request(
       port,
@@ -303,7 +385,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    ignore(@db_test.succeed_workflow_checks(pool, mr.id))
+    assert_eq(@db_test.succeed_workflow_checks(pool, mr.id), 2)
     let (_, checks) = @http_test.api_request(
       port,
       checks_path,
@@ -346,7 +428,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     assert_true(
       checks
       is {
-        "version": String("1"),
+        "head": { "sha": String(_), .. },
         "merge_readiness": {
           "status": String("waiting"),
           "code": String("comparison_pending"),
@@ -355,7 +437,10 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
         ..
       },
     )
-    assert_eq(@collaboration.require_merge_request(pool, scope, 1L).version, 1L)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, 1L).head_sha,
+      Some(prior),
+    )
 
     let tree = @gitops.merge_git(git_dir, ["rev-parse", "master^{tree}"])
       .trim()
@@ -401,7 +486,7 @@ async test "write tokens cannot implicitly approve MR execution and cancelled ru
     assert_true(
       checks
       is {
-        "version": String("1"),
+        "head": { "sha": String(_), .. },
         "merge_readiness": {
           "status": String("blocked"),
           "code": String("comparison_unavailable"),
@@ -571,7 +656,11 @@ async test "optional pull request discovery cannot turn API write permission int
         port,
         "/repos/alice/demo/mrs/1/approve-checks",
         execute,
-        Some({ "version": "1" }),
+        Some({
+          "sha": mr.head_sha.unwrap(),
+          "target": mr.target,
+          "check_generation": mr.check_generation.to_string(),
+        }),
         prefix="/-/api/v1",
       ).0,
       200,
@@ -648,7 +737,7 @@ async test "API reopen observes closed source updates before a later push synchr
     let closed = @collaboration.require_merge_request(pool, scope, 1L)
     assert_eq(closed.status, "closed")
     assert_eq(closed.edit_version.0, 2L)
-    assert_eq(closed.version, 1L)
+    assert_eq(closed.head_sha, Some(source))
     ignore(
       @gitops.merge_git(dir, ["update-ref", "refs/heads/api", closed_source]),
     )
@@ -663,9 +752,13 @@ async test "API reopen observes closed source updates before a later push synchr
       200,
     )
     let reopened = @collaboration.require_merge_request(pool, scope, 1L)
-    assert_eq(reopened.version, 2L)
+    assert_eq(reopened.head_sha, Some(closed_source))
+    let activity = @collaboration.list_merge_activity(pool, reopened, 1L)
+    assert_eq(activity[0].kind, "reopen")
+    assert_eq(activity[0].version, reopened.range_activity_id)
+    assert_true(reopened.range_activity_id != closed.range_activity_id)
     assert_eq(
-      @collaboration.merge_revision(pool, reopened).source_sha,
+      @collaboration.current_comparison(reopened).source_sha,
       closed_source,
     )
     {
@@ -704,8 +797,11 @@ async test "API reopen observes closed source updates before a later push synchr
     )
     assert_true(@pipeline.run_next_merge_check(pool, root))
     let latest = @collaboration.require_merge_request(pool, scope, 1L)
-    assert_eq(latest.version, 3L)
-    assert_eq(@collaboration.merge_revision(pool, latest).source_sha, next)
+    let event = @db_test.workflow_event_status(pool, reopened.id)
+    assert_eq(event.workflow_event, "synchronize")
+    assert_false(event.workflow_event_pending)
+    assert_eq(latest.head_sha, Some(next))
+    assert_eq(@collaboration.current_comparison(latest).source_sha, next)
     let checks = @collaboration.merge_checks(pool, latest)
     assert_eq(checks.length(), 1)
     assert_eq(checks[0].state, "awaiting_approval")

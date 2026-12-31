@@ -72,17 +72,26 @@ pub impl @json.FromJson for MergeJobStatus with fn from_json(json, path) {
 }
 
 ///|
+#derive(ToJson(fields(reference(rename="ref"))), FromJson(fields(reference(rename="ref"))))
+pub(all) struct MergeBranch {
+  reference : String
+  sha : Nullable[CommitId]
+}
+
+///|
 #derive(ToJson, FromJson)
 pub(all) struct MergeRequestResponse {
   number : ResourceNumber
   title : String
   description : String
   author : UserSummary
-  source : String
-  target : String
+  head : MergeBranch
+  base : MergeBranch
+  merge_base_sha : Nullable[CommitId]
+  comparison_state : String
+  check_generation : Version
   draft : Bool
   status : MergeRequestStatus
-  version : RevisionVersion
   edit_version : EditVersion
   merged_sha : Nullable[CommitId]
   // Older servers omit this field. Current servers always send an object or null.
@@ -128,7 +137,10 @@ pub impl @json.FromJson for ReviewDecision with fn from_json(json, path) {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct ReviewRequest {
-  version : Version
+  commit_id : CommitId
+  merge_base_sha : CommitId
+  target : String
+  check_generation : Version
   decision : ReviewDecision
   body : String?
 }
@@ -145,15 +157,17 @@ pub(all) struct MergeRequestEdit {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct RequestReviewer {
-  version : Version
   reviewer : UserId
 }
 
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct MergeRequestAction {
-  version : Version
-  edit_version : EditVersion?
+  sha : CommitId
+  target : String
+  merge_base_sha : CommitId
+  check_generation : Version
+  edit_version : EditVersion
 }
 
 ///|
@@ -170,7 +184,6 @@ pub(all) struct CreateMergeRequest {
 ///|
 #derive(ToJson, FromJson)
 pub(all) struct MergeComment {
-  version : Version
   body : String
 }
 
@@ -182,7 +195,17 @@ pub(all) struct ChangeComment {
 }
 
 ///|
-pub type ApproveChecks = VersionRequest
+#derive(ToJson, FromJson)
+pub(all) struct ApproveChecks {
+  sha : CommitId
+  target : String
+  check_generation : Version
+}
+
+///|
+pub impl WriteRequest for ApproveChecks with fn fields() {
+  ["sha", "target", "check_generation"]
+}
 
 ///|
 #derive(ToJson, FromJson)
@@ -202,17 +225,19 @@ pub fn ReviewDecision::to_string(self : ReviewDecision) -> String {
 
 ///|
 pub impl WriteRequest for MergeComment with fn fields() {
-  ["version", "body"]
+  ["body"]
 }
 
 ///|
 pub impl WriteRequest for ReviewRequest with fn fields() {
-  ["version", "decision", "body"]
+  [
+    "commit_id", "merge_base_sha", "target", "check_generation", "decision", "body",
+  ]
 }
 
 ///|
 pub impl WriteRequest for RequestReviewer with fn fields() {
-  ["version", "reviewer"]
+  ["reviewer"]
 }
 
 ///|
@@ -227,7 +252,7 @@ pub impl WriteRequest for ChangeComment with fn fields() {
 
 ///|
 pub impl WriteRequest for MergeRequestAction with fn fields() {
-  ["version", "edit_version"]
+  ["sha", "target", "merge_base_sha", "check_generation", "edit_version"]
 }
 
 ///|

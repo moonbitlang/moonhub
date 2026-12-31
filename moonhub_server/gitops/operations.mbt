@@ -427,12 +427,13 @@ async fn open_lock_file(path : String) -> @fs.File {
 
 ///|
 pub(all) struct Revision {
-  version : Int64
+  range_activity_id : Int64
   target_branch : String
   source_sha : String
   target_sha : String
   base_sha : String
   merge_tree : String
+  review_diff_hash : String?
   block_reason : String
 }
 
@@ -495,12 +496,13 @@ pub async fn compare_if_unique(
     return None
   }
   Some({
-    version: 0L,
+    range_activity_id: 0L,
     target_branch: target,
     source_sha,
     target_sha,
     base_sha: lines[0],
     merge_tree: "",
+    review_diff_hash: None,
     block_reason: "",
   })
 }

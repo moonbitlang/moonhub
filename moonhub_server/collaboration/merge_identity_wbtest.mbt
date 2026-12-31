@@ -118,7 +118,7 @@ async test "disabled merger blocks publication and a new job uses its own actor 
     let mr = create_merge_request(
       pool, scope, dir, admin, "Change", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, admin, mr, mr.version)
+    enqueue_merge(pool, scope, dir, admin, mr.number, observed_merge(mr))
     @db_test.set_user_status(pool, admin.id, "disabled")
     assert_true(run_next_merge_job(pool, root))
     assert_eq(@gitops.branch_sha(dir, "master"), base)
@@ -129,8 +129,7 @@ async test "disabled merger blocks publication and a new job uses its own actor 
     let squash = queue_candidate_commit(
       dir,
       failed,
-      source,
-      base,
+      @gitops.compare_commits(dir, source, base, failed.target),
       alice,
       "squash",
       Some([]),
@@ -141,7 +140,14 @@ async test "disabled merger blocks publication and a new job uses its own actor 
       ]),
       "admin|\{admin.id.0}+admin@users.noreply.moonhub.invalid|alice|\{alice.id.0}+alice@users.noreply.moonhub.invalid",
     )
-    enqueue_merge(pool, scope, alice, failed, failed.version)
+    enqueue_merge(
+      pool,
+      scope,
+      dir,
+      alice,
+      failed.number,
+      observed_merge(failed),
+    )
     assert_true(run_next_merge_job(pool, root))
     let merged = require_merge_request(pool, scope, mr.number)
     assert_eq(merged.status, "merged", msg=merged.job_error)
@@ -170,31 +176,44 @@ async test "direct merge publication rechecks a disabled actor after preparing t
     let mr = create_merge_request(
       pool, scope, dir, admin, "Change", "", "feature", "master", false,
     )
-    enqueue_merge(pool, scope, admin, mr, mr.version)
+    enqueue_merge(pool, scope, dir, admin, mr.number, observed_merge(mr))
     assert_eq(@store.run_job(pool, mr.id), 1)
+    let job = @store.job(pool, mr.id).unwrap()
     let (actor, revision) = validate_merge_job(
       pool,
       scope,
       dir,
       mr,
       admin.id,
-      mr.version,
+      job,
     )
     let sha = prepare_merge_commit(dir, mr, revision, actor)
     let alice = @identity.active_user_by_name(pool, "alice")
     pool.with_transaction(tx => {
       for
-        (id, version, queued) in [
-          (alice.id, mr.version, false),
-          (admin.id, mr.version + 1L, false),
-          (admin.id, mr.version, true),
+        (id, job_id, queued) in [
+          (alice.id, job.job_id, false),
+          (admin.id, job.job_id + 1L, false),
+          (admin.id, job.job_id, true),
         ] {
-        assert_eq(@store.save_result(tx, sha, mr.id, id, version, queued~), 0)
+        assert_eq(
+          @store.save_result(tx, sha, mr.id, id, job_id, base, queued~),
+          0,
+        )
       }
     })
     @db_test.set_user_status(pool, admin.id, "disabled")
     try
-      publish_merge_commit(pool, scope, dir, mr, admin.id, revision, sha)
+      publish_merge_commit(
+        pool,
+        scope,
+        dir,
+        mr,
+        admin.id,
+        revision,
+        sha,
+        job.job_id,
+      )
     catch {
       @domain.Forbidden(message=_) => ()
       err => raise err
@@ -215,6 +234,19 @@ async test "merge batch publication drops a demoted operator and invalidates onl
     let admin = @identity.active_user_by_name(pool, "admin")
     let scope = @repository.repository_scope(pool, alice, repo)
     let base = @gitops.branch_sha(dir, "master")
+    save_branch_rule(
+      pool,
+      scope,
+      dir,
+      alice,
+      "master",
+      Protect({
+        approvals: 0L,
+        checks: [],
+        allow_self_approval: false,
+        merge_queue: Set(MergeQueuePolicy::default()),
+      }),
+    )
     let mut parent = base
     let mut source = base
     let batch : Array[QueueMerge] = []
@@ -224,10 +256,7 @@ async test "merge batch publication drops a demoted operator and invalidates onl
       let mr = create_merge_request(
         pool, scope, dir, actor, branch, "", branch, "master", false,
       )
-      enqueue_merge(pool, scope, actor, mr, mr.version)
-      pool.with_transaction(tx => {
-        assert_eq(@store.enqueue_merge(tx, mr.id, mr.number), 1)
-      })
+      enqueue_merge(pool, scope, dir, actor, mr.number, observed_merge(mr))
       let entry = @store.queued(pool, mr.id).unwrap().id
       prepare_queue_group(
         pool,
@@ -235,8 +264,7 @@ async test "merge batch publication drops a demoted operator and invalidates onl
         mr,
         entry,
         base,
-        parent,
-        merge_revision(pool, mr),
+        @gitops.compare_commits(dir, source, parent, mr.target),
         [],
         actor,
         MergeQueuePolicy::default(),
@@ -246,6 +274,7 @@ async test "merge batch publication drops a demoted operator and invalidates onl
       batch.push({
         mr,
         entry,
+        job_id: @store.job(pool, mr.id).unwrap().job_id,
         actor: actor.id,
         group: group.id,
         sha: parent,
@@ -263,7 +292,15 @@ async test "merge batch publication drops a demoted operator and invalidates onl
       assert_eq(@store.queue_group(pool, item.entry) is Some(_), i == 0)
     }
     let failed = require_merge_request(pool, scope, batch[1].mr.number)
-    enqueue_merge(pool, scope, admin, failed, failed.version)
+    enqueue_merge(
+      pool,
+      scope,
+      dir,
+      admin,
+      failed.number,
+      observed_merge(failed),
+      authorize_queue_checks=true,
+    )
     assert_eq(@store.job(pool, failed.id).unwrap().actor_id, admin.id)
   })
 }

@@ -106,7 +106,7 @@ pub(all) struct Reviewer {
   id : UserId
   display_name : String
   pending : Bool
-  version : RevisionVersion
+  request_round : Version
 }
 
 ///|
@@ -125,7 +125,6 @@ pub(all) struct MergeRequestDetail {
   activity : Array[CommentDetail]
   checks : Array[MergeCheck]
   has_more : Bool
-  source_sha : Nullable[CommitId]
   reviewers : Array[Reviewer]
   review_candidates : Array[CurrentUserResponse]
   unresolved_discussions : Count

@@ -83,7 +83,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     BranchRules =>
       encode_fixture(
         (
-          #|{"items":[{"branch":"main","required_approvals":"0","allow_self_approval":false,"required_checks":[{"workflow":"ci","kind":"workflow"},{"workflow":"ci","kind":"job","name":"build"}],"merge_queue":{"merge_method":"merge","build_concurrency":"1","timeout_minutes":"1","minimum_batch":"1","maximum_batch":"1","batch_wait_minutes":"0","only_passing":false}}]}
+          #|{"items":[{"branch":"main","required_approvals":"0","allow_self_approval":false,"dismiss_stale_approvals":true,"require_last_push_approval":false,"check_policy":"candidate","required_checks":[{"workflow":"ci","kind":"workflow"},{"workflow":"ci","kind":"job","name":"build"}],"merge_queue":{"merge_method":"merge","build_concurrency":"1","timeout_minutes":"1","minimum_batch":"1","maximum_batch":"1","batch_wait_minutes":"0","only_passing":false}}]}
         ),
         value => {
           (@json.from_json(value) : @v1.ListResponse[@v1.BranchProtection])
@@ -106,14 +106,14 @@ fn Output::encoded_example(self : Output) -> Json raise {
     MergeRequestResponse =>
       encode_fixture(
         (
-          #|{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}
+          #|{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","draft":false,"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"comparison_state":"pending","merge_base_sha":null,"check_generation":"1","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}
         ),
         value => (@json.from_json(value) : @v1.MergeRequestResponse),
       )
     MergeRequests =>
       encode_fixture(
         (
-          #|{"items":[{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}],"has_more":false}
+          #|{"items":[{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","draft":false,"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"comparison_state":"pending","merge_base_sha":null,"check_generation":"1","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]}],"has_more":false}
         ),
         value => {
           (@json.from_json(value) : @v1.PageResponse[@v1.MergeRequestResponse])
@@ -122,21 +122,32 @@ fn Output::encoded_example(self : Output) -> Json raise {
     CompactMergeRequest =>
       encode_fixture(
         (
-          #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","version":"0","draft":false,"source":"topic","target":"main","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null}],"checks":[{"workflow":"ci.yml","required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"has_more":false}
+          #|{"mr":{"number":"1","title":"Example","description":"","status":"open","author":{"id":"1","display_name":"Alice"},"edit_version":"1","draft":false,"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"comparison_state":"pending","merge_base_sha":null,"check_generation":"1","merged_sha":null,"merged_by":null,"merge_status":null,"merge_error":null,"linked_issue_number":null,"closing_issue_numbers":["2"]},"activity":[{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null}],"checks":[{"workflow":"ci.yml","candidate_sha":null,"required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"has_more":false}
         ),
         value => (@json.from_json(value) : @v1.CompactMergeRequest),
       )
     PatchDiff =>
       encode_fixture(
         (
-          #|{"version":"1","source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"patch":"example"}
+          #|{"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"patch":"example"}
         ),
         value => (@json.from_json(value) : @v1.DiffResponse[@v1.PatchContent]),
+      )
+    MergeCommits =>
+      encode_fixture(
+        (
+          #|{"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"items":[],"has_more":false}
+        ),
+        value => {
+          (
+            @json.from_json(value) :
+            @v1.DiffResponse[@v1.PageResponse[@v1.CommitSummary]])
+        },
       )
     DiffManifest =>
       encode_fixture(
         (
-          #|{"version":"1","source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"protocol":"moonhub-diff/1","engine":"test","comparison_id":"abc","page":1,"has_more":false,"files":[{"id":"f","status":"A","old_path":"","new_path":"test","old_mode":"","new_mode":"100644","old_blob":"","new_blob":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
+          #|{"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"protocol":"moonhub-diff/1","engine":"test","comparison_id":"abc","page":1,"has_more":false,"files":[{"id":"f","status":"A","old_path":"","new_path":"test","old_mode":"","new_mode":"100644","old_blob":"","new_blob":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
         ),
         value => {
           (@json.from_json(value) : @v1.DiffResponse[@gitops.DiffManifest])
@@ -145,14 +156,14 @@ fn Output::encoded_example(self : Output) -> Json raise {
     FileDiff =>
       encode_fixture(
         (
-          #|{"version":"1","source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"protocol":"moonhub-diff/1","engine":"test","comparison_id":"abc","document_id":"doc","file":{"id":"f","status":"A","old_path":"","new_path":"test","old_mode":"","new_mode":"100644","old_blob":"","new_blob":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"options":{"mode":"lexical","ignore_comments":true,"ignore_tests":true},"document":null,"error":"unavailable"}
+          #|{"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target":"main","comparison":"all","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit_sha":null,"parent_count":1,"protocol":"moonhub-diff/1","engine":"test","comparison_id":"abc","document_id":"doc","file":{"id":"f","status":"A","old_path":"","new_path":"test","old_mode":"","new_mode":"100644","old_blob":"","new_blob":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"options":{"mode":"lexical","ignore_comments":true,"ignore_tests":true},"document":null,"error":"unavailable"}
         ),
         value => (@json.from_json(value) : @v1.DiffResponse[@gitops.FileDiff]),
       )
     MergeChecksResponse =>
       encode_fixture(
         (
-          #|{"version":"1","checks":[{"workflow":"ci.yml","required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"merge_readiness":{"status":"ready"}}
+          #|{"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"candidate_sha":null,"checks":[{"workflow":"ci.yml","candidate_sha":null,"required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"merge_readiness":{"status":"ready"}}
         ),
         value => (@json.from_json(value) : @v1.MergeChecksResponse),
       )
@@ -169,7 +180,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     WaitChecks =>
       encode_fixture(
         (
-          #|{"status":"ready","result":{"version":"1","checks":[{"workflow":"ci.yml","required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"merge_readiness":{"status":"ready"}}}
+          #|{"status":"ready","result":{"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"candidate_sha":null,"checks":[{"workflow":"ci.yml","candidate_sha":null,"required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"merge_readiness":{"status":"ready"}}}
         ),
         value => {
           (@json.from_json(value) : @v1.WaitResult[@v1.MergeChecksResponse])
@@ -178,7 +189,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     Discussions =>
       encode_fixture(
         (
-          #|{"items":[{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":{"comparison":"all","commit_sha":null,"base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","old_path":"a","new_path":"a","side":"new","start_line":"1","end_line":"3","context":"test","context_truncated":false},"replies":[{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null}],"reply_count":"0"}],"has_more":false}
+          #|{"items":[{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":{"comparison":"all","commit_sha":null,"base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","old_path":"a","new_path":"a","side":"new","start_line":"1","end_line":"3","context":"test","context_truncated":false},"replies":[{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null}],"reply_count":"0"}],"has_more":false}
         ),
         value => {
           (@json.from_json(value) : @v1.PageResponse[@v1.DiscussionDetail])
@@ -187,7 +198,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     DiscussionPage =>
       encode_fixture(
         (
-          #|{"discussion":{"id":"1","version":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"},"has_more":false}
+          #|{"discussion":{"id":"1","resolved":false,"state_version":"1","root":{"id":"1","actor_id":null,"actor":"example","kind":"comment","body":"","body_truncated":false,"version":"1","created_at":"2026-12-16T08:00:00Z","discussion_id":null},"state_actor":"","state_changed_at":"","can_resolve":false,"anchor":null,"replies":[],"reply_count":"0"},"has_more":false}
         ),
         value => (@json.from_json(value) : @v1.DiscussionPage),
       )

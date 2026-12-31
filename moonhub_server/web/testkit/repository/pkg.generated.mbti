@@ -12,13 +12,17 @@ import {
 // Values
 pub let diff_services : @moonback.Module
 
+pub fn escaped_coords(String) -> String
+
 pub let machine_services : @moonback.Module
 
 pub fn mount(String, @moonback.Module) -> @moonback.Module
 
 pub let release_service : @moonback.Module
 
-pub async fn with_repository_test_app(@moonback.Module, async (Int32, @database.Database, String, @testkit.TestSessions) -> Unit, moondiff? : Bool, job_git_binary? : String, diff_executor? : @gitops.DiffExecutor, release_origin? : String, git_https_origin? : String?, body_read_started? : @semaphore.Semaphore) -> Unit
+pub fn review_coords(@gitops.Revision, Int64) -> (String, String)
+
+pub async fn with_repository_test_app(@moonback.Module, async (Int32, @database.Database, String, @testkit.TestSessions) -> Unit, legacy? : Bool, moondiff? : Bool, job_git_binary? : String, diff_executor? : @gitops.DiffExecutor, release_origin? : String, git_https_origin? : String?, body_read_started? : @semaphore.Semaphore) -> Unit
 
 // Errors
 

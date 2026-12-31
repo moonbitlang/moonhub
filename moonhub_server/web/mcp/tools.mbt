@@ -67,10 +67,10 @@ let repository_arg : ArgumentSpec = required(
 )
 
 ///|
-let merge_confirmation_arg : ArgumentSpec = optional(
+let merge_confirmation_arg : ArgumentSpec = required(
   "edit_version",
   Edit,
-  description="Observed MR metadata version as a canonical decimal string. Required when closing_issue_numbers is nonempty, to confirm the issue closures inspected with moonhub_get_merge_request. Stale metadata is rejected.",
+  description="Observed MR metadata version as a canonical decimal string. Confirm closing_issue_numbers from the same moonhub_get_merge_request result, even when empty. Stale metadata is rejected.",
 )
 
 ///|
@@ -177,6 +177,9 @@ fn tool_catalog() -> Array[Tool] {
         required("branch", Text),
         required("required_approvals", Choice(["0", "1"])),
         required("allow_self_approval", Flag),
+        optional("dismiss_stale_approvals", Flag),
+        optional("require_last_push_approval", Flag),
+        optional("check_policy", Choice(["candidate", "strict", "loose"])),
         required(
           "required_checks",
           Checks,
@@ -220,12 +223,23 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(JumpMergeQueue),
       outputs: [MergeRequestResponse],
-      description: "Add an eligible merge request to the front of the queue. Requires explicit user intent to merge.",
+      description: "Add an eligible merge request to the front of the queue using the same observed comparison and edit_version as merge. Requires explicit user intent to merge.",
       permission: "merge",
       arguments: [
         repository_arg,
         required("number", Positive),
-        required("version", Version),
+        required("sha", Sha),
+        required("target", Text),
+        required(
+          "merge_base_sha",
+          Sha,
+          description="Merge base of the inspected comparison.",
+        ),
+        required(
+          "check_generation",
+          Version,
+          description="Generation from the same observation as sha and target.",
+        ),
         merge_confirmation_arg,
       ],
     },
@@ -254,7 +268,7 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(GetMergeRequest),
       outputs: [CompactMergeRequest],
-      description: "Read a merge request, activity and checks, including current version, edit_version and closing_issue_numbers parsed from its description. Existing open issues in that list close only after successful merge.",
+      description: "Read a merge request, activity and checks, including head, base, merge_base_sha, check_generation, edit_version and closing_issue_numbers parsed from its description. Existing open issues in that list close only after successful merge.",
       permission: "read",
       arguments: [
         repository_arg,
@@ -263,15 +277,34 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      call: Repository(GetMergeRequestDiff),
-      outputs: [PatchDiff, DiffManifest, FileDiff],
-      description: "Read the diff for an immutable MR version (defaults to current).",
+      call: Repository(ListMergeRequestCommits),
+      outputs: [MergeCommits],
+      description: "List commits in the current or saved comparison. Use page to continue when has_more is true.",
       permission: "read",
       arguments: [
         repository_arg,
         required("number", Positive),
-        optional("version", Version),
-        optional("commit", Text),
+        optional("base_sha", Sha),
+        optional("head_sha", Sha),
+        optional("target", Text),
+        optional("target_sha", Sha),
+        optional("commit", Sha),
+        optional("page", Page),
+      ],
+    },
+    {
+      call: Repository(GetMergeRequestDiff),
+      outputs: [PatchDiff, DiffManifest, FileDiff],
+      description: "Read the current three-dot diff, one commit, or a fixed range identified by base_sha, head_sha and target.",
+      permission: "read",
+      arguments: [
+        repository_arg,
+        required("number", Positive),
+        optional("base_sha", Sha),
+        optional("head_sha", Sha),
+        optional("target", Text),
+        optional("target_sha", Sha),
+        optional("commit", Sha),
         optional("format", Choice(["patch", "structured"])),
         optional("file_id", Text),
         optional("page", Page),
@@ -284,20 +317,21 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(GetMergeRequestChecks),
       outputs: [MergeChecksResponse],
-      description: "Read checks and merge readiness for the current MR version.",
+      description: "Read checks and merge readiness for the current head and target.",
       permission: "read",
       arguments: [repository_arg, required("number", Positive)],
     },
     {
       call: Repository(WaitMergeRequestChecks),
       outputs: [WaitChecks, CheckTimeout],
-      description: "Wait for this MR version to become ready or blocked. Timeout is 1 to 25 seconds (default 25). A timed_out result can be followed by another wait with the same version.",
+      description: "Wait for the observed head and target branch to become ready or blocked. Timeout is 1 to 25 seconds (default 25). A timed_out result can be followed by another wait with the same sha and target.",
       permission: "read",
       arguments: [
         repository_arg,
         required("number", Positive),
         optional("timeout", Timeout),
-        optional("version", Revision),
+        optional("sha", Sha),
+        optional("target", Text),
       ],
     },
     {
@@ -470,16 +504,53 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
-      call: Repository(CommentMergeRequest),
-      outputs: [MergeRequestResponse, DiscussionMutationResult],
-      description: "Comment on an observed MR version; optional source coordinates and structured document identity start an inline discussion.",
+      call: Repository(ReviewMergeRequest),
+      outputs: [MergeRequestResponse],
+      description: "Submit a review using commit_id, merge_base_sha, target and check_generation from one observation. Inspect the diff again after a conflict.",
       permission: "write",
       arguments: [
         repository_arg,
         required("number", Positive),
-        required("version", Version),
+        required("commit_id", Sha),
+        required("merge_base_sha", Sha),
+        required("target", Text),
+        required(
+          "check_generation",
+          Version,
+          description="Generation observed with the reviewed commit, target and merge base.",
+        ),
+        required(
+          "decision",
+          Choice(["approved", "changes_requested", "withdrawn", "comment"]),
+        ),
+        optional("body", Text),
+      ],
+    },
+    {
+      call: Repository(RequestMergeReview),
+      outputs: [MergeRequestResponse],
+      description: "Request a review from a contributor. Repeating a pending request is idempotent.",
+      permission: "write",
+      arguments: [
+        repository_arg,
+        required("number", Positive),
+        required("reviewer", Positive),
+      ],
+    },
+    {
+      call: Repository(CommentMergeRequest),
+      outputs: [MergeRequestResponse, DiscussionMutationResult],
+      description: "Comment on a merge request. Include the observed range, target and line coordinates for an inline discussion.",
+      permission: "write",
+      arguments: [
+        repository_arg,
+        required("number", Positive),
+        optional("base_sha", Sha),
+        optional("head_sha", Sha),
+        optional("target", Text),
+        optional("target_sha", Sha),
         required("body", Text),
-        optional("commit", Text),
+        optional("commit", Sha),
         optional("path", Text),
         optional("side", Choice(["old", "new"])),
         optional("start_line", Positive),
@@ -631,23 +702,36 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(ApproveMergeChecks),
       outputs: [MergeRequestResponse],
-      description: "Authorize workflow code execution for the explicitly observed MR version.",
+      description: "Authorize workflow code execution for the observed head, target and check generation.",
       permission: "execute",
       arguments: [
         repository_arg,
         required("number", Positive),
-        required("version", Version),
+        required("sha", Sha),
+        required("target", Text),
+        required("check_generation", Version),
       ],
     },
     {
       call: Repository(MergeMergeRequest),
       outputs: [MergeRequestResponse],
-      description: "Submit an MR merge for the explicitly observed version, subject to branch rules and checks. Successful merge closes existing open same-repository issues declared by Closes/Fixes/Resolves #123 in description; inspect closing_issue_numbers and pass the observed edit_version to confirm closures. Requires explicit user intent to merge.",
+      description: "Submit an MR merge for the observed head, target, merge base and generation, subject to branch rules and checks. Successful merge closes existing open same-repository issues declared by Closes/Fixes/Resolves #123 in description; inspect closing_issue_numbers and pass the observed edit_version to confirm closures. Requires explicit user intent to merge.",
       permission: "merge",
       arguments: [
         repository_arg,
         required("number", Positive),
-        required("version", Version),
+        required("sha", Sha),
+        required("target", Text),
+        required(
+          "merge_base_sha",
+          Sha,
+          description="Merge base of the inspected comparison.",
+        ),
+        required(
+          "check_generation",
+          Version,
+          description="Generation from the same observation as sha and target.",
+        ),
         merge_confirmation_arg,
       ],
     },
@@ -779,19 +863,17 @@ async fn invoke_tool(
       @dto.page(rows, @dto.mr_response)
     }
     GetMergeRequestChecks(id) => {
-      let (version, checks, readiness) = @collaboration.observe_merge_checks(
+      let (mr, checks, readiness) = @collaboration.observe_merge_checks(
         pool,
         actor,
         scope,
         id.0,
       )
-      @dto.merge_checks_response(version, checks, readiness)
+      @dto.merge_checks_response(mr, checks, readiness)
     }
     Wait(watch, seconds) => wait_for_tool(pool, token, scope, watch, seconds)
-    GetMergeRequestDiff(id, requested, commit, format) => {
+    GetMergeRequestDiff(id, base, head, target, target_sha, commit, format) => {
       let mr = @collaboration.require_merge_request(pool, scope, id.0)
-      let version = requested.map(v => v.0).unwrap_or(mr.version)
-      let revision = @collaboration.merge_revision(pool, mr, version~)
       let (reader, dir) = @repository.open_repository_read(
         pool,
         root,
@@ -799,9 +881,11 @@ async fn invoke_tool(
         scope,
       )
       defer reader.close()
+      let revision = @commands.mr_range(
+        dir, pool, mr, base, head, target, target_sha,
+      )
       let comparison = @gitops.revision_comparison(dir, revision, commit)
       let metadata = @dto.diff_metadata(
-        revision.version,
         source_sha=revision.source_sha,
         target_sha=revision.target_sha,
         target=revision.target_branch,
@@ -810,6 +894,12 @@ async fn invoke_tool(
         commit=comparison.commit.map(c => c.hash),
         parent_count=comparison.parent_count,
       )
+      if format is Commits(page) {
+        let content = @commands.mr_commits(dir, revision, comparison, page)
+        ignore(@identity.authenticate_access_token(pool, token, "read"))
+        @repository.require_repository_read(pool, Some(actor), scope)
+        return (@v1.DiffResponse::{ metadata, content, } : &ToJson)
+      }
       if format is Structured(options, page, file_id) {
         let result = diff_executor.structured(
           dir,
@@ -818,22 +908,27 @@ async fn invoke_tool(
           options,
           page~,
           file_id~,
+          object_mode=RawObjects,
         )
         ignore(@identity.authenticate_access_token(pool, token, "read"))
         @repository.require_repository_read(pool, Some(actor), scope)
         return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
       }
-      let patch = @gitops.merge_git(dir, [
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--find-renames",
-        "--unified=3",
-        "--no-color",
-        comparison.base_sha,
-        comparison.head_sha,
-        "--",
-      ])
+      let patch = @gitops.merge_git(
+        dir,
+        [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--find-renames",
+          "--unified=3",
+          "--no-color",
+          comparison.base_sha,
+          comparison.head_sha,
+          "--",
+        ],
+        object_mode=RawObjects,
+      )
       ignore(@identity.authenticate_access_token(pool, token, "read"))
       @repository.require_repository_read(pool, Some(actor), scope)
       (

@@ -8,8 +8,10 @@ pub async fn seed_completed_merge_run(
     // language = SQL
     #|WITH checks AS (
     #|  INSERT INTO merge_check (
-    #|    merge_request_id, version, generation, workflow_path, state, conclusion, run_number
-    #|  ) VALUES (1, 1, $1, '.github/workflows/build.yml', 'completed', 'success', $1)
+    #|    merge_request_id, generation, workflow_path, state, conclusion, run_number, active
+    #|  )
+    #|  SELECT id, check_generation, '.github/workflows/build.yml', 'completed', 'success', $1, FALSE
+    #|  FROM merge_request WHERE id = 1
     #|  RETURNING id, workflow_path, run_number
     #|)
     #|INSERT INTO pipeline_current_run (

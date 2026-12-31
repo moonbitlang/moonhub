@@ -50,6 +50,7 @@ pub fn public_merge_job_error(error : String) -> String {
     | "Removed from the merge queue."
     | "The merge queue was disabled for this branch."
     | "The queue target branch is missing."
+    | "Update the source branch with the latest target and enqueue the pull request again."
     | "The queued source branch changed. Review it and enqueue it again."
     | "The queued pull request changed. Review it and enqueue it again."
     | "The queued pull request no longer meets the review requirements."

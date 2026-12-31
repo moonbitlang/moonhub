@@ -18,7 +18,7 @@ pub fn compact_mr(@hackwaly/moonhub_server/database/collaboration.MergeRequest, 
 
 pub fn compact_run(@runtime.Run) -> @v1.CompactRun raise
 
-pub fn diff_metadata(Int64, source_sha~ : String, target_sha~ : String, target~ : String, base_sha~ : String, head_sha~ : String, commit~ : String?, parent_count~ : Int32) -> @v1.DiffMetadata raise
+pub fn diff_metadata(source_sha~ : String, target_sha~ : String, target~ : String, base_sha~ : String, head_sha~ : String, commit~ : String?, parent_count~ : Int32) -> @v1.DiffMetadata raise
 
 pub fn discussion_page(@hackwaly/moonhub_server/collaboration.MergeDiscussion, Int64) -> @v1.DiscussionPage raise
 
@@ -34,7 +34,7 @@ pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail
 
 pub fn job_response(@runtime.JobRun) -> @v1.JobResponse
 
-pub fn merge_checks_response(Int64, Array[@hackwaly/moonhub_server/collaboration.MergeCheck], @v1.MergeReadiness) -> @v1.MergeChecksResponse raise
+pub fn merge_checks_response(@hackwaly/moonhub_server/database/collaboration.MergeRequest, Array[@hackwaly/moonhub_server/collaboration.MergeCheck], @v1.MergeReadiness) -> @v1.MergeChecksResponse raise
 
 pub fn mr_response(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @v1.MergeRequestResponse raise
 

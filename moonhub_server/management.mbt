@@ -26,9 +26,14 @@ fn management_commands() -> Array[@argparse.Command] {
   [
     @argparse.Command(
       "migrate",
-      about="Initialize PostgreSQL, upgrade schema 84, 85 or 86, or verify schema 87 with all writers stopped.",
+      about="Initialize PostgreSQL, upgrade schema 84 through 87, or verify schema 88 with all writers stopped.",
       options=[
         database_option,
+        OptionArg(
+          "pr-ref-evidence",
+          long="pr-ref-evidence",
+          about="Verified JSON from scripts/pr-sha-refs.py verify --evidence.",
+        ),
         OptionArg(
           "timeout-seconds",
           long="timeout-seconds",
@@ -120,6 +125,19 @@ fn management_commands() -> Array[@argparse.Command] {
       options=management_storage_options(),
       about="Revoke an SSH key immediately for new operations.",
       positionals=[PositionArg("id")],
+    ),
+    @argparse.Command(
+      "repo-pr-archive",
+      about="Audit historical PR object pins with writers and GC stopped.",
+      positionals=[PositionArg("repository")],
+      flags=[
+        FlagArg(
+          "apply",
+          long="apply",
+          about="Repair missing pins and remove unowned PR archive pins.",
+        ),
+      ],
+      options=management_storage_options(),
     ),
     @argparse.Command(
       "repo-create",
@@ -283,7 +301,13 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
       let seconds = cli_timeout_seconds(options, "timeout-seconds")
       @async.with_timeout(
         seconds * 1000,
-        () => @database.initialize_db(pool),
+        () => {
+          let evidence = match single_value(options, "pr-ref-evidence") {
+            Some(path) => Some(@fs.read_file(path).text())
+            None => None
+          }
+          @database.initialize_db(pool, pr_ref_evidence?=evidence)
+        },
         error=@domain.BadRequest(
           message="Migration timed out. Check the database version before retrying.",
         ),
@@ -379,6 +403,24 @@ async fn run_management(command : String, options : @argparse.Matches) -> Int32 
           raise @domain.NotFound(message="active SSH key not found")
         }
         println("Revoked SSH key \{id}")
+      }
+      "repo-pr-archive" => {
+        let repo = @domain.parse_transport_repo(
+          cli_value(options, "repository"),
+        )
+        let apply = options.flags.get("apply").unwrap_or(false)
+        let (missing, orphaned) = @repository.reconcile_pull_archive(
+          pool,
+          cli_value(options, "root"),
+          repo,
+          apply~,
+        )
+        println(
+          "PR archive \{repo.path()} missing=\{missing} orphaned=\{orphaned} applied=\{apply}",
+        )
+        if !apply && (missing > 0 || orphaned > 0) {
+          return 1
+        }
       }
       "repo-create" => {
         let repo = @domain.parse_transport_repo(

@@ -672,8 +672,13 @@ pub let mcp_module : @moonback.Module = Module(ctx => {
                   })
                 } catch {
                   err => {
-                    guard @web_context.client_error(err)
-                      is Some((status, code, message)) &&
+                    let failure = if err
+                      is @commands.MergeConflict(code~, message~) {
+                      Some((409, code, message))
+                    } else {
+                      @web_context.client_error(err)
+                    }
+                    guard failure is Some((status, code, message)) &&
                       status != 401 else {
                       raise err
                     }

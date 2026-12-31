@@ -17,6 +17,7 @@ priv enum Output {
   MergeRequests
   CompactMergeRequest
   PatchDiff
+  MergeCommits
   DiffManifest
   FileDiff
   MergeChecksResponse
@@ -135,7 +136,6 @@ fn discussion_schema() -> JsonSchema {
   })
   record_schema({
     "id": s,
-    "version": s,
     "state_version": s,
     "state_actor": s,
     "state_changed_at": s,
@@ -155,6 +155,7 @@ fn checks_schema() -> JsonSchema {
   array_schema(
     record_schema({
       "workflow": s,
+      "candidate_sha": n,
       "required": boolean_schema,
       "status": s,
       "conclusion": n,
@@ -253,6 +254,12 @@ fn branch_rule_schema() -> JsonSchema {
     "branch": s,
     "required_approvals": s,
     "allow_self_approval": b,
+    "dismiss_stale_approvals": b,
+    "require_last_push_approval": b,
+    "check_policy": {
+      ..empty_schema,
+      choices: Some(["candidate", "strict", "loose"]),
+    },
     "required_checks": array_schema({
       ..empty_schema,
       alternatives: Some([workflow, named]),
@@ -344,11 +351,13 @@ fn Output::schema(self : Output) -> JsonSchema {
         "title": s,
         "description": s,
         "author": user_summary_schema(),
-        "source": s,
-        "target": s,
+        "head": record_schema({ "ref": s, "sha": n }),
+        "base": record_schema({ "ref": s, "sha": n }),
+        "merge_base_sha": n,
+        "comparison_state": s,
+        "check_generation": s,
         "draft": b,
         "status": s,
-        "version": s,
         "edit_version": s,
         "merged_sha": n,
         "merged_by": nullable_schema(user_summary_schema()),
@@ -365,6 +374,13 @@ fn Output::schema(self : Output) -> JsonSchema {
         "checks": checks_schema(),
         "has_more": b,
       })
+    MergeCommits =>
+      diff_schema({
+        "items": array_schema(
+          record_schema({ "sha": s, "subject": s, "author": s, "date": s }),
+        ),
+        "has_more": b,
+      })
     PatchDiff => diff_schema({ "patch": s })
     DiffManifest => manifest_schema()
     FileDiff => file_document_schema()
@@ -378,7 +394,9 @@ fn Output::schema(self : Output) -> JsonSchema {
         "message": s,
       })
       record_schema({
-        "version": s,
+        "head": record_schema({ "ref": s, "sha": n }),
+        "base": record_schema({ "ref": s, "sha": n }),
+        "candidate_sha": n,
         "checks": checks_schema(),
         "merge_readiness": {
           ..empty_schema,
@@ -515,7 +533,6 @@ fn diff_schema(
 ) -> JsonSchema {
   let s = text_schema
   let fields : Map[String, JsonSchema] = {
-    "version": s,
     "source_sha": s,
     "target_sha": s,
     "target": s,

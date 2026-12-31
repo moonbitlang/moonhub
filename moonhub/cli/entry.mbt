@@ -11,7 +11,7 @@ const REQUEST_FAILED_MESSAGE : String = "CLI request failed; check --server conn
 const WATCH_TIMEOUT_MESSAGE : String = "Timed out waiting for the result."
 
 ///|
-const STALE_WATCH_MESSAGE : String = "The merge request version changed while waiting. Read the new version before continuing."
+const STALE_WATCH_MESSAGE : String = "The pull request head or target branch changed. Review it before continuing."
 
 ///|
 fn cli_error(code : String, message : String, status : Int32?) -> Json {
@@ -37,7 +37,7 @@ async fn print_json_error(err : Error) -> Int32 {
       ("response_too_large", response_too_large_message, Some(status), 1)
     TimedOut => ("timeout", TIMEOUT_MESSAGE, None, 1)
     WatchTimedOut => ("watch_timeout", WATCH_TIMEOUT_MESSAGE, None, 1)
-    StaleWatchVersion => ("stale_version", STALE_WATCH_MESSAGE, None, 1)
+    StaleWatch(code) => (code, STALE_WATCH_MESSAGE, None, 1)
     Rejected(status, code, message) =>
       (code, terminal_text(message), Some(status), 1)
     _ => ("request_failed", REQUEST_FAILED_MESSAGE, None, 1)
@@ -167,7 +167,7 @@ async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
       @stdio.stderr.write("moonhub: " + WATCH_TIMEOUT_MESSAGE + "\n")
       1
     }
-    StaleWatchVersion => {
+    StaleWatch(_) => {
       @stdio.stderr.write("moonhub: " + STALE_WATCH_MESSAGE + "\n")
       1
     }
@@ -190,7 +190,7 @@ async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
           )
         _ if status == 409 || code == "stale_version" =>
           @stdio.stderr.write(
-            "Read the latest view/list --json, inspect the changes and retry with its version, edit_version or state_version.\n",
+            "Read the latest view/list --json, inspect the changes and retry with the observed SHA or concurrency fields.\n",
           )
         _ => ()
       }

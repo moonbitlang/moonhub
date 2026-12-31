@@ -43,11 +43,9 @@ pub async fn source_revision(
 ) -> SourceRevision? {
   let sql =
     // language = SQL
-    #|SELECT v.source_sha
+    #|SELECT c.head_sha AS source_sha
     #|FROM pipeline_current_run r
     #|JOIN merge_check c ON c.id = r.merge_check_id
-    #|JOIN merge_revision v ON v.merge_request_id = c.merge_request_id
-    #|  AND v.version = c.version
     #|WHERE r.id = $1
   tx.query_opt(sql, params=[run_id.0]).map(decode_source_revision)
 }

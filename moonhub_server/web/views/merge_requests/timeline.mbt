@@ -10,6 +10,10 @@ fn merge_event_label(kind : String) -> String {
     "changes_requested" => "Requested changes"
     "withdrawn" => "Withdrew review"
     "updated" => "Updated branches"
+    "source_push" => "Pushed to the source branch"
+    "force_push" => "Force-pushed the source branch"
+    "source_deleted" => "Deleted the source branch"
+    "source_restored" => "Restored the source branch"
     "retargeted" => "Changed target branch"
     "ready" => "Marked ready for review"
     "draft" => "Converted to draft"
@@ -34,8 +38,9 @@ fn render_merge_timeline(
   timeline : Array[
     (@collaboration.MergeActivity, @collaboration.MergeDiscussion?),
   ],
+  ranges : Map[Int64, ReviewRange],
   before : Int64?,
-  version_query : String,
+  range_query : String,
   filter : String,
   selected : Int64?,
   reply_page : Int64,
@@ -43,7 +48,7 @@ fn render_merge_timeline(
   manager : Bool,
   reply_body : String?,
 ) -> @moonback.Html {
-  let query = "tab=discussion" + version_query
+  let query = "tab=discussion" + range_query
   let timeline_url = "\{base}?\{query}"
   let filtered_url = "\{timeline_url}&filter=\{filter}"
   Html(b => {
@@ -81,6 +86,11 @@ fn render_merge_timeline(
     for index = length - 1; index >= 0; index = index - 1 {
       let (item, thread) = timeline[index]
       b <+ "<li data-activity-id=\"\{(item.id).to_string()}\">"
+      let stale_review = is_review_event(item.kind) &&
+        !ranges
+        .get(item.version)
+        .map(r => r.matches_review(mr))
+        .unwrap_or(false)
       if thread is Some(thread) &&
         (
           !is_review_event(item.kind) ||
@@ -89,8 +99,17 @@ fn render_merge_timeline(
           selected == Some(thread.id)
         ) {
         let expanded = selected == Some(thread.id)
+        let outdated = if thread.anchor is Some(original) {
+          ![thread.display_anchor, Some(original)].any(value => {
+            value is Some(anchor) &&
+            Some(anchor.base_sha) == mr.merge_base_sha &&
+            Some(anchor.head_sha) == mr.head_sha
+          })
+        } else {
+          stale_review
+        }
         b <+
-          "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, author_id=mr.author_id, conversation=Some(query), latest=mr.version, reply_body=if expanded { reply_body } else { None })}"
+          "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, author_id=mr.author_id, conversation=Some(query), outdated~, reply_body=if expanded { reply_body } else { None })}"
         if expanded &&
           (reply_page > 1L || thread.reply_count > reply_page * 50L) {
           let url = "\{timeline_url}&discussion=\{(thread.id).to_string()}"
@@ -109,11 +128,26 @@ fn render_merge_timeline(
       } else {
         b <+
           "<div class=\"pr-timeline-event\"><strong>\{item.actor}</strong> <span>\{merge_event_label(item.kind)}</span> \{@web_ui.timestamp(item.created_at, relative=true)}"
-        if item.version > 0L {
-          b <+
-            " <a href=\"\{base}?tab=changes&amp;version=\{(item.version).to_string()}\">v\{(item.version).to_string()}</a>"
+        if item.before_sha is Some(_) || item.after_sha is Some(_) {
+          if item.before_sha is Some(old) {
+            b <+ " <code title=\"\{old}\">\{short_sha(old)}</code>"
+          }
+          if item.before_sha is Some(_) && item.after_sha is Some(_) {
+            b <+ " →"
+          }
+          if item.after_sha is Some(next) {
+            b <+ " <code title=\"\{next}\">\{short_sha(next)}</code>"
+          }
+          b <+ "</div></li>"
+          continue
         }
-        if is_review_event(item.kind) && item.version != mr.version {
+        if ranges.get(item.version) is Some(range) {
+          b <+
+            " <a href=\"\{base}?tab=changes\{range.query()}\">\{short_sha(range.head_sha)}</a>"
+        } else if item.version > 0L {
+          b <+ " <span class=\"muted\">Original comparison unavailable</span>"
+        }
+        if stale_review {
           b <+ " <span class=\"muted\">Outdated</span>"
         }
         b <+ "</div>"

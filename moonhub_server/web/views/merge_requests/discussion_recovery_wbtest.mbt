@@ -18,13 +18,31 @@ async test "failed discussion actions show the current thread and retain the rep
     let mr = @collaboration.create_merge_request(
       pool, scope, dir, actor, "Discussion", "", "feature", "master", false,
     )
+    let (coords, posted) = review_fixture(pool, scope)
     let detail = "/alice/demo/merge-requests/\{mr.number}"
     let (_, page) = @http_test.http_get_path_with_cookie(port, detail, alice)
     let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
+    let location_fields = "csrf_token=\{csrf}&\{posted}&path=README.md&side=new&start_line=1&end_line=1&body=Root+comment"
+    let placeholders = "file_id=&hunk_id=&diff_page=&mode=&ignore_comments=&ignore_tests=&context_lines=\{@diff_protocol.context_lines}"
+    for
+      partial in [
+        "document_id=invalid&\{placeholders}",
+        "document_id=&file_id=&hunk_id=&diff_page=2&mode=&ignore_comments=&ignore_tests=",
+        "context_lines=23",
+      ] {
+      let (rejected, recovery) = @http_test.http_post_path_with_cookie(
+        port,
+        detail + "/inline-comment",
+        "\{location_fields}&\{partial}",
+        alice,
+      )
+      assert_eq(rejected.code, 400)
+      assert_true(recovery.contains("Root comment</textarea>"))
+    }
     let (created, _) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/inline-comment",
-      "csrf_token=\{csrf}&version=1&path=README.md&side=new&start_line=1&end_line=1&body=Root+comment",
+      "\{location_fields}&document_id=&\{placeholders}",
       alice,
     )
     assert_eq(created.code, 303)
@@ -52,7 +70,7 @@ async test "failed discussion actions show the current thread and retain the rep
     assert_true(current.contains(">Reopen discussion</button>"))
     assert_true(current.contains("name=\"state_version\" value=\"2\""))
     assert_false(current.contains("class=\"error-page\""))
-    let reply = "csrf_token=\{csrf}&discussion=\{id}&version=1&body=Keep+my+reply+%5Bfile%5D%28%2Falice%2Fdemo%2Fattachments%2Fmissing%29"
+    let reply = "csrf_token=\{csrf}&discussion=\{id}&body=Keep+my+reply+%5Bfile%5D%28%2Falice%2Fdemo%2Fattachments%2Fmissing%29"
     let (invalid, retained) = @http_test.http_post_path_with_cookie(
       port,
       detail + "/reply",
@@ -74,11 +92,11 @@ async test "failed discussion actions show the current thread and retain the rep
     assert_false(retained.contains("class=\"error-page\""))
     let (conversation_error, conversation) = @http_test.http_post_path_with_cookie(
       port,
-      detail + "/reply?tab=discussion&version=1",
+      detail + "/reply?tab=discussion&\{coords}",
       reply,
       alice,
     )
-    let thread_url = "\{detail}?tab=discussion&version=1&discussion=\{id}"
+    let thread_url = "\{detail}?tab=discussion&\{coords}&discussion=\{id}"
     assert_eq(conversation_error.code, 400)
     assert_eq(
       conversation_error.headers.get("x-moonhub-recovery-location"),

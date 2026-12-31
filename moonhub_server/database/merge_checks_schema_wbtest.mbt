@@ -22,12 +22,11 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     #|  title,
     #|  source_branch,
     #|  target_branch,
-    #|  current_version
+    #|  range_activity_id
     #|)
     #|VALUES (1, 1, 1, 1, 'Existing', 'feature', 'main', 1);
     #|
-    #|INSERT INTO merge_revision (merge_request_id, version, source_sha, target_sha, base_sha)
-    #|VALUES (1, 1, 'source', 'target', 'base');
+    #|UPDATE merge_request SET head_sha=repeat('a',40),target_sha=repeat('b',40),merge_base_sha=repeat('c',40) WHERE id=1;
     #|
     #|INSERT INTO pipeline_run (
     #|  repository_id,
@@ -73,7 +72,7 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     #|INSERT INTO branch_required_check (repository_id, branch, workflow_path)
     #|VALUES (1, 'main', '.github/workflows/build.yml');
     #|
-    #|INSERT INTO merge_check (id, merge_request_id, version, generation, workflow_path)
+    #|INSERT INTO merge_check (id, merge_request_id, range_activity_id, generation, workflow_path)
     #|VALUES (1, 1, 1, 1, '.github/workflows/build.yml');
     #|
     #|INSERT INTO pipeline_run (
@@ -107,7 +106,7 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     #|  );
     #|
     #|UPDATE merge_check
-    #|SET run_number = 2,
+    #|SET run_number = 2, candidate_sha = repeat('b', 40),
     #|  state = 'queued'
     #|WHERE id = 1;
     #|
@@ -131,7 +130,7 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
   let change_check_version_sql =
     // language = SQL
     #|UPDATE merge_check
-    #|SET version = 2
+    #|SET range_activity_id = 2
   let change_check_generation_sql =
     // language = SQL
     #|UPDATE merge_check
@@ -152,7 +151,7 @@ async test "baseline defaults MR checks and protects immutable pipeline snapshot
     #|WHERE number = 2
   let insert_merge_check_sql =
     // language = SQL
-    #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path)
+    #|INSERT INTO merge_check (merge_request_id, range_activity_id, generation, workflow_path)
     #|VALUES (1, 1, 1, '.github/workflows/build.yml')
   let delete_branch_rule_sql =
     // language = SQL

@@ -6,6 +6,7 @@ pub struct Check {
   conclusion : String
   run_number : @ids.RunNumber?
   last_error : String
+  candidate_sha : String?
 }
 
 ///|
@@ -20,33 +21,36 @@ fn decode_check(row : @pgclient.Row) -> Check raise {
       None => None
     },
     last_error: row.get_name("last_error"),
+    candidate_sha: row.get_name("candidate_sha"),
   }
 }
 
 ///|
 pub async fn merge_checks(
   client : @database.Database,
-  merge_id : Int64,
-  version : Int64,
+  mr : MergeRequest,
 ) -> Array[Check] {
   let sql =
     // language = SQL
+    #|WITH request AS (
+    #|  SELECT id, check_generation, (head_sha=$2 AND target_branch=$3 AND target_sha=$4 AND status='open' AND NOT draft) IS TRUE AS live
+    #|  FROM merge_request WHERE id=$1
+    #|), selected AS (
+    #|  SELECT id FROM merge_check
+    #|  WHERE merge_request_id=$1 AND active AND head_sha=$2 AND target_branch=$3 AND target_sha=$4
+    #|    AND generation=(SELECT check_generation FROM request WHERE live)
+    #|  UNION ALL
+    #|  SELECT max(id) FROM merge_check
+    #|  WHERE merge_request_id=$1 AND head_sha=$2 AND target_branch=$3 AND target_sha=$4
+    #|    AND NOT (SELECT live FROM request)
+    #|  GROUP BY workflow_path
+    #|)
     #|SELECT c.*
-    #|FROM merge_check c
-    #|JOIN merge_request m ON m.id = c.merge_request_id
-    #|WHERE c.merge_request_id = $1
-    #|  AND c.version = $2
-    #|  AND c.generation = CASE
-    #|    WHEN c.version = m.current_version THEN m.check_generation
-    #|    ELSE (
-    #|      SELECT MAX(n.generation)
-    #|      FROM merge_check n
-    #|      WHERE n.merge_request_id = c.merge_request_id
-    #|        AND n.version = c.version
-    #|    )
-    #|  END
+    #|FROM selected s JOIN merge_check_result c ON c.id=s.id
     #|ORDER BY c.workflow_path
-  client.query_all(sql, params=[merge_id, version]).map(decode_check)
+  client
+  .query_all(sql, params=[mr.id, mr.head_sha, mr.target, mr.target_sha])
+  .map(decode_check)
 }
 
 ///|
@@ -64,26 +68,28 @@ pub async fn ref_actor(
   tx : @database.DbTransaction,
   team_id : Int64,
   repository_id : @domain.RepositoryId,
-  reference : String,
+  branch : String,
   source_sha : String,
 ) -> RefActor? {
   let sql =
     // language = SQL
     #|SELECT e.actor_id
-    #|FROM repository_ref_event e
+    #|FROM (
+    #|  SELECT actor_id, new_sha, source_key FROM repository_ref_event
+    #|  WHERE repository_id=$2 AND reference='refs/heads/' || $3 AND state IN ('ready','processed')
+    #|  ORDER BY id DESC LIMIT 1
+    #|) e
     #|JOIN "user" u ON u.id = e.actor_id
     #|LEFT JOIN team_member tm ON tm.user_id = u.id
     #|  AND tm.team_id = $1
-    #|WHERE e.repository_id = $2
-    #|  AND e.reference = $3
-    #|  AND e.new_sha = $4
-    #|  AND e.state IN ('ready', 'processed')
+    #|WHERE e.new_sha = $4
+    #|  AND NOT EXISTS (SELECT FROM repository_last_push p
+    #|    WHERE p.repository_id=$2 AND p.branch=$3
+    #|      AND p.source_key <> e.source_key)
     #|  AND u.status = 'active'
     #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
-    #|ORDER BY e.id DESC
-    #|LIMIT 1
   tx
-  .query_opt(sql, params=[team_id, repository_id.0, reference, source_sha])
+  .query_opt(sql, params=[team_id, repository_id.0, branch, source_sha])
   .map(decode_refactor)
 }
 
@@ -107,13 +113,24 @@ pub async fn approve_execution(
   generation : Int64,
   source_sha : String,
   approved_by : @domain.UserId,
+  explicit~ : Bool,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_execution_approval (merge_request_id, generation, source_sha, user_id)
-    #|VALUES ($1, $2, $3, $4)
-    #|ON CONFLICT DO NOTHING
-  tx.execute(sql, params=[merge_id, generation, source_sha, approved_by.0])
+    #|INSERT INTO merge_execution_approval (merge_request_id, generation, source_sha, user_id, target_branch)
+    #|SELECT m.id, m.check_generation, m.head_sha, $4, m.target_branch
+    #|FROM merge_request m WHERE m.id = $1 AND m.check_generation = $2
+    #|  AND m.head_sha = $3 AND m.status = 'open' AND NOT m.draft
+    #|ON CONFLICT (merge_request_id, generation, source_sha, user_id)
+    #|DO UPDATE SET target_branch = EXCLUDED.target_branch
+    #|WHERE $5 AND merge_execution_approval.target_branch IS NULL
+  tx.execute(sql, params=[
+    merge_id,
+    generation,
+    source_sha,
+    approved_by.0,
+    explicit,
+  ])
 }
 
 ///|
@@ -133,11 +150,14 @@ pub async fn approved_execution(
   merge_id : Int64,
   generation : Int64,
   source_sha : String,
+  requester : @domain.UserId?,
 ) -> Approval? {
   let sql =
     // language = SQL
     #|SELECT a.user_id AS requested_by_user_id
     #|FROM merge_execution_approval a
+    #|JOIN merge_request m ON m.id = a.merge_request_id AND m.target_branch = a.target_branch
+    #|  AND m.check_generation = a.generation AND m.head_sha = a.source_sha
     #|JOIN "user" u ON u.id = a.user_id
     #|LEFT JOIN team_member tm ON tm.user_id = u.id
     #|  AND tm.team_id = $1
@@ -146,10 +166,16 @@ pub async fn approved_execution(
     #|  AND a.source_sha = $4
     #|  AND u.status = 'active'
     #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
-    #|ORDER BY a.user_id
+    #|ORDER BY (a.user_id = $5) DESC, a.user_id
     #|LIMIT 1
   tx
-  .query_opt(sql, params=[team_id, merge_id, generation, source_sha])
+  .query_opt(sql, params=[
+    team_id,
+    merge_id,
+    generation,
+    source_sha,
+    requester.map(id => id.0),
+  ])
   .map(decode_approval)
 }
 
@@ -179,37 +205,47 @@ pub async fn required_paths(
 }
 
 ///|
-pub async fn check_paths(
+// A schema 87 check can still be pending even though its execution grant
+// lost its target. Reconcile before the worker reads pending checks, including
+// on sites already upgraded. The path set is unchanged by the state update.
+pub async fn reconcile_check_paths(
   tx : @database.DbTransaction,
   merge_id : Int64,
-  version : Int64,
   generation : Int64,
 ) -> Array[Workflow] {
   let sql =
     // language = SQL
+    #|WITH reset_pending AS (
+    #|  UPDATE merge_check c SET state = 'awaiting_approval', requested_by_user_id = NULL
+    #|  FROM merge_execution_approval a
+    #|  WHERE c.merge_request_id = $1 AND c.generation = $2 AND c.active
+    #|    AND c.state = 'pending' AND c.run_number IS NULL AND c.head_run_id IS NULL
+    #|    AND a.merge_request_id = c.merge_request_id AND a.generation = c.generation
+    #|    AND a.source_sha = c.head_sha AND a.user_id = c.requested_by_user_id
+    #|    AND a.target_branch IS NULL
+    #|)
     #|SELECT workflow_path
     #|FROM merge_check
     #|WHERE merge_request_id = $1
-    #|  AND version = $2
-    #|  AND generation = $3
-  tx.query_all(sql, params=[merge_id, version, generation]).map(decode_workflow)
+    #|  AND active
+    #|  AND generation = $2
+  tx.query_all(sql, params=[merge_id, generation]).map(decode_workflow)
 }
 
 ///|
 pub async fn insert_check(
   tx : @database.DbTransaction,
   merge_id : Int64,
-  version : Int64,
   generation : Int64,
   path : String,
   automatic : Bool,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_check (merge_request_id, version, generation, workflow_path, automatic)
-    #|VALUES ($1, $2, $3, $4, $5)
+    #|INSERT INTO merge_check (merge_request_id, generation, workflow_path, automatic)
+    #|VALUES ($1, $2, $3, $4)
     #|ON CONFLICT DO NOTHING
-  tx.execute(sql, params=[merge_id, version, generation, path, automatic])
+  tx.execute(sql, params=[merge_id, generation, path, automatic])
 }
 
 ///|
@@ -217,30 +253,32 @@ pub async fn request_check(
   tx : @database.DbTransaction,
   approved_by : @domain.UserId,
   merge_id : Int64,
-  version : Int64,
   generation : Int64,
   path : String,
   explicit : Bool,
+  reapprove : Bool,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE merge_check
     #|SET requested_by_user_id = $1,
     #|  state = 'pending',
+    #|  requires_explicit_approval = FALSE,
     #|  last_error = '',
     #|  retry_after = 0
     #|WHERE merge_request_id = $2
-    #|  AND version = $3
-    #|  AND generation = $4
-    #|  AND workflow_path = $5
-    #|  AND (state = 'awaiting_approval' OR (state = 'error' AND $6))
+    #|  AND active
+    #|  AND generation = $3
+    #|  AND workflow_path = $4
+    #|  AND (NOT requires_explicit_approval OR $6)
+    #|  AND (state = 'awaiting_approval' OR (state = 'error' AND $5))
   tx.execute(sql, params=[
     approved_by.0,
     merge_id,
-    version,
     generation,
     path,
     explicit,
+    reapprove,
   ])
 }
 
@@ -258,22 +296,28 @@ pub async fn poll_checks(
 }
 
 ///|
-pub async fn find_version(
+pub async fn current_check_inputs(
   client : @database.Database,
   merge_id : Int64,
   repository_id : @domain.RepositoryId,
-  version : Int64,
-) -> Unit? {
+  mr : MergeRequest,
+) -> String? {
   let sql =
     // language = SQL
-    #|SELECT id
-    #|FROM merge_request
-    #|WHERE id = $1
-    #|  AND repository_id = $2
-    #|  AND current_version = $3
+    #|SELECT COALESCE(b.check_policy, 'candidate') AS check_policy
+    #|FROM merge_request m
+    #|LEFT JOIN branch_rule b ON b.repository_id = m.repository_id AND b.branch = m.target_branch
+    #|WHERE m.id = $1 AND m.repository_id = $2
+    #|  AND m.head_sha = $3 AND m.target_sha = $4 AND m.target_branch = $5
   client
-  .query_opt(sql, params=[merge_id, repository_id.0, version])
-  .map(_ => ())
+  .query_opt(sql, params=[
+    merge_id,
+    repository_id.0,
+    mr.head_sha,
+    mr.target_sha,
+    mr.target,
+  ])
+  .map(row => row.get_name("check_policy"))
 }
 
 ///|
@@ -302,8 +346,9 @@ pub async fn incomplete_check(
     #|SELECT b.workflow_path, COALESCE(c.state, '') AS state
     #|FROM branch_required_check b
     #|JOIN merge_request m ON m.id = $1
-    #|LEFT JOIN merge_check c ON c.merge_request_id = m.id
-    #|  AND c.version = m.current_version
+    #|LEFT JOIN merge_check_result c ON c.merge_request_id = m.id
+    #|  AND c.active AND c.head_sha = m.head_sha AND c.target_sha = m.target_sha
+    #|  AND c.target_branch = m.target_branch
     #|  AND c.generation = m.check_generation
     #|  AND c.workflow_path = b.workflow_path
     #|WHERE b.repository_id = $2
@@ -312,6 +357,14 @@ pub async fn incomplete_check(
     #|  AND (
     #|    c.id IS NULL
     #|    OR c.state <> 'completed'
+    #|    OR (c.conclusion = 'success' AND NOT EXISTS (
+    #|      SELECT 1 FROM pipeline_current_run r
+    #|      WHERE r.repository_id = m.repository_id AND r.number = c.run_number
+    #|        AND r.workflow_path = c.workflow_path AND r.commit_sha = c.candidate_sha
+    #|        AND ((r.merge_check_id = c.id AND c.candidate_sha = m.test_merge_sha)
+    #|          OR (COALESCE(r.public_run_id, r.id) = c.head_run_id AND c.candidate_sha = m.head_sha))
+    #|        AND r.status = 'completed' AND r.conclusion = 'success'
+    #|    ))
     #|    OR (
     #|      c.conclusion <> 'success'
     #|      AND NOT (
@@ -343,7 +396,7 @@ pub async fn queue_merge_check(
   number : @ids.RunNumber,
   actor_id : @domain.UserId,
   merge_check_id : @ids.MergeCheckId,
-) -> Unit {
+) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE merge_check
@@ -352,9 +405,13 @@ pub async fn queue_merge_check(
     #|  requested_by_user_id = $2,
     #|  state = 'queued',
     #|  conclusion = '',
-    #|  last_error = ''
-    #|WHERE id = $3
-  ignore(tx.execute(sql, params=[number.0, actor_id.0, merge_check_id.0]))
+    #|  last_error = '',
+    #|  candidate_sha = r.commit_sha
+    #|FROM pipeline_current_run r JOIN merge_request m ON m.repository_id = r.repository_id
+    #|WHERE merge_check.id = $3 AND merge_check.active AND m.id = merge_check.merge_request_id
+    #|  AND r.number = $1 AND r.merge_check_id = $3 AND r.workflow_path = merge_check.workflow_path
+    #|  AND r.commit_sha = merge_check.candidate_sha AND r.commit_sha = m.test_merge_sha
+  tx.execute(sql, params=[number.0, actor_id.0, merge_check_id.0])
 }
 
 ///|
@@ -382,7 +439,7 @@ pub async fn skip_queue_check(
     #|SET state = 'completed',
     #|  conclusion = 'skipped',
     #|  last_error = ''
-    #|WHERE id = $1
+    #|WHERE id = $1 AND active
     #|  AND state = 'pending'
     #|  AND run_number IS NULL
     #|  AND EXISTS (
@@ -407,7 +464,7 @@ pub async fn fail_check(
     #|UPDATE merge_check
     #|SET state = 'error',
     #|  last_error = $1
-    #|WHERE id = $2
+    #|WHERE id = $2 AND active
     #|  AND state = 'pending'
     #|  AND requested_by_user_id = $3
   client.execute(sql, params=[message, check_id, requested_by_user_id])
