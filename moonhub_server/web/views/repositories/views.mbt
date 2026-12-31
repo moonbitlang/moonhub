@@ -324,7 +324,7 @@ async fn render_tree(
           })
           if entry.kind == "commit" {
             b <+
-              "<tr><td><span class=\"file-link\">\{label}</span> <span class=\"muted\">Submodule <code>\{entry.object_id}</code></span></td><td>"
+              "<tr><td><div class=\"file-name-cell\"><span class=\"file-link\">\{label}</span><span class=\"muted\">Submodule <code>\{entry.object_id}</code></span></div></td><td>"
           } else if !entry.path_is_utf8 {
             b <+
               "<tr><td><span class=\"file-link\">\{label}</span></td><td></td></tr>"
@@ -566,12 +566,12 @@ async fn render_commits(
           "\{render_branch_picker(repo, @web_ui.repo_link(repo) + "/commits", revision, target="commits")}"
       }
       b <+
-        "<div class=\"table-frame\"><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
+        "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"commits-table\"><thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>Date</th><th>Pull requests</th></tr></thead><tbody>"
       for commit in commits {
         let href = "\{@web_ui.repo_link(repo)}/commit/\{commit.hash}"
-        let short_hash = commit.hash[:12].to_owned()
+        let short_hash = commit.hash[:7].to_owned()
         b <+
-          "<tr><td><a class=\"path\" href=\"\{href}\">\{short_hash}</a></td><td>\{commit.subject}</td><td>\{commit.author}\{@web_ui.committer_credit(commit.committer)}</td><td class=\"muted\">\{commit.date}</td><td>\{render_commit_merges(@web_ui.repo_link(repo), prs.get(commit.hash).unwrap_or([]))}</td></tr>"
+          "<tr role=\"row\"><td class=\"commit-id-cell\"><a class=\"path\" href=\"\{href}\" title=\"\{commit.hash}\">\{short_hash}</a></td><td class=\"commit-subject-cell\">\{commit.subject}</td><td class=\"commit-author-cell\">\{commit.author}\{@web_ui.committer_credit(commit.committer)}</td><td class=\"commit-date-cell muted numeric\">\{commit.date}</td><td class=\"commit-prs-cell\">\{render_commit_merges(@web_ui.repo_link(repo), prs.get(commit.hash).unwrap_or([]))}</td></tr>"
       }
       if commits.is_empty() {
         b <+ "<tr><td colspan=\"5\" class=\"muted\">No commits.</td></tr>"

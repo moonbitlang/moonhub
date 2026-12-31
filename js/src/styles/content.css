@@ -43,14 +43,9 @@
   .page { padding: 24px 20px 48px; }
   .page-heading { margin-bottom: 24px; }
 }
-@media (max-width: 600px) {
-  .page-heading--actions { align-items: flex-start; }
-  .page-heading--actions > .button-link, .page-heading--actions > .heading-actions { align-self: center; }
-}
 @media (max-width: 360px) {
   .page { padding-inline: 16px; }
   .page-heading--actions { gap: 12px; }
-  .page-heading--actions > .button-link, .page-heading--actions > .heading-actions { align-self: flex-start; }
 }
 
 .list-toolbar {
@@ -292,7 +287,14 @@
 .list-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin: 0 0 20px; }
 .list-filters .field { flex: 1; min-width: 140px; margin: 0; }
 .list-filters .field:has(input[type=search]) { flex: 2; }
-.list-filters > a { padding-block: 8px; font-size: 13px; }
+.list-filters > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
 
 .inbox-item, .repository-list-link, :is(.mr-list, .team-repository-list, .run-list, .event-list) > li {
   padding-block: 16px;
@@ -326,8 +328,11 @@
 .record-meta time { margin-left: auto; }
 .pagination { display: flex; justify-content: space-between; gap: 16px; margin: 20px 0; }
 @media (max-width: 700px) {
-  .list-filters { align-items: stretch; }
+  .list-filters { align-items: center; }
   .list-filters .field { flex-basis: 100%; }
+}
+@media (max-width: 600px) {
+  .list-filters > a { min-height: 44px; justify-self: start; }
 }
 
 .inbox-list { list-style: none; padding: 0; margin: 0 0 24px; }

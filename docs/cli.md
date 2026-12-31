@@ -70,6 +70,37 @@ moon -C moonhub_diff_protocol test --target wasm --strip --deny-warn
 node scripts/cli-wasm-smoke.cjs
 ```
 
+### Interactive Device Code login (RFC 8628)
+
+For interactive local, SSH, container or WSL sessions, sign in without creating
+or copying a token file manually:
+
+```sh
+moonhub auth login --server https://moonhub.example
+```
+
+By default, Device Code login requests least-privilege `read,write` permissions
+with a 30-day expiry. To request additional permissions or customize the expiry
+(1–90 days) and device label:
+
+```sh
+moonhub auth login --server https://moonhub.example \
+  --scopes read,write,execute \
+  --expires-days 14 \
+  --device-name workstation
+```
+
+The CLI prints a verification URL (`/-/device`) and an 8-character code
+(`XXXX-XXXX`). Open the URL in your browser, sign in if needed, review the
+client name, device label, requested permissions and lifetime, and click
+**Approve** (or **Deny**). The server never auto-approves on `GET` and enforces
+CSRF protection, the 20-token per-account quota and rate limits. Once approved,
+the server mints a standard `mh_...` access token stored in **Account > Access
+tokens** (`/-/settings/tokens`), and the CLI saves it to `auth.json` with the
+same atomic `0600` credential storage used by `--token-file`.
+
+### Token-file login and automation
+
 Create an access token in **Account menu > Access tokens** (`/-/settings/tokens`).
 Give it a name, permission and an expiry of 1–365 days (default 30). The secret
 is displayed only in the creation response; list pages never display it again.

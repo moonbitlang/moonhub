@@ -2,7 +2,7 @@
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
 const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
-const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88'];
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89'];
 async function main() {
   let db;
   try {
@@ -24,12 +24,17 @@ async function main() {
     // Verify every provider has stopped accepting tasks before switching Web.
     const unpaused = (await db.query(`SELECT COUNT(*) AS count FROM pipeline_provider WHERE revoked=FALSE AND paused=FALSE`)).rows[0].count;
     if (unpaused !== '0') throw new Error(`${unpaused} providers still accepting tasks`);
-    const workers = (await db.query("SELECT w.state, w.provider_id, p.paused, p.revoked, p.config_revision, p.applied_revision FROM pipeline_worker w LEFT JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.state NOT IN ('drained','failed')")).rows;
+    const workers = (await db.query("SELECT w.state, w.provider_id, w.applied_revision AS worker_applied_revision, p.paused, p.revoked, p.config_revision, p.applied_revision FROM pipeline_worker w LEFT JOIN pipeline_provider p ON p.id=w.provider_id WHERE w.state NOT IN ('drained','failed')")).rows;
     const unsafe = workers.filter(worker => {
-      if (provider && worker.provider_id === provider.id) return !allowIdle || worker.state === 'busy';
+      if (provider && worker.provider_id === provider.id) {
+        return !allowIdle || worker.state === 'busy' ||
+          (worker.state === 'ready' && worker.worker_applied_revision !== worker.config_revision);
+      }
       // Other controllers are unchanged. Only a paused, fully configured idle
       // worker has acknowledged cleanup and can safely survive the Web switch.
-      return (!provider && !allowIdle) || worker.state !== 'ready' || !worker.paused || worker.revoked || worker.config_revision !== worker.applied_revision;
+      return (!provider && !allowIdle) || worker.state !== 'ready' || !worker.paused || worker.revoked ||
+        worker.config_revision !== worker.applied_revision ||
+        worker.worker_applied_revision !== worker.config_revision;
     }).length;
     if (unsafe) throw new Error(`${unsafe} workers still cleaning up or needing drain`);
     await db.query('COMMIT');

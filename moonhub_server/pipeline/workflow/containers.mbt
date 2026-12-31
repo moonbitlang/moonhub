@@ -18,6 +18,13 @@ fn parse_container(
     raise InvalidWorkflow("invalid container image")
   }
   let env = yaml_to_string_map(fields.get("env"), ctx + ".env")
+  for key, _ in env {
+    guard @protocol.valid_container_env_name(key) else {
+      raise InvalidWorkflow(
+        "\{ctx}.env.\{key}: reserved container variable name",
+      )
+    }
+  }
   let templates = [image]
   templates.append(env.values().collect())
   for text in templates {

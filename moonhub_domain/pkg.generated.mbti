@@ -18,11 +18,19 @@ pub const PUBLIC_ASSETS_OWNER : String = "assets"
 
 pub fn attachment_byte_limit(String) -> Int32
 
+pub let default_per_page : Int64
+
 pub let email_delivery_error_message : String
+
+pub let fixed_page_size : Int64
 
 pub let internal_error_message : String
 
 pub fn is_supported_image(String) -> Bool
+
+pub let max_page : Int64
+
+pub let max_per_page : Int64
 
 pub let merge_error_message : String
 
@@ -30,7 +38,13 @@ pub fn normalize_email(String) -> String
 
 pub fn parse_repo_name(StringView) -> RepoId raise
 
+pub fn parse_ssh_endpoint(String, String) -> (String, UInt16) raise AppError
+
+pub fn parse_ssh_port(String) -> UInt16?
+
 pub fn parse_transport_repo(String) -> RepoId raise
+
+pub fn preview_ssh_clone_url(String, String) -> String
 
 pub fn public_merge_block_reason(String) -> String
 
@@ -60,7 +74,13 @@ pub fn valid_repo_path(String) -> Bool
 
 pub fn valid_segment(String) -> Bool
 
+pub fn valid_ssh_host(String) -> Bool
+
 pub fn valid_team_invite_role(String) -> Bool
+
+pub fn valid_workflow_filename(StringView) -> Bool
+
+pub fn valid_workflow_path(String) -> Bool
 
 // Errors
 pub(all) suberror AppError {

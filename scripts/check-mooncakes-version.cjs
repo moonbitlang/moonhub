@@ -194,7 +194,9 @@ if (require.main === module) {
 module.exports = {
   archiveContentsMatch,
   checkMooncakesVersion,
+  compareVersions,
   modules,
   moduleVersion,
+  parseVersion,
   publishedPackageMatches,
 };

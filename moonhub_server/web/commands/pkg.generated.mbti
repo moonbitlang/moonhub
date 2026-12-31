@@ -24,6 +24,8 @@ pub async fn create_repository(@database.Database, String, @moonhub_domain.Curre
 
 pub fn[T : @json.FromJson] decode(Map[String, @json.Json]) -> T raise
 
+pub fn merge_action_permission(String) -> String
+
 pub async fn mr_commits(String, @gitops.Revision, @gitops.RevisionComparison, Int64) -> @v1.PageResponse[@v1.CommitSummary]
 
 pub async fn mr_range(String, @database.Database, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String?, String?, String?, String?) -> @gitops.Revision
@@ -63,6 +65,7 @@ pub(all) enum MergeOperation[InlineInput] {
   Draft(@v1.ChangeStatus)
   Ready(@v1.ChangeStatus)
 }
+pub fn[InlineInput] MergeOperation::required_permission(Self[InlineInput]) -> String
 
 pub(all) enum MergeResult {
   Updated(@hackwaly/moonhub_server/database/collaboration.MergeRequest)

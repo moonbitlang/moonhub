@@ -547,7 +547,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
             let json = request_json(
               req,
               ["version", "execution_id", "report"],
-              limit=4259840,
+              limit=@protocol.report_max_envelope_bytes,
             )
             let request : @protocol.ReportRequest = @json.from_json(json) catch {
               _ => raise @domain.BadRequest(message="invalid report request")

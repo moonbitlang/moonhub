@@ -82,19 +82,9 @@ fn selected_job_closure(
 ///|
 fn reusable_path(value : String) -> String raise InvalidWorkflow {
   guard value.strip_prefix("./.github/workflows/") is Some(name) &&
-    name.length() > 4 &&
     name.length() <= 200 &&
     !name.contains("..") &&
-    (name.has_suffix(".yml") || name.has_suffix(".yaml")) &&
-    name.get_char(0) is Some(first) &&
-    (first.is_ascii_alphabetic() || first.is_ascii_digit() || first == '_') &&
-    name
-    .iter()
-    .all(ch => {
-      ch.is_ascii_alphabetic() ||
-      ch.is_ascii_digit() ||
-      ['-', '_', '.'].contains(ch)
-    }) else {
+    @shared.valid_workflow_filename(name) else {
     raise InvalidWorkflow(
       "reusable workflows must use ./.github/workflows/FILE.yml at the caller commit",
     )

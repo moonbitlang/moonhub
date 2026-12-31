@@ -1,37 +1,8 @@
 const assert = require('node:assert/strict');
 const { appendFileSync, readFileSync } = require('node:fs');
+const { compareVersions, parseVersion } = require('./check-mooncakes-version.cjs');
 const skillName = 'moonhub';
 const skillOwner = 'hackwaly';
-
-function parseVersion(version) {
-  const pattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*))?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/;
-  const match = typeof version === 'string' && version.match(pattern);
-  assert.ok(match, `Invalid SemVer version ${JSON.stringify(version)}`);
-  const prerelease = match[4]?.split('.') ?? [];
-  assert.ok(!prerelease.some(part => /^0\d+$/.test(part)), `Invalid SemVer version ${version}`);
-  return { version, core: match.slice(1, 4).map(BigInt), prerelease };
-}
-
-function compareVersions(left, right) {
-  for (const [index, part] of left.core.entries()) {
-    if (part !== right.core[index]) return part < right.core[index] ? -1 : 1;
-  }
-
-  if (!left.prerelease.length || !right.prerelease.length) {
-    return Number(!left.prerelease.length) - Number(!right.prerelease.length);
-  }
-  for (let index = 0; index < Math.min(left.prerelease.length, right.prerelease.length); index++) {
-    const a = left.prerelease[index];
-    const b = right.prerelease[index];
-    if (a === b) continue;
-    const aNumeric = /^\d+$/.test(a);
-    const bNumeric = /^\d+$/.test(b);
-    if (aNumeric && bNumeric) return BigInt(a) < BigInt(b) ? -1 : 1;
-    if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
-    return a < b ? -1 : 1;
-  }
-  return left.prerelease.length - right.prerelease.length;
-}
 
 function currentVersion() {
   const version = readFileSync('skills/moonhub.version', 'utf8').trim();

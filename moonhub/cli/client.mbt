@@ -162,6 +162,51 @@ async fn exchange_api(
 }
 
 ///|
+async fn request_oauth_json(
+  server : String,
+  path : String,
+  body : Json,
+  allow_http~ : Bool = false,
+) -> (Int32, Json) {
+  let server = validate_server(server, allow_http)
+  guard path.has_prefix("/-/oauth/") &&
+    !path.contains("\r") &&
+    !path.contains("\n") else {
+    raise Invalid("invalid OAuth path")
+  }
+  let payload = @utf8.encode(body.stringify())
+  @async.with_timeout(
+    30000,
+    () => {
+      let client = @http.Client(server)
+      defer client.close()
+      let headers : @http.Headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+      }
+      client.request(@http.Post, path, extra_headers=headers)
+      client.write(payload)
+      let response = client.end_request()
+      let status = response.code
+      let success = status >= 200 && status < 300
+      guard @client_io.read_limited(client, RESPONSE_LIMIT_MIB * 1024 * 1024)
+        is Some(bytes) else {
+        if !success {
+          raise rejected_response(status, Json::null())
+        }
+        raise ResponseTooLarge(status)
+      }
+      let json = @json.parse(@utf8.decode(bytes), preserve_number_repr=true) catch {
+        _ if !success => raise rejected_response(status, Json::null())
+        _ => raise InvalidHttpResponse(status)
+      }
+      (status, json)
+    },
+    error=TimedOut,
+  )
+}
+
+///|
 fn rejected_response(status : Int32, body : Json) -> CliError {
   let fallback_code = match status {
     400 => "invalid_request"
@@ -169,7 +214,9 @@ fn rejected_response(status : Int32, body : Json) -> CliError {
     403 => "forbidden"
     404 => "not_found"
     409 => "conflict"
+    413 => "limit_exceeded"
     429 => "rate_limited"
+    503 => "service_unavailable"
     _ => "http_error"
   }
   let standard : @v1.ErrorResponse? = Some(decode_response(body)) catch {

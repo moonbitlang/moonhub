@@ -13,16 +13,16 @@ pub async fn Service::list_run_artifacts(
   public_run : @ids.PublicRunId,
   name~ : String = "",
   page~ : Int64 = 1L,
-  per_page~ : Int64 = 30L,
+  per_page~ : Int64 = @domain.default_per_page,
 ) -> ArtifactPage {
   let actor = coordinator.authenticate_job_api(token, repo, ActionsRead)
   let scope = @repository.repository_scope(self.pool, actor, repo)
   @repository.authorize_repository(self.pool, actor, repo, Read)
   guard name.length() <= 255 &&
     page >= 1L &&
-    page <= 100000L &&
+    page <= @domain.max_page &&
     per_page >= 1L &&
-    per_page <= 100L else {
+    per_page <= @domain.max_per_page else {
     raise @domain.BadRequest(message="invalid artifact query")
   }
   guard @queries.latest_run(self.pool, scope.id, public_run) is Some(run_id) else {

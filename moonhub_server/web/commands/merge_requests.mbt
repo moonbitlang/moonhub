@@ -35,6 +35,26 @@ pub async fn mr_range(
 pub type MergeAction = MergeOperation[@v1.InlineComment]
 
 ///|
+pub fn[InlineInput] MergeOperation::required_permission(
+  self : MergeOperation[InlineInput],
+) -> String {
+  match self {
+    Merge(_) | Jump(_) => "merge"
+    ApproveChecks(_) => "execute"
+    _ => "write"
+  }
+}
+
+///|
+pub fn merge_action_permission(action : String) -> String {
+  match action {
+    "merge" | "jump-queue" => "merge"
+    "approve-checks" => "execute"
+    _ => "write"
+  }
+}
+
+///|
 pub(all) enum MergeOperation[InlineInput] {
   Comment(@v1.MergeComment)
   Inline(InlineInput)
@@ -230,11 +250,7 @@ async fn apply_mr_change(
     Draft(x) => Draft(x)
     Ready(x) => Ready(x)
   }
-  let permission = match action {
-    Merge(_) | Jump(_) => "merge"
-    ApproveChecks(_) => "execute"
-    _ => "write"
-  }
+  let permission = action.required_permission()
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     let actor = @identity.authenticate_access_token(pool, token, permission)
     let mr = @collaboration.require_merge_request(pool, scope, id)

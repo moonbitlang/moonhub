@@ -111,6 +111,18 @@ pub impl @json.FromJson for Count with fn from_json(json, path) {
 }
 
 ///|
+pub let max_page : Int64 = @core.MAX_PAGE
+
+///|
+pub let max_per_page : Int64 = @core.MAX_PER_PAGE
+
+///|
+pub let default_per_page : Int64 = @core.DEFAULT_PER_PAGE
+
+///|
+pub let fixed_page_size : Int64 = @core.FIXED_PAGE_SIZE
+
+///|
 #derive(Eq, Debug)
 pub struct Page(Int64)
 
@@ -121,7 +133,7 @@ pub impl ToJson for Page with fn to_json(self) {
 
 ///|
 pub fn Page::new(n : Int64) -> Page raise Failure {
-  guard n >= 1L && n <= 100000L else { raise Failure::Failure("invalid Page") }
+  guard n >= 1L && n <= max_page else { raise Failure::Failure("invalid Page") }
   Page(n)
 }
 

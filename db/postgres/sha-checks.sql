@@ -242,6 +242,17 @@ BEGIN
 END;
 $$;
 
+-- Keep upgraded schemas aligned with the collaboration_access-based admission view.
+CREATE OR REPLACE VIEW pipeline_deployment_admission AS
+ SELECT d.job_id FROM pipeline_job_deployment d JOIN repository_deployment_environment e ON e.id=d.environment_id JOIN pipeline_job j ON j.id=d.job_id JOIN pipeline_current_run r ON r.id=j.run_id
+ WHERE d.state='approved' AND d.policy_version=e.version AND e.repository_id=r.repository_id
+ AND (jsonb_array_length(e.reviewers_json::jsonb)=0 OR EXISTS (
+   SELECT 1 FROM pipeline_deployment_review v
+   JOIN collaboration_access access ON access.repository_id=r.repository_id AND access.user_id=v.actor_id AND access.contributor
+   WHERE v.job_id=d.job_id AND v.environment_id=e.id AND v.policy_version=e.version AND v.decision='approved'
+     AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(e.reviewers_json::jsonb) reviewer WHERE reviewer.value=v.actor_id::text)
+ ));
+
 -- A loose rule can explicitly link an existing source push when the workflow
 -- has no pull_request trigger. Only attempts of that same push are eligible.
 CREATE VIEW merge_check_result AS
@@ -254,7 +265,7 @@ SELECT c.id, c.merge_request_id, c.generation, c.range_activity_id, c.head_sha, 
 FROM merge_check c
 LEFT JOIN LATERAL (
   SELECT r.number, r.status, r.conclusion, r.commit_sha
-  FROM pipeline_run r
+  FROM pipeline_current_run r
   WHERE c.head_run_id IS NOT NULL AND COALESCE(r.public_run_id, r.id) = c.head_run_id
     AND r.workflow_path = c.workflow_path AND r.commit_sha = c.head_sha
     AND r.merge_check_id IS NULL AND r.merge_group_id IS NULL

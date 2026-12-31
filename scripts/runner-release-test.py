@@ -1011,7 +1011,7 @@ class RolloutTest(unittest.TestCase):
         script = """
           const { spawnSync } = require('node:child_process');
           const fs = require('node:fs');
-          const { createTestDatabase, PostgresFixture } = require('./scripts/fixtures/postgres.cjs');
+          const { bootstrapCurrentSchema, createTestDatabase, PostgresFixture } = require('./scripts/fixtures/postgres.cjs');
           const config = createTestDatabase();
           const db = new PostgresFixture(config);
           const assert = require('node:assert/strict');
@@ -1022,44 +1022,38 @@ class RolloutTest(unittest.TestCase):
             if (result.status !== 0) throw new Error(result.stderr || String(result.error));
             return JSON.parse(result.stdout);
           }
-          db.query(`CREATE TABLE moonhub_schema(version bigint PRIMARY KEY); INSERT INTO moonhub_schema VALUES(85);
-            CREATE TABLE pipeline_provider(id BIGINT PRIMARY KEY, name TEXT, mode TEXT, paused BOOLEAN,
-            config_json TEXT, config_revision INTEGER, observed_revision INTEGER, applied_revision INTEGER,
-            control_status TEXT, controller_until_ms BIGINT, revoked BOOLEAN, repository_scope TEXT);
-            INSERT INTO pipeline_provider VALUES (1,'linux','asg',true,'{}',6,6,5,'pending',${Date.now() + 60000},false,'all');
-            INSERT INTO pipeline_provider VALUES (2,'windows','asg',false,'{"execution_mode":"windows-vm"}',1,1,1,'applied',0,false,'all');
-            INSERT INTO pipeline_provider VALUES (3,'macos','asg',false,'{"execution_mode":"macos-vm"}',1,1,1,'applied',0,false,'all');
-            CREATE TABLE pipeline_provider_repository(provider_id INTEGER, repository_id INTEGER);
-            CREATE TABLE team(id INTEGER, name_key TEXT);
-            INSERT INTO team VALUES (1,'ops');
-            CREATE TABLE repository(id INTEGER, team_id INTEGER, name TEXT, ready BOOLEAN);
-            INSERT INTO repository VALUES (1,1,'checkout',true);
-            CREATE TABLE pipeline_runner_group(id INTEGER, name TEXT);
-            INSERT INTO pipeline_runner_group VALUES (1,'linux');
-            CREATE TABLE pipeline_runner_group_repository(group_id INTEGER, repository_id INTEGER);
-            INSERT INTO pipeline_runner_group_repository VALUES (1,1);
-            CREATE TABLE pipeline_runner_group_provider(group_id INTEGER, provider_id INTEGER);
-            INSERT INTO pipeline_runner_group_provider VALUES (1,1);
-            CREATE TABLE pipeline_run(id INTEGER, repository_id INTEGER, number INTEGER, commit_sha TEXT);
-            INSERT INTO pipeline_run VALUES (1,1,10,'${'a'.repeat(40)}');
-            CREATE TABLE pipeline_job(id INTEGER, run_id INTEGER, job_key TEXT);
-            INSERT INTO pipeline_job VALUES (1,1,'linux');
-            CREATE TABLE pipeline_job_attempt(id INTEGER, job_id INTEGER, provider_id INTEGER, conclusion TEXT, worker_id INTEGER, status TEXT DEFAULT 'running');
-            INSERT INTO pipeline_job_attempt VALUES (1,1,1,'success',1);
-            CREATE TABLE pipeline_worker(id INTEGER, worker_key TEXT);
-            INSERT INTO pipeline_worker VALUES (1,'i-aaaaaaaaaaaaaaaaa');
-            CREATE TABLE pipeline_job_environment(job_id INTEGER, environment_json TEXT);
-            CREATE TABLE pipeline_step(attempt_id INTEGER, step_id TEXT, state TEXT);
-            INSERT INTO pipeline_step VALUES (1,'checkout','success'),(1,'verify-head','skipped');`);
+          const currentVersion = bootstrapCurrentSchema(db);
+          db.query(`UPDATE moonhub_schema SET version=84;
+            INSERT INTO "user"(id, name_key, display_name, password_hash) VALUES (1, 'ops-user', 'Ops', 'hash');
+            INSERT INTO team(id, name_key, display_name, kind) VALUES (1, 'ops', 'Ops', 'org');
+            INSERT INTO repository(id, team_id, name, ready) VALUES (1, 1, 'checkout', true);
+            INSERT INTO pipeline_provider(id, name, token_hash, mode, paused, config_json, config_revision, observed_revision, applied_revision, control_status, controller_until_ms, revoked, repository_scope)
+            VALUES
+              (1, 'linux', 'tok-1', 'asg', true, '{}', 6, 6, 5, 'pending', ${Date.now() + 60000}, false, 'all'),
+              (2, 'windows', 'tok-2', 'asg', false, '{"execution_mode":"windows-vm"}', 1, 1, 1, 'applied', 0, false, 'all'),
+              (3, 'macos', 'tok-3', 'asg', false, '{"execution_mode":"macos-vm"}', 1, 1, 1, 'applied', 0, false, 'all');
+            INSERT INTO pipeline_runner_group(id, name) VALUES (1, 'linux');
+            INSERT INTO pipeline_runner_group_repository(group_id, repository_id) VALUES (1, 1);
+            INSERT INTO pipeline_runner_group_provider(group_id, provider_id) VALUES (1, 1);
+            INSERT INTO pipeline_run(id, repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, status)
+            VALUES (1, 1, 10, 1, '.moonhub/workflows/ci.yml', 'CI', 'main', '${'a'.repeat(40)}', 'refs/moonhub/runs/1', 10, '', '{}', 'running');
+            INSERT INTO pipeline_job(id, run_id, job_key, ordinal, status) VALUES (1, 1, 'linux', 0, 'running');
+            INSERT INTO pipeline_worker(id, provider_id, worker_key, token_hash, state, applied_revision, last_seen_ms, idle_since_ms)
+            VALUES (1, 1, 'i-aaaaaaaaaaaaaaaaa', 'wtok-1', 'ready', 6, ${Date.now()}, ${Date.now()});
+            INSERT INTO pipeline_job_attempt(id, job_id, number, status, conclusion, finished_at, provider_id, worker_id)
+            VALUES (1, 1, 1, 'completed', 'success', '2026-01-01 00:00:00', 1, 1);
+            INSERT INTO pipeline_step(attempt_id, step_id, ordinal, state)
+            VALUES (1, 'checkout', 0, 'success'), (1, 'verify-head', 1, 'skipped');`);
           (async () => {
             const providers = [{id:'1',name:'linux',revision:'6',paused:1,config:{}}];
             const resume = {operation:'resume',providers};
             await assert.rejects(runnerState(resume), /configuration changed/);
-            assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, true);
-            db.query("UPDATE pipeline_provider SET applied_revision=6,control_status='applied'");
-            db.query('UPDATE moonhub_schema SET version=87');
+            assert.equal(db.query('SELECT paused FROM pipeline_provider WHERE id=1').rows[0].paused, true);
+            db.query("UPDATE pipeline_provider SET applied_revision=6,control_status='applied' WHERE id=1");
+            await runnerState({operation:'state',providers:[{id:'1'}]});
+            db.query('UPDATE moonhub_schema SET version=$1', [currentVersion]);
             await runnerState(resume);
-            assert.equal(db.query('SELECT paused FROM pipeline_provider').rows[0].paused, false);
+            assert.equal(db.query('SELECT paused FROM pipeline_provider WHERE id=1').rows[0].paused, false);
             const targets = {operation:'release-targets', owner:'ops', repo:'checkout', providers, targets:[{id:'1',group:'linux'}]};
             await assert.rejects(runnerState(targets), /missing from the release policy: windows/);
             targets.providers.push({id:'2'});
@@ -1080,7 +1074,7 @@ class RolloutTest(unittest.TestCase):
             db.query("UPDATE pipeline_step SET state='success' WHERE step_id='verify-head'");
             assert.equal((await runnerState(attempt)).checked_out, true);
             await assert.rejects(runnerState({...attempt, commit:'b'.repeat(40)}), /exactly one canary attempt/);
-          db.query("UPDATE pipeline_job_attempt SET conclusion=NULL,status='running' WHERE id=1; UPDATE pipeline_provider SET paused=false WHERE id=1");
+            db.query("UPDATE pipeline_job_attempt SET conclusion=NULL,finished_at=NULL,status='running' WHERE id=1; UPDATE pipeline_provider SET paused=false WHERE id=1");
             const activeProvider = {id:'1',name:'linux',mode:'asg',revision:'6',paused:0,config:{}};
             await assert.rejects(runnerState({operation:'change',providers:[{...activeProvider,changes:{template_version:'7'}}]}), /Pause linux/);
             db.query('UPDATE pipeline_provider SET paused=true WHERE id=1');
@@ -1090,7 +1084,7 @@ class RolloutTest(unittest.TestCase):
             activeProvider.paused = 0;
             await runnerState({operation:'roll',providers:[{...activeProvider,changes:{template_version:'7'}}]});
             assert.equal(db.query('SELECT paused FROM pipeline_provider WHERE id=1').rows[0].paused, false);
-            assert.equal(db.query('SELECT config_revision FROM pipeline_provider WHERE id=1').rows[0].config_revision, 7);
+            assert.equal(db.query('SELECT config_revision FROM pipeline_provider WHERE id=1').rows[0].config_revision, '7');
           })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => db.close());
         """
         result = subprocess.run(['node', '--no-warnings', '-e', script], cwd=production.ROOT.parent,

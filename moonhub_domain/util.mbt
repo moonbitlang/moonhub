@@ -1,4 +1,26 @@
 ///|
+pub let max_page : Int64 = @shared.MAX_PAGE
+
+///|
+pub let max_per_page : Int64 = @shared.MAX_PER_PAGE
+
+///|
+pub let default_per_page : Int64 = @shared.DEFAULT_PER_PAGE
+
+///|
+pub let fixed_page_size : Int64 = @shared.FIXED_PAGE_SIZE
+
+///|
+pub fn valid_workflow_filename(name : StringView) -> Bool {
+  @shared.valid_workflow_filename(name)
+}
+
+///|
+pub fn valid_workflow_path(path : String) -> Bool {
+  @shared.valid_workflow_path(path)
+}
+
+///|
 pub fn trim_trailing_slash(path : String) -> String {
   let mut out = path
   while out.length() > 1 && out.has_suffix("/") {

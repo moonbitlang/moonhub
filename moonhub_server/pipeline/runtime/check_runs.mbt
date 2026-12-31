@@ -168,7 +168,7 @@ pub async fn check_runs(
   repo : @domain.RepoId,
   sha : String,
   page~ : Int64 = 1L,
-  per_page~ : Int64 = 30L,
+  per_page~ : Int64 = @domain.default_per_page,
 ) -> CheckRunPage {
   let scope = @repository.repository_scope(pool, actor, repo)
   @repository.authorize_repository(pool, actor, repo, Read)
@@ -178,9 +178,9 @@ pub async fn check_runs(
     is Some(_)
   guard valid_sha &&
     page >= 1L &&
-    page <= 100000L &&
+    page <= @domain.max_page &&
     per_page >= 1L &&
-    per_page <= 100L else {
+    per_page <= @domain.max_per_page else {
     raise @domain.BadRequest(message="invalid check query")
   }
   @queries.check_runs(pool, scope.id, sha, page, per_page)

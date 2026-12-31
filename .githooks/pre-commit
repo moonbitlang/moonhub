@@ -38,14 +38,20 @@ if [ -z "$pin" ] || [ "$actual" != "v$pin" ]; then
   exit 1
 fi
 
+modules=$(node -p "require('./scripts/workspace-modules.cjs').directories.join(' ')")
+if [ -z "$modules" ]; then
+  printf '%s\n' 'pre-commit: failed to read workspace modules from scripts/workspace-modules.cjs.' >&2
+  exit 1
+fi
+
 printf '%s\n' 'pre-commit: checking all workspace modules'
-for module in moonhub_server moonhub moonhub_shared_types moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+for module in $modules; do
   moon -C "$module" check --deny-warn
 done
 printf '%s\n' 'pre-commit: moon fmt'
 moon fmt
 printf '%s\n' 'pre-commit: updating module interfaces'
-for module in moonhub_server moonhub moonhub_shared_types moonhub_domain moonhub_api moonhub_diff_protocol moonhub_io moonhub_runner moonhub_runner_runtime moonhub_runner_protocol; do
+for module in $modules; do
   moon -C "$module" info
 done
 

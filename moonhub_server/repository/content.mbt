@@ -148,7 +148,7 @@ pub async fn read_repository_content(
 
 ///|
 fn content_offset(page : Int64) -> Int32 raise {
-  guard page > 0L && page <= 100000L else {
+  guard page > 0L && page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid page")
   }
   (page.to_int() - 1) * CONTENT_PAGE_SIZE

@@ -381,14 +381,11 @@ pub async fn review_access(
 ) -> Unit? {
   let sql =
     // language = SQL
-    #|SELECT u.id
-    #|FROM "user" AS u
-    #|JOIN repository AS r ON r.id = $1
-    #|LEFT JOIN team_member AS tm ON tm.team_id = r.team_id
-    #|  AND tm.user_id = u.id
-    #|WHERE u.id = $2
-    #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))
+    #|SELECT user_id
+    #|FROM collaboration_access
+    #|WHERE repository_id = $1
+    #|  AND user_id = $2
+    #|  AND contributor
   tx.query_opt(sql, params=[repository_id.0, actor_id.0]).map(_ => ())
 }
 

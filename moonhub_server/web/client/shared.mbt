@@ -64,3 +64,9 @@ pub fn semantic_display_order(
 pub fn reorder_notice() -> String {
   @diff_protocol.reorder_notice
 }
+
+///|
+#export_name("previewSshCloneUrl")
+pub fn preview_ssh_clone_url(host : String, port : String) -> String {
+  @domain.preview_ssh_clone_url(host, port)
+}

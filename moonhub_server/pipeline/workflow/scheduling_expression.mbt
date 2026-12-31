@@ -324,7 +324,7 @@ fn ScheduleExpr::evaluate(
               _ => {
                 let order = match (left, right) {
                   (String(a), String(b)) =>
-                    Some(a.to_lower().compare(b.to_lower()))
+                    Some(compare_ordinal_ignore_case(a, b))
                   _ =>
                     match (schedule_number(left), schedule_number(right)) {
                       (Some(a), Some(b)) if !a.is_nan() && !b.is_nan() =>
@@ -595,6 +595,46 @@ fn schedule_equal(left : Json, right : Json) -> Bool {
         _ => left == right
       }
   }
+}
+
+///|
+// Match GitHub Actions / .NET OrdinalIgnoreCase (and runner expression.mjs):
+// uppercase code-point comparison, excluding dotless i and long s.
+fn ordinal_uppercase(ch : Char) -> Int32 {
+  let code = ch.to_int()
+  if code == 0x0131 || code == 0x017f {
+    return code
+  }
+  if code >= 0x1f80 && code <= 0x1fa7 && (code & 0xf) < 8 {
+    return code + 8
+  }
+  if code == 0x1fb3 || code == 0x1fc3 || code == 0x1ff3 {
+    return code + 9
+  }
+  let upper = ch.to_string().to_upper()
+  let chars = upper.to_array()
+  if chars.length() == 1 {
+    chars[0].to_int()
+  } else {
+    code
+  }
+}
+
+///|
+fn compare_ordinal_ignore_case(left : String, right : String) -> Int32 {
+  let a = left.to_array()
+  let b = right.to_array()
+  let n = Int32::min(a.length(), b.length())
+  for i = 0; i < n; i = i + 1 {
+    if a[i] == b[i] {
+      continue
+    }
+    let diff = ordinal_uppercase(a[i]) - ordinal_uppercase(b[i])
+    if diff != 0 {
+      return diff
+    }
+  }
+  a.length() - b.length()
 }
 
 ///|

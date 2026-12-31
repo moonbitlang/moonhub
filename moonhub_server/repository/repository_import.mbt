@@ -47,25 +47,6 @@ pub fn repo_import_config_from_env() -> RepoImportConfig? raise {
 }
 
 ///|
-fn valid_ssh_host(host : String) -> Bool {
-  guard !host.is_empty() && host.length() <= 253 else { return false }
-  for label in host.split(".") {
-    guard !label.is_empty() &&
-      label.length() <= 63 &&
-      !label.has_prefix("-") &&
-      !label.has_suffix("-") else {
-      return false
-    }
-    for ch in label {
-      guard ch.is_ascii_alphabetic() || ch.is_ascii_digit() || ch == '-' else {
-        return false
-      }
-    }
-  }
-  true
-}
-
-///|
 fn parse_ssh_import_source(value : String) -> SshImportSource raise {
   guard !value.is_empty() && value.length() <= 2048 else {
     raise @domain.BadRequest(message="invalid SSH source URL")

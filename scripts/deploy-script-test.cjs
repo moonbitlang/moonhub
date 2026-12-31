@@ -7,8 +7,72 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash, generateKeyPairSync } = require('node:crypto');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
+const { directories: workspaceModules } = require('./workspace-modules.cjs');
 
 const oidcProbe = path.join(__dirname, '../deploy/verify-workflow-oidc.cjs');
+
+test('compose, recovery, example env files and server config share consistent env vars and defaults', () => {
+  const repoRoot = path.resolve(__dirname, '..');
+  const read = rel => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+  const compose = read('compose.yaml');
+  const recovery = read('deploy/recovery.sh');
+  const dotEnv = read('.env.example');
+  const prodEnv = read('deploy/production.env.example');
+  const prodSh = read('deploy/production.sh');
+  const diffConfig = read('moonhub_server/web/diff_config.mbt');
+  const diffDocs = read('docs/moondiff.md');
+
+  // Every interpolated MOONHUB_* env var passed to web or ssh in compose.yaml must be preserved by recovery.sh.
+  const serviceSections = [
+    ['web', compose.split('\n  web:\n')[1].split('\n  ssh:\n')[0]],
+    ['ssh', compose.split('\n  ssh:\n')[1].split('\nvolumes:\n')[0]],
+  ];
+  for (const [service, block] of serviceSections) {
+    const envSection = block.split('\n    environment:\n')[1].split(/\n    [a-z_]+:/)[0];
+    const vars = [...envSection.matchAll(/^\s+(MOONHUB_[A-Z0-9_]+):\s*\$\{/gm)].map(m => m[1]);
+    assert.ok(vars.length > 0, `expected interpolated MOONHUB_* env vars in compose.yaml ${service} service`);
+    for (const key of vars) {
+      assert.ok(
+        recovery.includes(`env("${service}"; "${key}")`),
+        `deploy/recovery.sh upgrade.env must preserve ${service} env var ${key}`,
+      );
+    }
+  }
+
+  // Structured diff defaults must agree across server code, compose.yaml, example env files, and docs.
+  const serverConcurrency = diffConfig.match(/env_value\("MOONHUB_DIFF_CONCURRENCY"\)\.unwrap_or\("(\d+)"\)/)?.[1];
+  const serverDeadline = diffConfig.match(/env_value\("MOONHUB_DIFF_DEADLINE_MS"\)\.unwrap_or\("(\d+)"\)/)?.[1];
+  assert.ok(serverConcurrency && serverDeadline, 'failed to parse diff_config.mbt defaults');
+  assert.ok(compose.includes(`MOONHUB_DIFF_CONCURRENCY: \${MOONHUB_DIFF_CONCURRENCY:-${serverConcurrency}}`));
+  assert.ok(compose.includes(`MOONHUB_DIFF_DEADLINE_MS: \${MOONHUB_DIFF_DEADLINE_MS:-${serverDeadline}}`));
+  assert.ok(dotEnv.includes(`MOONHUB_DIFF_CONCURRENCY=${serverConcurrency}`));
+  assert.ok(dotEnv.includes(`MOONHUB_DIFF_DEADLINE_MS=${serverDeadline}`));
+  assert.ok(prodEnv.includes(`MOONHUB_DIFF_CONCURRENCY=${serverConcurrency}`));
+  assert.ok(prodEnv.includes(`MOONHUB_DIFF_DEADLINE_MS=${serverDeadline}`));
+  assert.ok(diffDocs.includes(`| \`MOONHUB_DIFF_CONCURRENCY\` | ${serverConcurrency} `), 'docs/moondiff.md MOONHUB_DIFF_CONCURRENCY default drifted');
+  assert.ok(diffDocs.includes(`| \`MOONHUB_DIFF_DEADLINE_MS\` | ${serverDeadline} `), 'docs/moondiff.md MOONHUB_DIFF_DEADLINE_MS default drifted');
+
+  const composeCache = compose.match(/MOONHUB_DIFF_CACHE_BYTES:\s*\$\{MOONHUB_DIFF_CACHE_BYTES-(\d+)\}/)?.[1];
+  assert.ok(composeCache, 'failed to parse compose.yaml MOONHUB_DIFF_CACHE_BYTES');
+  assert.ok(dotEnv.includes(`MOONHUB_DIFF_CACHE_BYTES=${composeCache}`));
+  assert.ok(prodEnv.includes(`MOONHUB_DIFF_CACHE_BYTES=${composeCache}`));
+  assert.ok(diffDocs.includes(`| \`MOONHUB_DIFF_CACHE_BYTES\` | ${composeCache} `), 'docs/moondiff.md MOONHUB_DIFF_CACHE_BYTES default drifted');
+
+  // Provider labels default in production.sh must match production.env.example.
+  const prodLabels = prodEnv.match(/^MOONHUB_PROVIDER_LABELS=(.+)$/m)?.[1];
+  assert.ok(prodLabels, 'missing MOONHUB_PROVIDER_LABELS in deploy/production.env.example');
+  assert.ok(prodSh.includes(`MOONHUB_PROVIDER_LABELS:-${prodLabels}`), 'deploy/production.sh MOONHUB_PROVIDER_LABELS default drifted');
+
+  // External tool pins must be sourced from runtime manifests rather than hardcoded in installers/scripts.
+  const macInstaller = read('deploy/macos/install-asg-host.sh');
+  const macRuntime = JSON.parse(read('deploy/macos/runtime.json'));
+  assert.ok(macInstaller.includes('runtime.json') && !macInstaller.includes(macRuntime.tart.version));
+  assert.ok(macRuntime.softnet.version_output.startsWith(`softnet ${macRuntime.softnet.version}-`));
+  const runnerRelease = read('deploy/runner_release.py');
+  const winRuntime = JSON.parse(read('deploy/windows/runtime.json'));
+  assert.ok(winRuntime.aws_cli?.version && winRuntime.aws_cli?.url && winRuntime.aws_cli?.sha256);
+  assert.ok(runnerRelease.includes('windows/runtime.json') && !runnerRelease.includes(winRuntime.aws_cli.sha256));
+});
 
 test('OIDC deployment checks the current and previous public keys', async () => {
   const current = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -65,7 +129,7 @@ try {
   fs.copyFileSync(path.join(__dirname, '../deploy/upgrade-identity.cjs'), path.join(root, 'deploy/upgrade-identity.cjs'));
   for (const file of ['package.json', 'package-lock.json', 'recovery.sh', 'recovery.jq', 'base-image.sh', 'base.Dockerfile', 'configure-apt.sh', 'install-moonbit.sh', 'active-attempts.cjs', 'buildkitd.toml', 'compose.oidc.yaml', 'compose.storage.yaml', 'compose.storage-aws.yaml']) fs.copyFileSync(path.join(__dirname, '../deploy', file), path.join(root, 'deploy', file));
   for (const file of ['moon.work', '.dockerignore']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
-  for (const moduleDirectory of ['moonhub', 'moonhub_server', 'moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']) {
+  for (const moduleDirectory of workspaceModules) {
     fs.mkdirSync(path.join(root, moduleDirectory), { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', moduleDirectory, 'moon.mod'), path.join(root, moduleDirectory, 'moon.mod'));
   }
