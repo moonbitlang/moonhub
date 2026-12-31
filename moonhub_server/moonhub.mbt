@@ -186,7 +186,12 @@ async fn run_native_command(
       }
     "oidc-check" =>
       try {
-        ignore(@oidc.OidcIssuer::load(cli_value(options, "config")))
+        ignore(
+          @oidc.OidcIssuer::load(
+            cli_value(options, "config"),
+            node=@config.env_value("MOONHUB_OIDC_NODE").unwrap_or("node"),
+          ),
+        )
         println("Workflow OIDC configuration valid")
         0
       } catch {

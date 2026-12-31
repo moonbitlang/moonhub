@@ -1122,7 +1122,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const clear = () => {
       const body = form.elements.namedItem("body") as HTMLTextAreaElement | null;
       if (body?.dataset.imageUploadPending === "true") { body.dispatchEvent(new Event("markdown-upload-blocked")); return; }
-      for (const name of ["body", "path", "start_line", "end_line", "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests", "context_lines"]) {
+      for (const name of ["body", "path", "side", "start_line", "end_line", "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests", "context_lines"]) {
         const input = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null; if (input) input.value = "";
       }
       form.querySelector(".draft-notice")?.remove();
