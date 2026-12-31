@@ -1,6 +1,6 @@
 ///|
 pub async fn load_dotenv(path : String) -> Unit {
-  let text = @fs.read_file(path).text() catch { _ => return }
+  let text = @fs.read_text(path) catch { _ => return }
   for raw_line in text.split("\n") {
     let line = raw_line.trim()
     if line.is_empty() || line.has_prefix("#") {

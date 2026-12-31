@@ -3,7 +3,7 @@ async test "host initialization binds confirmation to its scanned key saved addr
   mirror_fixture((pool, root, actor, repo, config, _) => {
     let scanner = root + "/keyscan"
     let key = @test_support.test_ssh_public_key
-    @fs.write_file(
+    @fs.write_text(
       scanner,
       "#!/bin/sh\nprintf '%s\\n' 'source.example \{key}'\n",
       permission=0o700,
@@ -68,7 +68,7 @@ async test "host initialization binds confirmation to its scanned key saved addr
     } noraise {
       _ => fail("reused trust for a changed endpoint")
     }
-    @fs.write_file(
+    @fs.write_text(
       scanner,
       "#!/bin/sh\nprintf '%s\\n' '[source.example]:2222 \{key}'\n",
       permission=0o700,
@@ -98,7 +98,7 @@ async test "host initialization binds confirmation to its scanned key saved addr
         "wrong.example " + key,
         "",
       ] {
-      @fs.write_file(
+      @fs.write_text(
         scanner,
         "#!/bin/sh\nprintf '%s\\n' '\{output}'\n",
         permission=0o700,
@@ -138,7 +138,7 @@ async test "mirror host initialization and transfer reject private and metadata 
     let scanner = root + "/keyscan-ssrf"
     let invoked = root + "/keyscan-invoked"
     let key = @test_support.test_ssh_public_key
-    @fs.write_file(
+    @fs.write_text(
       scanner,
       "#!/bin/sh\ntouch '\{invoked}'\nprintf '%s\\n' \"$6 \{key}\"\n",
       permission=0o700,
@@ -177,7 +177,7 @@ async test "mirror host initialization and transfer reject private and metadata 
     // Verify sync_next_mirror also enforces the same SSRF guard before SSH push.
     let ssh_invoked = root + "/ssh-invoked"
     let blocked_ssh = root + "/blocked-mirror-ssh"
-    @fs.write_file(
+    @fs.write_text(
       blocked_ssh,
       "#!/bin/sh\ntouch '\{ssh_invoked}'\nexit 1\n",
       permission=0o700,
@@ -225,7 +225,7 @@ async test "mirror host initialization and transfer reject private and metadata 
       branch: None,
     })
     let allow_scanner = root + "/keyscan-allowed"
-    @fs.write_file(
+    @fs.write_text(
       allow_scanner,
       "#!/bin/sh\nprintf '%s\\n' '[127.0.0.1]:2222 \{key}'\n",
       permission=0o700,

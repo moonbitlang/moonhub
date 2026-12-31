@@ -27,20 +27,24 @@ async fn local_git(
   failure : String,
   timeout~ : Int32 = 5000,
 ) -> String {
-  let (status, stdout, _) = @async.with_timeout(
+  let result = @async.with_timeout(
     timeout,
     () => {
-      @process.collect_output("git", args, extra_env={
-        "GIT_TERMINAL_PROMPT": "0",
-      })
+      @process.run(
+        "git",
+        args,
+        extra_env={ "GIT_TERMINAL_PROMPT": "0" },
+        stdout=Collect,
+        stderr=Collect,
+      )
     },
     error=Invalid(failure),
   ) catch {
     err if @async.is_being_cancelled() => raise err
     _ => raise Invalid(failure)
   }
-  guard status == 0 else { raise Invalid(failure) }
-  stdout.text().trim_end(chars="\r\n").to_owned()
+  guard result.exit_code == 0 else { raise Invalid(failure) }
+  result.stdout_text().trim_end(chars="\r\n").to_owned()
 }
 
 ///|

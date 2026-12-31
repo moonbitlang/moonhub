@@ -9,12 +9,15 @@ async fn runner_tmpdir(prefix : String) -> String {
     }
   }
   let base = @fs.realpath("../_build/test-fixtures")
-  let (code, output) = @process.collect_output_merged("mktemp", [
-    "-d",
-    "\{base}/\{prefix}XXXXXX",
-  ])
-  assert_eq(code, 0, msg=output.text())
-  output.text().trim().to_owned()
+  let output_result = @process.run(
+    "mktemp",
+    ["-d", "\{base}/\{prefix}XXXXXX"],
+    stdout=Collect,
+    stderr=DuplicateStdout,
+  )
+  let code = output_result.exit_code
+  assert_eq(code, 0, msg=output_result.stdout_text())
+  output_result.stdout_text().trim().to_owned()
 }
 
 ///|
@@ -22,7 +25,7 @@ pub async fn with_runner_workspace(
   f : async (String, String, String) -> Unit,
 ) -> Unit {
   let root = runner_tmpdir("moonhub-runner-test-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let launcher = if @async.platform is Windows {
     "\{root}/step-launcher.exe"
   } else {
@@ -37,8 +40,14 @@ pub async fn with_runner_workspace(
   } else {
     compiler_args
   }
-  let (code, output) = @process.collect_output_merged("cc", compiler_args)
-  assert_eq(code, 0, msg=output.text())
+  let output_result = @process.run(
+    "cc",
+    compiler_args,
+    stdout=Collect,
+    stderr=DuplicateStdout,
+  )
+  let code = output_result.exit_code
+  assert_eq(code, 0, msg=output_result.stdout_text())
   let workspace = "\{root}/workspace"
   @fs.mkdir(workspace)
   f(root, launcher, workspace)

@@ -1,7 +1,7 @@
 ///|
 async test "team repository pages show the same ready public repositories to signed-out and signed-in non-members" {
   let root = @fs.tmpdir(prefix="moonhub-team-public-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   @page_test.with_test_app(namespace_module, repo_root=root, (
     port,
     pool,
@@ -73,18 +73,20 @@ async test "team repository pages show the same ready public repositories to sig
     )
 
     // SPA breadcrumb navigation for a signed-in non-member also succeeds with the filtered list.
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let spa_res = client.get("/workshop", extra_headers={
-      "Cookie": "\{bob.name}=\{bob.value}",
-      "Accept": "application/vnd.moonhub.page+json",
-    })
+    let spa_res = client
+      ..request(Get, "/workshop", extra_headers={
+        "Cookie": "\{bob.name}=\{bob.value}",
+        "Accept": "application/vnd.moonhub.page+json",
+      })
+      .end_request()
     assert_eq(spa_res.code, 200)
     assert_eq(
       spa_res.headers.get("content-type"),
       Some("application/vnd.moonhub.page+json"),
     )
-    let spa_body = client.read_all().text()
+    let spa_body = client.text.read_all()
     assert_true(spa_body.contains("/workshop/org-public"))
     assert_true(!spa_body.contains("/workshop/org-private"))
     assert_true(!spa_body.contains("/workshop/org-pending"))

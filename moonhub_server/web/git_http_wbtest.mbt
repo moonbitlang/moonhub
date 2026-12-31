@@ -19,19 +19,29 @@ async test "native Git clones and pushes over TLS with repository authorization 
         "private",
         false,
       )
-      let (clone_code, out) = @process.collect_output_merged("git", [
-        "clone",
-        "--bare",
-        "--no-hardlinks",
-        "--quiet",
-        git_dir,
-        root + "/alice/public.git",
-      ])
-      assert_eq(clone_code, 0, msg=out.text())
-      let (ref_code, out) = @process.collect_output_merged("git", [
-        "-C", git_dir, "update-ref", "refs/moonhub/private", "HEAD",
-      ])
-      assert_eq(ref_code, 0, msg=out.text())
+      let out_result = @process.run(
+        "git",
+        [
+          "clone",
+          "--bare",
+          "--no-hardlinks",
+          "--quiet",
+          git_dir,
+          root + "/alice/public.git",
+        ],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let clone_code = out_result.exit_code
+      assert_eq(clone_code, 0, msg=out_result.stdout_text())
+      let out_result = @process.run(
+        "git",
+        ["-C", git_dir, "update-ref", "refs/moonhub/private", "HEAD"],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let ref_code = out_result.exit_code
+      assert_eq(ref_code, 0, msg=out_result.stdout_text())
       @repository.set_pipeline_push_enabled(pool, root, alice, repo, true)
       @collaboration.save_branch_rule(
         pool,
@@ -66,9 +76,10 @@ async test "native Git clones and pushes over TLS with repository authorization 
       }
       @async.with_task_group(group => {
         let (stdin, writer) = @process.write_to_process()
+        defer stdin.close()
         defer writer.close()
         group.spawn_bg(() => {
-          writer.write(
+          writer.text.write(
             (
               {
                 "port": port,
@@ -81,13 +92,16 @@ async test "native Git clones and pushes over TLS with repository authorization 
           )
           writer.close()
         })
-        let (code, stdout, stderr) = @process.collect_output(
+        let stdout_result = @process.run(
           "node",
           ["../scripts/git-http-smoke.mjs"],
-          stdin~,
+          stdin=Shared(stdin),
+          stdout=Collect,
+          stderr=Collect,
         )
-        assert_eq(code, 0, msg=stderr.text())
-        assert_eq(stdout.text().trim().to_owned(), "GIT_HTTP_OK")
+        let code = stdout_result.exit_code
+        assert_eq(code, 0, msg=stdout_result.stderr_text())
+        assert_eq(stdout_result.stdout_text().trim().to_owned(), "GIT_HTTP_OK")
       })
       let events = @db_test.ref_events(pool, scope.id)
       assert_eq(events.length(), 1)

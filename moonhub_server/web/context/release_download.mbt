@@ -40,7 +40,12 @@ pub async fn[T] with_semaphore_timeout(
     timeout_ms,
     () => {
       sem.acquire()
+      // A simultaneous release can grant a cancelled waiter the permit.
+      // Record ownership before propagating cancellation out of with_timeout.
       acquired = true
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
     },
     error?=timeout_error,
   )

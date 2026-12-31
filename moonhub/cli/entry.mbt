@@ -43,7 +43,7 @@ async fn print_json_error(err : Error) -> Int32 {
     _ => ("request_failed", REQUEST_FAILED_MESSAGE, None, 1)
   }
   let payload = cli_error(code, message, status)
-  @stdio.stderr.write(payload.stringify() + "\n")
+  @stdio.stderr.text.write(payload.stringify() + "\n")
   exit_code
 }
 
@@ -147,52 +147,52 @@ async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
     err if @async.is_being_cancelled() => raise err
     err if json => print_json_error(err)
     Invalid(message) => {
-      @stdio.stderr.write("moonhub: \{message}\n")
+      @stdio.stderr.text.write("moonhub: \{message}\n")
       2
     }
     TokenWriteFailed(message) => {
-      @stdio.stderr.write("moonhub: \{message}\n")
+      @stdio.stderr.text.write("moonhub: \{message}\n")
       1
     }
     InvalidResponse | InvalidHttpResponse(_) => {
-      @stdio.stderr.write("moonhub: invalid API JSON response\n")
+      @stdio.stderr.text.write("moonhub: invalid API JSON response\n")
       1
     }
     ResponseTooLarge(_) => {
-      @stdio.stderr.write("moonhub: " + response_too_large_message + "\n")
+      @stdio.stderr.text.write("moonhub: " + response_too_large_message + "\n")
       1
     }
     TimedOut => {
-      @stdio.stderr.write("moonhub: " + TIMEOUT_MESSAGE + "\n")
+      @stdio.stderr.text.write("moonhub: " + TIMEOUT_MESSAGE + "\n")
       1
     }
     WatchTimedOut => {
-      @stdio.stderr.write("moonhub: " + WATCH_TIMEOUT_MESSAGE + "\n")
+      @stdio.stderr.text.write("moonhub: " + WATCH_TIMEOUT_MESSAGE + "\n")
       1
     }
     StaleWatch(_) => {
-      @stdio.stderr.write("moonhub: " + STALE_WATCH_MESSAGE + "\n")
+      @stdio.stderr.text.write("moonhub: " + STALE_WATCH_MESSAGE + "\n")
       1
     }
     Rejected(status, code, message) => {
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "moonhub: HTTP \{status}: \{terminal_text(message)}\n",
       )
       match status {
         401 =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "Token may be expired or revoked. Run auth setup --server SERVER, then auth login with a new token.\n",
           )
         403 =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "Check the token's read/write/execute/merge/ssh permission and your repository role. Run auth setup for details.\n",
           )
         404 =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "Check --server, the repository name and the resource number. Private resources may require additional repository access.\n",
           )
         _ if status == 409 || code == "stale_version" =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "Read the latest view/list --json, inspect the changes and retry with the observed SHA or concurrency fields.\n",
           )
         _ => ()
@@ -200,7 +200,7 @@ async fn report_error(json : Bool, run : async () -> Int32) -> Int32 {
       1
     }
     _ => {
-      @stdio.stderr.write("moonhub: " + REQUEST_FAILED_MESSAGE + "\n")
+      @stdio.stderr.text.write("moonhub: " + REQUEST_FAILED_MESSAGE + "\n")
       1
     }
   }

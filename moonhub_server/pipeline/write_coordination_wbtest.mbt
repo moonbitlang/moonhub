@@ -7,6 +7,7 @@ async fn race_writes(
   quota~ : Bool = false,
   independent? : async () -> Unit,
 ) -> Int32 {
+  let mut winner = 0
   @async.with_task_group(group => {
     let tasks = pool.with_transaction(tx => {
       hold(tx)
@@ -37,12 +38,9 @@ async fn race_writes(
     })
     let first = tasks[0].wait()
     assert_true(first != tasks[1].wait())
-    if first {
-      0
-    } else {
-      1
-    }
+    winner = if first { 0 } else { 1 }
   })
+  winner
 }
 
 ///|
@@ -280,15 +278,21 @@ async test "deployment claims skip policy changes and deletion while another rep
       )
       let build = c.runtime.claim(provider_secret, claim_request()).unwrap()
       ignore(complete_output_job(c, build, attempt_secret, Map([])))
-      let (code, output) = @process.collect_output_merged("git", [
-        "clone",
-        "--bare",
-        "--no-hardlinks",
-        "--quiet",
-        protocol_repo.git_dir(root),
-        other.git_dir(root),
-      ])
-      assert_eq(code, 0, msg=output.text())
+      let output_result = @process.run(
+        "git",
+        [
+          "clone",
+          "--bare",
+          "--no-hardlinks",
+          "--quiet",
+          protocol_repo.git_dir(root),
+          other.git_dir(root),
+        ],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let code = output_result.exit_code
+      assert_eq(code, 0, msg=output_result.stdout_text())
       ignore(
         @test_support.workflow_commit(
           other.git_dir(root),
@@ -593,6 +597,7 @@ async fn[A, B] ordered_writes(
   second : async () -> B,
   while_blocked? : async () -> Unit,
 ) -> (A, B) {
+  let mut result = None
   @async.with_task_group(group => {
     let (one, two) = pool.with_transaction(tx => {
       hold(tx)
@@ -611,8 +616,9 @@ async fn[A, B] ordered_writes(
         (one, two)
       })
     })
-    (one.wait(), two.wait())
+    result = Some((one.wait(), two.wait()))
   })
+  result.unwrap()
 }
 
 ///|

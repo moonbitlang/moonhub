@@ -45,7 +45,7 @@ async test "file breadcrumbs navigate ancestors at the selected revision and par
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
-      let port = server.addr.port()
+      let port = server.local_addr().port.to_int()
       for path in ["%2E%2E", "%FF", "%GG"] {
         let (response, _) = @http_test.http_get_path(
           port,
@@ -184,7 +184,7 @@ async test "large blob previews offer an exact download and disambiguate README 
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
-      let port = server.addr.port()
+      let port = server.local_addr().port.to_int()
       let (response, home) = @http_test.http_get_path(port, "/alice/demo")
       assert_eq(response.code, 200)
       let prefix = "/alice/demo/blob/\{head}"
@@ -202,9 +202,9 @@ async test "large blob previews offer an exact download and disambiguate README 
         assert_true(page.contains("href=\"\{path}?download=1\""))
         assert_false(page.contains("data-file-source"))
         assert_false(page.contains("data-copy-file"))
-        let client = @http.Client("http://127.0.0.1:\{port}")
+        let client = @http.ClientConnection("http://127.0.0.1:\{port}")
         defer client.close()
-        let response = client.get(path + "?download=1")
+        let response = client..request(Get, path + "?download=1").end_request()
         assert_eq(response.code, 200)
         assert_eq(
           response.headers.get("content-type"),
@@ -220,7 +220,7 @@ async test "large blob previews offer an exact download and disambiguate README 
           .unwrap()
           .has_prefix("attachment;"),
         )
-        assert_eq(client.read_all().binary(), @utf8.encode(expected))
+        assert_eq(client.read_all(), @utf8.encode(expected))
       }
     })
   })
@@ -273,7 +273,7 @@ async test "generated code links disambiguate a ref from a directory and show gi
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
-      let port = server.addr.port()
+      let port = server.local_addr().port.to_int()
       let (response, home) = @http_test.http_get_path(port, "/alice/demo")
       assert_eq(response.code, 200)
       assert_true(home.contains("href=\"/alice/demo/tree/\{head}/src\""))
@@ -385,7 +385,7 @@ async test "branch switching preserves existing directories explains root fallba
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
-      let port = server.addr.port()
+      let port = server.local_addr().port.to_int()
       let (response, src_page) = @http_test.http_get_path(
         port, "/alice/demo/tree/master/src",
       )
@@ -395,9 +395,11 @@ async test "branch switching preserves existing directories explains root fallba
           "href=\"/alice/demo?rev=feature/breadcrumbs&amp;path=src\"",
         ),
       )
-      let client = @http.Client("http://127.0.0.1:\{port}")
+      let client = @http.ClientConnection("http://127.0.0.1:\{port}")
       defer client.close()
-      let switched = client.get("/alice/demo?rev=feature/breadcrumbs&path=src")
+      let switched = client
+        ..request(Get, "/alice/demo?rev=feature/breadcrumbs&path=src")
+        .end_request()
       ignore(client.read_all())
       assert_eq(switched.code, 303)
       assert_eq(
@@ -413,9 +415,9 @@ async test "branch switching preserves existing directories explains root fallba
       assert_true(target_html.contains("&lt;name&gt;"))
 
       // Disambiguated branch vs tag with same name preserves directory.
-      let branch_ctx = client.get(
-        "/alice/demo?rev=refs/heads/feature/context&path=src",
-      )
+      let branch_ctx = client
+        ..request(Get, "/alice/demo?rev=refs/heads/feature/context&path=src")
+        .end_request()
       ignore(client.read_all())
       assert_eq(branch_ctx.code, 303)
       assert_eq(

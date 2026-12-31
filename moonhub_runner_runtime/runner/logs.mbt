@@ -69,25 +69,27 @@ async fn Runtime::stream_log(
   stream : String,
   drain_until : Ref[Int64],
 ) -> Unit {
+  // Bound each upload even if lossy UTF-8 decoding expands invalid bytes.
+  let buffer = FixedArray::make(1024, b'\x00')
   let mut tail = b""
   for ;; {
     if drain_until.val > 0L && monotonic_ms() >= drain_until.val {
       break
     }
-    let chunk = if @platform.windows() {
+    let count = if @platform.windows() {
       // The launcher Job Object closes every descendant's output handle when
       // the step stops. Avoid repeatedly cancelling overlapped pipe reads on
       // Windows; settle EOF after killing the process tree instead.
-      Some(reader.read_some(max_len=1024))
+      Some(reader.read_into(buffer.mut_view()))
     } else {
-      @async.with_timeout_opt(100, () => reader.read_some(max_len=1024))
+      @async.with_timeout_opt(100, () => reader.read_into(buffer.mut_view()))
     }
-    let chunk = match chunk {
+    let chunk = match count {
       None => continue
-      Some(None) => break
-      Some(Some(chunk)) => chunk
+      Some(0) => break
+      Some(n) => buffer[:n]
     }
-    let bytes = Bytes::from_array([..tail.to_array(), ..chunk.to_array()])
+    let bytes = tail + Bytes::from_array(chunk)
     let (text, rest) = decode_chunk(bytes)
     tail = rest
     self.upload(step_id, stream, text)

@@ -3,7 +3,7 @@ import {
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/ui" @web_ui,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/moonback",
 }
 

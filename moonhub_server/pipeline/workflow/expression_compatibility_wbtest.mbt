@@ -2,7 +2,7 @@
 async test "scheduler and runner share literal index fixtures" {
   let fixture : Map[String, Json] = @json.from_json(
     @json.parse(
-      @fs.read_file("pipeline/workflow/fixtures/expression-indexes.json").text(),
+      @fs.read_text("pipeline/workflow/fixtures/expression-indexes.json"),
     ),
   )
   let context : Map[String, Json] = @json.from_json(fixture["context"])

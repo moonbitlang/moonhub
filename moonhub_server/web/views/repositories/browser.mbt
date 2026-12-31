@@ -291,6 +291,9 @@ fn register_repo_browser(
         () => {
           blob_downloads.acquire()
           acquired = true
+          if @async.is_being_cancelled() {
+            @async.pause()
+          }
         },
         error=@domain.ServiceUnavailable(
           message="File downloads are temporarily busy. Please try again shortly.",

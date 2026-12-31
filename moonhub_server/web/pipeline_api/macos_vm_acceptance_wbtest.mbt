@@ -23,8 +23,8 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
       [repo],
     )
     let state = @fs.tmpdir(prefix="moonhub-macos-acceptance-")
-    defer @fs.rmdir(state, recursive=true)
-    @fs.write_file(state + "/registration", registration, permission=0o600)
+    defer @fs.remove(state, recursive=true)
+    @fs.write_text(state + "/registration", registration, permission=0o600)
     let binary = @fs.realpath(
       "../_build/native/debug/build/hackwaly/moonhub_runner/cmd/moonhub-runner/moonhub-runner.exe",
     )
@@ -55,12 +55,12 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
       let listener = @moonback.listen(host="0.0.0.0", port=0)
       let server = group.spawn(() => app.serve(listener))
       defer server.cancel()
-      let port = listener.addr.port().to_string()
+      let port = listener.local_addr().port.to_int().to_string()
       let log = @process.redirect_to_file(
         state + "/worker.log",
         permission=0o600,
       )
-      let input = @process.redirect_from_file("/dev/null")
+      defer log.close()
       let worker = @process.spawn(
         group,
         binary,
@@ -88,16 +88,16 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
           "--runner-image",
           image,
         ],
-        stdin=input,
-        stdout=log,
-        stderr=log,
+        stdin=Empty,
+        stdout=Shared(log),
+        stderr=Shared(log),
       )
       defer worker.cancel()
       async fn standby() -> @protocol.WorkerView {
         @async.with_timeout(240000, () => {
           for ;; {
             guard worker.try_wait() is None else {
-              fail(@fs.read_file(state + "/worker.log").text())
+              fail(@fs.read_text(state + "/worker.log"))
             }
             let control = coordinator.runtime.provider_control(
               admin,
@@ -195,7 +195,7 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
                   ),
                 )
               }
-              fail(@fs.read_file(state + "/worker.log").text())
+              fail(@fs.read_text(state + "/worker.log"))
             }
             @async.sleep(200)
           }
@@ -210,8 +210,7 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
           first_log.val.to_string(),
         )
       }
-      let credential = @fs.read_file(state + "/controller/provider-token")
-        .text()
+      let credential = @fs.read_text(state + "/controller/provider-token")
         .trim()
         .to_owned()
       let id = @protocol.parse_decimal(worker_id).unwrap()
@@ -229,8 +228,8 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
       })
       // A drained worker ends; the local provider/controller keeps its lease.
       assert_true(worker.try_wait() is None)
-      println(@fs.read_file(state + "/worker.log").text())
-      let (inventory_code, inventory) = @process.collect_output_merged(
+      println(@fs.read_text(state + "/worker.log"))
+      let inventory_result = @process.run(
         tart,
         ["list", "--source", "local", "--format", "json"],
         inherit_env=false,
@@ -239,9 +238,12 @@ async test "macOS VM standby executes real HTTP jobs and replenishes clean capac
           "HOME": home,
           "TART_HOME": home,
         },
+        stdout=Collect,
+        stderr=DuplicateStdout,
       )
+      let inventory_code = inventory_result.exit_code
       assert_eq(inventory_code, 0)
-      assert_true(!inventory.text().contains("moonhub-slot-"))
+      assert_true(!inventory_result.stdout_text().contains("moonhub-slot-"))
       assert_true(
         !@fs.readdir(home + "/vms").any(name => name.has_prefix("moonhub-slot-")),
       )

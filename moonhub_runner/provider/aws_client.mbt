@@ -153,7 +153,7 @@ async fn aws_request(
   ])
   let path = options.state_dir + "/aws-" + random_hex(16) + ".json"
   if body is Some(body) {
-    @fs.write_file(
+    @fs.write_text(
       path,
       body.stringify(),
       create_mode=@fs.CreateNew,
@@ -163,16 +163,24 @@ async fn aws_request(
   }
   defer (@fs.remove(path) catch { _ => () })
   @async.with_timeout(25000, () => {
-    let (code, output) = @process.collect_output_merged(options.aws, args)
+    let output_result = @process.run(
+      options.aws,
+      args,
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = output_result.exit_code
     // Log only the API error code. SSM values and user data can contain credentials.
     guard code == 0 else {
-      let reason = aws_error_code(output.text()).unwrap_or("no AWS error code")
+      let reason = aws_error_code(output_result.stdout_text()).unwrap_or(
+        "no AWS error code",
+      )
       println("runner: aws \{operation} failed (exit \{code}, \{reason})")
       raise InvalidConfiguration(
         "AWS request failed; inspect AWS permissions and resource configuration.",
       )
     }
-    let text = output.text().trim()
+    let text = output_result.stdout_text().trim()
     if text.is_empty() {
       Json::null()
     } else {
@@ -513,12 +521,12 @@ async fn macos_cleanup_expired(
   // worker remains online or the controller restarts.
   let path = options.state_dir + "/" + instance_id + ".mac-cleanup"
   if @fs.exists(path) {
-    guard @protocol.parse_decimal(@fs.read_file(path).text()) is Some(started) else {
+    guard @protocol.parse_decimal(@fs.read_text(path)) is Some(started) else {
       return true
     }
     now - started >= 60000L
   } else {
-    @fs.write_file(path, now.to_string(), permission=0o600)
+    @fs.write_text(path, now.to_string(), permission=0o600)
     false
   }
 }

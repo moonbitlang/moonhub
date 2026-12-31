@@ -97,7 +97,7 @@ async fn issue_repository_access_token(
       raise InvalidResponse
     }
     check_token(issued.token.0)
-    output.write(issued.token.0 + "\n") catch {
+    output.text.write(issued.token.0 + "\n") catch {
       err if @async.is_being_cancelled() => raise err
       _ =>
         raise TokenWriteFailed(

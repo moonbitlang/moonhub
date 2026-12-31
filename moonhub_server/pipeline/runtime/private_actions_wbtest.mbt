@@ -25,9 +25,10 @@ async test "controlled GitHub downloader confines the raw credential and rejects
     ).replace_all(old="LOCATION", new=Json(location).stringify())
     @async.with_task_group(group => {
       let (stdin, writer) = @process.write_to_process()
+      defer stdin.close()
       defer writer.close()
       group.spawn_bg(() => {
-        writer.write(
+        writer.text.write(
           (
             {
               "repository": "private/action",
@@ -38,14 +39,26 @@ async test "controlled GitHub downloader confines the raw credential and rejects
         )
         writer.close()
       })
-      let (code, stdout, stderr) = @process.collect_output(
+      let stdout_result = @process.run(
         "node",
         ["-e", setup + github_dependency_program],
-        stdin~,
+        stdin=Shared(stdin),
+        stdout=Collect,
+        stderr=Collect,
       )
+      let code = stdout_result.exit_code
       assert_eq(code, if allowed { 0 } else { 1 })
-      assert_eq(stdout.text(), if allowed { "bounded-archive" } else { "" })
-      assert_true(!stderr.text().contains("server-only-credential"))
+      assert_eq(
+        stdout_result.stdout_text(),
+        if allowed {
+          "bounded-archive"
+        } else {
+          ""
+        },
+      )
+      assert_true(
+        !stdout_result.stderr_text().contains("server-only-credential"),
+      )
     })
   }
 }

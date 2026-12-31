@@ -1,10 +1,10 @@
 import {
   "hackwaly/moonhub_api/v1",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
   "moonbitlang/core/random",
-  "moonbitlang/async/fs",
+  "moonbitlang/core/async/fs",
   "moonbit-community/postgres/client" @pgclient,
   "moonbit-community/postgres/pgpool",
   "moonbitlang/core/json",

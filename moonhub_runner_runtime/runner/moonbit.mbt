@@ -1,19 +1,22 @@
 ///|
 async fn fetch_moonbit_installer() -> Bytes {
-  let client = @http.Client("https://cli.moonbitlang.com")
+  let client = @http.ClientConnection("https://cli.moonbitlang.com")
   defer client.close()
-  let response = client.get(
-    if @platform.windows() {
-      "/install/powershell.ps1"
-    } else {
-      "/install/unix.sh"
-    },
-  )
+  let response = client
+    ..request(
+      Get,
+      if @platform.windows() {
+        "/install/powershell.ps1"
+      } else {
+        "/install/unix.sh"
+      },
+    )
+    .end_request()
   guard response.code == 200 else {
     raise InvalidConfiguration("MoonBit installer download failed")
   }
   let bytes : Array[Byte] = []
-  while client.read_some(max_len=8192) is Some(chunk) {
+  while client.read() is Some(chunk) {
     guard bytes.length() + chunk.length() <= 262144 else {
       raise InvalidConfiguration("MoonBit installer exceeds 256 KiB")
     }
@@ -45,14 +48,19 @@ async fn Runtime::setup_moonbit(
   let installer_path = scratch +
     "/moonbit-installer-\{index}" +
     (if @platform.windows() { ".ps1" } else { ".sh" })
-  @fs.write_file(installer_path, bytes, create_mode=CreateNew, permission=0o600)
+  @fs.write_binary(
+    installer_path,
+    bytes,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
   // Never install over the default MOON_HOME's symlinks into /opt/moon.
   let toolchain = self.job_home + "/moonbit-\{index}"
   @fs.mkdir(toolchain, permission=0o700)
   let script = scratch +
     "/setup-moonbit-\{index}" +
     (if @platform.windows() { ".ps1" } else { ".sh" })
-  @fs.write_file(
+  @fs.write_text(
     script,
     if @platform.windows() {
       (
@@ -101,9 +109,9 @@ async fn Runtime::setup_moonbit(
     // Preserve the image's registry settings in a writable job-local copy.
     let config = "/opt/moon/config.json"
     if @fs.exists(config) {
-      @fs.write_file(
+      @fs.write_binary(
         toolchain + "/config.json",
-        @fs.read_file(config).binary(),
+        @fs.read_binary(config),
         permission=0o600,
       )
     }

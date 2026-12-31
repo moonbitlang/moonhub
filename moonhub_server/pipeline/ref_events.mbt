@@ -281,7 +281,7 @@ async fn ref_event_eligible(
 }
 
 ///|
-let ref_event_worker_cond : @async.CondVar = @async.CondVar::Cond()
+let ref_event_worker_cond : @async.Cond = @async.Cond::Cond()
 
 ///|
 let ref_event_worker_generation : Ref[Int64] = Ref(0L)
@@ -296,7 +296,7 @@ pub fn wake_ref_event_worker() -> Unit {
 pub fn start_ref_event_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     let mut busy_backoff = 10

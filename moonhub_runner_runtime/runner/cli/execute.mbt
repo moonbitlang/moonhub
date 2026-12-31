@@ -114,7 +114,7 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
     raise @runner.InvalidConfiguration("invalid assignment file")
   }
   let assignment : @runner_protocol.Assignment = @json.from_json(
-    @json.parse(@fs.read_file(path).text()),
+    @json.parse(@fs.read_text(path)),
   )
   guard assignment.version == @runner_protocol.assignment_version &&
     assignment.job.supported_by(probe.capabilities) else {
@@ -124,9 +124,8 @@ pub async fn execute_matches(options : @argparse.Matches) -> Int32 {
   }
   let bytes : Array[Byte] = []
   @async.with_timeout(5000, () => {
-    while bytes.length() <= 64 {
-      let chunk = @stdio.stdin.read_some(max_len=1)
-      guard chunk is Some(chunk) else { break }
+    let chunk : FixedArray[Byte] = [0]
+    while bytes.length() <= 64 && @stdio.stdin.read_into(chunk.mut_view()) > 0 {
       if chunk[0] == b'\r' {
         continue
       }

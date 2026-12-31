@@ -237,9 +237,9 @@ async fn device_code_login(
   }
   let notice = "Open this URL in your browser to sign in:\n  \{terminal_text(uri)}\nEnter code: \{terminal_text(user_code)}\n\{direct}Requested permissions: \{scope} (expires in \{expires_days} days)\nWaiting for browser approval...\n"
   if options.flags.get("json").unwrap_or(false) {
-    @stdio.stderr.write(notice)
+    @stdio.stderr.text.write(notice)
   } else {
-    @stdio.stdout.write(notice)
+    @stdio.stdout.text.write(notice)
   }
   let interval = match start_body {
     { "interval": Number(n, ..), .. } if n.to_int() > 0 => n.to_int()

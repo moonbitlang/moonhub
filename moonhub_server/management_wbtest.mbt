@@ -28,7 +28,7 @@ test "provider CLI scope defaults are conservative and ensure can preserve scope
 async test "provider management CLI forwards explicit scope and preserves omitted scope" {
   @test_support.with_git_test_repo((root, _) => {
     let token = root + "/token"
-    @fs.write_file(token, "a".repeat(64), permission=0o600)
+    @fs.write_text(token, "a".repeat(64), permission=0o600)
     @async.with_task_group(group => {
       let db = @db_test.test_database_config(group)
       let pool = @database.open_configured_database(group, postgres_config=db)
@@ -84,7 +84,7 @@ async test "provider management CLI forwards explicit scope and preserves omitte
           "admin/demo",
         ])
       }
-      @fs.write_file(token, "b".repeat(64), permission=0o600)
+      @fs.write_text(token, "b".repeat(64), permission=0o600)
       assert_eq(
         run_management_cli([
           "pipeline-provider-create", "--db", db, "--name", "shared", "--token-file",

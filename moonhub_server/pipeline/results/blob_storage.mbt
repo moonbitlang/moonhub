@@ -41,6 +41,9 @@ pub async fn ArtifactBlob::with_reader(
   @async.with_timeout(30000, () => {
     self.downloads.acquire()
     acquired = true
+    if @async.is_being_cancelled() {
+      @async.pause()
+    }
   })
   self.store.with_reader(self.key, self.size, consume)
 }

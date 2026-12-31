@@ -81,8 +81,6 @@ pub async fn Blob::read_bytes(self : Blob, byte_limit : Int32) -> Bytes {
 
 ///|
 pub async fn Blob::stream(self : Blob, consume : async (Bytes) -> Unit) -> Unit {
-  let (reader, stdout) = @process.read_from_process()
-  defer reader.close()
   @async.with_task_group(group => {
     let child = @process.spawn(
       group,
@@ -92,13 +90,14 @@ pub async fn Blob::stream(self : Blob, consume : async (Bytes) -> Unit) -> Unit 
         ["cat-file", "blob", self.object_id],
         object_mode=RawObjects,
       ),
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout~,
-      stderr=@process.redirect_to_file("/dev/null"),
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Discard,
       cancel_handler=@process.hard_cancel(),
     )
-    while @async.with_timeout(30000, () => reader.read_some(max_len=65536))
-          is Some(bytes) {
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
+    while @async.with_timeout(30000, () => reader.read()) is Some(bytes) {
       consume(bytes)
     }
     guard child.wait() == 0 else {

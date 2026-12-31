@@ -137,7 +137,7 @@ async test "signed HTTP delivery retry redelivery and redirect rejection" {
     @async.with_task_group(group => {
       let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
-      let port = server.addr.port()
+      let port = server.local_addr().port.to_int()
       let origin = "http://127.0.0.1:\{port}"
       let policy = Policy::new(allowed_origins=[origin])
       let actor = @identity.active_user_by_name(pool, "alice")
@@ -158,9 +158,9 @@ async test "signed HTTP delivery retry redelivery and redirect rejection" {
       let requests : Array[String] = []
       let mut response = 503
       group.spawn_bg(no_wait=true, () => {
-        server.run_forever((req, body, conn) => {
+        server.run_forever((req, conn) => {
           assert_eq(req.path, "/hook")
-          let body = body.read_all().text()
+          let body = conn.text.read_all()
           assert_eq(
             req.headers.get("X-MoonHub-Signature-256"),
             Some(signature("0123456789abcdef", body)),

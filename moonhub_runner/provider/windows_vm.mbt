@@ -36,15 +36,18 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
     prepare_claim: _ => {
       if !isolated.val {
         capabilities.val = @async.with_timeout(30000, () => {
-          let (code, output) = @process.collect_output_merged(
+          let output_result = @process.run(
             "C:/moonhub/bin/moonhub-runner.exe",
             ["execute", "--probe-environment"],
+            stdout=Collect,
+            stderr=DuplicateStdout,
           )
+          let code = output_result.exit_code
           guard code == 0 else {
             raise InvalidConfiguration("Windows guest probe failed")
           }
           let actual : @environment.Probe = @json.from_json(
-            @json.parse(output.text()),
+            @json.parse(output_result.stdout_text()),
           )
           guard actual.architecture == "x64" else {
             raise InvalidConfiguration("unsupported Windows guest architecture")
@@ -63,7 +66,7 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
     execute: (options, assignment, credential, events) => {
       let root = options.workspace_root + "/" + assignment.attempt_id
       @platform.private_directory(root)
-      @fs.write_file(
+      @fs.write_text(
         root + "/assignment.json",
         ToJson::to_json(assignment).stringify(),
         create_mode=@fs.CreateNew,
@@ -74,7 +77,7 @@ async fn run_windows_vm_worker(base : Options, token : String) -> Unit {
         allow_http: options.allow_http,
         token: credential,
       })
-      @fs.write_file(
+      @fs.write_text(
         root + "/dispatch.json",
         dispatch.stringify(),
         create_mode=@fs.CreateNew,
@@ -109,12 +112,12 @@ async fn run_windows_vm_host(args : Array[String], timeout_ms : Int32) -> Unit {
   command.append(args)
   @async.with_timeout(timeout_ms, () => {
     let code = @process.run(
-      "C:/moonhub/pwsh/pwsh.exe",
-      command,
-      inherit_env=false,
-      extra_env=@platform.environment(),
-      no_console_window=true,
-    )
+        "C:/moonhub/pwsh/pwsh.exe",
+        command,
+        inherit_env=false,
+        extra_env=@platform.environment(),
+        no_console_window=true,
+      ).exit_code
     guard code == 0 else {
       raise InvalidConfiguration(
         "Windows VM guest preparation or task execution failed.",

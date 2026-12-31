@@ -136,7 +136,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
     @db_test.clear_repository_garbage(pool)
     @fs.mkdir(target.git_dir(root))
     let marker = "\{target.git_dir(root)}/keep"
-    @fs.write_file(marker, "existing data")
+    @fs.write_text(marker, "existing data")
     try attempt() catch {
       @domain.BadRequest(message~) =>
         assert_true(message.contains("directory already exists"))
@@ -144,7 +144,7 @@ async test "repository transfer refuses busy resources or a conflicting destinat
     } noraise {
       _ => fail("transfer overwrote an unregistered directory")
     }
-    assert_eq(@fs.read_file(marker).text(), "existing data")
+    assert_eq(@fs.read_text(marker), "existing data")
     assert_eq(
       repository_scope(pool, alice, source).id,
       @domain.RepositoryId::new(1L),

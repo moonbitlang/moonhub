@@ -102,17 +102,13 @@ async fn serve_source_git(
         ) => {
           let scratch = @fs.tmpdir(prefix="moonhub-ci-fetch-")
           defer @async.protect_from_cancel(() => {
-            @fs.rmdir(scratch, recursive=true)
+            @fs.remove(scratch, recursive=true)
           })
           let input = if advertisement {
             None
           } else {
             let input = spool_request(req, scratch, UploadPack)
-            check_source_request(
-              @fs.read_file(input).binary(),
-              sha,
-              other_commit,
-            )
+            check_source_request(@fs.read_binary(input), sha, other_commit)
             Some(input)
           }
           recheck()

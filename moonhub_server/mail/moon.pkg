@@ -1,13 +1,13 @@
 import {
   "hackwaly/moonhub_server/database/mail" @queries,
   "moonbitlang/core/debug",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbit-community/email/core",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_domain" @domain,
   "moonbitlang/core/env",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/os_error",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/string",
   "moonbit-community/email/transport",
 }
@@ -15,7 +15,7 @@ import {
 import {
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
-  "moonbitlang/async/socket",
+  "moonbitlang/core/async/socket",
   "hackwaly/moonhub_server/test_support",
   "hackwaly/moonhub_server/database/test_support" @db_test,
 } for "wbtest"

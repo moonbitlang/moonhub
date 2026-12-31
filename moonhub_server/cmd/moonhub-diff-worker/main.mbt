@@ -29,7 +29,7 @@ fn compute_payload(bytes : Bytes) -> Bytes {
 
 ///|
 async fn serve_loop() -> Unit {
-  while @stdio.stdin.read_until("\n") is Some(header) {
+  while @stdio.stdin.text.read_until("\n") is Some(header) {
     let length = @string.parse_int(header.trim()) catch {
       _ => fail("invalid frame length")
     }
@@ -37,7 +37,7 @@ async fn serve_loop() -> Unit {
       fail("input limit exceeded")
     }
     let output = compute_payload(@stdio.stdin.read_exactly(length))
-    @stdio.stdout.write("\{output.length()}\n")
+    @stdio.stdout.text.write("\{output.length()}\n")
     @stdio.stdout.write(output)
   }
 }
@@ -50,7 +50,7 @@ async fn main {
   }
   guard @client_io.read_limited(@stdio.stdin, @protocol.request_limit)
     is Some(bytes) else {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write_json(
       Json(@protocol.Response::{
         protocol: @protocol.protocol_version,
         document: None,

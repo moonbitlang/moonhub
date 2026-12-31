@@ -5,19 +5,21 @@ async fn source_status(
   token : String,
   implicit_checkout~ : Bool = false,
 ) -> Int32 {
-  let client = @http.Client("http://127.0.0.1:\{port}")
+  let client = @http.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
   let suffix = if implicit_checkout { "?format=archive" } else { "" }
-  let response = client.get("/-/runner-api/v1/attempts/\{id}/source\{suffix}", extra_headers={
-    "Authorization": "Bearer " + token,
-  })
+  let response = client
+    ..request(Get, "/-/runner-api/v1/attempts/\{id}/source\{suffix}", extra_headers={
+      "Authorization": "Bearer " + token,
+    })
+    .end_request()
   let body = client.read_all()
   assert_true(response.headers.get("cache-control") is Some("no-store"))
   if response.code != 200 {
-    assert_true(!body.text().contains(token))
+    assert_true(!@utf8.decode(body).contains(token))
   } else if implicit_checkout {
     assert_eq(response.headers.get("content-type"), Some("application/gzip"))
-    let bytes = body.binary()
+    let bytes = body
     assert_true(
       bytes.length() > 2 && bytes[0] == b'\x1f' && bytes[1] == b'\x8b',
     )
@@ -29,9 +31,13 @@ async fn source_status(
 async test "pull request automatically runs built-in checkout against its merged snapshot" {
   @test_support.with_repository_test_data((pool, root) => {
     @test_support.with_runner_workspace((_, launcher, workspace) => {
-      let (code, node) = @process.collect_output_merged("node", [
-        "-p", "process.execPath",
-      ])
+      let node_result = @process.run(
+        "node",
+        ["-p", "process.execPath"],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let code = node_result.exit_code
       assert_eq(code, 0)
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let branch = "feature/$(touch${IFS}injected);`touch${IFS}backtick`-${{github.sha}}"
@@ -129,7 +135,7 @@ async test "pull request automatically runs built-in checkout against its merged
         defer serving.cancel()
         assert_eq(
           source_status(
-            listener.addr.port(),
+            listener.local_addr().port.to_int(),
             @runtime.parse_attempt_id(assignment.attempt_id),
             provider_token,
           ),
@@ -137,7 +143,7 @@ async test "pull request automatically runs built-in checkout against its merged
         )
         assert_eq(
           source_status(
-            listener.addr.port(),
+            listener.local_addr().port.to_int(),
             @runtime.parse_attempt_id(assignment.attempt_id),
             attempt_token,
           ),
@@ -148,14 +154,14 @@ async test "pull request automatically runs built-in checkout against its merged
             assignment,
             attempt_token,
             {
-              server: "http://127.0.0.1:\{listener.addr.port()}",
+              server: "http://127.0.0.1:\{listener.local_addr().port.to_int()}",
               workspace,
               launcher,
               allow_http: true,
               mode: UnsafeLocal,
               heartbeat_ms: 50,
             },
-            action_node=node.text().trim().to_owned(),
+            action_node=node_result.stdout_text().trim().to_owned(),
             action_runtime=@fs.realpath(
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),
@@ -176,7 +182,7 @@ async test "pull request automatically runs built-in checkout against its merged
         )
         assert_eq(
           source_status(
-            listener.addr.port(),
+            listener.local_addr().port.to_int(),
             @runtime.parse_attempt_id(assignment.attempt_id),
             attempt_token,
             implicit_checkout=true,
@@ -187,7 +193,7 @@ async test "pull request automatically runs built-in checkout against its merged
         assert_eq(result.conclusion, "success")
         assert_eq(
           source_status(
-            listener.addr.port(),
+            listener.local_addr().port.to_int(),
             @runtime.parse_attempt_id(assignment.attempt_id),
             attempt_token,
             implicit_checkout=true,
@@ -195,16 +201,13 @@ async test "pull request automatically runs built-in checkout against its merged
           409,
         )
         assert_true(result.reported)
+        assert_eq(@fs.read_text(workspace + "/repository/head.txt"), branch)
         assert_eq(
-          @fs.read_file(workspace + "/repository/head.txt").text(),
-          branch,
-        )
-        assert_eq(
-          @fs.read_file(workspace + "/repository/README.md").text(),
+          @fs.read_text(workspace + "/repository/README.md"),
           "live-output\n",
         )
         assert_eq(
-          @fs.read_file(workspace + "/repository/.github/workflows/build.yml").text(),
+          @fs.read_text(workspace + "/repository/.github/workflows/build.yml"),
           workflow,
         )
         assert_eq(
@@ -246,9 +249,13 @@ async test "pull request automatically runs built-in checkout against its merged
 async test "duplicate runner is fenced while original receives remote cancellation" {
   @test_support.with_repository_test_data((pool, root) => {
     @test_support.with_runner_workspace((local_root, launcher, workspace) => {
-      let (code, node) = @process.collect_output_merged("node", [
-        "-p", "process.execPath",
-      ])
+      let node_result = @process.run(
+        "node",
+        ["-p", "process.execPath"],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
+      let code = node_result.exit_code
       assert_eq(code, 0)
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let source = @test_support.single_job_workflow.replace_all(
@@ -314,7 +321,7 @@ async test "duplicate runner is fenced while original receives remote cancellati
         let serving = group.spawn(() => app.serve(listener))
         defer serving.cancel()
         let options : @runner.Options = {
-          server: "http://127.0.0.1:\{listener.addr.port()}",
+          server: "http://127.0.0.1:\{listener.local_addr().port.to_int()}",
           workspace,
           launcher,
           allow_http: true,
@@ -326,7 +333,7 @@ async test "duplicate runner is fenced while original receives remote cancellati
             assignment,
             attempt_token,
             options,
-            action_node=node.text().trim().to_owned(),
+            action_node=node_result.stdout_text().trim().to_owned(),
             action_runtime=@fs.realpath(
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),
@@ -343,7 +350,7 @@ async test "duplicate runner is fenced while original receives remote cancellati
           assignment,
           attempt_token,
           { ..options, workspace: other, },
-          action_node=node.text().trim().to_owned(),
+          action_node=node_result.stdout_text().trim().to_owned(),
           action_runtime=@fs.realpath(
             "../moonhub_runner_runtime/runner/actions/runtime.mjs",
           ),

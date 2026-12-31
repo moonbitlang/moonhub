@@ -226,13 +226,16 @@ async test "deploy key forms redact private keys escape names and reject invalid
       alice,
     )
     assert_eq(large.code, 400)
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let cross_site = client.post(route, prefix + public_key, extra_headers={
-      "Cookie": "\{alice.name}=\{alice.value}",
-      "Sec-Fetch-Site": "cross-site",
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let cross_site = client
+      ..request(Post, route, extra_headers={
+        "Cookie": "\{alice.name}=\{alice.value}",
+        "Sec-Fetch-Site": "cross-site",
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode(prefix + public_key))
+      .end_request()
     client.skip_response_body()
     assert_eq(cross_site.code, 403)
     let actor = @identity.active_user_by_name(pool, "alice")

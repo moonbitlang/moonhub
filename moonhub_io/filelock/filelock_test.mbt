@@ -3,7 +3,7 @@
 // factory closed its input; application callers must not reuse transferred files.
 async fn assert_closed(file : @fs.File) -> Unit {
   try ignore(file.size()) catch {
-    @os_error.OSError(_) => ()
+    @os_error.OsError(_, ..) => ()
     err => raise err
   } noraise {
     _ => fail("transferred file is still open")
@@ -13,7 +13,7 @@ async fn assert_closed(file : @fs.File) -> Unit {
 ///|
 async test "shared handles exclude writers and aliases close only once" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   let file = @fs.open(path, mode=ReadWrite, create_mode=CreateNew)
   let first = @filelock.acquire(file, mode=Shared, timeout_ms=1000)
@@ -48,7 +48,7 @@ async test "shared handles exclude writers and aliases close only once" {
 ///|
 async test "timeout closes the waiter without releasing the holder" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   let holder = @filelock.acquire(
     @fs.open(path, mode=ReadWrite, create_mode=CreateNew),
@@ -76,7 +76,7 @@ async test "timeout closes the waiter without releasing the holder" {
 ///|
 async test "contended acquisition wakes when the holder releases" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   let holder = @filelock.acquire(
     @fs.open(path, mode=ReadWrite, create_mode=CreateNew),
@@ -107,7 +107,7 @@ async test "contended acquisition wakes when the holder releases" {
 ///|
 async test "cancelled acquisitions close their files and leave the holder locked" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   let holder = @filelock.acquire(
     @fs.open(path, mode=ReadWrite, create_mode=CreateNew),
@@ -143,7 +143,7 @@ async test "cancelled acquisitions close their files and leave the holder locked
 ///|
 async test "deferred close releases a cancelled holder or an exceptional scope" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   let file = @fs.open(path, mode=ReadWrite, create_mode=CreateNew)
   let started = @async.Semaphore(1, initial_value=0)
@@ -152,7 +152,7 @@ async test "deferred close releases a cancelled holder or an exceptional scope" 
       let lock = @filelock.acquire(file)
       defer lock.close()
       started.release()
-      @async.CondVar::Cond().wait()
+      @async.Cond::Cond().wait()
     })
     started.acquire()
     assert_true(@filelock.try_acquire(@fs.open(path, mode=ReadWrite)) is None)
@@ -184,7 +184,7 @@ async test "deferred close releases a cancelled holder or an exceptional scope" 
 ///|
 async test "acquisition errors propagate instead of becoming contention" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let path = "\{root}/control.lock"
   for blocking in [false, true] {
     let file = @fs.open(path, mode=ReadWrite, create_mode=OpenOrCreate)
@@ -197,7 +197,7 @@ async test "acquisition errors propagate instead of becoming contention" {
         unexpected.close()
       }
     } catch {
-      @os_error.OSError(_) => ()
+      @os_error.OsError(_, ..) => ()
       err => raise err
     } noraise {
       _ => fail("invalid descriptor was accepted or reported as contention")

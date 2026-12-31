@@ -14,9 +14,8 @@ async fn changed_paths(
   }
   try {
     let output = @async.with_timeout(10000, () => {
+      let bytes : Array[Byte] = []
       @async.with_task_group(group => {
-        let (reader, writer) = @process.read_from_process()
-        defer reader.close()
         let process = @process.spawn(
           group,
           "git",
@@ -38,12 +37,13 @@ async fn changed_paths(
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_TERMINAL_PROMPT": "0",
           },
-          stdin=@process.redirect_from_file("/dev/null"),
-          stdout=writer,
-          stderr=@process.redirect_to_file("/dev/null"),
+          stdin=Empty,
+          stdout=Collect,
+          stderr=Discard,
         )
-        let bytes : Array[Byte] = []
-        while reader.read_some(max_len=8192) is Some(chunk) {
+        let reader = process.stdout
+        group.add_defer(() => reader.close())
+        while reader.read() is Some(chunk) {
           guard bytes.length() + chunk.length() <= 2097152 else {
             raise @domain.BadRequest(message="path diff exceeds limits")
           }
@@ -52,8 +52,8 @@ async fn changed_paths(
         guard process.wait() == 0 else {
           raise @domain.BadRequest(message="path diff unavailable")
         }
-        @utf8.decode(Bytes::from_array(bytes))
       })
+      @utf8.decode(Bytes::from_array(bytes))
     })
     let paths = output
       .split("\u{0000}")

@@ -105,20 +105,24 @@ async test "real gh release commands create replace download publish and paginat
     let sha = @gitops.branch_sha(root + "/alice/demo.git", "master")
     @async.with_task_group(group => {
       let (stdin, writer) = @process.write_to_process()
+      defer stdin.close()
       defer writer.close()
       group.spawn_bg(() => {
-        writer.write(
+        writer.text.write(
           ({ "port": port, "token": token, "sha": sha } : Json).stringify(),
         )
         writer.close()
       })
-      let (code, stdout, stderr) = @process.collect_output(
+      let stdout_result = @process.run(
         "node",
         ["../scripts/release-gh-smoke.mjs"],
-        stdin~,
+        stdin=Shared(stdin),
+        stdout=Collect,
+        stderr=Collect,
       )
-      assert_eq(code, 0, msg=stderr.text())
-      assert_true(stdout.text().contains("\"publish\":true"))
+      let code = stdout_result.exit_code
+      assert_eq(code, 0, msg=stdout_result.stderr_text())
+      assert_true(stdout_result.stdout_text().contains("\"publish\":true"))
     })
   })
 }

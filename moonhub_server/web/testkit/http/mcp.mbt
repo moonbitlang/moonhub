@@ -44,12 +44,15 @@ pub async fn mcp_http(
   for (key, value) in overrides {
     headers[@client.CaseInsensitiveString(key)] = value
   }
-  let client = @client.Client("http://127.0.0.1:\{port}")
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.post("/-/mcp", body.stringify(), extra_headers=headers)
+  let response = client
+    ..request(Post, "/-/mcp", extra_headers=headers)
+    ..write(@utf8.encode(body.stringify()))
+    .end_request()
   assert_eq(response.headers.get("cache-control"), Some("no-store"))
   assert_eq(response.headers.get("mcp-session-id"), None)
-  let text = client.read_all().text()
+  let text = client.text.read_all()
   (
     response.code,
     if text.is_empty() {

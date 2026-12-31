@@ -338,7 +338,7 @@ fn authority_host(authority : StringView) -> String? {
     let address = @socket.Addr::parse("\{literal}]:1") catch {
       _ => return None
     }
-    guard address.is_ipv6() else { return None }
+    guard address.ip is Ipv6(_, ..) else { return None }
     Some(address.to_string())
   } else {
     let host = authority.split(":").next().unwrap_or("")
@@ -388,15 +388,19 @@ fn remote_repo(remote : String, server : String) -> @domain.RepoId? {
 ///|
 async fn discover_repo(server : String) -> @domain.RepoId {
   for key in ["remote.origin.pushurl", "remote.origin.url"] {
-    let (code, stdout, _) = @async.with_timeout(5000, () => {
-      @process.collect_output("git", ["config", "--get-all", key], extra_env={
-        "GIT_TERMINAL_PROMPT": "0",
-      })
+    let result = @async.with_timeout(5000, () => {
+      @process.run(
+        "git",
+        ["config", "--get-all", key],
+        extra_env={ "GIT_TERMINAL_PROMPT": "0" },
+        stdout=Collect,
+        stderr=Collect,
+      )
     }) catch {
       _ => continue
     }
-    if code == 0 {
-      for line in stdout.text().split("\n") {
+    if result.exit_code == 0 {
+      for line in result.stdout_text().split("\n") {
         if remote_repo(line.trim().to_owned(), server) is Some(repo) {
           return repo
         }

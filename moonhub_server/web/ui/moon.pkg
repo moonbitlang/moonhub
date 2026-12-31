@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/async",
+  "moonbitlang/core/async",
 } for "wbtest"
 
 import {
@@ -18,7 +18,7 @@ import {
   "moonbit-community/cmark/char" @cmark_char,
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/html",
-  "moonbitlang/async/io",
+  "moonbitlang/core/async/io",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/percent",

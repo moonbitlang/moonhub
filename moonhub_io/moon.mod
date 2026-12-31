@@ -12,8 +12,4 @@ keywords = [ "moonhub", "io" ]
 
 description = "MoonHub I/O utilities including native-only file locking"
 
-import {
-  "moonbitlang/async@0.22.9",
-}
-
 preferred_target = "native"

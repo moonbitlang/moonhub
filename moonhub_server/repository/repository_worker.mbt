@@ -36,7 +36,7 @@ async fn clean_repository_stage(
     guard @fs.realpath(stage) == stage else {
       raise @domain.BadRequest(message="invalid repository staging path")
     }
-    @fs.rmdir(stage, recursive=true)
+    @fs.remove(stage, recursive=true)
   }
 }
 
@@ -46,20 +46,20 @@ async fn run_repository_command(
   environment : Map[String, String],
 ) -> Unit {
   @async.with_task_group(group => {
-    let (reader, writer) = @process.read_from_process()
-    defer reader.close()
     let process = @process.spawn(
       group,
       "git",
       args,
       inherit_env=false,
       extra_env=environment,
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout=writer,
-      stderr=writer,
+      stdin=Empty,
+      stdout=Collect,
+      stderr=DuplicateStdout,
     )
+    let reader = process.stdout
+    group.add_defer(() => reader.close())
     let diagnostic : Array[Byte] = []
-    while reader.read_some(max_len=4096) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       for byte in chunk {
         if diagnostic.length() < 8192 {
           diagnostic.push(byte)
@@ -203,7 +203,7 @@ async fn provision_repository(
       )
     }
     @gitops.prepare_import_refs(stage, archive=true)
-    @fs.write_file(
+    @fs.write_text(
       "\{stage}/moonhub-provisioned",
       job.id.to_string(),
       permission=0o600,
@@ -233,7 +233,7 @@ async fn provision_repository(
     guard @fs.realpath(destination) == destination else {
       raise @domain.BadRequest(message="repository path already exists")
     }
-    let marker = @fs.read_file("\{destination}/moonhub-provisioned").text() catch {
+    let marker = @fs.read_text("\{destination}/moonhub-provisioned") catch {
       _ => ""
     }
     guard marker == job.id.to_string() else {
@@ -362,7 +362,7 @@ pub fn start_repository_worker(
   pool : @database.Database,
   root : String,
   config : RepoImportConfig?,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
   addresses~ : SshAddressConfig = no_ssh_address_config,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {

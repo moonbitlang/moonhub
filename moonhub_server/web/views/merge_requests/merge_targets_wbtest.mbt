@@ -379,6 +379,7 @@ async test "stale retarget forms cannot authorize unseen commits or publish edit
         (response.code, recovery)
       }
       let (status, recovery) = if race {
+        let mut result = None
         @async.with_task_group(group => {
           let request = pool.with_transaction(tx => {
             // The first read sees the old generation. Commit only once the
@@ -392,8 +393,9 @@ async test "stale retarget forms cannot authorize unseen commits or publish edit
             })
             request
           })
-          request.wait()
+          result = Some(request.wait())
         })
+        result.unwrap()
       } else {
         submit()
       }

@@ -98,9 +98,13 @@ async test "real runner carries typed dispatch inputs event files and outputs ac
   with_artifact_http(
     (port, c, pool, _, first, lease) => {
       @test_support.with_runner_workspace((root, launcher, _) => {
-        let (code, node) = @process.collect_output_merged("node", [
-          "-p", "process.execPath",
-        ])
+        let node_result = @process.run(
+          "node",
+          ["-p", "process.execPath"],
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        )
+        let code = node_result.exit_code
         assert_eq(code, 0)
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         let actor = @identity.active_user_by_name(pool, "alice")
@@ -121,7 +125,7 @@ async test "real runner carries typed dispatch inputs event files and outputs ac
               mode: UnsafeLocal,
               heartbeat_ms: 50,
             },
-            action_node=node.text().trim().to_owned(),
+            action_node=node_result.stdout_text().trim().to_owned(),
             action_runtime=@fs.realpath(
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),

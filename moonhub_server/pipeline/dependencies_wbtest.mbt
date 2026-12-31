@@ -221,8 +221,8 @@ async test "full history includes ancestral tags and secondary source grants pin
       )
       assert_eq(pinned, sha)
       let temporary = @fs.tmpdir(prefix="moonhub-history-test-")
-      defer @fs.rmdir(temporary, recursive=true)
-      @fs.write_file(temporary + "/source.bundle", bundle)
+      defer @fs.remove(temporary, recursive=true)
+      @fs.write_binary(temporary + "/source.bundle", bundle)
       assert_eq(
         @process.run("git", [
           "clone",
@@ -230,7 +230,7 @@ async test "full history includes ancestral tags and secondary source grants pin
           "--bare",
           temporary + "/source.bundle",
           temporary + "/history.git",
-        ]),
+        ]).exit_code,
         0,
       )
       assert_eq(
@@ -271,7 +271,7 @@ async test "full history includes ancestral tags and secondary source grants pin
           "--bare",
           dir,
           secondary.git_dir(root),
-        ]),
+        ]).exit_code,
         0,
       )
       ignore(@db_test.seed_dependency_repository(pool))

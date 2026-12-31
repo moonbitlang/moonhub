@@ -19,35 +19,42 @@ async test "HTTP login accepts usernames and emails and preserves only the ident
         "alice",
       )
     }
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.post(
-      "/-/login",
-      "name_key=alice%2Bwork%40example.com&password=wrong",
-      extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-    )
-    let body = client.read_all().text()
+    let response = client
+      ..request(Post, "/-/login", extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(
+        @utf8.encode("name_key=alice%2Bwork%40example.com&password=wrong"),
+      )
+      .end_request()
+    let body = client.text.read_all()
     assert_eq(response.code, 401)
     assert_true(body.contains("Invalid username, email, or password."))
     assert_true(body.contains("role=\"alert\""))
     assert_true(body.contains("value=\"alice+work@example.com\""))
     assert_true(!body.contains("wrong"))
     assert_true(response.cookies.is_empty())
-    let response = client.post(
-      "/-/login",
-      "name_key=%22%3E%3Cscript%3E&password=wrong",
-      extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-    )
-    let body = client.read_all().text()
+    let response = client
+      ..request(Post, "/-/login", extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode("name_key=%22%3E%3Cscript%3E&password=wrong"))
+      .end_request()
+    let body = client.text.read_all()
     assert_eq(response.code, 401)
     assert_true(!body.contains("value=\"\"><script>"))
     @db_test.set_user_status(pool, @db_test.alice_id, "disabled")
-    let response = client.post(
-      "/-/login",
-      "name_key=alice%2Bwork%40example.com&password=\{password}",
-      extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-    )
-    let body = client.read_all().text()
+    let response = client
+      ..request(Post, "/-/login", extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(
+        @utf8.encode("name_key=alice%2Bwork%40example.com&password=\{password}"),
+      )
+      .end_request()
+    let body = client.text.read_all()
     assert_eq(response.code, 401)
     assert_true(body.contains("Invalid username, email, or password."))
     assert_true(!body.contains("disabled"))
@@ -163,15 +170,16 @@ async test "HTTP login rate limits repeated failures and isolates other accounts
         @identity.hash_password(password),
       )
     }
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     // Prior typos below the threshold reset once the user signs in cleanly.
     for i in 1..<=3 {
-      let response = client.post(
-        "/-/login",
-        "name_key=alice&password=typo-\{i}",
-        extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-      )
+      let response = client
+        ..request(Post, "/-/login", extra_headers={
+          "Content-Type": "application/x-www-form-urlencoded",
+        })
+        ..write(@utf8.encode("name_key=alice&password=typo-\{i}"))
+        .end_request()
       let _ = client.read_all()
       assert_eq(response.code, 401)
     }
@@ -182,23 +190,23 @@ async test "HTTP login rate limits repeated failures and isolates other accounts
     )
     // Five consecutive failed attempts return 401; the sixth is rejected with 429.
     for i in 1..<=5 {
-      let response = client.post(
-        "/-/login",
-        "name_key=alice&password=wrong-\{i}",
-        extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-      )
+      let response = client
+        ..request(Post, "/-/login", extra_headers={
+          "Content-Type": "application/x-www-form-urlencoded",
+        })
+        ..write(@utf8.encode("name_key=alice&password=wrong-\{i}"))
+        .end_request()
       let _ = client.read_all()
       assert_eq(response.code, 401)
     }
-    let throttled = client.post(
-      "/-/login",
-      "name_key=ALICE&password=\{password}",
-      extra_headers={
+    let throttled = client
+      ..request(Post, "/-/login", extra_headers={
         "Content-Type": "application/x-www-form-urlencoded",
         "X-Forwarded-For": "203.0.113.9",
-      },
-    )
-    let throttled_body = client.read_all().text()
+      })
+      ..write(@utf8.encode("name_key=ALICE&password=\{password}"))
+      .end_request()
+    let throttled_body = client.text.read_all()
     assert_eq(throttled.code, 429)
     assert_true(throttled.headers.get("retry-after") is Some(_))
     assert_true(

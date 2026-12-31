@@ -231,7 +231,7 @@ async test "simulated provider completes a real HTTP attempt with retry safe log
       let listener = @moonback.listen(port=0)
       let server = group.spawn(() => app.serve(listener))
       defer server.cancel()
-      let port = listener.addr.port()
+      let port = listener.local_addr().port.to_int()
       let claim : @protocol.ClaimRequest = {
         environments: None,
         version: 1,

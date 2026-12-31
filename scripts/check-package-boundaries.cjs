@@ -225,6 +225,10 @@ const packageRules = {
 };
 
 const failures = webTestViolations(graphs.server);
+// Moon omits standard library imports from the package graph.
+if (/"moonbitlang\/core\/async\/http(?:\/|")/.test(read('moonhub_server/web/dto/moon.pkg'))) {
+  failures.push('web/dto must not directly depend on HTTP');
+}
 for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
   const graph = graphs[moduleKey];
   const local = packages[moduleKey];
@@ -252,7 +256,7 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     }
     const external = {
       shared_types: [], api: [], runner_protocol: [], domain: ['moonbit-community/email'],
-      diff_protocol: ['moonbit-community/moondiff'], io: ['moonbitlang/async'],
+      diff_protocol: ['moonbit-community/moondiff'], io: [],
     };
     if (external[moduleKey] && target.module !== 'moonbitlang/core' && target.module !== moduleName &&
         !dependencies[moduleKey].some(key => modules[key].name === target.module) &&
@@ -267,16 +271,15 @@ for (const [moduleKey, { name: moduleName }] of Object.entries(modules)) {
     }
     if (moduleKey === 'server' && from === 'web/dto' && (
       target.module === 'moonbitlang/moonback' ||
-      (target.module === 'moonbitlang/async' && /^http(?:\/|$)/.test(target.rel)) ||
       target.module === 'moonbit-community/postgres' ||
       (local.has(edge.to) && target.rel === 'database')
     )) {
       failures.push('web/dto must not directly depend on Moonback, HTTP or database packages');
     }
     if (moduleKey === 'server' && from === 'web/api/common' && production &&
-        !['moonbitlang/core', 'moonbitlang/moonback', 'moonbitlang/async'].includes(target.module) &&
+        !['moonbitlang/core', 'moonbitlang/moonback'].includes(target.module) &&
         !(target.module === modules.domain.name && target.rel === '')) {
-      failures.push('web/api/common must depend only on shared domain, Moonback, async and core');
+      failures.push('web/api/common must depend only on shared domain, Moonback and core');
     }
     if (moduleKey === 'server' && ['web/api/native', 'web/api/github'].includes(from) &&
         ['web/api/native', 'web/api/github'].includes(target.rel) && from !== target.rel) {

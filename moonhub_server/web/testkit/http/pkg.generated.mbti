@@ -2,46 +2,46 @@
 package "hackwaly/moonhub_server/web/testkit/http"
 
 import {
-  "moonbitlang/async/semaphore",
+  "moonbitlang/core/async/semaphore",
   "moonbitlang/core/json",
 }
 
 // Values
-pub async fn api_request(Int32, String, String, @json.Json?, verb? : @moonbitlang/async/http.RequestMethod, prefix~ : String) -> (Int32, @json.Json)
+pub async fn api_request(Int32, String, String, @json.Json?, verb? : @moonbitlang/core/async/http.RequestMethod, prefix~ : String) -> (Int32, @json.Json)
 
 pub fn conforms(@json.Json, @json.Json) -> Bool
 
-pub async fn danger_form_token(Int32, @moonbitlang/async/http.Cookie, String) -> String
+pub async fn danger_form_token(Int32, @moonbitlang/core/async/http.Cookie, String) -> String
 
 pub fn extract_attr(String, String, String) -> String
 
-pub async fn http_get_path(Int32, String) -> (@moonbitlang/async/http.Response, String)
+pub async fn http_get_path(Int32, String) -> (@moonbitlang/core/async/http.ResponseHeader, String)
 
-pub async fn http_get_path_with_cookie(Int32, String, @moonbitlang/async/http.Cookie) -> (@moonbitlang/async/http.Response, String)
+pub async fn http_get_path_with_cookie(Int32, String, @moonbitlang/core/async/http.Cookie) -> (@moonbitlang/core/async/http.ResponseHeader, String)
 
-pub async fn http_head(Int32, String) -> @moonbitlang/async/http.Response
+pub async fn http_head(Int32, String) -> @moonbitlang/core/async/http.ResponseHeader
 
-pub async fn http_post_path_with_cookie(Int32, String, String, @moonbitlang/async/http.Cookie) -> (@moonbitlang/async/http.Response, String)
+pub async fn http_post_path_with_cookie(Int32, String, String, @moonbitlang/core/async/http.Cookie) -> (@moonbitlang/core/async/http.ResponseHeader, String)
 
-pub async fn login_test_user(Int32, String, String) -> @moonbitlang/async/http.Cookie
+pub async fn login_test_user(Int32, String, String) -> @moonbitlang/core/async/http.Cookie
 
 pub async fn mcp_http(Int32, String, @json.Json, overrides? : Array[(String, String)]) -> (Int32, @json.Json)
 
 pub fn mcp_request(String, Map[String, @json.Json], id? : @json.Json, version? : String) -> @json.Json
 
-pub async fn partial_body_request(Int32, String, String, Map[@moonbitlang/async/http.CaseInsensitiveString, String], @semaphore.Semaphore, async () -> Unit) -> (@moonbitlang/async/http.Response, String)
+pub async fn partial_body_request(Int32, String, String, Map[@moonbitlang/core/async/http.CaseInsensitiveString, String], @semaphore.Semaphore, async () -> Unit) -> (@moonbitlang/core/async/http.ResponseHeader, String)
 
 pub let private_error_test_detail : String
 
-pub async fn profile_form_token(Int32, @moonbitlang/async/http.Cookie) -> String
+pub async fn profile_form_token(Int32, @moonbitlang/core/async/http.Cookie) -> String
 
 pub async fn rendered_blob_page(Int32) -> String
 
-pub async fn repository_test_token(Int32, String, @moonbitlang/async/http.Cookie) -> String
+pub async fn repository_test_token(Int32, String, @moonbitlang/core/async/http.Cookie) -> String
 
 pub async fn runner_post_json(Int32, String, String, token? : String, cookie? : String, content_type? : String) -> (Int32, @json.Json)
 
-pub async fn settings_form_token(Int32, @moonbitlang/async/http.Cookie) -> String
+pub async fn settings_form_token(Int32, @moonbitlang/core/async/http.Cookie) -> String
 
 pub let test_assets_root : String
 

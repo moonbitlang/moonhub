@@ -16,12 +16,15 @@ async fn mcp_http_raw(
   if tool_name is Some(name) {
     headers["Mcp-Name"] = name
   }
-  let client = @http.Client("http://127.0.0.1:\{port}")
+  let client = @http.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.post("/-/mcp", body, extra_headers=headers)
+  let response = client
+    ..request(Post, "/-/mcp", extra_headers=headers)
+    ..write(@utf8.encode(body))
+    .end_request()
   assert_eq(response.headers.get("cache-control"), Some("no-store"))
   assert_eq(response.headers.get("mcp-session-id"), None)
-  let text = client.read_all().text()
+  let text = client.text.read_all()
   (
     response.code,
     if text.is_empty() {
@@ -485,12 +488,15 @@ async test "MCP authentication origin and media checks reject before business op
       ("Accept", "application/json"),
     ])
     assert_eq(status, 406)
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.post("/-/mcp", request.stringify(), extra_headers={
-      "Cookie": "\{cookie.name}=\{cookie.value}",
-      "Content-Type": "application/json",
-    })
+    let response = client
+      ..request(Post, "/-/mcp", extra_headers={
+        "Cookie": "\{cookie.name}=\{cookie.value}",
+        "Content-Type": "application/json",
+      })
+      ..write(@utf8.encode(request.stringify()))
+      .end_request()
     assert_eq(response.code, 401)
     assert_eq(
       response.headers.get("www-authenticate"),
@@ -1235,7 +1241,7 @@ async test "MCP HTTP handles unsupported methods malformed JSON and oversized bo
       1,
     )
     for verb in [@http.Get, @http.Delete] {
-      let client = @http.Client("http://127.0.0.1:\{port}")
+      let client = @http.ClientConnection("http://127.0.0.1:\{port}")
       defer client.close()
       client.request(verb, "/-/mcp")
       let response = client.end_request()
@@ -1244,15 +1250,18 @@ async test "MCP HTTP handles unsupported methods malformed JSON and oversized bo
       client.skip_response_body()
     }
     for body in ["{", " ".repeat(65537)] {
-      let client = @http.Client("http://127.0.0.1:\{port}")
+      let client = @http.ClientConnection("http://127.0.0.1:\{port}")
       defer client.close()
-      let response = client.post("/-/mcp", body, extra_headers={
-        "Authorization": "Bearer " + token,
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-      })
+      let response = client
+        ..request(Post, "/-/mcp", extra_headers={
+          "Authorization": "Bearer " + token,
+          "Content-Type": "application/json",
+          "Accept": "application/json, text/event-stream",
+        })
+        ..write(@utf8.encode(body))
+        .end_request()
       assert_eq(response.code, 400)
-      let result = @json.parse(client.read_all().text())
+      let result = @json.parse(client.text.read_all())
       assert_true(result is { "error": Object(_), .. })
     }
   })
@@ -1300,7 +1309,7 @@ async test "MCP explicit origin policy and rate limits are isolated per applicat
       defer other_server.cancel()
       let request = @http_test.mcp_request("server/discover", Map([]))
       let (status, _) = @http_test.mcp_http(
-        listener.addr.port(),
+        listener.local_addr().port.to_int(),
         token,
         request,
         overrides=[
@@ -1310,7 +1319,7 @@ async test "MCP explicit origin policy and rate limits are isolated per applicat
       )
       assert_eq(status, 200)
       let (status, _) = @http_test.mcp_http(
-        listener.addr.port(),
+        listener.local_addr().port.to_int(),
         token,
         request,
         overrides=[("Origin", "https://trusted.example, https://evil.example")],
@@ -1318,16 +1327,24 @@ async test "MCP explicit origin policy and rate limits are isolated per applicat
       assert_eq(status, 403)
       for _ in 1..<120 {
         assert_eq(
-          @http_test.mcp_http(listener.addr.port(), token, request).0,
+          @http_test.mcp_http(
+            listener.local_addr().port.to_int(),
+            token,
+            request,
+          ).0,
           200,
         )
       }
       assert_eq(
-        @http_test.mcp_http(listener.addr.port(), token, request).0,
+        @http_test.mcp_http(listener.local_addr().port.to_int(), token, request).0,
         429,
       )
       assert_eq(
-        @http_test.mcp_http(other_listener.addr.port(), token, request).0,
+        @http_test.mcp_http(
+          other_listener.local_addr().port.to_int(),
+          token,
+          request,
+        ).0,
         200,
       )
     })

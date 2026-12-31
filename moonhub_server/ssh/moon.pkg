@@ -1,7 +1,7 @@
 import {
   "hackwaly/moonhub_server/database/repository" @repo_db,
   "hackwaly/moonhub_server/database/ssh" @queries,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "hackwaly/moonhub_server/identity",
   "moonbitlang/core/encoding/base64",
   "hackwaly/moonhub_server/collaboration",
@@ -10,11 +10,11 @@ import {
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/git_transport",
   "moonbitlang/core/env",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/process",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "hackwaly/moonhub_server/repository",
-  "moonbitlang/async/signal",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async/signal",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/core/string",
 }
 

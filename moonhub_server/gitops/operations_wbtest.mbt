@@ -1,14 +1,18 @@
 ///|
 async test "strict Git text reads reject invalid UTF-8 and retain output bounds" {
   let root = @fs.tmpdir(prefix="moonhub-git-text-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   let git_dir = "\{root}/repo.git"
-  let (code, output) = @process.collect_output_merged("git", [
-    "init", "--bare", git_dir,
-  ])
-  assert_eq(code, 0, msg=output.text())
+  let output_result = @process.run(
+    "git",
+    ["init", "--bare", git_dir],
+    stdout=Collect,
+    stderr=DuplicateStdout,
+  )
+  let code = output_result.exit_code
+  assert_eq(code, 0, msg=output_result.stdout_text())
   let path = "\{root}/source"
-  @fs.write_file(path, b"\xff\xfe")
+  @fs.write_binary(path, b"\xff\xfe")
   let blob = merge_git(git_dir, ["hash-object", "-w", path]).trim().to_owned()
   try
     ignore(
@@ -22,7 +26,7 @@ async test "strict Git text reads reject invalid UTF-8 and retain output bounds"
   }
   let (_, lossy) = merge_git_command(git_dir, ["cat-file", "blob", blob])
   assert_eq(lossy, "\u{fffd}\u{fffd}")
-  @fs.write_file(path, "hello\n")
+  @fs.write_text(path, "hello\n")
   let blob = merge_git(git_dir, ["hash-object", "-w", path]).trim().to_owned()
   let (code, text) = merge_git_command(
     git_dir,

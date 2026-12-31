@@ -9,7 +9,7 @@ async fn generate_mirror_key(root : String) -> MirrorKeyPair {
   let work = mirror_work_root(root)
   let directory = work + "/key-" + @identity.random_hex(16)
   @fs.mkdir(directory, permission=0o700)
-  defer @fs.rmdir(directory, recursive=true)
+  defer @fs.remove(directory, recursive=true)
   let identity = directory + "/id_ed25519"
   @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
@@ -21,9 +21,9 @@ async fn generate_mirror_key(root : String) -> MirrorKeyPair {
         ],
         inherit_env=false,
         extra_env={ "PATH": "/usr/bin:/bin", "HOME": directory },
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=@process.redirect_to_file("/dev/null"),
-        stderr=@process.redirect_to_file("/dev/null"),
+        stdin=Empty,
+        stdout=Discard,
+        stderr=Discard,
       )
       guard process.wait() == 0 else {
         raise @domain.BadRequest(
@@ -33,8 +33,8 @@ async fn generate_mirror_key(root : String) -> MirrorKeyPair {
     })
   })
   {
-    private_key: @fs.read_file(identity).text(),
-    public_key: @fs.read_file(identity + ".pub").text().trim().to_owned(),
+    private_key: @fs.read_text(identity),
+    public_key: @fs.read_text(identity + ".pub").trim().to_owned(),
   }
 }
 

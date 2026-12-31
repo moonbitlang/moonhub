@@ -2,9 +2,9 @@
 async test "storage cutover preserves old artifacts and independent cache destinations" {
   with_protocol_fixture((original, pool, root, _, _, _) => {
     let one = @fs.tmpdir(prefix="moonhub-blob-one-")
-    defer @fs.rmdir(one, recursive=true)
+    defer @fs.remove(one, recursive=true)
     let two = @fs.tmpdir(prefix="moonhub-blob-two-")
-    defer @fs.rmdir(two, recursive=true)
+    defer @fs.remove(two, recursive=true)
     let config = @storage.Config::parse({
       "artifacts": "one",
       "caches": "two",
@@ -203,7 +203,7 @@ async test "one unavailable backend does not block reclaiming another backend" {
     @fs.mkdir(root + "/outside")
     @fs.symlink(target=root + "/outside", root + "/bad-root/bad")
     @fs.mkdir(root + "/good-root/good")
-    @fs.write_file(root + "/good-root/good/data", b"x")
+    @fs.write_binary(root + "/good-root/good/data", b"x")
     let bad = @storage.filesystem(root + "/bad-root").location()
     let good = @storage.filesystem(root + "/good-root").location()
     {

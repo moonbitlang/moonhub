@@ -367,21 +367,20 @@ async fn Runtime::execute_script(
   }
   let script = if @platform.windows() && (shell.is_empty() || shell == "pwsh") {
     let filename = script + ".ps1"
-    @fs.write_file(
+    @fs.write_text(
       filename,
       "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n" +
-      @fs.read_file(script).text() +
+      @fs.read_text(script) +
       "\nif (Test-Path variable:LASTEXITCODE) { exit $LASTEXITCODE }\n",
       permission=0o600,
     )
     filename
   } else if @platform.windows() && shell == "cmd" {
     let filename = script + ".cmd"
-    let normalized = @fs.read_file(script)
-      .text()
+    let normalized = @fs.read_text(script)
       .replace_all(old="\r\n", new="\n")
       .replace_all(old="\n", new="\r\n")
-    @fs.write_file(
+    @fs.write_text(
       filename,
       "@echo off\r\n" + normalized + "\r\nexit /b %errorlevel%\r\n",
       permission=0o600,
@@ -396,22 +395,10 @@ async fn Runtime::execute_script(
       // Keep pipe handles alive until every reader has left the task group.
       // Closing a Windows handle during task unwinding removes it from IOCP
       // before a pending reader receives its completion notification.
-      let (out, out_writer) = @process.read_from_process()
-      defer out.close()
-      let (err, err_writer) = @process.read_from_process()
-      defer err.close()
-      let (input, gate) = if @platform.windows() {
-        let (reader, writer) = @process.write_to_process()
-        (reader, Some(writer))
-      } else {
-        (@process.redirect_from_file("/dev/null"), None)
-      }
-      defer (if gate is Some(writer) { writer.close() })
+      let mut exit_code = 0
       let retained = Ref(0L)
       defer release_step(retained.val)
       @async.with_task_group(group => {
-        // EOF also releases a launcher if spawn/retention fails before startup.
-        errdefer (if gate is Some(writer) { writer.close() })
         let process = @process.spawn(
           group,
           self.options.launcher,
@@ -424,39 +411,31 @@ async fn Runtime::execute_script(
           },
           inherit_env=false,
           extra_env=env,
-          stdin=input,
-          stdout=out_writer,
-          stderr=err_writer,
+          stdin=if @platform.windows() { FeedFromParent } else { Empty },
+          stdout=Collect,
+          stderr=Collect,
           cwd~,
-          cancel_handler=@process.CancellationHandler(pid => {
-            if @platform.windows() {
-              if retained.val == 0L {
-                retained.val = retain_step(pid)
-              }
-              stop_step(retained.val)
-              if gate is Some(writer) {
-                writer.close()
-              }
-            } else {
-              kill_group(pid)
-            }
-          }),
+          cancel_handler=@process.hard_cancel(),
         )
+        let out = process.stdout
+        group.add_defer(() => out.close())
+        let err = process.stderr
+        group.add_defer(() => err.close())
         // The body is unwound before the task group joins its children. Stop
         // the Windows tree here, so cancelled pipe/wait tasks can finish even
         // when cancellation came from a deadline, log limit or host signal.
-        errdefer (if @platform.windows() { stop_step(retained.val) })
+        errdefer (if @platform.windows() {
+          stop_step(retained.val)
+        } else {
+          kill_group(process.pid)
+        })
         if @platform.windows() {
-          if retained.val == 0L {
-            retained.val = retain_step(process.pid)
-          }
+          defer process.stdin.close()
+          retained.val = retain_step(process.pid)
           guard retained.val != 0L else {
             raise InvalidConfiguration("cannot retain step cancellation handle")
           }
-          if gate is Some(writer) {
-            writer.write(b"\x01")
-            writer.close()
-          }
+          process.stdin.write(b"\x01")
         } else {
           self.groups.push(process.pid)
         }
@@ -487,8 +466,9 @@ async fn Runtime::execute_script(
         drain_until.val = monotonic_ms() + 250L
         stdout.wait()
         stderr.wait()
-        code
+        exit_code = code
       })
+      exit_code
     },
     error=Stopped("timed_out"),
   )
@@ -634,7 +614,7 @@ async fn Runtime::execute_steps(
           guard step.kind is Run(script_step) else {
             raise InvalidConfiguration("missing script")
           }
-          @fs.write_file(
+          @fs.write_text(
             script,
             script_step.run,
             create_mode=CreateNew,
@@ -726,7 +706,12 @@ async fn Runtime::checkout(
   let archive = @async.with_timeout(30000, fetch)
   self.check_live()
   let archive_path = scratch + "/source.tar"
-  @fs.write_file(archive_path, archive, create_mode=CreateNew, permission=0o600)
+  @fs.write_binary(
+    archive_path,
+    archive,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
   self.extract_source(archive_path)
 }
 
@@ -822,20 +807,20 @@ async fn Runtime::extract_source(self : Runtime, archive : String) -> Unit {
     raise InvalidConfiguration("checkout requires an empty source workspace")
   }
   let code = @process.run(
-    if @platform.windows() {
-      "C:/Windows/System32/tar.exe"
-    } else {
-      "tar"
-    },
-    ["-xkf", archive, "-C", workspace, "--no-same-owner"],
-    inherit_env=false,
-    extra_env=@platform.environment(),
-  ) catch {
-    _ => {
-      self.record("checkout", Internal)
-      raise Stopped("failure")
+      if @platform.windows() {
+        "C:/Windows/System32/tar.exe"
+      } else {
+        "tar"
+      },
+      ["-xkf", archive, "-C", workspace, "--no-same-owner"],
+      inherit_env=false,
+      extra_env=@platform.environment(),
+    ).exit_code catch {
+      _ => {
+        self.record("checkout", Internal)
+        raise Stopped("failure")
+      }
     }
-  }
   guard code == 0 else {
     self.record("checkout", ProcessExit, exit_code=code)
     raise Stopped("failure")
@@ -874,7 +859,7 @@ async fn execute_assignment(
     raise InvalidConfiguration("expired lease or changed runner paths")
   }
   let scratch = @fs.tmpdir(prefix="moonhub-runner-")
-  errdefer (@async.protect_from_cancel(() => @fs.rmdir(scratch, recursive=true)) catch {
+  errdefer (@async.protect_from_cancel(() => @fs.remove(scratch, recursive=true)) catch {
     _ => ()
   })
   let root = options.workspace
@@ -1074,7 +1059,7 @@ async fn execute_assignment(
     } catch {
       _ => false
     }
-    @fs.rmdir(scratch, recursive=true) catch {
+    @fs.remove(scratch, recursive=true) catch {
       _ => runtime.record("scratch", CleanupFailed, outcome~)
     }
     let mut outcome = if cleanup_ok { outcome } else { "lost" }
@@ -1224,17 +1209,16 @@ pub async fn run(
     post,
     attempts~,
     send_event=request => {
-      let client = @http.Client(options.server)
+      let client = @http.ClientConnection(options.server)
       defer client.close()
       ignore(
-        client.post(
-          "/-/runner-api/v1/attempts/\{attempt_id}/diagnostics",
-          ToJson::to_json(request).stringify(),
-          extra_headers={
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-          },
-        ),
+        client
+        ..request(Post, "/-/runner-api/v1/attempts/\{attempt_id}/diagnostics", extra_headers={
+          "Authorization": "Bearer " + token,
+          "Content-Type": "application/json",
+        })
+        ..write(@utf8.encode(ToJson::to_json(request).stringify()))
+        .end_request(),
       )
     },
     action_node~,

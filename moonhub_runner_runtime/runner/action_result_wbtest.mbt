@@ -7,7 +7,7 @@ async test "post status follows process exit even when the action result disagre
     ] {
     @test_support.with_runner_workspace((root, launcher, workspace) => {
       let script = root + "/actions.cjs"
-      @fs.write_file(
+      @fs.write_text(
         script,
         (
           #|const fs = require('fs');
@@ -18,9 +18,12 @@ async test "post status follows process exit even when the action result disagre
         ),
       )
       let server = fake_server(dataflow=true)
-      let (_, node) = @process.collect_output_merged("node", [
-        "-p", "process.execPath",
-      ])
+      let node_result = @process.run(
+        "node",
+        ["-p", "process.execPath"],
+        stdout=Collect,
+        stderr=DuplicateStdout,
+      )
       let result = execute_assignment(
         validate_assignment(
           {
@@ -30,7 +33,7 @@ async test "post status follows process exit even when the action result disagre
           test_options(launcher, workspace),
         ),
         (op, body, until) => server.post(op, body, until),
-        action_node=node.text().trim().to_owned(),
+        action_node=node_result.stdout_text().trim().to_owned(),
         action_runtime=script,
       )
       assert_eq(result.steps[0].progress.state(), "success")
@@ -44,9 +47,12 @@ async test "failed action publishes its report before post" {
   @test_support.with_runner_workspace((_, launcher, workspace) => {
     let server = fake_server(dataflow=true)
     let reports : Array[@protocol.ReportRequest] = []
-    let (_, node) = @process.collect_output_merged("node", [
-      "-p", "process.execPath",
-    ])
+    let node_result = @process.run(
+      "node",
+      ["-p", "process.execPath"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
     let result = execute_assignment(
       validate_assignment(
         {
@@ -65,7 +71,7 @@ async test "failed action publishes its report before post" {
         }
         server.post(op, body, until)
       },
-      action_node=node.text().trim().to_owned(),
+      action_node=node_result.stdout_text().trim().to_owned(),
       action_runtime=@fs.realpath("runner/actions/runtime.mjs"),
     )
     assert_eq(result.conclusion, "failure")

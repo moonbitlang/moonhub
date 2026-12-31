@@ -1,14 +1,14 @@
 import {
   "hackwaly/moonhub_domain" @domain,
-  "moonbitlang/async/fs",
-  "moonbitlang/async/os_error",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/json",
   "moonbitlang/moonback",
 }
 
 import {
-  "moonbitlang/async",
-  "moonbitlang/async/http",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
   "hackwaly/moonhub_server/web/testkit/http" @http_test,
 } for "wbtest"
 

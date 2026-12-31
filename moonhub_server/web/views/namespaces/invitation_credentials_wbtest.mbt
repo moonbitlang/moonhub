@@ -26,15 +26,18 @@ async test "revealing invitation credentials requires an active admin session an
       assert_eq(response.code, 403)
       assert_true(!body.contains("One-time password:"))
     }
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let cross_site = client.post(path, "csrf_token=\{csrf}", extra_headers={
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Cookie": "\{admin.name}=\{admin.value}",
-      "Sec-Fetch-Site": "cross-site",
-    })
+    let cross_site = client
+      ..request(Post, path, extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "\{admin.name}=\{admin.value}",
+        "Sec-Fetch-Site": "cross-site",
+      })
+      ..write(@utf8.encode("csrf_token=\{csrf}"))
+      .end_request()
     assert_eq(cross_site.code, 403)
-    assert_true(!client.read_all().text().contains("One-time password:"))
+    assert_true(!client.text.read_all().contains("One-time password:"))
     let (get, body) = @http_test.http_get_path_with_cookie(port, path, admin)
     assert_true(get.code != 200)
     assert_true(!body.contains("One-time password:"))

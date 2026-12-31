@@ -22,7 +22,7 @@ async fn register_instance_worker(
     private_token(path)
   } else {
     let secret = random_hex(32)
-    @fs.write_file(path, secret, create_mode=@fs.CreateNew, permission=0o600)
+    @fs.write_text(path, secret, create_mode=@fs.CreateNew, permission=0o600)
     secret
   }
   let registration : @protocol.WorkerRegistration = {
@@ -54,7 +54,7 @@ async fn provision_worker(
 ) -> Unit {
   // Spot interruption or ASG health replacement can remove the instance
   // before the controller requests termination.
-  @fs.write_file(
+  @fs.write_text(
     options.state_dir + "/" + instance.id + ".ci-retire",
     "retire",
     permission=0o600,
@@ -67,7 +67,7 @@ async fn provision_worker(
   let parameter = options.parameter_prefix + "/" + instance.id
   let receipt = options.state_dir + "/" + instance.id + ".bootstrap-command"
   let command_id = if @fs.exists(receipt) {
-    let id = @fs.read_file(receipt).text()
+    let id = @fs.read_text(receipt)
     guard valid_cloud_name(id) else {
       raise InvalidConfiguration("Invalid saved bootstrap command.")
     }
@@ -149,7 +149,7 @@ async fn provision_worker(
       valid_cloud_name(id) else {
       raise InvalidConfiguration("Invalid bootstrap command identity.")
     }
-    @fs.write_file(receipt, id, create_mode=@fs.CreateNew, permission=0o600)
+    @fs.write_text(receipt, id, create_mode=@fs.CreateNew, permission=0o600)
     id
   }
   // The worker waits without claiming while the controller cuts cloud access.
@@ -202,7 +202,7 @@ async fn provision_worker(
         allow_http=options.base.allow_http,
       ),
     )
-    @fs.write_file(
+    @fs.write_text(
       options.state_dir + "/" + instance.id + ".armed-" + revision,
       "armed",
       permission=0o600,
@@ -260,7 +260,7 @@ async fn isolate_vm(
     }
     volume
   })
-  @fs.write_file(
+  @fs.write_text(
     options.state_dir + "/" + id + ".ci-volumes",
     ToJson::to_json(volumes).stringify(),
     permission=0o600,
@@ -279,7 +279,7 @@ pub async fn run_bootstrap_worker(
     raise InvalidConfiguration("Invalid worker bootstrap.")
   }
   let bootstrap : WorkerBootstrap = @json.from_json(
-    @json.parse(@fs.read_file(path).text()),
+    @json.parse(@fs.read_text(path)),
   )
   guard bootstrap.runner_os.unwrap_or("linux") == @platform.os() else {
     raise InvalidConfiguration("Worker OS does not match its launch template.")

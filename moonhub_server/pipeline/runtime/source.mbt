@@ -106,11 +106,8 @@ pub async fn Coordinator::read_source(
       )
     }
     validate_source_tree(tree)
+    let bytes : Array[Byte] = []
     @async.with_task_group(group => {
-      let (reader, output) = @process.read_from_process()
-      defer reader.close()
-      let (error_reader, error_output) = @process.read_from_process()
-      defer error_reader.close()
       let process = @process.spawn(
         group,
         "git",
@@ -126,13 +123,17 @@ pub async fn Coordinator::read_source(
           "GIT_CONFIG_NOSYSTEM": "1",
           "GIT_CONFIG_GLOBAL": "/dev/null",
         },
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=output,
-        stderr=error_output,
+        stdin=Empty,
+        stdout=Collect,
+        stderr=Collect,
       )
+      let reader = process.stdout
+      group.add_defer(() => reader.close())
+      let error_reader = process.stderr
+      group.add_defer(() => error_reader.close())
       let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-      let bytes : Array[Byte] = []
-      while reader.read_some(max_len=8192) is Some(chunk) {
+
+      while reader.read() is Some(chunk) {
         guard bytes.length().to_int64() + chunk.length().to_int64() <=
           @protocol.max_source_bytes else {
           raise @domain.BadRequest(message="source archive is too large")
@@ -147,8 +148,8 @@ pub async fn Coordinator::read_source(
             source_git_error("create the source archive", code, diagnostic),
         )
       }
-      Bytes::from_array(bytes)
     })
+    Bytes::from_array(bytes)
   })
   // Git I/O yields; reject access revoked or expired during archive generation.
   ignore(self.source_snapshot(id, token))
@@ -158,7 +159,7 @@ pub async fn Coordinator::read_source(
 ///|
 async fn read_source_diagnostic(reader : @process.ReadFromProcess) -> String {
   let diagnostic : Array[Byte] = []
-  while reader.read_some(max_len=8192) is Some(chunk) {
+  while reader.read() is Some(chunk) {
     let remaining = 512 - diagnostic.length()
     if remaining > 0 {
       diagnostic.push_iter(chunk[:remaining].iter())
@@ -175,22 +176,25 @@ async fn source_bundle_command(
   args : Array[String],
   env : Map[String, String],
 ) -> (Int32, String) {
+  let mut code = 0
+  let mut diagnostic = ""
   @async.with_task_group(group => {
-    let (reader, output) = @process.read_from_process()
-    defer reader.close()
     let process = @process.spawn(
       group,
       command,
       args,
       inherit_env=false,
       extra_env=env,
-      stdin=@process.redirect_from_file("/dev/null"),
-      stdout=@process.redirect_to_file("/dev/null"),
-      stderr=output,
+      stdin=Empty,
+      stdout=Discard,
+      stderr=Collect,
     )
-    let diagnostic = read_source_diagnostic(reader)
-    (process.wait(), diagnostic)
+    let reader = process.stderr
+    group.add_defer(() => reader.close())
+    diagnostic = read_source_diagnostic(reader)
+    code = process.wait()
   })
+  (code, diagnostic)
 }
 
 ///|
@@ -237,7 +241,7 @@ async fn source_bundle(
     }
     validate_source_tree(tree, allow_git_entries=true)
     let temporary = @fs.tmpdir(prefix="moonhub-source-bundle-")
-    defer @fs.rmdir(temporary, recursive=true)
+    defer @fs.remove(temporary, recursive=true)
     let repository = temporary + "/source.git"
     let env : Map[String, String] = {
       "PATH": "/usr/bin:/bin",
@@ -327,7 +331,7 @@ async fn source_bundle(
     } else {
       // The temporary repository provides the only ref and treats the pinned
       // commit as a root. Git can pack its objects directly in a single pass.
-      @fs.write_file(repository + "/shallow", sha + "\n", permission=0o600)
+      @fs.write_text(repository + "/shallow", sha + "\n", permission=0o600)
       env["GIT_OBJECT_DIRECTORY"] = git_dir + "/objects"
     }
     run_source_git(
@@ -335,11 +339,8 @@ async fn source_bundle(
       ["--git-dir", repository, "update-ref", "refs/heads/moonhub-source", sha],
       env,
     )
+    let data = @buffer.Buffer()
     @async.with_task_group(group => {
-      let (reader, output) = @process.read_from_process()
-      defer reader.close()
-      let (error_reader, error_output) = @process.read_from_process()
-      defer error_reader.close()
       let process = @process.spawn(
         group,
         "git",
@@ -362,14 +363,18 @@ async fn source_bundle(
         ),
         inherit_env=false,
         extra_env=env,
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=output,
-        stderr=error_output,
+        stdin=Empty,
+        stdout=Collect,
+        stderr=Collect,
         cancel_handler=@process.hard_cancel(),
       )
+      let reader = process.stdout
+      group.add_defer(() => reader.close())
+      let error_reader = process.stderr
+      group.add_defer(() => error_reader.close())
       let diagnostic = group.spawn(() => read_source_diagnostic(error_reader))
-      let data = @buffer.Buffer()
-      while reader.read_some(max_len=65536) is Some(chunk) {
+
+      while reader.read() is Some(chunk) {
         guard data.length().to_int64() + chunk.length().to_int64() <=
           @protocol.max_source_bytes else {
           raise @domain.BadRequest(message="source bundle exceeds 64 MiB")
@@ -383,8 +388,8 @@ async fn source_bundle(
           message=source_git_error("create the source bundle", code, diagnostic),
         )
       }
-      data.to_bytes()
     })
+    data.to_bytes()
   }
   // Leave time for the runner to receive the bundle, or the timeout response.
   let timeout_seconds = if full_history { 30 } else { 45 }

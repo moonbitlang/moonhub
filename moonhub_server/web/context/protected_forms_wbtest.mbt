@@ -21,7 +21,7 @@ async test "protected form limits preserve defaults custom boundaries and CSRF c
     let listener = @moonback.listen(port=0)
     let server = group.spawn(() => app.serve(listener))
     defer server.cancel()
-    let port = listener.addr.port()
+    let port = listener.local_addr().port.to_int()
     let session = "bounded-form-session"
     let token = form_csrf_token(session, "body-limit")
     let prefix = "csrf_token=" + token + "&value="
@@ -37,33 +37,42 @@ async test "protected form limits preserve defaults custom boundaries and CSRF c
             "invalid request token",
           ),
         ] {
-        let client = @http.Client("http://127.0.0.1:\{port}")
+        let client = @http.ClientConnection("http://127.0.0.1:\{port}")
         defer client.close()
-        let response = client.post(path, body, extra_headers={
-          "Content-Type": "application/x-www-form-urlencoded",
-          "Cookie": "\{session_cookie_name}=\{session}",
-        })
-        let response_body = client.read_all().text()
+        let response = client
+          ..request(Post, path, extra_headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cookie": "\{session_cookie_name}=\{session}",
+          })
+          ..write(@utf8.encode(body))
+          .end_request()
+        let response_body = client.text.read_all()
         assert_eq(response.code, status, msg=path)
         assert_true(response_body.contains(message), msg=path)
       }
-      let client = @http.Client("http://127.0.0.1:\{port}")
+      let client = @http.ClientConnection("http://127.0.0.1:\{port}")
       defer client.close()
-      let cross_site = client.post(path, maximum, extra_headers={
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Cookie": "\{session_cookie_name}=\{session}",
-        "Sec-Fetch-Site": "cross-site",
-      })
+      let cross_site = client
+        ..request(Post, path, extra_headers={
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Cookie": "\{session_cookie_name}=\{session}",
+          "Sec-Fetch-Site": "cross-site",
+        })
+        ..write(@utf8.encode(maximum))
+        .end_request()
       assert_eq(cross_site.code, 403)
       assert_true(
-        client.read_all().text().contains("cross-site request rejected"),
+        client.text.read_all().contains("cross-site request rejected"),
       )
-      let invalid_encoding = client.post(path, b"\xff", extra_headers={
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Cookie": "\{session_cookie_name}=\{session}",
-      })
+      let invalid_encoding = client
+        ..request(Post, path, extra_headers={
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Cookie": "\{session_cookie_name}=\{session}",
+        })
+        ..write(b"\xff")
+        .end_request()
       assert_eq(invalid_encoding.code, 400)
-      assert_true(client.read_all().text().contains("invalid form encoding"))
+      assert_true(client.text.read_all().contains("invalid form encoding"))
     }
   })
 }

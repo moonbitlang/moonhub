@@ -1,6 +1,6 @@
 ///|
-async fn[G] open_postgres(
-  group : @async.TaskGroup[G],
+async fn open_postgres(
+  group : @async.TaskGroup,
   host~ : String,
   port~ : Int32,
   user~ : String,
@@ -53,8 +53,8 @@ priv struct PostgresConfig {
 }
 
 ///|
-pub async fn[G] open_configured_database(
-  group : @async.TaskGroup[G],
+pub async fn open_configured_database(
+  group : @async.TaskGroup,
   connections~ : Int32 = 8,
   postgres_config~ : String = @env.get_env_var("MOONHUB_POSTGRES_CONFIG").unwrap_or(
     "",
@@ -64,7 +64,7 @@ pub async fn[G] open_configured_database(
     raise @domain.BadRequest(message="MOONHUB_POSTGRES_CONFIG is required")
   }
   let path = @fs.realpath(postgres_config)
-  let value = @json.parse(@fs.read_file(path).text())
+  let value = @json.parse(@fs.read_text(path))
   guard value is Object(_) else {
     raise @domain.BadRequest(
       message="expected a PostgreSQL configuration object",
@@ -124,9 +124,9 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         let version : Int64 = row.get_name("version")
         if version == 84L || version == 85L {
           let counts = tx.query_one(
-            @fs.read_file(
+            @fs.read_text(
               database_asset_path("db/postgres/preflight-85-to-86.sql"),
-            ).text(),
+            ),
           )
           let outputs : Int64 = counts.get_name("pipeline_job_output")
           let latest : Int64 = counts.get_name("repository_release_latest")
@@ -137,15 +137,15 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
           }
           if version == 84L {
             tx.batch_execute(
-              @fs.read_file(
+              @fs.read_text(
                 database_asset_path("db/postgres/migrate-84-to-85.sql"),
-              ).text(),
+              ),
             )
           }
           tx.batch_execute(
-            @fs.read_file(
+            @fs.read_text(
               database_asset_path("db/postgres/migrate-85-to-86.sql"),
-            ).text(),
+            ),
           )
         }
         guard version >= 84L && version <= database_schema_version else {
@@ -156,14 +156,14 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         }
         let attribution = if version <= 86L {
           tx.batch_execute(
-            @fs.read_file(
+            @fs.read_text(
               database_asset_path("db/postgres/migrate-86-to-87.sql"),
-            ).text(),
+            ),
           )
           let counts = tx.query_one(
-            @fs.read_file(
+            @fs.read_text(
               database_asset_path("db/postgres/backfill-merge-actors.sql"),
-            ).text(),
+            ),
           )
           let attributed : Int64 = counts.get_name("attributed")
           let unknown : Int64 = counts.get_name("unknown")
@@ -190,7 +190,7 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
           file in [
             "db/postgres/schema.sql", "db/postgres/time.sql", "db/postgres/objects.sql",
           ] {
-          tx.batch_execute(@fs.read_file(database_asset_path(file)).text())
+          tx.batch_execute(@fs.read_text(database_asset_path(file)))
         }
         import_pr_evidence(tx, pr_ref_evidence)
         tx.batch_execute(preserve_reviews)
@@ -218,16 +218,14 @@ async fn install_sha_schema(tx : DbTransaction) -> Unit {
       "sha-comparisons.sql", "reviews.sql", "migrate-87-to-88.sql", "sha-checks.sql",
       "sha-history.sql",
     ] {
-    tx.batch_execute(
-      @fs.read_file(database_asset_path("db/postgres/" + file)).text(),
-    )
+    tx.batch_execute(@fs.read_text(database_asset_path("db/postgres/" + file)))
   }
 }
 
 ///|
 async fn install_oauth_schema(tx : DbTransaction) -> Unit {
   tx.batch_execute(
-    @fs.read_file(database_asset_path("db/postgres/migrate-88-to-89.sql")).text(),
+    @fs.read_text(database_asset_path("db/postgres/migrate-88-to-89.sql")),
   )
 }
 
@@ -235,12 +233,12 @@ async fn install_oauth_schema(tx : DbTransaction) -> Unit {
 // Hash the exact rows streamed by the read-only probe. Retain the server's
 // classifications in this transaction so the file cannot prescribe CI policy.
 async fn frozen_pr_inventory(tx : DbTransaction) -> String {
-  let identity = @fs.read_file(
+  let identity = @fs.read_text(
     database_asset_path("db/postgres/pr-inventory-identity.sql"),
-  ).text()
-  let sql = @fs.read_file(
+  )
+  let sql = @fs.read_text(
     database_asset_path("db/postgres/preflight-87-to-88.sql"),
-  ).text()
+  )
   guard sql.split_once("-- BEGIN FROZEN INVENTORY") is Some((_, rest)) &&
     rest.split_once("-- END FROZEN INVENTORY") is Some((rows, _)) else {
     raise @domain.BadRequest(message="missing PR migration inventory query")

@@ -218,15 +218,17 @@ async fn main {
   let args = @env.args()
   let code = run(args[1:]) catch {
     @provider.InvalidConfiguration(message) => {
-      @stdio.stderr.write("moonhub-runner: \{message}\n")
+      @stdio.stderr.text.write("moonhub-runner: \{message}\n")
       2
     }
     @provider.Rejected(code) => {
-      @stdio.stderr.write("moonhub-runner: server rejected request (\{code})\n")
+      @stdio.stderr.text.write(
+        "moonhub-runner: server rejected request (\{code})\n",
+      )
       2
     }
     _ => {
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "moonhub-runner: operation failed; credentials and task output omitted\n",
       )
       2

@@ -5,7 +5,7 @@ import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
   "moonbit-community/email/transport",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/debug",
 }
 
@@ -26,7 +26,7 @@ pub async fn run_mail_worker(@database.Database, String) -> Unit
 
 pub async fn save_mail_settings(@database.Database, @moonhub_domain.CurrentUser, Map[String, String], @hackwaly/moonhub_server/database/mail.MailSettings) -> Unit
 
-pub fn start_mail_worker(@database.Database, @async.TaskGroup[Unit]) -> Unit
+pub fn start_mail_worker(@database.Database, @async.TaskGroup) -> Unit
 
 // Errors
 #derive(@debug.Debug)

@@ -124,7 +124,7 @@ async test "reader controls reject invalid identities and symlinks" {
       _ => fail("followed reader lock symlink")
     }
     @fs.remove(path)
-    @fs.rmdir("\{root}/.locks/repository-readers")
+    @fs.remove("\{root}/.locks/repository-readers")
     @fs.mkdir("\{root}/other")
     @fs.symlink(target="\{root}/other", "\{root}/.locks/repository-readers")
     try
@@ -148,7 +148,7 @@ async test "cancelling a read holder or queued read releases its control handle"
         let lock = repository_read_lock(root, repo)
         defer lock.close()
         started.release()
-        @async.CondVar::Cond().wait()
+        @async.Cond::Cond().wait()
       })
       started.acquire()
       reader.cancel()

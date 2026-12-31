@@ -42,8 +42,8 @@ async fn PooledWorker::exchange(self : PooledWorker, payload : Bytes) -> Bytes {
       raise failed
     }
   }
-  let header = self.reader.read_until("\n") catch {
-    @utf8.Malformed::_ => raise DiffFailure("non-UTF-8 content")
+  let header = self.reader.text.read_until("\n") catch {
+    @io.MalformedText => raise DiffFailure("non-UTF-8 content")
     err => {
       if @async.is_being_cancelled() {
         raise err
@@ -59,7 +59,7 @@ async fn PooledWorker::exchange(self : PooledWorker, payload : Bytes) -> Bytes {
     raise DiffFailure("output limit exceeded")
   }
   self.reader.read_exactly(length) catch {
-    @io.ReaderClosed => raise failed
+    @io.UnexpectedEof => raise failed
     err => raise err
   }
 }
@@ -70,7 +70,7 @@ pub struct DiffExecutor {
   deadline_ms : Int32
   slots : @async.Semaphore
   priv max_idle_workers : Int32
-  priv mut pool_group : @async.TaskGroup[Unit]?
+  priv mut pool_group : @async.TaskGroup?
   priv idle_workers : Array[PooledWorker]
   priv observe : (Json) -> Unit
   priv mut waiting : Int32
@@ -147,7 +147,7 @@ pub fn DiffExecutor::new(
 /// that stay warm across requests and are automatically reaped on shutdown.
 pub fn DiffExecutor::attach_pool(
   self : DiffExecutor,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   self.pool_group = Some(group)
 }
@@ -162,19 +162,10 @@ pub fn DiffExecutor::close_pool(self : DiffExecutor) -> Unit {
 }
 
 ///|
-async fn DiffExecutor::spawn_pooled_worker(
+fn DiffExecutor::spawn_pooled_worker(
   self : DiffExecutor,
-  group : @async.TaskGroup[Unit],
-) -> PooledWorker {
-  let stderr = @process.redirect_to_file(
-    if @async.platform is Windows {
-      "NUL"
-    } else {
-      "/dev/null"
-    },
-    create_mode=OpenExisting,
-  )
-  errdefer stderr.close()
+  group : @async.TaskGroup,
+) -> PooledWorker raise {
   let (reader, stdout) = @process.read_from_process()
   errdefer {
     reader.close()
@@ -184,14 +175,16 @@ async fn DiffExecutor::spawn_pooled_worker(
   let worker_bin = self.worker
   // @process.spawn would propagate wait errors to the server's task group.
   let task = group.spawn(no_wait=true, allow_failure=true, () => {
+    defer stdin.close()
+    defer stdout.close()
     @process.run(
       worker_bin,
       ["--serve"],
-      stdin~,
-      stdout~,
-      stderr~,
+      stdin=Shared(stdin),
+      stdout=Shared(stdout),
+      stderr=Discard,
       cancel_handler=@process.hard_cancel(),
-    )
+    ).exit_code
   })
   self.worker_spawns += 1L
   { writer, reader, task, uses: 0, }
@@ -200,7 +193,7 @@ async fn DiffExecutor::spawn_pooled_worker(
 ///|
 async fn DiffExecutor::run_pooled_worker(
   self : DiffExecutor,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
   payload : Bytes,
 ) -> Bytes {
   // Only a reused worker gets a retry, always on a fresh process.
@@ -247,29 +240,30 @@ async fn bounded_process(
   limit : Int32,
   keep_prefix~ : Bool = false,
 ) -> Bytes {
-  let (stdin, writer) = @process.write_to_process()
-  defer writer.close()
-  let (reader, stdout) = @process.read_from_process()
-  defer reader.close()
-  let (errors, stderr) = @process.read_from_process()
-  defer errors.close()
+  let bytes : Array[Byte] = []
   @async.with_task_group(group => {
     let child = @process.spawn(
       group,
       command,
       args,
-      stdin~,
-      stdout~,
-      stderr~,
+      stdin=FeedFromParent,
+      stdout=Collect,
+      stderr=Collect,
       cancel_handler=@process.hard_cancel(),
     )
+    let writer = child.stdin
+    group.add_defer(() => writer.close())
+    let reader = child.stdout
+    group.add_defer(() => reader.close())
+    let errors = child.stderr
+    group.add_defer(() => errors.close())
     group.spawn_bg(() => {
       defer writer.close()
-      writer.write(input)
+      writer.text.write(input)
     })
     group.spawn_bg(() => {
       let retained : Array[Byte] = []
-      while errors.read_some(max_len=8192) is Some(chunk) {
+      while errors.read() is Some(chunk) {
         let remaining = @diff_protocol.stderr_limit - retained.length()
         if remaining > 0 {
           retained.append(
@@ -282,12 +276,11 @@ async fn bounded_process(
         }
       }
     })
-    let bytes : Array[Byte] = []
-    while reader.read_some(max_len=8192) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       guard bytes.length() + chunk.length() <= limit else {
         if keep_prefix {
           bytes.append(chunk[:limit - bytes.length()].to_array())
-          group.return_immediately(Bytes::from_array(bytes))
+          group.return_immediately()
         }
         raise DiffFailure("output limit exceeded")
       }
@@ -296,8 +289,8 @@ async fn bounded_process(
     guard child.wait() == 0 else {
       raise DiffFailure("diff subprocess failed; retry or select line mode")
     }
-    Bytes::from_array(bytes)
   })
+  Bytes::from_array(bytes)
 }
 
 ///|
@@ -430,6 +423,9 @@ async fn DiffExecutor::compute_cached(
             self.slots.acquire()
             // The timeout scope can still fail or be cancelled after acquire.
             acquired = true
+            if @async.is_being_cancelled() {
+              @async.pause()
+            }
           },
           error=queue_timeout,
         )

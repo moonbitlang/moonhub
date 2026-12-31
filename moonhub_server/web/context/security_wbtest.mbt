@@ -38,7 +38,7 @@ async test "http_security_headers_middleware sets defensive defaults, preserves 
     )
     defer app.close()
     let listener = @moonback.listen(host="127.0.0.1", port=0)
-    let port = listener.addr.port()
+    let port = listener.local_addr().port.to_int()
     group.spawn_bg(no_wait=true, () => app.serve(listener))
 
     let (normal, _) = @http.get("http://127.0.0.1:\{port}/normal")

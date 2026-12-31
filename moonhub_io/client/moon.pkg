@@ -1,12 +1,12 @@
 import {
-  "moonbitlang/async/socket",
+  "moonbitlang/core/async/socket",
   "moonbitlang/core/string",
-  "moonbitlang/async/io",
+  "moonbitlang/core/async/io",
   "moonbitlang/core/buffer",
 }
 
 import {
-  "moonbitlang/async",
+  "moonbitlang/core/async",
 } for "test"
 
 supported_targets = "native+wasm"

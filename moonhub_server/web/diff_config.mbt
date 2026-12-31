@@ -36,7 +36,7 @@ fn diff_executor_from_env(
 ///|
 async fn start_diff_pool(
   executor : @gitops.DiffExecutor,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   executor.attach_pool(group)
   group.add_defer(() => executor.close_pool())

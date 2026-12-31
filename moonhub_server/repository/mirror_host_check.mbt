@@ -27,9 +27,9 @@ async fn scan_mirror_host(
     err => raise err
   }
   let output = @async.with_timeout(10000, () => {
+    let buffer = FixedArray::make(16385, b'\x00')
+    let mut received = 0
     @async.with_task_group(group => {
-      let (reader, writer) = @process.read_from_process()
-      defer reader.close()
       let process = @process.spawn(
         group,
         config.keyscan_command,
@@ -44,18 +44,14 @@ async fn scan_mirror_host(
         ],
         inherit_env=false,
         extra_env={ "PATH": "/usr/bin:/bin" },
-        stdin=@process.redirect_from_file("/dev/null"),
-        stdout=writer,
-        stderr=@process.redirect_to_file("/dev/null"),
+        stdin=Empty,
+        stdout=Collect,
+        stderr=Discard,
       )
-      let buffer = FixedArray::make(16385, b'\x00')
-      let mut received = 0
+      let reader = process.stdout
+      group.add_defer(() => reader.close())
       while received < buffer.length() {
-        let count = reader.read(
-          buffer,
-          offset=received,
-          max_len=buffer.length() - received,
-        )
+        let count = reader.read_into(buffer.mut_view(start=received))
         if count == 0 {
           break
         }
@@ -71,8 +67,8 @@ async fn scan_mirror_host(
           message="Could not reach the destination’s SSH server; check the address and try initializing again",
         )
       }
-      @utf8.decode(buffer.unsafe_reinterpret_as_bytes()[:received])
     })
+    @utf8.decode(buffer.unsafe_reinterpret_as_bytes()[:received])
   }) catch {
     @domain.BadRequest(_) as err => raise err
     _ =>

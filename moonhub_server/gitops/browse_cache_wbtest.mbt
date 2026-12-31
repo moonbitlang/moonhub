@@ -67,7 +67,7 @@ async test "last browse waiter cancels and reaps the subprocess before returning
           @async.sleep(10)
         }
         for ;; {
-          let pid = @fs.read_file(pid_path).text().trim().to_owned()
+          let pid = @fs.read_text(pid_path).trim().to_owned()
           if !pid.is_empty() {
             return pid
           }
@@ -90,7 +90,12 @@ async test "last browse waiter cancels and reaps the subprocess before returning
         @async.WaitedTaskAlreadyCancelled => ()
         err => raise err
       }
-      let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+      let code = @process.run(
+          "kill",
+          ["-0", pid],
+          stdout=Collect,
+          stderr=Collect,
+        ).exit_code
       assert_true(code != 0)
       assert_true(browser.slots.try_acquire())
       for _ in 0..<4 {
@@ -173,7 +178,7 @@ async test "browse refs cache serves warm revisions without front_slots and inva
     assert_true(browser.cache_bytes >= bytes_after_first)
 
     // Lock file present bypasses fingerprinting cleanly.
-    @fs.write_file(dir + "/packed-refs.lock", "", create_mode=CreateOrTruncate)
+    @fs.write_text(dir + "/packed-refs.lock", "", create_mode=CreateOrTruncate)
     defer @fs.remove(dir + "/packed-refs.lock", allow_missing=true)
     assert_eq(browse_refs_fingerprint(dir), None)
 

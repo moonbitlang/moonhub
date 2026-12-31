@@ -66,22 +66,23 @@ async fn Store::s3_exchange(
     } else {
       self.helper
     }
-    let (stdin, writer) = @process.write_to_process()
-    defer writer.close()
-    let (reader, stdout) = @process.read_from_process()
-    defer reader.close()
-    let (errors, stderr) = @process.read_from_process()
-    defer errors.close()
+    let mut result = Json::null()
     @async.with_task_group(group => {
       let child = @process.spawn(
         group,
         self.node,
         [helper],
-        stdin~,
-        stdout~,
-        stderr~,
+        stdin=FeedFromParent,
+        stdout=Collect,
+        stderr=Collect,
         cancel_handler=@process.graceful_cancel(timeout=5000),
       )
+      let writer = child.stdin
+      group.add_defer(() => writer.close())
+      let reader = child.stdout
+      group.add_defer(() => reader.close())
+      let errors = child.stderr
+      group.add_defer(() => errors.close())
       group.spawn_bg(() => {
         defer writer.close()
         let header : BridgeHeader = {
@@ -90,20 +91,20 @@ async fn Store::s3_exchange(
           location: self.descriptor,
           request,
         }
-        writer.write(ToJson::to_json(header).stringify() + "\n")
+        writer.text.write(ToJson::to_json(header).stringify() + "\n")
         writer.write(bytes)
       })
       // SDK diagnostics can contain endpoints/credentials. Never reflect them in
       // HTTP errors or retain unbounded subprocess output.
       group.spawn_bg(() => {
-        while errors.read_some(max_len=4096) is Some(_) {
+        while errors.read() is Some(_) {
 
         }
       })
-      let result = consume(reader)
+      result = consume(reader)
       guard child.wait() == 0 else { raise Unavailable }
-      result
     })
+    result
   })
 }
 
@@ -116,7 +117,7 @@ async fn Store::s3_command(
 ) -> BridgeResponse {
   let result = self.s3_exchange(operation, request, bytes, reader => {
     let output : Array[Byte] = []
-    while reader.read_some(max_len=4096) is Some(chunk) {
+    while reader.read() is Some(chunk) {
       guard output.length() + chunk.length() <= 65536 else { raise Unavailable }
       output.append(chunk.to_array())
     }
@@ -141,28 +142,15 @@ async fn Store::s3_stream(
       Read(ReadObject::{ key, size: size.to_string(), }),
       b"",
       reader => {
-        let header = reader.read_until("\n").unwrap_or("")
+        let header = reader.text.read_until("\n").unwrap_or("")
         guard !header.is_empty() &&
           header.length() <= 4096 &&
           (@json.from_json(@json.parse(header)) : ReadResponse).ok else {
           raise Unavailable
         }
-        let mut remaining = size
-        consume({
-          next: () => {
-            let chunk = @async.with_timeout(30000, () => {
-              reader.read_some(max_len=65536)
-            })
-            if chunk is Some(bytes) {
-              remaining -= bytes.length().to_int64()
-            }
-            guard remaining >= 0L && (chunk is Some(_) || remaining == 0L) else {
-              raise IntegrityFailure
-            }
-            chunk
-          },
-        })
-        guard remaining == 0L else { raise IntegrityFailure }
+        let stream = Reader(reader, size, timeout_ms=30000)
+        consume(stream)
+        guard stream.remaining == 0L else { raise IntegrityFailure }
         Json::null()
       },
     ),

@@ -104,7 +104,7 @@ pub async fn run_repository_maintenance_pass(
 pub fn start_repository_maintenance_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
 ) -> Unit {
   if @config.env_value("MOONHUB_REPOSITORY_MAINTENANCE").unwrap_or("true") ==
     "false" {

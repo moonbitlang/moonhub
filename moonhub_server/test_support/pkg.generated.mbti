@@ -4,7 +4,7 @@ package "hackwaly/moonhub_server/test_support"
 import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/repository",
-  "moonbitlang/async/socket",
+  "moonbitlang/core/async/socket",
 }
 
 // Values

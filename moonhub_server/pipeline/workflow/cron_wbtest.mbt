@@ -19,9 +19,9 @@ test "UTC cron validates ranges lists steps and day semantics" {
 
 ///|
 async test "IANA schedules advance missing minutes and fire only the first repeated minute" {
-  let bytes = @fs.read_file(
+  let bytes = @fs.read_binary(
     "pipeline/workflow/fixtures/timezones/America_New_York.tzif",
-  ).binary()
+  )
   let zone = @time.Zone::from_tzif("America/New_York", bytes[:])
   let gap : Schedule = { cron: "30 2 * * *", timezone: "America/New_York", }
   let transition = @time.ZonedDateTime::of(
@@ -45,9 +45,9 @@ async test "IANA schedules advance missing minutes and fire only the first repea
   ).to_unix_second()
   assert_true(overlap.matches(first, zone))
   assert_false(overlap.matches(first + 3600L, zone))
-  let asia = @fs.read_file(
+  let asia = @fs.read_binary(
     "pipeline/workflow/fixtures/timezones/Asia_Shanghai.tzif",
-  ).binary()
+  )
   let morning : Schedule = { cron: "0 8 * * *", timezone: "Asia/Shanghai", }
   assert_true(
     morning.matches(

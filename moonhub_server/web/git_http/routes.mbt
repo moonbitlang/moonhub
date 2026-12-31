@@ -131,7 +131,7 @@ async fn serve(
     } else {
       let directory = @fs.tmpdir(prefix="moonhub-git-http-")
       defer @async.protect_from_cancel(() => {
-        @fs.rmdir(directory, recursive=true)
+        @fs.remove(directory, recursive=true)
       })
       let input = spool_request(req, directory, service)
       match service {

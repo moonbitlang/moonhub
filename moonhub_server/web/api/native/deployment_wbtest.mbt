@@ -122,14 +122,14 @@ async test "environment API preserves revisions hides credentials and binds revi
       ).0,
       409,
     )
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     let response = client
       ..request(Post, "/-/api/v1" + review_route, extra_headers={
         "Authorization": "Bearer " + execute,
         "Content-Type": "application/json",
       })
-      ..write(review.stringify())
+      ..write(@utf8.encode(review.stringify()))
       .end_request()
     assert_eq(response.code, 200)
     ignore(client.read_all())

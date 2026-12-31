@@ -19,7 +19,7 @@ async test "smtp transport delivers queued email through smtp" {
       @socket.Addr::parse("127.0.0.1:0"),
       reuse_addr=true,
     )
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let transcript : @test_support.TestSmtpTranscript = { lines: [], data: "", }
     group.spawn_bg(() => {
       @test_support.run_one_message_smtp_server(server, transcript)

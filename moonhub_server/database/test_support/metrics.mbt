@@ -68,6 +68,7 @@ pub async fn measure_transfer(
     return None
   }
   let name : String = pool.query_one(current_database_sql).get_name("name")
+  let mut metrics = None
   @async.with_task_group(group => {
     let db = @database.open_configured_database(
       group,
@@ -96,11 +97,12 @@ pub async fn measure_transfer(
     if result is Err(err) {
       raise err
     }
-    Some({
+    metrics = Some({
       chunks: chunks.val,
       checks: checks - checks0,
       locks: locks - locks0,
       renewals: renewals - renewals0,
     })
   })
+  metrics
 }

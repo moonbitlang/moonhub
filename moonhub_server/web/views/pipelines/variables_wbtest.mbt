@@ -300,18 +300,24 @@ async test "variable browser mutations reject cross-site and unauthenticated sub
     )
     let csrf = @http_test.extract_attr(form, "name=\"csrf_token\"", "value=\"")
     let fields = "name=REGION&value=test&version=0&csrf_token=" + csrf
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let denied = client.post(base, fields, extra_headers={
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Cookie": "\{alice.name}=\{alice.value}",
-      "Sec-Fetch-Site": "cross-site",
-    })
+    let denied = client
+      ..request(Post, base, extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Cookie": "\{alice.name}=\{alice.value}",
+        "Sec-Fetch-Site": "cross-site",
+      })
+      ..write(@utf8.encode(fields))
+      .end_request()
     assert_eq(denied.code, 403)
     ignore(client.read_all())
-    let anonymous = client.post(base, fields, extra_headers={
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let anonymous = client
+      ..request(Post, base, extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode(fields))
+      .end_request()
     assert_eq(anonymous.code, 303)
     ignore(client.read_all())
     assert_true(

@@ -212,7 +212,7 @@ async test "default_ref fast HEAD reader matches symbolic-ref across symrefs, de
     assert_eq(default_ref(git_dir), "HEAD")
 
     // Reftable sentinel or missing repository must fall back cleanly.
-    @fs.write_file(
+    @fs.write_text(
       git_dir + "/HEAD",
       "ref: refs/heads/.invalid\n",
       create_mode=CreateOrTruncate,
@@ -229,7 +229,7 @@ async test "batch_read_utf8_blobs decodes valid blobs and isolates invalid UTF-8
       .trim()
       .to_owned()
     let bad_path = git_dir + "/bad-utf8.bin"
-    @fs.write_file(bad_path, b"bad-\xff-bytes", create_mode=CreateOrTruncate)
+    @fs.write_binary(bad_path, b"bad-\xff-bytes", create_mode=CreateOrTruncate)
     let bad_blob = run_git(git_dir, ["hash-object", "-w", bad_path])
       .trim()
       .to_owned()

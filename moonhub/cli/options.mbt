@@ -111,7 +111,7 @@ async fn read_text_input(
       @fs.file_size(path) <= limit else {
       raise Invalid("\{label} must be a regular file of at most \{limit} bytes")
     }
-    let bytes = @fs.read_file(path).binary()
+    let bytes = @fs.read_binary(path)
     guard bytes.length().to_int64() <= limit else {
       raise Invalid("\{label} exceeds \{limit} bytes")
     }

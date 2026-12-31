@@ -155,6 +155,9 @@ async fn Service::issue_oidc_token(
   @async.with_timeout(10000, () => {
     issuer.signing.acquire()
     acquired = true
+    if @async.is_being_cancelled() {
+      @async.pause()
+    }
   })
   let claims = self.pool.with_transaction(tx => {
     @runtime_db.lock_attempt(tx, id)

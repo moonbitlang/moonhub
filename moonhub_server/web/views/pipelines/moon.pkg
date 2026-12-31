@@ -20,7 +20,7 @@ import {
   "hackwaly/moonhub_server/web/assets" @web_assets,
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/ui" @web_ui,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/json",
   "moonbitlang/core/env",
   "moonbitlang/moonback",
@@ -31,9 +31,9 @@ import {
 import {
   "moonbitlang/core/encoding/utf8",
   "hackwaly/moonhub_server/gitops",
-  "moonbitlang/async/fs",
+  "moonbitlang/core/async/fs",
   "hackwaly/moonhub_server/test_support",
-  "moonbitlang/async/http",
+  "moonbitlang/core/async/http",
 } for "wbtest"
 
 supported_targets = "native"

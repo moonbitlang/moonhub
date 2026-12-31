@@ -99,9 +99,13 @@ async test "real runner carries version outputs through conditional matrix build
   with_artifact_http(
     (port, c, pool, _, first, lease) => {
       @test_support.with_runner_workspace((root, launcher, _) => {
-        let (code, node) = @process.collect_output_merged("node", [
-          "-p", "process.execPath",
-        ])
+        let node_result = @process.run(
+          "node",
+          ["-p", "process.execPath"],
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        )
+        let code = node_result.exit_code
         assert_eq(code, 0)
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         let actor = @identity.active_user_by_name(pool, "alice")
@@ -121,10 +125,10 @@ async test "real runner carries version outputs through conditional matrix build
               mode: UnsafeLocal,
               heartbeat_ms: 50,
             },
-            action_node=node.text().trim().to_owned(),
+            action_node=node_result.stdout_text().trim().to_owned(),
             action_node20=@env.get_env_vars()
               .get("MOONHUB_ARTIFACT_NODE20")
-              .unwrap_or(node.text().trim().to_owned()),
+              .unwrap_or(node_result.stdout_text().trim().to_owned()),
             action_runtime=@fs.realpath(
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),
@@ -258,9 +262,13 @@ async test "real runner terminates a job after the shared output budget rejects 
           .unwrap()
       }
       @test_support.with_runner_workspace((_, launcher, workspace) => {
-        let (code, node) = @process.collect_output_merged("node", [
-          "-p", "process.execPath",
-        ])
+        let node_result = @process.run(
+          "node",
+          ["-p", "process.execPath"],
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        )
+        let code = node_result.exit_code
         assert_eq(code, 0)
         let report = @runner.run(
           assignment,
@@ -273,14 +281,14 @@ async test "real runner terminates a job after the shared output budget rejects 
             mode: UnsafeLocal,
             heartbeat_ms: 50,
           },
-          action_node=node.text().trim().to_owned(),
+          action_node=node_result.stdout_text().trim().to_owned(),
           action_runtime=@fs.realpath(
             "../moonhub_runner_runtime/runner/actions/runtime.mjs",
           ),
         )
         assert_eq(report.conclusion, "failure")
         assert_true(report.reported)
-        assert_eq(@fs.read_file(workspace + "/repository/executed").text(), "x")
+        assert_eq(@fs.read_text(workspace + "/repository/executed"), "x")
       })
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let actor = @identity.active_user_by_name(pool, "alice")

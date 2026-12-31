@@ -4,13 +4,14 @@ async fn post_oauth(
   path : String,
   body : String,
   content_type~ : String = "application/x-www-form-urlencoded",
-) -> (@http.Response, Json) {
-  let client = @http.Client("http://127.0.0.1:\{port}")
+) -> (@http.ResponseHeader, Json) {
+  let client = @http.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.post(path, body, extra_headers={
-    "Content-Type": content_type,
-  })
-  (response, @json.parse(client.read_all().text()))
+  let response = client
+    ..request(Post, path, extra_headers={ "Content-Type": content_type })
+    ..write(@utf8.encode(body))
+    .end_request()
+  (response, @json.parse(client.text.read_all()))
 }
 
 ///|
@@ -96,13 +97,18 @@ async test "HTTP device code flow enforces GET safety, CSRF, login redirect, hig
       anon.headers.get("location"),
       Some("/-/login?next=%2F-%2Fdevice%3Fuser_code%3D\{user_code}"),
     )
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let login_res = client.post(
-      "/-/login",
-      "name_key=alice&password=\{password}&next=%2F-%2Fdevice%3Fuser_code%3D\{user_code}",
-      extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-    )
+    let login_res = client
+      ..request(Post, "/-/login", extra_headers={
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(
+        @utf8.encode(
+          "name_key=alice&password=\{password}&next=%2F-%2Fdevice%3Fuser_code%3D\{user_code}",
+        ),
+      )
+      .end_request()
     ignore(client.read_all())
     assert_eq(
       (login_res.code, login_res.headers.get("location")),

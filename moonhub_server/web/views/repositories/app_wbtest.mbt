@@ -37,7 +37,7 @@ async test "serves slash branches and tags in repository URLs" {
       let server = @moonback.listen(port=0)
       let task = group.spawn(() => app.serve(server))
       defer task.cancel()
-      let port = server.addr.port()
+      let port = server.local_addr().port.to_int()
       for
         rev in [
           branch, "release/v1", "releases/v2", "refs/tags/releases/stable", "master",
@@ -156,7 +156,7 @@ async test "invalid route params return bad request" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let (response, body) = @http_test.http_get_path(port, "/alice/demo/tree/.")
     assert_eq(response.code, 400)
     assert_true(body.contains("invalid revision"))
@@ -174,7 +174,7 @@ async test "missing repositories return not found" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let (response, body) = @http_test.http_get_path(port, "/alice/missing")
     assert_eq(response.code, 404)
     assert_true(body.contains("repository not found"))
@@ -192,7 +192,7 @@ async test "missing git resources return not found" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let (blob_response, blob_body) = @http_test.http_get_path(
       port, "/alice/demo/blob/master/missing.mbt",
     )
@@ -222,7 +222,7 @@ async test "blob page includes rich file custom element" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let html = @http_test.rendered_blob_page(port)
     assert_true(html.contains("println(\"hi\")"))
     assert_true(html.contains("<moonhub-file-view>"))
@@ -244,7 +244,7 @@ async test "commit page includes rich diff custom element" {
     let server = @moonback.listen(port=0)
     let task = group.spawn(() => app.serve(server))
     defer task.cancel()
-    let port = server.addr.port()
+    let port = server.local_addr().port.to_int()
     let html = @browser_test.rendered_commit_page(port)
     assert_true(html.contains("<moonhub-commit-diff>"))
     assert_true(html.contains("<pre data-patch=\"\">diff --git "))

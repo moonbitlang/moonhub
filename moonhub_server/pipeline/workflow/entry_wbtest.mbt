@@ -1,9 +1,9 @@
 ///|
 async test "original openseek Tools SDK workflow parses without rewriting" {
   // openseek 9e8b15a59b40b62b018e53b4b85a3bea971e1acf, verbatim fixture.
-  let source = @fs.read_file(
+  let source = @fs.read_text(
     "pipeline/workflow/fixtures/openseek-tools-sdk.yml",
-  ).text()
+  )
   let workflow = parse(source)
   assert_eq(workflow.name, "Tools SDK")
   assert_eq(workflow.jobs.length(), 1)

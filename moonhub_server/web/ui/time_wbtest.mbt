@@ -1,6 +1,6 @@
 ///|
 async test "timestamps declare UTC or retain offsets and calendar dates stay dates" {
-  let buffer = PageBuffer::{ bytes: @buffer.Buffer(), }
+  let buffer = PageBuffer()
   let responder = @moonback.Responder((_, _) => {
     (buffer : &@moonback.WriteFlusher)
   })

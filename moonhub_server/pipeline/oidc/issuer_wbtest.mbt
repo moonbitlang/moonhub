@@ -21,13 +21,13 @@ async test "OIDC configuration rejects non-RSA weak keys insecure issuers and pr
     )
     for kind in ["rsa", "ec"] {
       let code = @process.run(
-        "node",
-        [
-          "-e", "const c=require('node:crypto'),fs=require('node:fs');const type=process.argv[2];const {privateKey}=c.generateKeyPairSync(type,type==='rsa'?{modulusLength:1024}:{namedCurve:'prime256v1'});fs.writeFileSync(process.argv[1],JSON.stringify({issuer:'https://issuer.example',private_key:privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});",
-          path, kind,
-        ],
-        inherit_env=false,
-      )
+          "node",
+          [
+            "-e", "const c=require('node:crypto'),fs=require('node:fs');const type=process.argv[2];const {privateKey}=c.generateKeyPairSync(type,type==='rsa'?{modulusLength:1024}:{namedCurve:'prime256v1'});fs.writeFileSync(process.argv[1],JSON.stringify({issuer:'https://issuer.example',private_key:privateKey.export({type:'pkcs8',format:'pem'})}),{mode:0o600});",
+            path, kind,
+          ],
+          inherit_env=false,
+        ).exit_code
       assert_eq(code, 0)
       try ignore(OidcIssuer::load(path)) catch {
         @domain.BadRequest(_) => ()
@@ -37,7 +37,7 @@ async test "OIDC configuration rejects non-RSA weak keys insecure issuers and pr
       }
     }
     @test_support.create_oidc_config(path, "https://issuer.example")
-    let original = @fs.read_file(path).text()
+    let original = @fs.read_text(path)
     for
       field in [
         "issuer", "private_key", "audiences", "previous_keys", "allow_http", "input",
@@ -52,7 +52,7 @@ async test "OIDC configuration rejects non-RSA weak keys insecure issuers and pr
         "audiences" => ["", "sts.amazonaws.com"]
         _ => [{ "kty": "RSA", "n": "abc", "e": "AQAB", "d": "private" }]
       }
-      @fs.write_file(path, json.stringify())
+      @fs.write_text(path, json.stringify())
       try ignore(OidcIssuer::load(path)) catch {
         @domain.BadRequest(_) => ()
         err => raise err
@@ -71,10 +71,10 @@ async test "OIDC key rotation publishes old public keys while signing with the n
     @test_support.create_oidc_config(old_path, "https://issuer.example")
     @test_support.create_oidc_config(new_path, "https://issuer.example")
     let old = OidcIssuer::load(old_path)
-    let config = @json.parse(@fs.read_file(new_path).text())
+    let config = @json.parse(@fs.read_text(new_path))
     guard config is Object(fields) else { fail("invalid config") }
     fields["previous_keys"] = ToJson::to_json(old.keys)
-    @fs.write_file(new_path, config.stringify())
+    @fs.write_text(new_path, config.stringify())
     let current = OidcIssuer::load(new_path)
     assert_true(current.kid != old.kid)
     assert_true(

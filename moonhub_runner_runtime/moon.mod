@@ -14,7 +14,6 @@ description = "MoonHub single-assignment execution runtime"
 
 import {
   "hackwaly/moonhub_io@0.1.1",
-  "moonbitlang/async@0.22.9",
   "moonbitlang/x@0.5.9",
   "hackwaly/moonhub_runner_protocol@0.3.1",
 }

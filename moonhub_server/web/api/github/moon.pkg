@@ -16,7 +16,7 @@ import {
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/web/context" @web_context,
   "moonbitlang/moonback",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/pipeline/results",
 }
@@ -24,10 +24,10 @@ import {
 import {
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/gitops",
-  "moonbitlang/async/process",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/env",
   "hackwaly/moonhub_server/test_support",
-  "moonbitlang/async/http",
+  "moonbitlang/core/async/http",
 } for "wbtest"
 
 supported_targets = "native"

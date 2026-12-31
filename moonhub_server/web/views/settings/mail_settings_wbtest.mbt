@@ -137,13 +137,16 @@ async test "SMTP settings enforce CSRF and reject invalid fields without storing
       assert_true(!html.contains("hidden-password"))
       assert_eq(@mail.load_mail_settings(pool).transport, "file")
     }
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.post("/-/admin/settings/mail", base, extra_headers={
-      "Cookie": "\{admin.name}=\{admin.value}",
-      "Sec-Fetch-Site": "cross-site",
-      "Content-Type": "application/x-www-form-urlencoded",
-    })
+    let response = client
+      ..request(Post, "/-/admin/settings/mail", extra_headers={
+        "Cookie": "\{admin.name}=\{admin.value}",
+        "Sec-Fetch-Site": "cross-site",
+        "Content-Type": "application/x-www-form-urlencoded",
+      })
+      ..write(@utf8.encode(base))
+      .end_request()
     client.skip_response_body()
     assert_eq(response.code, 403)
     assert_eq(@mail.load_mail_settings(pool).transport, "file")
@@ -205,7 +208,7 @@ async test "running mail worker picks up persisted SMTP changes for subsequent m
       async fn configure_and_queue(server : @socket.TcpServer, index : Int32) {
         let form = @web_context.parse_form(smtp_settings_form("", "password"))
         form["smtp_host"] = "127.0.0.1"
-        form["smtp_port"] = server.addr.port().to_string()
+        form["smtp_port"] = server.local_addr().port.to_int().to_string()
         form["smtp_security"] = "plain"
         form["smtp_auth"] = "plain"
         form["smtp_from"] = "sender\{index}@example.com"

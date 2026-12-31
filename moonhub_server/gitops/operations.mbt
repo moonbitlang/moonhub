@@ -86,11 +86,9 @@ async fn merge_git_bytes(
   @async.with_timeout(
     60000,
     () => {
+      let mut exit_code = 0
+      let bytes : Array[Byte] = []
       @async.with_task_group(group => {
-        let (reader, output) = @process.read_from_process()
-        defer reader.close()
-        let (stdin, writer) = @process.write_to_process()
-        defer writer.close()
         let environment = {
           "PATH": "/usr/bin:/bin",
           "LANG": "C.UTF-8",
@@ -118,20 +116,20 @@ async fn merge_git_bytes(
           ),
           inherit_env=false,
           extra_env=environment,
-          stdin~,
-          stdout=output,
-          stderr=if stdout_only {
-            @process.redirect_to_file("/dev/null")
-          } else {
-            output
-          },
+          stdin=FeedFromParent,
+          stdout=Collect,
+          stderr=if stdout_only { Discard } else { DuplicateStdout },
         )
+        let writer = process.stdin
+        group.add_defer(() => writer.close())
+        let reader = process.stdout
+        group.add_defer(() => reader.close())
         group.spawn_bg(() => {
-          writer.write(input)
+          writer.text.write(input)
           writer.close()
         })
-        let bytes : Array[Byte] = []
-        while reader.read_some(max_len=8192) is Some(chunk) {
+
+        while reader.read() is Some(chunk) {
           guard bytes.length() + chunk.length() <= limit else {
             raise limit_error
           }
@@ -139,10 +137,10 @@ async fn merge_git_bytes(
             bytes.push(byte)
           }
         }
-        let code = process.wait()
+        exit_code = process.wait()
         @async.pause()
-        (code, Bytes::from_array(bytes))
       })
+      (exit_code, Bytes::from_array(bytes))
     },
     error=Failure(
       message="Git operation timed out; try again or inspect the branches locally",
@@ -406,7 +404,7 @@ pub async fn try_file_lock(
 ///|
 async fn open_lock_file(path : String) -> @fs.File {
   let kind = Some(@fs.kind(path, follow_symlink=false)) catch {
-    @os_error.OSError(_) as err if err.is_ENOENT() => None
+    @os_error.OsError(NotFound, ..) => None
     err => raise err
   }
   guard kind is (None | Some(Regular)) else {
@@ -743,8 +741,6 @@ pub async fn revision_commits(
     60000,
     () => {
       @async.with_task_group(group => {
-        let (reader, output) = @process.read_from_process()
-        defer reader.close()
         let process = @process.spawn(
           group,
           "git",
@@ -769,13 +765,15 @@ pub async fn revision_commits(
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_TERMINAL_PROMPT": "0",
           },
-          stdout=output,
-          stderr=@process.redirect_to_file("/dev/null"),
+          stdout=Collect,
+          stderr=Discard,
         )
+        let reader = process.stdout
+        group.add_defer(() => reader.close())
         let bytes : Array[Byte] = []
         let mut row = 0L
         let skip = (page - 1L) * 100L
-        while reader.read_some(max_len=8192) is Some(chunk) {
+        while reader.read() is Some(chunk) {
           for byte in chunk {
             if byte == 10 {
               let sha = @utf8.decode_lossy(Bytes::from_array(bytes)[:])

@@ -18,7 +18,7 @@ async fn await_worker_pid(pid_file : String) -> String {
   @async.with_timeout(15000, () => {
     for ;; {
       if @fs.exists(pid_file) {
-        let pid = @fs.read_file(pid_file).text().trim().to_owned()
+        let pid = @fs.read_text(pid_file).trim().to_owned()
         if !pid.is_empty() {
           return pid
         }
@@ -135,7 +135,12 @@ async test "noncooperative CPU worker does not block event loop and is reaped on
         )
         assert_true(task.try_wait() is None)
         task.wait()
-        let (code, _, _) = @process.collect_output("kill", ["-0", pid])
+        let code = @process.run(
+            "kill",
+            ["-0", pid],
+            stdout=Collect,
+            stderr=Collect,
+          ).exit_code
         assert_true(code != 0)
         let cancel_script = "\{root}/cpu-worker-cancel-\{phase}"
         let cancel_pid_file = "\{root}/pid-cancel-\{phase}"
@@ -162,7 +167,12 @@ async test "noncooperative CPU worker does not block event loop and is reaped on
           @async.WaitedTaskAlreadyCancelled => ()
           err => raise err
         }
-        let (code, _, _) = @process.collect_output("kill", ["-0", cancel_pid])
+        let code = @process.run(
+            "kill",
+            ["-0", cancel_pid],
+            stdout=Collect,
+            stderr=Collect,
+          ).exit_code
         assert_true(code != 0)
       })
       assert_eq(executor.waiting, 0)
@@ -290,7 +300,7 @@ async test "root comparison file failures are isolated and manifest pagination i
       )
       .trim()
       .to_owned()
-    @fs.write_file("\{root}/invalid-utf8", b"\xff")
+    @fs.write_binary("\{root}/invalid-utf8", b"\xff")
     let invalid = run_git(dir, ["hash-object", "-w", "\{root}/invalid-utf8"])
       .trim()
       .to_owned()

@@ -132,9 +132,9 @@ test "job outputs reject secret references unknown contexts and invalid output n
 
 ///|
 async test "openseek Desktop release dependency conditions and output templates remain unchanged" {
-  let source = @fs.read_file(
+  let source = @fs.read_text(
     "pipeline/workflow/fixtures/openseek-release-dataflow.yml",
-  ).text()
+  )
   let workflow = parse(source) catch {
     InvalidWorkflow(message) => fail(message)
   }

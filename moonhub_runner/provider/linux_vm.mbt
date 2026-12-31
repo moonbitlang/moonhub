@@ -8,7 +8,7 @@ async fn run_linux_vm_worker(base : Options, token : String) -> Unit {
   }
   guard base.single_use &&
     @fs.kind("/run/moonhub-ci/profile", follow_symlink=false) is Regular &&
-    @fs.read_file("/run/moonhub-ci/profile").text() == "linux-vm-v1\n" else {
+    @fs.read_text("/run/moonhub-ci/profile") == "linux-vm-v1\n" else {
     raise InvalidConfiguration(
       "Linux VM worker is missing its prepared guest profile.",
     )
@@ -20,19 +20,21 @@ async fn run_linux_vm_worker(base : Options, token : String) -> Unit {
     fresh_each_job: true,
     initialize: () => (),
     prepare: _ => {
-      let (code, output) = @async.with_timeout(30000, () => {
-        @process.collect_output_merged(
+      let result = @async.with_timeout(30000, () => {
+        @process.run(
           "/usr/local/libexec/moonhub-ci-host",
           ["probe"],
           inherit_env=false,
           extra_env=@platform.environment(),
+          stdout=Collect,
+          stderr=DuplicateStdout,
         )
       })
-      guard code == 0 else {
+      guard result.exit_code == 0 else {
         raise InvalidConfiguration("Linux VM guest probe failed.")
       }
       let actual : @environment.Probe = @json.from_json(
-        @json.parse(output.text()),
+        @json.parse(result.stdout_text()),
       )
       guard actual.architecture == "x64" else {
         raise InvalidConfiguration("Unsupported Linux VM architecture.")
@@ -63,13 +65,13 @@ async fn run_linux_vm_worker(base : Options, token : String) -> Unit {
             ["stop", unit],
             inherit_env=false,
             extra_env=@platform.environment(),
-          )
+          ).exit_code
         })
         // systemd returns 5 when the already stopped unit has been unloaded.
         guard code == 0 || code == 5 else { raise CleanupFailure }
       })
       let manifest = root + "/assignment.json"
-      @fs.write_file(
+      @fs.write_text(
         manifest,
         ToJson::to_json(assignment).stringify(),
         create_mode=@fs.CreateNew,

@@ -23,8 +23,8 @@ pub fn extract_attr(html : String, marker : String, attr : String) -> String {
 }
 
 ///|
-pub async fn http_head(port : Int32, path : String) -> @client.Response {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+pub async fn http_head(port : Int32, path : String) -> @client.ResponseHeader {
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
   client..request(Head, path).end_request()
 }
@@ -33,11 +33,11 @@ pub async fn http_head(port : Int32, path : String) -> @client.Response {
 pub async fn http_get_path(
   port : Int32,
   path : String,
-) -> (@client.Response, String) {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+) -> (@client.ResponseHeader, String) {
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
   let response = client..request(Get, path).end_request()
-  (response, client.read_all().text())
+  (response, client.text.read_all())
 }
 
 ///|
@@ -45,13 +45,15 @@ pub async fn http_get_path_with_cookie(
   port : Int32,
   path : String,
   cookie : @client.Cookie,
-) -> (@client.Response, String) {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+) -> (@client.ResponseHeader, String) {
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.get(path, extra_headers={
-    "Cookie": "\{cookie.name}=\{cookie.value}",
-  })
-  (response, client.read_all().text())
+  let response = client
+    ..request(Get, path, extra_headers={
+      "Cookie": "\{cookie.name}=\{cookie.value}",
+    })
+    .end_request()
+  (response, client.text.read_all())
 }
 
 ///|
@@ -60,14 +62,17 @@ pub async fn http_post_path_with_cookie(
   path : String,
   body : String,
   cookie : @client.Cookie,
-) -> (@client.Response, String) {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+) -> (@client.ResponseHeader, String) {
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.post(path, body, extra_headers={
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Cookie": "\{cookie.name}=\{cookie.value}",
-  })
-  (response, client.read_all().text())
+  let response = client
+    ..request(Post, path, extra_headers={
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Cookie": "\{cookie.name}=\{cookie.value}",
+    })
+    ..write(@utf8.encode(body))
+    .end_request()
+  (response, client.text.read_all())
 }
 
 ///|
@@ -76,13 +81,14 @@ pub async fn login_test_user(
   name_key : String,
   password : String,
 ) -> @client.Cookie {
-  let client = @client.Client("http://127.0.0.1:\{port}")
+  let client = @client.ClientConnection("http://127.0.0.1:\{port}")
   defer client.close()
-  let response = client.post(
-    "/-/login",
-    "name_key=\{name_key}&password=\{password}",
-    extra_headers={ "Content-Type": "application/x-www-form-urlencoded" },
-  )
+  let response = client
+    ..request(Post, "/-/login", extra_headers={
+      "Content-Type": "application/x-www-form-urlencoded",
+    })
+    ..write(@utf8.encode("name_key=\{name_key}&password=\{password}"))
+    .end_request()
   client.skip_response_body()
   assert_eq(response.code, 303)
   guard response.cookies.get(0) is Some(cookie) else {

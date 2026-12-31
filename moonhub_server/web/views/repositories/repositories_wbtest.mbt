@@ -30,7 +30,7 @@ async test "concurrent creation reserves a name once and never reinitializes exi
       (results[0].0.code == 303 && results[1].0.code == 400) ||
       (results[1].0.code == 303 && results[0].0.code == 400),
     )
-    let head = @fs.read_file("\{root}/alice/demo.git/HEAD").text()
+    let head = @fs.read_text("\{root}/alice/demo.git/HEAD")
     let (duplicate, _) = @http_test.http_post_path_with_cookie(
       port,
       "/alice/-/repositories",
@@ -38,7 +38,7 @@ async test "concurrent creation reserves a name once and never reinitializes exi
       alice,
     )
     assert_eq(duplicate.code, 400)
-    assert_eq(@fs.read_file("\{root}/alice/demo.git/HEAD").text(), head)
+    assert_eq(@fs.read_text("\{root}/alice/demo.git/HEAD"), head)
     assert_true(@repository.run_next_repository_job(pool, root, None))
     assert_true(!@repository.run_next_repository_job(pool, root, None))
   })

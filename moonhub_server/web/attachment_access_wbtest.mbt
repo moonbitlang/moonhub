@@ -1,7 +1,7 @@
 ///|
 async test "API dumps inline images and browser reads inherit repository permissions" {
   let root = @fs.tmpdir(prefix="moonhub-attachments-")
-  defer @fs.rmdir(root, recursive=true)
+  defer @fs.remove(root, recursive=true)
   @web_testkit.with_server(app_module, repo_root=root, (port, pool, sessions) => {
     let alice_cookie = sessions.alice
     let bob_cookie = sessions.bob
@@ -34,15 +34,17 @@ async test "API dumps inline images and browser reads inherit repository permiss
     assert_false(description.contains("data:"))
     let images = @attachments.image_links(description)
     assert_eq(images.length(), 1)
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.get(images[0].url, extra_headers={
-      "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
-    })
+    let response = client
+      ..request(Get, images[0].url, extra_headers={
+        "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
+      })
+      .end_request()
     assert_eq(response.code, 200)
     assert_eq(response.headers.get("content-type"), Some("image/png"))
     assert_eq(response.headers.get("cache-control"), Some("private, no-store"))
-    assert_true(client.read_all().binary().length() > 20)
+    assert_true(client.read_all().length() > 20)
     let (denied, _) = @http_test.http_get_path_with_cookie(
       port,
       images[0].url,
@@ -86,29 +88,33 @@ async test "API dumps inline images and browser reads inherit repository permiss
       port, "/alice/demo/issues/new", alice_cookie,
     )
     let csrf = @http_test.extract_attr(form, "name=\"csrf_token\"", "value=\"")
-    let forged = client.post("/alice/demo/attachments", "bad", extra_headers={
-      "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
-    })
+    let forged = client
+      ..request(Post, "/alice/demo/attachments", extra_headers={
+        "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
+      })
+      ..write(@utf8.encode("bad"))
+      .end_request()
     assert_eq(forged.code, 403)
     ignore(client.read_all())
-    let file_upload = client.post(
-      "/alice/demo/attachments?filename=diagram.svg",
-      "<svg></svg>",
-      extra_headers={
+    let file_upload = client
+      ..request(Post, "/alice/demo/attachments?filename=diagram.svg", extra_headers={
         "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
         "X-CSRF-Scope": "issues",
         "X-CSRF-Token": csrf,
-      },
-    )
+      })
+      ..write(@utf8.encode("<svg></svg>"))
+      .end_request()
     assert_eq(file_upload.code, 200)
-    let uploaded = @json.parse(client.read_all().text())
+    let uploaded = @json.parse(client.text.read_all())
     guard uploaded is { "url": String(url), "markdown": String(markdown), .. } else {
       fail("missing attachment metadata")
     }
     assert_eq(markdown, "[diagram.svg](\{url})")
-    let downloaded = client.get(url, extra_headers={
-      "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
-    })
+    let downloaded = client
+      ..request(Get, url, extra_headers={
+        "Cookie": "\{alice_cookie.name}=\{alice_cookie.value}",
+      })
+      .end_request()
     assert_eq(downloaded.code, 200)
     assert_eq(
       downloaded.headers.get("content-type"),
@@ -121,7 +127,7 @@ async test "API dumps inline images and browser reads inherit repository permiss
       .unwrap()
       .has_prefix("attachment;"),
     )
-    assert_eq(client.read_all().text(), "<svg></svg>")
+    assert_eq(client.text.read_all(), "<svg></svg>")
     assert_eq(@db_test.issue_count(pool), 1)
   })
 }

@@ -53,7 +53,7 @@ async test "production artifact mounts keep browser downloads repository authori
       execution_id: "e".repeat(32),
       origin,
     })
-    let client = @http.Client(origin)
+    let client = @http.ClientConnection(origin)
     defer client.close()
     let endpoint = "/twirp/github.actions.results.api.v1.ArtifactService/"
     let fields : Map[String, Json] = {
@@ -64,17 +64,16 @@ async test "production artifact mounts keep browser downloads repository authori
     let create = fields.copy()
     create["version"] = 4
     assert_eq(
-      client.post(
-        endpoint + "CreateArtifact",
-        Json::object(create).stringify(),
-        extra_headers={
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + grant.token,
-        },
-      ).code,
+      client
+      ..request(Post, endpoint + "CreateArtifact", extra_headers={
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + grant.token,
+      })
+      ..write(@utf8.encode(Json::object(create).stringify()))
+      .end_request().code,
       200,
     )
-    guard client.read_all().json()
+    guard @json.parse(client.text.read_all())
       is { "signed_upload_url": String(upload), .. } else {
       fail("missing upload URL")
     }
@@ -145,10 +144,13 @@ async test "production artifact mounts keep browser downloads repository authori
     )
     // Machine routes never accept browser cookies in lieu of runtime credentials.
     assert_eq(
-      client.post(endpoint + "ListArtifacts", "{}", extra_headers={
+      client
+      ..request(Post, endpoint + "ListArtifacts", extra_headers={
         "Content-Type": "application/json",
         "Cookie": alice.name + "=" + alice.value,
-      }).code,
+      })
+      ..write(@utf8.encode("{}"))
+      .end_request().code,
       401,
     )
     ignore(client.read_all())

@@ -389,7 +389,7 @@ async fn fail_merge(
 }
 
 ///|
-let merge_worker_cond : @async.CondVar = @async.CondVar::Cond()
+let merge_worker_cond : @async.Cond = @async.Cond::Cond()
 
 ///|
 let merge_worker_generation : Ref[Int64] = Ref(0L)
@@ -402,8 +402,8 @@ pub fn wake_merge_worker() -> Unit {
 
 ///|
 fn spawn_wakeup_worker(
-  group : @async.TaskGroup[Unit],
-  cond : @async.CondVar,
+  group : @async.TaskGroup,
+  cond : @async.Cond,
   generation : Ref[Int64],
   step : async () -> MergeJobStep,
 ) -> Unit {
@@ -434,7 +434,7 @@ fn spawn_wakeup_worker(
 pub fn start_merge_worker(
   pool : @database.Database,
   root : String,
-  group : @async.TaskGroup[Unit],
+  group : @async.TaskGroup,
   on_queue_group~ : () -> Unit = () => (),
 ) -> Unit {
   spawn_wakeup_worker(group, merge_worker_cond, merge_worker_generation, () => {

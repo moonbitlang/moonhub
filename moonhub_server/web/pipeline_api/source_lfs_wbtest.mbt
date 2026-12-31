@@ -126,30 +126,29 @@ async test "runner LFS transfer reads only pinned repository objects" {
         @fs.mkdir(git_dir + suffix)
       }
     }
-    @fs.write_file(git_dir + "/lfs/objects/e4/96/" + oid, content)
+    @fs.write_binary(git_dir + "/lfs/objects/e4/96/" + oid, content)
     // The active run must continue to read its captured snapshot after a ref move.
     ignore(
       @gitops.merge_git(git_dir, ["update-ref", "refs/heads/pipeline", base]),
     )
     let server = "http://127.0.0.1:\{port}"
-    let client = @http.Client(server)
+    let client = @http.ClientConnection(server)
     defer client.close()
-    let response = client.post(
-      "/-/runner-api/v1" + endpoint,
-      request.stringify(),
-      extra_headers={
+    let response = client
+      ..request(Post, "/-/runner-api/v1" + endpoint, extra_headers={
         "Authorization": "Bearer " + grant.token,
         "Content-Type": "application/json",
-      },
-    )
+      })
+      ..write(@utf8.encode(request.stringify()))
+      .end_request()
     assert_eq(response.code, 200)
     assert_eq(response.headers.get("x-moonhub-commit"), Some(sha))
     assert_eq(response.headers.get("cache-control"), Some("no-store"))
     let manifest = @utf8.encode("[{\"oid\":\"\{oid}\",\"size\":\{size}}]\n")
-    assert_eq(client.read_all().binary(), manifest + content)
+    assert_eq(client.read_all(), manifest + content)
     if @env.get_env_var("MOONHUB_LFS_UPSTREAM") == Some("1") {
       let directory = @fs.tmpdir(prefix="moonhub-lfs-acceptance-")
-      defer @fs.rmdir(directory, recursive=true)
+      defer @fs.remove(directory, recursive=true)
       let config : Json = {
         "directory": directory,
         "repository": repo.path(),
@@ -158,12 +157,12 @@ async test "runner LFS transfer reads only pinned repository objects" {
         "token": grant.token,
         "oid": oid,
       }
-      @fs.write_file(
+      @fs.write_text(
         directory + "/config.json",
         config.stringify(),
         permission=0o600,
       )
-      let (code, output) = @async.with_task_group(group => {
+      @async.with_task_group(group => {
         let heartbeat : @async.Task[Unit] = group.spawn(() => {
           for ;; {
             @async.sleep(5000)
@@ -171,15 +170,18 @@ async test "runner LFS transfer reads only pinned repository objects" {
           }
         })
         defer heartbeat.cancel()
-        @async.with_timeout(90000, () => {
-          @process.collect_output_merged("node", [
-            "../scripts/lfs-upstream-smoke.mjs",
-            directory + "/config.json",
-          ])
+        let result = @async.with_timeout(90000, () => {
+          @process.run(
+            "node",
+            ["../scripts/lfs-upstream-smoke.mjs", directory + "/config.json"],
+            stdout=Collect,
+            stderr=DuplicateStdout,
+          )
         })
+        let output = result.stdout_text()
+        assert_eq(result.exit_code, 0, msg=output)
+        assert_false(output.contains(grant.token))
       })
-      assert_eq(code, 0, msg=output.text())
-      assert_false(output.text().contains(grant.token))
     }
     {
       let connection = pool

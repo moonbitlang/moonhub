@@ -5,7 +5,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/web/testkit",
-  "moonbitlang/async/semaphore",
+  "moonbitlang/core/async/semaphore",
   "moonbitlang/moonback",
 }
 

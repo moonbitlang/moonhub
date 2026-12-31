@@ -45,9 +45,13 @@ async test "real runner consumes captured vars in env conditions Action inputs p
   with_artifact_http(
     (port, c, pool, _, first, lease) => {
       @test_support.with_runner_workspace((root, launcher, _) => {
-        let (code, node) = @process.collect_output_merged("node", [
-          "-p", "process.execPath",
-        ])
+        let node_result = @process.run(
+          "node",
+          ["-p", "process.execPath"],
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        )
+        let code = node_result.exit_code
         assert_eq(code, 0)
         let repo : @domain.RepoId = { owner: "alice", name: "demo", }
         let actor = @identity.active_user_by_name(pool, "alice")
@@ -78,7 +82,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
               mode: UnsafeLocal,
               heartbeat_ms: 50,
             },
-            action_node=node.text().trim().to_owned(),
+            action_node=node_result.stdout_text().trim().to_owned(),
             action_runtime=@fs.realpath(
               "../moonhub_runner_runtime/runner/actions/runtime.mjs",
             ),
@@ -99,7 +103,7 @@ async test "real runner consumes captured vars in env conditions Action inputs p
           assert_true(report.reported)
           if i == 0 {
             assert_eq(
-              @fs.read_file(workspace + "/repository/post-ran").text(),
+              @fs.read_text(workspace + "/repository/post-ran"),
               "ap-southeast-1",
             )
             token = @identity.random_hex(32)

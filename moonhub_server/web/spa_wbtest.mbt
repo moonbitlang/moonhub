@@ -3,7 +3,7 @@ async test "direct visits SSR and negotiated navigation share authorized page co
   @web_testkit.with_server(app_module, (port, _, sessions) => {
     let alice = sessions.alice
     let bob = sessions.bob
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
     for
       (path, cookie, expected) in [
@@ -13,10 +13,12 @@ async test "direct visits SSR and negotiated navigation share authorized page co
         ("/workshop?tab=unknown", alice, 400),
         ("/missing", alice, 404),
       ] {
-      let response = client.get(path, extra_headers={
-        "Cookie": "\{cookie.name}=\{cookie.value}",
-        "Accept": "application/vnd.moonhub.page+json",
-      })
+      let response = client
+        ..request(Get, path, extra_headers={
+          "Cookie": "\{cookie.name}=\{cookie.value}",
+          "Accept": "application/vnd.moonhub.page+json",
+        })
+        .end_request()
       assert_eq(response.code, expected)
       assert_eq(
         response.headers.get("content-type"),
@@ -24,7 +26,7 @@ async test "direct visits SSR and negotiated navigation share authorized page co
       )
       assert_eq(response.headers.get("cache-control"), Some("no-store"))
       assert_true(response.headers.get("vary").unwrap_or("").contains("Accept"))
-      let body = client.read_all().text()
+      let body = client.text.read_all()
       let page : @spa.Page = @json.from_json(@json.parse(body))
       assert_true(!page.body.is_empty())
       assert_true(!body.contains(cookie.value))
@@ -57,20 +59,19 @@ async test "Markdown preview uses repository context and retains CSRF checks" {
       port, "/alice/demo/issues/new", alice,
     )
     let csrf = @http_test.extract_attr(form, "name=\"csrf_token\"", "value=\"")
-    let client = @http.Client("http://127.0.0.1:\{port}")
+    let client = @http.ClientConnection("http://127.0.0.1:\{port}")
     defer client.close()
-    let response = client.post(
-      "/alice/demo/markdown-preview",
-      "See #34 and !12; `#56`",
-      extra_headers={
+    let response = client
+      ..request(Post, "/alice/demo/markdown-preview", extra_headers={
         "Cookie": "\{alice.name}=\{alice.value}",
         "X-CSRF-Scope": "issues",
         "X-CSRF-Token": csrf,
-      },
-    )
+      })
+      ..write(@utf8.encode("See #34 and !12; `#56`"))
+      .end_request()
     assert_eq(response.code, 200)
     assert_eq(response.headers.get("cache-control"), Some("no-store"))
-    let html = client.read_all().text()
+    let html = client.text.read_all()
     assert_true(html.contains("href=\"/alice/demo/issues/34\""))
     assert_true(html.contains("href=\"/alice/demo/merge-requests/12\""))
     assert_true(html.contains("<code>#56</code>"))
@@ -80,11 +81,14 @@ async test "Markdown preview uses repository context and retains CSRF checks" {
     )
     // A token from another form scope must not authorize preview.
     let csrf = @http_test.extract_attr(form, "name=\"csrf_token\"", "value=\"")
-    let denied = client.post("/alice/demo/markdown-preview", "#34 !12", extra_headers={
-      "Cookie": "\{bob.name}=\{bob.value}",
-      "X-CSRF-Scope": "issues",
-      "X-CSRF-Token": csrf,
-    })
+    let denied = client
+      ..request(Post, "/alice/demo/markdown-preview", extra_headers={
+        "Cookie": "\{bob.name}=\{bob.value}",
+        "X-CSRF-Scope": "issues",
+        "X-CSRF-Token": csrf,
+      })
+      ..write(@utf8.encode("#34 !12"))
+      .end_request()
     assert_eq(denied.code, 403)
     ignore(client.read_all())
   })

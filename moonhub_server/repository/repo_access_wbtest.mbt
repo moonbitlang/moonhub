@@ -40,15 +40,21 @@ async test "visible_repositories queries ready visible repositories in owner/nam
 
     // Create an unregistered bare repo on disk; it must never leak into listings.
     let source = "\{root}/alice/demo.git"
-    let (code, out) = @process.collect_output_merged("git", [
-      "clone",
-      "--bare",
-      "--no-hardlinks",
-      "--quiet",
-      source,
-      "\{root}/alice/unregistered.git",
-    ])
-    assert_eq(code, 0, msg=out.text())
+    let out_result = @process.run(
+      "git",
+      [
+        "clone",
+        "--bare",
+        "--no-hardlinks",
+        "--quiet",
+        source,
+        "\{root}/alice/unregistered.git",
+      ],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let code = out_result.exit_code
+    assert_eq(code, 0, msg=out_result.stdout_text())
 
     // Provision one public and one private ready repository under org `workshop`.
     ignore(
@@ -64,13 +70,14 @@ async test "visible_repositories queries ready visible repositories in owner/nam
     let pending_public = enqueue_repository(
       pool, root, alice, workshop, "pending-public", "public", "",
     )
-    let (p_code, p_out) = @process.collect_output_merged("git", [
-      "init",
-      "--bare",
-      "--quiet",
-      pending_public.git_dir(root),
-    ])
-    assert_eq(p_code, 0, msg=p_out.text())
+    let p_out_result = @process.run(
+      "git",
+      ["init", "--bare", "--quiet", pending_public.git_dir(root)],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    )
+    let p_code = p_out_result.exit_code
+    assert_eq(p_code, 0, msg=p_out_result.stdout_text())
 
     // `alice/public` is ready in DB even without a disk directory; it is listed consistently with `namespace_repositories`.
     assert_eq(visible_repositories(pool, None).map(r => r.path()), [

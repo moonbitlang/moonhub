@@ -1,6 +1,6 @@
 import {
-  "moonbitlang/async",
-  "moonbitlang/async/http" @client,
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http" @client,
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
 }

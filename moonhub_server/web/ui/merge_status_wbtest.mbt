@@ -43,7 +43,7 @@ async test "merge badges distinguish drafts and in-flight jobs from open and ter
       (running, "merging", "pending", "Merging"),
       ({ ..running, status: "merged", }, "merged", "accent", "Merged"),
     ] {
-    let buffer = PageBuffer::{ bytes: @buffer.Buffer(), }
+    let buffer = PageBuffer()
     let responder = @moonback.Responder((_, _) => {
       (buffer : &@moonback.WriteFlusher)
     })

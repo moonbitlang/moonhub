@@ -85,7 +85,7 @@ preferences.
 
 ## Framework source and builds
 
-Both SSR and JS use the published `moonbit-community/rabbita@0.17.0` dependency
+Both SSR and JS use the published `moonbit-community/rabbita@0.20.0` dependency
 declared in `moonhub_server/moon.mod`. The template adapter uses its public `Attrs::attribute`
 escape hatch; no local framework patches are needed. The dependency base downloads
 the package before offline application builds. Rabbita is Apache-2.0 licensed;

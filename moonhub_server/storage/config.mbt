@@ -64,11 +64,7 @@ pub async fn Config::load(
   let file = @fs.open(path, mode=ReadOnly)
   defer file.close()
   guard file.size() <= 65536L else { raise InvalidConfiguration }
-  let config = Config::parse(
-    @json.parse(file.read_all().text()),
-    node~,
-    helper~,
-  )
+  let config = Config::parse(@json.parse(file.text.read_all()), node~, helper~)
   // Fail at startup for a missing/incompatible SDK bridge, not on the first job.
   for location in [config.artifacts, config.caches, config.releases] {
     let store = config.resolve(location, legacy_root="")

@@ -17,14 +17,14 @@ test "variable CLI uses explicit names and revision-bound file submission" {
 ///|
 async test "variable CLI preserves empty UTF8 text and enforces file limits" {
   let dir = @fs.tmpdir(prefix="moonhub-variable-cli-")
-  defer @fs.rmdir(dir, recursive=true)
+  defer @fs.remove(dir, recursive=true)
   let file = dir + "/value.txt"
   for text in ["", "region\n", "字".repeat(16384)] {
-    @fs.write_file(file, text)
+    @fs.write_text(file, text)
     assert_eq(read_variable_value(file), text)
   }
   for text in ["x".repeat(49153), "a\u{0000}b"] {
-    @fs.write_file(file, text)
+    @fs.write_text(file, text)
     try ignore(read_variable_value(file)) catch {
       Invalid(_) => ()
       err => raise err
@@ -32,7 +32,7 @@ async test "variable CLI preserves empty UTF8 text and enforces file limits" {
       _ => fail("accepted invalid variable file")
     }
   }
-  @fs.write_file(file, Bytes::from_array([b'\xff']))
+  @fs.write_binary(file, Bytes::from_array([b'\xff']))
   try ignore(read_variable_value(file)) catch {
     Invalid(_) => ()
     err => raise err

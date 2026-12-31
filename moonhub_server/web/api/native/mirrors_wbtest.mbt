@@ -28,7 +28,7 @@ async fn mirror_request(
 async test "mirror API protects keys and enforces management, token scopes, versions and trust" {
   @test_support.with_git_test_repo((root, _) => {
     let scanner = root + "/keyscan"
-    @fs.write_file(
+    @fs.write_text(
       scanner,
       "#!/bin/sh\nprintf '%s\\n' 'source.example " +
       @test_support.test_ssh_public_key +

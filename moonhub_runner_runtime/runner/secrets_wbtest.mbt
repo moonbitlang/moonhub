@@ -30,7 +30,7 @@ async test "secret values are fetched only for their step and do not enter scrip
     )
     assert_eq(report.conclusion, "success")
     assert_eq(calls.val, 1)
-    assert_eq(@fs.read_file(workspace + "/observed").text(), "值-$()-private")
+    assert_eq(@fs.read_text(workspace + "/observed"), "值-$()-private")
     assert_true(!assignment.to_json().stringify().contains("值-$()-private"))
   })
 }

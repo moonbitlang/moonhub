@@ -193,25 +193,33 @@ async test "implicit source archive preserves pinned substitutions across reruns
       _ => fail("tar source accepted symlinks")
     }
     let scratch = @fs.tmpdir(prefix="moonhub-archive-test-")
-    defer @fs.rmdir(scratch, recursive=true)
+    defer @fs.remove(scratch, recursive=true)
     let archive_path = scratch + "/source.tar.gz"
     let file = @fs.open(archive_path, mode=WriteOnly, create_mode=CreateNew)
     defer file.close()
     coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
       file.write(bytes)
     })
-    let (code, content, _) = @process.collect_output("tar", [
-      "-xOf", archive_path, "version.txt",
-    ])
+    let content_result = @process.run(
+      "tar",
+      ["-xOf", archive_path, "version.txt"],
+      stdout=Collect,
+      stderr=Collect,
+    )
+    let code = content_result.exit_code
     assert_eq(code, 0)
-    assert_eq(content.text(), "v1.2.3\n\{sha}\n")
-    let (code, decorated, _) = @process.collect_output("tar", [
-      "-xOf", archive_path, "decorations.txt",
-    ])
+    assert_eq(content_result.stdout_text(), "v1.2.3\n\{sha}\n")
+    let decorated_result = @process.run(
+      "tar",
+      ["-xOf", archive_path, "decorations.txt"],
+      stdout=Collect,
+      stderr=Collect,
+    )
+    let code = decorated_result.exit_code
     assert_eq(code, 0)
-    assert_true(decorated.text().contains("tag: v1.2.3"))
-    assert_true(decorated.text().contains("pipeline"))
-    assert_true(!decorated.text().contains("internal-fixture"))
+    assert_true(decorated_result.stdout_text().contains("tag: v1.2.3"))
+    assert_true(decorated_result.stdout_text().contains("pipeline"))
+    assert_true(!decorated_result.stdout_text().contains("internal-fixture"))
     ignore(
       coordinator.runtime.complete(
         id,
@@ -232,7 +240,7 @@ async test "implicit source archive preserves pinned substitutions across reruns
     coordinator.runtime.stream_source_archive(root, id, retry_secret, bytes => {
       output.push_iter(bytes.iter())
     })
-    assert_eq(Bytes::from_array(output), @fs.read_file(archive_path).binary())
+    assert_eq(Bytes::from_array(output), @fs.read_binary(archive_path))
   })
 }
 
@@ -446,22 +454,26 @@ async test "saved archive survives an explicit describe abbreviation collision" 
     let id = @runtime.parse_attempt_id(claim.attempt_id)
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let scratch = @fs.tmpdir(prefix="moonhub-source-abbrev-test-")
-    defer @fs.rmdir(scratch, recursive=true)
+    defer @fs.remove(scratch, recursive=true)
     let path = scratch + "/source.tar.gz"
     let file = @fs.open(path, mode=WriteOnly, create_mode=CreateNew)
     defer file.close()
     coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
       file.write(bytes)
     })
-    let (code, content, _) = @process.collect_output("tar", [
-      "-xOf", path, "nested/version",
-    ])
+    let content_result = @process.run(
+      "tar",
+      ["-xOf", path, "nested/version"],
+      stdout=Collect,
+      stderr=Collect,
+    )
+    let code = content_result.exit_code
     assert_eq(code, 0)
     // Older Git releases leave describe options they do not recognize verbatim.
-    if content.text().has_prefix("v1-") {
-      assert_eq(content.text(), "v1-1-g0396e42\n")
+    if content_result.stdout_text().has_prefix("v1-") {
+      assert_eq(content_result.stdout_text(), "v1-1-g0396e42\n")
     } else {
-      assert_eq(content.text(), "%(describe:tags,abbrev=7)\n")
+      assert_eq(content_result.stdout_text(), "%(describe:tags,abbrev=7)\n")
     }
     assert_eq(claim.commit_sha, run.commit_sha)
   })
@@ -514,18 +526,22 @@ async test "first implicit checkout uses legacy archive metadata" {
     let id = @runtime.parse_attempt_id(claim.attempt_id)
     ignore(coordinator.runtime.start(id, attempt_secret, 1))
     let scratch = @fs.tmpdir(prefix="moonhub-source-legacy-test-")
-    defer @fs.rmdir(scratch, recursive=true)
+    defer @fs.remove(scratch, recursive=true)
     let path = scratch + "/source.tar.gz"
     let file = @fs.open(path, mode=WriteOnly, create_mode=CreateNew)
     defer file.close()
     coordinator.runtime.stream_source_archive(root, id, attempt_secret, bytes => {
       file.write(bytes)
     })
-    let (code, content, _) = @process.collect_output("tar", [
-      "-xOf", path, "nested/version",
-    ])
+    let content_result = @process.run(
+      "tar",
+      ["-xOf", path, "nested/version"],
+      stdout=Collect,
+      stderr=Collect,
+    )
+    let code = content_result.exit_code
     assert_eq(code, 0)
-    assert_eq(content.text(), "legacy\n")
+    assert_eq(content_result.stdout_text(), "legacy\n")
     assert_eq(
       @gitops.merge_git(dir, ["cat-file", "-t", archive]).trim().to_owned(),
       "blob",
@@ -538,14 +554,14 @@ async test "implicit archive streams repeated files beyond the bundle download l
   with_protocol_fixture((coordinator, pool, root, original, _, _) => {
     let dir = protocol_repo.git_dir(root)
     let scratch = @fs.tmpdir(prefix="moonhub-large-source-test-")
-    defer @fs.rmdir(scratch, recursive=true)
+    defer @fs.remove(scratch, recursive=true)
     let asset = scratch + "/asset"
     assert_eq(
       @process.run(
         "head",
         ["-c", "1048576", "/dev/urandom"],
-        stdout=@process.redirect_to_file(asset),
-      ),
+        stdout=ToFile(asset),
+      ).exit_code,
       0,
     )
     let blob = @gitops.merge_git(dir, ["hash-object", "-w", asset])

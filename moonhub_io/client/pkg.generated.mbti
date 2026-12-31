@@ -2,11 +2,11 @@
 package "hackwaly/moonhub_io/client"
 
 import {
-  "moonbitlang/async/io",
+  "moonbitlang/core/async/io",
 }
 
 // Values
-pub async fn read_limited(&@io.Reader, Int32) -> Bytes?
+pub async fn read_limited(&@io.BinaryReader, Int32) -> Bytes?
 
 pub fn validate_origin(String, Bool) -> Unit raise OriginError
 

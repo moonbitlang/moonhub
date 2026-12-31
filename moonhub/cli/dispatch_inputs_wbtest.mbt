@@ -15,9 +15,9 @@ test "CI run accepts an inputs JSON file and runner group" {
 ///|
 async test "dispatch inputs files preserve scalar types and reject malformed or oversized payloads" {
   let dir = @fs.tmpdir(prefix="moonhub-dispatch-cli-")
-  defer @fs.rmdir(dir, recursive=true)
+  defer @fs.remove(dir, recursive=true)
   let file = dir + "/inputs.json"
-  @fs.write_file(
+  @fs.write_text(
     file, "{\"version\":\"1.2.3\",\"release\":false,\"count\":2.5}",
   )
   let values = read_dispatch_inputs(file).to_map()
@@ -34,7 +34,7 @@ async test "dispatch inputs files preserve scalar types and reject malformed or 
       "{\"x\":[]}",
       " ".repeat(65536),
     ] {
-    @fs.write_file(file, invalid)
+    @fs.write_text(file, invalid)
     try read_dispatch_inputs(file) catch {
       Invalid(_) => ()
       err => raise err
@@ -46,14 +46,14 @@ async test "dispatch inputs files preserve scalar types and reject malformed or 
   for i in 0..<26 {
     too_many["input" + i.to_string()] = Json("")
   }
-  @fs.write_file(file, ToJson::to_json(too_many).stringify())
+  @fs.write_text(file, ToJson::to_json(too_many).stringify())
   try read_dispatch_inputs(file) catch {
     Invalid(_) => ()
     err => raise err
   } noraise {
     _ => fail("accepted too many inputs")
   }
-  @fs.write_file(file, Bytes::from_array([b'\xff']))
+  @fs.write_binary(file, Bytes::from_array([b'\xff']))
   try read_dispatch_inputs(file) catch {
     Invalid(_) => ()
     err => raise err

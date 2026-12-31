@@ -1,12 +1,12 @@
 ///|
 async test "Desktop Windows workflow and verification job route to Server 2025" {
-  let fixture = @fs.read_file(
+  let fixture = @fs.read_text(
     "pipeline/workflow/fixtures/openseek-desktop-windows.yml",
-  ).text()
+  )
   let definition = @workflow.parse(fixture)
-  let verify_source = @fs.read_file(
+  let verify_source = @fs.read_text(
     "../scripts/fixtures/windows-desktop-verify.yml",
-  ).text()
+  )
   definition.jobs.push(@workflow.parse(verify_source).jobs[0])
   let sha = "62a6fba1dccf92c98d4b3c26f5dcf12a5788a8b5"
   @db_test.with_ssh_test_db(pool => {

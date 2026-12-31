@@ -5,7 +5,7 @@ import {
   "hackwaly/moonhub_server/releases",
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
-  "moonbitlang/async/http",
+  "moonbitlang/core/async/http",
   "moonbitlang/moonback",
 }
 

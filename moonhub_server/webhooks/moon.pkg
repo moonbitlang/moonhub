@@ -12,10 +12,10 @@ import {
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
-  "moonbitlang/async",
-  "moonbitlang/async/socket",
-  "moonbitlang/async/io",
-  "moonbitlang/async/tls",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/io",
+  "moonbitlang/core/async/tls",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "moonbitlang/x/crypto",
@@ -26,7 +26,7 @@ import {
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/ssh",
-  "moonbitlang/async/http",
+  "moonbitlang/core/async/http",
 } for "wbtest"
 
 supported_targets = "native"

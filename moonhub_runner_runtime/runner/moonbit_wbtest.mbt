@@ -95,13 +95,13 @@ async test "setup works on either side of checkout and preserves automatic sourc
   @test_support.with_runner_workspace((root, launcher, _) => {
     let source_dir = root + "/source"
     @fs.mkdir(source_dir)
-    @fs.write_file(source_dir + "/README.md", "pinned")
+    @fs.write_text(source_dir + "/README.md", "pinned")
     let archive = root + "/source.tar"
     assert_eq(
-      @process.run("tar", ["-cf", archive, "-C", source_dir, "README.md"]),
+      @process.run("tar", ["-cf", archive, "-C", source_dir, "README.md"]).exit_code,
       0,
     )
-    let bytes = @fs.read_file(archive).binary()
+    let bytes = @fs.read_binary(archive)
     let checkout = { ..test_step("checkout", "", shell=""), kind: Checkout, }
     for order in ["before", "after", "implicit"] {
       let workspace = root + "/" + order

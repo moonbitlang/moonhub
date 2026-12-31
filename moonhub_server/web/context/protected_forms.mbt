@@ -60,11 +60,7 @@ pub async fn read_form(
   }
   let mut length = 0
   while length < bytes.length() {
-    let count = reader.read(
-      bytes,
-      offset=length,
-      max_len=bytes.length() - length,
-    )
+    let count = reader.read_into(bytes.mut_view(start=length))
     if count == 0 {
       break
     }

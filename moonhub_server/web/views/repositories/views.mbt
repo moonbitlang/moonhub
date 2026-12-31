@@ -76,21 +76,21 @@ async fn stream_commit_detail(
     object_mode=RawObjects,
   )
   @async.with_task_group(group => {
-    let (reader, writer) = @process.read_from_process()
-    defer reader.close()
     let process = @process.spawn(
       group,
       "git",
       args,
-      stdout=writer,
-      stderr=writer,
+      stdout=Collect,
+      stderr=DuplicateStdout,
     )
-    if reader.read_some(max_len=8192) is Some(first_chunk) {
+    let reader = process.stdout
+    group.add_defer(() => reader.close())
+    if reader.read() is Some(first_chunk) {
       let first_chunk = @moonback.Html::raw_utf8_chunk(
         escape_html_text_chunk(first_chunk),
       )
       b <+ "<moonhub-commit-diff><pre data-patch>\{first_chunk}"
-      while reader.read_some(max_len=8192) is Some(chunk) {
+      while reader.read() is Some(chunk) {
         let chunk = @moonback.Html::raw_utf8_chunk(
           escape_html_text_chunk(chunk),
         )

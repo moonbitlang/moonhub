@@ -62,7 +62,8 @@ async test "comparison worker coalesces a push burst without publishing or consu
     assert_eq(captured[0].source_sha, a)
     let comparing = @async.Semaphore(1, initial_value=0)
     let continue_comparison = @async.Semaphore(1, initial_value=0)
-    let c = @async.with_task_group(group => {
+    let mut c = ""
+    @async.with_task_group(group => {
       let comparison = group.spawn(() => {
         guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
           fail("comparison work lock was busy")
@@ -83,7 +84,7 @@ async test "comparison worker coalesces a push burst without publishing or consu
         )
       })
       comparing.acquire()
-      let c = {
+      c = {
         let lock = @repository.repository_write_lock(root, repo)
         defer lock.close()
         let b = @test_support.merge_test_commit(dir, "feature", a, "B\n")
@@ -99,7 +100,6 @@ async test "comparison worker coalesces a push burst without publishing or consu
       )
       continue_comparison.release()
       comparison.wait()
-      c
     })
     let pending = require_merge_request(pool, scope, mr.number)
     assert_eq(pending.range_activity_id, 1L)

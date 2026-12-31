@@ -5,9 +5,9 @@ pub async fn load_entry_to_asset_path_map(
   let map = Map([])
 
   try {
-    let text = @fs.read_file(
+    let text = @fs.read_text(
       asset_join_path(assets_root, ".vite/manifest.json"),
-    ).text()
+    )
     let manifest = @json.parse(text)
     guard manifest is Object(entries) else { () }
     for entry in entries {

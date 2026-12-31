@@ -272,7 +272,7 @@ async fn matching_schedule_minutes(
       if schedule.timezone == "UTC" {
         @time.utc_zone
       } else {
-        let bytes = @fs.read_file("/usr/share/zoneinfo/" + schedule.timezone).binary()
+        let bytes = @fs.read_binary("/usr/share/zoneinfo/" + schedule.timezone)
         guard bytes.length() <= 1048576 else {
           raise @domain.BadRequest(message="timezone data exceeds 1 MiB")
         }
