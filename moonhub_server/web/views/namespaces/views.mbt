@@ -264,7 +264,7 @@ fn render_team_detail(
         b <+
           $|<p id="team-invite-help">Enter the username of a registered MoonHub user.</p>
           $|<div class="invite-fields">
-          $|<label class="field" for="team-invite-email"><span>Username</span><input id="team-invite-email" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="team-invite-help" value="\{invitation_form.get("email").unwrap_or("")}" required></label>
+          $|<label class="field" for="team-invite-username"><span>Username</span><input id="team-invite-username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="team-invite-help" value="\{invitation_form.get("username").unwrap_or("")}" required></label>
           $|<div class="field"><label for="team-invite-role">Role</label><select id="team-invite-role" name="role"><option value="member">Member</option><option value="admin"
         if invitation_form.get("role") == Some("admin") {
           b <+ " selected"

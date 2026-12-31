@@ -144,8 +144,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       raise @domain.Forbidden(message="team admin required")
     }
     let form = @web_context.read_form(req)
-    // Keep the existing form field name for clients submitting usernames.
-    let username = form.get("email").unwrap_or("")
+    let username = form.get("username").unwrap_or("")
     let role = @web_context.optional_form_value(form, "role").unwrap_or(
       "member",
     )

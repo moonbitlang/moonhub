@@ -35,7 +35,7 @@ async test "root invitation creates team and revoked membership invitations cann
         @identity.hash_password(invitee_password),
       ),
     )
-    let invite_body = "email=moonhub_invited_admin&role=admin"
+    let invite_body = "username=moonhub_invited_admin&role=admin"
     let (invite_response, _) = @http_test.http_post_path_with_cookie(
       port, "/moonhub_test_team/-/invitations", invite_body, root_cookie,
     )

@@ -3,25 +3,25 @@ pub async fn invite_and_accept(
   port : Int32,
   pool : @database.Database,
   inviter : @http.Cookie,
-  recipient : String,
+  username : String,
   team : @identity.TeamSummary,
   role : String,
 ) -> Unit {
   let (invited, body) = @http_test.http_post_path_with_cookie(
     port,
     "/\{team.name_key}/-/invitations",
-    "email=\{recipient}&role=\{role}",
+    "username=\{username}&role=\{role}",
     inviter,
   )
   assert_eq(invited.code, 303, msg=body)
-  let user = @identity.active_user_by_name(pool, recipient)
+  let user = @identity.active_user_by_name(pool, username)
   for inv in @identity.pending_team_invitations(pool, user) {
     if inv.team_name_key == team.name_key {
       ignore(@identity.accept_team_invitation(pool, user, inv.id))
       return
     }
   }
-  abort("pending invitation not found for \{recipient}")
+  abort("pending invitation not found for \{username}")
 }
 
 ///|

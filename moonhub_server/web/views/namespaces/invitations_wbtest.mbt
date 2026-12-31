@@ -8,14 +8,12 @@ async test "team invitations reject email addresses and require an active userna
     }
     let path = "/workshop/-/invitations"
     for
-      address in [
-        "bob%40example.com", "BOB%40example.com", "guest%40example.com",
+      form in [
+        "email=bob", "username=bob%40example.com", "username=BOB%40example.com",
+        "username=guest%40example.com",
       ] {
       let (response, body) = @http_test.http_post_path_with_cookie(
-        port,
-        path,
-        "email=\{address}",
-        alice,
+        port, path, form, alice,
       )
       assert_eq(response.code, 400)
       assert_true(body.contains("Enter a valid username."))
@@ -23,14 +21,14 @@ async test "team invitations reject email addresses and require an active userna
     assert_eq(@db_test.invitation_count(pool), 0)
     assert_eq(@db_test.outbox_count(pool), 0)
     let (created, _) = @http_test.http_post_path_with_cookie(
-      port, path, "email=bob", alice,
+      port, path, "username=bob", alice,
     )
     assert_eq(created.code, 303)
     for
       (form, message) in [
-        ("email=bob", "already has a pending invitation"),
-        ("email=admin", "No active account"),
-        ("email=guest", "No active account"),
+        ("username=bob", "already has a pending invitation"),
+        ("username=admin", "No active account"),
+        ("username=guest", "No active account"),
       ] {
       let (response, body) = @http_test.http_post_path_with_cookie(
         port, path, form, alice,
@@ -51,10 +49,7 @@ async test "invalid invitation submissions never disclose a team's membership to
     {
       let _ = @db_test.set_private_member_email(pool)
     }
-    for
-      form in [
-        "", "email=invalid&name_key=guest&display_name=Guest", "email=guest@example.com&name_key=guest&display_name=Guest",
-      ] {
+    for form in ["", "username=guest", "username=guest%40example.com"] {
       let (response, body) = @http_test.http_post_path_with_cookie(
         port, "/workshop/-/invitations", form, bob,
       )
@@ -142,7 +137,7 @@ async test "invitation queue failures roll back creation and expose only a gener
       @db_test.reject_invitation_mail(pool)
     }
     let (response, body) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob", alice,
+      port, "/workshop/-/invitations", "username=bob", alice,
     )
     assert_eq(response.code, 500)
     assert_true(body.contains(@domain.internal_error_message))
@@ -154,7 +149,7 @@ async test "invitation queue failures roll back creation and expose only a gener
       @db_test.allow_invitation_mail(pool)
     }
     let (response, _) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob", alice,
+      port, "/workshop/-/invitations", "username=bob", alice,
     )
     assert_eq(response.code, 303)
   })

@@ -24,7 +24,7 @@ async test "a regular user can create a team and invite an existing account" {
     assert_true(body.contains(">owner<"))
     assert_true(body.contains("Invite member"))
     let (username_invite, _) = @http_test.http_post_path_with_cookie(
-      port, "/studio/-/invitations", "email=bob", alice,
+      port, "/studio/-/invitations", "username=bob", alice,
     )
     assert_eq(username_invite.code, 303)
     assert_true(@mail.claim_next_email(pool, "team-test") is None)
@@ -34,7 +34,7 @@ async test "a regular user can create a team and invite an existing account" {
     assert_true(bob_teams.contains("Pending invitations"))
     assert_true(bob_teams.contains("<strong>Studio</strong>"))
     let (unknown, body) = @http_test.http_post_path_with_cookie(
-      port, "/studio/-/invitations", "email=guest", alice,
+      port, "/studio/-/invitations", "username=guest", alice,
     )
     assert_eq(unknown.code, 400)
     assert_true(body.contains("No active account"))
@@ -55,13 +55,13 @@ async test "a registered user accepts invitations to multiple teams with the sam
       let (sent, body) = @http_test.http_post_path_with_cookie(
         port,
         "/\{team}/-/invitations",
-        "email=bob&role=\{role}",
+        "username=bob&role=\{role}",
         alice,
       )
       assert_eq(sent.code, 303, msg=body)
     }
     let (duplicate, _) = @http_test.http_post_path_with_cookie(
-      port, "/studio/-/invitations", "email=bob", alice,
+      port, "/studio/-/invitations", "username=bob", alice,
     )
     assert_eq(duplicate.code, 400)
     for _ in 0..<2 {
