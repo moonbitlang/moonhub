@@ -1277,3 +1277,30 @@ test('multiline and JSON secret values are expanded across stdout logs, errors a
   }
   assert.equal(stderr, 'runner: failed with *** and ***\n');
 });
+
+test('server and runner share secret expansion and masking fixtures', async () => {
+  const { expandMasks, maskText } = await import('./masking.mjs');
+  const fixture = JSON.parse(await fs.readFile(new URL('../../../moonhub_server/pipeline/workflow/fixtures/secret-masks.json', import.meta.url), 'utf8'));
+  for (const item of fixture.cases) {
+    assert.equal(maskText(item.input, expandMasks(item.secrets)), item.expected, item.name);
+  }
+});
+
+test('runner env and report protocol rules stay in sync with moonhub_runner_protocol', async () => {
+  const envMbt = await fs.readFile(new URL('../../../moonhub_runner_protocol/pipeline/protocol/env.mbt', import.meta.url), 'utf8');
+  const reportsMbt = await fs.readFile(new URL('../../../moonhub_runner_protocol/pipeline/protocol/reports.mbt', import.meta.url), 'utf8');
+  const { validEnvName } = await import('./commands.mjs');
+  const { summaryLimit } = await import('./reports.mjs');
+  const listFor = name => [...envMbt.match(new RegExp(`pub let ${name}[\\s\\S]*?=\\s*\\[([\\s\\S]*?)\\]`))[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  for (const prefix of listFor('reserved_env_prefixes')) {
+    assert.equal(validEnvName(`${prefix}TEST`), false, prefix);
+    assert.equal(validEnvName(`${prefix.toLowerCase()}test`), false, prefix);
+  }
+  for (const name of listFor('reserved_env_names')) {
+    assert.equal(validEnvName(name), false, name);
+    assert.equal(validEnvName(name.toLowerCase()), false, name);
+  }
+  assert.equal(validEnvName('NORMAL_VAR_1'), true);
+  const mbtSummaryLimit = Number(reportsMbt.match(/pub let report_summary_limit\s*:\s*Int32\s*=\s*(\d+)/)[1]);
+  assert.equal(summaryLimit, mbtSummaryLimit);
+});

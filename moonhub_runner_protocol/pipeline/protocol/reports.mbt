@@ -1,4 +1,34 @@
 ///|
+pub let report_summary_limit : Int32 = 1048576
+
+///|
+pub let report_annotation_limit : Int32 = 262144
+
+///|
+pub let report_max_entries : Int32 = 64
+
+///|
+pub let report_max_annotations : Int32 = 200
+
+///|
+pub let report_max_revision : Int32 = 256
+
+///|
+pub let report_annotation_message_limit : Int32 = 16384
+
+///|
+pub let report_annotation_title_limit : Int32 = 200
+
+///|
+pub let report_annotation_file_limit : Int32 = 1024
+
+///|
+pub let report_max_raw_bytes : Int32 = 4194304
+
+///|
+pub let report_max_envelope_bytes : Int32 = 4259840
+
+///|
 #derive(ToJson, FromJson, Debug, Eq)
 pub(all) struct Annotation {
   severity : String

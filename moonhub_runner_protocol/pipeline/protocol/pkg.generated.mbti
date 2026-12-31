@@ -26,7 +26,35 @@ pub let max_source_bytes : Int64
 
 pub fn parse_decimal(String) -> Int64?
 
+pub let report_annotation_file_limit : Int32
+
+pub let report_annotation_limit : Int32
+
+pub let report_annotation_message_limit : Int32
+
+pub let report_annotation_title_limit : Int32
+
+pub let report_max_annotations : Int32
+
+pub let report_max_entries : Int32
+
+pub let report_max_envelope_bytes : Int32
+
+pub let report_max_raw_bytes : Int32
+
+pub let report_max_revision : Int32
+
+pub let report_summary_limit : Int32
+
+pub let reserved_env_names : Array[String]
+
+pub let reserved_env_prefixes : Array[String]
+
 pub fn standby_counts(Array[WorkerView], String, Int64) -> (Int32, Int32)
+
+pub fn valid_container_env_name(String) -> Bool
+
+pub fn valid_env_name(String) -> Bool
 
 pub fn validate_config(Array[ConfigField], Map[String, String]) -> String?
 
