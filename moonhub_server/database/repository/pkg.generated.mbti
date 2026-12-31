@@ -46,6 +46,8 @@ pub async fn current_scope(@database.DbTransaction, @ids.Id[@ids.RepositoryTag])
 
 pub async fn defer_garbage(@database.Database, Int64) -> Int32
 
+pub async fn delete_collaborator(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Int32
+
 pub async fn delete_garbage(@database.Database, Int64) -> Int32
 
 pub async fn delete_mirror(@database.DbTransaction, Int64) -> Int32
@@ -73,6 +75,8 @@ pub async fn expire_mirror(@database.DbTransaction, Int64) -> Int32
 pub async fn fail_job(@database.Database, String, Int64, String, String) -> Int32
 
 pub async fn fail_mirror(@database.Database, Int64) -> Int32
+
+pub async fn find_active_collaborator_target(@database.DbTransaction, String) -> (@ids.Id[@ids.UserTag], String, String)?
 
 pub async fn find_garbage(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Int64, String, String, String, String) -> Unit?
 
@@ -119,6 +123,8 @@ pub async fn insert_key(@database.DbTransaction, Int64, String, String) -> Int32
 pub async fn insert_publication(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], Int64, String, String, String, @hackwaly/moonhub_server/repository/model.ReleasePublication) -> Unit
 
 pub async fn linked_markdown(@database.DbTransaction, Document, @ids.Id[@ids.RepositoryTag], Int64) -> Array[Markdown]
+
+pub async fn list_collaborators(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[CollaboratorRow]
 
 pub async fn list_comparisons(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Array[Comparison]
 
@@ -280,6 +286,8 @@ pub async fn update_markdown(@database.DbTransaction, Document, String, Int64) -
 
 pub async fn update_mirror(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, Bool, Bool, Bool, String, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Identifier?
 
+pub async fn upsert_collaborator(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, @ids.Id[@ids.UserTag]) -> String
+
 pub async fn visible_names(@database.Database, @ids.Id[@ids.UserTag], String, Int64) -> Array[Name]
 
 pub async fn webhook_refs(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RefIntent]
@@ -293,6 +301,7 @@ pub struct Access {
   visibility : String
   is_site_admin : Bool
   role : String?
+  collaborator_role : String?
 }
 
 pub struct Active {
@@ -311,6 +320,14 @@ pub struct Attempt {
   error : String
   started_at : String
   completed_at : String?
+}
+
+pub(all) struct CollaboratorRow {
+  user_id : @ids.Id[@ids.UserTag]
+  username : String
+  display_name : String
+  role : String
+  created_at : String
 }
 
 pub struct Comparison {

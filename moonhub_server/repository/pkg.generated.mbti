@@ -48,6 +48,8 @@ pub async fn initialize_mirror_host(@database.Database, String, @moonhub_domain.
 
 pub async fn list_accessible_repositories(@database.Database, @moonhub_domain.CurrentUser, String?, Int64) -> (Array[@moonhub_domain.RepoId], Bool)
 
+pub async fn list_repository_collaborators(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[RepositoryCollaborator]
+
 pub async fn maintain_repository_indexes(String, @moonhub_domain.RepoId, pack_refs_threshold? : Int32, force_commit_graph? : Bool) -> Bool
 
 pub fn mirror_config_from_env() -> MirrorConfig raise
@@ -95,6 +97,8 @@ pub async fn recover_publication_locked(@database.Database, RepositoryScope, Str
 pub async fn recover_ref_events_locked(@database.Database, RepositoryScope, String) -> Unit
 
 pub async fn recover_webhook_refs_locked(@database.Database, RepositoryScope, String) -> Unit
+
+pub async fn remove_repository_collaborator(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String) -> Unit
 
 pub fn repo_import_config_from_env() -> RepoImportConfig? raise
 
@@ -174,6 +178,8 @@ pub async fn try_repository_work_lock(String, @ids.Id[@ids.RepositoryTag]) -> @f
 
 pub async fn try_repository_write_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock?
 
+pub async fn upsert_repository_collaborator(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String) -> RepositoryCollaborator
+
 pub async fn visible_repositories(@database.Database, @moonhub_domain.CurrentUser?) -> Array[@moonhub_domain.RepoId]
 
 pub async fn with_pull_publication(@database.Database, RepositoryScope, String, Int64, String, @gitops.Revision?, initial? : Bool, retain_range? : Bool, async (@database.DbTransaction) -> Unit) -> Unit
@@ -251,6 +257,14 @@ pub(all) enum RepoOperation {
 pub fn RepoOperation::equal(Self, Self) -> Bool
 pub fn RepoOperation::not_equal(Self, Self) -> Bool
 pub fn RepoOperation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct RepositoryCollaborator {
+  username : String
+  display_name : String
+  role : String
+  created_at : String
+}
 
 pub(all) enum RepositoryContent {
   Branches(@v1.BranchPage)
