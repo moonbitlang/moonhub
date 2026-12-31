@@ -41,50 +41,14 @@ pub async fn rerun_environment_change(
     #|    JOIN pipeline_provider p ON p.id = route.provider_id
     #|    WHERE p.revoked = FALSE
     #|      AND (route.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
+    $|      AND \{retired_job_label_absent_sql("j.id")}
     #|      AND p.paused = FALSE
-    #|      AND (
-    #|        p.repository_scope = 'all'
-    #|        OR EXISTS (
-    #|          SELECT 1
-    #|          FROM pipeline_provider_repository grant_
-    #|          WHERE grant_.provider_id = p.id
-    #|            AND grant_.repository_id = j.repository_id
-    #|        )
-    #|      )
+    $|      AND \{provider_authorized_for_repo_sql("p", "j.repository_id")}
     #|      AND (
     #|        j.requires_containers = FALSE
-    #|        OR (
-    #|          (p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm' AND EXISTS (
-    #|            SELECT 1 FROM pipeline_provider_label linux
-    #|            WHERE linux.provider_id = p.id AND linux.label = 'linux'
-    #|          ) AND NOT EXISTS (
-    #|            SELECT 1 FROM pipeline_provider_label other_os
-    #|            WHERE other_os.provider_id = p.id AND other_os.label IN ('windows', 'macos')
-    #|          ))
-    #|          OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
-    #|        )
+    $|        OR \{provider_supports_containers_sql("p")}
     #|      )
-    #|      AND (
-    #|        (
-    #|          EXISTS (
-    #|            SELECT 1
-    #|            FROM pipeline_job_runner_group g
-    #|            WHERE g.job_id = j.id
-    #|          )
-    #|          AND NOT EXISTS (
-    #|            SELECT 1
-    #|            FROM pipeline_job_label os
-    #|            WHERE os.job_id = j.id
-    #|              AND os.label IN ('linux', 'windows', 'macos')
-    #|          )
-    #|        )
-    #|        OR EXISTS (
-    #|          SELECT 1
-    #|          FROM pipeline_provider_label os
-    #|          WHERE os.provider_id = p.id
-    #|            AND os.label = 'linux'
-    #|        )
-    #|      )
+    $|      AND \{provider_matches_job_os_sql("p", "j.id")}
     #|  ),
     #|  options AS (
     #|    SELECT

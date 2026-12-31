@@ -1,7 +1,8 @@
 // Confirm claims are paused and no worker can carry active work across the switch.
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
-const { openPostgres } = require(require('node:path').resolve(__dirname,
+const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88'];
 async function main() {
   let db;
   try {
@@ -10,6 +11,8 @@ async function main() {
     const providerName = argumentsList.find(argument => argument !== '--allow-idle-workers');
     db = await openPostgres(config);
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
+    if (schema.length !== 1 || !supportedSchemas.includes(schema[0].version)) throw new Error('Unsupported database version');
     const active = (await db.query("SELECT COUNT(*) AS count FROM pipeline_job_attempt WHERE status <> 'completed'")).rows[0].count;
     if (active !== '0') throw new Error(`${active} active attempts prevent production switch`);
     const provider = providerName && (await db.query('SELECT * FROM pipeline_provider WHERE name=$1 AND revoked=FALSE', [providerName])).rows[0];

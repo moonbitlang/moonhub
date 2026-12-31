@@ -146,6 +146,20 @@ try {
   const restored = stream('production-provider-state', 'restore', saved.stdout);
   assert.equal(restored.status, 0, restored.stderr);
   assert.deepEqual(db.query('SELECT id, paused FROM pipeline_provider').rows, [{id:largeId, paused:false}]);
+  db.query('UPDATE moonhub_schema SET version=89');
+  assert.notEqual(stream('active-attempts').status, 0, 'active-attempts accepted unsupported schema 89');
+  assert.notEqual(check('replacement', true).status, 0, 'production-readiness accepted unsupported schema 89');
+  db.query('UPDATE moonhub_schema SET version=84');
+  assert.equal(stream('active-attempts').status, 0, 'active-attempts rejected supported schema 84');
+  const { SUPPORTED_SCHEMA_VERSIONS } = require('../deploy/postgres-client.cjs');
+  const schemaMbt = fs.readFileSync('moonhub_server/database/schema.mbt', 'utf8');
+  const currentSchema = Number(schemaMbt.match(/database_schema_version\s*:\s*Int64\s*=\s*(\d+)L/)[1]);
+  assert.equal(SUPPORTED_SCHEMA_VERSIONS.at(-1), String(currentSchema));
+  for (const file of ['upgrade-identity.cjs', 'pr-sha-inventory.cjs', 'production-provider-state.cjs', 'production-runner-state.cjs', 'production-readiness.cjs', 'active-attempts.cjs']) {
+    const source = fs.readFileSync(path.join('deploy', file), 'utf8');
+    assert.match(source, /SUPPORTED_SCHEMA_VERSIONS/, `${file} must share SUPPORTED_SCHEMA_VERSIONS`);
+    assert.ok(source.includes(SUPPORTED_SCHEMA_VERSIONS.map(v => `'${v}'`).join(', ')), `${file} fallback schema list drifted from postgres-client.cjs`);
+  }
   db.close();
   const unit = spawnSync('python3', ['-c', `
 import importlib.util

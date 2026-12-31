@@ -1,6 +1,7 @@
 // Invoked only by the root-owned deployment on the Web host.
-const { openPostgres } = require(require('node:path').resolve(__dirname,
+const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88'];
 const { isDeepStrictEqual } = require('node:util');
 
 async function runnerState(db, request) {
@@ -108,7 +109,7 @@ async function main() {
       await db.query("SET LOCAL statement_timeout = '150s'");
     }
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || !['85', '86', '87', '88'].includes(schema[0].version)) throw new Error('Unsupported database version');
+    if (schema.length !== 1 || !supportedSchemas.includes(schema[0].version)) throw new Error('Unsupported database version');
     if (!readOnly) {
       await db.query('SELECT id FROM pipeline_provider WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [request.providers.map(entry => BigInt(entry.id))]);

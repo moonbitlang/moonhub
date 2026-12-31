@@ -1,7 +1,8 @@
 // Stream this file over stdin to both images. Each must resolve its own client
 // and its own runtime configuration, including the client's search_path rules.
 const { createHash } = require('node:crypto');
-const { openPostgres } = require('./deploy/postgres-client.cjs');
+const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require('./deploy/postgres-client.cjs');
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88'];
 
 async function main() {
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
@@ -16,7 +17,7 @@ async function main() {
       WHERE current_setting('server_version_num')::int >= 160000
         AND to_regclass(format('%I.moonhub_schema', current_schema())) = 'moonhub_schema'::regclass
     `);
-    if (rows.length !== 1 || !['84', '85', '86', '87', '88'].includes(rows[0].version)) {
+    if (rows.length !== 1 || !supportedSchemas.includes(rows[0].version)) {
       throw new Error('Missing or unsupported schema version');
     }
     await db.query('COMMIT');

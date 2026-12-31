@@ -109,17 +109,8 @@ pub async fn has_provider(
     #|FROM pipeline_provider p
     #|WHERE p.revoked = FALSE
     #|  AND p.mode IN ('', 'asg', 'tart', 'vm')
-    #|  AND ((p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm')
-    #|    OR (p.mode = 'asg' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-ci'))
-    #|  AND (
-    #|    p.repository_scope = 'all'
-    #|    OR EXISTS (
-    #|      SELECT 1
-    #|      FROM pipeline_provider_repository g
-    #|      WHERE g.provider_id = p.id
-    #|        AND g.repository_id = $1
-    #|    )
-    #|  )
+    $|  AND \{provider_supports_containers_sql("p")}
+    $|  AND \{provider_authorized_for_repo_sql("p", "$1")}
   client.query_opt(sql, params=[repository_id.0]).map(_ => ())
 }
 
@@ -181,18 +172,14 @@ pub async fn provider_candidates(
     #|  p.paused,
     #|  p.last_seen_ms,
     #|  NOT EXISTS (SELECT 1 FROM pipeline_job j WHERE j.id = $1 AND j.requires_containers)
-    #|    OR (p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm')
-    #|    OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci') AS supports_containers,
+    $|    OR \{provider_supports_containers_sql("p")} AS supports_containers,
     #|  EXISTS (
     #|    SELECT 1
     #|    FROM pipeline_provider_job_routing candidate
     #|    WHERE candidate.job_id = $1
     #|      AND candidate.provider_id = p.id
     #|      AND (candidate.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
-    #|      AND NOT EXISTS (
-    #|        SELECT 1 FROM pipeline_job_label retired
-    #|        WHERE retired.job_id = $1 AND retired.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm', 'windows-2022')
-    #|      )
+    $|      AND \{retired_job_label_absent_sql("$1")}
     #|  ) AS matches_labels,
     #|  (
     #|    NOT EXISTS (
@@ -211,15 +198,7 @@ pub async fn provider_candidates(
     #|FROM pipeline_provider p
     #|WHERE p.revoked = FALSE
     #|  AND p.mode IN ('', 'asg', 'tart', 'vm')
-    #|  AND (
-    #|    p.repository_scope = 'all'
-    #|    OR EXISTS (
-    #|      SELECT 1
-    #|      FROM pipeline_provider_repository g
-    #|      WHERE g.provider_id = p.id
-    #|        AND g.repository_id = $2
-    #|    )
-    #|  )
+    $|  AND \{provider_authorized_for_repo_sql("p", "$2")}
   client
   .query_all(sql, params=[job_id.0, repository_id.0])
   .map(decode_candidate)
@@ -252,17 +231,15 @@ pub async fn online_provider(
     #|JOIN pipeline_provider_environment e ON e.id = route.environment_id
     #|JOIN pipeline_provider p ON p.id = route.provider_id
     #|WHERE route.job_id = $1
+    #|  AND (route.environment_json::jsonb ->> 'selector') IS DISTINCT FROM 'ubuntu-22.04'
+    $|  AND \{retired_job_label_absent_sql("$1")}
     #|  AND p.revoked = FALSE
     #|  AND p.paused = FALSE
     #|  AND (
-    #|    p.repository_scope = 'all'
-    #|    OR EXISTS (
-    #|      SELECT 1
-    #|      FROM pipeline_provider_repository grant_
-    #|      WHERE grant_.provider_id = p.id
-    #|        AND grant_.repository_id = $2
-    #|    )
+    #|    NOT EXISTS (SELECT 1 FROM pipeline_job j WHERE j.id = $1 AND j.requires_containers)
+    $|    OR \{provider_supports_containers_sql("p")}
     #|  )
+    $|  AND \{provider_authorized_for_repo_sql("p", "$2")}
     #|GROUP BY route.job_id
     #|HAVING MAX(CASE WHEN e.current_environment_id IS NOT NULL THEN 1 ELSE 0 END) = 1
     #|  AND MAX(

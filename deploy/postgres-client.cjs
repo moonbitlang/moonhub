@@ -1,6 +1,16 @@
 const { readFileSync } = require('node:fs');
 const { Client } = require('pg');
 
+const SUPPORTED_SCHEMA_VERSIONS = Object.freeze(['84', '85', '86', '87', '88']);
+
+async function requireSupportedSchema(db, versions = SUPPORTED_SCHEMA_VERSIONS) {
+  const { rows } = await db.query('SELECT version::text FROM moonhub_schema');
+  if (rows.length !== 1 || !versions.includes(rows[0].version)) {
+    throw new Error('Unsupported database version');
+  }
+  return rows[0].version;
+}
+
 async function openPostgres(configPath, { statementTimeout = 15000 } = {}) {
   if (!configPath) throw new Error('MOONHUB_POSTGRES_CONFIG is required');
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
@@ -31,4 +41,4 @@ async function openPostgres(configPath, { statementTimeout = 15000 } = {}) {
   return client;
 }
 
-module.exports = { openPostgres };
+module.exports = { openPostgres, SUPPORTED_SCHEMA_VERSIONS, requireSupportedSchema };
