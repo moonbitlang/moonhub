@@ -76,7 +76,7 @@ async function measure({ sourceRoot, schema, storage: counts, db, run, gitDir, g
     targetComparisonMs.push(Number((Date.now() - lastReceipt()).toFixed(3)));
   }
   counts.push(storage(schema, db, run, gitDir));
-  if (schema === 88) assert.deepEqual(counts[2], counts[3]);
+  if (schema >= 88) assert.deepEqual(counts[2], counts[3]);
 
   async function post(route, fields) {
     const response = await request(route, { csrf_token: csrf, ...fields });
@@ -289,7 +289,7 @@ if (require.main === module) {
     const db = new PostgresFixture(config);
     try {
       const schema = Number(db.query('SELECT version FROM moonhub_schema').rows[0].version);
-      assert.ok(schema === 88 || (before && schema === 87), 'unexpected schema ' + schema);
+      assert.ok(schema >= 88 || (before && schema === 87), 'unexpected schema ' + schema);
       const sql = 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ' + storeSql(root, 'fn merge_meta(');
       const ids = Array.from({ length: 12 }, (_, i) => i + 1);
       const planningMs = [];
