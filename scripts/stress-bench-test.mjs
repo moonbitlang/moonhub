@@ -10,7 +10,7 @@ import {
   parseCliArgs,
   percentile,
 } from './stress-bench.mjs';
-import { DEFAULT_REPLAY_BUDGETS, evaluateReplayBudgets, formatReplayMarkdown, parseReplayArgs, sanitizeText, summarizeSamples } from './stress-replay.mjs';
+import { DEFAULT_REPLAY_BUDGETS, evaluateReplayBudgets, formatReplayMarkdown, parseReplayArgs, parseRustBorsSubject, sanitizeNameKey, sanitizeText, summarizeSamples } from './stress-replay.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -82,14 +82,23 @@ test('stress-bench workflow runs on schedule/dispatch with pinned actions and bu
   assert.match(wf, /actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(wf, /scripts\/stress-bench\.mjs[\s\S]*--compare-maintenance[\s\S]*--assert-budgets/);
   assert.match(wf, /scripts\/stress-replay\.mjs[\s\S]*--synthetic[\s\S]*--driver mixed[\s\S]*--assert-budgets/);
+  assert.match(wf, /scripts\/stress-replay\.mjs[\s\S]*--mode team[\s\S]*--merge-queue[\s\S]*--assert-budgets/);
 });
 
 test('stress-replay arg parser, text sanitizer, stats, budgets, and markdown report', () => {
   const pick = a => [a.synthetic, a.commits, a.mode, a.driver, a.bgReaders, a.maintenance, a.assertBudgets];
   assert.deepEqual(pick(parseReplayArgs([])), [true, 20, 'pr', 'cli', 4, true, false]);
   assert.deepEqual(pick(parseReplayArgs(['--repo', '/data/llvm-project.git', '--commits', '50', '--mode', 'push', '--driver', 'mixed', '--bg-readers', '0', '--maintenance', 'false', '--assert-budgets'])), [false, 50, 'push', 'mixed', 0, false, true]);
-  for (const [args, re] of [[['--mode', 'bad'], /pr or push/], [['--driver', 'ssh'], /cli, api, or mixed/], [['--commits', '0'], /positive integer/], [['--maintenance', 'maybe'], /true or false/]])
+  for (const [args, re] of [[['--mode', 'bad'], /pr, push, or team/], [['--driver', 'ssh'], /cli, api, or mixed/], [['--commits', '0'], /positive integer/], [['--maintenance', 'maybe'], /true or false/]])
     assert.throws(() => parseReplayArgs(args), re);
+  const teamArgs = parseReplayArgs(['--synthetic', '--mode', 'team', '--team-size', '120', '--concurrency', '4', '--open-prs', '6', '--merge-queue']);
+  assert.deepEqual([teamArgs.mode, teamArgs.teamSize, teamArgs.concurrency, teamArgs.openPrs, teamArgs.mergeQueue], ['team', 120, 4, 6, true]);
+  assert.deepEqual(parseRustBorsSubject('Auto merge of #166099 - TTyChud:fix-151964-ice, r=jackh726'), { prNumber: '166099', author: 'TTyChud', branch: 'fix-151964-ice', reviewer: 'jackh726' });
+  assert.equal(parseRustBorsSubject('Normal LLVM commit'), null);
+  const used = new Set();
+  assert.equal(sanitizeNameKey('Esteban Küber', used), 'esteban-ku-ber');
+  assert.equal(sanitizeNameKey('Esteban Küber', used), 'esteban-ku-ber-2');
+  assert.equal(sanitizeNameKey('api', used), 'dev-api');
   assert.equal(sanitizeText('  hi\x00there\x07  ', 20), 'hi there');
   assert.equal(sanitizeText('', 20, 'fallback'), 'fallback');
   assert.equal(sanitizeText('abcdef', 4), 'abcd');

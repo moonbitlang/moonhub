@@ -41,7 +41,12 @@ pub async fn serve(config : Config) -> Unit {
       group,
       addresses~,
     )
-    @collaboration.start_merge_worker(pool, config.root, group)
+    @collaboration.start_merge_worker(
+      pool,
+      config.root,
+      group,
+      on_queue_group=@pipeline.wake_ref_event_worker,
+    )
     @collaboration.start_merge_comparison_worker(
       pool,
       config.root,

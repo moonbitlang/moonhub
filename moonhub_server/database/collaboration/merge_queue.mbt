@@ -70,6 +70,15 @@ pub async fn poll_queue(
 }
 
 ///|
+pub async fn poll_queue_db(
+  client : @database.Database,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Int32 {
+  client.execute(wake_merge_queue_sql, params=[repository_id.0, branch])
+}
+
+///|
 priv struct Entry {
   id : Int64
   number : Int64

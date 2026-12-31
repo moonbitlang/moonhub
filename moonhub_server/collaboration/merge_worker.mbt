@@ -6,6 +6,7 @@ async fn finish_merge(
   sha : String,
 ) -> Unit {
   pool.with_transaction(tx => finish_merge_in_transaction(tx, mr, actor_id, sha))
+  wake_merge_comparison_worker()
 }
 
 ///|
@@ -362,9 +363,39 @@ let merge_worker_cond : @async.CondVar = @async.CondVar::Cond()
 let merge_worker_generation : Ref[Int64] = Ref(0L)
 
 ///|
-fn wake_merge_worker() -> Unit {
+pub fn wake_merge_worker() -> Unit {
   merge_worker_generation.val += 1L
   merge_worker_cond.broadcast()
+}
+
+///|
+fn spawn_wakeup_worker(
+  group : @async.TaskGroup[Unit],
+  cond : @async.CondVar,
+  generation : Ref[Int64],
+  step : async () -> MergeJobStep,
+) -> Unit {
+  group.spawn_bg(no_wait=true, () => {
+    let mut busy_backoff = 10
+    for ;; {
+      let seen = generation.val
+      match step() {
+        Processed => busy_backoff = 10
+        result if seen == generation.val => {
+          let wait_ms = if result is Busy {
+            let cur = busy_backoff
+            busy_backoff = (busy_backoff * 2).min(200)
+            cur
+          } else {
+            busy_backoff = 10
+            1000
+          }
+          ignore(@async.with_timeout_opt(wait_ms, () => cond.wait()))
+        }
+        _ => ()
+      }
+    }
+  })
 }
 
 ///|
@@ -372,36 +403,27 @@ pub fn start_merge_worker(
   pool : @database.Database,
   root : String,
   group : @async.TaskGroup[Unit],
+  on_queue_group~ : () -> Unit = () => (),
 ) -> Unit {
-  group.spawn_bg(no_wait=true, () => {
-    let mut busy_backoff = 10
-    for ;; {
-      let seen = merge_worker_generation.val
-      let queue_processed = run_next_merge_queue(pool, root) catch {
-        err => {
-          println("merge queue worker error: \{err}")
-          false
-        }
+  spawn_wakeup_worker(group, merge_worker_cond, merge_worker_generation, () => {
+    let q = run_next_merge_queue_step(pool, root, on_queue_group~) catch {
+      err => {
+        println("merge queue worker error: \{err}")
+        Idle
       }
-      let job_step = run_next_merge_job_step(pool, root) catch {
-        err => {
-          println("merge worker error: \{err}")
-          Idle
-        }
+    }
+    let j = run_next_merge_job_step(pool, root) catch {
+      err => {
+        println("merge worker error: \{err}")
+        Idle
       }
-      if queue_processed || job_step is Processed {
-        busy_backoff = 10
-      } else if seen == merge_worker_generation.val {
-        let wait_ms = if job_step is Busy {
-          let current = busy_backoff
-          busy_backoff = (busy_backoff * 2).min(200)
-          current
-        } else {
-          busy_backoff = 10
-          1000
-        }
-        ignore(@async.with_timeout_opt(wait_ms, () => merge_worker_cond.wait()))
-      }
+    }
+    if q is Processed || j is Processed {
+      Processed
+    } else if q is Busy || j is Busy {
+      Busy
+    } else {
+      Idle
     }
   })
 }

@@ -35,6 +35,8 @@ pub async fn can_manage_team(@database.Database, @moonhub_domain.CurrentUser, In
 
 pub async fn can_manage_team_tx(@database.DbTransaction, @moonhub_domain.CurrentUser, Int64) -> Bool
 
+pub async fn count_team_members(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Int64
+
 pub async fn create_access_token(@database.Database, @moonhub_domain.CurrentUser, String, String, Int32) -> String
 
 pub async fn create_invitation_session_token(@database.DbTransaction, Int64) -> String

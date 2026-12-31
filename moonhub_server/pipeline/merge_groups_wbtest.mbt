@@ -68,6 +68,7 @@ async fn poll_queue_fixture(pool : @database.Database, root : String) -> Unit {
 async fn with_queue_fixture(
   policy : @collaboration.MergeQueuePolicy,
   dependent~ : Bool = false,
+  require_checks~ : Bool = true,
   verify : async (
     @database.Database,
     String,
@@ -114,11 +115,15 @@ async fn with_queue_fixture(
       "master",
       Protect({
         approvals: 0L,
-        checks: [
-          @collaboration.parse_required_check(
-            ".github/workflows/build.yml::job::Required tests",
-          ),
-        ],
+        checks: if require_checks {
+          [
+            @collaboration.parse_required_check(
+              ".github/workflows/build.yml::job::Required tests",
+            ),
+          ]
+        } else {
+          []
+        },
         allow_self_approval: false,
         merge_queue: Set(policy),
       }),
@@ -834,5 +839,45 @@ async test "a revoked follower cancels a ready merge batch and can be requeued b
     )
     assert_eq(requeued.map(item => item.number.0), [first.number, second.number])
     assert_true(requeued[1].candidate_sha.is_empty())
+  })
+}
+
+///|
+async test "merge queue and merge group workflow workers batch-merge promptly without idle sleeps" {
+  let policy : @collaboration.MergeQueuePolicy = {
+    ..@collaboration.MergeQueuePolicy::default(),
+    build_concurrency: @v1.Count::new(4L),
+    minimum_batch: @v1.Count::new(2L),
+    maximum_batch: @v1.Count::new(2L),
+  }
+  with_queue_fixture(policy, require_checks=false, (
+    pool,
+    root,
+    scope,
+    _,
+    first,
+    second,
+    _,
+  ) => {
+    @async.with_task_group(group => {
+      @collaboration.start_merge_worker(
+        pool,
+        root,
+        group,
+        on_queue_group=wake_ref_event_worker,
+      )
+      start_ref_event_worker(pool, root, group)
+      @async.with_timeout(900, () => {
+        for ;; {
+          if @collaboration.require_merge_request(pool, scope, first.number).status ==
+            "merged" &&
+            @collaboration.require_merge_request(pool, scope, second.number).status ==
+            "merged" {
+            break
+          }
+          @async.sleep(15)
+        }
+      })
+    })
   })
 }

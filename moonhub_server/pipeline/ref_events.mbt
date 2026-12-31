@@ -281,13 +281,27 @@ async fn ref_event_eligible(
 }
 
 ///|
+let ref_event_worker_cond : @async.CondVar = @async.CondVar::Cond()
+
+///|
+let ref_event_worker_generation : Ref[Int64] = Ref(0L)
+
+///|
+pub fn wake_ref_event_worker() -> Unit {
+  ref_event_worker_generation.val += 1L
+  ref_event_worker_cond.broadcast()
+}
+
+///|
 pub fn start_ref_event_worker(
   pool : @database.Database,
   root : String,
   group : @async.TaskGroup[Unit],
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
+    let mut busy_backoff = 10
     for ;; {
+      let seen = ref_event_worker_generation.val
       let processed = run_next_ref_event(pool, root) catch {
         _ => {
           println("pipeline ref event failed; will retry")
@@ -300,14 +314,26 @@ pub fn start_ref_event_worker(
           false
         }
       }
-      let group_processed = run_next_merge_group_workflow(pool, root) catch {
+      let group_step = run_next_merge_group_workflow_step(pool, root) catch {
         err => {
           println("merge group workflow failed; will retry: \{err}")
-          false
+          Idle
         }
       }
-      if !processed && !workflow_processed && !group_processed {
-        @async.sleep(1000)
+      if processed || workflow_processed || group_step is Processed {
+        busy_backoff = 10
+      } else if seen == ref_event_worker_generation.val {
+        let wait_ms = if group_step is Busy {
+          let current = busy_backoff
+          busy_backoff = (busy_backoff * 2).min(200)
+          current
+        } else {
+          busy_backoff = 10
+          1000
+        }
+        ignore(
+          @async.with_timeout_opt(wait_ms, () => ref_event_worker_cond.wait()),
+        )
       }
     }
   })

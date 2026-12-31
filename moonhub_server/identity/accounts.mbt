@@ -272,6 +272,14 @@ pub async fn list_team_members(
 }
 
 ///|
+pub async fn count_team_members(
+  pool : @database.Database,
+  team : TeamSummary,
+) -> Int64 {
+  @queries.count_team_members(pool, team.id)
+}
+
+///|
 pub async fn list_invitations(
   pool : @database.Database,
   team : TeamSummary,
