@@ -1149,6 +1149,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           Some(actor),
           mr.target,
         ),
+        stack=@collaboration.merge_stack(pool, scope, mr),
         last_review=if tab == "changes" {
           @collaboration.last_review_sha(pool, mr, actor)
         } else {

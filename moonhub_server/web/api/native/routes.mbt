@@ -620,6 +620,18 @@ let routes_module : @moonback.Module = Module(ctx => {
       @dto.merge_checks_response(mr, checks, readiness)
     }),
   )
+  ctx.get(
+    "/repos/:owner/:repo/mrs/:number/stack",
+    api_handler(req => {
+      let (_, scope, _) = repository_api_actor(pool, req, "read")
+      let mr = @collaboration.require_merge_request(
+        pool,
+        scope,
+        @common.number(@web_context.required_param(req, "number", "MR")),
+      )
+      @dto.merge_stack_response(@collaboration.merge_stack(pool, scope, mr))
+    }),
+  )
   ctx.post(
     "/repos/:owner/:repo/mrs/:number/:action",
     api_handler(req => {

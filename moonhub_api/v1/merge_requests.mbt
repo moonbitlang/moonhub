@@ -246,6 +246,33 @@ pub impl WriteRequest for MergeRequestEdit with fn fields() {
 }
 
 ///|
+#derive(ToJson, FromJson)
+pub(all) struct MergeStackItemResponse {
+  number : ResourceNumber
+  title : String
+  source_branch : String
+  target_branch : String
+  draft : Bool
+  current : Bool
+  depth : Int32
+  approvals : Count
+  requested_changes : Count
+  checks : String
+  in_queue : Bool
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) struct MergeStackResponse {
+  base_branch : String
+  current_index : Int32
+  has_cycle : Bool
+  has_fork : Bool
+  truncated : Bool
+  items : Array[MergeStackItemResponse]
+}
+
+///|
 pub impl WriteRequest for ChangeComment with fn fields() {
   ["version", "comment"]
 }

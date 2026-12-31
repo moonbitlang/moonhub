@@ -473,6 +473,7 @@ fn render_merge_detail(
   timeline_ranges~ : Map[Int64, ReviewRange] = Map([]),
   queue_policy~ : @collaboration.MergeQueuePolicy? = None,
   queue_items~ : Array[@collaboration.MergeQueueItem] = [],
+  stack~ : @collaboration.MergeStack = @collaboration.MergeStack::empty(""),
   inline_form~ : Map[String, String] = Map([]),
   diff_toolbar~ : @moonback.Html? = None,
   ci_annotations~ : Array[@collaboration.MergeCheckAnnotation] = [],
@@ -555,6 +556,9 @@ fn render_merge_detail(
         _ => ()
       }
       b <+ "\{@web_ui.merge_credit(mr.merged_by)}</p></div>"
+      if stack.is_stacked() {
+        b <+ "\{render_merge_stack_map(repo, stack)}"
+      }
       if editable && edit_mode == "header" {
         if header_conflict {
           b <+ "<div class=\"form-stack mr-form mr-header-editor\">"
@@ -807,7 +811,7 @@ fn render_merge_detail(
         current
       if tab == "discussion" || tab == "checks" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id))}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~)}"
       }
       if tab == "discussion" {
         b <+
@@ -883,6 +887,99 @@ fn render_merge_detail(
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(scope.repo, "pull-detail", manager),
   )
+}
+
+///|
+fn render_merge_stack_map(
+  repo : String,
+  stack : @collaboration.MergeStack,
+) -> @moonback.Html {
+  let total = stack.items.length()
+  let prev_item = if stack.current_index > 0 {
+    Some(stack.items[stack.current_index - 1])
+  } else {
+    None
+  }
+  let next_item = if stack.current_index >= 0 &&
+    stack.current_index + 1 < total &&
+    !stack.has_fork {
+    Some(stack.items[stack.current_index + 1])
+  } else {
+    None
+  }
+  Html(b => {
+    b <+
+      "<section class=\"mr-stack-map\" aria-label=\"Pull request stack\"><div class=\"mr-stack-header\"><strong>Stack</strong> <span class=\"muted\">\{total.to_string()} \{if total == 1 { "pull request" } else { "pull requests" }} onto <code>\{stack.base_branch}</code></span>"
+    if prev_item is Some(_) || next_item is Some(_) {
+      b <+ " <nav class=\"mr-stack-nav\" aria-label=\"Stack navigation\">"
+      if prev_item is Some(prev) {
+        b <+
+          "<a href=\"\{repo}/merge-requests/\{prev.number.to_string()}\">Downstack !\{prev.number.to_string()}</a>"
+      }
+      if next_item is Some(next) {
+        if prev_item is Some(_) {
+          b <+ " · "
+        }
+        b <+
+          "<a href=\"\{repo}/merge-requests/\{next.number.to_string()}\">Upstack !\{next.number.to_string()}</a>"
+      }
+      b <+ "</nav>"
+    }
+    b <+ "</div>"
+    if stack.has_cycle {
+      b <+
+        "<p class=\"settings-notice\" role=\"status\">Circular branch dependency detected in this stack. Automatic retargeting is disabled.</p>"
+    }
+    if stack.has_fork {
+      b <+
+        "<p class=\"settings-notice\" role=\"status\">Branch fork detected in this stack. Automatic retargeting is disabled.</p>"
+    }
+    if stack.truncated {
+      b <+
+        "<p class=\"settings-notice\" role=\"status\">Stack exceeds the maximum depth of \{@collaboration.max_stack_depth.to_string()} pull requests. Automatic retargeting is disabled.</p>"
+    }
+    if !stack.items.is_empty() {
+      b <+ "<ol class=\"mr-stack-list\">"
+      for i, item in stack.items {
+        let pos = i + 1
+        b <+ "<li"
+        if item.current {
+          b <+ " data-stack-current=\"true\""
+        }
+        b <+
+          "><span class=\"muted\">\{pos.to_string()}/\{total.to_string()}</span> <a href=\"\{repo}/merge-requests/\{item.number.to_string()}\""
+        if item.current {
+          b <+ " aria-current=\"page\""
+        }
+        b <+
+          ">!\{item.number.to_string()} \{item.title}</a> <span class=\"muted\"><code>\{item.source}</code> → <code>\{item.target}</code></span>"
+        if item.draft {
+          b <+ " <span class=\"status-badge\">Draft</span>"
+        }
+        if item.in_queue {
+          b <+ " <span class=\"status-badge\">In queue</span>"
+        }
+        if item.requested_changes > 0L {
+          b <+ " <span class=\"muted\">Changes requested</span>"
+        } else if item.approvals > 0L {
+          b <+
+            " <span class=\"muted\">\{item.approvals.to_string()} \{if item.approvals == 1L { "approval" } else { "approvals" }}</span>"
+        }
+        if !item.checks.is_empty() {
+          let (label, tone) = match item.checks {
+            "success" => ("CI passed", @web_ui.Passed)
+            "failure" => ("CI failed", @web_ui.Failed)
+            "pending" => ("CI pending", @web_ui.Pending)
+            _ => ("CI unavailable", @web_ui.Neutral)
+          }
+          b <+ " \{@web_ui.status_badge(item.checks, label, tone)}"
+        }
+        b <+ "</li>"
+      }
+      b <+ "</ol>"
+    }
+    b <+ "</section>"
+  })
 }
 
 ///|
