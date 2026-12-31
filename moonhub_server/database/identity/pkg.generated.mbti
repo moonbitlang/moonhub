@@ -61,7 +61,7 @@ pub async fn find_oauth_client(@database.DbTransaction, String) -> OAuthClient?
 
 pub async fn find_pending_device_code_by_user_code(@database.DbReadSnapshot, String) -> OAuthDeviceCodeSummary?
 
-pub async fn find_recipient(@database.DbTransaction, String, Bool) -> Recipient?
+pub async fn find_recipient(@database.DbTransaction, String) -> Recipient?
 
 pub async fn find_team(@database.Database, String) -> TeamSummary?
 
@@ -107,7 +107,7 @@ pub async fn invitation_team(@database.Database, Int64, Int64) -> Int64?
 
 pub async fn invitations(@database.Database, Int64) -> Array[InvitationSummary]
 
-pub async fn invite_member(@database.DbTransaction, String, String, Int64, String, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag]) -> Int64?
+pub async fn invite_member(@database.DbTransaction, String, Int64, String, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag]) -> Int64?
 
 pub async fn is_active(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Bool
 

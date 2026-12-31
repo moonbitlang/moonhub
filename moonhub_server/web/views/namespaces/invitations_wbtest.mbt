@@ -1,5 +1,5 @@
 ///|
-async test "team invitations require an active account and deduplicate username and email" {
+async test "team invitations reject email addresses and require an active username" {
   @page_test.with_test_app(namespace_module, (port, pool, sessions) => {
     let alice = sessions.alice
     {
@@ -7,15 +7,30 @@ async test "team invitations require an active account and deduplicate username 
       @db_test.set_user_status(pool, @db_test.admin_id, "disabled")
     }
     let path = "/workshop/-/invitations"
+    for
+      address in [
+        "bob%40example.com", "BOB%40example.com", "guest%40example.com",
+      ] {
+      let (response, body) = @http_test.http_post_path_with_cookie(
+        port,
+        path,
+        "email=\{address}",
+        alice,
+      )
+      assert_eq(response.code, 400)
+      assert_true(body.contains("Enter a valid username."))
+    }
+    assert_eq(@db_test.invitation_count(pool), 0)
+    assert_eq(@db_test.outbox_count(pool), 0)
     let (created, _) = @http_test.http_post_path_with_cookie(
       port, path, "email=bob", alice,
     )
     assert_eq(created.code, 303)
     for
       (form, message) in [
-        ("email=BOB%40example.com", "already has a pending invitation"),
+        ("email=bob", "already has a pending invitation"),
         ("email=admin", "No active account"),
-        ("email=guest%40example.com", "No active account"),
+        ("email=guest", "No active account"),
       ] {
       let (response, body) = @http_test.http_post_path_with_cookie(
         port, path, form, alice,
