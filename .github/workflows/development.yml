@@ -93,7 +93,7 @@ jobs:
         run: |
           node --test scripts/self-check-test.cjs scripts/pre-commit-hook-test.cjs scripts/id-types-test.cjs \
             scripts/resolve-dependencies-test.cjs scripts/github-ci-test.cjs \
-            scripts/development-ci-changes-test.cjs \
+            scripts/development-ci-changes-test.cjs scripts/linux-ci-smoke-test.cjs \
             scripts/github-deploy-test.cjs scripts/stress-bench-test.mjs \
             scripts/parallel-clang-test.cjs \
             scripts/macos-guest-test.mjs scripts/ssh-entrypoint-test.cjs

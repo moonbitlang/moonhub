@@ -31,7 +31,7 @@ fn render_issue_list(
         b <+ ">\{value}</a>"
       }
       b <+
-        "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search titles</span><input type=\"search\" data-page-search placeholder=\"Search titles\" name=\"q\" maxlength=\"200\" value=\"\{query}\"></label><label class=\"field\"><span>Assignee</span><select aria-label=\"Assignee\" name=\"assigned\"><option value=\"all\">Anyone</option><option value=\"me\""
+        "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search titles</span><input type=\"search\" placeholder=\"Search titles\" name=\"q\" maxlength=\"200\" value=\"\{query}\"></label><label class=\"field\"><span>Assignee</span><select aria-label=\"Assignee\" name=\"assigned\"><option value=\"all\">Anyone</option><option value=\"me\""
       if mine {
         b <+ " selected"
       }

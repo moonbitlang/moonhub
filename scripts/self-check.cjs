@@ -205,7 +205,7 @@ async function main() {
     await run('Script tests', process.execPath, ['--test',
       'scripts/self-check-test.cjs', 'scripts/pre-commit-hook-test.cjs', 'scripts/id-types-test.cjs',
       'scripts/resolve-dependencies-test.cjs', 'scripts/github-ci-test.cjs', 'scripts/setup-github-mirror-test.cjs',
-      'scripts/development-ci-changes-test.cjs',
+      'scripts/development-ci-changes-test.cjs', 'scripts/linux-ci-smoke-test.cjs',
       'scripts/macos-guest-test.mjs', 'scripts/ssh-entrypoint-test.cjs']);
     await run('Production deployment regression', process.execPath, ['--test', 'scripts/production-deploy-test.cjs', 'scripts/github-deploy-test.cjs'], 600000);
   }
