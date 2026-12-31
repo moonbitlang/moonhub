@@ -32,12 +32,53 @@ review (`draft: false`). Edits preserve omitted fields. An empty description
 clears the text. For issue assignment, omit `assignee` to keep the current
 value, send `null` to clear it or send a positive decimal ID string to assign.
 
-Send `version` and `body` to the MR comment action. Only the review action
-accepts `decision`, and its optional `body` defaults to an empty string.
-An inline comment also requires `path`, `side` and `start_line`. The end line
-defaults to the start. Structured diff options require the complete tuple of
-`document_id`, `file_id` and `hunk_id`.
+### Upgrading merge request clients for schema 88
 
+Upgrade the CLI, cached MCP tool definitions, browser assets and automation
+together. Continue using the repository and MR number in the URL. Read the MR
+again after upgrading. A numeric code version cannot authorize a write. Old
+read-only diff links resolve through the historical mapping when available.
+Use full lowercase Git commit IDs in requests.
+
+| Former input or output | Current REST and MCP fields | CLI |
+| --- | --- | --- |
+| MR `version`, source and target | `head.ref`, `head.sha`, `base.ref`, `base.sha`, `merge_base_sha`, `comparison_state`, `check_generation`, `edit_version` | `mr view N --json` |
+| Diff with `version` | Omit coordinates for current changes. Pin a range with `base_sha`, `head_sha`, `target` and optional `target_sha`. Add `commit` for a single commit. | `mr diff` or `mr commits` with `--base-sha`, `--head-sha`, `--target`, optional `--target-sha` and `--commit` |
+| General comment with `version` | Send only `body`. Replies also take `discussion`. | `mr comment` or `mr reply --discussion ID` |
+| Inline comment with `version` | Send the observed range and original target, optional commit, `path`, `side`, `start_line`, optional `end_line` and `body`. Structured selections also require `document_id`, `file_id` and `hunk_id`. | `mr inline-comment` with the range flags above |
+| Review with `version` | `commit_id`, `merge_base_sha`, `target`, `check_generation`, `decision` and optional `body` | `mr review --commit SHA --merge-base-sha BASE --target BRANCH --check-generation N --decision approved` |
+| Request review with `version` | `reviewer` | `mr request-review --reviewer ID` |
+| Approve execution with `version` | `sha`, `target`, `check_generation` | `mr approve-checks --match-head-commit SHA --target BRANCH --check-generation N` |
+| Wait on `version` | Track `head.sha` and `base.ref`. Resume MCP waits with `sha` and `target`. | `mr checks --wait` |
+| Merge or jump queue with `version` | `sha`, `target`, `merge_base_sha`, `check_generation`, `edit_version` | `--match-head-commit SHA --target BRANCH --merge-base-sha BASE --check-generation N --edit-version E` |
+
+The start and end of a custom comparison can also be intermediate commits
+in the pull request. Use full commit IDs and the original target branch.
+Supplying `target_sha` narrows the search to that target tip. MoonHub verifies
+membership in saved comparisons of this pull request and rejects tags and
+unrelated commits. The graph search has a 60-second deadline.
+
+Read the MR once and use `head.sha`, `base.ref`, `merge_base_sha` and
+`check_generation` from that response. The base branch tip (`base.sha`) may
+differ from the merge base. Wait for a current comparison with non-null SHAs.
+Every review decision, including `comment`, needs the full range and generation.
+Use the separate comment endpoint for general conversation. Both merge actions
+also require `edit_version`, even when `closing_issue_numbers` is empty.
+Encode both counters as positive decimal strings.
+
+Missing or invalid fields return HTTP 400 `invalid_request`. For reviews and
+merges, HTTP 409 reports the first applicable conflict, checking
+`stale_head`, `stale_target`, `stale_base`, `stale_generation`,
+`stale_edit_version` (merge actions only), then `stale_comparison` for a
+pending or outdated comparison. Read the MR again and inspect changes before
+making a new decision. Execution approval retains `stale_authorization` for
+generation conflicts. Metadata and lifecycle actions use `edit_version`,
+discussions use `state_version`, comment deletion and restoration use the
+comment's own `version`, and queue removal uses `queue_entry`.
+
+Branch protection accepts optional booleans `dismiss_stale_approvals` (default
+`true`) and `require_last_push_approval` (default `false`). Omission preserves
+each saved setting. See [review rules](collaboration.md#protection-and-concurrency).
 Branch protection updates preserve an omitted `merge_queue`. Send `null` to
 disable it or an object to configure it. An empty object enables the default
 policy. Queue numbers accept positive integers and decimal strings.
@@ -56,7 +97,7 @@ The named actions are the bounded operations described in [CLI](cli.md),
 | GET | `R/branches`, `R/tree`, `R/file`, `R/commits` |
 | GET, POST, DELETE | `R/branch-protection` |
 | GET, POST | `R/issues`; GET `R/issues/NUMBER`; POST its edit/close/reopen/comment actions (edit includes assignee) |
-| GET, POST | `R/mrs`; GET `R/mrs/NUMBER`, its checks/diff/discussions; POST its edit/close/reopen/draft/ready/comment/review/approve-checks/merge/request-review/inline-comment/reply/resolve-discussion/reopen-discussion/delete-comment/restore-comment actions |
+| GET, POST | `R/mrs`; GET `R/mrs/NUMBER`, its checks/diff/commits/discussions; POST its edit/close/reopen/draft/ready/comment/review/approve-checks/merge/jump-queue/dequeue/request-review/inline-comment/reply/resolve-discussion/reopen-discussion/delete-comment/restore-comment actions |
 | POST | `R/attachments` |
 | GET | `/inbox`; POST `/inbox/NUMBER/read` |
 | GET, POST | `R/hooks`; POST `R/hooks/ID`; POST its ping/delete; GET deliveries/detail; POST delivery redelivery |
@@ -103,6 +144,12 @@ Manual run creation uses the shared dispatch decoder to preserve numeric literal
 Run lists and the `activity` in `GET R/issues/NUMBER` and `GET R/mrs/NUMBER`
 accept a canonical decimal `page` from 1 through 100000, defaulting to 1.
 Each page contains up to 50 entries. Follow `has_more` to continue.
+PR activity includes `source_push` and `force_push` entries whose `body`
+shows the full previous and new SHA separated by ` → `. For
+`source_deleted` the body contains only the previous SHA. For
+`source_restored` it contains only the restored SHA. The actor identifies
+the pusher or deploy key. These entries record confirmed ref transactions
+independently of any published comparison.
 
 Native writes reject unknown fields. Webhook creation rejects `version`.
 Edits and deletes require a positive version string. Ping and redelivery

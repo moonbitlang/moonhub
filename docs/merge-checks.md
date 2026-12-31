@@ -42,7 +42,7 @@ comparison even for identical target commits, and starts a new check generation.
 Old execution approvals tied to the prior generation are not reused; current
 manager-push authorization of the exact source still follows the normal policy.
 Old runs are canceled asynchronously and their results cannot satisfy the new
-version. Required paths are always selected from the new target's rules, and
+comparison. Required paths are always selected from the new target's rules, and
 `github.base_ref` in new runs names the new target. Historical runs keep their
 saved context. At most 64 candidate workflow entries are inspected.
 A workflow added by the source is discovered immediately when its candidate
@@ -63,10 +63,14 @@ Provider availability and label/scope blockers are explained on the run page.
 
 ## What Is Checked
 
-Every check belongs to one MR comparison version, whose source and target commit
-IDs are pinned in `merge_revision`. Under the repository write lock, the worker
-first verifies the merged tree and pins one two-parent candidate commit per
-comparison version. Conflicted comparisons cannot produce a run. Workflow
+Checks record the MR, source and target SHAs, target branch, generation,
+candidate and workflow path. Before a new check becomes visible, MoonHub
+archives its head, target and merge base even if conflicts prevent candidate
+creation. A failed archive write rolls back check creation. Under the repository write lock, the worker
+verifies the raw test commit against the saved tree and both parents in order
+(target, source). The current candidate is available at
+`refs/pull/<number>/merge`. Updating the comparison, closing, drafting or
+merging removes the old candidate ref. Run snapshots retain the tested commit. Conflicted comparisons cannot produce a run. Workflow
 discovery, saved YAML, the normalized plan, checkout, context and step logs all
 use that exact candidate. No moving branch tip is reread to select workflow
 content during execution. Source workflow edits, including shell commands and
@@ -86,9 +90,8 @@ env values; see [run context](pipelines.md#run-context-and-environment-reference
 The candidate commit hash is distinct from the eventual merge commit hash.
 Their tree contents must match for the checked comparison; the merge worker
 rechecks both refs and the merge tree before its atomic Git ref transaction.
-Changing either branch creates a new version that needs new successful checks.
-Old results remain visible on their historical version but cannot authorize
-the new version.
+Old runs remain available for inspection. Only checks associated with the
+current inputs can satisfy a candidate requirement.
 
 ## Named results
 
@@ -102,7 +105,7 @@ block with an explicit explanation.
 A named job must finish successfully. A named check must succeed and its producing
 attempt must finish without cancellation, timeout or loss; this prevents a live
 writer changing the result after admission. Only the latest run for the current
-MR version and policy generation can satisfy a rule, and checks must carry that
+MR comparison and policy generation can satisfy a rule, and checks must carry that
 run's candidate SHA. Other jobs failing in that workflow do not independently
 block a named requirement. A plain workflow-path requirement still requires the
 whole workflow to succeed, including when it is combined with named selectors.
@@ -142,20 +145,36 @@ approving. A new source commit needs fresh execution authorization even when
 only its workflow changes. A target-only advance can retain approval for the
 same source, but always creates a fresh candidate and fresh check results.
 
+## Checks during the schema 88 upgrade
+
+The upgrade verifies the Git candidate, current comparison, workflow, execution
+permission and latest attempt. A verified check keeps its run number and state,
+including failed, cancelled and timed-out attempts. In-flight runs retain their
+normal authorization and cancellation checks. An authorized unstarted check
+can still run. Draft, closed and obsolete comparisons keep history only.
+
+If the run format, attempt chain or permission cannot be verified, the original
+check stays in history. The Checks tab explains why the replacement needs
+**Approve and run checks**. A saved push, grant or workflow discovery cannot
+approve this replacement. Affected required checks release pending merges
+and invalidate dependent queue groups. Review the workflow and current SHA,
+approve explicitly, then enqueue again once the required results pass.
+A new comparison follows the usual source and target change rules.
+
 ## Lifecycle and Recovery
 
-The comparison worker publishes saved MR versions independently of Pipeline. The
-check worker polls eligible saved versions with a persisted five-second per-MR
+The comparison worker publishes the current comparison independently of Pipeline. The
+check worker polls eligible comparisons with a persisted five-second per-MR
 cursor. It resolves workflow files and path filters under the repository lifetime
-lock. Publication rechecks the version, check generation and execution permission
+lock. Publication rechecks the branch names and SHAs, check generation and execution permission
 under the write lock. Source archive content that depends on live refs is frozen
-at publication. New versions, draft/closed state, and changed required workflow
+at publication. Changed inputs, draft/closed state, and changed required workflow
 lists invalidate old work. Claims and live attempts also verify the
-current MR version/generation and requirement, so known obsolete work cannot
+current check association and generation and requirement, so known obsolete work cannot
 be newly claimed while waiting for cleanup. Running processes stop through the
 existing cancellation/lease protocol, not an unbounded synchronous wait.
 
-Check creation and run linking are transactional and keyed by MR, version,
+Check creation and run linking are transactional and keyed by MR, target branch, both SHAs,
 generation, and workflow path. Restarting the worker does not enqueue another
 copy of a published check. A crash before publication can leave an orphan Git
 pin. Check records and pins have no automatic expiry.
