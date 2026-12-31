@@ -90,3 +90,48 @@ async test "a site registration code is required and is redeemed only after emai
     assert_eq(used.code, 400)
   })
 }
+
+///|
+async test "registration and email verification endpoints enforce rate limits with 429 and Retry-After" {
+  @page_test.with_test_app(auth_module, (port, pool, _) => {
+    let code = @db_test.seed_registration_code(pool)
+    let (start, page) = @http_test.http_get_path(port, "/-/register")
+    assert_eq(start.code, 200)
+    let browser = start.cookies[0]
+    let csrf = @http_test.extract_attr(page, "name=\"csrf_token\"", "value=\"")
+
+    // Repeated invalid registration attempts for the same email trip 429 after 5 requests.
+    let bad_form = "csrf_token=\{csrf}&code=wrong-code&email=spam@example.com"
+    for _i = 0; _i < 5; _i = _i + 1 {
+      let (resp, _) = @http_test.http_post_path_with_cookie(
+        port, "/-/register", bad_form, browser,
+      )
+      assert_eq(resp.code, 400)
+    }
+    let (throttled, body) = @http_test.http_post_path_with_cookie(
+      port, "/-/register", bad_form, browser,
+    )
+    assert_eq(throttled.code, 429)
+    assert_true(throttled.headers.get("retry-after") is Some(_))
+    assert_true(body.contains("Too many"))
+
+    // Another email still proceeds until verification brute-force hits its own limiter.
+    let ok_form = "csrf_token=\{csrf}&code=\{code}&email=victim@example.com"
+    let (sent, _) = @http_test.http_post_path_with_cookie(
+      port, "/-/register", ok_form, browser,
+    )
+    assert_eq(sent.code, 303)
+    let bad_verify = "csrf_token=\{csrf}&username=victim&display_name=Victim&password=PermanentPassword123&verification_code=bad"
+    for _i = 0; _i < 5; _i = _i + 1 {
+      let (resp, _) = @http_test.http_post_path_with_cookie(
+        port, "/-/register/verify", bad_verify, browser,
+      )
+      assert_eq(resp.code, 400)
+    }
+    let (verify_throttled, _) = @http_test.http_post_path_with_cookie(
+      port, "/-/register/verify", bad_verify, browser,
+    )
+    assert_eq(verify_throttled.code, 429)
+    assert_true(verify_throttled.headers.get("retry-after") is Some(_))
+  })
+}

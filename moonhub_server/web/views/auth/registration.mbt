@@ -5,6 +5,8 @@ let registration_cookie = "moonhub_registration"
 let registration_module : @moonback.Module = Module(ctx => {
   let assets = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
+  let register_limiter = LoginRateLimiter::new(account_limit=5, ip_limit=20)
+  let verify_limiter = LoginRateLimiter::new(account_limit=5, ip_limit=20)
   ctx.get("/-/register", async fn(req, res) {
     if @web_context.current_user_from_request(req) is Some(_) {
       res.send_void(
@@ -26,6 +28,28 @@ let registration_module : @moonback.Module = Module(ctx => {
       req, registration_cookie, "register",
     )
     let email = form.get("email").unwrap_or("")
+    let client_ip = login_client_ip(req)
+    let now = @async.now()
+    if register_limiter.retry_after_seconds(client_ip, email, now)
+      is Some(retry_after) {
+      let (csrf, base_headers) = anonymous_form_context(
+        req, registration_cookie, "register",
+      )
+      let headers = base_headers.to_mut()
+      headers.set("Retry-After", retry_after.to_string())
+      res.send_html(
+        render_registration_start(
+          assets,
+          csrf,
+          email,
+          Some(login_rate_limit_message(retry_after)),
+        ),
+        status=429,
+        headers=headers.to_immut(),
+      )
+      return
+    }
+    register_limiter.record_failure(client_ip, email, now)
     @identity.request_registration_email(
       pool,
       secret,
@@ -84,6 +108,29 @@ let registration_module : @moonback.Module = Module(ctx => {
     }
     let username = form.get("username").unwrap_or("")
     let display_name = form.get("display_name").unwrap_or("")
+    let client_ip = login_client_ip(req)
+    let now = @async.now()
+    if verify_limiter.retry_after_seconds(client_ip, email, now)
+      is Some(retry_after) {
+      let (csrf, base_headers) = anonymous_form_context(
+        req, registration_cookie, "register",
+      )
+      let headers = base_headers.to_mut()
+      headers.set("Retry-After", retry_after.to_string())
+      res.send_html(
+        render_registration_verify(
+          assets,
+          csrf,
+          email,
+          username,
+          display_name,
+          Some(login_rate_limit_message(retry_after)),
+        ),
+        status=429,
+        headers=headers.to_immut(),
+      )
+      return
+    }
     let token = @identity.register_user(
       pool,
       secret,
@@ -93,6 +140,7 @@ let registration_module : @moonback.Module = Module(ctx => {
       form.get("password").unwrap_or(""),
     ) catch {
       @domain.BadRequest(message~) => {
+        verify_limiter.record_failure(client_ip, email, @async.now())
         let (csrf, headers) = anonymous_form_context(
           req, registration_cookie, "register",
         )
@@ -112,6 +160,7 @@ let registration_module : @moonback.Module = Module(ctx => {
       }
       err => raise err
     }
+    verify_limiter.record_success(client_ip, email)
     let headers = @web_context.private_page_headers(location="/-/teams").to_mut()
     headers.add_set_cookie(@web_context.session_cookie(token))
     headers.add_set_cookie(
