@@ -582,8 +582,13 @@ test('pull request creation and review use existing fields, SHA comparisons and 
   await expect(page.locator('.pr-conversation-timeline')).toContainText('Comment deleted.');
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    const summary = page.locator('.mr-branch-summary');
-    expect((await pullRequestBadge.boundingBox())!.x).toBeLessThan((await summary.boundingBox())!.x);
+    const badgeBox = (await pullRequestBadge.boundingBox())!;
+    const summaryBox = (await page.locator('.mr-branch-summary').boundingBox())!;
+    if (width > 600) {
+      expect(badgeBox.x).toBeLessThan(summaryBox.x);
+    } else {
+      expect(summaryBox.y).toBeGreaterThanOrEqual(badgeBox.y + badgeBox.height - 1);
+    }
     await expect(page.locator('.mr-sidebar h2')).toHaveText(['Reviewers', 'Notifications', 'Related issue']);
     await expect(page.locator('a.back-link, [data-copy-reference]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1064,4 +1069,261 @@ test('custom elements code-split blob views from structured diff and lazy-load a
   await expect(page.locator('moonhub-structured-diff .workspace-toolbar')).toBeVisible();
   expect(requested.some(p => /\/assets\/structured-diff-.*\.mjs$/.test(p))).toBe(true);
   expect(requested.some(p => /\/assets\/code-view-elements-.*\.mjs$/.test(p))).toBe(false);
+});
+
+test('navigation drawer, PR header/list, headings, toolbar, commits, filters and file rows stay vertically aligned across viewports', async ({ page }) => {
+  await login(page);
+  const centerY = (box: { y: number; height: number }) => box.y + box.height / 2;
+  const expectAligned = (a: { y: number; height: number }, b: { y: number; height: number }, label: string) => {
+    expect(Math.abs(centerY(a) - centerY(b)), label).toBeLessThanOrEqual(1);
+  };
+
+  // 1. Global navigation drawer stability & shared header center line + collapsed home header / repo tabs intact.
+  async function assertDrawerAlignment(width: number, requireVisible: boolean) {
+    await page.setViewportSize({ width, height: 900 });
+    const trigger = page.locator('.global-navigation > summary');
+    if (requireVisible) {
+      await expect(trigger).toBeVisible();
+    } else if (!(await trigger.isVisible())) {
+      return;
+    }
+    const closed = (await trigger.boundingBox())!;
+    if (width <= 600) expect(closed.height).toBeGreaterThanOrEqual(44);
+    await trigger.click();
+    const drawer = page.locator('.global-navigation-panel');
+    await expect(drawer).toBeVisible();
+    const open = (await trigger.boundingBox())!;
+    expect(Math.abs(open.x - closed.x), `drawer trigger x @${width}`).toBeLessThanOrEqual(1);
+    expectAligned(open, closed, `drawer trigger y @${width}`);
+    const brand = drawer.locator('> .brand');
+    const brandLabel = brand.locator('> span').last();
+    await expect(brand.locator('.brand-mark [data-icon="moon"]')).toBeVisible();
+    await expect(brandLabel).toHaveText('moonhub');
+    expectAligned((await brand.locator('.brand-mark').boundingBox())!, open, `drawer mark @${width}`);
+    expectAligned((await brandLabel.boundingBox())!, open, `drawer label @${width}`);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    const afterEscape = (await trigger.boundingBox())!;
+    expect(Math.abs(afterEscape.x - closed.x), `drawer trigger x after Escape @${width}`).toBeLessThanOrEqual(1);
+    expectAligned(afterEscape, closed, `drawer trigger y after Escape @${width}`);
+  }
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  for (const width of [1280, 1024, 768, 390]) {
+    await assertDrawerAlignment(width, width > 900);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const collapse = page.locator('[data-sidebar-collapse]');
+  await collapse.click();
+  await expect(page.locator('html')).toHaveAttribute('data-sidebar-collapsed', 'true');
+  expectAligned(
+    (await page.locator('.global-navigation > summary').boundingBox())!,
+    (await page.locator('.brand-area .brand-mark').boundingBox())!,
+    'collapsed home header trigger vs brand',
+  );
+  await collapse.click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-sidebar-collapsed', 'true');
+
+  // 2. Code toolbar, repository global drawer (390/500/501 px), desktop file table & repo tab alignment.
+  await page.goto('/alice/public');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await expect(page.locator('.file-table .file-row-commit-title').first()).toBeVisible();
+  for (const width of [390, 500, 501, 768, 1280]) {
+    await assertDrawerAlignment(width, true);
+  }
+  for (const width of [1280, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const branch = (await page.locator('.code-toolbar .branch-picker > summary').boundingBox())!;
+    const finder = (await page.locator('.code-toolbar .file-finder > summary').boundingBox())!;
+    const code = (await page.locator('.code-toolbar .repo-clone > summary').boundingBox())!;
+    expectAligned(branch, code, `code toolbar branch vs code @${width}`);
+    if (width === 390) {
+      expect(branch.height).toBeGreaterThanOrEqual(44);
+      expect(code.height).toBeGreaterThanOrEqual(44);
+      expect(finder.height).toBeGreaterThanOrEqual(44);
+      expect(finder.y).toBeGreaterThanOrEqual(Math.max(branch.y + branch.height, code.y + code.height) - 1);
+    } else {
+      expectAligned(branch, finder, `code toolbar branch vs finder @${width}`);
+      const rows = page.locator('.file-table tbody tr');
+      const rowCount = await rows.count();
+      expect(rowCount).toBeGreaterThan(0);
+      for (let i = 0; i < rowCount; i++) {
+        const row = rows.nth(i);
+        const link = (await row.locator('.file-link').boundingBox())!;
+        const icon = (await row.locator('.file-link .ui-icon').boundingBox())!;
+        const commit = (await row.locator('.file-row-commit-title').boundingBox())!;
+        const time = (await row.locator('.file-row-commit time').boundingBox())!;
+        if (link.height <= 26) {
+          expectAligned(link, commit, `file row ${i} link vs commit @${width}`);
+          expectAligned(icon, commit, `file row ${i} icon vs commit @${width}`);
+          expectAligned(time, commit, `file row ${i} time vs commit @${width}`);
+        }
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const prTab = page.locator('.repository-tabs a[href="/alice/public/merge-requests"]');
+  expectAligned((await prTab.locator('.ui-icon').boundingBox())!, (await prTab.locator('.count-badge').boundingBox())!, 'repo tab icon vs count');
+
+  // 3. Commit history across narrow, breakpoint (760/761) and desktop widths (no overlap or clipped authors).
+  await page.goto('/alice/demo/commits?rev=file-history');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  for (const width of [1280, 1035, 1024, 761, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const rows = page.locator('.commits-table tbody tr');
+    const rowCount = await rows.count();
+    expect(rowCount).toBeGreaterThan(0);
+    const row = rows.first();
+    const idLink = row.locator('.commit-id-cell a');
+    await expect(idLink).toHaveText(/^[0-9a-f]{7}$/);
+    await expect(idLink).toHaveAttribute('title', /^[0-9a-f]{40}$/);
+    const dateCell = row.locator('.commit-date-cell');
+    await expect(dateCell).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+    const idBox = (await idLink.boundingBox())!;
+    expect(idBox.height, `commit id single-line @${width}`).toBeLessThanOrEqual(24);
+    const layoutCheck = await rows.evaluateAll(allRows => {
+      const textRects = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return [...range.getClientRects()]
+          .filter(r => r.width > 0.5 && r.height > 0.5)
+          .map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }));
+      };
+      const overlaps: string[] = [];
+      let clippedAuthors = 0;
+      let multilineDates = 0;
+      for (const [idx, tr] of allRows.entries()) {
+        const idEl = tr.querySelector<HTMLElement>('.commit-id-cell a')!;
+        const authorEl = tr.querySelector<HTMLElement>('.commit-author-cell')!;
+        const dateEl = tr.querySelector<HTMLElement>('.commit-date-cell')!;
+        const dateBoxes = textRects(dateEl);
+        const distinctDateLines = dateBoxes.filter((r, i) => i === 0 || Math.abs(r.top - dateBoxes[i - 1].top) > 4);
+        if (distinctDateLines.length !== 1) multilineDates++;
+        if (authorEl.textContent?.trim()) {
+          const authorBox = authorEl.getBoundingClientRect();
+          if (authorBox.width < 20 || authorEl.scrollWidth > authorEl.clientWidth + 1) clippedAuthors++;
+        }
+        const cells: [string, ReturnType<typeof textRects>][] = [
+          ['id', textRects(idEl)],
+          ['author', textRects(authorEl)],
+          ['date', dateBoxes],
+        ];
+        for (let i = 0; i < cells.length; i++) {
+          for (let j = i + 1; j < cells.length; j++) {
+            for (const a of cells[i][1]) {
+              for (const b of cells[j][1]) {
+                const sameLine = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+                const intersectX = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1;
+                if (sameLine && intersectX) overlaps.push(`row ${idx}: ${cells[i][0]} vs ${cells[j][0]}`);
+              }
+            }
+          }
+        }
+      }
+      return { overlaps, clippedAuthors, multilineDates };
+    });
+    expect(layoutCheck.multilineDates, `commit date single-line @${width}`).toBe(0);
+    expect(layoutCheck.clippedAuthors, `commit author readable @${width}`).toBe(0);
+    expect(layoutCheck.overlaps, `commit metadata non-overlapping @${width}`).toEqual([]);
+    if (width >= 1024) {
+      const rowBox = (await row.boundingBox())!;
+      expect(rowBox.height, `short commit row height @${width}`).toBeLessThan(60);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+
+  // 4. Desktop & mobile PR header alignment (Conversation and Commits).
+  for (const url of ['/alice/public/merge-requests/1', '/alice/public/merge-requests/1?tab=commits']) {
+    await page.goto(url);
+    await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+    for (const width of [1280, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const badge = (await page.locator('.mr-branch-row > .status-badge').boundingBox())!;
+      const summary = (await page.locator('.mr-branch-row .mr-branch-summary').boundingBox())!;
+      const copyBtn = (await page.locator('.mr-branch-row .mr-branch-reference .icon-button').first().boundingBox())!;
+      const codeEl = (await page.locator('.mr-branch-row .mr-branch-reference code').first().boundingBox())!;
+      expectAligned(codeEl, copyBtn, `PR branch code vs copy ${url} @${width}`);
+      if (width === 390) {
+        expect(summary.y).toBeGreaterThanOrEqual(badge.y + badge.height - 1);
+        expect(copyBtn.height).toBeGreaterThanOrEqual(44);
+      } else if (summary.height <= 40) {
+        expectAligned(badge, copyBtn, `PR badge vs copy ${url} @${width}`);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  }
+
+  // 5. Multiline PR list alignment (1-, 2- and 3-line titles against first line).
+  await page.goto('/alice/public/merge-requests');
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  for (const width of [390, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const titleRow = page.locator('.mr-list-title').first();
+    for (const [label, sample] of [
+      ['1-line', 'Short title'],
+      ['2-line', 'Medium pull request title that wraps onto a second line cleanly when needed ' + 'segment '.repeat(width <= 390 ? 4 : 18)],
+      ['3-line', 'Long pull request title that wraps cleanly across three full lines at every viewport width ' + 'extra '.repeat(width <= 390 ? 12 : 42)],
+    ] as const) {
+      const metrics = await titleRow.evaluate((row, text) => {
+        const link = row.querySelector('a')!;
+        const icon = link.querySelector('.ui-icon')!;
+        const badge = row.querySelector('.status-badge')!;
+        const textNode = [...link.childNodes].find(n => n.nodeType === Node.TEXT_NODE)!;
+        textNode.textContent = text;
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+        const distinctLines = rects.filter((r, i) => i === 0 || Math.abs(r.top - rects[i - 1].top) > 4);
+        const firstLine = distinctLines[0];
+        const iconRect = icon.getBoundingClientRect();
+        const badgeRect = badge.getBoundingClientRect();
+        return {
+          lines: distinctLines.length,
+          firstCenter: firstLine.top + firstLine.height / 2,
+          iconCenter: iconRect.top + iconRect.height / 2,
+          badgeCenter: badgeRect.top + badgeRect.height / 2,
+        };
+      }, sample);
+      if (label === '1-line') expect(metrics.lines).toBe(1);
+      if (label === '2-line') expect(metrics.lines).toBeGreaterThanOrEqual(2);
+      if (label === '3-line') expect(metrics.lines).toBeGreaterThanOrEqual(3);
+      expect(Math.abs(metrics.iconCenter - metrics.firstCenter), `PR list ${label} icon vs line 1 @${width}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.badgeCenter - metrics.firstCenter), `PR list ${label} badge vs line 1 @${width}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.iconCenter - metrics.badgeCenter), `PR list ${label} icon vs badge @${width}`).toBeLessThanOrEqual(1);
+    }
+  }
+
+  // 6. List headings at 390 px & desktop filters on Issues, Pull requests, Actions and Teams.
+  for (const { url, hasFilters } of [
+    { url: '/alice/demo/issues', hasFilters: true },
+    { url: '/alice/demo/merge-requests', hasFilters: true },
+    { url: '/alice/demo/pipelines', hasFilters: true },
+    { url: '/-/teams', hasFilters: false },
+  ]) {
+    await page.goto(url);
+    await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+    await page.setViewportSize({ width: 390, height: 900 });
+    const heading = page.locator('.mr-page-heading, .page-heading').first();
+    const h1 = (await heading.locator('h1').boundingBox())!;
+    const action = (await heading.locator('.button-link').first().boundingBox())!;
+    expect(action.height, `${url} primary action touch target`).toBeGreaterThanOrEqual(44);
+    if (Math.abs(h1.y - action.y) < action.height) {
+      expectAligned(h1, action, `${url} heading vs action @390`);
+    }
+    if (hasFilters) {
+      const reset390 = (await page.locator('.list-filters > a').boundingBox())!;
+      expect(reset390.height, `${url} reset touch target @390`).toBeGreaterThanOrEqual(44);
+      for (const width of [1280, 1024, 768]) {
+        await page.setViewportSize({ width, height: 900 });
+        const filterBtn = (await page.locator('.list-filters > button[type=submit]').boundingBox())!;
+        const resetLink = (await page.locator('.list-filters > a').boundingBox())!;
+        expectAligned(filterBtn, resetLink, `${url} filter vs reset @${width}`);
+        const control = (await page.locator('.list-filters :is(input:not([type=hidden]), select)').last().boundingBox())!;
+        if (Math.abs(control.y - filterBtn.y) < 12) {
+          expectAligned(control, filterBtn, `${url} input vs filter @${width}`);
+        }
+      }
+    }
+  }
 });

@@ -24,7 +24,7 @@
   &:where(:enabled:hover) { background: var(--color-surface-hover); }
 }
 @media (max-width: 600px) {
-  .mr-page-heading { align-items: flex-start; flex-wrap: wrap; }
+  .mr-page-heading { flex-wrap: wrap; }
 }
 @media (max-width: 700px) {
   .mr-title { font-size: 22px; }
@@ -37,19 +37,22 @@
   overflow-wrap: anywhere;
 }
 .mr-list > li:hover { background: #fafbfc; }
+.mr-list-title { align-items: flex-start; line-height: 22px; }
+.mr-list-title > a, .mr-list-title > strong { padding-top: 1px; }
 .mr-list-title a {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 10px;
   color: var(--color-text);
 }
 .mr-list-title strong { font-weight: inherit; }
+.mr-list-title a > .ui-icon { margin-top: calc((22px - var(--icon-size, 18px)) / 2); }
 .mr-list-title a > [data-icon="git-pull-request"] { color: var(--color-muted); }
 .mr-list p .path { margin-inline: 4px; }
 .mr-list + .mr-actions { justify-content: flex-end; }
 @media (max-width: 600px) {
-  .mr-list-title { align-items: flex-start; gap: 10px; }
+  .mr-list-title { gap: 10px; }
 }
 
 .mr-form textarea { min-height: 110px; }

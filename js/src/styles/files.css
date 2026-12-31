@@ -119,8 +119,8 @@
   font-size: 12px;
 }
 
-.code-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.code-toolbar .code-navigation { flex: 1; margin-bottom: 0; }
+.code-toolbar { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.code-toolbar > .code-navigation { display: contents; }
 .code-toolbar .file-finder { margin-left: auto; }
 .code-toolbar .file-finder > summary {
   min-width: min(240px, 100%);
@@ -139,8 +139,11 @@
   mask: var(--icon-search) center / contain no-repeat;
 }
 @media (max-width: 600px) {
-  .code-toolbar .file-finder { margin-left: 0; }
-  .code-toolbar .file-finder > summary { min-width: 0; }
+  .code-toolbar .branch-picker { order: 1; max-width: 100%; min-width: 0; }
+  .code-toolbar .repo-clone { order: 2; margin-left: auto; }
+  .code-toolbar .file-finder { order: 3; flex: 1 0 100%; margin-left: 0; }
+  .code-toolbar .file-finder > summary { width: 100%; min-width: 0; }
+  .code-toolbar > .code-navigation > a { order: 4; }
 }
 
 .file-breadcrumbs { font: 13px/1.5 var(--font-mono); }
@@ -153,6 +156,8 @@
   color: var(--color-text);
   overflow-wrap: anywhere;
 }
+.file-table td:first-child > .file-link { display: flex; width: fit-content; max-width: 100%; }
+.file-name-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .file-link .ui-icon { --icon-size: 16px; color: #6486ad; }
 .file-table table { min-width: 0; table-layout: fixed; }
 .file-table tbody tr { transition: background-color var(--motion-fast) var(--motion-ease); }
@@ -163,7 +168,7 @@
 .file-row-commit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
+  align-items: center;
   gap: 2px 12px;
   color: var(--color-muted);
 }
@@ -184,6 +189,51 @@
   .file-link { max-width: 100%; font-size: 13px; }
   .file-row-commit { grid-template-columns: minmax(0, 1fr); font-size: 13px; }
   .file-row-commit time { justify-self: start; text-align: left; overflow-wrap: anywhere; }
+}
+
+.commits-table { min-width: 0; }
+.commits-table :is(.commit-id-cell, .commit-date-cell, .commit-prs-cell),
+.commits-table .commit-id-cell a { white-space: nowrap; }
+.commits-table .commit-subject-cell { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 761px) {
+  .commits-table :is(.commit-id-cell, .commit-date-cell, .commit-prs-cell) { width: 1%; }
+  .commits-table .commit-author-cell {
+    width: 1%;
+    max-width: 22ch;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 760px) {
+  .commits-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .commits-table tbody { display: block; }
+  .commits-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--color-border-muted);
+  }
+  .commits-table tbody tr:last-child { border-bottom: 0; }
+  .commits-table td { min-width: 0; width: auto; padding: 0; border: 0; }
+  .commits-table td[colspan] { flex: 1 0 100%; }
+  .commits-table .commit-subject-cell { order: -1; flex: 1 0 100%; font-weight: 600; }
+  .commits-table :is(.commit-id-cell, .commit-author-cell, .commit-date-cell, .commit-prs-cell) {
+    width: auto;
+    max-width: 100%;
+    font-size: 12px;
+  }
+  .commits-table :is(.commit-id-cell, .commit-date-cell) { flex: none; }
+  .commits-table .commit-author-cell { overflow-wrap: anywhere; }
+  .commits-table .commit-prs-cell:empty { display: none; }
 }
 
 .commit-summary {
