@@ -150,8 +150,12 @@ async fn Service::issue_oidc_token(
   if on_queue is Some(signal) {
     signal()
   }
-  @async.with_timeout(10000, () => issuer.signing.acquire())
-  defer issuer.signing.release()
+  let mut acquired = false
+  defer (if acquired { issuer.signing.release() })
+  @async.with_timeout(10000, () => {
+    issuer.signing.acquire()
+    acquired = true
+  })
   let claims = self.pool.with_transaction(tx => {
     @runtime_db.lock_attempt(tx, id)
     let (row, now, expires) = self.authorize_oidc_request(tx, id, hash)

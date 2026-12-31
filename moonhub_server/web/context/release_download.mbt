@@ -27,12 +27,38 @@ pub async fn download_release_asset(
 }
 
 ///|
+/// Acquire a semaphore permit with a timeout without leaking on cancel/release races.
+pub async fn[T] with_semaphore_timeout(
+  sem : @async.Semaphore,
+  timeout_ms : Int32,
+  f : async () -> T,
+  timeout_error? : Error,
+) -> T {
+  let mut acquired = false
+  defer (if acquired { sem.release() })
+  @async.with_timeout(
+    timeout_ms,
+    () => {
+      sem.acquire()
+      acquired = true
+    },
+    error?=timeout_error,
+  )
+  f()
+}
+
+///|
 async fn with_release_transfer(
   transfers : @async.Semaphore,
   send : async () -> Unit,
   timeout_ms~ : Int32 = 30000,
 ) -> Unit {
-  @async.with_timeout(timeout_ms, () => transfers.acquire())
-  defer transfers.release()
-  send()
+  with_semaphore_timeout(
+    transfers,
+    timeout_ms,
+    send,
+    timeout_error=@domain.ServiceUnavailable(
+      message="Release downloads are temporarily busy. Please try again shortly.",
+    ),
+  )
 }

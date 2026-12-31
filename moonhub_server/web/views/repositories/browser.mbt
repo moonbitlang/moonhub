@@ -24,6 +24,15 @@ pub let index_module : @moonback.Module = Module(ctx => {
 
 ///|
 pub let repo_browser_module : @moonback.Module = Module(ctx => {
+  register_repo_browser(ctx)
+})
+
+///|
+fn register_repo_browser(
+  ctx : @moonback.ModuleContext,
+  blob_downloads? : @async.Semaphore,
+  blob_download_wait_timeout_ms~ : Int32 = 10000,
+) -> Unit raise {
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let access = ctx.require(@web_context.browser_access_key)
   let clone_url = access.clone_url
@@ -38,7 +47,7 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   let diff_enabled = ctx.require(@web_context.diff_enabled_key)
   let release_service = ctx.require(@web_context.release_service_key)
   let tree_history = ctx.require(@web_context.tree_history_key)
-  let blob_downloads = @async.Semaphore(8)
+  let blob_downloads = blob_downloads.unwrap_or_else(() => @async.Semaphore(8))
   let read_scope = req => {
     @repository.readable_repository_scope(
       pool,
@@ -274,10 +283,20 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
   ctx.get("/:owner/:repo/blob/:rev/*path", async fn(req, res) {
     let scope = read_scope(req)
     let download = req.query().get("download") == Some("1")
+    let mut acquired = false
+    defer (if acquired { blob_downloads.release() })
     if download {
-      @async.with_timeout(30000, () => blob_downloads.acquire())
+      @async.with_timeout(
+        blob_download_wait_timeout_ms,
+        () => {
+          blob_downloads.acquire()
+          acquired = true
+        },
+        error=@domain.ServiceUnavailable(
+          message="File downloads are temporarily busy. Please try again shortly.",
+        ),
+      )
     }
-    defer (if download { blob_downloads.release() })
     let (reader, git_dir) = open_repo(req, scope)
     defer reader.close()
     let revision = tree_history.revision(
@@ -503,4 +522,4 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
     ignore(read_scope(req))
     raise @domain.NotFound(message="not found")
   })
-})
+}

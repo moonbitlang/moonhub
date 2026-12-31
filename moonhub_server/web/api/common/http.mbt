@@ -178,10 +178,14 @@ pub fn response_handler(
       err => {
         guard !committed.val else { raise err }
         let (status, json) = error(err)
-        res.send_json(json, status~, headers={
+        let headers : Map[String, String] = {
           "Cache-Control": "no-store",
           "Connection": "close",
-        })
+        }
+        if status == 503 {
+          headers["Retry-After"] = "2"
+        }
+        res.send_json(json, status~, headers~)
       }
     }
   }

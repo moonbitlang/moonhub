@@ -606,7 +606,13 @@ pub fn http_observability_middleware(
     (req, res) => {
       let started = (metrics.now_mono_ms)()
       let method_name = http_method_name(req.meth)
-      let route = normalize_route_template(req.path)
+      let base_route = normalize_route_template(req.path)
+      let route = if base_route == "/:owner/:repo/blob/*" &&
+        req.query().get("download") == Some("1") {
+        "/:owner/:repo/blob/*?download=1"
+      } else {
+        base_route
+      }
       let recorded : Ref[Bool] = { val: false, }
       let wrapped = @moonback.Responder((status, headers) => {
         let elapsed = (metrics.now_mono_ms)() - started

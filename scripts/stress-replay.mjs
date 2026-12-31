@@ -88,6 +88,8 @@ export function evaluateReplayBudgets(report, overrides = {}) {
     const failedBoundaries = report.boundaryChecks.filter(c => !c.passed).length;
     check('boundary_checks_failed', failedBoundaries, `<= ${b.maxFailedBoundaries}`, failedBoundaries <= b.maxFailedBoundaries);
   }
+  if (report.bgRead?.postChurnDownloadStatus != null)
+    check('bg_post_churn_download_status', report.bgRead.postChurnDownloadStatus, '=== 200', report.bgRead.postChurnDownloadStatus === 200);
   if (report.teamViews?.team_home_html?.bytes != null)
     check('team_home_html.bytes', report.teamViews.team_home_html.bytes, `<= ${b.maxTeamHomeBytes}`, report.teamViews.team_home_html.bytes <= b.maxTeamHomeBytes);
   const failures = checks.filter(c => !c.passed).map(c => `${c.name}: actual=${c.actual}, expected ${c.limit}`);
@@ -268,9 +270,14 @@ function cloneServerRepo(sourceDir, serverRepoDir, defaultBranch, baseSha, maint
   return gitStorageStats(serverRepoDir);
 }
 
-function startBgMonitor(server, baseUrl, bgUrls, bgReaders) {
+function pickBlobFile(gitDir, rev) {
+  const blobs = git(gitDir, ['ls-tree', rev]).split('\n').map(l => l.split('\t')).filter(([m, n]) => m?.includes(' blob ') && n).map(([, n]) => n);
+  return blobs.includes('README.md') ? 'README.md' : (blobs[0] ?? 'README.md');
+}
+
+function startBgMonitor(server, baseUrl, bgUrls, bgReaders, { cancelDownloadTarget = null } = {}) {
   const initialMb = getRssMb(server.pid), bgLatencies = [], bgStatuses = {}, bgStart = performance.now();
-  let peakMb = initialMb, stop = false, counter = 0;
+  let peakMb = initialMb, stop = false, counter = 0, cancelledDownloads = 0;
   const rssTimer = setInterval(() => { peakMb = Math.max(peakMb, getRssMb(server.pid)); }, 250);
   const tasks = Array.from({ length: bgReaders }, async () => {
     while (!stop) {
@@ -278,13 +285,28 @@ function startBgMonitor(server, baseUrl, bgUrls, bgReaders) {
       bgLatencies.push(r.ms); bgStatuses[r.status] = (bgStatuses[r.status] ?? 0) + 1;
     }
   });
+  if (bgReaders > 0 && cancelDownloadTarget) {
+    tasks.push((async () => {
+      while (!stop) {
+        const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 5);
+        try { await (await fetch(baseUrl + cancelDownloadTarget.path, { headers: cancelDownloadTarget.headers, redirect: 'follow', signal: ac.signal })).body?.cancel(); } catch {} finally { clearTimeout(timer); cancelledDownloads++; }
+        await delay(50);
+      }
+    })());
+  }
   return async () => {
     stop = true; await Promise.all(tasks); clearInterval(rssTimer); bgLatencies.sort((a, b) => a - b);
+    let postChurnDownloadStatus = null;
+    if (bgReaders > 0 && cancelDownloadTarget) {
+      const probe = await measureReq(baseUrl, cancelDownloadTarget.path, { headers: cancelDownloadTarget.headers, timeoutMs: 15000 });
+      postChurnDownloadStatus = probe.status; bgStatuses[probe.status] = (bgStatuses[probe.status] ?? 0) + 1;
+    }
     return {
       rss: { initialMb, peakMb, finalMb: getRssMb(server.pid) },
       bgRead: bgReaders > 0 ? {
         requests: bgLatencies.length, rps: r1(bgLatencies.length / Math.max(0.001, (performance.now() - bgStart) / 1000)),
         p50: percentile(bgLatencies, 50), p95: percentile(bgLatencies, 95), p99: percentile(bgLatencies, 99), max: percentile(bgLatencies, 100), statusCounts: bgStatuses,
+        ...(cancelDownloadTarget ? { cancelledDownloads, postChurnDownloadStatus } : {}),
       } : null,
     };
   };
@@ -375,11 +397,14 @@ async function runTeamReplay(opts, { serverBin, workerBin, cliBin, assetsDir, so
       ...(probeTarget ? [['mr_detail_html', `/${orgName}/${repoName}/merge-requests/${probeTarget}`, authHeaders], ['mr_detail_api', `/-/api/v1/repos/${orgName}/${repoName}/mrs/${probeTarget}`, { Authorization: `Bearer ${primaryOwner.token}` }]] : []),
     ]) { const r = await measureReq(baseUrl, path, { headers }); teamViews[label] = { status: r.status, ms: r.ms, bytes: r.bytes }; }
 
+    const blobFile = pickBlobFile(serverRepoDir, baseSha);
+    const blobPath = `/${orgName}/${repoName}/blob/${defaultBranch}/${encodeURIComponent(blobFile)}`;
     const stopMonitor = startBgMonitor(server, baseUrl, [
       { path: `/${orgName}`, headers: authHeaders }, { path: `/${orgName}?tab=members`, headers: authHeaders },
       { path: `/${orgName}/${repoName}`, headers: authHeaders }, { path: `/${orgName}/${repoName}`, headers: spaHeaders },
+      { path: blobPath, headers: authHeaders }, { path: `${blobPath}?download=1`, headers: authHeaders },
       { path: `/${orgName}/${repoName}/merge-requests`, headers: authHeaders }, ...(probeTarget ? [{ path: `/${orgName}/${repoName}/merge-requests/${probeTarget}`, headers: authHeaders }] : []),
-    ], opts.bgReaders);
+    ], opts.bgReaders, { cancelDownloadTarget: { path: `${blobPath}?download=1`, headers: authHeaders } });
 
     const stageSamples = Object.fromEntries(['git_push', 'mr_create', 'mr_diff_manifest', 'mr_diff_file', 'mr_request_review', 'mr_view', 'mr_approve', 'mr_approve_checks', 'mr_recompare_wait', 'mr_merge_submit', 'mr_merge_wait', 'post_write_team_home'].map(k => [k, []]));
     const commitRecords = [], errors = [], replayStart = performance.now();
@@ -520,11 +545,14 @@ async function main() {
     const bodyFile = join(workDir, 'mr-body.md'), commentFile = join(workDir, 'mr-comment.md');
     const { api, cli, op, pushRef, inspectDiff } = makeRepoClients({ baseUrl, owner: 'bench', repoName, workDir, cliBin, pushGitDir: sourceDir });
 
+    const blobFile = pickBlobFile(serverRepoDir, baseSha);
+    const blobPath = `/bench/${repoName}/blob/${defaultBranch}/${encodeURIComponent(blobFile)}`;
     const stopMonitor = startBgMonitor(server, baseUrl, [
       { path: `/bench/${repoName}`, headers: authHeaders }, { path: `/bench/${repoName}`, headers: spaHeaders },
       { path: `/bench/${repoName}/commits`, headers: authHeaders }, { path: `/bench/${repoName}/-/browse/refs?page=1`, headers: authHeaders },
+      { path: blobPath, headers: authHeaders }, { path: `${blobPath}?download=1`, headers: authHeaders },
       { path: `/bench/${repoName}/-/browse/${baseSha}/count?repo_id=${repoIds[repoName]}`, headers: authHeaders },
-    ], opts.bgReaders);
+    ], opts.bgReaders, { cancelDownloadTarget: { path: `${blobPath}?download=1`, headers: authHeaders } });
 
     const stageSamples = Object.fromEntries(['git_push', 'mr_create', 'mr_diff_manifest', 'mr_diff_file', 'mr_view', 'mr_comment', 'mr_merge_submit', 'mr_merge_wait', 'cli_repo_log', 'post_write_home_html'].map(k => [k, []]));
     const commitRecords = [], errors = [], replayStart = performance.now();

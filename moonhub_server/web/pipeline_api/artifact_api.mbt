@@ -134,9 +134,9 @@ async fn[A, T] with_artifact_transfer(
   f : async (A) -> T,
   timeout_ms~ : Int32 = 30000,
 ) -> T {
-  @async.with_timeout(timeout_ms, () => transfers.acquire())
-  defer transfers.release()
-  f(authorize())
+  @web_context.with_semaphore_timeout(transfers, timeout_ms, () => {
+    f(authorize())
+  })
 }
 
 ///|

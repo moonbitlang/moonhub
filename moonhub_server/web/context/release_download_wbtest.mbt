@@ -73,11 +73,43 @@ async test "release downloads bound read and write stalls and release permits on
       timeout_ms=15,
     )
   catch {
-    @async.TimeoutError => ()
+    @domain.ServiceUnavailable(_) => ()
     err => raise err
   } noraise {
     _ => fail("unbounded wait")
   }
   assert_false(transfers.try_acquire())
   transfers.release()
+}
+
+///|
+async test "with_semaphore_timeout does not leak permits when cancel races with release" {
+  let sem = @async.Semaphore(1)
+  for _ in 0..<25 {
+    sem.acquire()
+    let entered = Ref(false)
+    @async.with_task_group(group => {
+      let started = @async.Semaphore(1, initial_value=0)
+      let waiter = group.spawn(() => {
+        started.release()
+        with_semaphore_timeout(
+          sem,
+          5000,
+          () => entered.val = true,
+          timeout_error=@domain.ServiceUnavailable(message="busy"),
+        ) catch {
+          _ => ()
+        }
+      })
+      started.acquire()
+      @async.sleep(1)
+      // Cancel before release on the same turn so Semaphore::acquire() swallows
+      // Cancelled while holding the permit and with_timeout raises Cancelled.
+      waiter.cancel()
+      sem.release()
+    })
+    assert_false(entered.val)
+    assert_true(sem.try_acquire())
+    sem.release()
+  }
 }

@@ -151,18 +151,25 @@ let native_releases_api_module : @moonback.Module = Module(ctx => {
       let repo = @web_context.repo_param(req)
       let access = native_release_access(pool, req, repo)
       let reader = req.body.reader(no_buffer=true)
-      @async.with_timeout(30000, () => transfers.acquire())
-      defer transfers.release()
-      let asset = service.upload(
-        access,
-        @common.resource_id(req, "release"),
-        req.query().get("name").unwrap_or(""),
-        req.query().get("label").unwrap_or(""),
-        req.headers
-        .get("content-type")
-        .map(v => v.to_owned())
-        .unwrap_or("application/octet-stream"),
-        () => reader.read_some(max_len=65536),
+      let asset = @web_context.with_semaphore_timeout(
+        transfers,
+        30000,
+        () => {
+          service.upload(
+            access,
+            @common.resource_id(req, "release"),
+            req.query().get("name").unwrap_or(""),
+            req.query().get("label").unwrap_or(""),
+            req.headers
+            .get("content-type")
+            .map(v => v.to_owned())
+            .unwrap_or("application/octet-stream"),
+            () => reader.read_some(max_len=65536),
+          )
+        },
+        timeout_error=@domain.ServiceUnavailable(
+          message="release upload capacity busy; please retry shortly",
+        ),
       )
       res.send_json(ToJson::to_json(native_asset_response(asset)), headers={
         "Cache-Control": "no-store",

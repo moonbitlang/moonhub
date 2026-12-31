@@ -262,30 +262,31 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         )
       }
       authorize()
-      @async.with_timeout(
+      @web_context.with_semaphore_timeout(
+        transfers,
         10000,
-        () => transfers.acquire(),
-        error=@domain.BadRequest(
+        () => {
+          let blob = results.artifact_api_blob(
+            coordinator, root, repo, id, capability,
+          )
+          blob.with_reader(reader => {
+            authorize()
+            let writer = @async.with_timeout(30000, () => {
+              res.respond(status=200, headers={
+                "Content-Type": "application/zip",
+                "Content-Length": blob.size.to_string(),
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+              })
+            })
+            @web_context.stream_artifact(() => reader.read(), writer, authorize)
+          })
+        },
+        timeout_error=@domain.ServiceUnavailable(
           message="artifact download capacity unavailable",
         ),
       )
-      defer transfers.release()
-      let blob = results.artifact_api_blob(
-        coordinator, root, repo, id, capability,
-      )
-      blob.with_reader(reader => {
-        authorize()
-        let writer = @async.with_timeout(30000, () => {
-          res.respond(status=200, headers={
-            "Content-Type": "application/zip",
-            "Content-Length": blob.size.to_string(),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer",
-          })
-        })
-        @web_context.stream_artifact(() => reader.read(), writer, authorize)
-      })
     }),
   )
 })

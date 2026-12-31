@@ -36,8 +36,12 @@ pub async fn ArtifactBlob::with_reader(
   self : ArtifactBlob,
   consume : async (@storage.Reader) -> Unit,
 ) -> Unit {
-  @async.with_timeout(30000, () => self.downloads.acquire())
-  defer self.downloads.release()
+  let mut acquired = false
+  defer (if acquired { self.downloads.release() })
+  @async.with_timeout(30000, () => {
+    self.downloads.acquire()
+    acquired = true
+  })
   self.store.with_reader(self.key, self.size, consume)
 }
 

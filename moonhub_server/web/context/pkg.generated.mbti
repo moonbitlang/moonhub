@@ -157,6 +157,8 @@ pub fn valid_form_token(String, String) -> Bool
 
 pub let webhook_policy_key : @moonback.TypedKey[@webhooks.Policy]
 
+pub async fn[T] with_semaphore_timeout(@semaphore.Semaphore, Int32, async () -> T, timeout_error? : Error) -> T
+
 // Errors
 
 // Types and methods
