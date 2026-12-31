@@ -5,10 +5,14 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
-const {spawn, execFileSync} = require('node:child_process');
-const docker = (args, options = {}) => execFileSync('docker', args, {
+const {promisify} = require('node:util');
+const {spawn, execFile} = require('node:child_process');
+const execFileAsync = promisify(execFile);
+// Keep subprocess checks non-blocking: concurrent fixtures share this event loop
+// and executor diagnostic uploads enforce a strict 500 ms client timeout.
+const docker = async (args, options = {}) => (await execFileAsync('docker', args, {
   encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024, ...options,
-});
+})).stdout;
 function createRunnerFixture({token, cancel, containerMode = '', now = Date.now, runDocker = docker, attempt = '1'}) {
   const logs = [], events = []; let execution = '', sequence = 0, conclusion = '', started = 0, cancelReady = false, timeoutAt = 0, cleanupVerified = false, failure;
   const server = http.createServer(async (req, res) => {
@@ -49,7 +53,7 @@ function createRunnerFixture({token, cancel, containerMode = '', now = Date.now,
         if (containerMode) {
           for (const args of [['ps', '-aq'], ['network', 'ls', '-q'], ['image', 'ls', '-q']]) {
             const prefix = ['--host', 'unix:///var/run/docker.sock'];
-            assert.equal(runDocker([...prefix, ...args, '--filter', 'label=io.moonhub.workflow=' + execution]).trim(), '', 'job resources survived completion');
+            assert.equal((await runDocker([...prefix, ...args, '--filter', 'label=io.moonhub.workflow=' + execution])).trim(), '', 'job resources survived completion');
           }
           cleanupVerified = true;
         }
@@ -88,7 +92,7 @@ async function runWithConcurrency(items, limit, run) {
   if (failure) throw failure;
 }
 async function scenario(cancel, containerMode = '') {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-ci-smoke-'));
+  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'moonhub-ci-smoke-'));
   const name = 'moonhub-ci-smoke-' + crypto.randomBytes(8).toString('hex');
   const token = crypto.randomBytes(32).toString('hex');
   const attempt = allocateAttempt();
@@ -153,9 +157,9 @@ async function scenario(cancel, containerMode = '') {
       step('verify', 'test "${{ steps.docker.outputs.answer }}" = 42\necho CI_DOCKER_READY\n' + (containerMode === 'failure' ? 'exit 17' : cancel || containerMode === 'timeout' ? 'sleep 120' : 'echo CI_JOB_PASSED')),
     ];
   }
-  const manifest = path.join(root, 'assignment.json'); fs.writeFileSync(manifest, JSON.stringify(assignment), {mode: 0o644});
-  const stop = () => {
-    execFileSync('sudo', ['-n', 'systemctl', 'stop', `moonhub-linux-job-${attempt}.service`], {timeout: 15000, stdio: 'ignore'});
+  const manifest = path.join(root, 'assignment.json'); await fs.promises.writeFile(manifest, JSON.stringify(assignment), {mode: 0o644});
+  const stop = async () => {
+    await execFileAsync('sudo', ['-n', 'systemctl', 'stop', `moonhub-linux-job-${attempt}.service`], {timeout: 15000});
   };
   let timer;
   try {
@@ -164,7 +168,7 @@ async function scenario(cancel, containerMode = '') {
     let output = '', diagnostic = '';
     child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { diagnostic += chunk; });
     child.stdin.on('error', () => {}); child.stdin.end(token + '\n');
-    timer = setTimeout(() => { try { stop(); } catch {} }, 360000);
+    timer = setTimeout(() => { stop().catch(() => {}); }, 360000);
     const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
     if (fixture.failure) throw fixture.failure;
     const expected = cancel ? 'cancelled' : containerMode === 'timeout' ? 'timed_out' : ['failure', 'startup'].includes(containerMode) ? 'failure' : 'success';
@@ -174,19 +178,19 @@ async function scenario(cancel, containerMode = '') {
     if (containerMode === 'failure') {
       assert.ok(events.some(({diagnostic}) => diagnostic?.kind === 'ProcessExit' &&
         diagnostic.step_id === 'verify' && diagnostic.exit_code === 17),
-        'missing exit 17 diagnostic for the verify step');
+        'missing exit 17 diagnostic for the verify step\n' + diagnostic + '\n' + output + '\n' + JSON.stringify(events) + '\n' + logs.join(''));
     }
     if (containerMode !== 'startup') assert.ok(logs.join('').includes('CI_DOCKER_READY'));
     if (containerMode) assert.ok(fixture.cleanupVerified);
     console.log('LINUX_VM_' + (containerMode || 'native') + '_' + expected + '_OK');
   } finally {
     clearTimeout(timer);
-    try { stop(); } catch {}
+    try { await stop(); } catch {}
     if (cancel && !containerMode) {
-      try { docker(['--host', 'unix:///var/run/docker.sock', 'rm', '-f', name + '-background'], {stdio: 'ignore'}); } catch {}
+      try { await docker(['--host', 'unix:///var/run/docker.sock', 'rm', '-f', name + '-background']); } catch {}
 
     }
-    server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); fs.rmSync(root, {recursive: true, force: true});
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fs.promises.rm(root, {recursive: true, force: true});
   }
 }
 module.exports = {createRunnerFixture, runWithConcurrency};
@@ -195,8 +199,8 @@ if (require.main === module) {
   (async () => {
     await scenario(false);
     await scenario(true);
-    try { docker(['--host', 'unix:///var/run/docker.sock', 'image', 'inspect', 'postgres:16-bookworm'], {stdio: 'ignore'}); }
-    catch { docker(['--host', 'unix:///var/run/docker.sock', 'pull', 'postgres:16-bookworm'], {stdio: 'ignore'}); }
+    try { await docker(['--host', 'unix:///var/run/docker.sock', 'image', 'inspect', 'postgres:16-bookworm']); }
+    catch { await docker(['--host', 'unix:///var/run/docker.sock', 'pull', 'postgres:16-bookworm']); }
     await runWithConcurrency(['startup', 'success', 'failure', 'cancel', 'timeout'], 3,
       mode => scenario(mode === 'cancel', mode));
   })().catch(error => {console.error(error); process.exitCode = 1;});
