@@ -1,8 +1,9 @@
 // Deployment owns the Web host, so no administrator token is needed here.
 const fs = require('node:fs');
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
-const { openPostgres } = require(require('node:path').resolve(__dirname,
+const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88'];
 async function main() {
   let db;
   try {
@@ -12,7 +13,7 @@ async function main() {
     await db.query("SET LOCAL lock_timeout = '2min'");
     await db.query("SET LOCAL statement_timeout = '150s'");
     const schema = (await db.query('SELECT version::text FROM moonhub_schema')).rows;
-    if (schema.length !== 1 || !['84', '85', '86', '87', '88'].includes(schema[0].version)) throw new Error('Unsupported database version');
+    if (schema.length !== 1 || !supportedSchemas.includes(schema[0].version)) throw new Error('Unsupported database version');
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':provider-set', 0))");
     await db.query('SELECT id FROM pipeline_provider WHERE NOT revoked ORDER BY id FOR UPDATE');
     if (operation === 'pause' || operation === 'pause-all') {

@@ -3,7 +3,8 @@
 const { readFileSync, writeSync } = require('node:fs');
 const { join } = require('node:path');
 const { Query } = require('pg');
-const { openPostgres } = require('./postgres-client.cjs');
+const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require('./postgres-client.cjs');
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88'];
 
 async function main() {
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG, {
@@ -19,7 +20,7 @@ async function main() {
       SELECT version, current_database() AS database, current_schema() AS schema,
              'moonhub_schema'::regclass::oid AS marker FROM moonhub_schema
     `);
-    if (rows.length !== 1 || !['84', '85', '86', '87', '88'].includes(rows[0].version)) {
+    if (rows.length !== 1 || !supportedSchemas.includes(rows[0].version)) {
       throw new Error('Unsupported MoonHub schema');
     }
     writeSync(1, JSON.stringify(rows[0]) + '\n');

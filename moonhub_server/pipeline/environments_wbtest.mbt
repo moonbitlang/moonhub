@@ -949,3 +949,36 @@ async test "reruns report retired saved Ubuntu 22.04 environments while preservi
     )
   })
 }
+
+///|
+async test "queue status requires linux-only labels for VM workflow container providers" {
+  let source = @test_support.single_job_workflow.replace_all(
+    old="    steps:",
+    new="    container: debian:bookworm\n    steps:",
+  )
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    ignore(@test_support.workflow_commit(repo.git_dir(root), source))
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let c = test_services(pool)
+    ignore(
+      c.runtime.create_provider(
+        admin,
+        "managed",
+        "a".repeat(64),
+        ["self-hosted", "windows", "x64", "windows-2025"],
+        [repo],
+      ),
+    )
+    ignore(
+      c.runtime.register_runner("a".repeat(64), control_registration(mode="vm")),
+    )
+    ignore(c.runtime.sync_provider("b".repeat(64), environment_sync(1L)))
+    let run = create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let reasons = c.runtime.queue_reasons(actor, repo, run.number)
+    assert_true(reasons.get("build") is Some(ContainerIsolationUnavailable))
+  })
+}

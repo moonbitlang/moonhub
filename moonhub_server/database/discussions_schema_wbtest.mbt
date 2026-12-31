@@ -145,3 +145,52 @@ async test "baseline projects discussion targets and preserves notification read
     assert_true(pool.query_all(select_merge_activity_sql).is_empty())
   })
 }
+
+///|
+async test "webhook merge activity trigger emits discussion_id for non-empty review discussions" {
+  let seed_sql =
+    // language = SQL
+    #|INSERT INTO "user" (id, name_key, display_name, password_hash, email)
+    #|VALUES (1, 'alice', 'Alice', 'hash', 'alice@example.invalid');
+    #|INSERT INTO team (id, name_key, display_name, kind)
+    #|VALUES (1, 'alice', 'Alice', 'personal');
+    #|INSERT INTO team_member (team_id, user_id, role)
+    #|VALUES (1, 1, 'owner');
+    #|INSERT INTO repository (id, team_id, name)
+    #|VALUES (1, 1, 'demo');
+    #|INSERT INTO repository_webhook (id, repository_id, creator_id, url, secret, events, active)
+    #|VALUES (1, 1, 1, 'https://example.invalid/hook', 'secret', 'review,merge_request', TRUE);
+    #|INSERT INTO merge_request (
+    #|  id, repository_id, number, author_id, title, source_branch, target_branch, range_activity_id
+    #|)
+    #|VALUES (1, 1, 1, 1, 'Review discussion', 'source', 'master', 1);
+    #|INSERT INTO merge_activity (id, merge_request_id, actor_id, kind, body, version)
+    #|VALUES
+    #|  (20, 1, 1, 'approved', 'Looks good with a note', 1),
+    #|  (21, 1, 1, 'approved', '   ', 1);
+  let select_events_sql =
+    // language = SQL
+    #|SELECT event_key, payload
+    #|FROM webhook_event
+    #|WHERE event_key IN ('mr:20', 'mr:21')
+    #|ORDER BY event_key
+  @async.with_task_group(group => {
+    let pool = open_configured_database(
+      group,
+      postgres_config=@db_test.test_database_config(group),
+    )
+    defer pool.close()
+    initialize_db(pool)
+    pool.batch_execute(seed_sql)
+    let rows = pool.query_all(select_events_sql)
+    assert_eq(rows.length(), 2)
+    let with_body : MergeEvent = @json.from_json(
+      @json.parse((rows[0].get_name("payload") : String)),
+    )
+    assert_eq(with_body.activity.discussion_id.0, Some("20"))
+    let empty_body : MergeEvent = @json.from_json(
+      @json.parse((rows[1].get_name("payload") : String)),
+    )
+    assert_eq(empty_body.activity.discussion_id.0, None)
+  })
+}

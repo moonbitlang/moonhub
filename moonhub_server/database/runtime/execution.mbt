@@ -42,6 +42,102 @@ let merge_check_execution_allowed : String =
   #|  )
 
 ///|
+let retired_job_labels_sql : String = "'ubuntu-22.04', 'ubuntu-22.04-arm', 'windows-2022'"
+
+///|
+fn retired_job_label_absent_sql(job_id : String) -> String {
+  let sql =
+    // language = SQL
+    #|NOT EXISTS (
+    #|  SELECT 1
+    #|  FROM pipeline_job_label retired
+    $|  WHERE retired.job_id = \{job_id}
+    $|    AND retired.label IN (\{retired_job_labels_sql})
+    #|)
+  sql
+}
+
+///|
+fn provider_supports_containers_sql(provider : String) -> String {
+  let sql =
+    // language = SQL
+    #|((
+    $|  \{provider}.mode = 'vm'
+    $|  AND \{provider}.config_json::jsonb ->> 'execution_mode' = 'linux-vm'
+    #|  AND EXISTS (
+    #|    SELECT 1 FROM pipeline_provider_label linux
+    $|    WHERE linux.provider_id = \{provider}.id AND linux.label = 'linux'
+    #|  )
+    #|  AND NOT EXISTS (
+    #|    SELECT 1 FROM pipeline_provider_label other_os
+    $|    WHERE other_os.provider_id = \{provider}.id AND other_os.label IN ('windows', 'macos')
+    #|  )
+    $|) OR (\{provider}.mode = 'asg' AND (\{provider}.config_json::jsonb ->> 'execution_mode') = 'linux-ci'))
+  sql
+}
+
+///|
+fn provider_authorized_for_repo_sql(
+  provider : String,
+  repository_id : String,
+) -> String {
+  let sql =
+    // language = SQL
+    #|(
+    $|  \{provider}.repository_scope = 'all'
+    #|  OR EXISTS (
+    #|    SELECT 1
+    #|    FROM pipeline_provider_repository grant_
+    $|    WHERE grant_.provider_id = \{provider}.id
+    $|      AND grant_.repository_id = \{repository_id}
+    #|  )
+    #|)
+  sql
+}
+
+///|
+fn provider_matches_job_os_sql(provider : String, job_id : String) -> String {
+  let sql =
+    // language = SQL
+    #|(
+    #|  (
+    #|    EXISTS (
+    #|      SELECT 1
+    #|      FROM pipeline_job_runner_group g
+    $|      WHERE g.job_id = \{job_id}
+    #|    )
+    #|    AND NOT EXISTS (
+    #|      SELECT 1
+    #|      FROM pipeline_job_label os
+    $|      WHERE os.job_id = \{job_id}
+    #|        AND os.label IN ('linux', 'windows', 'macos')
+    #|    )
+    #|  )
+    #|  OR EXISTS (
+    #|    SELECT 1
+    #|    FROM pipeline_provider_label os
+    $|    WHERE os.provider_id = \{provider}.id
+    #|      AND os.label = CASE
+    #|        WHEN EXISTS (
+    #|          SELECT 1
+    #|          FROM pipeline_job_label os
+    $|          WHERE os.job_id = \{job_id}
+    #|            AND os.label = 'windows'
+    #|        ) THEN 'windows'
+    #|        WHEN EXISTS (
+    #|          SELECT 1
+    #|          FROM pipeline_job_label os
+    $|          WHERE os.job_id = \{job_id}
+    #|            AND os.label = 'macos'
+    #|        ) THEN 'macos'
+    #|        ELSE 'linux'
+    #|      END
+    #|  )
+    #|)
+  sql
+}
+
+///|
 let provider_job_candidates : String =
   // language = SQL
   #|SELECT j.id, j.run_id
@@ -53,10 +149,7 @@ let provider_job_candidates : String =
   #|LEFT JOIN team_member tm ON tm.user_id = u.id
   #|  AND tm.team_id = repo.team_id
   #|WHERE j.status = 'queued'
-  #|  AND NOT EXISTS (
-  #|    SELECT 1 FROM pipeline_job_label retired
-  #|    WHERE retired.job_id = j.id AND retired.label IN ('ubuntu-22.04', 'ubuntu-22.04-arm', 'windows-2022')
-  #|  )
+  $|  AND \{retired_job_label_absent_sql("j.id")}
   #|  AND r.status IN ('queued', 'running')
   #|  AND r.cancel_requested = FALSE
   #|  AND repo.ready = TRUE
@@ -74,16 +167,7 @@ let provider_job_candidates : String =
   #|  )
   #|  AND (
   #|    j.requires_containers = FALSE
-  #|    OR (
-  #|      (provider.mode = 'vm' AND provider.config_json::jsonb ->> 'execution_mode' = 'linux-vm' AND EXISTS (
-  #|        SELECT 1 FROM pipeline_provider_label linux
-  #|        WHERE linux.provider_id = provider.id AND linux.label = 'linux'
-  #|      ) AND NOT EXISTS (
-  #|        SELECT 1 FROM pipeline_provider_label other_os
-  #|        WHERE other_os.provider_id = provider.id AND other_os.label IN ('windows', 'macos')
-  #|      ))
-  #|      OR (provider.mode = 'asg' AND (provider.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
-  #|    )
+  $|    OR \{provider_supports_containers_sql("provider")}
   #|  )
   #|  AND r.definition_version = $2
   #|  AND NOT EXISTS (
@@ -106,50 +190,8 @@ let provider_job_candidates : String =
   $|  AND \{merge_check_execution_allowed}
   #|  AND u.status = 'active'
   #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
-  #|  AND (
-  #|    provider.repository_scope = 'all'
-  #|    OR EXISTS (
-  #|      SELECT 1
-  #|      FROM pipeline_provider_repository g
-  #|      WHERE g.provider_id = provider.id
-  #|        AND g.repository_id = r.repository_id
-  #|    )
-  #|  )
-  #|  AND (
-  #|    (
-  #|      EXISTS (
-  #|        SELECT 1
-  #|        FROM pipeline_job_runner_group g
-  #|        WHERE g.job_id = j.id
-  #|      )
-  #|      AND NOT EXISTS (
-  #|        SELECT 1
-  #|        FROM pipeline_job_label os
-  #|        WHERE os.job_id = j.id
-  #|          AND os.label IN ('linux', 'windows', 'macos')
-  #|      )
-  #|    )
-  #|    OR EXISTS (
-  #|      SELECT 1
-  #|      FROM pipeline_provider_label os
-  #|      WHERE os.provider_id = provider.id
-  #|        AND os.label = CASE
-  #|          WHEN EXISTS (
-  #|            SELECT 1
-  #|            FROM pipeline_job_label os
-  #|            WHERE os.job_id = j.id
-  #|              AND os.label = 'windows'
-  #|          ) THEN 'windows'
-  #|          WHEN EXISTS (
-  #|            SELECT 1
-  #|            FROM pipeline_job_label os
-  #|            WHERE os.job_id = j.id
-  #|              AND os.label = 'macos'
-  #|          ) THEN 'macos'
-  #|          ELSE 'linux'
-  #|        END
-  #|    )
-  #|  )
+  $|  AND \{provider_authorized_for_repo_sql("provider", "r.repository_id")}
+  $|  AND \{provider_matches_job_os_sql("provider", "j.id")}
 
 ///|
 // Apply routing to each queued candidate. OFFSET 0 prevents PostgreSQL from
@@ -215,27 +257,10 @@ let attempt_allowed : String =
   #|      AND repo.ready = TRUE
   #|      AND u.status = 'active'
   #|      AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
-  #|      AND (
-  #|        p.repository_scope = 'all'
-  #|        OR EXISTS (
-  #|          SELECT 1
-  #|          FROM pipeline_provider_repository g
-  #|          WHERE g.provider_id = p.id
-  #|            AND g.repository_id = repo.id
-  #|        )
-  #|      )
+  $|      AND \{provider_authorized_for_repo_sql("p", "repo.id")}
   #|      AND (
   #|        j.requires_containers = FALSE
-  #|        OR (
-  #|          (p.mode = 'vm' AND p.config_json::jsonb ->> 'execution_mode' = 'linux-vm' AND EXISTS (
-  #|            SELECT 1 FROM pipeline_provider_label linux
-  #|            WHERE linux.provider_id = p.id AND linux.label = 'linux'
-  #|          ) AND NOT EXISTS (
-  #|            SELECT 1 FROM pipeline_provider_label other_os
-  #|            WHERE other_os.provider_id = p.id AND other_os.label IN ('windows', 'macos')
-  #|          ))
-  #|          OR (p.mode = 'asg' AND (p.config_json::jsonb ->> 'execution_mode') = 'linux-ci')
-  #|        )
+  $|        OR \{provider_supports_containers_sql("p")}
   #|      )
   #|  )
   #|  AND EXISTS (
