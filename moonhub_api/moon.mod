@@ -1,6 +1,6 @@
 name = "hackwaly/moonhub_api"
 
-version = "0.2.0"
+version = "0.2.1"
 
 readme = "README.md"
 
@@ -13,7 +13,7 @@ keywords = [ "moonhub", "api" ]
 description = "MoonHub v1 JSON requests and responses"
 
 import {
-  "hackwaly/moonhub_shared_types@0.1.0",
+  "hackwaly/moonhub_shared_types@0.1.1",
 }
 
 preferred_target = "native"

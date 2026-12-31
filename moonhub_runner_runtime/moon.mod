@@ -1,6 +1,6 @@
 name = "hackwaly/moonhub_runner_runtime"
 
-version = "0.1.2"
+version = "0.1.3"
 
 readme = "README.md"
 
@@ -13,10 +13,10 @@ keywords = [ "runner", "runtime", "execution" ]
 description = "MoonHub single-assignment execution runtime"
 
 import {
-  "hackwaly/moonhub_io@0.1.0",
+  "hackwaly/moonhub_io@0.1.1",
   "moonbitlang/async@0.22.9",
   "moonbitlang/x@0.5.9",
-  "hackwaly/moonhub_runner_protocol@0.3.0",
+  "hackwaly/moonhub_runner_protocol@0.3.1",
 }
 
 preferred_target = "native"
