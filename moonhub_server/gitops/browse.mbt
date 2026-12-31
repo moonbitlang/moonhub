@@ -128,7 +128,8 @@ async fn hash_loose_ref_tree(
           return false
         }
       Regular => {
-        guard read_bounded_regular_file(child_path, 4096L) is Some(bytes) else {
+        guard read_bounded_regular_file(child_path, 4096L, verify_regular=false)
+          is Some(bytes) else {
           return false
         }
         if bytes.length() >= 4 &&
@@ -183,13 +184,31 @@ async fn browse_refs_fingerprint(dir : String) -> String? {
   hasher.update(b"\x00")
   let packed_path = dir + "/packed-refs"
   if @fs.exists(packed_path) {
-    guard read_bounded_regular_file(packed_path, 16777216L)
-      is Some(packed_bytes) else {
-      return None
+    let packed_kind = @fs.kind(packed_path, follow_symlink=false) catch {
+      _ => return None
     }
-    hasher.update(b"P\x00")
-    hasher.update(packed_bytes)
-    hasher.update(b"\x00")
+    guard packed_kind is Regular else { return None }
+    let packed_size = @fs.file_size(packed_path) catch { _ => return None }
+    if packed_size <= 262144L {
+      let data = @fs.read_file(packed_path) catch { _ => return None }
+      let packed_bytes = data.binary()
+      guard packed_bytes.length().to_int64() <= 262144L else { return None }
+      hasher.update(b"P\x00")
+      hasher.update(packed_bytes)
+      hasher.update(b"\x00")
+    } else {
+      let (mtime_s, mtime_ns) = @fs.mtime(packed_path, follow_symlink=false) catch {
+        _ => return None
+      }
+      let (ctime_s, ctime_ns) = @fs.ctime(packed_path, follow_symlink=false) catch {
+        _ => return None
+      }
+      hasher.update(
+        @utf8.encode(
+          "PM\u{0}\{packed_size}:\{mtime_s}:\{mtime_ns}:\{ctime_s}:\{ctime_ns}\u{0}",
+        ),
+      )
+    }
   } else {
     hasher.update(b"P0\x00")
   }
@@ -289,6 +308,30 @@ pub async fn TreeHistory::refs(
   dir : String,
 ) -> Array[(String, String)] {
   @async.with_timeout(5000, () => browse_ref_choices(self.load_browse_refs(dir)))
+}
+
+///|
+/// Resolve (commit_sha, path) for direct blob downloads without loading the full
+/// branch/tag ref list when the caller already pinned an exact commit SHA.
+pub async fn TreeHistory::download_revision(
+  self : TreeHistory,
+  dir : String,
+  rev : String,
+  path : String,
+) -> (String, String) {
+  if @domain.valid_repo_path(rev) && valid_commit_sha(rev) {
+    let fixed = @async.with_timeout(5000, () => {
+      self.with_front_slot(() => commit_at_ref(dir, rev, object_mode=RawObjects))
+    })
+    if fixed is Some(oid) && oid == rev {
+      return (oid, path)
+    }
+  }
+  let revision = self.revision(dir, Some(rev), path~)
+  guard revision.sha is Some(sha) else {
+    raise @domain.NotFound(message="file not found")
+  }
+  (sha, revision.path)
 }
 
 ///|

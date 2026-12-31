@@ -96,6 +96,7 @@ pub async fn run_next_workflow_event(
     }
   })
   let mut diagnostic = ""
+  let mut pinned : (@repository.RepositoryScope, String, String)? = None
   try {
     let actor = @identity.active_user_by_name(pool, selected.actor)
     let scope = @runtime.require_run_author(pool, actor, repo)
@@ -147,6 +148,7 @@ pub async fn run_next_workflow_event(
       }
       ignore(@gitops.merge_git(dir, ["update-ref", "--no-deref", pin, sha]))
       ignore(@queries.pin_event(pool, sha, id))
+      pinned = Some((scope, pin, sha))
       guard row.payload() is Some(payload) else {
         raise @domain.BadRequest(message="unknown workflow event")
       }
@@ -262,5 +264,26 @@ pub async fn run_next_workflow_event(
     err => raise err
   }
   ignore(@queries.finish_event(pool, diagnostic, id))
+  if pinned is Some((scope, pin, sha)) {
+    try {
+      if @repository.try_repository_reader_lock(root, scope.id)
+        is Some(lifetime) {
+        defer lifetime.close()
+        if @repository.try_repository_write_lock(root, scope.repo) is Some(lock) {
+          defer lock.close()
+          @repository.require_current_scope(pool, scope)
+          let dir = @repository.resolve_repository_dir(root, scope.repo)
+          ignore(
+            @gitops.merge_git_command(dir, [
+              "update-ref", "--no-deref", "-d", pin, sha,
+            ]),
+          )
+        }
+      }
+    } catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => ()
+    }
+  }
   true
 }

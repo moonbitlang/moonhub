@@ -46,19 +46,93 @@ pub async fn has_commit_graph(git_dir : String) -> Bool {
 }
 
 ///|
+fn is_hex_fanout_dir(name : String) -> Bool {
+  if name.length() != 2 {
+    return false
+  }
+  for ch in name {
+    let hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')
+    if !hex {
+      return false
+    }
+  }
+  true
+}
+
+///|
 pub async fn loose_refs_exceed(git_dir : String, threshold : Int32) -> Bool {
   if threshold <= 0 {
     return true
   }
   let remaining : Ref[Int32] = Ref(threshold)
-  !count_loose_refs_bounded("\{git_dir}/refs/heads", remaining, 0) ||
-  !count_loose_refs_bounded("\{git_dir}/refs/tags", remaining, 0)
+  !count_loose_refs_bounded("\{git_dir}/refs", remaining, 0)
+}
+
+///|
+async fn needs_pack_refs(git_dir : String, threshold : Int32) -> Bool {
+  if threshold <= 0 {
+    return true
+  }
+  // Keep refs/heads and refs/tags tightly packed so browse ref fingerprinting
+  // only touches a small bounded number of loose files per request, while also
+  // packing refs/moonhub/* and refs/pull/* once total loose refs grow.
+  let browse_remaining : Ref[Int32] = Ref(threshold.min(32))
+  if !count_loose_refs_bounded("\{git_dir}/refs/heads", browse_remaining, 0) ||
+    !count_loose_refs_bounded("\{git_dir}/refs/tags", browse_remaining, 0) {
+    return true
+  }
+  loose_refs_exceed(git_dir, threshold)
+}
+
+///|
+pub async fn loose_objects_exceed(git_dir : String, threshold : Int32) -> Bool {
+  if threshold <= 0 {
+    return true
+  }
+  let objects_dir = "\{git_dir}/objects"
+  if !@fs.exists(objects_dir) {
+    return false
+  }
+  let dirs = @fs.readdir(
+    objects_dir,
+    include_hidden=false,
+    include_special=false,
+    sort=false,
+  ) catch {
+    _ => return false
+  }
+  let mut remaining = threshold
+  for name in dirs {
+    if !is_hex_fanout_dir(name) {
+      continue
+    }
+    let shard = "\{objects_dir}/\{name}"
+    let files = @fs.readdir(
+      shard,
+      include_hidden=false,
+      include_special=false,
+      sort=false,
+    ) catch {
+      _ => continue
+    }
+    for file in files {
+      if file.has_prefix("tmp_") {
+        continue
+      }
+      remaining -= 1
+      if remaining < 0 {
+        return true
+      }
+    }
+  }
+  false
 }
 
 ///|
 pub async fn needs_browse_maintenance(
   git_dir : String,
   pack_refs_threshold~ : Int32 = 128,
+  loose_objects_threshold~ : Int32 = 512,
 ) -> Bool {
   if !@fs.exists("\{git_dir}/HEAD") || !@fs.exists("\{git_dir}/objects") {
     return false
@@ -67,7 +141,8 @@ pub async fn needs_browse_maintenance(
     !has_commit_graph(git_dir) &&
     commit_at_ref(git_dir, "HEAD", object_mode=RawObjects) is Some(_)
   ) ||
-  loose_refs_exceed(git_dir, pack_refs_threshold)
+  needs_pack_refs(git_dir, pack_refs_threshold) ||
+  loose_objects_exceed(git_dir, loose_objects_threshold)
 }
 
 ///|
@@ -98,21 +173,32 @@ async fn run_maintenance_git(
 pub async fn maintain_browse_indexes(
   git_dir : String,
   pack_refs_threshold~ : Int32 = 128,
+  loose_objects_threshold~ : Int32 = 512,
   force_commit_graph~ : Bool = false,
   timeout_ms~ : Int32 = 120000,
 ) -> Unit {
   if !@fs.exists("\{git_dir}/HEAD") || !@fs.exists("\{git_dir}/objects") {
     return
   }
-  if (force_commit_graph || !has_commit_graph(git_dir)) &&
+  // Pack loose objects and geometrically coalesce small packs without pruning
+  // unreachable objects so concurrent readers and in-flight writes stay safe.
+  let repacked = loose_objects_exceed(git_dir, loose_objects_threshold)
+  if repacked {
+    run_maintenance_git(
+      git_dir,
+      ["repack", "--geometric=2", "-d", "-l", "-q"],
+      timeout_ms,
+    )
+  }
+  if needs_pack_refs(git_dir, pack_refs_threshold) {
+    run_maintenance_git(git_dir, ["pack-refs", "--all"], timeout_ms)
+  }
+  if (force_commit_graph || repacked || !has_commit_graph(git_dir)) &&
     commit_at_ref(git_dir, "HEAD", object_mode=RawObjects) is Some(_) {
     run_maintenance_git(
       git_dir,
       ["commit-graph", "write", "--reachable", "--changed-paths", "--split"],
       timeout_ms,
     )
-  }
-  if loose_refs_exceed(git_dir, pack_refs_threshold) {
-    run_maintenance_git(git_dir, ["pack-refs", "--all"], timeout_ms)
   }
 }
