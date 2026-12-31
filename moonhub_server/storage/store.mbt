@@ -175,6 +175,35 @@ pub async fn Store::with_reader(
 }
 
 ///|
+/// Read an exact byte range `[offset, offset + length)` from a stored object.
+/// Used by Xet Xorb byte-range reconstruction without downloading full Xorbs.
+pub async fn Store::read_range(
+  self : Store,
+  key : String,
+  offset : Int64,
+  length : Int32,
+) -> Bytes {
+  object_key(key)
+  guard offset >= 0L && length > 0 && length <= 67108864 else {
+    raise IntegrityFailure
+  }
+  match self.backend {
+    Filesystem(root) => {
+      let path = fs_path(root, key, false)
+      guard @fs.kind(path, follow_symlink=false) is Regular else {
+        raise IntegrityFailure
+      }
+      let file = @fs.open(path, mode=ReadOnly)
+      defer file.close()
+      let total = file.size()
+      guard offset + length.to_int64() <= total else { raise IntegrityFailure }
+      file.read_exactly_at(length, position=offset)
+    }
+    S3 => self.s3_read_range(key, offset, length)
+  }
+}
+
+///|
 pub async fn Store::remove(self : Store, key : String) -> Unit {
   object_key(key)
   match self.backend {

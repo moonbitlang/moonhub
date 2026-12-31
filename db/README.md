@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**90**. Package the entire `db/postgres` directory with the server. From the
+**91**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -10,10 +10,15 @@ Stop all writers before running the command. On an empty database, it takes
 the initialization lock and installs `schema.sql`, `time.sql` and `objects.sql`.
 New and upgraded databases then share the same finalization sequence in
 `sha-comparisons.sql`, `reviews.sql`, `migrate-87-to-88.sql`, `sha-checks.sql`,
-`sha-history.sql`, `migrate-88-to-89.sql` and `migrate-89-to-90.sql`. The schema
-marker is recorded in the same transaction. It can upgrade 84 through 89 or
-verify 90. All other versions are rejected. Web, SSH and ordinary commands
-require 90.
+`sha-history.sql`, `migrate-88-to-89.sql`, `migrate-89-to-90.sql` and
+`migrate-90-to-91.sql`. The schema marker is recorded in the same transaction.
+It can upgrade 84 through 90 or verify 91. All other versions are rejected.
+Web, SSH and ordinary commands require 91.
+
+Schema 91 adds Xet-style FastCDC chunked CAS tables (`cas_xet_xorb`,
+`cas_xet_chunk`, `cas_xet_reconstruction`, `cas_xet_xorb_session`, and
+`cas_xet_download_token`). Upgrading directly from schema 88, 89, or 90 does
+not require `--pr-ref-evidence`.
 
 Schema 90 adds scope-isolated Content-Addressed Storage (CAS) and Git LFS
 tables (`cas_object`, `repo_lfs_object`, `cas_upload_session`, `cas_manifest`,
@@ -57,7 +62,7 @@ keys for job outputs and latest releases, drops
 the old foreign keys and redundant pipeline_run_repository index, and updates
 the version atomically. Allow space for two new unique indexes.
 
-After migration, verify version 90, the runner routing view, both validated
+After migration, verify version 91, the runner routing view, both validated
 composite foreign keys and the absence of `pipeline_run_repository`. Check service health before resuming
 claims. [Webhook attempt statistics](postgres/webhook-attempt-stats.sql)
 can identify historical unfinished attempts whose end times are unknown.

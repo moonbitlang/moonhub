@@ -59,6 +59,7 @@ fn command() -> @argparse.Command {
       webhook_command(),
       secret_command(),
       variable_command(),
+      xet_transfer_command(),
     ],
   )
 }

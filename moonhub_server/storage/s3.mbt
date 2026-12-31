@@ -2,6 +2,7 @@
 priv enum BridgeRequest {
   Verify
   Read(ReadObject)
+  ReadRange(ReadRangeObject)
   Put(PutObject)
   PutCas(PutCasObject)
   Compose(ComposeObject)
@@ -16,6 +17,7 @@ impl ToJson for BridgeRequest with fn to_json(self) {
   match self {
     Verify => {}
     Read(v) => ToJson::to_json(v)
+    ReadRange(v) => ToJson::to_json(v)
     Put(v) => ToJson::to_json(v)
     PutCas(v) => ToJson::to_json(v)
     Compose(v) => ToJson::to_json(v)
@@ -83,6 +85,14 @@ priv struct ReadResponse {
 priv struct ReadObject {
   key : String
   size : String
+}
+
+///|
+#derive(ToJson)
+priv struct ReadRangeObject {
+  key : String
+  offset : String
+  length : Int32
 }
 
 ///|
@@ -204,4 +214,41 @@ async fn Store::s3_stream(
       },
     ),
   )
+}
+
+///|
+async fn Store::s3_read_range(
+  self : Store,
+  key : String,
+  offset : Int64,
+  length : Int32,
+) -> Bytes {
+  let out = Buffer(capacity=length)
+  ignore(
+    self.s3_exchange(
+      "read_range",
+      ReadRange(ReadRangeObject::{ key, offset: offset.to_string(), length, }),
+      b"",
+      reader => {
+        let header = reader.read_until("\n").unwrap_or("")
+        guard !header.is_empty() &&
+          header.length() <= 4096 &&
+          (@json.from_json(@json.parse(header)) : ReadResponse).ok else {
+          raise Unavailable
+        }
+        let mut remaining = length
+        while remaining > 0 {
+          let chunk = @async.with_timeout(30000, () => {
+            reader.read_some(max_len=Int32::min(remaining, 65536))
+          })
+          guard chunk is Some(bytes) else { raise IntegrityFailure }
+          guard bytes.length() <= remaining else { raise IntegrityFailure }
+          out.write_bytesview(bytes)
+          remaining -= bytes.length()
+        }
+        Json::null()
+      },
+    ),
+  )
+  out.to_bytes()
 }

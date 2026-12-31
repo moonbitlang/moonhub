@@ -3,6 +3,7 @@ package "hackwaly/moonhub_server/cas"
 
 import {
   "hackwaly/moonhub_domain",
+  "hackwaly/moonhub_io/xet",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/storage",
@@ -20,9 +21,17 @@ pub let default_repo_quota_bytes : Int64
 
 pub let default_session_ttl_ms : Int64
 
+pub let default_xet_threshold_bytes : Int64
+
 pub let max_batch_objects : Int32
 
+pub let max_dedup_chunks : Int32
+
 pub let max_missing_oids : Int32
+
+pub let max_shard_chunks : Int32
+
+pub let max_xorb_wire_bytes : Int64
 
 pub fn repo_storage_scope(@ids.Id[@ids.RepositoryTag]) -> String
 
@@ -111,6 +120,14 @@ pub async fn Service::verify_ssh_lfs_token(Self, String, @ids.Id[@ids.Repository
 pub async fn Service::verify_upload(Self, @repository.RepositoryScope, ObjectSpec, token? : String) -> Unit
 pub async fn Service::verify_upload_by_session(Self, @moonhub_domain.RepoId, ObjectSpec, String) -> Unit
 pub async fn Service::with_object_reader(Self, @ids.Id[@ids.RepositoryTag], String, async (Int64, @storage.Reader) -> Unit) -> Bool
+pub async fn Service::xet_commit_shard(Self, @repository.RepositoryScope, @moonhub_domain.CurrentUser?, String, Int64, Array[String]) -> Array[@xet.ReconstructionTerm]
+pub async fn Service::xet_dedup(Self, @repository.RepositoryScope, Array[String]) -> Array[@xet.ChunkLocation]
+pub async fn Service::xet_get_reconstruction(Self, @repository.RepositoryScope, String, expires_in? : Int32) -> XetReconstructionPlan?
+pub async fn Service::xet_has_reconstruction(Self, @repository.RepositoryScope, String) -> Bool
+pub async fn Service::xet_plan_xorb_upload(Self, @repository.RepositoryScope, @moonhub_domain.CurrentUser?, String, Int64, expires_in? : Int32) -> XorbUploadPlan
+pub async fn Service::xet_read_xorb_range(Self, String, (Int64, Int64)?) -> (Int64, Int64, Bytes)
+pub async fn Service::xet_upload_xorb_stream(Self, String, async () -> Bytes?) -> XorbMeta
+pub async fn Service::xet_verify_xorb_by_session(Self, @moonhub_domain.RepoId, String, Int64, String) -> XorbMeta
 
 #derive(Eq, @debug.Debug)
 pub(all) struct StoredManifest {
@@ -124,6 +141,41 @@ pub(all) struct StoredManifest {
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct UploadPlan {
   oid : String
+  size : Int64
+  already_present : Bool
+  session_token : String?
+  presigned_put : @storage.PresignedRequest?
+  expires_in : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct XetReconstructionPlan {
+  file_oid : String
+  total_size : Int64
+  terms : Array[@xet.ReconstructionTerm]
+  xorbs : Map[String, XorbDownloadTarget]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct XorbDownloadTarget {
+  xorb_oid : String
+  byte_size : Int64
+  presigned_get : @storage.PresignedRequest?
+  download_token : String?
+  expires_in : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct XorbMeta {
+  xorb_oid : String
+  byte_size : Int64
+  raw_bytes : Int64
+  chunk_count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct XorbUploadPlan {
+  xorb_oid : String
   size : Int64
   already_present : Bool
   session_token : String?

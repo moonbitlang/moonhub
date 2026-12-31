@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/buffer",
+}
+
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"
+
+supported_targets = "native+wasm"

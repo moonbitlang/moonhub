@@ -3,6 +3,7 @@ import {
 } for "wbtest"
 
 import {
+  "hackwaly/moonhub_io/xet",
   "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_server/database/cas" @queries,
   "hackwaly/moonhub_domain" @domain,

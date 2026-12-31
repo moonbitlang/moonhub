@@ -77,6 +77,11 @@ pub async fn Reader::read(self : Reader) -> Bytes? {
 }
 
 ///|
+pub fn Reader::from_fn(next : async () -> Bytes?) -> Reader {
+  { next, }
+}
+
+///|
 // Descriptors contain destinations, never credentials. Persist them with each
 // object so changing the default backend does not move or hide existing data.
 priv enum Backend {
