@@ -113,6 +113,21 @@ fn ci_command() -> @argparse.Command {
         ],
       ),
       @argparse.Command(
+        "reports",
+        about=(
+          #|Read structured step summaries and compiler/test annotations for a workflow run.
+          #|Example: moonhub ci reports 42
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "attempt",
+            about="Optional historical attempt ID within this run.",
+          ),
+        ],
+      ),
+      @argparse.Command(
         "rerun",
         about=(
           #|Rerun the saved workflow snapshot.
@@ -192,6 +207,13 @@ async fn run_ci(
       }
       ("\{base}/runs/\{id}/acceptance-reports\{query}", None)
     }
+    "reports" => {
+      let query = match option(options, "attempt") {
+        Some(attempt) => "?attempt=\{decimal(attempt)}"
+        None => ""
+      }
+      ("\{base}/runs/\{id}/reports\{query}", None)
+    }
     "run" => {
       let request : @dispatch.CreateRunRequest = {
         branch: required(options, "branch"),
@@ -269,6 +291,32 @@ async fn run_ci(
             )
             for check in item.checks {
               println("  \{check.status}\t\{check.kind}\t\{check.id}")
+            }
+          }
+        }
+      }
+    }
+    "reports" => {
+      let reports : @v1.RunReportsResponse = decode_response(result)
+      if !json {
+        if reports.jobs.is_empty() {
+          println("No run reports for run #\{reports.run_number.0}.")
+        } else {
+          for job in reports.jobs {
+            println(
+              "\{job.job_name}\t\{job.job_status}\tattempt=\{job.attempt_id.0}",
+            )
+            for step in job.steps {
+              for ann in step.annotations {
+                let loc = if ann.file.is_empty() {
+                  step.step_id
+                } else {
+                  "\{ann.file}:\{ann.start_line}"
+                }
+                println(
+                  "  [\{ann.level}] \{loc}: \{terminal_text(ann.message)}",
+                )
+              }
             }
           }
         }

@@ -44,6 +44,8 @@ pub async fn create_prepared_merge_discussion(@database.Database, @repository.Re
 
 pub fn current_comparison(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @gitops.Revision raise
 
+pub async fn current_merge_check_annotations(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[MergeCheckAnnotation]
+
 pub async fn dequeue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, Int64) -> Unit
 
 pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, MergeEdit, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit

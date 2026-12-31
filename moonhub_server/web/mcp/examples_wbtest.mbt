@@ -258,6 +258,13 @@ fn Output::encoded_example(self : Output) -> Json raise {
         ),
         value => (@json.from_json(value) : @v1.RunAcceptanceReports),
       )
+    RunReportsResponse =>
+      encode_fixture(
+        (
+          #|{"run_number":"1","commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","jobs":[{"attempt_id":"10","job_id":"2","job_key":"check","job_name":"MoonBit Check","job_status":"completed","job_conclusion":"failure","truncated":false,"steps":[{"step_id":"check","summary":"1 error","annotations":[{"file":"src/main.mbt","start_line":12,"end_line":12,"start_column":5,"end_column":9,"level":"error","title":"Error [4014]","message":"Expr Type Mismatch"}]}]}]}
+        ),
+        value => (@json.from_json(value) : @v1.RunReportsResponse),
+      )
     InboxPage =>
       encode_fixture(
         (

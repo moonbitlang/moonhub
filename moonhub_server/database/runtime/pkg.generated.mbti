@@ -610,6 +610,8 @@ pub async fn run_attempts(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.
 
 pub async fn run_outcomes(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> (Bool, Array[String])
 
+pub async fn run_reports(@database.Database, @ids.Id[@ids.RunTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> Array[RunReportRow]
+
 pub async fn run_sequence(@database.DbTransaction, @ids.Id[@ids.RunTag]?, @ids.Id[@ids.RepositoryTag], String, String) -> (@ids.Id[@ids.PublicRunTag]?, @ids.Id[@ids.RunAttemptTag], Int64?)
 
 pub async fn run_summaries(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Array[RunSummary]
@@ -1288,6 +1290,17 @@ pub struct RunAcceptanceReportRow {
   summary_status : String
   payload_json : String
   created_at : String
+}
+
+pub struct RunReportRow {
+  attempt_id : @ids.Id[@ids.AttemptTag]
+  reused_from_attempt_id : @ids.Id[@ids.AttemptTag]?
+  job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  job_name : String?
+  job_status : String
+  job_conclusion : String
+  content_json : String
 }
 
 pub struct RunSummary {

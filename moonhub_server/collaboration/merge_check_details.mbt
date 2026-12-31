@@ -352,6 +352,22 @@ pub async fn merge_check_annotations(
 }
 
 ///|
+/// Return persisted CI annotations for `mr`'s current comparison when available.
+pub async fn current_merge_check_annotations(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+) -> Array[MergeCheckAnnotation] {
+  guard mr.head_sha is Some(_) &&
+    mr.target_sha is Some(_) &&
+    mr.merge_base_sha is Some(_) else {
+    return []
+  }
+  let comparison = current_comparison(mr) catch { _ => return [] }
+  merge_check_annotations(pool, scope, mr, comparison)
+}
+
+///|
 pub struct MergeAcceptanceReport {
   workflow : String
   run_number : Int64

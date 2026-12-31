@@ -100,4 +100,5 @@ pub(all) struct MergeChecksResponse {
   candidate_sha : Nullable[CommitId]
   checks : Array[MergeCheck]
   merge_readiness : MergeReadiness
+  annotations : Array[MergeCheckAnnotationItem]?
 }

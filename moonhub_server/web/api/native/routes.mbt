@@ -617,7 +617,10 @@ let routes_module : @moonback.Module = Module(ctx => {
         scope,
         @common.number(@web_context.required_param(req, "number", "MR")),
       )
-      @dto.merge_checks_response(mr, checks, readiness)
+      let annotations = @collaboration.current_merge_check_annotations(
+        pool, scope, mr,
+      )
+      @dto.merge_checks_response(mr, checks, readiness, annotations~)
     }),
   )
   ctx.get(
@@ -915,42 +918,6 @@ let routes_module : @moonback.Module = Module(ctx => {
       )
     }),
   )
-  ctx.post(
-    "/repos/:owner/:repo/runs/:number/:action",
-    api_handler(req => {
-      let actor = api_actor(pool, req, "execute")
-      let action = @web_context.required_param(req, "action", "action")
-      let failed_only = if action == "rerun" {
-        let body : @v1.RerunRun = read_request(req)
-        body.failed_only.unwrap_or(false)
-      } else {
-        let _ : @v1.EmptyRequest = read_request(req)
-        false
-      }
-      let repo = @web_context.repo_param(req)
-      let id = @v1.RunNumber::new(
-        @common.number(@web_context.required_param(req, "number", "run")),
-      )
-      match @web_context.required_param(req, "action", "action") {
-        "rerun" =>
-          @dto.run_response(
-            @pipeline.rerun_run(
-              pool,
-              root,
-              actor,
-              repo,
-              id,
-              selection=if failed_only { FailedJobs } else { AllJobs },
-            ),
-          )
-        "cancel" => {
-          coordinator.cancel_run(actor, repo, id)
-          @dto.run_response(@runtime.get_run(pool, actor, repo, id))
-        }
-        _ => raise @domain.BadRequest(message="unsupported CI action")
-      }
-    }),
-  )
   ctx.get(
     "/repos/:owner/:repo/runs/:number/logs/:attempt",
     api_handler(req => {
@@ -985,6 +952,61 @@ let routes_module : @moonback.Module = Module(ctx => {
         ),
         attempt_id?,
       )
+    }),
+  )
+  ctx.get(
+    "/repos/:owner/:repo/runs/:number/reports",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let attempt_id = match req.query().get("attempt") {
+        Some(raw) if !raw.is_empty() =>
+          Some(@runtime.AttemptId::new(@common.number(raw)))
+        _ => None
+      }
+      coordinator.read_run_reports(
+        actor,
+        @web_context.repo_param(req),
+        @v1.RunNumber::new(
+          @common.number(@web_context.required_param(req, "number", "run")),
+        ),
+        attempt_id?,
+      )
+    }),
+  )
+  ctx.post(
+    "/repos/:owner/:repo/runs/:number/:action",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "execute")
+      let action = @web_context.required_param(req, "action", "action")
+      let failed_only = if action == "rerun" {
+        let body : @v1.RerunRun = read_request(req)
+        body.failed_only.unwrap_or(false)
+      } else {
+        let _ : @v1.EmptyRequest = read_request(req)
+        false
+      }
+      let repo = @web_context.repo_param(req)
+      let id = @v1.RunNumber::new(
+        @common.number(@web_context.required_param(req, "number", "run")),
+      )
+      match @web_context.required_param(req, "action", "action") {
+        "rerun" =>
+          @dto.run_response(
+            @pipeline.rerun_run(
+              pool,
+              root,
+              actor,
+              repo,
+              id,
+              selection=if failed_only { FailedJobs } else { AllJobs },
+            ),
+          )
+        "cancel" => {
+          coordinator.cancel_run(actor, repo, id)
+          @dto.run_response(@runtime.get_run(pool, actor, repo, id))
+        }
+        _ => raise @domain.BadRequest(message="unsupported CI action")
+      }
     }),
   )
   ctx.get(

@@ -113,7 +113,23 @@ pub fn merge_checks_response(
   mr : @collaboration.MergeRequest,
   checks : Array[@collaboration.MergeCheck],
   readiness : @collaboration.MergeReadiness,
+  annotations~ : Array[@collaboration.MergeCheckAnnotation] = [],
 ) -> @v1.MergeChecksResponse raise {
+  let mapped = annotations.map(item => @v1.MergeCheckAnnotationItem::{
+    workflow: item.workflow,
+    run_number: @v1.RunNumber::new(item.run_number),
+    job_id: @v1.ResourceId::new(item.job_id),
+    job_name: item.job_name,
+    step_id: item.step_id,
+    file: item.file,
+    start_line: item.line,
+    end_line: item.end_line,
+    start_column: item.column,
+    end_column: item.end_column,
+    level: item.severity,
+    title: item.title,
+    message: item.message,
+  })
   {
     head: {
       reference: mr.source,
@@ -126,6 +142,11 @@ pub fn merge_checks_response(
     candidate_sha: Nullable(mr.test_merge_sha.map(@v1.CommitId::parse)),
     checks: checks.map(check_response),
     merge_readiness: readiness,
+    annotations: if mapped.is_empty() {
+      None
+    } else {
+      Some(mapped)
+    },
   }
 }
 

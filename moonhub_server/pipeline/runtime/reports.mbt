@@ -189,3 +189,85 @@ pub async fn Coordinator::read_report(
     None => { revision: 0, entries: [], truncated: false, }
   }
 }
+
+///|
+fn sanitize_report_path(path : String) -> String {
+  let trimmed = path.trim().replace_all(old="\\", new="/")
+  let cleaned = match trimmed.strip_prefix("./") {
+    Some(rest) => rest.to_owned()
+    None => trimmed.to_owned()
+  }
+  if cleaned.has_prefix("/") || cleaned.contains("..") {
+    ""
+  } else {
+    cleaned
+  }
+}
+
+///|
+/// Read structured job step summaries and annotations persisted for a workflow
+/// run (or one specific historical attempt within that run), enforcing
+/// repository read permission and normalizing paths and severity levels.
+pub async fn Coordinator::read_run_reports(
+  self : Coordinator,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  number : RunNumber,
+  attempt_id? : AttemptId,
+) -> @v1.RunReportsResponse {
+  let run = get_run(self.pool, actor, repo, number)
+  if attempt_id is Some(aid) {
+    guard @queries.attempt_in_run(self.pool, aid, run.id) is Some(_) else {
+      raise @domain.NotFound(message="attempt not found")
+    }
+  }
+  let rows = @queries.run_reports(self.pool, run.id, attempt_id?)
+  let jobs : Array[@v1.RunJobReport] = []
+  for row in rows {
+    let report : @protocol.JobReport = @json.from_json(
+      @json.parse(row.content_json),
+    ) catch {
+      _ => continue
+    }
+    let steps : Array[@v1.RunReportStep] = []
+    for entry in report.entries {
+      let annotations : Array[@v1.RunReportAnnotation] = []
+      for a in entry.annotations {
+        guard ["error", "warning", "notice"].contains(a.severity) else {
+          continue
+        }
+        annotations.push({
+          file: sanitize_report_path(a.file),
+          start_line: a.line,
+          end_line: if a.end_line >= a.line {
+            a.end_line
+          } else {
+            a.line
+          },
+          start_column: a.column,
+          end_column: a.end_column,
+          level: a.severity,
+          title: a.title,
+          message: a.message,
+        })
+      }
+      steps.push({
+        step_id: entry.step_id,
+        summary: entry.summary,
+        annotations,
+      })
+    }
+    jobs.push({
+      attempt_id: row.attempt_id,
+      reused_from_attempt_id: row.reused_from_attempt_id,
+      job_id: @v1.ResourceId::new(row.job_id.0),
+      job_key: row.job_key,
+      job_name: row.job_name.unwrap_or(row.job_key),
+      job_status: row.job_status,
+      job_conclusion: row.job_conclusion,
+      truncated: report.truncated,
+      steps,
+    })
+  }
+  { run_number: number, commit_sha: run.commit_sha, jobs, }
+}
