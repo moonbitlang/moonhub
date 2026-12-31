@@ -45,7 +45,7 @@ test('commit MoonDiff modes, server pairing, worker highlighting and SPA remount
   await expect(header.locator('.structured-toolbar')).toHaveCount(0);
   await expect(header.locator('.brand-area, .breadcrumbs, .header-inbox')).toHaveCount(3);
   await expect(header.getByRole('link', { name: 'moonhub home' })).toHaveAttribute('href', '/');
-  await expect(header.locator('.brand [data-icon=moon]')).toBeVisible();
+  await expect(header.locator('.brand-area .brand [data-icon=moon]')).toBeVisible();
   await expect(header.getByLabel('Account menu', { exact: true })).toBeVisible();
   const source = page.locator('.structured-file').filter({ has: page.locator('summary', { hasText: 'main.mbt' }) }).first();
   await expect(source.getByText(/Top-level declarations are reordered/)).toBeVisible();
@@ -100,7 +100,7 @@ test('selected file remains readable without JavaScript', async ({ page, browser
   await expect(native.locator('[data-diff-fallback]')).toContainText('new 1: fn b() { 3 }');
   await expect(native.locator('main').getByRole('link', { name: 'line', exact: true })).toBeVisible();
   await expect(native.locator('.site-header .brand-area, .site-header .breadcrumbs, .site-header .header-inbox')).toHaveCount(3);
-  await expect(native.locator('.site-header .brand [data-icon=moon]')).toBeVisible();
+  await expect(native.locator('.site-header .brand-area .brand [data-icon=moon]')).toBeVisible();
   await expect(native.locator('[data-diff-fallback] nav[aria-label="Diff options"]')).toHaveCount(0);
   await context.close();
 });

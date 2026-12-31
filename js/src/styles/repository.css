@@ -79,7 +79,7 @@ body:has(.repository-shell) .sidebar-scrim { inset: 0; height: 100dvh; z-index: 
   .repository-tabs { padding-inline: 12px; gap: 2px; }
 }
 @media (max-width: 500px) {
-  body:has(.repository-shell) .site-header__inner { gap: 4px; padding-right: 8px; }
+  body:has(.repository-shell) .site-header__inner { column-gap: 4px; padding-right: 8px; }
   body:has(.repository-shell) .brand-area .brand-label { display: none; }
   body:has(.repository-shell) .page { padding: 16px 12px; }
 }

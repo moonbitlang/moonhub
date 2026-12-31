@@ -1079,28 +1079,37 @@ test('navigation drawer, PR header/list, headings, toolbar, commits, filters and
   };
 
   // 1. Global navigation drawer stability & shared header center line + collapsed home header / repo tabs intact.
+  async function assertDrawerAlignment(width: number, requireVisible: boolean) {
+    await page.setViewportSize({ width, height: 900 });
+    const trigger = page.locator('.global-navigation > summary');
+    if (requireVisible) {
+      await expect(trigger).toBeVisible();
+    } else if (!(await trigger.isVisible())) {
+      return;
+    }
+    const closed = (await trigger.boundingBox())!;
+    if (width <= 600) expect(closed.height).toBeGreaterThanOrEqual(44);
+    await trigger.click();
+    const drawer = page.locator('.global-navigation-panel');
+    await expect(drawer).toBeVisible();
+    const open = (await trigger.boundingBox())!;
+    expect(Math.abs(open.x - closed.x), `drawer trigger x @${width}`).toBeLessThanOrEqual(1);
+    expectAligned(open, closed, `drawer trigger y @${width}`);
+    const brand = drawer.locator('> .brand');
+    await expect(brand.locator('.brand-mark [data-icon="moon"]')).toBeVisible();
+    await expect(brand.locator('.brand-label')).toHaveText('moonhub');
+    expectAligned((await brand.locator('.brand-mark').boundingBox())!, open, `drawer mark @${width}`);
+    expectAligned((await brand.locator('.brand-label').boundingBox())!, open, `drawer label @${width}`);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    const afterEscape = (await trigger.boundingBox())!;
+    expect(Math.abs(afterEscape.x - closed.x), `drawer trigger x after Escape @${width}`).toBeLessThanOrEqual(1);
+    expectAligned(afterEscape, closed, `drawer trigger y after Escape @${width}`);
+  }
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
   for (const width of [1280, 1024, 768, 390]) {
-    await page.setViewportSize({ width, height: 900 });
-    const trigger = page.locator('.global-navigation > summary');
-    if (await trigger.isVisible()) {
-      const closed = (await trigger.boundingBox())!;
-      if (width === 390) expect(closed.height).toBeGreaterThanOrEqual(44);
-      await trigger.click();
-      const drawer = page.locator('.global-navigation-panel');
-      await expect(drawer).toBeVisible();
-      const open = (await trigger.boundingBox())!;
-      expect(Math.abs(open.x - closed.x), `drawer trigger x @${width}`).toBeLessThanOrEqual(1);
-      expectAligned(open, closed, `drawer trigger y @${width}`);
-      const brand = drawer.locator('> .brand');
-      await expect(brand.locator('.brand-mark [data-icon="moon"]')).toBeVisible();
-      await expect(brand.locator('.brand-label')).toHaveText('moonhub');
-      expectAligned((await brand.locator('.brand-mark').boundingBox())!, open, `drawer mark @${width}`);
-      expectAligned((await brand.locator('.brand-label').boundingBox())!, open, `drawer label @${width}`);
-      await page.keyboard.press('Escape');
-      await expect(trigger).toBeFocused();
-    }
+    await assertDrawerAlignment(width, width > 900);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   const collapse = page.locator('[data-sidebar-collapse]');
@@ -1114,10 +1123,13 @@ test('navigation drawer, PR header/list, headings, toolbar, commits, filters and
   await collapse.click();
   await expect(page.locator('html')).not.toHaveAttribute('data-sidebar-collapsed', 'true');
 
-  // 2. Code toolbar & desktop file table & repository tab icon/label/count alignment.
+  // 2. Code toolbar, repository global drawer (390/500/501 px), desktop file table & repo tab alignment.
   await page.goto('/alice/public');
   await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
   await expect(page.locator('.file-table .file-row-commit-title').first()).toBeVisible();
+  for (const width of [390, 500, 501, 768, 1280]) {
+    await assertDrawerAlignment(width, true);
+  }
   for (const width of [1280, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const branch = (await page.locator('.code-toolbar .branch-picker > summary').boundingBox())!;
@@ -1153,12 +1165,15 @@ test('navigation drawer, PR header/list, headings, toolbar, commits, filters and
   const prTab = page.locator('.repository-tabs a[href="/alice/public/merge-requests"]');
   expectAligned((await prTab.locator('.ui-icon').boundingBox())!, (await prTab.locator('.count-badge').boundingBox())!, 'repo tab icon vs count');
 
-  // 3. Commit history at 1280, 1035, 1024, 768 and 390 px (including a branch with both long and short subjects).
+  // 3. Commit history across narrow, breakpoint (760/761) and desktop widths (no overlap or clipped authors).
   await page.goto('/alice/demo/commits?rev=file-history');
   await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  for (const width of [1280, 1035, 1024, 768, 390]) {
+  for (const width of [1280, 1035, 1024, 761, 760, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const row = page.locator('.commits-table tbody tr').first();
+    const rows = page.locator('.commits-table tbody tr');
+    const rowCount = await rows.count();
+    expect(rowCount).toBeGreaterThan(0);
+    const row = rows.first();
     const idLink = row.locator('.commit-id-cell a');
     await expect(idLink).toHaveText(/^[0-9a-f]{7}$/);
     await expect(idLink).toHaveAttribute('title', /^[0-9a-f]{40}$/);
@@ -1166,14 +1181,51 @@ test('navigation drawer, PR header/list, headings, toolbar, commits, filters and
     await expect(dateCell).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
     const idBox = (await idLink.boundingBox())!;
     expect(idBox.height, `commit id single-line @${width}`).toBeLessThanOrEqual(24);
-    const dateLines = await dateCell.evaluate(el => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
-      return rects.filter((r, i) => i === 0 || Math.abs(r.top - rects[i - 1].top) > 4).length;
+    const layoutCheck = await rows.evaluateAll(allRows => {
+      const textRects = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return [...range.getClientRects()]
+          .filter(r => r.width > 0.5 && r.height > 0.5)
+          .map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }));
+      };
+      const overlaps: string[] = [];
+      let clippedAuthors = 0;
+      let multilineDates = 0;
+      for (const [idx, tr] of allRows.entries()) {
+        const idEl = tr.querySelector<HTMLElement>('.commit-id-cell a')!;
+        const authorEl = tr.querySelector<HTMLElement>('.commit-author-cell')!;
+        const dateEl = tr.querySelector<HTMLElement>('.commit-date-cell')!;
+        const dateBoxes = textRects(dateEl);
+        const distinctDateLines = dateBoxes.filter((r, i) => i === 0 || Math.abs(r.top - dateBoxes[i - 1].top) > 4);
+        if (distinctDateLines.length !== 1) multilineDates++;
+        if (authorEl.textContent?.trim()) {
+          const authorBox = authorEl.getBoundingClientRect();
+          if (authorBox.width < 20 || authorEl.scrollWidth > authorEl.clientWidth + 1) clippedAuthors++;
+        }
+        const cells: [string, ReturnType<typeof textRects>][] = [
+          ['id', textRects(idEl)],
+          ['author', textRects(authorEl)],
+          ['date', dateBoxes],
+        ];
+        for (let i = 0; i < cells.length; i++) {
+          for (let j = i + 1; j < cells.length; j++) {
+            for (const a of cells[i][1]) {
+              for (const b of cells[j][1]) {
+                const sameLine = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+                const intersectX = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1;
+                if (sameLine && intersectX) overlaps.push(`row ${idx}: ${cells[i][0]} vs ${cells[j][0]}`);
+              }
+            }
+          }
+        }
+      }
+      return { overlaps, clippedAuthors, multilineDates };
     });
-    expect(dateLines, `commit date single-line @${width}`).toBe(1);
-    if (width > 760) {
+    expect(layoutCheck.multilineDates, `commit date single-line @${width}`).toBe(0);
+    expect(layoutCheck.clippedAuthors, `commit author readable @${width}`).toBe(0);
+    expect(layoutCheck.overlaps, `commit metadata non-overlapping @${width}`).toEqual([]);
+    if (width >= 1024) {
       const rowBox = (await row.boundingBox())!;
       expect(rowBox.height, `short commit row height @${width}`).toBeLessThan(60);
     }
