@@ -300,17 +300,6 @@ export function mountShell(signal: AbortSignal) {
     });
   }, { signal });
 
-  function syncSettingsAnchor() {
-    const links = [...document.querySelectorAll<HTMLAnchorElement>(".context-navigation a[href*='/admin/settings/ssh#']")];
-    const hash = location.hash || "#ssh-access";
-    for (const link of links) {
-      if (new URL(link.href).hash === hash) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    }
-  }
-  syncSettingsAnchor();
-  window.addEventListener("hashchange", syncSettingsAnchor, { signal });
-
   const inboxCount = document.querySelector<HTMLElement>("[data-inbox-count]");
   if (inboxCount) {
     let refreshing = false;
@@ -362,11 +351,6 @@ export function mountShell(signal: AbortSignal) {
   document.querySelector('.logout-form')?.addEventListener('submit', () => {
     try { for (const key of Object.keys(sessionStorage)) if (key.startsWith('moonhub.draft:')) sessionStorage.removeItem(key); } catch { /* Private browsing may disallow storage. */ }
   }, { signal });
-  for (const detail of document.querySelectorAll<HTMLDetailsElement>('[data-mobile-details]')) {
-    const compact = matchMedia('(max-width: 700px)');
-    if (compact.matches) detail.open = false;
-    compact.addEventListener('change', () => { detail.open = !compact.matches; }, { signal });
-  }
 
 }
 

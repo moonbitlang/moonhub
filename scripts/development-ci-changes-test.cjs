@@ -117,7 +117,10 @@ test('source areas select only their related jobs', () => {
   assert.deepEqual(classifyChangedFiles(['js/src/app.ts']), {
     linux: false, postgres: false, frontend: true, windows: false, mooncakes: false,
   });
-  assert.deepEqual(classifyChangedFiles(['database/postgres.mbt']), {
+  assert.deepEqual(classifyChangedFiles(['moonhub_server/database/postgres.mbt']), {
+    linux: true, postgres: true, frontend: false, windows: false, mooncakes: false,
+  });
+  assert.deepEqual(classifyChangedFiles(['deploy/production-readiness.cjs']), {
     linux: true, postgres: true, frontend: false, windows: false, mooncakes: false,
   });
   assert.deepEqual(classifyChangedFiles(['deploy/production.sh']), {
@@ -126,8 +129,14 @@ test('source areas select only their related jobs', () => {
   assert.deepEqual(classifyChangedFiles(['docs/github-ci.md']), {
     linux: false, postgres: false, frontend: false, windows: false, mooncakes: false,
   });
-  assert.deepEqual(classifyChangedFiles(['web/views/repositories/list.mbt']), {
+  assert.deepEqual(classifyChangedFiles(['moonhub_server/web/views/repositories/list.mbt']), {
     linux: true, postgres: false, frontend: true, windows: false, mooncakes: false,
+  });
+  assert.deepEqual(classifyChangedFiles(['moonhub_server/pipeline/runtime/display.mbt']), {
+    linux: true, postgres: false, frontend: true, windows: false, mooncakes: false,
+  });
+  assert.deepEqual(classifyChangedFiles(['deploy/base.Dockerfile']), {
+    linux: true, postgres: true, frontend: true, windows: true, mooncakes: true,
   });
   assert.deepEqual(classifyChangedFiles(['scripts/development-ci-changes-test.cjs']), {
     linux: true, postgres: false, frontend: false, windows: false, mooncakes: false,

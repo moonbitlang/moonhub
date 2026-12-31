@@ -30,7 +30,13 @@ pub fn normalize_email(String) -> String
 
 pub fn parse_repo_name(StringView) -> RepoId raise
 
+pub fn parse_ssh_endpoint(String, String) -> (String, UInt16) raise AppError
+
+pub fn parse_ssh_port(String) -> UInt16?
+
 pub fn parse_transport_repo(String) -> RepoId raise
+
+pub fn preview_ssh_clone_url(String, String) -> String
 
 pub fn public_merge_block_reason(String) -> String
 
@@ -59,6 +65,8 @@ pub fn valid_repo_owner(String) -> Bool
 pub fn valid_repo_path(String) -> Bool
 
 pub fn valid_segment(String) -> Bool
+
+pub fn valid_ssh_host(String) -> Bool
 
 pub fn valid_team_invite_role(String) -> Bool
 

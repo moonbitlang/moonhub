@@ -1,3 +1,5 @@
+import { previewSshCloneUrl } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
+
 export function mountRepoClone(signal: AbortSignal) {
   for (const details of document.querySelectorAll<HTMLDetailsElement>("details.repo-clone")) {
     const summary = details.querySelector<HTMLElement>("summary")!;
@@ -61,14 +63,7 @@ export function mountRepoClone(signal: AbortSignal) {
     const port = form.elements.namedItem("port") as HTMLInputElement;
     const preview = form.querySelector<HTMLOutputElement>("[data-ssh-address-preview]")!;
     form.addEventListener("input", () => {
-      const value = host.value.trim();
-      if (!value) { preview.textContent = "Not configured"; return; }
-      try {
-        if (/[\s/@?#%\\]/.test(value) || !/^\d{1,5}$/.test(port.value) || +port.value < 1 || +port.value > 65535) throw new Error();
-        const authority = value.includes(":") && !value.startsWith("[") ? `[${value}]` : value;
-        const url = new URL(`ssh://git@${authority}:${port.value}/team/repository.git`);
-        preview.textContent = url.href;
-      } catch { preview.textContent = "Invalid SSH endpoint"; }
+      preview.textContent = previewSshCloneUrl(host.value, port.value);
     }, { signal });
   }
 

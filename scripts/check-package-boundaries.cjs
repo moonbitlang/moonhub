@@ -94,7 +94,6 @@ const packageRules = {
       database: ['domain', 'mail', 'repository'],
       'database/webhooks': ['database'],
       'database/repository': ['repository/model', 'gitops/model', 'database'],
-      diff: [],
       'diff/compute': ['diff/protocol'],
       git_transport: ['collaboration', 'database', 'domain', 'identity', 'repository'],
       gitops: ['gitops/model', 'filelock', 'domain', 'diff/protocol'],

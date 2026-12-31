@@ -22,49 +22,7 @@ pub fn SshEndpoint::from_fields(
   raw_host : String,
   raw_port : String,
 ) -> SshEndpoint raise {
-  let host = raw_host.trim().to_owned().to_lower()
-  let port_text = raw_port.trim().to_owned()
-  guard port_text.length() <= 5 && @config.parse_port(port_text) is Some(port) else {
-    raise @domain.BadRequest(message="SSH port must be between 1 and 65535")
-  }
-  let host = if host.has_prefix("[") && host.has_suffix("]") {
-    host[1:host.length() - 1].to_owned()
-  } else {
-    host
-  }
-  guard !host.is_empty() && !host.contains("%") else {
-    raise @domain.BadRequest(message="enter a hostname or IP address")
-  }
-  let host = if host.contains(":") {
-    let address = @socket.Addr::parse("[\{host}]:1") catch {
-      _ => raise @domain.BadRequest(message="invalid IPv6 address")
-    }
-    let canonical = address.to_string()
-    guard address.is_ipv6() else {
-      raise @domain.BadRequest(message="invalid IPv6 address")
-    }
-    canonical[1:canonical.length() - 3].to_owned()
-  } else {
-    guard valid_ssh_host(host) else {
-      raise @domain.BadRequest(
-        message="enter a hostname or IP address, without a scheme or path",
-      )
-    }
-    let numeric = host.iter().all(ch => ch.is_ascii_digit() || ch == '.')
-    if numeric {
-      let address = @socket.Addr::parse("\{host}:1") catch {
-        _ => raise @domain.BadRequest(message="invalid IPv4 address")
-      }
-      address.to_string().strip_suffix(":1").unwrap().to_owned()
-    } else {
-      host
-    }
-  }
-  guard host != "0.0.0.0" && host != "::" else {
-    raise @domain.BadRequest(
-      message="use a reachable SSH host, not a wildcard listen address",
-    )
-  }
+  let (host, port) = @domain.parse_ssh_endpoint(raw_host, raw_port)
   { host, port, }
 }
 

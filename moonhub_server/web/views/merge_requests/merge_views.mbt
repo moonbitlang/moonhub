@@ -219,7 +219,7 @@ fn render_merge_list(
           ">\{value} <span class=\"pr-tab-count\">\{count.to_string()}</span></a>"
       }
       b <+
-        "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search</span><input type=\"search\" data-page-search placeholder=\"Title, number, or branch\" name=\"q\" value=\"\{query}\" maxlength=\"200\"></label><label class=\"field\"><span>View</span><select name=\"mine\">"
+        "</nav><form class=\"list-filters\" method=\"get\"><input type=\"hidden\" name=\"status\" value=\"\{status}\"><label class=\"field\"><span>Search</span><input type=\"search\" placeholder=\"Title, number, or branch\" name=\"q\" value=\"\{query}\" maxlength=\"200\"></label><label class=\"field\"><span>View</span><select name=\"mine\">"
       for
         (key, label) in [
           ("all", "All pull requests"),
