@@ -8,6 +8,12 @@ struct FileLock {
 }
 
 ///|
+const INITIAL_POLL_MS : Int32 = 1
+
+///|
+const MAX_POLL_MS : Int32 = 10
+
+///|
 /// Take ownership of an open file and wait for its lock. On failure, timeout or
 /// cancellation, release any acquired lock and close the file. The caller must
 /// not use the file after passing it here, including through aliases.
@@ -18,11 +24,28 @@ pub async fn acquire(
 ) -> FileLock {
   let lock = { file, held: false, closed: false, }
   errdefer lock.close()
+  // Respect an already-cancelled task before taking the lock.
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  // Poll non-blocking try_lock instead of cancelling a blocking worker-thread
+  // flock(): the pinned native runtime's `moonbit_rt_cancel_worker` writes
+  // `Cancelling` non-atomically over a concurrent worker transition to
+  // `Waiting`, which drops the completion event and hangs Linux `sigwait`.
+  // Polling also avoids pinning worker threads during contended waits.
   async fn take_lock() -> Unit {
-    file.lock(mode)
-    // Record ownership before leaving with_timeout: its scope may still raise
-    // after this callback succeeds, in which case errdefer must also unlock.
-    lock.held = true
+    for delay_ms = INITIAL_POLL_MS {
+      if file.try_lock(mode) {
+        // Record ownership before leaving with_timeout: its scope may still
+        // raise after this callback succeeds, in which case errdefer must also
+        // unlock.
+        lock.held = true
+        return
+      }
+      @async.sleep(delay_ms)
+      let next_delay = delay_ms * 2
+      continue if next_delay < MAX_POLL_MS { next_delay } else { MAX_POLL_MS }
+    }
   }
   match timeout_ms {
     Some(ms) => @async.with_timeout(ms, take_lock)

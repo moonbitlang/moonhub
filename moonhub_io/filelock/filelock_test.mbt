@@ -74,6 +74,37 @@ async test "timeout closes the waiter without releasing the holder" {
 }
 
 ///|
+async test "contended acquisition wakes when the holder releases" {
+  let root = @fs.tmpdir(prefix="moonhub-filelock-")
+  defer @fs.rmdir(root, recursive=true)
+  let path = "\{root}/control.lock"
+  let holder = @filelock.acquire(
+    @fs.open(path, mode=ReadWrite, create_mode=CreateNew),
+  )
+  defer holder.close()
+  let acquired = Ref(false)
+  @async.with_task_group(group => {
+    let waiter = group.spawn(() => {
+      let lock = @filelock.acquire(
+        @fs.open(path, mode=ReadWrite),
+        timeout_ms=1000,
+      )
+      defer lock.close()
+      acquired.val = true
+    })
+    @async.sleep(15)
+    assert_false(acquired.val)
+    holder.close()
+    waiter.wait()
+  })
+  assert_true(acquired.val)
+  guard @filelock.try_acquire(@fs.open(path, mode=ReadWrite)) is Some(next) else {
+    fail("waiter did not release its lock after waking")
+  }
+  next.close()
+}
+
+///|
 async test "cancelled acquisitions close their files and leave the holder locked" {
   let root = @fs.tmpdir(prefix="moonhub-filelock-")
   defer @fs.rmdir(root, recursive=true)
