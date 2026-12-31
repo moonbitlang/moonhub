@@ -174,6 +174,10 @@ async test "implicit source archive preserves pinned substitutions across reruns
       ]),
       "",
     )
+    let stored = @gitops.merge_git(dir, ["rev-parse", archived])
+      .trim()
+      .to_owned()
+    ignore(@gitops.run_git(dir, ["replace", stored, modules_blob]))
     ignore(@gitops.merge_git(dir, ["tag", "-d", "v1.2.3"]))
     ignore(@gitops.merge_git(dir, ["tag", "v2.0.0", sha]))
     let id = @runtime.parse_attempt_id(

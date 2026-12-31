@@ -80,9 +80,9 @@ pub async fn maintain_browse_indexes(String, pack_refs_threshold? : Int32, force
 
 pub async fn matches_test_merge(String, Revision, String) -> Bool
 
-pub async fn merge_git(String, Array[String], input? : String) -> String
+pub async fn merge_git(String, Array[String], object_mode? : GitObjectMode, input? : String) -> String
 
-pub async fn merge_git_command(String, Array[String], input? : String, limit? : Int32, author? : GitIdentity, committer? : GitIdentity, author_date? : String, stdout_only? : Bool, strict_utf8? : Bool, limit_error? : Error) -> (Int32, String)
+pub async fn merge_git_command(String, Array[String], object_mode? : GitObjectMode, input? : String, limit? : Int32, author? : GitIdentity, committer? : GitIdentity, author_date? : String, stdout_only? : Bool, strict_utf8? : Bool, limit_error? : Error) -> (Int32, String)
 
 pub async fn merged_tree(String, Revision) -> String
 
@@ -211,11 +211,11 @@ pub struct DiffExecutor {
   // private fields
 }
 pub fn DiffExecutor::attach_pool(Self, @async.TaskGroup[Unit]) -> Unit
-pub async fn DiffExecutor::changed_file_count(Self, String, String, String) -> Int32
+pub async fn DiffExecutor::changed_file_count(Self, String, String, String, object_mode? : GitObjectMode) -> Int32
 pub fn DiffExecutor::close_pool(Self) -> Unit
 pub async fn DiffExecutor::execute(Self, String, async () -> @moonhub_diff_protocol.Request) -> @moonhub_diff_protocol.Document
 pub async fn DiffExecutor::file(Self, String, @moonhub_diff_protocol.DiffManifest, String, @moonhub_diff_protocol.Options, object_mode? : GitObjectMode) -> @moonhub_diff_protocol.FileDiff
-pub async fn DiffExecutor::locate_anchor(Self, String, @model.DiffAnchor) -> (@moonhub_diff_protocol.DiffManifest, String)?
+pub async fn DiffExecutor::locate_anchor(Self, String, @model.DiffAnchor, object_mode? : GitObjectMode) -> (@moonhub_diff_protocol.DiffManifest, String)?
 pub async fn DiffExecutor::manifest(Self, String, String, String, page? : Int32, object_mode? : GitObjectMode) -> @moonhub_diff_protocol.DiffManifest
 pub fn DiffExecutor::new(worker? : String, concurrency? : Int32, deadline_ms? : Int32, observe? : (@json.Json) -> Unit, cache_limit_bytes? : Int64) -> Self raise
 pub async fn DiffExecutor::patch_summary(Self, String, String, String, object_mode~ : GitObjectMode) -> @moonhub_diff_protocol.DiffSummary

@@ -72,6 +72,7 @@ pub async fn create_commit(
 async fn merge_git_bytes(
   git_dir : String,
   args : Array[String],
+  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
@@ -113,6 +114,7 @@ async fn merge_git_bytes(
             [
               "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false", ..args,
             ],
+            object_mode~,
           ),
           inherit_env=false,
           extra_env=environment,
@@ -152,6 +154,7 @@ async fn merge_git_bytes(
 pub async fn merge_git_command(
   git_dir : String,
   args : Array[String],
+  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
@@ -164,6 +167,7 @@ pub async fn merge_git_command(
   let (code, bytes) = merge_git_bytes(
     git_dir,
     args,
+    object_mode~,
     input~,
     limit~,
     author~,
@@ -253,9 +257,10 @@ pub async fn batch_read_utf8_blobs(
 pub async fn merge_git(
   git_dir : String,
   args : Array[String],
+  object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
 ) -> String {
-  let (code, output) = merge_git_command(git_dir, args, input~)
+  let (code, output) = merge_git_command(git_dir, args, object_mode~, input~)
   guard code == 0 else {
     raise InternalFailure(details="Git operation failed: \{output}")
   }
@@ -474,7 +479,7 @@ pub async fn compare_if_unique(
   }
   let (code, bases) = merge_git_command(
     git_dir,
-    ["--no-replace-objects", "merge-base", "--all", target_sha, source_sha],
+    ["merge-base", "--all", target_sha, source_sha],
     stdout_only=true,
   )
   if code == 1 {
@@ -605,6 +610,7 @@ async fn revision_commit_metadata(
       "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--pretty=tformat:%H%x00%s%x00%an%x00%ae%x00%cn%x00%ce%x00%cd",
       ..selection, "--",
     ],
+    object_mode=RawObjects,
   )
   let rows = @async.with_timeout(
     60000,
@@ -632,7 +638,7 @@ async fn revision_commit_metadata(
 // A Git failure must never be interpreted as a negative ancestry result.
 pub async fn is_ancestor(dir : String, ancestor : String, tip : String) -> Bool {
   let (code, output) = merge_git_command(dir, [
-    "--no-replace-objects", "merge-base", "--is-ancestor", ancestor, tip,
+    "merge-base", "--is-ancestor", ancestor, tip,
   ])
   match code {
     0 => true
@@ -745,12 +751,12 @@ pub async fn revision_commits(
             [
               "-c",
               "core.commitGraph=false",
-              "--no-replace-objects",
               "rev-list",
               "--date-order",
               "--reverse",
               ..review_commits(revision),
             ],
+            object_mode=RawObjects,
           ),
           inherit_env=false,
           extra_env={
@@ -819,7 +825,7 @@ pub async fn revision_commit_count(
 ) -> Int64 {
   let count = merge_git(
     git_dir,
-    ["--no-replace-objects", "rev-list", "--count", ..review_commits(revision)],
+    ["rev-list", "--count", ..review_commits(revision)],
   )
   @string.parse_int64(count.trim().to_owned())
 }
@@ -922,7 +928,7 @@ pub async fn matches_test_merge(
   }
   let (status, raw) = merge_git_command(
     git_dir,
-    ["--no-replace-objects", "cat-file", "--batch=%(objecttype)"],
+    ["cat-file", "--batch=%(objecttype)"],
     input=sha + "\n",
     stdout_only=true,
   )

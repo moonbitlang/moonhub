@@ -14,9 +14,7 @@ pub async fn review_ancestry(
 ) -> ReviewAncestry? {
   let types = merge_git(
     dir,
-    [
-      "--no-replace-objects", "cat-file", "--batch-check=%(objectname) %(objecttype)",
-    ],
+    ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
     input="\{base}\n\{head}\n",
   )
   if types != "\{base} commit\n\{head} commit\n" {
@@ -47,7 +45,6 @@ async fn ReviewAncestry::probe(
   let output = merge_git(
     self.dir,
     [
-      "--no-replace-objects",
       "rev-list",
       "--ancestry-path",
       "--max-count=4097",

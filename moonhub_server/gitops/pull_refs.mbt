@@ -206,9 +206,7 @@ pub async fn reconcile_pull_archive(
   if !names.is_empty() {
     let (code, output) = merge_git_command(
       git_dir,
-      [
-        "--no-replace-objects", "cat-file", "--batch-check=%(objectname) %(objecttype)",
-      ],
+      ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
       input=names.join("\n") + "\n",
       limit=67108864,
     )
@@ -362,7 +360,7 @@ pub async fn confirm_force_push(
   }
   let result = @async.with_timeout_opt(250, () => {
     let (code, _) = merge_git_command(git_dir, [
-      "--no-replace-objects", "merge-base", "--is-ancestor", before, after,
+      "merge-base", "--is-ancestor", before, after,
     ])
     code == 1
   }) catch {

@@ -382,3 +382,28 @@ async test "import rejects symbolic refs and occupied destinations atomically" {
     assert_eq(run_git(dir, ["show-ref"]), before)
   })
 }
+
+///|
+async test "review metadata, fingerprint and merge tree use raw imported objects" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let base = branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(dir, "topic", base, "actual")
+    let revision = compare_branches(dir, "topic", "master")
+    let fingerprint = review_diff_hash(dir, revision).unwrap()
+    let tree = run_git(dir, ["rev-parse", head + "^{tree}"]).trim().to_owned()
+    ignore(run_git(dir, ["replace", head, base]))
+    prepare_import_refs(dir, archive=true)
+    let diff = ["diff", base, head]
+    assert_eq(merge_git(dir, diff, object_mode=RespectReplacements), "")
+    assert_true(merge_git(dir, diff).contains("+actual"))
+    assert_eq(review_diff_hash(dir, revision), Some(fingerprint))
+    assert_eq(merged_tree(dir, revision), tree)
+    assert_eq(
+      revision_commits(dir, revision, 1L)[0].subject,
+      "Update topic: actual",
+    )
+    let selected = revision_comparison(dir, revision, Some(head))
+    assert_eq(selected.base_sha, base)
+    assert_eq(selected.commit.unwrap().subject, "Update topic: actual")
+  })
+}

@@ -28,7 +28,7 @@ pub async fn prepare_import_refs(dir : String, archive~ : Bool) -> Unit {
   let (code, output) = merge_git_command(
     dir,
     [
-      "--no-replace-objects", "for-each-ref", "--format=%(refname) %(objectname) %(objecttype) %(symref)",
+      "for-each-ref", "--format=%(refname) %(objectname) %(objecttype) %(symref)",
       "refs/pull", "refs/moonhub",
     ],
     strict_utf8=true,
