@@ -1161,7 +1161,7 @@ test('one-sided line selection keeps original coordinates and opens saved discus
 
 
 test('narrow commit view keeps change controls visible and restores account navigation at the top', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   await commitPage(page);
   const header = page.locator('.site-header');

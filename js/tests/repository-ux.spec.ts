@@ -1096,10 +1096,11 @@ test('navigation drawer, PR header/list, headings, toolbar, commits, filters and
     expect(Math.abs(open.x - closed.x), `drawer trigger x @${width}`).toBeLessThanOrEqual(1);
     expectAligned(open, closed, `drawer trigger y @${width}`);
     const brand = drawer.locator('> .brand');
+    const brandLabel = brand.locator('> span').last();
     await expect(brand.locator('.brand-mark [data-icon="moon"]')).toBeVisible();
-    await expect(brand.locator('.brand-label')).toHaveText('moonhub');
+    await expect(brandLabel).toHaveText('moonhub');
     expectAligned((await brand.locator('.brand-mark').boundingBox())!, open, `drawer mark @${width}`);
-    expectAligned((await brand.locator('.brand-label').boundingBox())!, open, `drawer label @${width}`);
+    expectAligned((await brandLabel.boundingBox())!, open, `drawer label @${width}`);
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     const afterEscape = (await trigger.boundingBox())!;
