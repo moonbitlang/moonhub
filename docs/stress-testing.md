@@ -38,14 +38,14 @@ Set `MOONHUB_REPOSITORY_MAINTENANCE=false` to disable automatic background `comm
 | Mixed concurrency `c=16` (10 s, incl. `llvm-project`) | 104.5 req/s (p95 266 ms) | **264.5 req/s (p95 99 ms)** | **2.53x throughput, 2.7x p95** |
 | Peak server RSS (`c=16`, 0 errors) | 111.0 MB | **111.2 MB** | Bounded |
 
-## Commit / PR / CLI Replay Stress Testing
+## Commit / PR / CLI / Team Replay Stress Testing
 
-`scripts/stress-replay.mjs` replays a consecutive first-parent commit window from a bare repo (preserving full history via local hardlinked mirror) or a synthetic repo through Smart HTTP `git push`, `moonhub` CLI / REST API MR creation, structured MoonDiff, comments, merge execution, and concurrent background reads.
+Heavy commit, PR, CLI, team/org, and merge-queue replay workloads (plus shared Trace JSONL extraction, multi-seed DST, and RFC 0004 acceptance reports) live in the companion repository `moonbitlang/moonhub-replay`, while `scripts/stress-bench.mjs` stays here for the weekly synthetic GitHub Actions gate and exports the reusable server harness.
 
 ```bash
 moon -C moonhub build --target native --release --strip --deny-warn cmd/moonhub
-node scripts/stress-replay.mjs --repo /data/stress-repos/bench/llvm-project.git --commits 30 --mode pr --driver mixed --bg-readers 4
-node scripts/stress-replay.mjs --repo /data/stress-repos/bench/llvm-project.git --commits 30 --mode push --driver api --bg-readers 4
+node ../moonhub-replay/runner/stress-replay.mjs --moonhub-dir . --repo /data/stress-repos/bench/llvm-project.git --commits 30 --mode pr --driver mixed --bg-readers 4
+node ../moonhub-replay/runner/stress-replay.mjs --moonhub-dir . --synthetic --mode team --team-size 120 --commits 4 --open-prs 4 --concurrency 2 --merge-queue --driver mixed --bg-readers 2 --assert-budgets
 ```
 
 Reference 30-commit PR + CLI/API replay results (12-core Apple Silicon, `driver=mixed`, `bg-readers=4`, 0 errors across all 150 replayed commits):

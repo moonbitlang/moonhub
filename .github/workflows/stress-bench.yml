@@ -47,7 +47,6 @@ jobs:
           moon update && node scripts/resolve-dependencies.cjs
           npm ci --prefix js --no-audit --no-fund && npm run build --prefix js
           moon -C moonhub_server build --target native --release --strip --deny-warn . cmd/moonhub-diff-worker
-          moon -C moonhub build --target native --release --strip --deny-warn cmd/moonhub
       - name: Start disposable PostgreSQL and run stress benchmarks
         env:
           CONCURRENCY: ${{ inputs.concurrency || '4,8' }}
@@ -60,15 +59,7 @@ jobs:
           [ "$ASSERT_BUDGETS" = "true" ] && args+=(--assert-budgets)
           set +e; node "${args[@]}"; status=$?; set -e
           [ -f "$RUNNER_TEMP/stress-summary.md" ] && cat "$RUNNER_TEMP/stress-summary.md" >> "$GITHUB_STEP_SUMMARY"
-          replay_args=(scripts/stress-replay.mjs --synthetic --commits 8 --mode pr --driver mixed --bg-readers 2 --output-json "$RUNNER_TEMP/replay-results.json" --output-md "$RUNNER_TEMP/replay-summary.md")
-          [ "$ASSERT_BUDGETS" = "true" ] && replay_args+=(--assert-budgets)
-          set +e; node "${replay_args[@]}"; replay_status=$?; set -e
-          [ -f "$RUNNER_TEMP/replay-summary.md" ] && cat "$RUNNER_TEMP/replay-summary.md" >> "$GITHUB_STEP_SUMMARY"
-          team_args=(scripts/stress-replay.mjs --synthetic --commits 4 --mode team --team-size 120 --concurrency 2 --open-prs 4 --merge-queue --driver mixed --bg-readers 2 --output-json "$RUNNER_TEMP/team-replay-results.json" --output-md "$RUNNER_TEMP/team-replay-summary.md")
-          [ "$ASSERT_BUDGETS" = "true" ] && team_args+=(--assert-budgets)
-          set +e; node "${team_args[@]}"; team_status=$?; set -e
-          [ -f "$RUNNER_TEMP/team-replay-summary.md" ] && cat "$RUNNER_TEMP/team-replay-summary.md" >> "$GITHUB_STEP_SUMMARY"
-          [ "$status" -eq 0 ] && [ "$replay_status" -eq 0 ] && exit "$team_status" || exit 1
+          exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -76,8 +67,4 @@ jobs:
           path: |
             ${{ runner.temp }}/stress-results.json
             ${{ runner.temp }}/stress-summary.md
-            ${{ runner.temp }}/replay-results.json
-            ${{ runner.temp }}/replay-summary.md
-            ${{ runner.temp }}/team-replay-results.json
-            ${{ runner.temp }}/team-replay-summary.md
           retention-days: 30

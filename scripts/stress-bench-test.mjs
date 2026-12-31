@@ -10,7 +10,6 @@ import {
   parseCliArgs,
   percentile,
 } from './stress-bench.mjs';
-import { DEFAULT_REPLAY_BUDGETS, evaluateReplayBudgets, formatReplayMarkdown, parseReplayArgs, parseRustBorsSubject, sanitizeNameKey, sanitizeText, summarizeSamples } from './stress-replay.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -81,45 +80,4 @@ test('stress-bench workflow runs on schedule/dispatch with pinned actions and bu
   assert.match(wf, /actions\/setup-node@[a-f0-9]{40}/);
   assert.match(wf, /actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(wf, /scripts\/stress-bench\.mjs[\s\S]*--compare-maintenance[\s\S]*--assert-budgets/);
-  assert.match(wf, /scripts\/stress-replay\.mjs[\s\S]*--synthetic[\s\S]*--driver mixed[\s\S]*--assert-budgets/);
-  assert.match(wf, /scripts\/stress-replay\.mjs[\s\S]*--mode team[\s\S]*--merge-queue[\s\S]*--assert-budgets/);
-});
-
-test('stress-replay arg parser, text sanitizer, stats, budgets, and markdown report', () => {
-  const pick = a => [a.synthetic, a.commits, a.mode, a.driver, a.bgReaders, a.maintenance, a.assertBudgets];
-  assert.deepEqual(pick(parseReplayArgs([])), [true, 20, 'pr', 'cli', 4, true, false]);
-  assert.deepEqual(pick(parseReplayArgs(['--repo', '/data/llvm-project.git', '--commits', '50', '--mode', 'push', '--driver', 'mixed', '--bg-readers', '0', '--maintenance', 'false', '--assert-budgets'])), [false, 50, 'push', 'mixed', 0, false, true]);
-  for (const [args, re] of [[['--mode', 'bad'], /pr, push, or team/], [['--driver', 'ssh'], /cli, api, or mixed/], [['--commits', '0'], /positive integer/], [['--maintenance', 'maybe'], /true or false/]])
-    assert.throws(() => parseReplayArgs(args), re);
-  const teamArgs = parseReplayArgs(['--synthetic', '--mode', 'team', '--team-size', '120', '--concurrency', '4', '--open-prs', '6', '--merge-queue']);
-  assert.deepEqual([teamArgs.mode, teamArgs.teamSize, teamArgs.concurrency, teamArgs.openPrs, teamArgs.mergeQueue], ['team', 120, 4, 6, true]);
-  assert.deepEqual(parseRustBorsSubject('Auto merge of #166099 - TTyChud:fix-151964-ice, r=jackh726'), { prNumber: '166099', author: 'TTyChud', branch: 'fix-151964-ice', reviewer: 'jackh726' });
-  assert.equal(parseRustBorsSubject('Normal LLVM commit'), null);
-  const used = new Set();
-  assert.equal(sanitizeNameKey('Esteban Küber', used), 'esteban-ku-ber');
-  assert.equal(sanitizeNameKey('Esteban Küber', used), 'esteban-ku-ber-2');
-  assert.equal(sanitizeNameKey('api', used), 'dev-api');
-  assert.equal(sanitizeText('  hi\x00there\x07  ', 20), 'hi there');
-  assert.equal(sanitizeText('', 20, 'fallback'), 'fallback');
-  assert.equal(sanitizeText('abcdef', 4), 'abcd');
-  assert.deepEqual(summarizeSamples([10, 30, 20, 40, 50]), { count: 5, p50: 30, p95: 50, max: 50, avg: 30 });
-  const sample = {
-    repoName: 'llvm-project', mode: 'pr', driver: 'mixed', maintenance: true, bgReaders: 4, planned: 2, replayed: 2, failed: 0, totalMs: 5200,
-    rss: { initialMb: 18, peakMb: 132, finalMb: 120 }, gitBefore: { packs: 1, loose: 0, graphLayers: 1 }, gitAfter: { packs: 2, loose: 8, graphLayers: 2 },
-    stages: { git_push: { count: 2, p50: 85, p95: 90, max: 90, avg: 87.5 }, mr_create: { count: 2, p50: 60, p95: 80, max: 80, avg: 70 }, mr_merge_wait: { count: 2, p50: 120, p95: 180, max: 180, avg: 150 } },
-    bgRead: { requests: 400, rps: 76.9, p50: 12, p95: 45, p99: 60, max: 80, statusCounts: { 200: 400 }, cancelledDownloads: 12, postChurnDownloadStatus: 200 },
-    commits: [{ index: 1, driver: 'cli', sha: 'a'.repeat(40), filesChanged: 5, pushMs: 85, createMs: 25, diffManifestMs: 14, diffFileMs: 18, mergeWaitMs: 150, totalMs: 320, subject: 'Fix | Sema' }],
-    errors: [],
-  };
-  const pass = evaluateReplayBudgets(sample);
-  assert.equal(pass.ok, true, pass.failures.join('\n'));
-  const md = formatReplayMarkdown(sample, pass);
-  assert.match(md, /llvm-project[\s\S]*git_push[\s\S]*Concurrent Background Read Traffic[\s\S]*Fix \\\| Sema[\s\S]*Replay Performance Budgets \(PASS\)/);
-  const bad = structuredClone(sample);
-  bad.failed = 1; bad.bgRead.statusCounts['500'] = 2; bad.bgRead.postChurnDownloadStatus = 503; bad.rss.peakMb = DEFAULT_REPLAY_BUDGETS.maxPeakServerRssMb + 1;
-  bad.stages.mr_create.p95 = DEFAULT_REPLAY_BUDGETS.maxMrCreateP95Ms + 1; bad.stages.mr_merge_wait.p95 = DEFAULT_REPLAY_BUDGETS.maxMrMergeWaitP95Ms + 1;
-  const fail = evaluateReplayBudgets(bad);
-  assert.equal(fail.ok, false);
-  for (const k of ['failed_commits', 'bg_read_errors', 'bg_post_churn_download_status', 'peak_server_rss_mb', 'mr_create.p95_ms', 'mr_merge_wait.p95_ms'])
-    assert.ok(fail.failures.some(f => f.includes(k)), k);
 });
