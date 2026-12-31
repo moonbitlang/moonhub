@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 CLANG = os.environ.get("MOONHUB_PARALLEL_CC_BIN", "clang")
@@ -69,6 +70,8 @@ def split_moonbit_c(src_path):
         return None
 
     preamble = []
+    globals_hdr = []
+    globals_def = []
     i = 0
     while i < preamble_end:
         l = lines[i]
@@ -87,14 +90,19 @@ def split_moonbit_c(src_path):
             and not l.startswith("static ")
             and not l.startswith("extern ")
         ):
-            preamble.append("static inline " + l)
+            s = i
+            brace = l.count("{") - l.count("}")
+            while i + 1 < preamble_end and not (brace == 0 and lines[i] == "}\n"):
+                i += 1
+                brace += lines[i].count("{") - lines[i].count("}")
+            blk = "".join(lines[s : i + 1])
+            preamble.append(l.split("{", 1)[0].rstrip() + ";\n")
+            globals_def.append(blk)
             i += 1
             continue
         preamble.append(l)
         i += 1
 
-    globals_hdr = []
-    globals_def = []
     funcs = []
     anon_id = 0
     in_funcs = False
@@ -190,10 +198,13 @@ def main():
     if shards_n < 2 or not os.path.isfile(src_path) or os.path.getsize(src_path) < MIN_BYTES:
         fallback(argv)
 
+    t0 = time.time()
+    src_bytes = os.path.getsize(src_path)
     split = split_moonbit_c(src_path)
     if split is None:
         fallback(argv)
     preamble, globals_hdr, globals_def, funcs = split
+    t_split = time.time()
 
     with tempfile.TemporaryDirectory(prefix="moonhub-pcc-") as tmp:
         hdr_path = os.path.join(tmp, "common.h")
@@ -210,6 +221,7 @@ def main():
         if pch_res.returncode != 0:
             sys.stderr.write(pch_res.stderr)
             sys.exit(pch_res.returncode)
+        t_pch = time.time()
 
         # Balance superlinear optimization cost across shards via LPT on len**1.5.
         bins = [[] for _ in range(shards_n)]
@@ -250,6 +262,7 @@ def main():
                 sys.stderr.write(err)
             if rc != 0:
                 sys.exit(rc)
+        t_cc = time.time()
 
         out_dir = os.path.dirname(os.path.abspath(out_path))
         if out_dir:
@@ -262,6 +275,11 @@ def main():
         if ld_res.returncode != 0:
             sys.stderr.write(ld_res.stderr)
             sys.exit(ld_res.returncode)
+        t_ld = time.time()
+        sys.stderr.write(
+            f"[parallel-clang] {os.path.basename(src_path)} ({src_bytes / 1048576:.1f} MB, {len(funcs)} funcs, {shards_n} shards): "
+            f"split={t_split - t0:.1f}s pch={t_pch - t_split:.1f}s cc={t_cc - t_pch:.1f}s ld={t_ld - t_cc:.1f}s total={t_ld - t0:.1f}s\n"
+        )
 
 
 if __name__ == "__main__":
