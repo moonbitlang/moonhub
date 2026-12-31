@@ -70,8 +70,8 @@ async test "profile updates reject empty oversized or tokenless submissions" {
         ("display_name=%20%20", "display name is required"),
         ("display_name=a%0Ab", "display name cannot contain control characters"),
         (
-          "display_name=\{"a".repeat(101)}",
-          "display name must be 100 characters or fewer",
+          "display_name=\{"a".repeat(121)}",
+          "display name must be 120 characters or fewer",
         ),
       ] {
       let (response, response_body) = @http_test.http_post_path_with_cookie(
@@ -101,6 +101,17 @@ async test "profile updates reject empty oversized or tokenless submissions" {
     assert_eq(
       @identity.get_team_by_name_key(pool, "alice").unwrap().display_name,
       "Alice",
+    )
+    let (max_len_ok, _) = @http_test.http_post_path_with_cookie(
+      port,
+      "/-/settings/profile",
+      "csrf_token=\{token}&display_name=\{"a".repeat(120)}",
+      alice,
+    )
+    assert_eq(max_len_ok.code, 303)
+    assert_eq(
+      @identity.active_user_by_name(pool, "alice").display_name,
+      "a".repeat(120),
     )
   })
 }

@@ -1,6 +1,14 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { appendFileSync } = require('node:fs');
+const { dependencies, modules } = require('./workspace-modules.cjs');
+
+const runnerModuleKeys = new Set(['runner']);
+for (const key of runnerModuleKeys) {
+  for (const dep of dependencies[key] || []) runnerModuleKeys.add(dep);
+}
+const runnerModuleDirs = [...runnerModuleKeys].map(key => modules[key].directory);
+const runnerModulesPattern = new RegExp(`^(?:${runnerModuleDirs.join('|')})\\/`);
 
 const commitPattern = /^[0-9a-f]{40}$/;
 const releasePattern = /^moonhub-release-([0-9a-f]{40})$/;
@@ -11,7 +19,7 @@ const sharedRunnerPaths = [
   /^deploy\/production_runner_release\.py$/,
   /^deploy\/production-runner-state\.cjs$/,
   /^moon\.work$/,
-  /^moonhub_(?:runner|runner_runtime|runner_protocol|shared_types|io)\//,
+  runnerModulesPattern,
   /^scripts\/(?:resolve-dependencies|workspace-modules)\.cjs$/,
   /^\.github\/workflows\/ci\.yml$/,
 ];
@@ -25,15 +33,12 @@ const linuxRunnerPaths = [
   /^js\/package(?:-lock)?\.json$/,
   /^moonhub_server\/storage\/s3\/package(?:-lock)?\.json$/,
   /^\.dockerignore$/,
-,
 ];
 const windowsRunnerPaths = [/^deploy\/windows\//, /^scripts\/build-windows-runner\.ps1$/];
 const runnerImageOnlyPaths = [
   /^deploy\/(?:ubuntu|windows)\//,
   /^deploy\/(?:runner_release|production_runner_release|runner_release_cleanup)\.py$/,
-  /^deploy\/runner_release\.py$/,
   /^deploy\/production-runner-state\.cjs$/,
-  /^deploy\/package-linux-runner-release\.sh$/,
   /^deploy\/package-linux-runner-release\.sh$/,
   /^scripts\/build-windows-runner\.ps1$/,
 ];

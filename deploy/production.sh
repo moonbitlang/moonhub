@@ -248,7 +248,7 @@ install_controller() {
     docker exec -i --user git "$PROJECT-web-1" sh -eu -c '
       umask 077; token=$(mktemp); trap '\''rm -f "$token"'\'' EXIT; cat > "$token"
       moonhub pipeline-provider-ensure --preserve-existing --name "$1" --token-file "$token" --labels "$2" --scope all --admin "$3"
-    ' register "${MOONHUB_PROVIDER_NAME:-linux-vm-asg}" "${MOONHUB_PROVIDER_LABELS:-self-hosted,linux,moonhub-build}" "${MOONHUB_ROOT_USER:-root}" < "$TOKEN"
+    ' register "${MOONHUB_PROVIDER_NAME:-linux-vm-asg}" "${MOONHUB_PROVIDER_LABELS:-self-hosted,linux,moonhub-build,x64,ubuntu-24.04,ubuntu-latest}" "${MOONHUB_ROOT_USER:-root}" < "$TOKEN"
   fi
   install -m 755 "$CONTROLLER_STAGE/moonhub-runner" /usr/local/bin/moonhub-runner.new
   mv /usr/local/bin/moonhub-runner.new /usr/local/bin/moonhub-runner

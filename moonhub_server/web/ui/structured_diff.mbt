@@ -40,7 +40,7 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
           document.old_final_newline != document.new_final_newline
         ) {
         b <+
-          "<p>Line endings: \{document.old_eol} → \{document.new_eol}. Final newline: \{(document.old_final_newline.unwrap_or(false)).to_string()} → \{(document.new_final_newline.unwrap_or(false)).to_string()}.</p>"
+          "<p>Line endings: \{document.old_eol} → \{document.new_eol}. Final newline: \{document.old_final_newline.map(value => value.to_string()).unwrap_or("absent")} → \{document.new_final_newline.map(value => value.to_string()).unwrap_or("absent")}.</p>"
       }
       if document.reordered {
         b <+ "<p>\{@diff_protocol.reorder_notice}</p>"

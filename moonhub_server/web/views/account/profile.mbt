@@ -33,8 +33,8 @@ pub let profile_module : @moonback.Module = Module(ctx => {
     let preference = if time_zone.is_empty() { None } else { Some(time_zone) }
     let invalid = if display_name.is_empty() {
       Some("display name is required")
-    } else if display_name.length() > 100 {
-      Some("display name must be 100 characters or fewer")
+    } else if display_name.length() > 120 {
+      Some("display name must be 120 characters or fewer")
     } else if !display_name
       .iter()
       .all(ch => ch.to_int() >= 32 && ch.to_int() != 127) {
