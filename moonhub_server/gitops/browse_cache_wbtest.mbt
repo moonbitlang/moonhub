@@ -198,3 +198,49 @@ async test "browse refs fingerprint bails out immediately when loose refs exceed
     assert_true(@async.now() - started < 1000L)
   })
 }
+
+///|
+async test "download_revision resolves exact commit SHA without loading browse refs" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let sha = run_git(dir, ["rev-parse", "master"]).trim().to_owned()
+    let browser = TreeHistory::new()
+    let (resolved_sha, resolved_path) = browser.download_revision(
+      dir, sha, "README.md",
+    )
+    assert_eq(resolved_sha, sha)
+    assert_eq(resolved_path, "README.md")
+    // Full SHA download bypassed load_browse_refs entirely.
+    assert_eq(browser.browse_refs_key.length(), 0)
+
+    // Named branch downloads still resolve via browse refs.
+    let (branch_sha, branch_path) = browser.download_revision(
+      dir, "master", "README.md",
+    )
+    assert_eq(branch_sha, sha)
+    assert_eq(branch_path, "README.md")
+    assert_eq(browser.browse_refs_key.length(), 1)
+  })
+}
+
+///|
+async test "browse refs fingerprint uses O(1) stat metadata for large packed-refs" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let sha = run_git(dir, ["rev-parse", "master"]).trim().to_owned()
+    let updates = StringBuilder()
+    for i in 0..<3500 {
+      updates.write_string(
+        "create refs/moonhub/archive/large-packed-ref-\{i} \{sha}\n",
+      )
+    }
+    ignore(merge_git(dir, ["update-ref", "--stdin"], input=updates.to_string()))
+    ignore(run_git(dir, ["pack-refs", "--all"]))
+    assert_true(@fs.file_size(dir + "/packed-refs") > 262144L)
+    let first = browse_refs_fingerprint(dir)
+    assert_true(first is Some(_))
+    ignore(run_git(dir, ["update-ref", "refs/heads/after-pack", sha]))
+    ignore(run_git(dir, ["pack-refs", "--all"]))
+    let second = browse_refs_fingerprint(dir)
+    assert_true(second is Some(_))
+    assert_true(first != second)
+  })
+}

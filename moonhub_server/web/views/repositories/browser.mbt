@@ -299,15 +299,13 @@ fn register_repo_browser(
     }
     let (reader, git_dir) = open_repo(req, scope)
     defer reader.close()
-    let revision = tree_history.revision(
-      git_dir,
-      Some(@web_context.rev_param(req)),
-      path=@web_context.path_param(req),
-    )
     if download {
-      let path = revision.path
-      guard revision.sha is Some(sha) &&
-        @gitops.lookup_blob(git_dir, sha, path) is Some(blob) else {
+      let (sha, path) = tree_history.download_revision(
+        git_dir,
+        @web_context.rev_param(req),
+        @web_context.path_param(req),
+      )
+      guard @gitops.lookup_blob(git_dir, sha, path) is Some(blob) else {
         raise @domain.NotFound(message="file not found")
       }
       check_scope(req, scope)
@@ -327,6 +325,11 @@ fn register_repo_browser(
         @async.with_timeout(30000, () => writer.write(bytes))
       })
     } else {
+      let revision = tree_history.revision(
+        git_dir,
+        Some(@web_context.rev_param(req)),
+        path=@web_context.path_param(req),
+      )
       let page = render_blob(
         git_dir~,
         asset_path_map~,

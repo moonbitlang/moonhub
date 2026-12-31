@@ -67,9 +67,15 @@ async fn is_standard_files_git_dir(git_dir : String) -> Bool {
 }
 
 ///|
-async fn read_bounded_regular_file(path : String, max_bytes : Int64) -> Bytes? {
-  let kind = @fs.kind(path, follow_symlink=false) catch { _ => return None }
-  guard kind is Regular else { return None }
+async fn read_bounded_regular_file(
+  path : String,
+  max_bytes : Int64,
+  verify_regular~ : Bool = true,
+) -> Bytes? {
+  if verify_regular {
+    let kind = @fs.kind(path, follow_symlink=false) catch { _ => return None }
+    guard kind is Regular else { return None }
+  }
   let size = @fs.file_size(path) catch { _ => return None }
   guard size <= max_bytes else { return None }
   let data = @fs.read_file(path) catch { _ => return None }

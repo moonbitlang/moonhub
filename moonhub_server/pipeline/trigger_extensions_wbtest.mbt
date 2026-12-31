@@ -478,3 +478,27 @@ async test "failed Git publication rolls back Ready activity and workflow event"
     required=false,
   )
 }
+
+///|
+async test "finished workflow events clean up temporary refs/moonhub/workflow-events pins" {
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      let dir = scope.repo.git_dir(root)
+      @collaboration.edit_merge_request(
+        pool,
+        scope,
+        actor,
+        mr,
+        Edit("Cleanup pin test", "Body"),
+      )
+      assert_true(run_next_workflow_event(pool, root))
+      assert_eq(
+        @gitops.merge_git(dir, ["for-each-ref", "refs/moonhub/workflow-events/"])
+        .trim()
+        .to_owned(),
+        "",
+      )
+    },
+    required=false,
+  )
+}
