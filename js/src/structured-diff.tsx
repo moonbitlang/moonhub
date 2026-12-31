@@ -1,5 +1,4 @@
 import { DiffScheduler, Priority, type DiffSubscription } from "./diff-scheduler";
-import { classifyDiffNoise } from "./diff-noise";
 import { semanticDisplayOrder, reorderNotice, defaultContextLines, maxContextLines, maxInlineLines, diffProtocolVersion } from '../../_build/js/release/build/hackwaly/moonhub_server/web/client/client.js';
 import { InlineCommentHeader } from "./inline-comment-header";
 import { createRoot, type Root } from "react-dom/client";
@@ -395,7 +394,7 @@ function visibleSections(sections: Section[], hidden?: Set<number>) {
   }) }));
 }
 
-function FileView({ navigation, file, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, page, context, setContext, onSettled }: { navigation?: AbortSignal; page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean, ignoredOnly: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; annotations: CiAnnotation[]; repoUrl?: string; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
+function FileView({ navigation, file, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, page, context, setContext, onSettled }: { navigation?: AbortSignal; page: number; context: number; setContext: (context: number) => void; onSettled: (loaded: boolean) => void; selection?: Selection; composer?: HTMLDivElement; notice: string; threads: Thread[]; annotations: CiAnnotation[]; repoUrl?: string; file: File; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean; select: (result: FileResult, hunk: Hunk, side: "old" | "new", line: number, extend: boolean) => void }) {
   const [manual, setManual] = useState<Loader>();
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -499,7 +498,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     };
   }, [result, threads, file, loader]);
   useLayoutEffect(() => {
-    if (ready) onSettled(!!result?.document, !!result?.document?.ignore_reason);
+    if (ready) onSettled(!!result?.document);
   }, [ready, result, error]);
   const anchor = useRef<{ line: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -919,15 +918,14 @@ function FileTree({ files, link, jump, progress, ciCounts }: { files: IndexedFil
 // Restored drafts have a directory target and selection but no navigation signal.
 type FileTarget = { id: string; signal?: AbortSignal };
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats, belowPending }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats }: {
   sourceURL?: string;
-  belowPending?: boolean;
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
   threads: Thread[]; annotations: CiAnnotation[]; repoUrl?: string; selection?: Selection; composer?: HTMLDivElement; notice: string;
   progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewedError?: string; viewport: FileViewport; request?: FileTarget;
   context: number; setContext: (context: number) => void;
-  onSettled: (id: string, loaded: boolean, ignoredOnly: boolean) => void; jump: (item: IndexedFile) => void; link: string;
+  onSettled: (id: string, loaded: boolean) => void; jump: (item: IndexedFile) => void; link: string;
 }) {
   const file = item.file;
   // Subscribe here so cancellation only re-renders the destination.
@@ -1000,7 +998,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, an
     catch { setOpen(wasOpen); }
     finally { setSaving(false); }
   };
-  return <article className={`structured-file${viewedValue ? " is-viewed" : ""}${belowPending ? " is-below-pending" : ""}`} id={`diff-file-${file.id}`} ref={node} data-file-id={file.id} data-context-lines={context}>
+  return <article className={`structured-file${viewedValue ? " is-viewed" : ""}`} id={`diff-file-${file.id}`} ref={node} data-file-id={file.id} data-context-lines={context}>
     <header ref={header} className="workspace-file-header" data-change={file.path_error || file.stats_status === "binary" || file.status.startsWith("R") || (file.status === "A" || file.status === "D") && file.additions === 0 && file.deletions === 0 ? "" : undefined} tabIndex={-1}>
       <button type="button" className="workspace-collapse" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${pathOf(file)}`} onClick={() => { if (!dirty(node.current)) setOpen(value => !value); else setError("Send or discard this draft before collapsing the file."); }}>{open ? "▾" : "▸"}</button>
       <span className={`workspace-file-status status-${file.status[0]}`} title={file.status}>{file.status[0]}</span>
@@ -1017,38 +1015,17 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, an
     {error && <p role="status" className="workspace-file-notice">{error}</p>}
     {viewedError && <p role="status" className="workspace-file-notice">{viewedError}</p>}
     {open && <div ref={body} style={(mounted ? { "--workspace-file-height": `${height}px` } : { height: `${height}px` }) as CSSProperties} className={mounted ? "workspace-file-content" : "workspace-file-placeholder"} aria-label={mounted ? undefined : `Unloaded changes for ${pathOf(file)}`}>
-      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} annotations={annotations} repoUrl={repoUrl} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={(loaded, ignoredOnly) => { measureBody(); onSettled(file.id, loaded, ignoredOnly); }} />}
+      {mounted && <FileView navigation={navigation} file={file} loader={loader} initial={initial} unified={unified} wrap={wrap} select={select} threads={threads.filter(t => t.path === (t.side === "old" ? file.old_path : file.new_path))} annotations={annotations} repoUrl={repoUrl} selection={selection} composer={composer} notice={notice} page={item.page} context={context} setContext={setContext} onSettled={loaded => { measureBody(); onSettled(file.id, loaded); }} />}
     </div>}
   </article>;
 }
 
-type FilterState = {
-  status: string;
-  hideViewed: boolean;
-  hideDocs: boolean;
-  hideGenerated: boolean;
-  hideIgnoredOnly: boolean;
-};
-
-function FileFilters({
-  filters,
-  canHide,
-  semanticMode,
-  counts,
-  change,
-}: {
-  filters: FilterState;
-  canHide: boolean;
-  semanticMode: boolean;
-  counts: { docs: number; generated: number; ignoredOnly: number };
-  change: (next: FilterState) => void;
-}) {
+function FileFilters({ status, hideViewed, canHide, change }: { status: string; hideViewed: boolean; canHide: boolean; change: (status: string, hide: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const choices = [["", "All statuses"], ["A", "Added"], ["M", "Modified"], ["D", "Deleted"], ["R", "Renamed"], ["T", "Type changed"]];
-  const { status, hideViewed, hideDocs, hideGenerated, hideIgnoredOnly } = filters;
-  const count = Number(!!status) + Number(hideViewed) + Number(hideDocs) + Number(hideGenerated) + Number(semanticMode && hideIgnoredOnly);
+  const count = Number(!!status) + Number(hideViewed);
   const close = () => { setOpen(false); trigger.current?.focus(); };
   useEffect(() => {
     if (!open) return;
@@ -1059,25 +1036,12 @@ function FileFilters({
     document.addEventListener("keydown", keyboard, true);
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", keyboard, true); };
   }, [open]);
-  const title = [
-    choices.find(([value]) => value === status)?.[1],
-    hideViewed ? "Hide viewed" : "",
-    hideDocs ? "Hide docs" : "",
-    hideGenerated ? "Hide generated" : "",
-    semanticMode && hideIgnoredOnly ? "Hide filtered-only" : "",
-  ].filter(Boolean).join(" · ");
   return <div className="workspace-filter" ref={container}>
-    <button type="button" className="workspace-filter-trigger secondary-button" ref={trigger} aria-label={`File filters${count ? ` (${count} active)` : ""}`} aria-expanded={open} aria-haspopup="dialog" title={title} data-active={count > 0 || undefined} onClick={() => setOpen(value => !value)}><span className="ui-icon" data-icon="filter" aria-hidden="true" />{count > 0 && <span>{count}</span>}</button>
+    <button type="button" className="workspace-filter-trigger secondary-button" ref={trigger} aria-label={`File filters${count ? ` (${count} active)` : ""}`} aria-expanded={open} aria-haspopup="dialog" title={[choices.find(([value]) => value === status)?.[1], hideViewed ? "Hide viewed" : ""].filter(Boolean).join(" · ")} data-active={count > 0 || undefined} onClick={() => setOpen(value => !value)}><span className="ui-icon" data-icon="filter" aria-hidden="true" />{count > 0 && <span>{count}</span>}</button>
     {open && <div className="workspace-filter-popup" role="dialog" aria-label="File filters">
-      <fieldset><legend>File status</legend>{choices.map(([value, label]) => <label key={value}><input type="radio" name="workspace-file-status" checked={status === value} onChange={() => change({ ...filters, status: value })} />{label}</label>)}</fieldset>
-      {canHide && <label className="workspace-hide-viewed"><input type="checkbox" checked={hideViewed} onChange={event => change({ ...filters, hideViewed: event.target.checked })} />Hide viewed</label>}
-      <fieldset className="workspace-noise-filters">
-        <legend>Noise reduction</legend>
-        <label><input type="checkbox" checked={hideDocs} onChange={event => change({ ...filters, hideDocs: event.target.checked })} />Hide docs{counts.docs > 0 && <span className="workspace-filter-count">{counts.docs}</span>}</label>
-        <label><input type="checkbox" checked={hideGenerated} onChange={event => change({ ...filters, hideGenerated: event.target.checked })} />Hide generated &amp; lockfiles{counts.generated > 0 && <span className="workspace-filter-count">{counts.generated}</span>}</label>
-        <label><input type="checkbox" checked={semanticMode && hideIgnoredOnly} disabled={!semanticMode} onChange={event => change({ ...filters, hideIgnoredOnly: event.target.checked })} />Hide filtered-only files{semanticMode && counts.ignoredOnly > 0 && <span className="workspace-filter-count">{counts.ignoredOnly}</span>}</label>
-      </fieldset>
-      <button type="button" className="text-button" onClick={() => change({ status: "", hideViewed: false, hideDocs: false, hideGenerated: false, hideIgnoredOnly: false })}>Reset filters</button>
+      <fieldset><legend>File status</legend>{choices.map(([value, label]) => <label key={value}><input type="radio" name="workspace-file-status" checked={status === value} onChange={() => change(value, hideViewed)} />{label}</label>)}</fieldset>
+      {canHide && <label className="workspace-hide-viewed"><input type="checkbox" checked={hideViewed} onChange={event => change(status, event.target.checked)} />Hide viewed</label>}
+      <button type="button" className="text-button" onClick={() => change("", false)}>Reset filters</button>
     </div>}
   </div>;
 }
@@ -1104,19 +1068,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [hideViewed, setHideViewed] = useState(false);
-  const [hideDocs, setHideDocs] = useState(false);
-  const [hideGenerated, setHideGenerated] = useState(false);
-  const [hideIgnoredOnly, setHideIgnoredOnly] = useState(false);
-  const [ignoredOnlyIds, setIgnoredOnlyIds] = useState(() => new Set<string>());
   const [drawer, setDrawer] = useState(false);
   const [viewport] = useState(() => {
     const id = new URL(location.href).searchParams.get("file_id");
     return new FileViewport(id ? new FileRequest(id, "restore") : undefined);
   });
-  const [initialRevealDone, setInitialRevealDone] = useState(() => Boolean(viewport.request));
-  const initialRevealDoneRef = useRef(initialRevealDone);
-  initialRevealDoneRef.current = initialRevealDone;
-  const [settledIds, setSettledIds] = useState(() => new Set<string>(initial ? [initial.file.id] : []));
   const [target, setTarget] = useState<FileTarget | undefined>(viewport.request);
   const [notice, setNotice] = useState("");
   const [loader, setLoader] = useState<Loader>();
@@ -1139,31 +1095,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const changeTarget = useRef<{ file: string; position: number } | null>(null);
   for (const item of files) filePages.current.set(item.file.id, item.page);
   const ordered = useMemo(() => [...files].sort((a, b) => a.page - b.page), [files]);
-  const noiseByFile = useMemo(() => {
-    const map = new Map<string, "doc" | "generated">();
-    let docs = 0, generated = 0;
-    for (const { file } of ordered) {
-      const kind = classifyDiffNoise(file.old_path, file.new_path);
-      if (kind === "doc") { map.set(file.id, kind); docs++; }
-      else if (kind === "generated") { map.set(file.id, kind); generated++; }
-    }
-    return { map, docs, generated };
-  }, [ordered]);
-  const semanticMode = options.mode !== "line";
-  const effectiveHideIgnored = semanticMode && hideIgnoredOnly;
   const lowerQuery = query.toLocaleLowerCase();
-  const baseMatching = ordered.filter(({ file }) =>
+  const matching = ordered.filter(({ file }) =>
     (!hideViewed || !progress[file.id]?.viewed) &&
     (!status || file.status.startsWith(status)) &&
     (file.old_path + "\n" + file.new_path).toLocaleLowerCase().includes(lowerQuery));
-  const matching = baseMatching.filter(({ file }) => {
-    const kind = noiseByFile.map.get(file.id);
-    if (hideDocs && kind === "doc") return false;
-    if (hideGenerated && kind === "generated") return false;
-    if (effectiveHideIgnored && ignoredOnlyIds.has(file.id)) return false;
-    return true;
-  });
-  const noiseHiddenCount = baseMatching.length - matching.length;
   const matchingIds = new Set(matching.map(({ file }) => file.id));
   const ciCounts = useMemo(() => {
     const counts = new Map<string, { errors: number; warnings: number; total: number }>();
@@ -1357,46 +1293,26 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     return () => host.removeEventListener("click", click, true);
   }, [host, ordered, manifest]);
 
-  const onSettled = (id: string, loaded: boolean, ignoredOnly = false) => {
+  const onSettled = (id: string, loaded: boolean) => {
     if (loaded) void loadDiscussions(id);
-    if (!initialRevealDoneRef.current) {
-      setSettledIds(prev => {
-        if (prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.add(id);
-        return next;
-      });
-    }
-    setIgnoredOnlyIds(prev => {
-      const has = prev.has(id);
-      if (has === ignoredOnly) return prev;
-      const next = new Set(prev);
-      if (ignoredOnly) next.add(id);
-      else next.delete(id);
-      return next;
-    });
     viewport.schedule();
   };
   const clearNavigation = () => {
-    setInitialRevealDone(true);
     viewport.release();
     setTarget(undefined);
     changeTarget.current = null;
   };
   const changeOptions = (next: Options) => {
-    setInitialRevealDone(true);
     const url = optionsURL(location.href, next); url.hash = location.hash;
     const pinned = new URL(host.dataset.pageUrl!, location.href);
     for (const [key, value] of pinned.searchParams) if (!url.searchParams.has(key)) url.searchParams.set(key, value);
     if (!url.searchParams.has("page")) url.searchParams.set("page", String(manifest.page));
     if (host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href } }))) {
       viewport.release();
-      setIgnoredOnlyIds(new Set());
       setContexts(new Map()); setOptions(next); setNotice(next.mode === "line" ? "Showing Line comparison; comments and tests are included." : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}.`);
     }
   };
   const navigate = (id: string, kind: "file" | "change" | "change-error") => {
-    setInitialRevealDone(true);
     const request = new FileRequest(id, kind);
     viewport.follow(request);
     setTarget(request);
@@ -1564,35 +1480,6 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     } catch (error) { if (!fragmentController.current?.signal.aborted) setNotice(error instanceof Error ? error.message : "Unable to load statistics. Retry statistics."); }
   };
   const shown = ordered.filter(({ file }) => matchingIds.has(file.id) || file.id === target?.id || selection?.file === file.id || savingViewed.has(file.id) || dirty(viewport.nodes.get(file.id) ?? null));
-  let settledPrefix = shown.length;
-  if (!initialRevealDone) {
-    settledPrefix = 0;
-    while (settledPrefix < shown.length) {
-      const file = shown[settledPrefix].file;
-      const collapsed = !!progress[file.id]?.viewed && target?.id !== file.id;
-      if (settledIds.has(file.id) || collapsed || !!file.path_error) settledPrefix++;
-      else break;
-    }
-  }
-  useEffect(() => {
-    if (!initialRevealDone && shown.length > 0 && settledPrefix >= shown.length) {
-      setInitialRevealDone(true);
-    }
-  }, [initialRevealDone, shown.length, settledPrefix]);
-  useEffect(() => {
-    if (initialRevealDone) return;
-    const release = () => setInitialRevealDone(true);
-    const timer = window.setTimeout(release, 1000);
-    const controller = new AbortController();
-    const opts = { signal: controller.signal, passive: true, once: true } as const;
-    for (const event of ["wheel", "touchstart", "pointerdown", "keydown", "scroll"]) {
-      window.addEventListener(event, release, opts);
-    }
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [initialRevealDone]);
   const hiddenViewedErrors = [...viewedErrors].flatMap(([id, error]) =>
     shown.some(({ file }) => file.id === id) ? [] : [error.path + ": " + error.message]);
   useLayoutEffect(() => {
@@ -1639,35 +1526,16 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       <aside id="workspace-files" className={`workspace-files${drawer ? " is-open" : ""}`} aria-label="File directory" ref={treeRef} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}>
         <div className="workspace-search-row">
           <label className="workspace-search"><span className="ui-icon" data-icon="search" aria-hidden="true" /><input type="search" aria-label="Filter files" value={query} onChange={event => { setQuery(event.target.value); clearNavigation(); }} placeholder="Filter files..." /></label>
-          <FileFilters
-            filters={{ status, hideViewed, hideDocs, hideGenerated, hideIgnoredOnly }}
-            canHide={!!host.dataset.viewedUrl}
-            semanticMode={semanticMode}
-            counts={{ docs: noiseByFile.docs, generated: noiseByFile.generated, ignoredOnly: ignoredOnlyIds.size }}
-            change={next => {
-              setStatus(next.status);
-              setHideViewed(next.hideViewed);
-              setHideDocs(next.hideDocs);
-              setHideGenerated(next.hideGenerated);
-              setHideIgnoredOnly(next.hideIgnoredOnly);
-              clearNavigation();
-            }}
-          />
+          <FileFilters status={status} hideViewed={hideViewed} canHide={!!host.dataset.viewedUrl} change={(value, hide) => { setStatus(value); setHideViewed(hide); clearNavigation(); }} />
           <button type="button" className="workspace-drawer-close" aria-label="Close file drawer" onClick={() => setDrawer(false)}>×</button>
         </div>
-        {(noiseByFile.docs > 0 || noiseByFile.generated > 0 || (semanticMode && ignoredOnlyIds.size > 0)) && <div className="workspace-noise-bar" role="group" aria-label="Noise reduction filters">
-          {noiseByFile.docs > 0 && <button type="button" className="workspace-noise-pill" aria-pressed={hideDocs} onClick={() => { setHideDocs(value => !value); clearNavigation(); }}>Hide docs ({noiseByFile.docs})</button>}
-          {noiseByFile.generated > 0 && <button type="button" className="workspace-noise-pill" aria-pressed={hideGenerated} onClick={() => { setHideGenerated(value => !value); clearNavigation(); }}>Hide generated ({noiseByFile.generated})</button>}
-          {semanticMode && ignoredOnlyIds.size > 0 && <button type="button" className="workspace-noise-pill" aria-pressed={hideIgnoredOnly} onClick={() => { setHideIgnoredOnly(value => !value); clearNavigation(); }}>Hide filtered-only ({ignoredOnlyIds.size})</button>}
-        </div>}
-        {noiseHiddenCount > 0 && <p className="workspace-noise-summary" role="status">{noiseHiddenCount} {noiseHiddenCount === 1 ? "file" : "files"} hidden by noise filters.<button type="button" className="text-button" onClick={() => { setHideDocs(false); setHideGenerated(false); setHideIgnoredOnly(false); clearNavigation(); }}>Show all</button></p>}
         {!complete && <p role="status">Loading directory: {ordered.length} / {manifest.total_files ?? "…"} files</p>}
         {indexError && <p role="alert">{indexError} <button type="button" onClick={() => setIndexAttempt(value => value + 1)}>Retry directory</button></p>}
         {!matching.length && <p>{complete ? "No matching files." : "Searching loaded files; more files are loading…"}</p>}
         <FileTree files={shown} progress={progress} ciCounts={ciCounts} link={item => fileURL(host, options, item).href} jump={jumpFile} />
       </aside>
       <div className="workspace-code" ref={columnRef}>
-        {loader && shown.map((item, index) => <VirtualFile key={item.file.id} item={item} loader={loader}
+        {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader}
           initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
           select={select} threads={threads} annotations={ciAnnotations.filter(a => ciAnnotationMatchesFile(a, item.file))} repoUrl={host.dataset.repoUrl} selection={selection} composer={composerOpen ? composer : undefined}
           notice={notice} progress={progress} viewed={markViewed} viewedError={viewedErrors.get(item.file.id)?.message} viewport={viewport} retryStats={retryStats}
@@ -1677,7 +1545,6 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
             setContexts(previous => new Map(previous).set(item.file.id, context));
           }}
           sourceURL={reviewedFileURL(host.dataset.repoUrl, manifest, item.file)}
-          belowPending={!initialRevealDone && index > settledPrefix}
           onSettled={onSettled} jump={jumpFile} link={fileURL(host, options, item).href} />)}
       </div>
     </div>
@@ -1693,11 +1560,7 @@ class MoonhubStructuredDiff extends HTMLElement {
       if (!this.isConnected || this.#root) return;
       try {
         const manifest: Manifest = JSON.parse(this.dataset.manifest!);
-        if (manifest.protocol !== diffProtocolVersion()) {
-          document.documentElement.dataset.diffFallbackActive = "true";
-          return;
-        }
-        delete document.documentElement.dataset.diffFallbackActive;
+        if (manifest.protocol !== diffProtocolVersion()) return;
         const options: Options = JSON.parse(this.dataset.options!);
         const initial: FileResult | undefined = this.dataset.selected ? JSON.parse(this.dataset.selected) : undefined;
         this.#mount = document.createElement("div"); this.append(this.#mount);
@@ -1709,10 +1572,7 @@ class MoonhubStructuredDiff extends HTMLElement {
         this.#root = createRoot(this.#mount);
         this.#root.render(<StructuredDiff host={this} manifest={manifest} initial={initial} initialOptions={options} />);
         const fallback = this.querySelector<HTMLElement>("[data-diff-fallback]"); if (fallback) fallback.hidden = true;
-      } catch {
-        document.documentElement.dataset.diffFallbackActive = "true";
-        /* Retain the readable SSR view if initialization fails. */
-      }
+      } catch { /* Retain the readable SSR view if initialization fails. */ }
     });
   }
   disconnectedCallback() {

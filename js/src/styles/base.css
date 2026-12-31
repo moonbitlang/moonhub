@@ -82,10 +82,6 @@ html[data-ui-enhanced] [hidden][data-filter-control],
 html[data-ui-enhanced] [hidden][data-sidebar-collapse] {
   display: flex !important;
 }
-html[data-ui-enhanced] [hidden][data-copy-branch],
-html[data-ui-enhanced] [hidden][data-copy-sha] {
-  display: inline-flex !important;
-}
 .sr-only {
   position: absolute;
   width: 1px;
