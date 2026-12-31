@@ -183,3 +183,18 @@ async test "browse refs cache serves warm revisions without front_slots and inva
     }
   })
 }
+
+///|
+async test "browse refs fingerprint bails out immediately when loose refs exceed budget" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let sha = run_git(dir, ["rev-parse", "master"]).trim().to_owned()
+    let refs = StringBuilder()
+    for i in 0..<4100 {
+      refs.write_string("create refs/heads/many/\{i} \{sha}\n")
+    }
+    ignore(merge_git(dir, ["update-ref", "--stdin"], input=refs.to_string()))
+    let started = @async.now()
+    assert_eq(browse_refs_fingerprint(dir), None)
+    assert_true(@async.now() - started < 1000L)
+  })
+}

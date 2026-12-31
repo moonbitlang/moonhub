@@ -557,7 +557,7 @@ async test "last shared worker cancellation waits for process reaping and permit
     }
     for cancel_first in [true, false] {
       let joined = @async.Semaphore(1, initial_value=0)
-      let executor = DiffExecutor::new(worker=script, observe=event => {
+      let executor = DiffExecutor::new(worker=script, deadline_ms=15000, observe=event => {
         if event is { "coalesced": true, .. } {
           joined.release()
         }

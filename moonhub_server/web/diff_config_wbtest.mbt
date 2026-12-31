@@ -95,24 +95,25 @@ async test "diff startup requires serve mode and keeps the verified worker warm"
   if @async.platform is Windows {
     return
   }
-  let dir = @fs.tmpdir(prefix="diff-legacy-")
-  defer @fs.rmdir(dir, recursive=true)
-  let legacy = "\{dir}/legacy"
-  @fs.write_file(
-    legacy,
-    "#!/bin/sh\n[ $# -eq 0 ] || exit 1\nexec '\{worker}'\n",
-    permission=0o700,
-  )
-  let executor = @gitops.DiffExecutor::new(worker=legacy)
-  executor.verify()
-  try @async.with_task_group(group => start_diff_pool(executor, group)) catch {
-    @domain.BadRequest(message~) =>
-      assert_true(message.contains("MOONHUB_DIFF_WORKER"))
-    err => raise err
-  } noraise {
-    _ => fail("accepted a worker without --serve support")
-  }
-  // The failed startup must have detached the pool.
-  executor.verify()
-  assert_eq(executor.worker_spawns, 1L)
+  @test_support.with_executable_tmpdir("diff-legacy-", dir => {
+    let legacy = "\{dir}/legacy"
+    @test_support.write_executable_script(
+      legacy,
+      "#!/bin/sh\n[ $# -eq 0 ] || exit 1\nexec '\{worker}'\n",
+    )
+    let executor = @gitops.DiffExecutor::new(worker=legacy, deadline_ms=15000)
+    executor.verify()
+    try
+      @async.with_task_group(group => start_diff_pool(executor, group))
+    catch {
+      @domain.BadRequest(message~) =>
+        assert_true(message.contains("MOONHUB_DIFF_WORKER"))
+      err => raise err
+    } noraise {
+      _ => fail("accepted a worker without --serve support")
+    }
+    // The failed startup must have detached the pool.
+    executor.verify()
+    assert_eq(executor.worker_spawns, 1L)
+  })
 }

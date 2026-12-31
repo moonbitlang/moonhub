@@ -4,6 +4,12 @@ pub(all) suberror DiffFailure {
 }
 
 ///|
+pub impl Show for DiffFailure with fn output(self, logger) {
+  let DiffFailure(message) = self
+  logger.write_string("DiffFailure(\{message})")
+}
+
+///|
 const MAX_POOLED_WORKER_USES : Int32 = 256
 
 ///|
@@ -23,12 +29,27 @@ fn PooledWorker::close(self : PooledWorker) -> Unit {
 
 ///|
 async fn PooledWorker::exchange(self : PooledWorker, payload : Bytes) -> Bytes {
-  self.writer.write("\{payload.length()}\n")
-  self.writer.write(payload)
   let failed = DiffFailure("diff subprocess failed; retry or select line mode")
+  let prefix = @utf8.encode("\{payload.length()}\n")
+  let frame : Array[Byte] = Array(capacity=prefix.length() + payload.length())
+  frame.append(prefix.to_array())
+  frame.append(payload.to_array())
+  self.writer.write(Bytes::from_array(frame)) catch {
+    err => {
+      if @async.is_being_cancelled() {
+        raise err
+      }
+      raise failed
+    }
+  }
   let header = self.reader.read_until("\n") catch {
     @utf8.Malformed::_ => raise DiffFailure("non-UTF-8 content")
-    err => raise err
+    err => {
+      if @async.is_being_cancelled() {
+        raise err
+      }
+      raise failed
+    }
   }
   guard header is Some(header) else { raise failed }
   let length = @string.parse_int(header.trim()) catch {

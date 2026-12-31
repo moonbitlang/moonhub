@@ -105,15 +105,15 @@ async test "persistent diff worker pool recovers transparently when an idle work
   @test_support.with_git_test_repo((root, _) => {
     // Fake worker that exits after handling one framed request.
     let one_shot = "\{root}/one-shot-serve.sh"
-    @fs.write_file(
+    write_worker_script(
       one_shot,
-      "#!/bin/sh\nset -eu\nhead -c 131072 /dev/zero >&2\nIFS= read -r len\nbody=$(dd bs=1 count=\"$len\" 2>/dev/null)\nresp=$(printf '%s' \"$body\" | '\{diff_worker_bin}')\nprintf '%s\\n%s' \"$(printf '%s' \"$resp\" | wc -c | tr -d ' ')\" \"$resp\"\nexit 0\n",
-      permission=0o700,
+      "#!/bin/sh\nset -eu\nhead -c 131072 /dev/zero >&2\nIFS= read -r len\nbody=$(head -c \"$len\")\nresp=$(printf '%s' \"$body\" | '\{diff_worker_bin}')\nprintf '%s\\n%s' \"$(printf '%s' \"$resp\" | wc -c | tr -d ' ')\" \"$resp\"\nexit 0\n",
     )
     @async.with_task_group(group => {
       let executor = DiffExecutor::new(
         worker=one_shot,
         concurrency=1,
+        deadline_ms=15000,
         cache_limit_bytes=0L,
       )
       executor.attach_pool(group)
@@ -182,34 +182,56 @@ async test "fresh worker protocol failures are isolated and never retried" {
   if @async.platform is Windows {
     return
   }
-  let dir = @fs.tmpdir(prefix="diff-invalid-")
-  defer @fs.rmdir(dir, recursive=true)
-  @async.with_task_group(group => {
-    for
-      i, (reply, reason) in [
-        ("", "subprocess failed"),
-        ("42", "subprocess failed"),
-        ("4\nabc", "subprocess failed"),
-        ("invalid\n", "invalid diff worker response"),
-        ("\{@diff_protocol.result_limit + 1}\n", "output limit exceeded"),
-      ] {
-      let worker = "\{dir}/worker-\{i}"
-      @fs.write_file(
-        worker,
-        "#!/bin/sh\nIFS= read -r len\ndd bs=1 count=\"$len\" >/dev/null 2>&1\nprintf '%s' '\{reply}'\n",
-        permission=0o700,
-      )
-      let executor = DiffExecutor::new(worker~)
+  @test_support.with_executable_tmpdir("diff-invalid-", dir => {
+    @async.with_task_group(group => {
+      for
+        i, (reply, reason) in [
+          ("", "subprocess failed"),
+          ("42", "subprocess failed"),
+          ("4\nabc", "subprocess failed"),
+          ("invalid\n", "invalid diff worker response"),
+          ("\{@diff_protocol.result_limit + 1}\n", "output limit exceeded"),
+        ] {
+        let worker = "\{dir}/worker-\{i}"
+        write_worker_script(
+          worker,
+          "#!/bin/sh\nIFS= read -r len\nhead -c \"$len\" >/dev/null 2>&1\nprintf '%s' '\{reply}'\n",
+        )
+        let executor = DiffExecutor::new(worker~, deadline_ms=15000)
+        executor.attach_pool(group)
+        defer executor.close_pool()
+        try executor.verify() catch {
+          DiffFailure(message) =>
+            assert_true(
+              message.contains(reason),
+              msg="case \{i}: expected '\{reason}', got '\{message}'",
+            )
+          err => raise err
+        } noraise {
+          _ => fail("accepted invalid worker response")
+        }
+        assert_eq(executor.worker_spawns, 1L)
+        assert_true(executor.idle_workers.is_empty())
+      }
+      // A fresh worker that exits immediately without reading stdin must surface
+      // DiffFailure rather than a raw EPIPE OSError.
+      let immediate_exit = "\{dir}/worker-exit"
+      write_worker_script(immediate_exit, "#!/bin/sh\nexit 1\n")
+      let executor = DiffExecutor::new(worker=immediate_exit, deadline_ms=15000)
       executor.attach_pool(group)
       defer executor.close_pool()
       try executor.verify() catch {
-        DiffFailure(message) => assert_true(message.contains(reason))
+        DiffFailure(message) =>
+          assert_true(
+            message.contains("subprocess failed"),
+            msg="immediate exit: got '\{message}'",
+          )
         err => raise err
       } noraise {
-        _ => fail("accepted invalid worker response")
+        _ => fail("accepted immediate-exit worker")
       }
       assert_eq(executor.worker_spawns, 1L)
       assert_true(executor.idle_workers.is_empty())
-    }
+    })
   })
 }
