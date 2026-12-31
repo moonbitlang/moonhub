@@ -29,8 +29,8 @@ RUN --network=none npm run build
 FROM base AS build
 COPY . .
 COPY --from=assets /src/assets/ /src/assets/
-# Use Clang for large MoonBit-generated C translation units in release builds.
-RUN --network=none MOON_CC=clang moon -C moonhub_server build --target native --release --deny-warn \
+# Use parallel Clang sharding for large MoonBit-generated C translation units in release builds.
+RUN --network=none MOON_CC=/src/deploy/parallel-clang.py moon -C moonhub_server build --target native --release --deny-warn \
     . cmd/moonhub-diff-worker
 
 # Build the ASG controller executable for the production deployment.
