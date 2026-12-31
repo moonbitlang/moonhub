@@ -394,7 +394,7 @@ async test "review metadata, fingerprint and merge tree use raw imported objects
     ignore(run_git(dir, ["replace", head, base]))
     prepare_import_refs(dir, archive=true)
     let diff = ["diff", base, head]
-    assert_eq(merge_git(dir, diff, object_mode=RespectReplacements), "")
+    assert_eq(run_git(dir, diff), merge_git(dir, diff))
     assert_true(merge_git(dir, diff).contains("+actual"))
     assert_eq(review_diff_hash(dir, revision), Some(fingerprint))
     assert_eq(merged_tree(dir, revision), tree)

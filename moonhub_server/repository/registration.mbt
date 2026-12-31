@@ -53,9 +53,12 @@ pub async fn create_managed_repository(
         message="repository owner directory must not be a symbolic link",
       )
     }
-    let (code, output) = @process.collect_output_merged("git", [
-      "init", "--bare", "--initial-branch=main", git_dir,
-    ])
+    let (code, output) = @process.collect_output_merged(
+      "git",
+      @gitops.git_command_args([
+        "init", "--bare", "--initial-branch=main", git_dir,
+      ]),
+    )
     guard code == 0 else {
       raise @domain.BadRequest(message="git init failed: \{output.text()}")
     }

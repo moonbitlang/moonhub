@@ -79,11 +79,7 @@ async test "repository content API reads pinned commits with read tokens" {
     )
     ignore(@gitops.run_git(dir, ["replace", later, alternate]))
     ignore(@gitops.run_git(dir, ["replace", head, alternate]))
-    let original_blob = @gitops.run_git(
-        dir,
-        ["rev-parse", head + ":README.md"],
-        object_mode=RawObjects,
-      )
+    let original_blob = @gitops.run_git(dir, ["rev-parse", head + ":README.md"])
       .trim()
       .to_owned()
     let alternate_blob = @gitops.run_git(dir, [

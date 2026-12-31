@@ -93,16 +93,8 @@ async test "unavailable statistics can be retried without evicting complete mani
         binary_files: 0,
       },
     })
-    let key = manifest_cache_key(dir, base, head, RespectReplacements)
+    let key = manifest_cache_key(dir, base, head)
     executor.cache_result(key, value, value.retained_bytes())
-    assert_false(
-      executor.retry_unavailable_statistics(
-        dir,
-        base,
-        head,
-        object_mode=RawObjects,
-      ),
-    )
     assert_true(executor.retry_unavailable_statistics(dir, base, head))
     assert_eq(executor.cache.length(), 0)
     assert_eq(executor.cache_bytes, 0L)
@@ -182,7 +174,7 @@ async test "patch summaries share admission and cache without building a manifes
     executor.slots.acquire()
     @async.with_task_group(group => {
       async fn read() {
-        executor.patch_summary(dir, base, head, object_mode=RawObjects)
+        executor.patch_summary(dir, base, head)
       }
       let first = group.spawn(read)
       let second = group.spawn(read)
@@ -209,29 +201,19 @@ async test "patch summaries share admission and cache without building a manifes
       16777216,
     )
     assert_eq(bytes, expected.length().to_int64())
-    let summary = executor.patch_summary(
-      dir,
-      base,
-      head,
-      object_mode=RawObjects,
-    )
+    let summary = executor.patch_summary(dir, base, head)
     assert_eq(executor.output_bytes, bytes)
     assert_eq(executor.cache_hits, 1)
-    let manifest = executor.manifest(dir, base, head, object_mode=RawObjects)
+    let manifest = executor.manifest(dir, base, head)
     assert_true(manifest.summary == Some(summary))
     assert_eq(executor.completed, 2)
     assert_diff_cache_budget(executor)
     let fresh = DiffExecutor::new()
     let manifest = fresh.manifest(dir, base, head)
-    assert_true(
-      Some(
-        fresh.patch_summary(dir, base, head, object_mode=RespectReplacements),
-      ) ==
-      manifest.summary,
-    )
+    assert_true(Some(fresh.patch_summary(dir, base, head)) == manifest.summary)
     assert_eq(fresh.completed, 1)
     assert_eq(fresh.cache_hits, 1)
-    let empty = fresh.patch_summary(dir, base, base, object_mode=RawObjects)
+    let empty = fresh.patch_summary(dir, base, base)
     assert_true(empty == parse_diff_files(b"").summary)
   })
 }
@@ -240,19 +222,14 @@ async test "patch summaries share admission and cache without building a manifes
 async test "patch stats never cache failures or lose a known raw count" {
   let sha = "b".repeat(40)
   let executor = DiffExecutor::new()
-  let key = manifest_cache_key("missing", sha, sha, RawObjects)
+  let key = manifest_cache_key("missing", sha, sha)
   let partial = parse_diff_files(
     @utf8.encode(":100644 100644 \{sha} \{sha} M\u{0}file\u{0}"),
   )
   let value = Manifest(partial)
   executor.cache_result(key, value, value.retained_bytes())
   for _ in 0..<2 {
-    let summary = executor.patch_summary(
-      "missing",
-      sha,
-      sha,
-      object_mode=RawObjects,
-    )
+    let summary = executor.patch_summary("missing", sha, sha)
     assert_true(
       summary is { total_files: 1, additions: None, deletions: None, .. },
     )
@@ -264,7 +241,7 @@ async test "patch stats never cache failures or lose a known raw count" {
     let head = branch_sha(dir, "master")
     let empty = DiffExecutor::new(cache_limit_bytes=0L)
     for _ in 0..<2 {
-      ignore(empty.patch_summary(dir, head, head, object_mode=RawObjects))
+      ignore(empty.patch_summary(dir, head, head))
     }
     assert_eq(empty.completed, 2)
     assert_eq(empty.cache_bytes, 0L)

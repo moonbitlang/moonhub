@@ -1,4 +1,5 @@
 import {
+  "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_domain" @domain,

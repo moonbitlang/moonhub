@@ -51,7 +51,7 @@ async fn run_repository_command(
     let process = @process.spawn(
       group,
       "git",
-      args,
+      @gitops.git_command_args(args),
       inherit_env=false,
       extra_env=environment,
       stdin=@process.redirect_from_file("/dev/null"),

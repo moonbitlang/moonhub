@@ -1676,7 +1676,16 @@ for (const kind of ['commit', 'MR']) test(`View file opens the reviewed side and
     const link = menu.getByRole('link', { name: 'View file' });
     await expect(link).toHaveAttribute('href', url);
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(fallback.locator(`[data-diff-fallback] a[href="${url}"][target=_blank]`)).toHaveText('View file');
+    const nativeLink = fallback.locator(`[data-diff-fallback] a[href="${url}"][target=_blank]`);
+    await expect(nativeLink).toHaveText('View file');
+    const [nativeSource] = await Promise.all([native.waitForEvent('page'), nativeLink.click()]);
+    await expect(nativeSource).toHaveURL(new URL(url, original).href);
+    if (content) await expect(nativeSource.locator('[data-file-content]')).toContainText(content);
+    else await expect(nativeSource.locator('.file-content')).toContainText('2,000 lines');
+    const download = await native.request.get(new URL(url + '?download=1', original).href);
+    expect(download.ok()).toBe(true);
+    expect(await download.text()).toBe(content || 'x\n'.repeat(2001) + 'after');
+    await nativeSource.close();
     const [source] = await Promise.all([page.context().waitForEvent('page', { timeout: 8000 }), link.click()]);
     await expect(menu).not.toHaveAttribute('open', '');
     await expect(source).toHaveURL(new URL(url, original).href);

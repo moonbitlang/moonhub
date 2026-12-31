@@ -372,24 +372,15 @@ fn register_repo_browser(
     let (base, head) = @gitops.commit_comparison(
       dir,
       @web_context.commit_param(req),
-      object_mode=RawObjects,
     )
     if req.query().get("retry_stats") == Some("true") {
-      ignore(
-        diff_executor.retry_unavailable_statistics(
-          dir,
-          base,
-          head,
-          object_mode=RawObjects,
-        ),
-      )
+      ignore(diff_executor.retry_unavailable_statistics(dir, base, head))
     }
     let manifest = diff_executor.manifest(
       dir,
       base,
       head,
       page=@web_context.diff_page(req),
-      object_mode=RawObjects,
     )
     check_scope(req, scope)
     res.send_json(ToJson::to_json(BrowseManifest::{ manifest, }), headers={
@@ -403,7 +394,6 @@ fn register_repo_browser(
     let (base, head) = @gitops.commit_comparison(
       dir,
       @web_context.commit_param(req),
-      object_mode=RawObjects,
     )
     let result = diff_executor.structured(
       dir,
@@ -412,7 +402,6 @@ fn register_repo_browser(
       @web_context.structured_diff_options(req),
       page=@web_context.diff_page(req),
       file_id=req.query().get("file_id").unwrap_or(""),
-      object_mode=RawObjects,
     )
     check_scope(req, scope)
     reader.close()
@@ -434,33 +423,12 @@ fn register_repo_browser(
       let options = @web_context.structured_diff_options(req)
       let page = @web_context.diff_page(req)
       if req.query().get("retry_stats") == Some("true") {
-        ignore(
-          diff_executor.retry_unavailable_statistics(
-            git_dir,
-            base,
-            head,
-            object_mode=RawObjects,
-          ),
-        )
+        ignore(diff_executor.retry_unavailable_statistics(git_dir, base, head))
       }
-      let manifest = diff_executor.manifest(
-        git_dir,
-        base,
-        head,
-        page~,
-        object_mode=RawObjects,
-      )
+      let manifest = diff_executor.manifest(git_dir, base, head, page~)
       let selected = if req.query().get("file_id").filter(id => !id.is_empty())
         is Some(id) {
-        Some(
-          diff_executor.file(
-            git_dir,
-            manifest,
-            id,
-            options,
-            object_mode=RawObjects,
-          ),
-        )
+        Some(diff_executor.file(git_dir, manifest, id, options))
       } else {
         None
       }
@@ -492,9 +460,7 @@ fn register_repo_browser(
       )
     } else {
       // Failed summaries are never cached, so retrying needs no eviction.
-      let summary = Some(
-        diff_executor.patch_summary(git_dir, base, head, object_mode=RawObjects),
-      ) catch {
+      let summary = Some(diff_executor.patch_summary(git_dir, base, head)) catch {
         err if @async.is_being_cancelled() => raise err
         _ => None
       }

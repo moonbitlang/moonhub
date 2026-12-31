@@ -11,10 +11,11 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
       pool, scope, dir, alice, "Progress", "", "paged-head", "paged-base", false,
     )
     let executor = @gitops.DiffExecutor::new()
-    ignore(@gitops.run_git(dir, ["replace", head, base]))
-    assert_true(executor.manifest(dir, base, head).files.is_empty())
-    let manifest = executor.manifest(dir, base, head, object_mode=RawObjects)
+    let manifest = executor.manifest(dir, base, head)
     let file = manifest.files[0]
+    ignore(@gitops.run_git(dir, ["replace", head, base]))
+    let fresh = @gitops.DiffExecutor::new().manifest(dir, base, head)
+    assert_eq(fresh.files[0].id, file.id)
     let set = (actor, state) => {
       set_merge_file_viewed(pool, scope, actor, mr, file, state)
     }
@@ -45,7 +46,7 @@ async test "Viewed is personal idempotent read-authorized and follows immutable 
     set(bob, true)
     set(alice, false)
     set(alice, false)
-    let progress = merge_file_progress(pool, scope, bob, mr, manifest)
+    let progress = merge_file_progress(pool, scope, bob, mr, fresh)
     assert_true(progress[file.id].viewed == true)
     let alice_progress = merge_file_progress(pool, scope, alice, mr, manifest)
     assert_true(alice_progress[file.id].viewed == false)

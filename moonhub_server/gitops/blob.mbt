@@ -16,10 +16,10 @@ pub async fn lookup_blob(
   }
   let (code, output) = merge_git_command(
     git_dir,
-    RawObjects.args([
+    [
       "--literal-pathspecs", "ls-tree", "-z", "--long", "--full-tree", sha, "--",
       path,
-    ]),
+    ],
     limit=8192,
   )
   guard code == 0 &&
@@ -68,11 +68,7 @@ pub async fn Blob::read_bytes(self : Blob, byte_limit : Int32) -> Bytes {
   @async.with_timeout(5000, () => {
     bounded_process(
       "git",
-      git_args(
-        self.git_dir,
-        ["cat-file", "blob", self.object_id],
-        object_mode=RawObjects,
-      ),
+      git_args(self.git_dir, ["cat-file", "blob", self.object_id]),
       "",
       byte_limit,
     )
@@ -87,11 +83,7 @@ pub async fn Blob::stream(self : Blob, consume : async (Bytes) -> Unit) -> Unit 
     let child = @process.spawn(
       group,
       "git",
-      git_args(
-        self.git_dir,
-        ["cat-file", "blob", self.object_id],
-        object_mode=RawObjects,
-      ),
+      git_args(self.git_dir, ["cat-file", "blob", self.object_id]),
       stdin=@process.redirect_from_file("/dev/null"),
       stdout~,
       stderr=@process.redirect_to_file("/dev/null"),

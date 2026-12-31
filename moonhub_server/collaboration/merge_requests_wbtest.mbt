@@ -708,6 +708,8 @@ async test "branch protection rejects direct updates deletes and internal refs" 
         "\{sha} \{sha} refs/heads/master\n",
         "\{sha} \{zero} refs/heads/master\n",
         "\{zero} \{sha} refs/moonhub/merges/1\n",
+        "\{zero} \{sha} refs/replace/\{sha}\n",
+        "\{sha} \{zero} refs/replace/\{sha}\n",
         "\{zero} \{sha} refs/pull/42/head\n",
         "\{sha} \{zero} refs/pull/42/merge\n",
         "\{sha} \{sha} refs/pull/42/head\n",

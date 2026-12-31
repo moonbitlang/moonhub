@@ -118,7 +118,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             dir,
             comparison.base_sha,
             comparison.head_sha,
-            object_mode=RawObjects,
           ),
         )
       }
@@ -127,7 +126,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         comparison.base_sha,
         comparison.head_sha,
         page=@web_context.diff_page(req),
-        object_mode=RawObjects,
       )
       (
         actor,
@@ -363,7 +361,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         @web_context.structured_diff_options(req),
         page=@web_context.diff_page(req),
         file_id=req.query().get("file_id").unwrap_or(""),
-        object_mode=RawObjects,
       )
     })
     res.send_json(result, headers={ "Cache-Control": "no-store" })
@@ -672,12 +669,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         let mut file_id = req.query().get("file_id").unwrap_or("")
         if diff_enabled && (code is Some(_) || !req.query().has("page")) {
           try {
-            match
-              diff_executor.locate_anchor(
-                git_dir,
-                anchor,
-                object_mode=RawObjects,
-              ) {
+            match diff_executor.locate_anchor(git_dir, anchor) {
               Some((manifest, id)) => {
                 file_page = manifest.page
                 file_id = id
@@ -815,7 +807,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             git_dir,
             revision.base_sha,
             revision.source_sha,
-            object_mode=RawObjects,
           ),
         ) catch {
           @gitops.DiffFailure(_) | @gitops.Failure(_) => None
@@ -842,7 +833,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                     git_dir,
                     selected.base_sha,
                     selected.head_sha,
-                    object_mode=RawObjects,
                   ),
                 )
               }
@@ -853,7 +843,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 page=inline_selection
                   .map(value => value.page)
                   .unwrap_or_else(() => @web_context.diff_page(req)),
-                object_mode=RawObjects,
               )
               let file = if (if edit_mode == "inline" {
                   inline_form.get("file_id")
@@ -861,15 +850,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                   req.query().get("file_id")
                 }).filter(id => !id.is_empty())
                 is Some(id) {
-                Some(
-                  diff_executor.file(
-                    git_dir,
-                    manifest,
-                    id,
-                    options,
-                    object_mode=RawObjects,
-                  ),
-                )
+                Some(diff_executor.file(git_dir, manifest, id, options))
               } else {
                 None
               }
@@ -916,21 +897,17 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 }),
               )
             } else {
-              patch = @gitops.merge_git(
-                git_dir,
-                [
-                  "diff",
-                  "--no-ext-diff",
-                  "--no-textconv",
-                  "--find-renames",
-                  "--unified=3",
-                  "--no-color",
-                  selected.base_sha,
-                  selected.head_sha,
-                  "--",
-                ],
-                object_mode=RawObjects,
-              )
+              patch = @gitops.merge_git(git_dir, [
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--find-renames",
+                "--unified=3",
+                "--no-color",
+                selected.base_sha,
+                selected.head_sha,
+                "--",
+              ])
             }
           } catch {
             @domain.BadRequest(message~)

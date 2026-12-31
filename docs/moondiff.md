@@ -284,6 +284,32 @@ commit diffs and the file viewer all read raw Git objects, ignoring replacement
 refs. The file viewer keeps its 256 KiB
 and 2,000-line preview limits and offers a download at that same revision.
 
+Local Git normally follows replacement refs, so a plain `git show` can
+display different bytes for the same SHA. To check a review locally, use
+the exact comparison SHAs from the page and disable replacements.
+For a deletion, use the base SHA and old path in the second command.
+
+```sh
+git --no-replace-objects diff --no-ext-diff --no-textconv --find-renames "$base" "$head" --
+git --no-replace-objects cat-file blob "$head:$path"
+```
+
+The first command shows the underlying text changes before MoonDiff filtering.
+The second returns the bytes served by **Download file**. Replacement refs in
+an authorized import stay in the repository. They have no effect on review
+links or [server Git reads](architecture.md#git-object-reads).
+
+Comparison IDs retain the positional encoding
+`[git_dir, base_sha, head_sha, "raw-objects"]`. Adding or removing replacement
+refs leaves cache keys, document IDs, comment anchors and Viewed marks stable.
+Only inline draft validation accepts the older three-field comparison encoding.
+It assumes those drafts were created without active replacements. The server
+checks the saved document ID against the raw file identity, protocol, engine
+and effective options, then verifies the selected side, path, hunk and line
+range. A matching draft can be submitted directly. On a mismatch the form
+keeps the text and original location so the reviewer can copy the comment
+and select the lines again.
+
 PR `POST …/viewed` accepts CSRF token, the comparison coordinates, optional `commit`, `page`,
 `file_id`, and `viewed=true|false`. This personal operation requires repository
 read access. It resolves the file from the authorized comparison before an

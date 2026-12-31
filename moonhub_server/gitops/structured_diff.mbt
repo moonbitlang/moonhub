@@ -3,7 +3,8 @@
 priv enum DiffIdentity {
   File(String, String, String, String, String, String)
   RawFile(String, String, String, String, String, String)
-  Comparison(String, String, String, GitObjectMode)
+  Comparison(String, String, String)
+  LegacyComparison(String, String, String)
   ManifestKey(String)
   DocumentKey(String, String, @diff_protocol.Options)
 }
@@ -14,8 +15,8 @@ impl ToJson for DiffIdentity with fn to_json(self) {
     File(old, new, om, nm, ob, nb) => [old, new, om, nm, ob, nb]
     RawFile(old, new, om, nm, ob, nb) =>
       ["raw-path-bytes", old, new, om, nm, ob, nb]
-    Comparison(dir, base, head, RespectReplacements) => [dir, base, head]
-    Comparison(dir, base, head, RawObjects) => [dir, base, head, "raw-objects"]
+    LegacyComparison(dir, base, head) => [dir, base, head]
+    Comparison(dir, base, head) => [dir, base, head, "raw-objects"]
     ManifestKey(comparison) => [@diff_protocol.protocol_version, comparison]
     DocumentKey(comparison, file, options) =>
       [
@@ -70,12 +71,7 @@ pub fn diff_options(
 }
 
 ///|
-async fn diff_blob(
-  git_dir : String,
-  blob : String,
-  mode : String,
-  object_mode : GitObjectMode,
-) -> String? {
+async fn diff_blob(git_dir : String, blob : String, mode : String) -> String? {
   if mode == "000000" {
     return None
   }
@@ -83,7 +79,7 @@ async fn diff_blob(
   let source = diff_text(
     bounded_process(
       "git",
-      git_args(git_dir, ["cat-file", "blob", blob], object_mode~),
+      git_args(git_dir, ["cat-file", "blob", blob]),
       "",
       @diff_protocol.source_limit,
     ),
@@ -99,17 +95,11 @@ pub async fn DiffExecutor::file(
   manifest : DiffManifest,
   file_id : String,
   options : @diff_protocol.Options,
-  object_mode~ : GitObjectMode = RespectReplacements,
 ) -> FileDiff {
   guard manifest.comparison_id ==
-    diff_comparison_id(
-      git_dir,
-      manifest.base_sha,
-      manifest.head_sha,
-      object_mode,
-    ) else {
+    diff_comparison_id(git_dir, manifest.base_sha, manifest.head_sha) else {
     raise @domain.BadRequest(
-      message="diff comparison does not match Git object mode",
+      message="diff comparison does not match repository and revisions",
     )
   }
   guard manifest.files.iter().find_first(f => f.id == file_id) is Some(file) else {
@@ -136,18 +126,8 @@ pub async fn DiffExecutor::file(
   } else {
     try {
       let document = self.execute(document_id, () => {
-        let old_source = diff_blob(
-          git_dir,
-          file.old_blob,
-          file.old_mode,
-          object_mode,
-        )
-        let new_source = diff_blob(
-          git_dir,
-          file.new_blob,
-          file.new_mode,
-          object_mode,
-        )
+        let old_source = diff_blob(git_dir, file.old_blob, file.old_mode)
+        let new_source = diff_blob(git_dir, file.new_blob, file.new_mode)
         {
           protocol: @diff_protocol.protocol_version,
           old_path: file.old_path,
@@ -185,13 +165,12 @@ pub async fn DiffExecutor::structured(
   options : @diff_protocol.Options,
   page~ : Int32 = 1,
   file_id~ : String = "",
-  object_mode~ : GitObjectMode = RespectReplacements,
 ) -> Json {
-  let manifest = self.manifest(git_dir, base_sha, head_sha, page~, object_mode~)
+  let manifest = self.manifest(git_dir, base_sha, head_sha, page~)
   if file_id.is_empty() {
     Json(manifest)
   } else {
-    Json(self.file(git_dir, manifest, file_id, options, object_mode~))
+    Json(self.file(git_dir, manifest, file_id, options))
   }
 }
 
@@ -199,28 +178,11 @@ pub async fn DiffExecutor::structured(
 pub async fn commit_comparison(
   git_dir : String,
   commit : String,
-  object_mode~ : GitObjectMode = RespectReplacements,
 ) -> (String, String) {
   guard valid_commit_sha(commit) else {
     raise @domain.BadRequest(message="full commit SHA required")
   }
-  let parent = match object_mode {
-    RawObjects => raw_commit_parent(git_dir, commit)
-    RespectReplacements => {
-      let parents = merge_git(git_dir, [
-          "rev-list", "--parents", "--no-walk", commit, "--",
-        ])
-        .trim()
-        .to_owned()
-        .split(" ")
-        .map(s => s.to_owned())
-        .collect()
-      guard parents.get(0) == Some(commit) else {
-        raise @domain.NotFound(message="commit not found")
-      }
-      parents.get(1)
-    }
-  }
+  let parent = raw_commit_parent(git_dir, commit)
   (comparison_base(commit, parent), commit)
 }
 
@@ -243,7 +205,7 @@ async fn raw_commit_parent(git_dir : String, commit : String) -> String? {
   let raw = @async.with_timeout(5000, () => {
     bounded_process(
       "git",
-      git_args(git_dir, ["cat-file", "--batch"], object_mode=RawObjects),
+      git_args(git_dir, ["cat-file", "--batch"]),
       commit + "\n",
       512,
       keep_prefix=true,

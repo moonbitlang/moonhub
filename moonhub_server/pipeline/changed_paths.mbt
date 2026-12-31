@@ -20,15 +20,11 @@ async fn changed_paths(
         let process = @process.spawn(
           group,
           "git",
-          @gitops.git_args(
-            git_dir,
-            [
-              "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "diff",
-              "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z",
-              base, head, "--",
-            ],
-            object_mode=RawObjects,
-          ),
+          @gitops.git_args(git_dir, [
+            "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "diff",
+            "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z",
+            base, head, "--",
+          ]),
           inherit_env=false,
           extra_env={
             "PATH": "/usr/bin:/bin",

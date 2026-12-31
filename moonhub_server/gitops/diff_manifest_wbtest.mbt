@@ -61,6 +61,7 @@ async test "manifest work is coalesced across pagination and cached for files an
   @test_support.with_git_test_repo((root, _) => {
     let dir = "\{root}/alice/demo.git"
     let (base, head) = @test_support.structured_diff_fixture(dir)
+    ignore(run_git(dir, ["replace", head, base]))
     let joined = @async.Semaphore(1, initial_value=0)
     let executor = DiffExecutor::new(
       observe=event => {
@@ -257,35 +258,6 @@ async test "chunked manifest merge preserves interface priority and lexical pagi
 }
 
 ///|
-async test "concurrent manifests do not share work across Git object modes" {
-  @test_support.with_git_test_repo((_, dir) => {
-    let base = branch_sha(dir, "master")
-    let head = @test_support.merge_test_commit(
-      dir,
-      "feature",
-      base,
-      "original content\n",
-      preserve_files=true,
-    )
-    ignore(run_git(dir, ["replace", head, base]))
-    let executor = DiffExecutor::new(cache_limit_bytes=0L)
-    @async.with_task_group(group => {
-      let default = group.spawn(() => executor.manifest(dir, base, head))
-      let raw = group.spawn(() => {
-        executor.manifest(dir, base, head, object_mode=RawObjects)
-      })
-      let default = default.wait()
-      let raw = raw.wait()
-      assert_true(default.files.is_empty())
-      assert_eq(raw.files.map(file => file.new_path), ["README.md"])
-      assert_true(raw.comparison_id != default.comparison_id)
-    })
-    assert_eq(executor.completed, 2)
-    assert_eq(executor.coalesced_requests, 0L)
-  })
-}
-
-///|
 test "diff identities hash byte-compatible positional arrays" {
   let options = diff_options()
   let examples : Array[(DiffIdentity, Json)] = [
@@ -293,12 +265,9 @@ test "diff identities hash byte-compatible positional arrays" {
       RawFile("ff", "ef", "a", "b", "c", "d"),
       ["raw-path-bytes", "ff", "ef", "a", "b", "c", "d"],
     ),
+    (LegacyComparison("/repo", "base", "head"), ["/repo", "base", "head"]),
     (
-      Comparison("/repo", "base", "head", RespectReplacements),
-      ["/repo", "base", "head"],
-    ),
-    (
-      Comparison("/repo", "base", "head", RawObjects),
+      Comparison("/repo", "base", "head"),
       ["/repo", "base", "head", "raw-objects"],
     ),
     (ManifestKey("key"), [@diff_protocol.protocol_version, "key"]),

@@ -579,27 +579,22 @@ let routes_module : @moonback.Module = Module(ctx => {
             @web_context.structured_diff_options(req),
             page=@web_context.diff_page(req),
             file_id=req.query().get("file_id").unwrap_or(""),
-            object_mode=RawObjects,
           )
           ignore(repository_api_actor(pool, req, "read"))
           @repository.require_repository_read(pool, Some(actor), scope)
           return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
         }
-        let patch = @gitops.merge_git(
-          git_dir,
-          [
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--find-renames",
-            "--unified=3",
-            "--no-color",
-            comparison.base_sha,
-            comparison.head_sha,
-            "--",
-          ],
-          object_mode=RawObjects,
-        )
+        let patch = @gitops.merge_git(git_dir, [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--find-renames",
+          "--unified=3",
+          "--no-color",
+          comparison.base_sha,
+          comparison.head_sha,
+          "--",
+        ])
         @repository.require_repository_read(pool, Some(actor), scope)
         (
           @v1.DiffResponse::{ metadata, content: @v1.PatchContent::{ patch, }, } :

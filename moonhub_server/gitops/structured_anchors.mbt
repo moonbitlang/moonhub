@@ -34,14 +34,12 @@ pub async fn DiffExecutor::validate_anchor(
     comparison.base_sha,
     comparison.head_sha,
     page=selection.page,
-    object_mode=RawObjects,
   )
   let result = self.file(
     git_dir,
     manifest,
     selection.file_id,
     selection.options,
-    object_mode=RawObjects,
   ) catch {
     @domain.NotFound(_) =>
       raise @domain.StaleVersion(
@@ -49,10 +47,18 @@ pub async fn DiffExecutor::validate_anchor(
       )
     err => raise err
   }
-  guard result.document_id == selection.document_id else {
-    raise @domain.StaleVersion(
-      message="diff document changed; refresh this file and keep your draft",
+  if result.document_id != selection.document_id {
+    // Only draft validation accepts the old comparison encoding. Use the
+    // current raw file and effective options, then check the same coordinates.
+    let legacy = diff_identity(
+      LegacyComparison(git_dir, manifest.base_sha, manifest.head_sha),
     )
+    guard selection.document_id ==
+      diff_identity(DocumentKey(legacy, result.file.id, result.options)) else {
+      raise @domain.StaleVersion(
+        message="The diff changed. Copy your draft and select the lines again.",
+      )
+    }
   }
   guard (if side == "old" {
       result.file.old_path
@@ -62,7 +68,7 @@ pub async fn DiffExecutor::validate_anchor(
     path &&
     !path.is_empty() else {
     raise @domain.BadRequest(
-      message="file is not present on the selected diff side",
+      message="The file is missing on this side. Copy your draft and select the lines again.",
     )
   }
   guard result.document is Some(document) else {
@@ -83,7 +89,7 @@ pub async fn DiffExecutor::validate_anchor(
             line.number.to_int64() <= end_line {
             guard line.number.to_int64() == expected else {
               raise @domain.BadRequest(
-                message="range must stay within one displayed diff hunk",
+                message="Copy your draft and select lines within a single displayed diff hunk.",
               )
             }
             expected += 1L
@@ -104,7 +110,7 @@ pub async fn DiffExecutor::validate_anchor(
   }
   guard found else {
     raise @domain.BadRequest(
-      message="range must stay within one displayed diff hunk",
+      message="Copy your draft and select lines within a single displayed diff hunk.",
     )
   }
   {

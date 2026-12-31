@@ -313,8 +313,8 @@ async test "root comparison file failures are isolated and manifest pagination i
     let (empty, head) = commit_comparison(dir, commit)
     assert_eq(head, commit)
     assert_eq(
-      commit_comparison(dir, commit, object_mode=RawObjects),
-      (empty, head),
+      empty,
+      merge_git(dir, ["hash-object", "-t", "tree", "--stdin"]).trim().to_owned(),
     )
     let executor = DiffExecutor::new(
       worker="../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe",
@@ -392,4 +392,58 @@ async test "failed worker calculations are never cached" {
   }
   assert_true(!executor.cache.contains("file:bad"))
   assert_eq(executor.failures, 1)
+}
+
+///|
+async test "raw comparisons survive adding, packing and removing replacement refs" {
+  @test_support.with_git_test_repo((_, dir) => {
+    let base = branch_sha(dir, "master")
+    let head = @test_support.merge_test_commit(
+      dir,
+      "topic",
+      base,
+      "original\n",
+      preserve_files=true,
+    )
+    let blob = run_git(dir, ["rev-parse", head + ":README.md"])
+      .trim()
+      .to_owned()
+    let other = merge_git(
+        dir,
+        ["hash-object", "-w", "--stdin"],
+        input="decoy\n",
+      )
+      .trim()
+      .to_owned()
+    let worker = "../_build/native/debug/build/hackwaly/moonhub_server/cmd/moonhub-diff-worker/moonhub-diff-worker.exe"
+    let warm = DiffExecutor::new(worker~)
+    let baseline = warm.manifest(dir, base, head)
+    assert_eq(baseline.files.map(f => f.new_path), ["README.md"])
+    let file = baseline.files[0]
+    let options = diff_options()
+    let original = warm.file(dir, baseline, file.id, options)
+    assert_true(original.document is Some(_))
+    assert_eq(file.new_blob, blob)
+    for
+      args in [
+        ["replace", head, base],
+        ["replace", "-d", head],
+        ["replace", blob, other],
+        ["replace", head, base],
+        ["pack-refs", "--all"],
+        ["replace", "-d", head, blob],
+      ] {
+      ignore(run_git(dir, args))
+      assert_eq(read_blob(dir, head, "README.md"), "original\n")
+      assert_eq(commit_comparison(dir, head), (base, head))
+      for executor in [warm, DiffExecutor::new(worker~)] {
+        let manifest = executor.manifest(dir, base, head)
+        assert_true(manifest.to_json() == baseline.to_json())
+        let result = executor.file(dir, manifest, file.id, options)
+        assert_true(result.to_json() == original.to_json())
+      }
+    }
+    assert_eq(warm.completed, 2)
+    assert_eq(warm.cache_hits, 12)
+  })
 }

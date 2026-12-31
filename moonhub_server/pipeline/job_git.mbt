@@ -116,28 +116,30 @@ pub async fn job_git_exchange(
         let child = @process.spawn(
           group,
           "git",
-          [
-            "-c",
-            "transfer.hideRefs=refs/moonhub/",
-            "-c",
-            "receive.fsckObjects=true",
-            "-c",
-            "receive.maxInputSize=67108864",
-            "-c",
-            "receive.autogc=false",
-            "-c",
-            "receive.advertiseAtomic=true",
-            "-c",
-            "core.hooksPath=" + temporary,
-            "receive-pack",
-            "--stateless-rpc",
-            ..if advertise {
-              ["--advertise-refs"]
-            } else {
-              []
-            },
-            dir,
-          ],
+          @gitops.git_command_args(
+            [
+              "-c",
+              "transfer.hideRefs=refs/moonhub/",
+              "-c",
+              "receive.fsckObjects=true",
+              "-c",
+              "receive.maxInputSize=67108864",
+              "-c",
+              "receive.autogc=false",
+              "-c",
+              "receive.advertiseAtomic=true",
+              "-c",
+              "core.hooksPath=" + temporary,
+              "receive-pack",
+              "--stateless-rpc",
+              ..if advertise {
+                ["--advertise-refs"]
+              } else {
+                []
+              },
+              dir,
+            ],
+          ),
           inherit_env=false,
           extra_env=hook_environment,
           stdin=input,

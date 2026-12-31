@@ -931,27 +931,22 @@ async fn invoke_tool(
           options,
           page~,
           file_id~,
-          object_mode=RawObjects,
         )
         ignore(@identity.authenticate_access_token(pool, token, "read"))
         @repository.require_repository_read(pool, Some(actor), scope)
         return (@v1.DiffResponse::{ metadata, content: result, } : &ToJson)
       }
-      let patch = @gitops.merge_git(
-        dir,
-        [
-          "diff",
-          "--no-ext-diff",
-          "--no-textconv",
-          "--find-renames",
-          "--unified=3",
-          "--no-color",
-          comparison.base_sha,
-          comparison.head_sha,
-          "--",
-        ],
-        object_mode=RawObjects,
-      )
+      let patch = @gitops.merge_git(dir, [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--find-renames",
+        "--unified=3",
+        "--no-color",
+        comparison.base_sha,
+        comparison.head_sha,
+        "--",
+      ])
       ignore(@identity.authenticate_access_token(pool, token, "read"))
       @repository.require_repository_read(pool, Some(actor), scope)
       (
