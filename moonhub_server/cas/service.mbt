@@ -308,11 +308,15 @@ pub async fn Service::plan_download(
   guard @queries.find_repo_lfs_object(self.pool, scope.id, oid) is Some(row) else {
     return None
   }
-  let store = self.store(row.storage_location)
-  let presigned_get = if store.is_s3() {
-    store.presign_get(row.storage_key, expires_in~)
-  } else {
+  let presigned_get = if row.storage_location == "xet" {
     None
+  } else {
+    let store = self.store(row.storage_location)
+    if store.is_s3() {
+      store.presign_get(row.storage_key, expires_in~)
+    } else {
+      None
+    }
   }
   Some({
     oid: row.oid,
@@ -338,6 +342,14 @@ pub async fn Service::with_object_reader(
   guard @queries.find_repo_lfs_object(self.pool, repository_id, oid)
     is Some(row) else {
     return false
+  }
+  if row.storage_location == "xet" {
+    return self.xet_with_object_reader(
+      row.storage_scope,
+      row.oid,
+      row.size,
+      consume,
+    )
   }
   let store = self.store(row.storage_location)
   store.with_reader(row.storage_key, row.size, reader => {
@@ -489,7 +501,10 @@ pub async fn Service::run_gc_once(
     let swept = @queries.sweep_unreferenced_objects(
       tx, now, grace_ms, cleanup_delay_ms, batch_limit,
     )
-    (expired, swept)
+    let (xet_expired, xet_swept) = @queries.sweep_xet_gc(
+      tx, now, grace_ms, cleanup_delay_ms, batch_limit,
+    )
+    (expired + xet_expired, swept + xet_swept)
   })
   let intents = @queries.due_cleanup_intents(self.pool, now, batch_limit)
   let mut deleted_blobs = 0

@@ -87,6 +87,9 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
     run_auth(action, options, allow_http~)
     return 0
   }
+  if group == "xet-transfer" {
+    return run_xet_transfer(allow_http~)
+  }
   let selected = explicit_repo(options)
   if group == "repo" && action == "edit" {
     ignore(repository_edit_request(options))

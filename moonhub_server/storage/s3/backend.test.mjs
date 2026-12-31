@@ -47,6 +47,27 @@ function fixture() {
         if (deleteFailure) return { Errors: [{ Code: 'AccessDenied' }] };
         for (const { Key } of x.Delete.Objects) objects.delete(Key);return {};
       }
+      if (type === 'GetObjectCommand') {
+        if (!objects.has(x.Key)) {
+          const err = Error('NotFound');
+          err.name = 'NotFound';
+          throw err;
+        }
+        const body = objects.get(x.Key).body;
+        let slice = body;
+        if (x.Range) {
+          const m = /^bytes=(\d+)-(\d+)$/.exec(x.Range);
+          if (!m) throw Error('BadRange');
+          slice = body.subarray(Number(m[1]), Number(m[2]) + 1);
+        }
+        return {
+          ContentLength: slice.length,
+          Body: {
+            async *[Symbol.asyncIterator]() { yield slice; },
+            destroy() {},
+          },
+        };
+      }
       throw Error('Unexpected command ' + type);
     },
   };
@@ -139,6 +160,27 @@ test('putCas, head, and SigV4 presignPut/presignGet enforce digests and support 
         const entry = objects.get(x.Key);
         return { ContentLength: entry.body.length, ChecksumSHA256: entry.checksum };
       }
+      if (type === 'GetObjectCommand') {
+        if (!objects.has(x.Key)) {
+          const err = Error('NotFound');
+          err.name = 'NotFound';
+          throw err;
+        }
+        const body = objects.get(x.Key).body;
+        let slice = body;
+        if (x.Range) {
+          const m = /^bytes=(\d+)-(\d+)$/.exec(x.Range);
+          if (!m) throw Error('BadRange');
+          slice = body.subarray(Number(m[1]), Number(m[2]) + 1);
+        }
+        return {
+          ContentLength: slice.length,
+          Body: {
+            async *[Symbol.asyncIterator]() { yield slice; },
+            destroy() {},
+          },
+        };
+      }
       throw Error('Unexpected command ' + type);
     },
   };
@@ -168,4 +210,12 @@ test('putCas, head, and SigV4 presignPut/presignGet enforce digests and support 
   );
   const localPut = await localStore.presignPut(`cas/${emptySha}`, '0', emptySha, 900);
   assert.ok(localPut.url.startsWith(`http://127.0.0.1:9000/moonhub-test/private/ci/cas/${emptySha}?`));
+
+  const blob = Buffer.from('0123456789abcdef');
+  const blobSha = hash(blob);
+  await store.putCas(`cas/${blobSha}`, blob, blobSha);
+  const rangeBody = await store.readRange(`cas/${blobSha}`, '4', '6');
+  const chunks = [];
+  for await (const c of rangeBody) chunks.push(c);
+  assert.deepEqual(Buffer.concat(chunks), Buffer.from('456789'));
 });

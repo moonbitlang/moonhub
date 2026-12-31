@@ -60,6 +60,13 @@ async function main() {
         for await (const chunk of body) await write(chunk);
       } finally { body.destroy(); }
       return;
+    } else if (operation === 'read_range') {
+      const body = await store.readRange(args.key, args.offset, args.length);
+      try {
+        await write(JSON.stringify({ ok: true }) + '\n');
+        for await (const chunk of body) await write(chunk);
+      } finally { body.destroy(); }
+      return;
     } else throw Error('InvalidOperation');
     await write(JSON.stringify(result));
   } finally { store.close(); }

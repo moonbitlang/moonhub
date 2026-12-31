@@ -224,7 +224,7 @@ const packageRules = {
   domain: { allowed: [''], edges: {} },
   api: { allowed: ['v1'], edges: {} },
   diff_protocol: { allowed: [''], edges: {} },
-  io: { allowed: ['filelock', 'client'], edges: {} },
+  io: { allowed: ['filelock', 'client', 'xet'], edges: {} },
 };
 
 const failures = webTestViolations(graphs.server);

@@ -1,0 +1,159 @@
+// Generated file, DON'T EDIT IT
+package "hackwaly/moonhub_io/xet"
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn bytes_to_hex(BytesView) -> String
+
+pub fn coalesce_reconstruction_terms(Array[ChunkLocation]) -> Array[ReconstructionTerm]
+
+pub fn decode_term_range(BytesView, ReconstructionTerm, (Bytes) -> Unit raise) -> Unit raise
+
+pub fn decode_verified_chunk(BytesView, ChunkCodec, Int32, String) -> Bytes raise XetCodecError
+
+pub let default_avg_chunk_size : Int32
+
+pub let default_max_chunk_size : Int32
+
+pub let default_min_chunk_size : Int32
+
+pub fn fastcdc_chunk_bytes(BytesView, min_size? : Int32, avg_size? : Int32, max_size? : Int32) -> Array[ChunkSpan]
+
+pub fn hex_to_bytes32(String) -> Bytes raise XetCodecError
+
+pub fn lz4_compress(BytesView) -> Bytes
+
+pub fn lz4_decompress(BytesView, Int32) -> Bytes raise XetCodecError
+
+pub let max_xorb_chunks : Int32
+
+pub let max_xorb_raw_bytes : Int32
+
+pub fn parse_xorb_header(BytesView) -> Array[XorbChunkEntry] raise XetCodecError
+
+pub fn sha256_bytes(BytesView) -> Bytes
+
+pub fn sha256_hex(BytesView) -> String
+
+pub fn valid_sha256_hex(String) -> Bool
+
+pub fn verify_xorb(String, BytesView) -> Array[XorbChunkEntry] raise XetCodecError
+
+// Errors
+pub suberror XetCodecError {
+  InvalidHash(String)
+  CorruptLz4(String)
+  InvalidXorb(String)
+  ChunkDigestMismatch(String)
+  SizeLimitExceeded(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct BuiltXorb {
+  xorb_oid : String
+  data : Bytes
+  raw_bytes : Int32
+  entries : Array[XorbChunkEntry]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ChunkCodec {
+  Raw
+  Lz4
+}
+pub fn ChunkCodec::from_code(Byte) -> Self raise XetCodecError
+pub fn ChunkCodec::from_name(String) -> Self raise XetCodecError
+pub fn ChunkCodec::to_code(Self) -> Byte
+pub fn ChunkCodec::to_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChunkLocation {
+  chunk_hash : String
+  xorb_oid : String
+  chunk_index : Int32
+  byte_offset : Int32
+  stored_len : Int32
+  raw_len : Int32
+  codec : ChunkCodec
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChunkSpan {
+  offset : Int32
+  length : Int32
+  hash : String
+}
+
+pub struct FastCdcStream {
+  min_size : Int32
+  avg_size : Int32
+  max_size : Int32
+  buf : @buffer.Buffer
+  mut total_offset : Int64
+}
+pub fn FastCdcStream::finish(Self, (Int64, Bytes, String) -> Unit raise) -> Unit raise
+pub fn FastCdcStream::new(min_size? : Int32, avg_size? : Int32, max_size? : Int32) -> Self
+pub fn FastCdcStream::push(Self, BytesView, (Int64, Bytes, String) -> Unit raise) -> Unit raise
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReconstructionTerm {
+  xorb_oid : String
+  chunk_start : Int32
+  chunk_end : Int32
+  byte_offset : Int32
+  byte_length : Int32
+  raw_length : Int32
+  chunks : Array[TermChunk]
+}
+pub fn ReconstructionTerm::from_json_value(@json.Json) -> Self raise XetCodecError
+pub fn ReconstructionTerm::to_json_value(Self) -> @json.Json
+
+pub struct Sha256Hasher {
+  state : FixedArray[UInt32]
+  block : FixedArray[Byte]
+  mut block_len : Int32
+  mut total_bytes : UInt64
+  w : FixedArray[UInt32]
+}
+pub fn Sha256Hasher::finalize_bytes(Self) -> Bytes
+pub fn Sha256Hasher::finalize_hex(Self) -> String
+pub fn Sha256Hasher::new() -> Self
+pub fn Sha256Hasher::update(Self, BytesView) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TermChunk {
+  chunk_hash : String
+  offset_in_range : Int32
+  stored_len : Int32
+  raw_len : Int32
+  codec : ChunkCodec
+}
+
+type XorbBuilder
+pub fn XorbBuilder::add_chunk(Self, BytesView, hash_hex? : String) -> Int32 raise XetCodecError
+pub fn XorbBuilder::build(Self) -> BuiltXorb raise XetCodecError
+pub fn XorbBuilder::can_fit(Self, Int32) -> Bool
+pub fn XorbBuilder::contains(Self, String) -> Bool
+pub fn XorbBuilder::is_empty(Self) -> Bool
+pub fn XorbBuilder::new(max_raw_bytes? : Int32) -> Self
+pub fn XorbBuilder::raw_bytes(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct XorbChunkEntry {
+  chunk_hash : String
+  chunk_index : Int32
+  codec : ChunkCodec
+  byte_offset : Int32
+  stored_len : Int32
+  raw_len : Int32
+}
+
+// Type aliases
+
+// Traits

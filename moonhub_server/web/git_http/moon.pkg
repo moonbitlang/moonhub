@@ -21,6 +21,7 @@ import {
 }
 
 import {
+  "hackwaly/moonhub_io/xet",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/test_support",

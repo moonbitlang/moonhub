@@ -416,12 +416,12 @@ fn install_lfs_routes(
       if batch.hash_algo is Some(algo) && algo != "sha256" {
         raise @domain.BadRequest(message="only sha256 hash_algo is supported")
       }
-      if batch.transfers is Some(transfers) &&
-        !transfers.is_empty() &&
-        !transfers.contains("basic") {
-        raise @domain.BadRequest(
-          message="only basic Git LFS transfer adapter is supported",
-        )
+      let requested_transfers = batch.transfers.unwrap_or(["basic"])
+      let supports_basic = requested_transfers.is_empty() ||
+        requested_transfers.contains("basic")
+      let supports_xet = requested_transfers.contains("moonhub-xet")
+      guard supports_basic || supports_xet else {
+        raise @domain.BadRequest(message="unsupported Git LFS transfer adapter")
       }
       guard batch.objects.length() <= @cas.max_batch_objects else {
         raise @domain.BadRequest(message="batch exceeds 100 object limit")
@@ -430,6 +430,34 @@ fn install_lfs_routes(
       let (actor, scope) = authorize_lfs(pool, cas_service, repo, auth, write~)
       let origin = request_lfs_origin(req, configured_origin)
       let repo_lfs_base = "\{origin}/\{scope.repo.path()}.git/info/lfs"
+      let mut use_xet = false
+      if supports_xet {
+        if !supports_basic {
+          use_xet = true
+        } else if write {
+          for obj in batch.objects {
+            if obj.size >= @cas.default_xet_threshold_bytes {
+              use_xet = true
+              break
+            }
+          }
+        } else {
+          for obj in batch.objects {
+            if cas_service.xet_has_reconstruction(scope, obj.oid) {
+              use_xet = true
+              break
+            }
+          }
+        }
+      }
+      let xet_auth_header : String? = if use_xet {
+        match req.headers.get("Authorization") {
+          Some(h) => Some(h.to_owned())
+          None => None
+        }
+      } else {
+        None
+      }
       let items : Array[Json] = []
       for obj in batch.objects {
         if !@cas.valid_oid(obj.oid) || obj.size < 0L {
@@ -441,6 +469,34 @@ fn install_lfs_routes(
           continue
         }
         if write {
+          if use_xet {
+            if cas_service.find_object_size(scope.id, obj.oid) is Some(stored) &&
+              stored == obj.size {
+              items.push({
+                "oid": obj.oid,
+                "size": obj.size.to_double(),
+                "authenticated": true,
+              })
+            } else {
+              let hdrs : Map[String, Json] = Map([])
+              if xet_auth_header is Some(h) {
+                hdrs["Authorization"] = Json::string(h)
+              }
+              items.push({
+                "oid": obj.oid,
+                "size": obj.size.to_double(),
+                "authenticated": true,
+                "actions": {
+                  "upload": {
+                    "href": "\{repo_lfs_base}/xet",
+                    "header": Json::object(hdrs),
+                    "expires_in": 900,
+                  },
+                },
+              })
+            }
+            continue
+          }
           let plan_result = Ok(
             cas_service.plan_upload(scope, actor, {
               oid: obj.oid,
@@ -507,6 +563,35 @@ fn install_lfs_routes(
               }
           }
         } else {
+          if use_xet {
+            match cas_service.find_object_size(scope.id, obj.oid) {
+              None =>
+                items.push({
+                  "oid": obj.oid,
+                  "size": obj.size.to_double(),
+                  "error": { "code": 404, "message": "Object does not exist" },
+                })
+              Some(stored_size) => {
+                let hdrs : Map[String, Json] = Map([])
+                if xet_auth_header is Some(h) {
+                  hdrs["Authorization"] = Json::string(h)
+                }
+                items.push({
+                  "oid": obj.oid,
+                  "size": stored_size.to_double(),
+                  "authenticated": true,
+                  "actions": {
+                    "download": {
+                      "href": "\{repo_lfs_base}/xet/reconstruction/\{obj.oid}",
+                      "header": Json::object(hdrs),
+                      "expires_in": 900,
+                    },
+                  },
+                })
+              }
+            }
+            continue
+          }
           match cas_service.plan_download(scope, obj.oid) {
             None =>
               items.push({
@@ -550,7 +635,11 @@ fn install_lfs_routes(
         }
       }
       send_lfs_json(res, 200, {
-        "transfer": "basic",
+        "transfer": if use_xet {
+          "moonhub-xet"
+        } else {
+          "basic"
+        },
         "hash_algo": "sha256",
         "objects": Json::array(items),
       })
@@ -720,4 +809,6 @@ fn install_lfs_routes(
       err => send_lfs_error(res, err, media_type="application/json")
     }
   })
+
+  install_xet_routes(ctx, pool, cas_service, configured_origin, reads, writes)
 }

@@ -501,6 +501,7 @@ pub async fn sweep_unreferenced_objects(
     #|  INSERT INTO cas_cleanup_intent (storage_location, storage_key, remove_after_ms, created_at)
     #|  SELECT r.storage_location, r.storage_key, $4, $2
     #|  FROM removed r
+    #|  WHERE r.storage_location <> 'xet'
     #|)
     #|SELECT COUNT(*) AS swept FROM removed
   (

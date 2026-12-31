@@ -56,6 +56,20 @@ export function createStore(location, { signal, client, credentials } = {}) {
     }
     return response.Body;
   };
+  const readRange = async (value, offset, length) => {
+    const start = Number(offset);
+    const len = Number(length);
+    if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(len) || len < 1 || len > 67108864) {
+      throw Error('IntegrityFailure');
+    }
+    const end = start + len - 1;
+    const response = await send(new GetObjectCommand({ Bucket, Key: key(value), Range: `bytes=${start}-${end}` }));
+    if (response.ContentLength !== len) {
+      response.Body?.destroy();
+      throw Error('IntegrityFailure');
+    }
+    return response.Body;
+  };
   const presignTarget = fullKey => {
     const encodedKey = fullKey.split('/').map(encodeURIComponent).join('/');
     if (location.endpoint) {
@@ -193,6 +207,7 @@ export function createStore(location, { signal, client, credentials } = {}) {
       return { url: signed.url, headers: {}, expires_in: signed.expires_in };
     },
     read,
+    readRange,
     async compose(value, parts) {
       const Key = key(value);
       if (!Array.isArray(parts) || !parts.length || parts.length > 256) throw Error('InvalidKey');

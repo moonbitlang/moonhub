@@ -56,6 +56,7 @@ pub(all) struct PresignedRequest {
 }
 
 type Reader
+pub fn Reader::from_fn(async () -> Bytes?) -> Self
 pub async fn Reader::read(Self) -> Bytes?
 
 type Store
@@ -67,6 +68,7 @@ pub async fn Store::presign_get(Self, String, expires_in? : Int32) -> PresignedR
 pub async fn Store::presign_put(Self, String, Int64, String, expires_in? : Int32) -> PresignedRequest?
 pub async fn Store::put(Self, String, Bytes) -> Unit
 pub async fn Store::put_stream(Self, String, Int64, String, async () -> Bytes?) -> ObjectInfo
+pub async fn Store::read_range(Self, String, Int64, Int32) -> Bytes
 pub async fn Store::remove(Self, String) -> Unit
 pub async fn Store::remove_namespace(Self, String) -> Unit
 pub async fn Store::verify_digest(Self, String, Int64, String) -> Bool

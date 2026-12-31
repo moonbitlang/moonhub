@@ -15,9 +15,15 @@ pub async fn complete_cleanup_intent(@database.Database, Int64) -> Unit
 
 pub async fn complete_upload_session(@database.DbTransaction, Int64, Int64) -> Bool
 
+pub async fn complete_xet_xorb_session(@database.DbTransaction, Int64, Int64) -> Bool
+
 pub async fn create_lfs_token(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], Int64?, Int64?, String, String?, Int64) -> Unit
 
 pub async fn create_upload_session(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Int64
+
+pub async fn create_xet_download_token(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> Unit
+
+pub async fn create_xet_xorb_session(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Unit
 
 pub async fn deploy_key_valid(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Bool) -> Bool
 
@@ -43,6 +49,18 @@ pub async fn find_repository_scope(@database.Database, String, String) -> (@ids.
 
 pub async fn find_upload_session_by_hash(@database.Database, String) -> UploadSessionRow?
 
+pub async fn find_xet_chunks(@database.Database, String, Array[String]) -> Map[String, XetChunkRow]
+
+pub async fn find_xet_download_token(@database.Database, String) -> XetDownloadTokenRow?
+
+pub async fn find_xet_reconstruction(@database.Database, String, String) -> XetReconstructionRow?
+
+pub async fn find_xet_xorb(@database.Database, String, String) -> XetXorbRow?
+
+pub async fn find_xet_xorb_session_by_hash(@database.Database, String) -> XetXorbSessionRow?
+
+pub async fn find_xet_xorbs(@database.Database, String, Array[String]) -> Map[String, XetXorbRow]
+
 pub async fn repo_lfs_total_bytes(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int64
 
 pub async fn save_manifest(@database.DbTransaction, String, String, String, Int64, Int64, Int64) -> Unit
@@ -53,7 +71,13 @@ pub async fn sweep_expired_upload_sessions(@database.DbTransaction, Int64, Int32
 
 pub async fn sweep_unreferenced_objects(@database.DbTransaction, Int64, Int64, Int64, Int32) -> Int32
 
+pub async fn sweep_xet_gc(@database.DbTransaction, Int64, Int64, Int64, Int32) -> (Int32, Int32)
+
 pub async fn upsert_cas_and_bind_repo(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Unit
+
+pub async fn upsert_xet_reconstruction(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, Array[String], Int64?, Int64) -> Unit
+
+pub async fn upsert_xet_xorb_and_chunks(@database.DbTransaction, String, String, Int64, Int64, Int32, String, String, Int64, Array[XetChunkRow]) -> Unit
 
 // Errors
 
@@ -111,6 +135,55 @@ pub(all) struct UploadSessionRow {
   storage_scope : String
   repository_id : @ids.Id[@ids.RepositoryTag]
   oid : String
+  expected_size : Int64
+  storage_location : String
+  staging_key : String
+  actor_id : Int64?
+  expires_at_ms : Int64
+  completed_at_ms : Int64?
+}
+
+pub(all) struct XetChunkRow {
+  chunk_hash : String
+  xorb_oid : String
+  chunk_index : Int32
+  byte_offset : Int32
+  stored_len : Int32
+  raw_len : Int32
+  codec : String
+}
+
+pub(all) struct XetDownloadTokenRow {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  storage_scope : String
+  xorb_oid : String
+  expires_at_ms : Int64
+}
+
+pub(all) struct XetReconstructionRow {
+  storage_scope : String
+  file_oid : String
+  total_size : Int64
+  terms_json : String
+  created_at : Int64
+}
+
+pub(all) struct XetXorbRow {
+  storage_scope : String
+  xorb_oid : String
+  byte_size : Int64
+  raw_bytes : Int64
+  chunk_count : Int32
+  storage_location : String
+  storage_key : String
+  created_at : Int64
+}
+
+pub(all) struct XetXorbSessionRow {
+  id : Int64
+  storage_scope : String
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  xorb_oid : String
   expected_size : Int64
   storage_location : String
   staging_key : String
