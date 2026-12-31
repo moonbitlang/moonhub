@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { directories: workspaceModules } = require('./workspace-modules.cjs');
 
 const hooks = path.resolve(__dirname, '../.githooks');
 
@@ -29,6 +30,8 @@ function fixture(t, options = {}) {
   const version = '1.0.0-rc3+fixture';
   fs.mkdirSync(path.join(repo, 'deploy'));
   fs.writeFileSync(path.join(repo, 'deploy/base.Dockerfile'), `ARG MOONBIT_VERSION=${version}\n`);
+  fs.mkdirSync(path.join(repo, 'scripts'));
+  fs.copyFileSync(path.join(__dirname, 'workspace-modules.cjs'), path.join(repo, 'scripts/workspace-modules.cjs'));
   fs.writeFileSync(path.join(bin, 'moon'), `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
@@ -65,29 +68,26 @@ test('the actual Git hook checks each module, formats, and updates module interf
   const f = fixture(t);
   const result = f.commit();
   assert.equal(result.status, 0, result.stderr);
-  const modules = ['moonhub_server', 'moonhub', 'moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol'];
   assert.deepEqual(f.commands().map(entry => entry.args), [
-    ...modules.map(module => ['-C', module, 'check', '--deny-warn']),
+    ...workspaceModules.map(module => ['-C', module, 'check', '--deny-warn']),
     ['fmt'],
-    ...modules.map(module => ['-C', module, 'info']),
+    ...workspaceModules.map(module => ['-C', module, 'info']),
   ]);
   assert.ok(f.commands().every(entry => fs.realpathSync(entry.cwd) === fs.realpathSync(f.repo)));
   assert.equal(f.git('status', '--porcelain'), '');
 });
 
 for (const [fail, expected, module] of [
-  ['check', [['-C', 'moonhub_server', 'check', '--deny-warn']], 'moonhub_server'],
+  ['check', [['-C', workspaceModules[0], 'check', '--deny-warn']], workspaceModules[0]],
   ['fmt', [
-    ...['moonhub_server', 'moonhub', 'moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
-      .map(module => ['-C', module, 'check', '--deny-warn']),
+    ...workspaceModules.map(module => ['-C', module, 'check', '--deny-warn']),
     ['fmt'],
   ], ''],
   ['info', [
-    ...['moonhub_server', 'moonhub', 'moonhub_shared_types', 'moonhub_domain', 'moonhub_api', 'moonhub_diff_protocol', 'moonhub_io', 'moonhub_runner', 'moonhub_runner_runtime', 'moonhub_runner_protocol']
-      .map(module => ['-C', module, 'check', '--deny-warn']),
+    ...workspaceModules.map(module => ['-C', module, 'check', '--deny-warn']),
     ['fmt'],
-    ['-C', 'moonhub_server', 'info'],
-  ], 'moonhub_server'],
+    ['-C', workspaceModules[0], 'info'],
+  ], workspaceModules[0]],
 ]) {
   test(`failure in ${fail} stops the commit without advancing or changing the index`, t => {
     const f = fixture(t, { fail, failModule: module });
