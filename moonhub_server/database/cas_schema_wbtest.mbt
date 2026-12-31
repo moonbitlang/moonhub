@@ -1,5 +1,10 @@
 ///|
-async test "schema 92 installs collaborators/Xet/CAS tables and upgrades schemas 89, 90, 91 cleanly" {
+async test "schema 93 installs rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..92 cleanly" {
+  let drop_rebase_sql =
+    // language = SQL
+    #|ALTER TABLE merge_review DROP COLUMN carried_from_merge_base_sha, DROP COLUMN carried_from_commit_sha, DROP COLUMN review_patch_id;
+    #|ALTER TABLE merge_request DROP COLUMN review_patch_id;
+    #|ALTER TABLE branch_rule DROP COLUMN preserve_approvals_on_equivalent_rebase;
   let restore_view_sql =
     // language = SQL
     #|CREATE OR REPLACE VIEW collaboration_access AS
@@ -24,12 +29,17 @@ async test "schema 92 installs collaborators/Xet/CAS tables and upgrades schemas
     #|DROP TABLE cas_upload_session;
     #|DROP TABLE repo_lfs_object;
     #|DROP TABLE cas_object;
-  let downgrade_91_sql = restore_view_sql +
+  let downgrade_92_sql = drop_rebase_sql +
+    "UPDATE moonhub_schema SET version = 92;"
+  let downgrade_91_sql = drop_rebase_sql +
+    restore_view_sql +
     "UPDATE moonhub_schema SET version = 91;"
-  let downgrade_90_sql = restore_view_sql +
+  let downgrade_90_sql = drop_rebase_sql +
+    restore_view_sql +
     drop_xet_sql +
     "UPDATE moonhub_schema SET version = 90;"
-  let downgrade_89_sql = restore_view_sql +
+  let downgrade_89_sql = drop_rebase_sql +
+    restore_view_sql +
     drop_xet_sql +
     drop_cas_sql +
     "UPDATE moonhub_schema SET version = 89;"
@@ -47,7 +57,10 @@ async test "schema 92 installs collaborators/Xet/CAS tables and upgrades schemas
     } noraise {
       _ => fail("accepted invalid sha256 oid in cas_object")
     }
-    for downgrade in [downgrade_91_sql, downgrade_90_sql, downgrade_89_sql] {
+    for
+      downgrade in [
+        downgrade_92_sql, downgrade_91_sql, downgrade_90_sql, downgrade_89_sql,
+      ] {
       pool.batch_execute(downgrade)
       initialize_db(pool)
       assert_eq(@db_test.schema_version(pool), database_schema_version)

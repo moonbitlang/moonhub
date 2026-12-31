@@ -36,6 +36,7 @@ async fn finish_comparison(
 ) -> Unit {
   // Even an unchanged tip can follow a sequence of superseding pushes.
   if mr.head_sha is Some(_) && state == "current" {
+    carry_forward_approvals(tx, mr)
     ignore(
       @store.dismiss_approvals(
         tx,

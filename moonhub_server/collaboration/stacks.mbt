@@ -335,7 +335,13 @@ async fn auto_retarget_children_in_transaction(
     live.edit_version,
   )
   if changed == 1 {
-    ignore(@store.dismiss_approvals(tx, live.id, "target branch changed"))
+    if !@store.branch_preserves_equivalent_approvals(
+        tx,
+        mr.repository_id,
+        mr.target,
+      ) {
+      ignore(@store.dismiss_approvals(tx, live.id, "target branch changed"))
+    }
     let updated = @store.lock_merge(tx, mr.repository_id, live.id)
     merge_activity(
       tx,

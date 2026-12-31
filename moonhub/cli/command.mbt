@@ -52,6 +52,7 @@ fn command() -> @argparse.Command {
       branch_protection_command(),
       mirror_command(),
       mr_command(),
+      stack_command(),
       issue_command(),
       ci_command(),
       inbox_command(),

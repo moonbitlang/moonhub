@@ -2,6 +2,9 @@
 async test "schema 89 installs moonhub-cli client and upgrades schema 88 cleanly" {
   let downgrade_sql =
     // language = SQL
+    #|ALTER TABLE merge_review DROP COLUMN carried_from_merge_base_sha, DROP COLUMN carried_from_commit_sha, DROP COLUMN review_patch_id;
+    #|ALTER TABLE merge_request DROP COLUMN review_patch_id;
+    #|ALTER TABLE branch_rule DROP COLUMN preserve_approvals_on_equivalent_rebase;
     #|CREATE OR REPLACE VIEW collaboration_access AS
     #|SELECT r.id AS repository_id, u.id AS user_id,
     #|       ((u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin', 'member'))) AS contributor

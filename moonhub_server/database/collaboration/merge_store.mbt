@@ -430,6 +430,7 @@ pub(all) struct MergeRequest {
   range_activity_id : Int64
   merge_tree_sha : String?
   review_diff_hash : String?
+  review_patch_id : String?
   block_reason : String
   head_sha : String?
   target_sha : String?
@@ -490,6 +491,7 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     range_activity_id: row.get_name("range_activity_id"),
     merge_tree_sha: row.get_name("merge_tree_sha"),
     review_diff_hash: row.get_name("review_diff_hash"),
+    review_patch_id: row.get_name("review_patch_id"),
     block_reason: row.get_name("block_reason"),
     head_sha: row.get_name("head_sha"),
     target_sha: row.get_name("target_sha"),

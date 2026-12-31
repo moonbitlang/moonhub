@@ -72,6 +72,7 @@ priv enum RepositoryKind {
   GetMergeRequestDiff
   ListMergeRequestCommits
   GetMergeRequestChecks
+  GetMergeRequestStack
   WaitMergeRequestChecks
   ListMergeDiscussions
   ListIssues
@@ -114,6 +115,7 @@ fn RepositoryKind::name(self : RepositoryKind) -> String {
     GetMergeRequestDiff => "moonhub_get_merge_request_diff"
     ListMergeRequestCommits => "moonhub_list_merge_request_commits"
     GetMergeRequestChecks => "moonhub_get_merge_request_checks"
+    GetMergeRequestStack => "moonhub_get_merge_request_stack"
     WaitMergeRequestChecks => "moonhub_wait_merge_request_checks"
     ListMergeDiscussions => "moonhub_list_merge_discussions"
     ListIssues => "moonhub_list_issues"
@@ -192,6 +194,7 @@ priv enum RepositoryCall {
     DiffFormat,
   )
   GetMergeRequestChecks(@v1.ResourceNumber)
+  GetMergeRequestStack(@v1.ResourceNumber)
   Wait(Watch, Int32)
   ListMergeDiscussions(@v1.ResourceNumber, Int64, @v1.ResourceId?, String)
   ListIssues(String, Int64, Bool, String)
@@ -281,6 +284,7 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
           ListMergeRequests(string_arg(args, "status", fallback="open"), page)
         GetMergeRequest => GetMergeRequest(argument(args, "number"), page)
         GetMergeRequestChecks => GetMergeRequestChecks(argument(args, "number"))
+        GetMergeRequestStack => GetMergeRequestStack(argument(args, "number"))
         WaitMergeRequestChecks | WatchRun => {
           let timeout = if args.contains("timeout") {
             (argument(args, "timeout") : @v1.Count).0

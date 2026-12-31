@@ -182,6 +182,7 @@ fn tool_catalog() -> Array[Tool] {
         required("allow_self_approval", Flag),
         optional("dismiss_stale_approvals", Flag),
         optional("require_last_push_approval", Flag),
+        optional("preserve_approvals_on_equivalent_rebase", Flag),
         optional("check_policy", Choice(["candidate", "strict", "loose"])),
         required(
           "required_checks",
@@ -331,6 +332,13 @@ fn tool_catalog() -> Array[Tool] {
       call: Repository(GetMergeRequestChecks),
       outputs: [MergeChecksResponse],
       description: "Read checks and merge readiness for the current head and target.",
+      permission: "read",
+      arguments: [repository_arg, required("number", Positive)],
+    },
+    {
+      call: Repository(GetMergeRequestStack),
+      outputs: [MergeStackResponse],
+      description: "Read the implicit stacked PR chain (up to depth 16) containing a merge request, including cycle/fork/depth flags.",
       permission: "read",
       arguments: [repository_arg, required("number", Positive)],
     },
@@ -893,6 +901,10 @@ async fn invoke_tool(
         id.0,
       )
       @dto.merge_checks_response(mr, checks, readiness)
+    }
+    GetMergeRequestStack(id) => {
+      let mr = @collaboration.require_merge_request(pool, scope, id.0)
+      @dto.merge_stack_response(@collaboration.merge_stack(pool, scope, mr))
     }
     Wait(watch, seconds) => wait_for_tool(pool, token, scope, watch, seconds)
     GetMergeRequestDiff(id, base, head, target, target_sha, commit, format) => {

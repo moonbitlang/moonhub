@@ -1878,6 +1878,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         require_last_push_approval?=form
           .get("require_last_push_approval")
           .map(value => value == "true"),
+        preserve_approvals_on_equivalent_rebase?=form
+          .get("preserve_approvals_on_equivalent_rebase")
+          .map(value => value == "true"),
         check_policy?=form.get("check_policy"),
       )
     } catch {
