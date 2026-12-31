@@ -943,7 +943,7 @@ test('branch protection groups checks, uses a full-width editor row across narro
     const formBox = (await editForm.boundingBox())!;
     expect(Math.abs(formBox.x - summaryBox.x)).toBeLessThanOrEqual(2);
     expect(formBox.width).toBeGreaterThanOrEqual(ruleBox.width - 10);
-    expect(formBox.height).toBeLessThan(1450);
+    expect(formBox.height).toBeLessThan(1650);
     const branchInput = (await editForm.locator('input[name=branch]').boundingBox())!;
     const approvalsSelect = (await editForm.locator('select[name=approvals]').boundingBox())!;
     const checkbox = (await editForm.locator('input[name=allow_self_approval]').boundingBox())!;

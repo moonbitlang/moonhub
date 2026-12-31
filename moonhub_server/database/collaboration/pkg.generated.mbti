@@ -44,9 +44,13 @@ pub async fn auto_retarget(@database.DbTransaction, String, Int64, Int64, @ids.V
 
 pub async fn batch_entries(@database.Database, @ids.Id[@ids.RepositoryTag], String, Int64) -> Array[BatchEntry]
 
+pub async fn branch_preserves_equivalent_approvals(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Bool
+
 pub async fn can_review(@database.DbTransaction, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag]) -> Unit?
 
 pub async fn candidate_run(@database.Database, Int64, String, String, @ids.Id[@ids.RepositoryTag]) -> Run?
+
+pub async fn carry_forward_equivalent_approvals(@database.DbTransaction, Int64) -> Array[CarriedApproval]
 
 pub async fn check_generation(@database.DbTransaction, Int64) -> Int64
 
@@ -196,6 +200,8 @@ pub async fn jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[ResultEntry
 
 pub async fn last_review_sha(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> String?
 
+pub async fn latest_carried_approval(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> CarriedApproval?
+
 pub async fn leave_queue(@database.DbTransaction, Int64) -> Int32
 
 pub async fn legacy_range(@database.Database, Int64, Int64) -> Revision?
@@ -270,7 +276,7 @@ pub async fn published_queue_sources(@database.Database, @ids.Id[@ids.Repository
 
 pub async fn put_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @v1.RequiredCheck) -> Unit
 
-pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?, Bool, Bool, String) -> Int32
+pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?, Bool, Bool, Bool, String) -> Int32
 
 pub async fn queue_checks(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
 
@@ -362,7 +368,7 @@ pub async fn roots(@database.Database, Array[Int64]) -> Array[Activity]
 
 pub async fn run_job(@database.Database, Int64) -> Int32
 
-pub async fn save_comparison(@database.DbTransaction, Int64, String, String, String, String, String, String?) -> Int32
+pub async fn save_comparison(@database.DbTransaction, Int64, String, String, String, String, String, String?, String?) -> Int32
 
 pub async fn save_result(@database.DbTransaction, String, Int64, @ids.Id[@ids.UserTag], Int64, String, queued~ : Bool) -> Int32
 
@@ -460,6 +466,12 @@ pub struct BatchEntry {
   expected_target_branch : String
   expected_edit_version : Int64
   push_current : Bool
+}
+
+pub struct CarriedApproval {
+  user_id : @ids.Id[@ids.UserTag]
+  from_commit_sha : String
+  from_merge_base_sha : String
 }
 
 pub struct Check {
@@ -639,6 +651,7 @@ pub(all) struct MergeRequest {
   range_activity_id : Int64
   merge_tree_sha : String?
   review_diff_hash : String?
+  review_patch_id : String?
   block_reason : String
   head_sha : String?
   target_sha : String?
@@ -757,6 +770,7 @@ pub struct Rule {
   merge_queue : @v1.MergeQueuePolicy?
   dismiss_stale_approvals : Bool
   require_last_push_approval : Bool
+  preserve_approvals_on_equivalent_rebase : Bool
   check_policy : String
 }
 

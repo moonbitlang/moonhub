@@ -30,6 +30,7 @@ pub fn current_comparison(mr : MergeRequest) -> MergeRevision raise {
     merge_tree: mr.merge_tree_sha.unwrap_or(""),
     block_reason: @domain.public_merge_block_reason(mr.block_reason),
     review_diff_hash: mr.review_diff_hash,
+    review_patch_id: mr.review_patch_id,
   }
 }
 
@@ -186,6 +187,7 @@ fn require_range(row : @store.Revision?) -> MergeRevision raise {
     base_sha: row.base_sha,
     merge_tree: row.merge_tree,
     review_diff_hash: None,
+    review_patch_id: None,
     block_reason: @domain.public_merge_block_reason(row.block_reason),
   }
 }

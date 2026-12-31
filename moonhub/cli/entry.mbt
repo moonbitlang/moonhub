@@ -90,6 +90,13 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
   if group == "xet-transfer" {
     return run_xet_transfer(allow_http~)
   }
+  if group == "stack" &&
+    (
+      action == "create" ||
+      (action == "restack" && !options.flags.get("push").unwrap_or(false))
+    ) {
+    return run_stack_local(action, options)
+  }
   let selected = explicit_repo(options)
   if group == "repo" && action == "edit" {
     ignore(repository_edit_request(options))
@@ -118,6 +125,8 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
         "release" =>
           run_release(action, base, options, server, token, allow_http~)
         "mr" => return run_mr(action, repo, options, server, token, allow_http~)
+        "stack" =>
+          return run_stack(action, repo, options, server, token, allow_http~)
         "mirror" =>
           run_mirror(action, base, options, server, token, allow_http~)
         "branch-protection" =>

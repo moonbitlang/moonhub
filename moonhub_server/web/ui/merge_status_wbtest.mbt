@@ -17,6 +17,7 @@ async test "merge badges distinguish drafts and in-flight jobs from open and ter
     range_activity_id: 0L,
     merge_tree_sha: None,
     review_diff_hash: None,
+    review_patch_id: None,
     block_reason: "",
     head_sha: None,
     target_sha: None,

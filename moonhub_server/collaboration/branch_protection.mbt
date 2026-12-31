@@ -26,6 +26,7 @@ pub async fn save_branch_rule(
   write_token? : String,
   dismiss_stale_approvals? : Bool,
   require_last_push_approval? : Bool,
+  preserve_approvals_on_equivalent_rebase? : Bool,
   check_policy? : String,
 ) -> Unit {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
@@ -104,6 +105,11 @@ pub async fn save_branch_rule(
     let last_push = require_last_push_approval.unwrap_or(
       existing.map(r => r.require_last_push_approval).unwrap_or(false),
     )
+    let preserve_rebase = preserve_approvals_on_equivalent_rebase.unwrap_or(
+      existing
+      .map(r => r.preserve_approvals_on_equivalent_rebase)
+      .unwrap_or(false),
+    )
     let previous_queue = existing.bind(row => row.merge_queue)
     let merge_queue = if mutation is Protect(rule) {
       rule.merge_queue.apply(previous_queue)
@@ -124,6 +130,7 @@ pub async fn save_branch_rule(
         merge_queue,
         dismiss_stale,
         last_push,
+        preserve_rebase,
         policy,
       )
     } else {
@@ -159,6 +166,13 @@ pub async fn save_branch_rule(
             existing is Some({ dismiss_stale_approvals: false, .. }) ||
             existing is Some({ require_last_push_approval: true, .. }) {
             "; dismiss stale approvals: \{dismiss_stale}; require last push approval: \{last_push}"
+          } else {
+            ""
+          }) +
+          (if preserve_rebase ||
+            existing
+            is Some({ preserve_approvals_on_equivalent_rebase: true, .. }) {
+            "; preserve approvals on equivalent rebase: \{preserve_rebase}"
           } else {
             ""
           }) +
@@ -209,6 +223,7 @@ pub async fn change_branch_rule(
   write_token? : String,
   dismiss_stale_approvals? : Bool,
   require_last_push_approval? : Bool,
+  preserve_approvals_on_equivalent_rebase? : Bool,
   check_policy? : String,
 ) -> Unit {
   require_branch_rule_manager(pool, actor, scope)
@@ -223,6 +238,7 @@ pub async fn change_branch_rule(
       write_token?,
       dismiss_stale_approvals?,
       require_last_push_approval?,
+      preserve_approvals_on_equivalent_rebase?,
       check_policy?,
     )
   })
@@ -288,6 +304,7 @@ pub struct BranchRule {
   merge_queue : MergeQueuePolicy?
   dismiss_stale_approvals : Bool
   require_last_push_approval : Bool
+  preserve_approvals_on_equivalent_rebase : Bool
   check_policy : String
 }
 
@@ -309,6 +326,7 @@ pub async fn branch_rules(
           merge_queue: row.merge_queue,
           dismiss_stale_approvals: row.dismiss_stale_approvals,
           require_last_push_approval: row.require_last_push_approval,
+          preserve_approvals_on_equivalent_rebase: row.preserve_approvals_on_equivalent_rebase,
           check_policy: row.check_policy,
         }
       }

@@ -52,6 +52,9 @@ pub async fn protect_branch(
     require_last_push_approval?=input.bind(rule => {
       rule.require_last_push_approval
     }),
+    preserve_approvals_on_equivalent_rebase?=input.bind(rule => {
+      rule.preserve_approvals_on_equivalent_rebase
+    }),
     check_policy?=input.bind(rule => rule.check_policy),
   )
   { branch, enabled: input is Some(_), }

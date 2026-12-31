@@ -83,7 +83,7 @@ fn Output::encoded_example(self : Output) -> Json raise {
     BranchRules =>
       encode_fixture(
         (
-          #|{"items":[{"branch":"main","required_approvals":"0","allow_self_approval":false,"dismiss_stale_approvals":true,"require_last_push_approval":false,"check_policy":"candidate","required_checks":[{"workflow":"ci","kind":"workflow"},{"workflow":"ci","kind":"job","name":"build"}],"merge_queue":{"merge_method":"merge","build_concurrency":"1","timeout_minutes":"1","minimum_batch":"1","maximum_batch":"1","batch_wait_minutes":"0","only_passing":false}}]}
+          #|{"items":[{"branch":"main","required_approvals":"0","allow_self_approval":false,"dismiss_stale_approvals":true,"require_last_push_approval":false,"preserve_approvals_on_equivalent_rebase":false,"check_policy":"candidate","required_checks":[{"workflow":"ci","kind":"workflow"},{"workflow":"ci","kind":"job","name":"build"}],"merge_queue":{"merge_method":"merge","build_concurrency":"1","timeout_minutes":"1","minimum_batch":"1","maximum_batch":"1","batch_wait_minutes":"0","only_passing":false}}]}
         ),
         value => {
           (@json.from_json(value) : @v1.ListResponse[@v1.BranchProtection])
@@ -166,6 +166,13 @@ fn Output::encoded_example(self : Output) -> Json raise {
           #|{"head":{"ref":"topic","sha":null},"base":{"ref":"main","sha":null},"candidate_sha":null,"checks":[{"workflow":"ci.yml","candidate_sha":null,"required":false,"status":"pending","conclusion":null,"run_number":null,"error":null}],"merge_readiness":{"status":"ready"}}
         ),
         value => (@json.from_json(value) : @v1.MergeChecksResponse),
+      )
+    MergeStackResponse =>
+      encode_fixture(
+        (
+          #|{"base_branch":"main","current_index":1,"has_cycle":false,"has_fork":false,"truncated":false,"items":[{"number":"1","title":"Base","source_branch":"feat-a","target_branch":"main","draft":false,"current":false,"depth":0,"approvals":"1","requested_changes":"0","checks":"success","in_queue":false},{"number":"2","title":"Top","source_branch":"feat-b","target_branch":"feat-a","draft":true,"current":true,"depth":1,"approvals":"0","requested_changes":"0","checks":"","in_queue":false}]}
+        ),
+        value => (@json.from_json(value) : @v1.MergeStackResponse),
       )
     CheckTimeout =>
       ToJson::to_json(@v1.WaitResult::{

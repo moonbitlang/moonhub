@@ -81,6 +81,7 @@ pub(all) struct BranchProtection {
   allow_self_approval : Bool
   dismiss_stale_approvals : Bool
   require_last_push_approval : Bool
+  preserve_approvals_on_equivalent_rebase : Bool?
   check_policy : String
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueuePolicy]
@@ -1274,6 +1275,7 @@ pub(all) struct SetBranchProtection {
   allow_self_approval : Bool
   dismiss_stale_approvals : Bool?
   require_last_push_approval : Bool?
+  preserve_approvals_on_equivalent_rebase : Bool?
   check_policy : String?
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueueOptions]?

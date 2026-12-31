@@ -21,6 +21,7 @@ priv enum Output {
   DiffManifest
   FileDiff
   MergeChecksResponse
+  MergeStackResponse
   WaitChecks
   CheckTimeout
   RunTimeout
@@ -256,6 +257,7 @@ fn branch_rule_schema() -> JsonSchema {
     "allow_self_approval": b,
     "dismiss_stale_approvals": b,
     "require_last_push_approval": b,
+    "preserve_approvals_on_equivalent_rebase": b,
     "check_policy": {
       ..empty_schema,
       choices: Some(["candidate", "strict", "loose"]),
@@ -404,6 +406,29 @@ fn Output::schema(self : Output) -> JsonSchema {
         },
       })
     }
+    MergeStackResponse =>
+      record_schema({
+        "base_branch": s,
+        "current_index": integer_schema,
+        "has_cycle": b,
+        "has_fork": b,
+        "truncated": b,
+        "items": array_schema(
+          record_schema({
+            "number": s,
+            "title": s,
+            "source_branch": s,
+            "target_branch": s,
+            "draft": b,
+            "current": b,
+            "depth": integer_schema,
+            "approvals": s,
+            "requested_changes": s,
+            "checks": s,
+            "in_queue": b,
+          }),
+        ),
+      })
     CheckTimeout =>
       record_schema({
         "status": { ..empty_schema, choices: Some(["timed_out"]), },

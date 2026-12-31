@@ -74,6 +74,7 @@ async fn merge_git_bytes(
   args : Array[String],
   object_mode~ : GitObjectMode = RawObjects,
   input~ : String = "",
+  input_bytes? : Bytes,
   limit~ : Int32 = 2097152,
   author~ : GitIdentity = system_git_identity,
   committer~ : GitIdentity = system_git_identity,
@@ -127,7 +128,10 @@ async fn merge_git_bytes(
           },
         )
         group.spawn_bg(() => {
-          writer.write(input)
+          match input_bytes {
+            Some(raw) => writer.write(raw)
+            None => writer.write(input)
+          }
           writer.close()
         })
         let bytes : Array[Byte] = []
@@ -434,6 +438,7 @@ pub(all) struct Revision {
   base_sha : String
   merge_tree : String
   review_diff_hash : String?
+  review_patch_id : String?
   block_reason : String
 }
 
@@ -503,6 +508,7 @@ pub async fn compare_if_unique(
     base_sha: lines[0],
     merge_tree: "",
     review_diff_hash: None,
+    review_patch_id: None,
     block_reason: "",
   })
 }
@@ -551,6 +557,149 @@ pub async fn review_diff_hash(
     return None
   }
   Some(@crypto.bytes_to_hex_string(@crypto.sha256(@utf8.encode(changes))))
+}
+
+///|
+fn normalize_patch_tree_meta(raw : String) -> String {
+  let out = StringBuilder()
+  for line in raw.split("\n") {
+    if line.is_empty() {
+      continue
+    }
+    match line.split_once("\t") {
+      Some((meta, path)) => {
+        let stripped = meta.strip_prefix(":").unwrap_or(meta)
+        let parts = stripped.split(" ").collect()
+        if parts.length() >= 5 {
+          let old_mode = parts[0]
+          let new_mode = parts[1]
+          let status = parts[4]
+          if old_mode == "160000" || new_mode == "160000" {
+            // Submodule commit SHAs must remain bound verbatim.
+            out.write_string(line.to_owned())
+            out.write_char('\n')
+          } else {
+            out.write_string("\{old_mode} \{new_mode} \{status}\t\{path}\n")
+          }
+        } else {
+          out.write_string(line.to_owned())
+          out.write_char('\n')
+        }
+      }
+      None => {
+        out.write_string(line.to_owned())
+        out.write_char('\n')
+      }
+    }
+  }
+  out.to_string()
+}
+
+///|
+// Canonical patch fingerprint combining `git patch-id --stable` over the binary
+// unified diff with path/mode/submodule metadata. Survives clean 3-way rebases
+// while invalidating on any 1-byte code, binary, mode, rename, or submodule change.
+pub async fn review_patch_id(
+  git_dir : String,
+  revision : Revision,
+  retry_errors~ : Bool = false,
+) -> String? {
+  let (tree_code, tree_raw) = merge_git_command(
+    git_dir,
+    [
+      "-c",
+      "core.quotePath=true",
+      "diff-tree",
+      "--raw",
+      "--no-abbrev",
+      "-r",
+      "--no-renames",
+      "--no-ext-diff",
+      "--ignore-submodules=none",
+      revision.base_sha,
+      revision.source_sha,
+      "--",
+    ],
+    stdout_only=true,
+    strict_utf8=true,
+    limit_error=ReviewDiffTooLarge,
+  ) catch {
+    ReviewDiffTooLarge => return None
+    Failure(_) if !retry_errors => return None
+    err => raise err
+  }
+  guard tree_code == 0 else {
+    if retry_errors {
+      raise InternalFailure(details="could not inspect patch metadata")
+    }
+    return None
+  }
+  let (diff_code, diff_bytes) = merge_git_bytes(
+    git_dir,
+    [
+      "-c",
+      "core.quotePath=true",
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--binary",
+      revision.base_sha,
+      revision.source_sha,
+      "--",
+    ],
+    stdout_only=true,
+    limit_error=ReviewDiffTooLarge,
+  ) catch {
+    ReviewDiffTooLarge => return None
+    Failure(_) if !retry_errors => return None
+    err => raise err
+  }
+  guard diff_code == 0 else {
+    if retry_errors {
+      raise InternalFailure(details="could not compute review patch")
+    }
+    return None
+  }
+  let patch_id = if diff_bytes.is_empty() {
+    ""
+  } else {
+    let (pid_code, pid_bytes) = merge_git_bytes(
+      git_dir,
+      ["patch-id", "--stable"],
+      input_bytes=diff_bytes,
+      stdout_only=true,
+      limit=4096,
+    ) catch {
+      Failure(_) if !retry_errors => return None
+      err => raise err
+    }
+    guard pid_code == 0 else {
+      if retry_errors {
+        raise InternalFailure(details="could not compute git patch-id")
+      }
+      return None
+    }
+    let text = @utf8.decode(pid_bytes) catch { _ => return None }
+    let first = text
+      .trim()
+      .split(" ")
+      .head()
+      .map(s => s.to_owned())
+      .unwrap_or("")
+    if !first.is_empty() && !valid_commit_sha(first) {
+      return None
+    }
+    first
+  }
+  let meta_digest = @crypto.bytes_to_hex_string(
+    @crypto.sha256(@utf8.encode(normalize_patch_tree_meta(tree_raw))),
+  )
+  Some(
+    @crypto.bytes_to_hex_string(
+      @crypto.sha256(@utf8.encode("\{patch_id}\n\{meta_digest}")),
+    ),
+  )
 }
 
 ///|

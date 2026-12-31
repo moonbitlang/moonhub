@@ -26,7 +26,7 @@ pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScop
 
 pub async fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule]
 
-pub async fn change_branch_rule(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, BranchRuleMutation, write_token? : String, dismiss_stale_approvals? : Bool, require_last_push_approval? : Bool, check_policy? : String) -> Unit
+pub async fn change_branch_rule(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, BranchRuleMutation, write_token? : String, dismiss_stale_approvals? : Bool, require_last_push_approval? : Bool, preserve_approvals_on_equivalent_rebase? : Bool, check_policy? : String) -> Unit
 
 pub async fn check_received_ref_rules(@database.Database, @repository.RepositoryScope, String, ref_transaction? : Bool) -> Unit
 
@@ -168,7 +168,7 @@ pub async fn run_next_merge_job(@database.Database, String) -> Bool
 
 pub async fn run_next_merge_queue(@database.Database, String) -> Bool
 
-pub async fn save_branch_rule(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, String, BranchRuleMutation, write_token? : String, dismiss_stale_approvals? : Bool, require_last_push_approval? : Bool, check_policy? : String) -> Unit
+pub async fn save_branch_rule(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, String, BranchRuleMutation, write_token? : String, dismiss_stale_approvals? : Bool, require_last_push_approval? : Bool, preserve_approvals_on_equivalent_rebase? : Bool, check_policy? : String) -> Unit
 
 pub async fn set_merge_comment_deleted(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, Int64, Bool) -> Unit
 
@@ -227,6 +227,7 @@ pub struct BranchRule {
   merge_queue : @v1.MergeQueuePolicy?
   dismiss_stale_approvals : Bool
   require_last_push_approval : Bool
+  preserve_approvals_on_equivalent_rebase : Bool
   check_policy : String
 }
 

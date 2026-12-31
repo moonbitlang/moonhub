@@ -153,11 +153,11 @@ async function main() {
   const setRule = ['branch-protection', 'set', 'release/stable', '--rules-file', ruleFile];
   assert.equal(JSON.parse(cli(setRule, reader, 1).stderr).error.code, 'forbidden');
   assert.deepEqual(cli(setRule), { branch: 'release/stable', protected: true });
-  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', merge_queue: null, check_policy: 'candidate', dismiss_stale_approvals: true, require_last_push_approval: false, ...rule }]);
+  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', merge_queue: null, check_policy: 'candidate', dismiss_stale_approvals: true, require_last_push_approval: false, preserve_approvals_on_equivalent_rebase: false, ...rule }]);
   const replacement = { required_approvals: '0', allow_self_approval: true, check_policy: 'strict', dismiss_stale_approvals: false, require_last_push_approval: true, required_checks: [] };
   fs.writeFileSync(ruleFile, JSON.stringify(replacement));
   cli(setRule);
-  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', merge_queue: null, ...replacement }]);
+  assert.deepEqual(cli(['branch-protection', 'list'], reader).items, [{ branch: 'release/stable', merge_queue: null, preserve_approvals_on_equivalent_rebase: false, ...replacement }]);
   assert.deepEqual(cli(['branch-protection', 'remove', 'release/stable']), { branch: 'release/stable', protected: false });
   assert.deepEqual(cli(['branch-protection', 'list'], reader).items, []);
   const delegated = path.join(temp, 'delegated.token');

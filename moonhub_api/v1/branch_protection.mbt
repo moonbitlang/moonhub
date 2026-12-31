@@ -52,6 +52,7 @@ pub(all) struct BranchProtection {
   allow_self_approval : Bool
   dismiss_stale_approvals : Bool
   require_last_push_approval : Bool
+  preserve_approvals_on_equivalent_rebase : Bool?
   check_policy : String
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueuePolicy]
@@ -121,6 +122,7 @@ pub(all) struct SetBranchProtection {
   allow_self_approval : Bool
   dismiss_stale_approvals : Bool?
   require_last_push_approval : Bool?
+  preserve_approvals_on_equivalent_rebase : Bool?
   check_policy : String?
   required_checks : Array[RequiredCheck]
   merge_queue : Nullable[MergeQueueOptions]?
@@ -130,7 +132,8 @@ pub(all) struct SetBranchProtection {
 pub impl WriteRequest for SetBranchProtection with fn fields() {
   [
     "required_approvals", "allow_self_approval", "required_checks", "check_policy",
-    "dismiss_stale_approvals", "require_last_push_approval", "merge_queue",
+    "dismiss_stale_approvals", "require_last_push_approval", "preserve_approvals_on_equivalent_rebase",
+    "merge_queue",
   ]
 }
 
@@ -144,7 +147,10 @@ fn MergeQueueOptions::fields() -> Array[String] {
 
 ///|
 pub impl WriteRequest for SetBranchProtection with fn valid_nested(fields) {
-  for key in ["dismiss_stale_approvals", "require_last_push_approval"] {
+  for
+    key in [
+      "dismiss_stale_approvals", "require_last_push_approval", "preserve_approvals_on_equivalent_rebase",
+    ] {
     if fields.get(key) is Some(value) && !(value is (True | False)) {
       return false
     }

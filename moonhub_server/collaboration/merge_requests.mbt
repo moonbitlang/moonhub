@@ -153,6 +153,7 @@ async fn calculate_comparison(
     range_activity_id: 0L,
     merge_tree: tree,
     review_diff_hash: @gitops.review_diff_hash(git_dir, comparison),
+    review_patch_id: @gitops.review_patch_id(git_dir, comparison),
     block_reason: reason,
   }
 }
@@ -173,8 +174,30 @@ async fn save_comparison(
       revision.merge_tree,
       revision.block_reason,
       revision.review_diff_hash,
+      revision.review_patch_id,
     ),
   )
+}
+
+///|
+async fn carry_forward_approvals(
+  tx : @database.DbTransaction,
+  mr : MergeRequest,
+) -> Unit {
+  let carried = @store.carry_forward_equivalent_approvals(tx, mr.id)
+  if carried.is_empty() {
+    return
+  }
+  let live = @store.lock_merge(tx, mr.repository_id, mr.id)
+  for item in carried {
+    merge_activity(
+      tx,
+      live,
+      Some(item.user_id),
+      "approval_carried_forward",
+      body="Carried forward approval from equivalent commit `\{item.from_commit_sha}`.",
+    )
+  }
 }
 
 ///|
@@ -427,7 +450,15 @@ pub async fn update_merge_request(
         )
       }
       save_comparison(tx, current, revision)
-      ignore(@store.dismiss_approvals(tx, current.id, "target branch changed"))
+      carry_forward_approvals(tx, current)
+      ignore(
+        @store.dismiss_approvals(
+          tx,
+          current.id,
+          "target branch changed",
+          only_stale=true,
+        ),
+      )
       finish_comparison(tx, current, "current")
       @attachments.replace_references(
         tx,

@@ -39,14 +39,17 @@ pub async fn save_comparison(
   merge_tree : String,
   block_reason : String,
   review_diff_hash : String?,
+  review_patch_id : String?,
 ) -> Int32 {
   let sql =
     // language = SQL
     #|UPDATE merge_request SET head_sha=$2, target_sha=$3, merge_base_sha=$4,
-    #|  merge_tree_sha=NULLIF($5, ''), block_reason=$6, test_merge_sha=NULL, review_diff_hash=$7
+    #|  merge_tree_sha=NULLIF($5, ''), block_reason=$6, test_merge_sha=NULL,
+    #|  review_diff_hash=$7, review_patch_id=$8
     #|WHERE id=$1
   tx.execute(sql, params=[
     merge_id, source_sha, target_sha, base_sha, merge_tree, block_reason, review_diff_hash,
+    review_patch_id,
   ])
 }
 
@@ -434,15 +437,138 @@ pub async fn submit_review(
   let sql =
     // language = SQL
     #|INSERT INTO merge_review (merge_request_id, user_id, commit_sha, merge_base_sha,
-    #|  target_branch, decision, dismissed_by, dismissal_reason, review_diff_hash, push_key)
+    #|  target_branch, decision, dismissed_by, dismissal_reason, review_diff_hash, review_patch_id, push_key)
     #|SELECT m.id, $2, m.head_sha, m.merge_base_sha, m.target_branch,
     #|  CASE $3 WHEN 'withdrawn' THEN 'dismissed' WHEN 'comment' THEN 'commented' ELSE $3 END,
     #|  CASE WHEN $3 = 'withdrawn' THEN $2::bigint END,
-    #|  CASE WHEN $3 = 'withdrawn' THEN 'withdrawn' END, m.review_diff_hash, p.source_key
+    #|  CASE WHEN $3 = 'withdrawn' THEN 'withdrawn' END, m.review_diff_hash, m.review_patch_id, p.source_key
     #|FROM merge_request m
     #|LEFT JOIN repository_last_push p ON p.repository_id=m.repository_id AND p.branch=m.source_branch
     #|WHERE m.id = $1 AND m.head_sha IS NOT NULL
   tx.execute(sql, params=[merge_id, actor_id.0, decision])
+}
+
+///|
+pub struct CarriedApproval {
+  user_id : @domain.UserId
+  from_commit_sha : String
+  from_merge_base_sha : String
+}
+
+///|
+fn decode_carried_approval(row : @pgclient.Row) -> CarriedApproval raise {
+  {
+    user_id: @ids.Id::new(row.get_name("user_id")),
+    from_commit_sha: row.get_name("carried_from_commit_sha"),
+    from_merge_base_sha: row.get_name("carried_from_merge_base_sha"),
+  }
+}
+
+///|
+pub async fn branch_preserves_equivalent_approvals(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT 1
+    #|FROM branch_rule
+    #|WHERE repository_id = $1
+    #|  AND branch = $2
+    #|  AND preserve_approvals_on_equivalent_rebase = TRUE
+  tx.query_opt(sql, params=[repository_id.0, branch]) is Some(_)
+}
+
+///|
+pub async fn carry_forward_equivalent_approvals(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+) -> Array[CarriedApproval] {
+  let sql =
+    // language = SQL
+    #|WITH candidates AS (
+    #|  SELECT DISTINCT ON (r.user_id)
+    #|    r.user_id,
+    #|    r.commit_sha AS from_commit_sha,
+    #|    r.merge_base_sha AS from_merge_base_sha,
+    #|    r.decision,
+    #|    r.target_branch AS old_target_branch,
+    #|    r.review_patch_id AS old_patch_id
+    #|  FROM merge_review r
+    #|  WHERE r.merge_request_id = $1
+    #|    AND r.decision NOT IN ('pending', 'commented')
+    #|  ORDER BY r.user_id, r.id DESC
+    #|),
+    #|eligible AS (
+    #|  SELECT
+    #|    m.id AS merge_request_id,
+    #|    c.user_id,
+    #|    m.head_sha AS commit_sha,
+    #|    m.merge_base_sha,
+    #|    m.target_branch,
+    #|    m.review_diff_hash,
+    #|    m.review_patch_id,
+    #|    p.source_key AS push_key,
+    #|    c.from_commit_sha,
+    #|    c.from_merge_base_sha
+    #|  FROM candidates c
+    #|  JOIN merge_request m ON m.id = $1
+    #|  JOIN branch_rule b ON b.repository_id = m.repository_id AND b.branch = m.target_branch
+    #|  JOIN collaboration_access a ON a.repository_id = m.repository_id AND a.user_id = c.user_id AND a.contributor
+    #|  LEFT JOIN repository_last_push p ON p.repository_id = m.repository_id AND p.branch = m.source_branch
+    #|  WHERE c.decision = 'approved'
+    #|    AND b.preserve_approvals_on_equivalent_rebase = TRUE
+    #|    AND m.head_sha IS NOT NULL
+    #|    AND m.merge_base_sha IS NOT NULL
+    #|    AND m.review_patch_id IS NOT NULL
+    #|    AND c.old_patch_id IS NOT NULL
+    #|    AND c.old_patch_id = m.review_patch_id
+    #|    AND NOT (
+    #|      c.from_commit_sha = m.head_sha
+    #|      AND c.from_merge_base_sha = m.merge_base_sha
+    #|      AND c.old_target_branch = m.target_branch
+    #|    )
+    #|    AND (c.user_id <> m.author_id OR b.allow_self_approval = TRUE)
+    #|    AND (
+    #|      b.require_last_push_approval IS NOT TRUE
+    #|      OR (p.actor_id IS NOT NULL AND p.actor_id <> c.user_id AND p.new_sha = m.head_sha)
+    #|    )
+    #|)
+    #|INSERT INTO merge_review (
+    #|  merge_request_id, user_id, commit_sha, merge_base_sha,
+    #|  target_branch, decision, review_diff_hash, review_patch_id, push_key,
+    #|  carried_from_commit_sha, carried_from_merge_base_sha
+    #|)
+    #|SELECT
+    #|  merge_request_id, user_id, commit_sha, merge_base_sha,
+    #|  target_branch, 'approved', review_diff_hash, review_patch_id, push_key,
+    #|  from_commit_sha, from_merge_base_sha
+    #|FROM eligible
+    #|RETURNING user_id, carried_from_commit_sha, carried_from_merge_base_sha
+  tx.query_all(sql, params=[merge_id]).map(decode_carried_approval)
+}
+
+///|
+pub async fn latest_carried_approval(
+  client : @database.Database,
+  merge_id : Int64,
+  user_id : @domain.UserId,
+) -> CarriedApproval? {
+  let sql =
+    // language = SQL
+    #|SELECT user_id, carried_from_commit_sha, carried_from_merge_base_sha
+    #|FROM merge_review
+    #|WHERE merge_request_id = $1
+    #|  AND user_id = $2
+    #|  AND decision = 'approved'
+    #|  AND carried_from_commit_sha IS NOT NULL
+    #|  AND carried_from_merge_base_sha IS NOT NULL
+    #|ORDER BY id DESC
+    #|LIMIT 1
+  client
+  .query_opt(sql, params=[merge_id, user_id.0])
+  .map(decode_carried_approval)
 }
 
 ///|

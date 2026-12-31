@@ -1160,6 +1160,12 @@ fn render_branch_rule_form(
     .get("require_last_push_approval")
     .map(v => v == "true")
     .unwrap_or(rule.map(r => r.require_last_push_approval).unwrap_or(false))
+  let preserve_rebase = submitted
+    .get("preserve_approvals_on_equivalent_rebase")
+    .map(v => v == "true")
+    .unwrap_or(
+      rule.map(r => r.preserve_approvals_on_equivalent_rebase).unwrap_or(false),
+    )
   let policy = submitted
     .get("check_policy")
     .unwrap_or(rule.map(r => r.check_policy).unwrap_or("candidate"))
@@ -1208,6 +1214,10 @@ fn render_branch_rule_form(
         (
           "require_last_push_approval", "Require approval from someone other than the latest pusher",
           last_push,
+        ),
+        (
+          "preserve_approvals_on_equivalent_rebase", "Preserve approvals on equivalent rebase (patch-id match)",
+          preserve_rebase,
         ),
       ] {
       b <+
