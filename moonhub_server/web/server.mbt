@@ -129,6 +129,14 @@ pub async fn serve(config : Config) -> Unit {
         @async.sleep(60000)
       }
     })
+    group.spawn_bg(no_wait=true, () => {
+      for ;; {
+        ignore(@identity.cleanup_expired_device_codes(pool)) catch {
+          _ => println("device code cleanup failed; will retry")
+        }
+        @async.sleep(300000)
+      }
+    })
     let (schedule_epoch, schedule_membership, schedule_scan_path) = join_schedule_epoch(
       config.root,
       started_minute,

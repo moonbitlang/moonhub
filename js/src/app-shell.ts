@@ -270,9 +270,9 @@ function installNavigation() {
     const submitter = (event as SubmitEvent).submitter;
     const button = submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : null;
     const target = button?.getAttribute('formtarget') ?? form.getAttribute('target') ?? '';
-    const method = (button?.getAttribute('formmethod') ?? form.method).toLowerCase();
-    const encoding = button?.getAttribute('formenctype') ?? form.enctype;
-    const url = new URL(button?.getAttribute('formaction') ?? form.action, location.href);
+    const method = (button?.getAttribute('formmethod') || form.getAttribute('method') || 'get').toLowerCase();
+    const encoding = (button?.getAttribute('formenctype') || form.getAttribute('enctype') || 'application/x-www-form-urlencoded').toLowerCase();
+    const url = new URL(button?.getAttribute('formaction') ?? form.getAttribute('action') ?? location.href, location.href);
     if (form.hasAttribute('data-native-navigation') || target && target !== '_self' || url.origin !== location.origin || !['get', 'post'].includes(method) || encoding !== 'application/x-www-form-urlencoded') return;
     event.preventDefault();
     if (submitting || committing) { finishForms(); return; }

@@ -201,7 +201,9 @@ pub fn require_login_middleware() -> @moonback.Middleware {
         req.path == "/-/forgot-password" ||
         req.path == "/-/register" ||
         req.path == "/-/register/verify" ||
-        req.path == "/-/reset-password" {
+        req.path == "/-/reset-password" ||
+        req.path == "/-/oauth/device/code" ||
+        req.path == "/-/oauth/token" {
         next(req, res)
       } else if current_invitation_from_request(req) is Some(_) {
         if req.path == "/-/change-password" || req.path == "/-/logout" {
@@ -215,6 +217,16 @@ pub fn require_login_middleware() -> @moonback.Middleware {
       } else if current_user_from_request(req) is Some(_) ||
         anonymous_browser_read(req) {
         next(req, res)
+      } else if req.meth is Get && req.path == "/-/device" {
+        let target = match
+          req
+          .query()
+          .get("user_code")
+          .bind(raw => @identity.normalize_user_code(raw)) {
+          Some(code) => "/-/login?next=%2F-%2Fdevice%3Fuser_code%3D\{code}"
+          None => "/-/login?next=%2F-%2Fdevice"
+        }
+        res.send_void(status=303, headers=redirect_headers(target))
       } else {
         res.send_void(status=303, headers=redirect_headers("/-/login"))
       }

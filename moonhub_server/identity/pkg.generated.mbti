@@ -6,6 +6,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity/model",
   "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/core/debug",
 }
 
 // Values
@@ -35,6 +36,8 @@ pub async fn can_manage_team(@database.Database, @moonhub_domain.CurrentUser, In
 
 pub async fn can_manage_team_tx(@database.DbTransaction, @moonhub_domain.CurrentUser, Int64) -> Bool
 
+pub async fn cleanup_expired_device_codes(@database.Database) -> Int32
+
 pub async fn count_team_members(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Int64
 
 pub async fn create_access_token(@database.Database, @moonhub_domain.CurrentUser, String, String, Int32) -> String
@@ -44,6 +47,8 @@ pub async fn create_invitation_session_token(@database.DbTransaction, Int64) -> 
 pub async fn create_session_token(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> String
 
 pub async fn create_team(@database.Database, @moonhub_domain.CurrentUser, String, String) -> Bool
+
+pub async fn decide_device_authorization(@database.Database, @moonhub_domain.CurrentUser, String, approve~ : Bool) -> DeviceDecisionResult
 
 pub fn display_time_zones() -> Array[String]
 
@@ -56,6 +61,8 @@ pub async fn get_registration_code(@database.Database, @moonhub_domain.CurrentUs
 pub async fn get_team_by_name_key(@database.Database, String) -> @hackwaly/moonhub_server/database/identity.TeamSummary?
 
 pub async fn grant_site_admin(@database.Database, @moonhub_domain.CurrentUser, @ids.Id[@ids.UserTag]) -> String
+
+pub fn hash_device_code(String) -> String
 
 pub fn hash_password(String) -> String
 
@@ -79,13 +86,19 @@ pub async fn list_teams(@database.Database, @moonhub_domain.CurrentUser) -> Arra
 
 pub async fn lookup_invitation_session(@database.Database, String) -> @hackwaly/moonhub_server/database/identity.InvitationSession?
 
+pub async fn lookup_pending_device_authorization(@database.Database, String) -> DeviceAuthorizationPending?
+
 pub async fn lookup_session_user(@database.Database, String) -> @moonhub_domain.CurrentUser?
 
 pub fn new_password_error(String) -> String?
 
+pub fn normalize_user_code(String) -> String?
+
 pub async fn pending_team_invitations(@database.Database, @moonhub_domain.CurrentUser) -> Array[@hackwaly/moonhub_server/database/identity.PendingTeamInvitation]
 
 pub async fn personal_namespace(@database.Database, @moonhub_domain.CurrentUser) -> @hackwaly/moonhub_server/database/identity.TeamSummary?
+
+pub async fn poll_device_token(@database.Database, String, String, now_ms? : Int64) -> Result[DeviceIssuedToken, DeviceOAuthError]
 
 pub fn random_hex(Int32) -> String
 
@@ -115,6 +128,8 @@ pub async fn revoke_session(@database.Database, String) -> Unit
 
 pub async fn set_registration_code_mnemonic(@database.Database, @moonhub_domain.CurrentUser, Int64, String) -> Unit
 
+pub async fn start_device_authorization(@database.Database, String, String, device_name? : String, expires_days? : Int32) -> Result[DeviceAuthorizationStart, DeviceOAuthError]
+
 pub async fn team_role(@database.Database, @moonhub_domain.CurrentUser, Int64) -> String?
 
 pub async fn update_profile(@database.Database, @moonhub_domain.CurrentUser, String, String?) -> Unit
@@ -132,6 +147,44 @@ pub fn valid_repository_token(String) -> Bool
 // Errors
 
 // Types and methods
+pub(all) struct DeviceAuthorizationPending {
+  client_id : String
+  client_name : String
+  device_name : String
+  permissions : @model.TokenPermissions
+  expires_days : Int32
+}
+
+pub(all) struct DeviceAuthorizationStart {
+  device_code : String
+  user_code : String
+  scope : String
+  expires_in : Int64
+  interval : Int64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DeviceDecisionResult {
+  Approved
+  Denied
+  NotFoundOrExpired
+  InactiveAccount
+  TokenQuotaExceeded
+}
+
+pub(all) struct DeviceIssuedToken {
+  access_token : String
+  expires_in : Int64
+  scope : String
+}
+
+pub(all) struct DeviceOAuthError {
+  status : Int32
+  code : String
+  description : String
+  interval : Int64?
+}
+
 pub struct InvitationLogin {
   id : Int64
 }

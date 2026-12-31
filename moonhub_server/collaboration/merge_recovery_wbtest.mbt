@@ -160,7 +160,10 @@ async test "schema 87 ambiguous execution grant needs explicit reapproval before
           "update-ref", "refs/moonhub/current/42/target", base,
         ]),
       )
-      assert_eq(@db_test.schema_version(pool), 88L)
+      assert_eq(
+        @db_test.schema_version(pool),
+        @database.database_schema_version,
+      )
       assert_eq(@db_test.execution_approval_targets(pool), [None])
       let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       let alice = @identity.active_user_by_name(pool, "alice")

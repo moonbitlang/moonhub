@@ -5,6 +5,9 @@ import {
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/ui" @web_ui,
   "moonbitlang/async",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "moonbitlang/moonback",
   "moonbitlang/async/http",
 }

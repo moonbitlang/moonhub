@@ -33,11 +33,17 @@ pub async fn count_active_tokens(@database.DbTransaction, @ids.Id[@ids.UserTag])
 
 pub async fn count_codes(@database.DbReadSnapshot, String, String) -> Int64
 
+pub async fn count_pending_device_codes(@database.DbTransaction) -> Int64
+
 pub async fn count_team_members(@database.Database, Int64) -> Int64
 
 pub async fn count_team_owners_tx(@database.DbTransaction, Int64) -> Int64
 
+pub async fn decide_pending_device_code(@database.DbTransaction, String, @ids.Id[@ids.UserTag]?) -> Int32
+
 pub async fn delegation_target(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, Bool, String) -> @ids.Id[@ids.RepositoryTag]?
+
+pub async fn delete_expired_device_codes(@database.DbTransaction) -> Int32
 
 pub async fn delete_team_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
@@ -50,6 +56,10 @@ pub async fn expire_invitations(@database.DbTransaction, Int64, @ids.Id[@ids.Use
 pub async fn find_code(@database.Database, Int64) -> RegistrationCode?
 
 pub async fn find_invitation(@database.DbTransaction, Int64) -> Invitation?
+
+pub async fn find_oauth_client(@database.DbTransaction, String) -> OAuthClient?
+
+pub async fn find_pending_device_code_by_user_code(@database.DbReadSnapshot, String) -> OAuthDeviceCodeSummary?
 
 pub async fn find_recipient(@database.DbTransaction, String, Bool) -> Recipient?
 
@@ -64,6 +74,8 @@ pub async fn grant_site_admin(@database.DbTransaction, @ids.Id[@ids.UserTag]) ->
 pub async fn has_site_admin(@database.Database) -> Bool
 
 pub async fn insert_code(@database.DbTransaction, String, String, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn insert_device_code(@database.DbTransaction, String, String, String, String, String, Int64) -> Int32
 
 pub async fn insert_invitation_session(@database.DbTransaction, Int64, String) -> Int32
 
@@ -107,6 +119,8 @@ pub async fn join_team(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], St
 
 pub async fn list_codes(@database.DbReadSnapshot, String, String, Int64, Int64) -> Array[RegistrationCode]
 
+pub async fn lock_device_code_for_poll(@database.DbTransaction, String, Int64?) -> OAuthDeviceCodePollRow?
+
 pub async fn lock_token(@database.DbTransaction, String) -> Unit
 
 pub async fn lookup_login(@database.Database, String, Bool) -> LoginCredential?
@@ -131,6 +145,8 @@ pub async fn record_delegation(@database.DbTransaction, Int64, Int64, @ids.Id[@i
 
 pub async fn redeem_code(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Int32
 
+pub async fn redeem_device_code(@database.DbTransaction, Int64) -> Int32
+
 pub async fn register_user(@database.DbTransaction, String, String, String, String) -> @ids.Id[@ids.UserTag]?
 
 pub async fn registration_email(@database.Database, String) -> String?
@@ -153,6 +169,8 @@ pub async fn revoke_invitation_sessions(@database.DbTransaction, Int64) -> Int32
 
 pub async fn revoke_session(@database.Database, String) -> Int32
 
+pub async fn revoke_user_device_codes(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
+
 pub async fn revoke_user_sessions(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn revoke_user_tokens(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> Int32
@@ -172,6 +190,8 @@ pub async fn team_name(@database.DbTransaction, Int64) -> String
 pub async fn team_role(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> String?
 
 pub async fn team_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn update_device_code_poll(@database.DbTransaction, Int64, Int64, Int64) -> Int32
 
 pub async fn update_team_member_role(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
 
@@ -252,6 +272,37 @@ pub struct LoginCredential {
 pub struct Membership {
   team_id : Int64
   team_role : String
+}
+
+pub(all) struct OAuthClient {
+  client_id : String
+  name : String
+  allowed_grants : String
+  max_scopes : String
+  enabled : Bool
+}
+
+pub(all) struct OAuthDeviceCodePollRow {
+  id : Int64
+  client_id : String
+  client_name : String
+  device_name : String
+  scope : String
+  expires_days : Int64
+  status : String
+  user_id : @ids.Id[@ids.UserTag]?
+  interval_seconds : Int64
+  last_polled_at : Int64
+  expired : Bool
+  now_ms : Int64
+}
+
+pub(all) struct OAuthDeviceCodeSummary {
+  client_id : String
+  client_name : String
+  device_name : String
+  scope : String
+  expires_days : Int64
 }
 
 pub(all) struct PendingTeamInvitation {
