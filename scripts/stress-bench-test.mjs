@@ -107,7 +107,7 @@ test('stress-replay arg parser, text sanitizer, stats, budgets, and markdown rep
     repoName: 'llvm-project', mode: 'pr', driver: 'mixed', maintenance: true, bgReaders: 4, planned: 2, replayed: 2, failed: 0, totalMs: 5200,
     rss: { initialMb: 18, peakMb: 132, finalMb: 120 }, gitBefore: { packs: 1, loose: 0, graphLayers: 1 }, gitAfter: { packs: 2, loose: 8, graphLayers: 2 },
     stages: { git_push: { count: 2, p50: 85, p95: 90, max: 90, avg: 87.5 }, mr_create: { count: 2, p50: 60, p95: 80, max: 80, avg: 70 }, mr_merge_wait: { count: 2, p50: 120, p95: 180, max: 180, avg: 150 } },
-    bgRead: { requests: 400, rps: 76.9, p50: 12, p95: 45, p99: 60, max: 80, statusCounts: { 200: 400 } },
+    bgRead: { requests: 400, rps: 76.9, p50: 12, p95: 45, p99: 60, max: 80, statusCounts: { 200: 400 }, cancelledDownloads: 12, postChurnDownloadStatus: 200 },
     commits: [{ index: 1, driver: 'cli', sha: 'a'.repeat(40), filesChanged: 5, pushMs: 85, createMs: 25, diffManifestMs: 14, diffFileMs: 18, mergeWaitMs: 150, totalMs: 320, subject: 'Fix | Sema' }],
     errors: [],
   };
@@ -116,10 +116,10 @@ test('stress-replay arg parser, text sanitizer, stats, budgets, and markdown rep
   const md = formatReplayMarkdown(sample, pass);
   assert.match(md, /llvm-project[\s\S]*git_push[\s\S]*Concurrent Background Read Traffic[\s\S]*Fix \\\| Sema[\s\S]*Replay Performance Budgets \(PASS\)/);
   const bad = structuredClone(sample);
-  bad.failed = 1; bad.bgRead.statusCounts['500'] = 2; bad.rss.peakMb = DEFAULT_REPLAY_BUDGETS.maxPeakServerRssMb + 1;
+  bad.failed = 1; bad.bgRead.statusCounts['500'] = 2; bad.bgRead.postChurnDownloadStatus = 503; bad.rss.peakMb = DEFAULT_REPLAY_BUDGETS.maxPeakServerRssMb + 1;
   bad.stages.mr_create.p95 = DEFAULT_REPLAY_BUDGETS.maxMrCreateP95Ms + 1; bad.stages.mr_merge_wait.p95 = DEFAULT_REPLAY_BUDGETS.maxMrMergeWaitP95Ms + 1;
   const fail = evaluateReplayBudgets(bad);
   assert.equal(fail.ok, false);
-  for (const k of ['failed_commits', 'bg_read_errors', 'peak_server_rss_mb', 'mr_create.p95_ms', 'mr_merge_wait.p95_ms'])
+  for (const k of ['failed_commits', 'bg_read_errors', 'bg_post_churn_download_status', 'peak_server_rss_mb', 'mr_create.p95_ms', 'mr_merge_wait.p95_ms'])
     assert.ok(fail.failures.some(f => f.includes(k)), k);
 });

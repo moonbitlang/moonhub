@@ -236,6 +236,7 @@ fn release_handler(
       @domain.NotFound(message~) => (404, message)
       @domain.BadRequest(message~) | @domain.StaleVersion(message~) =>
         (422, message)
+      @domain.ServiceUnavailable(message~) => (503, message)
       @releases.Conflict(message) | @runtime.Conflict(message) => (409, message)
       _ => (500, @domain.internal_error_message)
     }
@@ -476,18 +477,25 @@ let github_releases_api_module : @moonback.Module = Module(ctx => {
       ignore(release_base(origin, repo))
       let access = release_access(pool, coordinator, req, repo)
       let reader = req.body.reader(no_buffer=true)
-      @async.with_timeout(30000, () => transfers.acquire())
-      defer transfers.release()
-      let a = service.upload(
-        access,
-        @common.resource_id(req, "release"),
-        req.query().get("name").unwrap_or(""),
-        req.query().get("label").unwrap_or(""),
-        req.headers
-        .get("content-type")
-        .map(v => v.to_owned())
-        .unwrap_or("application/octet-stream"),
-        () => reader.read_some(max_len=65536),
+      let a = @web_context.with_semaphore_timeout(
+        transfers,
+        30000,
+        () => {
+          service.upload(
+            access,
+            @common.resource_id(req, "release"),
+            req.query().get("name").unwrap_or(""),
+            req.query().get("label").unwrap_or(""),
+            req.headers
+            .get("content-type")
+            .map(v => v.to_owned())
+            .unwrap_or("application/octet-stream"),
+            () => reader.read_some(max_len=65536),
+          )
+        },
+        timeout_error=@domain.ServiceUnavailable(
+          message="release upload capacity busy; please retry shortly",
+        ),
       )
       res.send_json(
         ToJson::to_json(release_asset_response(origin, repo, a)),

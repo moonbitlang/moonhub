@@ -7,6 +7,8 @@ pub fn client_error(err : Error) -> (Int32, String, String)? {
     @domain.NotFound(message~) => Some((404, "not_found", message))
     @domain.BadRequest(message~) => Some((400, "invalid_request", message))
     @domain.StaleVersion(message~) => Some((400, "stale_version", message))
+    @domain.ServiceUnavailable(message~) =>
+      Some((503, "service_unavailable", message))
     @gitops.DiffFailure(message) => Some((503, "diff_unavailable", message))
     @runtime.Conflict(message) => Some((409, "conflict", message))
     @gitops.Failure(message~) =>
@@ -36,7 +38,8 @@ pub fn app_error_middleware(
               @domain.BadRequest(message~)
               | @domain.StaleVersion(message~)
               | @gitops.Failure(message~) => (400, message)
-              @gitops.DiffFailure(message) => (503, message)
+              @domain.ServiceUnavailable(message~)
+              | @gitops.DiffFailure(message) => (503, message)
               @domain.Unauthorized(message~) => (401, message)
               @domain.Forbidden(message~) => (403, message)
               @domain.NotFound(message~) => (404, message)

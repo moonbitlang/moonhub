@@ -5,6 +5,7 @@ pub(all) suberror AppError {
   Unauthorized(message~ : String)
   Forbidden(message~ : String)
   NotFound(message~ : String)
+  ServiceUnavailable(message~ : String)
 }
 
 ///|

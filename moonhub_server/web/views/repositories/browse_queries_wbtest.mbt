@@ -333,3 +333,74 @@ async test "large ref sets use lazy branch picker and search files past the 5,00
     assert_true(pub_body.contains("\"name\":\"topic-139\""), msg=pub_body)
   })
 }
+
+///|
+async test "blob download saturation returns 503 without blocking previews and splits metrics" {
+  let blob_downloads = @async.Semaphore(1)
+  let metrics = @web_context.HttpMetrics::new()
+  let app_module : @moonback.Module = Module(ctx => {
+    ctx.add_middleware(@web_context.http_observability_middleware(metrics))
+    ctx.provide(@web_context.tree_history_key, @gitops.TreeHistory::new())
+    ctx.provide(
+      @web_context.git_https_origin_key,
+      ctx.config().get_custom(@web_context.git_https_origin_key).unwrap_or(None),
+    )
+    ctx.use_(@repo_test.diff_services)
+    ctx.use_(@repo_test.release_service)
+    ctx.use_(index_module)
+    register_repo_browser(
+      ctx,
+      blob_downloads~,
+      blob_download_wait_timeout_ms=40,
+    )
+  })
+  @repo_test.with_repository_test_app(@page_test.pages(app_module), (
+    port,
+    _pool,
+    _root,
+    sessions,
+  ) => {
+    let url = "/alice/demo/blob/master/README.md"
+    blob_downloads.acquire()
+    let (busy, _) = @http_test.http_get_path_with_cookie(
+      port,
+      url + "?download=1",
+      sessions.alice,
+    )
+    assert_eq(busy.code, 503)
+    assert_eq(busy.headers.get("retry-after"), Some("2"))
+
+    let (preview, body) = @http_test.http_get_path_with_cookie(
+      port,
+      url,
+      sessions.alice,
+    )
+    assert_eq(preview.code, 200)
+    assert_true(body.contains("README.md"))
+
+    blob_downloads.release()
+    let (ok, data) = @http_test.http_get_path_with_cookie(
+      port,
+      url + "?download=1",
+      sessions.alice,
+    )
+    assert_eq(ok.code, 200)
+    assert_false(data.is_empty())
+    assert_true(blob_downloads.try_acquire())
+    blob_downloads.release()
+
+    let routes = metrics.snapshot().routes
+    assert_true(
+      routes.iter().any(r => r.route == "/:owner/:repo/blob/*" && r.count == 1L),
+    )
+    assert_true(
+      routes
+      .iter()
+      .any(r => {
+        r.route == "/:owner/:repo/blob/*?download=1" &&
+        r.count == 2L &&
+        r.status_5xx == 1L
+      }),
+    )
+  })
+}
