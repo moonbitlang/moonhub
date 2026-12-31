@@ -53,7 +53,7 @@ For a restart on the same schema, only the `up` step is needed.
 
 ```sh
 export MOONHUB_POSTGRES_CONFIG_DIR=/private/preview/postgres
-docker compose --env-file /dev/null -f compose.yaml -f deploy/compose.preview.yaml run --rm --no-deps web moonhub migrate
+docker compose --env-file /dev/null -f compose.yaml -f deploy/compose.preview.yaml run --rm --no-deps web python3 scripts/pr-sha-refs.py upgrade
 docker compose --env-file /dev/null -f compose.yaml -f deploy/compose.preview.yaml up -d --wait
 ```
 
@@ -83,7 +83,7 @@ mkdir -p deploy/secrets
 (umask 077; openssl rand -base64 32 > deploy/secrets/root_password)
 ./deploy/deploy.sh build-base
 docker compose build web
-docker compose run --rm --no-deps web moonhub migrate
+docker compose run --rm --no-deps web python3 scripts/pr-sha-refs.py upgrade
 docker compose up -d --no-build --wait
 ```
 
@@ -314,6 +314,14 @@ docker compose exec --user root web chown -R git:git /data/repos/root/existing.g
 docker compose exec --user git web moonhub repo-create root/existing --import
 ```
 
+Plain `--import` refuses reserved refs without changing Git. To archive them,
+repeat the command with `--import --archive-imported-refs`. Automatic imports
+do this before publication. Upstream `refs/pull/*` and `refs/moonhub/*` move
+under `refs/moonhub/imported/pull/*` and `refs/moonhub/imported/moonhub/*`.
+These hidden pins survive PR archive cleanup and garbage collection. A retry
+recognizes archived refs. Resolve symbolic refs, missing objects or occupied
+archive destinations before retrying. Branches and tags keep their names.
+
 Import does not rewrite the Git history or default branch. It rejects non-bare
 repositories and symbolic-link namespace aliases. Only import repositories from
 trusted administrators: Git configuration and server-side hooks are executable
@@ -506,7 +514,7 @@ Before upgrading, drain work, stop writers and take a complete backup of
 PostgreSQL and both named volumes at the same recovery point. The wrapper
 archives volumes and images. Arrange PostgreSQL backup independently, or use
 tested point-in-time recovery covering the interval with writers stopped.
-For manual upgrades run `docker compose run --rm --no-deps web moonhub migrate`
+For manual upgrades run `docker compose run --rm --no-deps web python3 scripts/pr-sha-refs.py upgrade`
 with the new image after backup. Once [schema verification](../db/README.md)
 succeeds, run `docker compose up -d --no-build --wait`. Restore the
 pre-upgrade PostgreSQL backup when reverting to an older image.
@@ -519,12 +527,17 @@ Compose project, keep Web running for the preflight. The wrapper compares the
 database and schema seen by the running and candidate images and checks the
 PostgreSQL directory and volume names against the current mounts. Run
 `./deploy/deploy.sh check-upgrade` with a locally prepared candidate to repeat
-these checks without switching. A new project with no containers can still
+these checks without switching. The candidate also reads the live data volume
+through a read-only mount and checks Git objects, repository jobs and pending
+transfers. Production runs this probe before pausing providers and again after
+draining. Failure at either probe leaves Web and SSH running. The offline
+upgrade inventories the frozen data again after backup. A new project with no containers can still
 bootstrap through `upgrade`. After successful checks the wrapper stops the
-target services, creates a consistent volume backup, runs `moonhub migrate` in
-a one-off Web container and starts the new release only on success. Set
+target services and creates a consistent volume backup. A one-off Web container
+runs the [PR ref and database upgrade](../db/postgres/pr-sha-recovery.md#automated-upgrade).
+Web and SSH start only after verification succeeds. Set
 `MOONHUB_MIGRATION_TIMEOUT` in seconds (default 600) to adjust the budget for
-initialization and verification independently of service health checks.
+each inventory query and the database command independently of Git and service health checks.
 Restore uses the archived image and its matching database backup. It skips
 the candidate image’s initialization command.
 
