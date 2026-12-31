@@ -209,6 +209,61 @@ pub fn RunSnapshotRequest::source_run(self : RunSnapshotRequest) -> RunId? {
 pub using @queries {type SnapshotData}
 
 ///|
+const DEFAULT_MAX_ACTIVE_RUNS_PER_REPO : Int64 = 256L
+
+///|
+const DEFAULT_MAX_ACTIVE_RUNS_PER_USER : Int64 = 256L
+
+///|
+fn parse_quota_env(name : String, fallback : Int64) -> Int64 {
+  match @env.get_env_var(name) {
+    Some(raw) => {
+      let trimmed = raw.trim().to_owned()
+      if trimmed.is_empty() {
+        return fallback
+      }
+      let parsed = Some(@string.parse_int64(trimmed, radix=10)) catch {
+        _ => None
+      }
+      match parsed {
+        Some(v) if v >= 1L && v <= 10000L => v
+        _ => fallback
+      }
+    }
+    None => fallback
+  }
+}
+
+///|
+async fn enforce_active_run_quotas(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  actor_id : @domain.UserId,
+) -> Unit {
+  let repo_limit = parse_quota_env(
+    "MOONHUB_MAX_ACTIVE_RUNS_PER_REPO",
+    DEFAULT_MAX_ACTIVE_RUNS_PER_REPO,
+  )
+  let user_limit = parse_quota_env(
+    "MOONHUB_MAX_ACTIVE_RUNS_PER_USER",
+    DEFAULT_MAX_ACTIVE_RUNS_PER_USER,
+  )
+  let (repo_active, user_active) = @queries.active_run_counts(
+    tx, repository_id, actor_id,
+  )
+  guard repo_active < repo_limit else {
+    raise @domain.Forbidden(
+      message="Active CI run quota exceeded for this repository (limit: \{repo_limit}). Wait for active runs to finish or cancel them.",
+    )
+  }
+  guard user_active < user_limit else {
+    raise @domain.Forbidden(
+      message="Active CI run quota exceeded for this user (limit: \{user_limit}). Wait for active runs to finish or cancel them.",
+    )
+  }
+}
+
+///|
 pub async fn insert_run_snapshot(
   tx : @database.DbTransaction,
   request : RunSnapshotRequest,
@@ -260,6 +315,7 @@ pub async fn insert_run_snapshot(
     definition,
     ..
   } = data
+  enforce_active_run_quotas(tx, repository_id, actor_id)
   let now = now.unwrap_or_else(() => @env.now().reinterpret_as_int64())
   let event_id = match request {
     Initial(Push(id, _) | Release(id, _, _), _) => Some(id)

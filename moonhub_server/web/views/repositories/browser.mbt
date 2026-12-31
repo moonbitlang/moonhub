@@ -28,10 +28,31 @@ pub let repo_browser_module : @moonback.Module = Module(ctx => {
 })
 
 ///|
+const DEFAULT_ANON_DIFF_CONCURRENCY : Int32 = 2
+
+///|
+fn anon_diff_concurrency_from_env() -> Int32 {
+  match @env.get_env_var("MOONHUB_ANON_DIFF_CONCURRENCY") {
+    Some(raw) => {
+      let trimmed = raw.trim().to_owned()
+      let parsed = Some(@string.parse_int(trimmed, radix=10)) catch {
+        _ => None
+      }
+      match parsed {
+        Some(v) if v >= 1 && v <= 32 => v
+        _ => DEFAULT_ANON_DIFF_CONCURRENCY
+      }
+    }
+    None => DEFAULT_ANON_DIFF_CONCURRENCY
+  }
+}
+
+///|
 fn register_repo_browser(
   ctx : @moonback.ModuleContext,
   blob_downloads? : @async.Semaphore,
   blob_download_wait_timeout_ms~ : Int32 = 10000,
+  anon_diff_slots? : @async.Semaphore,
 ) -> Unit raise {
   let asset_path_map = ctx.require(@web_context.asset_paths_key)
   let access = ctx.require(@web_context.browser_access_key)
@@ -48,6 +69,29 @@ fn register_repo_browser(
   let release_service = ctx.require(@web_context.release_service_key)
   let tree_history = ctx.require(@web_context.tree_history_key)
   let blob_downloads = blob_downloads.unwrap_or_else(() => @async.Semaphore(8))
+  let anon_diff_slots = anon_diff_slots.unwrap_or_else(() => {
+    @async.Semaphore(anon_diff_concurrency_from_env())
+  })
+  let with_anon_diff_guard = async fn(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    action : async () -> Unit,
+  ) -> Unit {
+    if @web_context.current_user_from_request(req) is Some(_) {
+      action()
+      return
+    }
+    guard anon_diff_slots.try_acquire() else {
+      res.send_text(
+        "Anonymous diff capacity reached; retry shortly or sign in.\n",
+        status=503,
+        headers={ "Cache-Control": "no-store", "Retry-After": "5" },
+      )
+      return
+    }
+    defer anon_diff_slots.release()
+    action()
+  }
   let read_scope = req => {
     @repository.readable_repository_scope(
       pool,
@@ -369,77 +413,19 @@ fn register_repo_browser(
     raise @domain.NotFound(message="commit not found")
   })
   ctx.get("/:owner/:repo/commit/:commit/diff/files", async fn(req, res) {
-    let scope = read_scope(req)
-    let (reader, dir) = open_repo(req, scope)
-    defer reader.close()
-    let (base, head) = tree_history.commit_comparison(
-      scope.id,
-      dir,
-      @web_context.commit_param(req),
-    )
-    if req.query().get("retry_stats") == Some("true") {
-      ignore(
-        diff_executor.retry_unavailable_statistics(
-          dir,
-          base,
-          head,
-          object_mode=RawObjects,
-        ),
+    with_anon_diff_guard(req, res, async fn() {
+      let scope = read_scope(req)
+      let (reader, dir) = open_repo(req, scope)
+      defer reader.close()
+      let (base, head) = tree_history.commit_comparison(
+        scope.id,
+        dir,
+        @web_context.commit_param(req),
       )
-    }
-    let manifest = diff_executor.manifest(
-      dir,
-      base,
-      head,
-      page=@web_context.diff_page(req),
-      object_mode=RawObjects,
-    )
-    check_scope(req, scope)
-    res.send_json(ToJson::to_json(BrowseManifest::{ manifest, }), headers={
-      "Cache-Control": "no-store",
-    })
-  })
-  ctx.get("/:owner/:repo/commit/:commit/diff", async fn(req, res) {
-    let scope = read_scope(req)
-    let (reader, dir) = open_repo(req, scope)
-    defer reader.close()
-    let (base, head) = tree_history.commit_comparison(
-      scope.id,
-      dir,
-      @web_context.commit_param(req),
-    )
-    let result = diff_executor.structured(
-      dir,
-      base,
-      head,
-      @web_context.structured_diff_options(req),
-      page=@web_context.diff_page(req),
-      file_id=req.query().get("file_id").unwrap_or(""),
-      object_mode=RawObjects,
-    )
-    check_scope(req, scope)
-    reader.close()
-    res.send_json(result, headers={ "Cache-Control": "no-store" })
-  })
-  ctx.get("/:owner/:repo/commit/:commit", async fn(req, res) {
-    let scope = read_scope(req)
-    let repo = scope.repo
-    let (reader, git_dir) = open_repo(req, scope)
-    defer reader.close()
-    let commit = @web_context.commit_param(req)
-    if diff_enabled && !@gitops.valid_commit_sha(commit) {
-      raise @domain.BadRequest(message="full commit SHA required")
-    }
-    let detail = tree_history.commit_detail(scope.id, git_dir, commit)
-    let base = detail.base_sha
-    let head = detail.sha
-    let (summary, diff_view, diff_toolbar) = if diff_enabled {
-      let options = @web_context.structured_diff_options(req)
-      let page = @web_context.diff_page(req)
       if req.query().get("retry_stats") == Some("true") {
         ignore(
           diff_executor.retry_unavailable_statistics(
-            git_dir,
+            dir,
             base,
             head,
             object_mode=RawObjects,
@@ -447,79 +433,151 @@ fn register_repo_browser(
         )
       }
       let manifest = diff_executor.manifest(
-        git_dir,
+        dir,
         base,
         head,
-        page~,
+        page=@web_context.diff_page(req),
         object_mode=RawObjects,
       )
-      let selected = if req.query().get("file_id").filter(id => !id.is_empty())
-        is Some(id) {
-        Some(
-          diff_executor.file(
-            git_dir,
-            manifest,
-            id,
-            options,
-            object_mode=RawObjects,
+      check_scope(req, scope)
+      res.send_json(ToJson::to_json(BrowseManifest::{ manifest, }), headers={
+        "Cache-Control": "no-store",
+      })
+    })
+  })
+  ctx.get("/:owner/:repo/commit/:commit/diff", async fn(req, res) {
+    with_anon_diff_guard(req, res, async fn() {
+      let scope = read_scope(req)
+      let (reader, dir) = open_repo(req, scope)
+      defer reader.close()
+      let (base, head) = tree_history.commit_comparison(
+        scope.id,
+        dir,
+        @web_context.commit_param(req),
+      )
+      let result = diff_executor.structured(
+        dir,
+        base,
+        head,
+        @web_context.structured_diff_options(req),
+        page=@web_context.diff_page(req),
+        file_id=req.query().get("file_id").unwrap_or(""),
+        object_mode=RawObjects,
+      )
+      check_scope(req, scope)
+      reader.close()
+      res.send_json(result, headers={ "Cache-Control": "no-store" })
+    })
+  })
+  ctx.get("/:owner/:repo/commit/:commit", async fn(req, res) {
+    with_anon_diff_guard(req, res, async fn() {
+      let scope = read_scope(req)
+      let repo = scope.repo
+      let (reader, git_dir) = open_repo(req, scope)
+      defer reader.close()
+      let commit = @web_context.commit_param(req)
+      if diff_enabled && !@gitops.valid_commit_sha(commit) {
+        raise @domain.BadRequest(message="full commit SHA required")
+      }
+      let detail = tree_history.commit_detail(scope.id, git_dir, commit)
+      let base = detail.base_sha
+      let head = detail.sha
+      let (summary, diff_view, diff_toolbar) = if diff_enabled {
+        let options = @web_context.structured_diff_options(req)
+        let page = @web_context.diff_page(req)
+        if req.query().get("retry_stats") == Some("true") {
+          ignore(
+            diff_executor.retry_unavailable_statistics(
+              git_dir,
+              base,
+              head,
+              object_mode=RawObjects,
+            ),
+          )
+        }
+        let manifest = diff_executor.manifest(
+          git_dir,
+          base,
+          head,
+          page~,
+          object_mode=RawObjects,
+        )
+        let selected = if req
+          .query()
+          .get("file_id")
+          .filter(id => !id.is_empty())
+          is Some(id) {
+          Some(
+            diff_executor.file(
+              git_dir,
+              manifest,
+              id,
+              options,
+              object_mode=RawObjects,
+            ),
+          )
+        } else {
+          None
+        }
+        check_scope(req, scope)
+        let url = "\{@web_ui.repo_link(repo)}/commit/\{head}"
+        let view_url = url +
+          "?fixed=1&page=\{manifest.page}" +
+          selected.map(file => "&file_id=\{file.file.id}").unwrap_or("")
+        (
+          manifest.summary,
+          Some(
+            @web_ui.render_structured_diff(
+              manifest,
+              selected,
+              options,
+              url + "/diff?fixed=1",
+              url + "?fixed=1",
+              view_url~,
+              repo_url=@web_ui.repo_link(repo),
+              toolbar_target="commit-diff-toolbar",
+            ),
+          ),
+          Some(
+            @moonback.Html(b => {
+              b <+
+                "<moonhub-diff-toolbar id=\"commit-diff-toolbar\"><div data-toolbar-fallback>\{@web_ui.render_diff_options(options, view_url)}</div></moonhub-diff-toolbar>"
+            }),
           ),
         )
       } else {
-        None
-      }
-      check_scope(req, scope)
-      let url = "\{@web_ui.repo_link(repo)}/commit/\{head}"
-      let view_url = url +
-        "?fixed=1&page=\{manifest.page}" +
-        selected.map(file => "&file_id=\{file.file.id}").unwrap_or("")
-      (
-        manifest.summary,
-        Some(
-          @web_ui.render_structured_diff(
-            manifest,
-            selected,
-            options,
-            url + "/diff?fixed=1",
-            url + "?fixed=1",
-            view_url~,
-            repo_url=@web_ui.repo_link(repo),
-            toolbar_target="commit-diff-toolbar",
+        // Failed summaries are never cached, so retrying needs no eviction.
+        let summary = Some(
+          diff_executor.patch_summary(
+            git_dir,
+            base,
+            head,
+            object_mode=RawObjects,
           ),
-        ),
-        Some(
-          @moonback.Html(b => {
-            b <+
-              "<moonhub-diff-toolbar id=\"commit-diff-toolbar\"><div data-toolbar-fallback>\{@web_ui.render_diff_options(options, view_url)}</div></moonhub-diff-toolbar>"
-          }),
-        ),
-      )
-    } else {
-      // Failed summaries are never cached, so retrying needs no eviction.
-      let summary = Some(
-        diff_executor.patch_summary(git_dir, base, head, object_mode=RawObjects),
-      ) catch {
-        err if @async.is_being_cancelled() => raise err
-        _ => None
+        ) catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => None
+        }
+        (summary, None, None)
       }
-      (summary, None, None)
-    }
-    let page = render_commit(
-      access~,
-      pool~,
-      scope~,
-      git_dir~,
-      asset_path_map~,
-      detail~,
-      summary~,
-      diff_view~,
-      diff_toolbar~,
-      current_user=@web_context.current_user_from_request(req),
-      manager=manager(req, repo),
-    )
-    check_scope(req, scope)
-    // The commit body streams Git output directly; bound the reader's lifetime
-    // even if the client stops consuming the response.
-    @async.with_timeout(30000, () => res.send_html(page))
+      let page = render_commit(
+        access~,
+        pool~,
+        scope~,
+        git_dir~,
+        asset_path_map~,
+        detail~,
+        summary~,
+        diff_view~,
+        diff_toolbar~,
+        current_user=@web_context.current_user_from_request(req),
+        manager=manager(req, repo),
+      )
+      check_scope(req, scope)
+      // The commit body streams Git output directly; bound the reader's lifetime
+      // even if the client stops consuming the response.
+      @async.with_timeout(30000, () => res.send_html(page))
+    })
   })
   ctx.get("/:owner/:repo/*path", (req, _res) => {
     ignore(read_scope(req))

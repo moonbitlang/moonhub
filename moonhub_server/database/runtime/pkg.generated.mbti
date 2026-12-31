@@ -22,6 +22,8 @@ pub async fn active_dependency(@database.DbTransaction, String, Int64) -> Depend
 
 pub async fn active_provider(@database.Database, Int64) -> ProviderRecord?
 
+pub async fn active_run_counts(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> (Int64, Int64)
+
 pub async fn active_runs(@database.DbTransaction, Int64, Int64) -> Array[(@ids.Id[@ids.RunTag], Int64)]
 
 pub async fn active_schedule_page(@database.DbTransaction, Int64, Int64, Int64) -> Array[@ids.Id[@ids.RunTag]]

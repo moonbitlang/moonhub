@@ -18,6 +18,7 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/process",
   "moonbitlang/moonback",
+  "moonbitlang/core/env",
   "moonbitlang/core/string",
 }
 
