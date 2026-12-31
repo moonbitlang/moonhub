@@ -125,7 +125,8 @@ def plan(repo, rows):
             kind = 'tree' if field == 'tree' else 'commit'
             require(objects.setdefault(sha, kind) == kind, f'{repo}: conflicting types {sha}')
             new['refs/moonhub/archive/' + sha] = sha
-            if suffix:
+            # Early revisions stored the merge tree SHA but pinned only source and target.
+            if suffix and (suffix != 'tree' or prefix + suffix in existing):
                 old[prefix + suffix] = sha
         pin = prefix + 'candidate'
         linked = row['linked_candidates']

@@ -120,6 +120,38 @@ class Migration(unittest.TestCase):
         self.assertNotIn('refs/moonhub/archive/' + self.merge, self.git('show-ref'))
         self.assertEqual(len(self.git('show-ref').splitlines()), 7)
 
+    def test_migrate_revision_with_only_source_and_target_refs(self):
+        for suffix in ['candidate', 'tree']:
+            self.git('update-ref', '-d', self.prefix + suffix)
+        original = self.git('show-ref')
+        for action in ['plan', 'create', 'verify', 'rollback']:
+            self.step(action)
+        self.assertEqual(self.git('show-ref'), original)
+        for action in ['create', 'cleanup', 'verify-clean']:
+            self.step(action)
+        tree = self.row['tree']
+        for ref in ['refs/moonhub/archive/' + tree, 'refs/moonhub/current/2/tree']:
+            self.assertEqual(self.git('rev-parse', ref), tree)
+        self.assertNotIn(self.prefix, self.git('show-ref'))
+
+    def test_legacy_tree_ref_must_match_when_present(self):
+        self.git('update-ref', self.prefix + 'tree', self.row['head'])
+        self.step('plan', 'ref collision')
+
+    def test_legacy_source_and_target_refs_are_required(self):
+        for suffix, field in [('source', 'head'), ('target', 'base')]:
+            self.git('update-ref', '-d', self.prefix + suffix)
+            self.step('plan', self.prefix + suffix)
+            self.git('update-ref', self.prefix + suffix, self.row[field])
+
+    def test_unpinned_tree_must_exist_and_have_the_right_type(self):
+        for suffix in ['candidate', 'tree']:
+            self.git('update-ref', '-d', self.prefix + suffix)
+        self.row['tree'] = 'a' * 40
+        self.step('plan', self.row['tree'] + ' missing')
+        self.row['tree'] = self.git('hash-object', '-w', '--stdin')
+        self.step('plan', self.row['tree'] + ' blob')
+
     def test_unowned_candidate_is_checked_until_cleanup(self):
         self.row['status'] = 'closed'
         self.step('plan')
