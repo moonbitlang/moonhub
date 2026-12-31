@@ -178,7 +178,7 @@ pub async fn deliveries(
   lookahead~ : Bool = false,
 ) -> Array[Delivery] {
   ignore(get_hook(pool, actor, repo, hook_id))
-  guard page >= 1L && page <= 1000000L else {
+  guard page >= 1L && page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid delivery page")
   }
   @queries.deliveries(pool, hook_id, page, lookahead)

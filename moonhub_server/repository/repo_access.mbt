@@ -186,7 +186,7 @@ pub async fn list_accessible_repositories(
   owner : String?,
   page : Int64,
 ) -> (Array[@domain.RepoId], Bool) {
-  guard page >= 1L && page <= 100000L else {
+  guard page >= 1L && page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid page")
   }
   if owner is Some(owner) {
@@ -195,9 +195,14 @@ pub async fn list_accessible_repositories(
     }
   }
   let owner = owner.unwrap_or("")
-  let rows = @repo_db.visible_names(pool, actor.id, owner, (page - 1L) * 50L)
+  let rows = @repo_db.visible_names(
+    pool,
+    actor.id,
+    owner,
+    (page - 1L) * @domain.fixed_page_size,
+  )
   let items : Array[@domain.RepoId] = []
-  for row in rows.iter().take(50) {
+  for row in rows.iter().take(@domain.fixed_page_size.to_int()) {
     items.push({ owner: row.owner, name: row.name, })
   }
   (items, rows.length() > 50)

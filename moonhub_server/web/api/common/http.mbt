@@ -31,7 +31,7 @@ pub fn number(value : String, zero~ : Bool = false) -> Int64 raise {
 ///|
 pub fn page(req : @moonback.Request) -> Int64 raise {
   let page = number(req.query().get("page").unwrap_or("1"))
-  guard page <= 100000L else {
+  guard page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid page")
   }
   page
@@ -115,8 +115,10 @@ pub fn bool_field(
 ///|
 pub fn pagination(req : @moonback.Request) -> (Int32, Int32) raise {
   let page = page(req)
-  let per_page = number(req.query().get("per_page").unwrap_or("30"))
-  guard per_page <= 100L else {
+  let per_page = number(
+    req.query().get("per_page").unwrap_or(@domain.default_per_page.to_string()),
+  )
+  guard per_page <= @domain.max_per_page else {
     raise @domain.BadRequest(message="invalid per_page")
   }
   (page.to_int(), per_page.to_int())

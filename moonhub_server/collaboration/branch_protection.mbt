@@ -77,23 +77,7 @@ pub async fn save_branch_rule(
         message="named results use workflow.yml::job::name or workflow.yml::check::name",
       )
     }
-    let parts = path.split("/").collect()
-    guard parts.length() == 3 &&
-      parts[0] == ".github" &&
-      parts[1] == "workflows" &&
-      path.length() <= 240 &&
-      parts[2].length() > 4 &&
-      (path.has_suffix(".yml") || path.has_suffix(".yaml")) &&
-      parts[2].get_char(0) is Some(first) &&
-      (first.is_ascii_alphabetic() || first.is_ascii_digit() || first == '_') &&
-      parts[2]
-      .iter()
-      .all(ch => {
-        ch.is_ascii_alphabetic() ||
-        ch.is_ascii_digit() ||
-        ['_', '-', '.'].contains(ch)
-      }) &&
-      !unique.contains(selector) else {
+    guard @domain.valid_workflow_path(path) && !unique.contains(selector) else {
       raise @domain.BadRequest(
         message="required checks must be unique YAML paths directly under .github/workflows",
       )

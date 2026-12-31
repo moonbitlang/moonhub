@@ -100,11 +100,14 @@ pub async fn Service::list(
   self : Service,
   access : Access,
   page~ : Int32 = 1,
-  per_page~ : Int32 = 30,
+  per_page~ : Int32 = @domain.default_per_page.to_int(),
   lookahead~ : Bool = false,
 ) -> Array[Release] {
   let (repo, drafts) = self.authorize_read(access)
-  guard page >= 1 && page <= 100000 && per_page >= 1 && per_page <= 100 else {
+  guard page >= 1 &&
+    page <= @domain.max_page.to_int() &&
+    per_page >= 1 &&
+    per_page <= @domain.max_per_page.to_int() else {
     raise @domain.BadRequest(message="invalid release pagination")
   }
   self.pool.with_read_snapshot(reader => {

@@ -136,6 +136,49 @@ let queue_options : Array[ArgumentSpec] = [
 ]
 
 ///|
+fn decimal_max_pattern(max : Int64, allow_zero~ : Bool) -> String {
+  let parts : Array[String] = []
+  if allow_zero {
+    parts.push("0")
+  }
+  if max <= 0L {
+    return "^(" + parts.join("|") + ")$"
+  }
+  let digits = max.to_string()
+  let len = digits.length()
+  if len == 2 {
+    parts.push("[1-9]")
+  } else if len >= 3 {
+    parts.push("[1-9][0-9]{0,\{len - 2}}")
+  }
+  let prefix = StringBuilder()
+  for i in 0..<len {
+    let ch = digits.get_char(i).unwrap()
+    let d = ch.to_int() - '0'.to_int()
+    let lo = if i == 0 { 1 } else { 0 }
+    if d > lo {
+      let digit_class = if lo == d - 1 {
+        lo.to_string()
+      } else {
+        "[\{lo}-\{d - 1}]"
+      }
+      let rem = len - 1 - i
+      let tail = if rem == 0 {
+        ""
+      } else if rem == 1 {
+        "[0-9]"
+      } else {
+        "[0-9]{\{rem}}"
+      }
+      parts.push(prefix.to_string() + digit_class + tail)
+    }
+    prefix.write_char(ch)
+  }
+  parts.push(digits)
+  "^(" + parts.join("|") + ")$"
+}
+
+///|
 fn ArgumentConstraint::schema(self : ArgumentConstraint) -> JsonSchema {
   match self {
     Text => { ..empty_schema, kind: Some(Single("string")), }
@@ -170,7 +213,7 @@ fn ArgumentConstraint::schema(self : ArgumentConstraint) -> JsonSchema {
       {
         ..empty_schema,
         kind: Some(Single("string")),
-        pattern: Some("^([1-9][0-9]{0,4}|100000)$"),
+        pattern: Some(decimal_max_pattern(@domain.max_page, allow_zero=false)),
       }
     Timeout =>
       {
@@ -183,7 +226,10 @@ fn ArgumentConstraint::schema(self : ArgumentConstraint) -> JsonSchema {
         ..empty_schema,
         kind: Some(Single("string")),
         pattern: Some(
-          "^(0|[1-9][0-9]{0,3}|1[0-9]{4}|\{@diff_protocol.line_limit})$",
+          decimal_max_pattern(
+            @diff_protocol.line_limit.to_int64(),
+            allow_zero=true,
+          ),
         ),
       }
     Inputs =>

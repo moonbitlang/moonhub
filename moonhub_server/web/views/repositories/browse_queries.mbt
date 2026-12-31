@@ -75,7 +75,7 @@ fn browse_page_number(req : @moonback.Request) -> Int32 raise {
   let page = @string.parse_int(req.query().get("page").unwrap_or("1")) catch {
     _ => raise @domain.BadRequest(message="invalid page")
   }
-  guard page >= 1 && page <= 1000000 else {
+  guard page >= 1 && page <= @domain.max_page.to_int() else {
     raise @domain.BadRequest(message="invalid page")
   }
   page

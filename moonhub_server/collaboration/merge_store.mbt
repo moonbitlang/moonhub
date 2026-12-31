@@ -274,10 +274,10 @@ pub async fn list_merge_requests_with_counts(
 
 ///|
 fn merge_list_offset(page : Int64, query : String) -> Int64 raise {
-  guard page > 0L && page <= 100000L && query.length() <= 200 else {
+  guard page > 0L && page <= @domain.max_page && query.length() <= 200 else {
     raise @domain.BadRequest(message="invalid merge request filter")
   }
-  (page - 1L) * 50L
+  (page - 1L) * @domain.fixed_page_size
 }
 
 ///|
