@@ -50,6 +50,8 @@ pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope,
 
 pub async fn enqueue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, ObservedMerge, target_sha? : String, merge_token? : String, jump_queue? : Bool, authorize_queue_checks? : Bool) -> Unit
 
+pub async fn enqueue_merge_stack(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, Map[Int64, ObservedMerge], merge_token? : String, jump_queue? : Bool, authorize_queue_checks? : Bool) -> Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest]
+
 pub async fn inbox_groups(@database.Database, @moonhub_domain.CurrentUser, String, Int64) -> Array[InboxGroup]
 
 pub async fn inbox_items(@database.Database, @moonhub_domain.CurrentUser, String, Int64) -> Array[InboxItem]

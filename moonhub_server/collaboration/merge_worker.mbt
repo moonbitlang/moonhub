@@ -17,6 +17,7 @@ async fn finish_merge_in_transaction(
   sha : String,
   batch_base~ : String? = None,
   from_queue~ : Bool = false,
+  published_target~ : String = mr.target,
 ) -> Unit {
   let changed = @store.mark_merged(tx, sha, mr.id, actor_id)
   if changed == 0 {
@@ -30,21 +31,26 @@ async fn finish_merge_in_transaction(
   ignore(@store.merge_group(tx, sha, mr.id))
   ignore(@store.leave_queue(tx, mr.id))
   if changed == 1 {
-    ignore(@store.poll_branch(tx, mr.repository_id, mr.target))
+    ignore(@store.poll_branch(tx, mr.repository_id, published_target))
     if !from_queue || batch_base is Some(_) {
       @repository.record_merged_ref(
         tx,
         mr.repository_id,
         actor_id,
         mr.id,
-        mr.target,
+        published_target,
         sha,
         publication_order,
         previous=batch_base.unwrap_or(mr.target_sha.unwrap_or("")),
       )
     }
     merge_activity(tx, mr, Some(actor_id), "merged", body=sha)
-    auto_retarget_children_in_transaction(tx, mr, actor_id)
+    auto_retarget_children_in_transaction(
+      tx,
+      mr,
+      actor_id,
+      new_target=published_target,
+    )
     for number in closing_issue_numbers(mr.description) {
       let issue = @store.closing_issue(tx, mr.repository_id, number)
       if issue is Some(issue) {

@@ -183,31 +183,37 @@ async fn prepare_queue_group(
   predecessors : Array[String],
   actor : @domain.CurrentUser,
   policy : MergeQueuePolicy,
+  queue_target~ : String = mr.target,
+  parent_override? : String,
   on_queue_group~ : () -> Unit = () => (),
 ) -> Unit {
-  let parent = revision.target_sha
+  let parent = parent_override.unwrap_or(revision.target_sha)
   let exclusions = if policy.merge_method == "squash" &&
+    mr.target == queue_target &&
     mr.target_sha is Some(original) &&
     base != original {
     @store.published_queue_sources(
       pool,
       mr.repository_id,
-      mr.target,
+      queue_target,
       base,
       original,
     ).map(published => [..published, ..predecessors])
   } else {
     Some(predecessors)
   }
-  let sha = queue_candidate_commit(
+  let sha = queue_stacked_candidate_commit(
     dir,
     mr,
-    revision,
+    parent,
+    revision.source_sha,
     actor,
     policy.merge_method,
+    queue_target,
+    revision,
     exclusions,
   )
-  let name = "refs/heads/gh-readonly-queue/\{mr.target}/pr-\{mr.number}-\{sha}-" +
+  let name = "refs/heads/gh-readonly-queue/\{queue_target}/pr-\{mr.number}-\{sha}-" +
     @identity.random_hex(8)
   let pin = "refs/moonhub/merge-queue/" +
     name.strip_prefix("refs/heads/").unwrap().to_owned()
@@ -236,6 +242,7 @@ async fn queue_group_readiness(
   pool : @database.Database,
   mr : MergeRequest,
   group : @store.QueueGroup,
+  queue_target~ : String = mr.target,
 ) -> MergeReadiness {
   let state : String = group.state
   let group_id : Int64 = group.id
@@ -247,7 +254,7 @@ async fn queue_group_readiness(
   } else {
     Ready
   }
-  for rule in @store.queue_checks(pool, mr.repository_id, mr.target) {
+  for rule in @store.queue_checks(pool, mr.repository_id, queue_target) {
     let (path, kind, name) = rule.parts()
     let run = @store.candidate_run(pool, group_id, path, sha, mr.repository_id)
     let result : MergeReadiness = match run {
@@ -363,6 +370,7 @@ async fn finish_queue_batch(
   pool : @database.Database,
   completed : Array[(MergeRequest, @domain.UserId, String)],
   base : String,
+  published_target? : String,
 ) -> Unit {
   pool.with_transaction(tx => {
     for index, item in completed {
@@ -378,6 +386,7 @@ async fn finish_queue_batch(
         } else {
           None
         },
+        published_target=published_target.unwrap_or(mr.target),
       )
     }
   })
@@ -498,6 +507,7 @@ async fn QueueComparisons::eligible_parent(
   source : String,
   entry : Int64,
   actor : @domain.UserId,
+  queue_target~ : String = mr.target,
 ) -> MergeRevision? {
   let (approved, blocked) = merge_review_counts(pool, scope, mr)
   let required = if rule.require_last_push_approval {
@@ -510,6 +520,10 @@ async fn QueueComparisons::eligible_parent(
       pool, mr, entry, actor, "The queued pull request no longer meets the review requirements.",
     )
     return None
+  }
+  // Stacked entries compare against their parent stack layer rather than base.
+  if mr.target != queue_target {
+    return Some(current_comparison(mr))
   }
   let check_reviews = rule.dismiss_stale_approvals && approved > 0L
   if check_reviews || rule.check_policy == "strict" {
@@ -578,6 +592,7 @@ async fn publish_queue_batch(
           item.source_sha,
           item.entry,
           item.actor,
+          queue_target=target,
         )
         is Some(_) else {
         return
@@ -670,6 +685,7 @@ async fn publish_queue_batch(
     pool,
     batch.map(item => (item.mr, item.actor, item.sha)),
     base,
+    published_target=target,
   )
 }
 
@@ -702,6 +718,25 @@ async fn process_merge_queue(
   }
   let heads = @gitops.branch_shas(dir, branches)
   let base = heads.get(branch).unwrap_or("")
+  if rule is Some(rule) &&
+    policy is Some(policy) &&
+    policy.effective_queue_mode() == "batched" {
+    process_batched_merge_queue(
+      pool,
+      scope,
+      dir,
+      branch,
+      base,
+      rule,
+      policy,
+      entries,
+      requests,
+      heads,
+      comparisons,
+      on_queue_group~,
+    )
+    return
+  }
   let mut parent = base
   let batch : Array[QueueMerge] = []
   let predecessors : Array[String] = []
@@ -747,13 +782,19 @@ async fn process_merge_queue(
         revision.source_sha,
         id,
         actor_id,
+        queue_target=branch,
       )
       guard candidate is Some(candidate) else { break }
       let group = @store.queue_group(pool, id)
       if group is Some(group) && (group.parent_sha : String) == parent {
         let sha : String = group.head_sha
         let group_id : Int64 = group.id
-        let readiness = queue_group_readiness(pool, mr, group)
+        let readiness = queue_group_readiness(
+          pool,
+          mr,
+          group,
+          queue_target=branch,
+        )
         if readiness is Waiting(..) {
           building += 1L
           if leader_failure is Some(_) {
@@ -811,6 +852,8 @@ async fn process_merge_queue(
           predecessors,
           actor,
           policy,
+          queue_target=branch,
+          parent_override=parent,
           on_queue_group~,
         )
         if position + 1 < entries.length() &&

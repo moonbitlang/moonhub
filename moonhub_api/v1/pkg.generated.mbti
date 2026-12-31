@@ -515,6 +515,23 @@ pub impl @json.FromJson for EmptyRequest
 pub impl @json.ToJson for EmptyRequest
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct EnqueueMergeStack {
+  layers : Array[EnqueueStackLayer]
+  jump_queue : Bool?
+}
+pub impl WriteRequest for EnqueueMergeStack
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct EnqueueStackLayer {
+  number : @ids.Id[@ids.ResourceNumberTag]
+  sha : CommitId
+  target : String
+  merge_base_sha : CommitId
+  check_generation : @ids.Version[@ids.ResourceTag]
+  edit_version : @ids.Version[@ids.MergeEditTag]
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct EnvironmentVariable {
   name : String
   value : String
@@ -790,6 +807,7 @@ pub(all) struct MergeQueueOptions {
   maximum_batch : QueueNumber?
   batch_wait_minutes : QueueNumber?
   only_passing : Bool?
+  queue_mode : String?
 }
 pub fn MergeQueueOptions::policy(Self) -> MergeQueuePolicy
 
@@ -802,8 +820,10 @@ pub(all) struct MergeQueuePolicy {
   maximum_batch : Count
   batch_wait_minutes : Count
   only_passing : Bool
+  queue_mode : String?
 }
 pub fn MergeQueuePolicy::default() -> Self
+pub fn MergeQueuePolicy::effective_queue_mode(Self) -> String
 pub fn MergeQueuePolicy::valid(Self) -> Bool
 
 #derive(Eq, @debug.Debug)

@@ -12,6 +12,7 @@ pub struct Rule {
 
 ///|
 fn queue_policy(row : @pgclient.Row) -> @v1.MergeQueuePolicy raise {
+  let mode : String = row.get_name("queue_mode")
   let policy : @v1.MergeQueuePolicy = {
     build_concurrency: @v1.Count::new(row.get_name("queue_build_concurrency")),
     timeout_minutes: @v1.Count::new(row.get_name("queue_timeout_minutes")),
@@ -20,6 +21,11 @@ fn queue_policy(row : @pgclient.Row) -> @v1.MergeQueuePolicy raise {
     batch_wait_minutes: @v1.Count::new(row.get_name("queue_batch_wait_minutes")),
     merge_method: row.get_name("queue_merge_method"),
     only_passing: row.get_name("queue_only_passing"),
+    queue_mode: if mode == "speculative" {
+      None
+    } else {
+      Some(mode)
+    },
   }
   guard policy.valid() else {
     raise Failure::Failure("invalid stored queue policy")
@@ -91,10 +97,10 @@ pub async fn put_rule(
     #|  queue_minimum_batch,
     #|  queue_maximum_batch,
     #|  queue_batch_wait_minutes,
-    #|  queue_only_passing, dismiss_stale_approvals, require_last_push_approval,
+    #|  queue_only_passing, queue_mode, dismiss_stale_approvals, require_last_push_approval,
     #|  preserve_approvals_on_equivalent_rebase, check_policy
     #|)
-    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
     #|ON CONFLICT (repository_id, branch) DO UPDATE
     #|SET
     #|  required_approvals = excluded.required_approvals,
@@ -110,7 +116,8 @@ pub async fn put_rule(
     #|  queue_minimum_batch = excluded.queue_minimum_batch,
     #|  queue_maximum_batch = excluded.queue_maximum_batch,
     #|  queue_batch_wait_minutes = excluded.queue_batch_wait_minutes,
-    #|  queue_only_passing = excluded.queue_only_passing
+    #|  queue_only_passing = excluded.queue_only_passing,
+    #|  queue_mode = excluded.queue_mode
   let queue = merge_queue.unwrap_or(@v1.MergeQueuePolicy::default())
   tx.execute(sql, params=[
     repository_id.0,
@@ -125,6 +132,7 @@ pub async fn put_rule(
     queue.maximum_batch.0,
     queue.batch_wait_minutes.0,
     queue.only_passing,
+    queue.effective_queue_mode(),
     dismiss_stale_approvals,
     require_last_push_approval,
     preserve_approvals_on_equivalent_rebase,

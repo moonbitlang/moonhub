@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**93**. Package the entire `db/postgres` directory with the server. From the
+**94**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -11,9 +11,17 @@ the initialization lock and installs `schema.sql`, `time.sql` and `objects.sql`.
 New and upgraded databases then share the same finalization sequence in
 `sha-comparisons.sql`, `reviews.sql`, `migrate-87-to-88.sql`, `sha-checks.sql`,
 `sha-history.sql`, `migrate-88-to-89.sql`, `migrate-89-to-90.sql`,
-`migrate-90-to-91.sql`, `migrate-91-to-92.sql` and `migrate-92-to-93.sql`. The schema marker is recorded
-in the same transaction. It can upgrade 84 through 92 or verify 93. All other
-versions are rejected. Web, SSH and ordinary commands require 93.
+`migrate-90-to-91.sql`, `migrate-91-to-92.sql`, `migrate-92-to-93.sql` and
+`migrate-93-to-94.sql`. The schema marker is recorded
+in the same transaction. It can upgrade 84 through 93 or verify 94. All other
+versions are rejected. Web, SSH and ordinary commands require 94.
+
+Schema 94 adds `branch_rule.queue_mode` (`speculative` | `batched`),
+stack-aware `merge_queue_entry` linkage (`queue_target_branch`,
+`stack_root_entry_id`, `bisect_group_id`, `bisect_round`, `bisect_sequential`,
+`queued_at`), and `merge_queue_group.batch_members` for RFC 0005 Phase 3.
+Upgrading directly from schema 88 through 93 does not require
+`--pr-ref-evidence`.
 
 Schema 93 adds `branch_rule.preserve_approvals_on_equivalent_rebase`,
 `merge_request.review_patch_id`, and `merge_review` audit columns
@@ -73,7 +81,7 @@ keys for job outputs and latest releases, drops
 the old foreign keys and redundant pipeline_run_repository index, and updates
 the version atomically. Allow space for two new unique indexes.
 
-After migration, verify version 93, the runner routing view, both validated
+After migration, verify version 94, the runner routing view, both validated
 composite foreign keys and the absence of `pipeline_run_repository`. Check service health before resuming
 claims. [Webhook attempt statistics](postgres/webhook-attempt-stats.sql)
 can identify historical unfinished attempts whose end times are unknown.

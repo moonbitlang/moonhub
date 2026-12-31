@@ -1,5 +1,11 @@
 ///|
-async test "schema 93 installs rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..92 cleanly" {
+async test "schema 94 installs queue-batch/rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..93 cleanly" {
+  let drop_queue_batch_sql =
+    // language = SQL
+    #|ALTER TABLE merge_queue_group DROP COLUMN batch_members;
+    #|DROP INDEX merge_queue_entry_stack_root_idx;
+    #|ALTER TABLE merge_queue_entry DROP COLUMN queued_at, DROP COLUMN bisect_sequential, DROP COLUMN bisect_round, DROP COLUMN bisect_group_id, DROP COLUMN stack_root_entry_id, DROP COLUMN queue_target_branch;
+    #|ALTER TABLE branch_rule DROP COLUMN queue_mode;
   let drop_rebase_sql =
     // language = SQL
     #|ALTER TABLE merge_review DROP COLUMN carried_from_merge_base_sha, DROP COLUMN carried_from_commit_sha, DROP COLUMN review_patch_id;
@@ -29,16 +35,22 @@ async test "schema 93 installs rebase-approval/collaborators/Xet/CAS tables and 
     #|DROP TABLE cas_upload_session;
     #|DROP TABLE repo_lfs_object;
     #|DROP TABLE cas_object;
-  let downgrade_92_sql = drop_rebase_sql +
+  let downgrade_93_sql = drop_queue_batch_sql +
+    "UPDATE moonhub_schema SET version = 93;"
+  let downgrade_92_sql = drop_queue_batch_sql +
+    drop_rebase_sql +
     "UPDATE moonhub_schema SET version = 92;"
-  let downgrade_91_sql = drop_rebase_sql +
+  let downgrade_91_sql = drop_queue_batch_sql +
+    drop_rebase_sql +
     restore_view_sql +
     "UPDATE moonhub_schema SET version = 91;"
-  let downgrade_90_sql = drop_rebase_sql +
+  let downgrade_90_sql = drop_queue_batch_sql +
+    drop_rebase_sql +
     restore_view_sql +
     drop_xet_sql +
     "UPDATE moonhub_schema SET version = 90;"
-  let downgrade_89_sql = drop_rebase_sql +
+  let downgrade_89_sql = drop_queue_batch_sql +
+    drop_rebase_sql +
     restore_view_sql +
     drop_xet_sql +
     drop_cas_sql +
@@ -59,7 +71,7 @@ async test "schema 93 installs rebase-approval/collaborators/Xet/CAS tables and 
     }
     for
       downgrade in [
-        downgrade_92_sql, downgrade_91_sql, downgrade_90_sql, downgrade_89_sql,
+        downgrade_93_sql, downgrade_92_sql, downgrade_91_sql, downgrade_90_sql, downgrade_89_sql,
       ] {
       pool.batch_execute(downgrade)
       initialize_db(pool)
