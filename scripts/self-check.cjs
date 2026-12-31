@@ -236,6 +236,7 @@ async function main() {
     await run('Repository CLI integration', process.execPath, ['scripts/cli-smoke.cjs', '--repository-only'], 120000);
     await run('Repository deletion concurrency', process.execPath, ['scripts/repository-deletion-smoke.cjs'], 120000);
     await run('Merge comparison concurrency', process.execPath, ['scripts/mr-write-locks-smoke.cjs'], 120000);
+    await run('Pull request history query plans', process.execPath, ['scripts/fixtures/pr-sha-history.cjs']);
     await run('S3 storage integration', process.execPath, ['scripts/storage-s3-smoke.mjs'], 300000);
     await run('Native runner build', 'moon', ['-C', 'moonhub_runner', 'build', '--target', 'native', '--strip', '--deny-warn', 'cmd/moonhub-runner']);
     await run('Disposable Linux VM lifecycle', process.execPath, ['scripts/linux-ci-lifecycle.cjs', '--linux-vm'], 180000);
