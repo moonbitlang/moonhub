@@ -6,7 +6,19 @@
     ["join(fromJSON('[1,2]'), ':')","1:2"],
     ["toJSON(fromJSON('[true,false]'))","[true,false]"],
     ["'2' > 1 && 'a' < 'B'",true],
+    ["'_' < 'a'",false],
+    ["'_' > 'Z'",true],
+    ["format('{{0}} {0} {{}}', 'x')","{0} x {}"],
     ["false && fromJSON('bad') || true",true]
   ],
-  "invalid": ["fromJSON('bad')", "join('a','b','c')"]
+  "invalid": [
+    "fromJSON('bad')",
+    "fromJSON('{\"__proto__\":1}')",
+    "fromJSON('{\"constructor\":1}')",
+    "fromJSON('{\"prototype\":1}')",
+    "format('{0}')",
+    "format('{1}', 'only-zero')",
+    "format('unmatched}')",
+    "join('a','b','c')"
+  ]
 }

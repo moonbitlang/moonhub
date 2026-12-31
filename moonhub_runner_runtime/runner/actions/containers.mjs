@@ -139,7 +139,7 @@ export class ContainerSession {
     const entries = Object.entries(value.env || {});
     if (entries.length > 100) throw new Error('Too many container environment values');
     for (const [name, template] of entries) {
-      if (!validEnvName(name) || name.startsWith('DOCKER_') || typeof template !== 'string') throw new Error('Invalid container environment value');
+      if (!validEnvName(name) || /^DOCKER_/i.test(name) || typeof template !== 'string') throw new Error('Invalid container environment value');
       env[name] = await interpolate(template, context);
       if (env[name].includes('\0') || Buffer.byteLength(env[name]) > 65536) throw new Error('Container environment value exceeds limits');
     }

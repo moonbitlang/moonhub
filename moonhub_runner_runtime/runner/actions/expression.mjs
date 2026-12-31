@@ -123,7 +123,7 @@ function* expression(source, context = {}, implicitSuccess = false) {
       }
       if (a === 'hashfiles') return yield () => hashFiles(context.github?.workspace, args);
       if (a === 'tojson' && args.length === 1) return JSON.stringify(args[0]);
-      if (a === 'fromjson' && args.length === 1) return JSON.parse(args[0]);
+      if (a === 'fromjson' && args.length === 1) return parseExpressionJson(args[0]);
       if (a === 'contains' && args.length === 2) {
         if (Array.isArray(args[0])) return args[0].some(x => equal(x, args[1]));
         return stringArgument(args[0]).toLowerCase().includes(stringArgument(args[1]).toLowerCase());
@@ -135,7 +135,7 @@ function* expression(source, context = {}, implicitSuccess = false) {
         return stringArgument(args[0]).toLowerCase().endsWith(stringArgument(args[1]).toLowerCase());
       }
       if (a === 'format' && args.length) {
-        return stringArgument(args[0]).replace(/\{(\d+)\}/g, (_, i) => string(args[Number(i) + 1]));
+        return formatExpression(args);
       }
       throw new Error(`Unsupported Actions function: ${a}`);
     }
@@ -144,6 +144,63 @@ function* expression(source, context = {}, implicitSuccess = false) {
   const hasStatus = node => Array.isArray(node) && ((node[0] === 'call' && ['always', 'success', 'failure', 'cancelled'].includes(node[1])) || node.some(hasStatus));
   return implicitSuccess && !hasStatus(tree) && (context.failure || context.cancelled) ? false : yield* visit(tree);
 }
+function formatExpression(args) {
+  const template = stringArgument(args[0]);
+  let out = '', bytes = 0;
+  const append = text => {
+    bytes += Buffer.byteLength(text);
+    if (bytes > 65536) throw new Error('Formatted expression exceeds limits');
+    out += text;
+  };
+  for (let i = 0; i < template.length;) {
+    if (i + 1 < template.length && ((template[i] === '{' && template[i + 1] === '{') || (template[i] === '}' && template[i + 1] === '}'))) {
+      append(template[i]);
+      i += 2;
+    } else if (template[i] === '{') {
+      i += 1;
+      const start = i;
+      let index = 0;
+      while (i < template.length && template[i] >= '0' && template[i] <= '9') {
+        index = index * 10 + (template.charCodeAt(i) - 48);
+        if (index >= 512) throw new Error('Format index exceeds limits');
+        i += 1;
+      }
+      if (i === start || i >= template.length || template[i] !== '}' || index + 1 >= args.length) {
+        throw new Error('Invalid format placeholder');
+      }
+      append(string(args[index + 1]));
+      i += 1;
+    } else if (template[i] === '}') {
+      throw new Error('Unescaped format brace');
+    } else {
+      append(template[i]);
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function parseExpressionJson(raw) {
+  if (typeof raw !== 'string') throw new Error('fromJSON requires a string');
+  const parsed = JSON.parse(raw);
+  let count = 0;
+  const walk = (value, depth) => {
+    if (++count > 8192 || depth > 32) throw new Error('JSON expression exceeds limits');
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+    } else if (value && typeof value === 'object') {
+      for (const key of Object.keys(value)) {
+        if (['__proto__', 'constructor', 'prototype'].includes(key.toLowerCase())) {
+          throw new Error('Unsafe JSON field');
+        }
+        walk(value[key], depth + 1);
+      }
+    }
+  };
+  walk(parsed, 0);
+  return parsed;
+}
+
 export function evaluate(source, context = {}, implicitSuccess = false) {
   const result = expression(source, context, implicitSuccess).next();
   if (!result.done) throw new Error('hashFiles requires asynchronous expression evaluation');

@@ -24,12 +24,12 @@ pub async fn Coordinator::write_report(
   self.authenticate_attempt(id, token)
   let report = request.report
   guard report.revision >= 1 &&
-    report.revision <= 256 &&
-    report.entries.length() <= 64 else {
+    report.revision <= @protocol.report_max_revision &&
+    report.entries.length() <= @protocol.report_max_entries else {
     raise @domain.BadRequest(message="invalid report revision or step count")
   }
   let raw = ToJson::to_json(report).stringify()
-  guard @utf8.encode(raw).length() <= 4194304 else {
+  guard @utf8.encode(raw).length() <= @protocol.report_max_raw_bytes else {
     raise @domain.BadRequest(message="report exceeds limits")
   }
   let digest = @identity.hash_token(raw)
@@ -77,25 +77,29 @@ pub async fn Coordinator::write_report(
       }
       seen[entry.step_id] = true
       summary_bytes += @utf8.encode(entry.summary).length()
-      guard summary_bytes <= 1048576 && !entry.summary.contains("\u{0000}") else {
+      guard summary_bytes <= @protocol.report_summary_limit &&
+        !entry.summary.contains("\u{0000}") else {
         raise @domain.BadRequest(message="summary exceeds limits")
       }
       let summary = bounded(
         report_text(tx, live.id, entry.summary, extra=[token]),
-        1048576 - stored_summary_bytes,
+        @protocol.report_summary_limit - stored_summary_bytes,
       )
       stored_summary_bytes += @utf8.encode(summary).length()
       let annotations = []
       for a in entry.annotations {
         annotation_count += 1
         annotation_bytes += @utf8.encode(ToJson::to_json(a).stringify()).length()
-        guard annotation_count <= 200 &&
-          annotation_bytes <= 262144 &&
+        guard annotation_count <= @protocol.report_max_annotations &&
+          annotation_bytes <= @protocol.report_annotation_limit &&
           ["notice", "warning", "error"].contains(a.severity) &&
-          a.message.length() <= 16384 &&
-          a.title.length() <= 200 &&
-          a.file.length() <= 1024 &&
-          !a.file.iter().any(c => c.to_int() < 32) &&
+          @utf8.encode(a.message).length() <=
+          @protocol.report_annotation_message_limit &&
+          @utf8.encode(a.title).length() <=
+          @protocol.report_annotation_title_limit &&
+          @utf8.encode(a.file).length() <=
+          @protocol.report_annotation_file_limit &&
+          !a.file.iter().any(c => c.to_int() < 32 || c.to_int() == 127) &&
           !a.message.contains("\u{0000}") &&
           !a.title.contains("\u{0000}") &&
           a.line >= 0 &&
@@ -118,13 +122,19 @@ pub async fn Coordinator::write_report(
           ..a,
           message: bounded(
             report_text(tx, live.id, a.message, extra=[token]),
-            16384,
+            @protocol.report_annotation_message_limit,
           ),
-          title: bounded(report_text(tx, live.id, a.title, extra=[token]), 200),
-          file: bounded(report_text(tx, live.id, a.file, extra=[token]), 1024),
+          title: bounded(
+            report_text(tx, live.id, a.title, extra=[token]),
+            @protocol.report_annotation_title_limit,
+          ),
+          file: bounded(
+            report_text(tx, live.id, a.file, extra=[token]),
+            @protocol.report_annotation_file_limit,
+          ),
         }
         let bytes = @utf8.encode(ToJson::to_json(value).stringify()).length()
-        if stored_annotation_bytes + bytes > 262144 {
+        if stored_annotation_bytes + bytes > @protocol.report_annotation_limit {
           truncated = true
           annotations_full = true
         } else {

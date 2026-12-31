@@ -361,7 +361,13 @@ async fn Runtime::read_action_result(
   let reports = self.assignment.job.reports
   let file = @fs.read_file(filename)
   guard file.binary().length() <=
-    (if reports { 4259840 } else if post { 65536 } else { 4096 }) else {
+    (if reports {
+      @protocol.report_max_envelope_bytes
+    } else if post {
+      65536
+    } else {
+      4096
+    }) else {
     raise InvalidResponse
   }
   let result = ActionResult::decode(@json.parse(file.text()), post~, reports~)

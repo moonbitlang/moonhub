@@ -122,3 +122,35 @@ test "multi pattern matching agrees with an independent direct comparison oracle
     }
   }
 }
+
+///|
+async test "server and runner share secret expansion and masking fixtures" {
+  let fixture = @json.parse(
+    @fs.read_file("pipeline/workflow/fixtures/secret-masks.json").text(),
+  )
+  guard fixture is { "cases": Array(cases), .. } else {
+    fail("invalid secret-masks fixture")
+  }
+  for item in cases {
+    guard item
+      is {
+        "name": String(name),
+        "secrets": Array(raw_secrets),
+        "input": String(input),
+        "expected": String(expected),
+        ..
+      } else {
+      fail("invalid secret-masks case")
+    }
+    let expanded : Array[String] = []
+    for raw in raw_secrets {
+      guard raw is String(secret) else { fail("invalid secret string") }
+      expanded.append(secret_masks(secret))
+    }
+    let (ready, pending) = mask_log(input, expanded)
+    let (flushed, rest) = mask_log(pending + "\n", expanded)
+    assert_eq(rest, "", msg=name)
+    let output = ready + flushed.strip_suffix("\n").unwrap().to_owned()
+    assert_eq(output, expected, msg=name)
+  }
+}

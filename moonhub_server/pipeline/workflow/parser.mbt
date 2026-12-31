@@ -118,18 +118,7 @@ fn yaml_to_string_map(
     raise InvalidWorkflow("\{ctx} exceeds 100 variables")
   }
   for key, value in fields {
-    guard valid_identifier(key) &&
-      !key.contains("-") &&
-      !key.to_upper().has_prefix("MOONHUB_") &&
-      !key.to_upper().has_prefix("GITHUB_") &&
-      !key.to_upper().has_prefix("RUNNER_") &&
-      !key.to_upper().has_prefix("LD_") &&
-      !key.to_upper().has_prefix("DYLD_") &&
-      ![
-        "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "NODE_OPTIONS", "ACTIONS_RUNTIME_TOKEN",
-        "ACTIONS_RESULTS_URL", "ACTIONS_RUNTIME_URL", "ACTIONS_CACHE_URL", "ACTIONS_CACHE_SERVICE_V2",
-        "ACTIONS_CACHE_MODE", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-      ].contains(key.to_upper()) else {
+    guard @protocol.valid_env_name(key) else {
       raise InvalidWorkflow("\{ctx}.\{key}: invalid or reserved variable name")
     }
     result[key] = match value {
