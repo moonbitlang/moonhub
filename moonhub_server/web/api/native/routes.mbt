@@ -624,13 +624,7 @@ let routes_module : @moonback.Module = Module(ctx => {
     "/repos/:owner/:repo/mrs/:number/:action",
     api_handler(req => {
       let action = @web_context.required_param(req, "action", "action")
-      let permission = if action == "merge" || action == "jump-queue" {
-        "merge"
-      } else if action == "approve-checks" {
-        "execute"
-      } else {
-        "write"
-      }
+      let permission = @commands.merge_action_permission(action)
       let actor = api_actor(pool, req, permission)
       let scope = @repository.repository_scope(
         pool,

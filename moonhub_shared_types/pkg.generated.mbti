@@ -7,6 +7,17 @@ import {
 }
 
 // Values
+pub const DEFAULT_PER_PAGE : Int64 = 30
+
+pub const FIXED_PAGE_SIZE : Int64 = 50
+
+pub const MAX_PAGE : Int64 = 100000
+
+pub const MAX_PER_PAGE : Int64 = 100
+
+pub fn valid_workflow_filename(StringView) -> Bool
+
+pub fn valid_workflow_path(String) -> Bool
 
 // Errors
 

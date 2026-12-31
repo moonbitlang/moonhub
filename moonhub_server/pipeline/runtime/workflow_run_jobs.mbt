@@ -10,7 +10,10 @@ pub async fn workflow_run_jobs(
   page~ : Int32,
   per_page~ : Int32,
 ) -> (Int64, Array[WorkflowRunJob]) {
-  guard page >= 1 && page <= 100000 && per_page >= 1 && per_page <= 100 else {
+  guard page >= 1 &&
+    page <= @domain.max_page.to_int() &&
+    per_page >= 1 &&
+    per_page <= @domain.max_per_page.to_int() else {
     raise @domain.BadRequest(message="invalid jobs page")
   }
   let scope = @repository.repository_scope(pool, actor, repo)

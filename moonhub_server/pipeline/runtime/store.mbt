@@ -59,7 +59,7 @@ pub async fn list_run_summaries(
   repo : @domain.RepoId,
   page : Int64,
 ) -> Array[RunSummary] {
-  guard page > 0L && page <= 100000L else {
+  guard page > 0L && page <= @domain.max_page else {
     raise @domain.BadRequest(message="invalid page")
   }
   let scope = @repository.repository_scope(pool, actor, repo)
@@ -83,7 +83,7 @@ pub async fn list_runs(
   workflow~ : String = "",
 ) -> Array[Run] {
   guard page > 0L &&
-    page <= 100000L &&
+    page <= @domain.max_page &&
     valid_run_status_filters.contains(status) else {
     raise @domain.BadRequest(message="invalid pipeline filter or page")
   }
@@ -124,14 +124,14 @@ pub async fn workflow_run_history(
   repo : @domain.RepoId,
   workflow : String,
   page~ : Int64 = 1L,
-  per_page~ : Int64 = 30L,
+  per_page~ : Int64 = @domain.default_per_page,
   status~ : String = "",
   branch~ : String = "",
 ) -> (Int64, Array[Run]) {
   guard page >= 1L &&
-    page <= 100000L &&
+    page <= @domain.max_page &&
     per_page >= 1L &&
-    per_page <= 100L &&
+    per_page <= @domain.max_per_page &&
     valid_run_status_filters.contains(status) else {
     raise @domain.BadRequest(
       message="invalid workflow run pagination or status",
