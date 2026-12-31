@@ -122,6 +122,62 @@ function createTestDatabase({ previewDir, testContext, keep = process.env.MOONHU
   return file;
 }
 
+const BOOTSTRAP_SCHEMA_FILES = [
+  'schema.sql',
+  'time.sql',
+  'objects.sql',
+];
+const SHA_SCHEMA_FILES = [
+  'sha-comparisons.sql',
+  'reviews.sql',
+  'migrate-87-to-88.sql',
+  'sha-checks.sql',
+  'sha-history.sql',
+];
+
+function currentSchemaVersion() {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, '../../moonhub_server/database/schema.mbt'),
+    'utf8',
+  );
+  const match = source.match(/database_schema_version\s*:\s*Int64\s*=\s*(\d+)L/);
+  if (!match) throw new Error('Cannot parse database_schema_version from schema.mbt');
+  return Number(match[1]);
+}
+
+// Apply the exact fresh-database DDL sequence used by moonhub_server/database/postgres.mbt.
+function bootstrapCurrentSchema(db) {
+  const sqlDir = path.resolve(__dirname, '../../db/postgres');
+  const version = currentSchemaVersion();
+  db.query('BEGIN');
+  try {
+    db.query('CREATE TABLE IF NOT EXISTS moonhub_schema (version bigint PRIMARY KEY)');
+    for (const file of BOOTSTRAP_SCHEMA_FILES) {
+      db.query(fs.readFileSync(path.join(sqlDir, file), 'utf8'));
+    }
+    db.query(`
+      CREATE TEMP TABLE verified_candidate (
+        repository bigint NOT NULL, mr bigint PRIMARY KEY, number bigint NOT NULL,
+        comparison bigint NOT NULL, generation bigint NOT NULL, head text NOT NULL,
+        target text NOT NULL, ancestor text NOT NULL, branch text NOT NULL,
+        tree text NOT NULL, candidate text NOT NULL CHECK(candidate ~ '^([0-9a-f]{40}|[0-9a-f]{64})$')
+      ) ON COMMIT DROP;
+      CREATE TEMP TABLE pr_inventory (item json) ON COMMIT DROP;
+      CREATE TEMP TABLE previous_review ON COMMIT DROP AS TABLE merge_review;
+      DROP TABLE merge_review;
+    `);
+    for (const file of SHA_SCHEMA_FILES) {
+      db.query(fs.readFileSync(path.join(sqlDir, file), 'utf8'));
+    }
+    db.query('INSERT INTO moonhub_schema VALUES ($1)', [version]);
+    db.query('COMMIT');
+  } catch (error) {
+    db.query('ROLLBACK');
+    throw error;
+  }
+  return version;
+}
+
 // Run from the checkout so the candidate binary sees its initialization SQL even
 // when the web fixture uses a disposable working directory.
 function migrateTestDatabase(binary, config) {
@@ -130,4 +186,12 @@ function migrateTestDatabase(binary, config) {
   });
 }
 
-module.exports = { createTestDatabase, migrateTestDatabase, PostgresFixture };
+module.exports = {
+  BOOTSTRAP_SCHEMA_FILES,
+  SHA_SCHEMA_FILES,
+  bootstrapCurrentSchema,
+  createTestDatabase,
+  currentSchemaVersion,
+  migrateTestDatabase,
+  PostgresFixture,
+};

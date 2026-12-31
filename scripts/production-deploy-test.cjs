@@ -4,7 +4,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
-const { createTestDatabase, PostgresFixture } = require('./fixtures/postgres.cjs');
+const {
+  BOOTSTRAP_SCHEMA_FILES,
+  SHA_SCHEMA_FILES,
+  bootstrapCurrentSchema,
+  createTestDatabase,
+  PostgresFixture,
+} = require('./fixtures/postgres.cjs');
 const postgresFixture = JSON.stringify(require.resolve('./fixtures/postgres.cjs'));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-production-test-'));
 try {
@@ -159,6 +165,140 @@ try {
     const source = fs.readFileSync(path.join('deploy', file), 'utf8');
     assert.match(source, /SUPPORTED_SCHEMA_VERSIONS/, `${file} must share SUPPORTED_SCHEMA_VERSIONS`);
     assert.ok(source.includes(SUPPORTED_SCHEMA_VERSIONS.map(v => `'${v}'`).join(', ')), `${file} fallback schema list drifted from postgres-client.cjs`);
+  }
+  // Keep bootstrapCurrentSchema file order and workflow definition_version aligned with server sources.
+  const postgresMbt = fs.readFileSync('moonhub_server/database/postgres.mbt', 'utf8');
+  for (const file of BOOTSTRAP_SCHEMA_FILES) {
+    assert.ok(postgresMbt.includes(`"db/postgres/${file}"`), `postgres.mbt drifted from bootstrap file ${file}`);
+  }
+  for (const file of SHA_SCHEMA_FILES) {
+    assert.ok(postgresMbt.includes(`"${file}"`), `postgres.mbt drifted from SHA schema file ${file}`);
+  }
+  const workflowTypesMbt = fs.readFileSync('moonhub_server/pipeline/workflow/types.mbt', 'utf8');
+  const formatVersion = Number(workflowTypesMbt.match(/pub let format_version\s*:\s*Int32\s*=\s*(\d+)/)[1]);
+  const objectsSql = fs.readFileSync('db/postgres/objects.sql', 'utf8');
+  const objectVersions = [...objectsSql.matchAll(/definition_version\s*=\s*(\d+)/g)].map(m => Number(m[1]));
+  assert.ok(objectVersions.length >= 2, 'expected definition_version views in db/postgres/objects.sql');
+  for (const version of objectVersions) {
+    assert.equal(version, formatVersion, `objects.sql definition_version=${version} drifted from workflow format_version=${formatVersion}`);
+  }
+  // Exercise all 6 deploy/*.cjs scripts against the real bootstrapped schema (real tables, BIGINT IDs, constraints and views).
+  {
+    const realConfig = createTestDatabase();
+    const realDb = new PostgresFixture(realConfig);
+    try {
+      const bootstrappedVersion = bootstrapCurrentSchema(realDb);
+      assert.equal(bootstrappedVersion, currentSchema);
+      const bigProviderId = '9007199254740993';
+      const secondaryProviderId = '9007199254740994';
+      const commitSha = 'a'.repeat(40);
+      const nowMs = Date.now();
+      realDb.query(`
+        INSERT INTO "user"(id, name_key, display_name, password_hash) VALUES (10, 'alice', 'Alice', 'hash');
+        INSERT INTO team(id, name_key, display_name, kind) VALUES (1, 'ops', 'Ops', 'org');
+        INSERT INTO repository(id, team_id, name, ready) VALUES (20, 1, 'checkout', true);
+        INSERT INTO pipeline_provider(id, name, token_hash, paused, revoked, repository_scope, mode, config_json, config_revision, observed_revision, applied_revision, control_status, controller_until_ms)
+        VALUES
+          (${bigProviderId}, 'asg', 'tok-asg', false, false, 'all', 'asg', '{"execution_mode":"linux-ci"}', 2, 2, 2, 'applied', ${nowMs + 60000}),
+          (${secondaryProviderId}, 'secondary', 'tok-sec', false, false, 'all', 'vm', '{}', 1, 1, 1, 'applied', ${nowMs + 60000});
+        INSERT INTO pipeline_worker(id, provider_id, worker_key, token_hash, state, applied_revision, last_seen_ms, idle_since_ms)
+        VALUES
+          (100, ${bigProviderId}, 'i-aaaaaaaaaaaaaaaaa', 'wtok-1', 'ready', 2, ${nowMs}, ${nowMs}),
+          (101, ${secondaryProviderId}, 'vm-1', 'wtok-2', 'ready', 1, ${nowMs}, ${nowMs});
+        INSERT INTO pipeline_runner_group(id, name) VALUES (1, 'linux');
+        INSERT INTO pipeline_runner_group_repository(group_id, repository_id) VALUES (1, 20);
+        INSERT INTO pipeline_runner_group_provider(group_id, provider_id) VALUES (1, ${bigProviderId});
+        INSERT INTO pipeline_run(id, repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, status)
+        VALUES (1, 20, 10, 10, '.moonhub/workflows/ci.yml', 'CI', 'main', '${commitSha}', 'refs/moonhub/runs/1', ${formatVersion}, '', '{}', 'running');
+        INSERT INTO pipeline_job(id, run_id, job_key, ordinal, status) VALUES (1, 1, 'linux', 0, 'running');
+        INSERT INTO pipeline_job_attempt(id, job_id, number, status, provider_id, worker_id) VALUES (1, 1, 1, 'running', ${bigProviderId}, 100);
+        INSERT INTO pipeline_step(attempt_id, step_id, ordinal, state) VALUES (1, 'checkout', 0, 'success'), (1, 'verify-head', 1, 'success');
+      `);
+      const realStream = (file, ...args) => spawnSync(process.execPath, ['--no-warnings', '-', ...args], {
+        env: { ...process.env, MOONHUB_POSTGRES_CONFIG: realConfig }, encoding: 'utf8',
+        input: fs.readFileSync('deploy/' + file + '.cjs'),
+      });
+      // 1. upgrade-identity.cjs
+      const realIdentity = realStream('upgrade-identity');
+      assert.equal(realIdentity.status, 0, realIdentity.stderr);
+      assert.match(realIdentity.stdout, /^[a-f0-9]{64}\n$/);
+      // 2. pr-sha-inventory.cjs (schema 88 fast path + schema 84 pre-migration preflight)
+      const inv88 = spawnSync(process.execPath, ['--no-warnings', 'deploy/pr-sha-inventory.cjs', '30'], {
+        env: { ...process.env, MOONHUB_POSTGRES_CONFIG: realConfig }, encoding: 'utf8',
+      });
+      assert.equal(inv88.status, 0, inv88.stderr);
+      assert.equal(JSON.parse(inv88.stdout.trim()).version, String(currentSchema));
+      {
+        const pre88Config = createTestDatabase();
+        const pre88Db = new PostgresFixture(pre88Config);
+        try {
+          pre88Db.query('BEGIN');
+          pre88Db.query('CREATE TABLE moonhub_schema (version bigint PRIMARY KEY)');
+          for (const file of BOOTSTRAP_SCHEMA_FILES) {
+            pre88Db.query(fs.readFileSync(path.join('db/postgres', file), 'utf8'));
+          }
+          pre88Db.query('INSERT INTO moonhub_schema VALUES (84)');
+          pre88Db.query('COMMIT');
+          const inv84 = spawnSync(process.execPath, ['--no-warnings', 'deploy/pr-sha-inventory.cjs', '30'], {
+            env: { ...process.env, MOONHUB_POSTGRES_CONFIG: pre88Config }, encoding: 'utf8',
+          });
+          assert.equal(inv84.status, 0, inv84.stderr);
+          assert.equal(JSON.parse(inv84.stdout.trim().split('\n')[0]).version, '84');
+        } finally {
+          pre88Db.close();
+        }
+      }
+      // 3. active-attempts.cjs (global & per-provider)
+      const realActive = realStream('active-attempts');
+      assert.equal(realActive.status, 0, realActive.stderr);
+      assert.equal(realActive.stdout.trim(), '1');
+      const realActiveProvider = realStream('active-attempts', 'asg');
+      assert.equal(realActiveProvider.status, 0, realActiveProvider.stderr);
+      assert.equal(realActiveProvider.stdout.trim(), '1');
+      // 4. production-provider-state.cjs rejects while attempt active, succeeds once completed
+      assert.notEqual(realStream('production-provider-state', 'pause-all', 'asg').status, 0);
+      realDb.query("UPDATE pipeline_job_attempt SET status='completed', conclusion='success', finished_at='2026-01-01 00:00:00' WHERE id=1");
+      assert.equal(realStream('active-attempts').stdout.trim(), '0');
+      const realPaused = realStream('production-provider-state', 'pause-all', 'asg');
+      assert.equal(realPaused.status, 0, realPaused.stderr);
+      assert.deepEqual(JSON.parse(realPaused.stdout), {
+        providers: [
+          { id: bigProviderId, name: 'asg', paused: 0 },
+          { id: secondaryProviderId, name: 'secondary', paused: 0 },
+        ],
+      });
+      // 5. production-readiness.cjs
+      const realReady = realStream('production-readiness', 'asg', '--allow-idle-workers');
+      assert.equal(realReady.status, 0, realReady.stderr);
+      realDb.query('UPDATE pipeline_provider SET config_revision=3 WHERE id=$1', [bigProviderId]);
+      assert.notEqual(realStream('production-readiness', 'asg', '--allow-idle-workers').status, 0);
+      realDb.query('UPDATE pipeline_provider SET config_revision=2 WHERE id=$1', [bigProviderId]);
+      assert.equal(realStream('production-provider-state', 'restore', realPaused.stdout).status, 0);
+      // 6. production-runner-state.cjs (state, release-targets, attempt, pause/resume across schema 84 and current)
+      const runnerState = request => realStream('production-runner-state', JSON.stringify(request));
+      const stateRes = runnerState({ operation: 'state', providers: [{ id: bigProviderId }] });
+      assert.equal(stateRes.status, 0, stateRes.stderr);
+      const [snapshot] = JSON.parse(stateRes.stdout);
+      assert.equal(snapshot.id, bigProviderId);
+      assert.equal(snapshot.applied, true);
+      assert.equal(snapshot.active, 0);
+      const targetsRes = runnerState({
+        operation: 'release-targets', owner: 'ops', repo: 'checkout',
+        providers: [{ id: bigProviderId }], targets: [{ id: bigProviderId, group: 'linux' }],
+      });
+      assert.equal(targetsRes.status, 0, targetsRes.stderr);
+      const attemptRes = runnerState({
+        operation: 'attempt', owner: 'ops', repo: 'checkout', number: '10', job: 'linux', commit: commitSha,
+      });
+      assert.equal(attemptRes.status, 0, attemptRes.stderr);
+      assert.deepEqual(JSON.parse(attemptRes.stdout), {
+        provider: bigProviderId, worker: 'i-aaaaaaaaaaaaaaaaa', actual: 'success', checked_out: true,
+      });
+      realDb.query('UPDATE moonhub_schema SET version=84');
+      assert.equal(runnerState({ operation: 'state', providers: [{ id: bigProviderId }] }).status, 0, 'production-runner-state rejected schema 84');
+    } finally {
+      realDb.close();
+    }
   }
   db.close();
   const unit = spawnSync('python3', ['-c', `
