@@ -372,10 +372,10 @@ fn register_repo_browser(
     let scope = read_scope(req)
     let (reader, dir) = open_repo(req, scope)
     defer reader.close()
-    let (base, head) = @gitops.commit_comparison(
+    let (base, head) = tree_history.commit_comparison(
+      scope.id,
       dir,
       @web_context.commit_param(req),
-      object_mode=RawObjects,
     )
     if req.query().get("retry_stats") == Some("true") {
       ignore(
@@ -403,10 +403,10 @@ fn register_repo_browser(
     let scope = read_scope(req)
     let (reader, dir) = open_repo(req, scope)
     defer reader.close()
-    let (base, head) = @gitops.commit_comparison(
+    let (base, head) = tree_history.commit_comparison(
+      scope.id,
       dir,
       @web_context.commit_param(req),
-      object_mode=RawObjects,
     )
     let result = diff_executor.structured(
       dir,

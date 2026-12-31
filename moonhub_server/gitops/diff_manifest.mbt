@@ -205,6 +205,43 @@ fn diff_comparison_id(
 }
 
 ///|
+
+///|
+/// Split combined `git diff --raw --numstat -z` output into its `--raw` prefix
+/// and `--numstat` suffix without relying on path contents. Every raw record
+/// begins with `:` and consumes 2 fields (or 3 for R/C), while numstat records
+/// begin with a digit or `-`.
+async fn split_raw_and_numstat(combined : Bytes) -> (Bytes, Bytes)? {
+  let mut pos = 0
+  let mut records = 0
+  while pos < combined.length() && combined[pos] == b':' {
+    if records % 256 == 0 {
+      @async.sleep(0)
+    }
+    guard combined[pos:].find(b"\x00") is Some(hdr_len) else { return None }
+    let header = diff_text(combined[pos:pos + hdr_len]) catch {
+      _ => return None
+    }
+    let meta = header.split(" ").collect()
+    guard meta.length() == 5 else { return None }
+    let status = meta[4]
+    pos += hdr_len + 1
+    guard pos <= combined.length() && combined[pos:].find(b"\x00") is Some(p1) else {
+      return None
+    }
+    pos += p1 + 1
+    if status.has_prefix("R") || status.has_prefix("C") {
+      guard pos <= combined.length() && combined[pos:].find(b"\x00") is Some(p2) else {
+        return None
+      }
+      pos += p2 + 1
+    }
+    records += 1
+  }
+  Some((combined[:pos].to_owned(), combined[pos:].to_owned()))
+}
+
+///|
 async fn DiffExecutor::full_manifest(
   self : DiffExecutor,
   git_dir : String,
@@ -217,44 +254,86 @@ async fn DiffExecutor::full_manifest(
   }
   let key = manifest_cache_key(git_dir, base_sha, head_sha, object_mode)
   let value = self.compute_cached(key, "manifest", () => {
-    let started = @async.now()
-    let raw = bounded_process(
-      "git",
-      git_args(
-        git_dir,
-        [
-          "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv",
-          "--find-renames", base_sha, head_sha, "--",
-        ],
-        object_mode~,
-      ),
-      "",
-      16777216,
+    // Run `--raw --numstat -z` in one Git invocation so tree walk & rename
+    // detection happen once instead of twice. Fall back to `--raw -z` alone if
+    // combined statistics exceed the stats budget or output limit.
+    let stats_budget = (self.deadline_ms - (self.deadline_ms / 4).max(1)).min(
+      2000,
     )
-    self.output_bytes += raw.length().to_int64()
-    // Both reads share the manifest execution permit and deadline. A numstat
-    // failure leaves navigable metadata with explicit unavailable statistics.
-    // Reserve the final quarter for parsing, sorting and cache accounting.
-    let stats_budget = self.deadline_ms -
-      (@async.now() - started).to_int() -
-      (self.deadline_ms / 4).max(1)
-    let stats = if stats_budget <= 0 {
-      Map([])
-    } else {
+    let combined : Bytes? = if stats_budget > 0 {
       @async.with_timeout(
-        stats_budget.min(2000),
+        stats_budget,
         () => {
-          parse_diff_numstat(
-            self.read_numstat(git_dir, base_sha, head_sha, object_mode),
+          let out = bounded_process(
+            "git",
+            git_args(
+              git_dir,
+              [
+                "diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-ext-diff",
+                "--no-textconv", "--find-renames", base_sha, head_sha, "--",
+              ],
+              object_mode~,
+            ),
+            "",
+            16777216,
           )
+          self.output_bytes += out.length().to_int64()
+          Some(out)
         },
         error=DiffFailure("statistics unavailable"),
       ) catch {
-        DiffFailure(_) | Failure(_) => Map([])
+        DiffFailure(_) | Failure(_) => None
         err => raise err
       }
+    } else {
+      None
     }
-    Manifest(parse_diff_files(raw, stats~))
+    match combined {
+      Some(output) =>
+        match split_raw_and_numstat(output) {
+          Some((raw, numstat)) => {
+            let stats = parse_diff_numstat(numstat) catch {
+              DiffFailure(_) | Failure(_) => Map([])
+              err => raise err
+            }
+            Manifest(parse_diff_files(raw, stats~))
+          }
+          None => {
+            let raw = bounded_process(
+              "git",
+              git_args(
+                git_dir,
+                [
+                  "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv",
+                  "--find-renames", base_sha, head_sha, "--",
+                ],
+                object_mode~,
+              ),
+              "",
+              16777216,
+            )
+            self.output_bytes += raw.length().to_int64()
+            Manifest(parse_diff_files(raw))
+          }
+        }
+      None => {
+        let raw = bounded_process(
+          "git",
+          git_args(
+            git_dir,
+            [
+              "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv",
+              "--find-renames", base_sha, head_sha, "--",
+            ],
+            object_mode~,
+          ),
+          "",
+          16777216,
+        )
+        self.output_bytes += raw.length().to_int64()
+        Manifest(parse_diff_files(raw))
+      }
+    }
   })
   guard value is Manifest(full) else {
     raise DiffFailure("invalid diff cache entry")

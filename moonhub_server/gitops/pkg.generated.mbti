@@ -300,6 +300,7 @@ pub struct TreeEntry {
 type TreeHistory
 pub fn TreeHistory::cached_count(Self, @ids.Id[@ids.RepositoryTag], String) -> Int64?
 pub fn TreeHistory::cached_history(Self, @ids.Id[@ids.RepositoryTag], String, String) -> PathHistory
+pub async fn TreeHistory::commit_comparison(Self, @ids.Id[@ids.RepositoryTag], String, String) -> (String, String)
 pub async fn TreeHistory::commit_detail(Self, @ids.Id[@ids.RepositoryTag], String, String) -> CommitDetail
 pub async fn TreeHistory::count(Self, @ids.Id[@ids.RepositoryTag], String, String) -> Int64
 pub async fn TreeHistory::directory(Self, @ids.Id[@ids.RepositoryTag], String, String, String, deferred? : Bool) -> Array[TreeEntry]

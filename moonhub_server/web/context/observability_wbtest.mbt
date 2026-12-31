@@ -16,6 +16,42 @@ test "route template normalization collapses dynamic IDs and private names" {
     "/:owner/:repo/commit/:sha",
   )
   assert_eq(
+    normalize_route_template("/alice/demo/commit/0123456789abcdef/diff"),
+    "/:owner/:repo/commit/:sha/diff",
+  )
+  assert_eq(
+    normalize_route_template("/alice/demo/commit/0123456789abcdef/diff/files"),
+    "/:owner/:repo/commit/:sha/diff/files",
+  )
+  assert_eq(
+    normalize_route_template("/alice/demo/-/browse/refs"),
+    "/:owner/:repo/-/browse/refs",
+  )
+  assert_eq(
+    normalize_route_template(
+      "/alice/demo/-/browse/0123456789abcdef0123456789abcdef01234567/count",
+    ),
+    "/:owner/:repo/-/browse/:sha/count",
+  )
+  assert_eq(
+    normalize_route_template(
+      "/alice/demo/-/browse/0123456789abcdef0123456789abcdef01234567/history",
+    ),
+    "/:owner/:repo/-/browse/:sha/history",
+  )
+  assert_eq(
+    normalize_route_template(
+      "/alice/demo/-/browse/0123456789abcdef0123456789abcdef01234567/files",
+    ),
+    "/:owner/:repo/-/browse/:sha/files",
+  )
+  assert_eq(
+    normalize_route_template(
+      "/alice/demo/-/browse/0123456789abcdef0123456789abcdef01234567/unknown",
+    ),
+    "/:owner/:repo/-/browse/*",
+  )
+  assert_eq(
     normalize_route_template("/alice/demo/merge-requests/42"),
     "/:owner/:repo/merge-requests/:id",
   )

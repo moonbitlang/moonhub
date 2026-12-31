@@ -283,6 +283,7 @@ async fn bounded_process(
       }
     })
     let bytes : Array[Byte] = []
+    let mut since_yield = 0
     while reader.read_some(max_len=8192) is Some(chunk) {
       guard bytes.length() + chunk.length() <= limit else {
         if keep_prefix {
@@ -292,6 +293,11 @@ async fn bounded_process(
         raise DiffFailure("output limit exceeded")
       }
       bytes.append(chunk.to_array())
+      since_yield += chunk.length()
+      if since_yield >= 65536 {
+        since_yield = 0
+        @async.sleep(0)
+      }
     }
     guard child.wait() == 0 else {
       raise DiffFailure("diff subprocess failed; retry or select line mode")

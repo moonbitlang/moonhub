@@ -499,7 +499,9 @@ async fn stream_blob_paths(
     )
     let record : Array[Byte] = []
     let mut remaining = byte_limit
+    let mut since_yield = 0
     while reader.read_some(max_len=16384) is Some(chunk) {
+      since_yield += chunk.length()
       for byte in chunk {
         if remaining == 0 {
           group.return_immediately(true)
@@ -525,6 +527,12 @@ async fn stream_blob_paths(
           paths.push(entry.name)
         }
         record.clear()
+      }
+      // Yield periodically while draining large ls-tree pipes so concurrent
+      // foreground requests (such as blob previews) never stall on the loop.
+      if since_yield >= 65536 {
+        since_yield = 0
+        @async.sleep(0)
       }
     }
     guard child.wait() == 0 else {
