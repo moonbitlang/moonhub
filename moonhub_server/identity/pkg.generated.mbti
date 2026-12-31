@@ -6,7 +6,9 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity/model",
   "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/async/semaphore",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -54,6 +56,8 @@ pub fn display_time_zones() -> Array[String]
 
 pub async fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit
 
+pub async fn exchange_oauth_authorization_code(@database.Database, HumanOidcSigner, String, String, String?, String, String, String, ttl_seconds? : Int64) -> Result[OAuthIssuedAuthCodeToken, DeviceOAuthError]
+
 pub async fn generate_registration_codes(@database.Database, @moonhub_domain.CurrentUser, Int32, String) -> Unit
 
 pub async fn get_registration_code(@database.Database, @moonhub_domain.CurrentUser, Int64) -> @hackwaly/moonhub_server/database/identity.RegistrationCode
@@ -72,17 +76,23 @@ pub async fn invitation_credentials(@database.Database, @moonhub_domain.CurrentU
 
 pub async fn invite_team_member(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String) -> Int64
 
+pub async fn issue_oauth_authorization_code(@database.Database, @moonhub_domain.CurrentUser, OAuthAuthorizeChallenge) -> Result[String, DeviceOAuthError]
+
 pub async fn issue_repository_token(@database.Database, String, @moonhub_domain.RepoId, String, String, Int64) -> IssuedRepositoryToken
 
 pub async fn leave_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Unit
 
 pub async fn list_invitations(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/identity.InvitationSummary]
 
+pub async fn list_oauth_clients(@database.Database, @moonhub_domain.CurrentUser) -> Array[@hackwaly/moonhub_server/database/identity.OAuthClientFull]
+
 pub async fn list_registration_codes(@database.Database, @moonhub_domain.CurrentUser, query? : String, status? : String, page? : Int64) -> RegistrationCodePage
 
 pub async fn list_team_members(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/identity.TeamMemberSummary]
 
 pub async fn list_teams(@database.Database, @moonhub_domain.CurrentUser) -> Array[@hackwaly/moonhub_server/database/identity.TeamSummary]
+
+pub async fn load_oauth_userinfo(@database.Database, String) -> OAuthUserinfoResponse
 
 pub async fn lookup_invitation_session(@database.Database, String) -> @hackwaly/moonhub_server/database/identity.InvitationSession?
 
@@ -98,9 +108,13 @@ pub async fn pending_team_invitations(@database.Database, @moonhub_domain.Curren
 
 pub async fn personal_namespace(@database.Database, @moonhub_domain.CurrentUser) -> @hackwaly/moonhub_server/database/identity.TeamSummary?
 
+pub fn pkce_s256_challenge(String) -> String
+
 pub async fn poll_device_token(@database.Database, String, String, now_ms? : Int64) -> Result[DeviceIssuedToken, DeviceOAuthError]
 
 pub fn random_hex(Int32) -> String
+
+pub async fn register_oauth_client(@database.Database, @moonhub_domain.CurrentUser, String, String, client_type? : String, allowed_grants? : Array[String], max_scopes? : Array[String], redirect_uris~ : Array[String], enabled? : Bool) -> OAuthClientRegistration
 
 pub async fn register_user(@database.Database, String, String, String, String, String) -> String
 
@@ -142,7 +156,13 @@ pub fn valid_access_token(String) -> Bool
 
 pub fn valid_display_time_zone(String?) -> Bool
 
+pub fn valid_oauth_redirect_uri(String) -> Bool
+
 pub fn valid_repository_token(String) -> Bool
+
+pub async fn validate_oauth_authorize(@database.Database, String, String, String, String, String, String, String, nonce? : String) -> Result[OAuthAuthorizeChallenge, DeviceOAuthError]
+
+pub async fn verify_jwt_with_jwks(String, @json.Json, node? : String) -> Bool
 
 // Errors
 
@@ -185,6 +205,18 @@ pub(all) struct DeviceOAuthError {
   interval : Int64?
 }
 
+pub struct HumanOidcSigner {
+  private_pem : String
+  kid : String
+  jwk : @json.Json
+  node : String
+  signing : @semaphore.Semaphore
+}
+pub fn HumanOidcSigner::discovery_json(String) -> @json.Json
+pub async fn HumanOidcSigner::ephemeral(node? : String) -> Self
+pub fn HumanOidcSigner::jwks_json(Self) -> @json.Json
+pub async fn HumanOidcSigner::sign_id_token(Self, String, String, @ids.Id[@ids.UserTag], String, String, nonce? : String, include_profile? : Bool, ttl_seconds? : Int64) -> String
+
 pub struct InvitationLogin {
   id : Int64
 }
@@ -198,6 +230,49 @@ pub(all) struct IssuedRepositoryToken {
 pub struct LoginResult {
   token : String
   invitation : InvitationLogin?
+}
+
+pub(all) struct OAuthAuthorizeChallenge {
+  client_id : String
+  client_name : String
+  redirect_uri : String
+  scope : String
+  identity_scopes : Array[String]
+  api_permissions : @model.TokenPermissions?
+  state : String
+  code_challenge : String
+  nonce : String?
+}
+
+pub(all) struct OAuthClientRegistration {
+  client_id : String
+  name : String
+  client_type : String
+  client_secret : String?
+  allowed_grants : Array[String]
+  max_scopes : Array[String]
+  redirect_uris : Array[String]
+  enabled : Bool
+}
+
+pub(all) struct OAuthIssuedAuthCodeToken {
+  access_token : String
+  expires_in : Int64
+  scope : String
+  id_token : String?
+}
+
+pub(all) struct OAuthUserinfoResponse {
+  sub : String
+  preferred_username : String?
+  name : String?
+  teams : Array[@hackwaly/moonhub_server/database/identity.OAuthUserTeam]?
+}
+
+pub(all) struct OAuthUserinfoTeam {
+  id : String
+  name_key : String
+  role : String
 }
 
 pub struct RegistrationCodePage {
@@ -221,6 +296,10 @@ pub using @hackwaly/moonhub_server/database/identity {type InvitationCredentials
 pub using @hackwaly/moonhub_server/database/identity {type InvitationSession}
 
 pub using @hackwaly/moonhub_server/database/identity {type InvitationSummary}
+
+pub using @hackwaly/moonhub_server/database/identity {type OAuthClientFull}
+
+pub using @hackwaly/moonhub_server/database/identity {type OAuthUserTeam}
 
 pub using @hackwaly/moonhub_server/database/identity {type PendingTeamInvitation}
 

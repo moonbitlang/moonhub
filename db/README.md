@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**95**. Package the entire `db/postgres` directory with the server. From the
+**96**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -12,9 +12,13 @@ New and upgraded databases then share the same finalization sequence in
 `sha-comparisons.sql`, `reviews.sql`, `migrate-87-to-88.sql`, `sha-checks.sql`,
 `sha-history.sql`, `migrate-88-to-89.sql`, `migrate-89-to-90.sql`,
 `migrate-90-to-91.sql`, `migrate-91-to-92.sql`, `migrate-92-to-93.sql`,
-`migrate-93-to-94.sql` and `migrate-94-to-95.sql`. The schema marker is recorded
-in the same transaction. It can upgrade 84 through 94 or verify 95. All other
-versions are rejected. Web, SSH and ordinary commands require 95.
+`migrate-93-to-94.sql`, `migrate-94-to-95.sql` and `migrate-95-to-96.sql`. The schema marker is recorded
+in the same transaction. It can upgrade 84 through 95 or verify 96. All other
+versions are rejected. Web, SSH and ordinary commands require 96.
+
+Schema 96 adds `oauth_authorization_code` and `access_token.oauth_scopes` for
+RFC 0007 P1 Human OAuth2 Authorization Code + PKCE (`S256`) and OIDC SSO.
+Upgrading directly from schema 88 through 95 does not require `--pr-ref-evidence`.
 
 Schema 95 adds `pipeline_acceptance_report` keyed by `(attempt_id, suite)` for
 RFC 0004 Phase 2 structured acceptance reports. Upgrading directly from schema
@@ -85,7 +89,7 @@ keys for job outputs and latest releases, drops
 the old foreign keys and redundant pipeline_run_repository index, and updates
 the version atomically. Allow space for two new unique indexes.
 
-After migration, verify version 95, the runner routing view, both validated
+After migration, verify version 96, the runner routing view, both validated
 composite foreign keys and the absence of `pipeline_run_repository`. Check service health before resuming
 claims. [Webhook attempt statistics](postgres/webhook-attempt-stats.sql)
 can identify historical unfinished attempts whose end times are unknown.
