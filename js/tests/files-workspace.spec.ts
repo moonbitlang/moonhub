@@ -1412,3 +1412,178 @@ test('scrolling up across virtualized tall files preserves position across cache
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('inline CI annotations can be toggled globally, per file, with keyboard shortcut a, and persist across reload', async ({ page }) => {
+  await login(page);
+  await commit(page, 'moondiff-paths', 'Wrapped diff paths');
+  const diffUrl = page.url();
+
+  // Without file annotations, neither the global toolbar nor file menus render the toggle.
+  const toolbar = page.locator('.workspace-toolbar');
+  await expect(toolbar.getByLabel('Show annotations', { exact: true })).toHaveCount(0);
+  const firstMenu = file(page, 'a-long-filename').locator('.workspace-file-menu');
+  await firstMenu.locator('summary').click();
+  await expect(firstMenu.getByLabel('Show annotations', { exact: true })).toHaveCount(0);
+  await firstMenu.locator('summary').click();
+
+  const annotations = [
+    {
+      workflow: 'MoonBit CI',
+      run_number: 1,
+      job_id: 10,
+      job_name: 'MoonBit Check',
+      job_state: 'failed',
+      step_id: 'check',
+      severity: 'error',
+      title: 'MoonBit Error [4014]',
+      message: 'Type mismatch in long filename',
+      file: 'a-long-filename-that-wraps-across-several-lines-in-the-mobile-diff-workspace.txt',
+      line: 4,
+      end_line: 4,
+      column: 1,
+      end_column: 10,
+    },
+    {
+      workflow: 'MoonBit CI',
+      run_number: 1,
+      job_id: 10,
+      job_name: 'MoonBit Check',
+      job_state: 'failed',
+      step_id: 'check',
+      severity: 'warning',
+      title: 'Inline warning',
+      message: 'Check line 4 in b.txt',
+      file: 'b.txt',
+      line: 4,
+      end_line: 4,
+      column: 1,
+      end_column: 5,
+    },
+    {
+      workflow: 'MoonBit CI',
+      run_number: 1,
+      job_id: 10,
+      job_name: 'MoonBit Check',
+      job_state: 'failed',
+      step_id: 'check',
+      severity: 'warning',
+      title: 'File-level warning',
+      message: 'General diagnostic for b.txt',
+      file: 'b.txt',
+      line: 0,
+      end_line: 0,
+      column: 0,
+      end_column: 0,
+    },
+    {
+      workflow: 'MoonBit CI',
+      run_number: 1,
+      job_id: 10,
+      job_name: 'MoonBit Check',
+      job_state: 'failed',
+      step_id: 'check',
+      severity: 'notice',
+      title: 'Summary',
+      message: 'Repo-level notice',
+      file: '',
+      line: 0,
+      end_line: 0,
+      column: 0,
+      end_column: 0,
+    },
+  ];
+  const rawJson = JSON.stringify(annotations);
+  const encodedHtmlAttr = rawJson.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  const encodedBootstrapVal = JSON.stringify(rawJson)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e')
+    .replaceAll('&', '\\u0026');
+
+  await page.route(url => url.href === diffUrl, async route => {
+    if (route.request().resourceType() !== 'document') {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const html = await response.text();
+    const patched = html
+      .replaceAll('data-ci-annotations="[]"', `data-ci-annotations="${encodedHtmlAttr}"`)
+      .replaceAll('["data-ci-annotations","[]"]', `["data-ci-annotations",${encodedBootstrapVal}]`);
+    expect(patched).not.toBe(html);
+    await route.fulfill({ response, body: patched });
+  });
+
+  try {
+    await page.goto(diffUrl);
+    await expect(toolbar).toBeVisible();
+
+    const longFile = file(page, 'a-long-filename');
+    const bFile = file(page, 'b.txt');
+    const globalToggle = toolbar.getByLabel('Show annotations', { exact: true });
+    await expect(globalToggle).toBeVisible();
+    await expect(globalToggle).toBeChecked();
+
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(1);
+    await expect(longFile.locator('.structured-ci-annotation')).toContainText('Type mismatch in long filename');
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(2);
+    await expect(bFile.locator('.structured-ci-file-diagnostics')).toContainText('General diagnostic for b.txt');
+    await expect(page.locator('.workspace-files .workspace-ci-badge')).toHaveCount(2);
+
+    // 1. Global toolbar toggle hides all inline & file-level annotations and persists across reload.
+    await globalToggle.uncheck();
+    await expect(globalToggle).not.toBeChecked();
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(0);
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(0);
+    await expect(bFile.locator('.structured-ci-file-diagnostics')).toHaveCount(0);
+    await expect(page.locator('.workspace-files .workspace-ci-badge')).toHaveCount(2);
+    expect(await page.evaluate(() => localStorage.getItem('moonhub.diff.annotations'))).toBe('hidden');
+
+    await page.reload();
+    await expect(globalToggle).toBeVisible();
+    await expect(globalToggle).not.toBeChecked();
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(0);
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(0);
+
+    // 2. Typing "a" in an input must not trigger the shortcut; pressing "a" outside inputs toggles annotations.
+    const filterInput = page.getByRole('searchbox', { name: 'Filter files', exact: true });
+    await filterInput.click();
+    await page.keyboard.type('a');
+    await expect(filterInput).toHaveValue('a');
+    await expect(globalToggle).not.toBeChecked();
+    await filterInput.fill('');
+    await filterInput.blur();
+
+    await page.keyboard.press('a');
+    await expect(globalToggle).toBeChecked();
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(1);
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(2);
+    expect(await page.evaluate(() => localStorage.getItem('moonhub.diff.annotations'))).toBe('shown');
+
+    // 3. Per-file menu toggles only that file and puts the global checkbox into indeterminate state.
+    const longMenu = longFile.locator('.workspace-file-menu');
+    await longMenu.locator('summary').click();
+    const longToggle = longMenu.getByLabel('Show annotations', { exact: true });
+    await expect(longToggle).toBeChecked();
+    await longToggle.uncheck();
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(0);
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(2);
+    await expect.poll(() => globalToggle.evaluate(el => (el as HTMLInputElement).indeterminate)).toBe(true);
+    await longMenu.locator('summary').click();
+
+    // 4. Clicking the global checkbox restores all annotations and clears indeterminate state.
+    await globalToggle.click();
+    await expect(globalToggle).toBeChecked();
+    await expect.poll(() => globalToggle.evaluate(el => (el as HTMLInputElement).indeterminate)).toBe(false);
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(1);
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(2);
+
+    // 5. Toggling via "a" works in Unified mode too.
+    await toolbar.getByRole('button', { name: 'Unified', exact: true }).click();
+    await page.keyboard.press('a');
+    await expect(globalToggle).not.toBeChecked();
+    await expect(longFile.locator('.structured-ci-annotation')).toHaveCount(0);
+    await expect(bFile.locator('.structured-ci-annotation')).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
