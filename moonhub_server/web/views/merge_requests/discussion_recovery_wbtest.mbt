@@ -126,3 +126,96 @@ async test "failed discussion actions show the current thread and retain the rep
     )
   })
 }
+
+///|
+async test "revoked write access rejects review submission with 403 and preserves unsent text" {
+  @repo_test.with_repository_test_app(@page_test.pages(merge_pages), (
+    port,
+    pool,
+    root,
+    sessions,
+  ) => {
+    let alice = sessions.alice
+    let bob = sessions.bob
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let owner = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, owner, repo)
+    let dir = repo.git_dir(root)
+    ignore(
+      @test_support.merge_test_commit(
+        dir,
+        "revoked-review",
+        @gitops.branch_sha(dir, "master"),
+        "protected change\n",
+      ),
+    )
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, owner, "Secret PR Title", "", "revoked-review", "master",
+      false,
+    )
+    ignore(@db_test.make_repository_public(pool))
+    ignore(@db_test.add_bob_to_alice(pool))
+    let (coords, posted) = review_fixture(pool, scope)
+    let detail = "/alice/demo/merge-requests/\{mr.number}"
+    let (_, bob_page) = @http_test.http_get_path_with_cookie(
+      port,
+      detail + "?tab=changes",
+      bob,
+    )
+    let bob_csrf = @http_test.extract_attr(
+      bob_page, "name=\"csrf_token\"", "value=\"",
+    )
+    // Revoke Bob's write access while the repo remains public (read access retained).
+    ignore(@db_test.remove_bob_membership(pool))
+    let (public_rejected, public_body) = @http_test.http_post_path_with_cookie(
+      port,
+      detail + "/review?tab=changes&" + coords,
+      "csrf_token=\{bob_csrf}&\{posted}&decision=changes_requested&body=Keep+my+unsent+review+text",
+      bob,
+    )
+    assert_eq(public_rejected.code, 403)
+    assert_true(
+      public_body.contains(
+        "Your repository write access changed, so this review could not be submitted.",
+      ),
+    )
+    assert_true(public_body.contains("aria-label=\"Unsent review\""))
+    assert_true(public_body.contains("<pre>Keep my unsent review text</pre>"))
+    assert_false(public_body.contains(">Submit review</button>"))
+    assert_false(public_body.contains("class=\"error-page\""))
+    assert_eq(@collaboration.merge_review_counts(pool, scope, mr), (0L, 0L))
+
+    // Also revoke read access (make repository private): return 403 with user's text only,
+    // without disclosing repository or PR metadata.
+    ignore(@db_test.make_repository_private(pool))
+    let (private_rejected, private_body) = @http_test.http_post_path_with_cookie(
+      port,
+      detail + "/review?tab=changes&" + coords,
+      "csrf_token=\{bob_csrf}&\{posted}&decision=changes_requested&body=Private+unsent+draft",
+      bob,
+    )
+    assert_eq(private_rejected.code, 403)
+    assert_true(private_body.contains("aria-label=\"Unsent review\""))
+    assert_true(private_body.contains("<pre>Private unsent draft</pre>"))
+    assert_false(private_body.contains("Secret PR Title"))
+    assert_false(private_body.contains("revoked-review"))
+    assert_false(private_body.contains(">Submit review</button>"))
+
+    // Missing PR numbers still return 404 for contributors who retain write access.
+    let (_, alice_page) = @http_test.http_get_path_with_cookie(
+      port,
+      detail + "?tab=changes",
+      alice,
+    )
+    let alice_csrf = @http_test.extract_attr(
+      alice_page, "name=\"csrf_token\"", "value=\"",
+    )
+    let (missing_res, _) = @http_test.http_post_path_with_cookie(
+      port,
+      "/alice/demo/merge-requests/999/review?tab=changes",
+      "csrf_token=\{alice_csrf}&\{posted}&decision=comment&body=Hello",
+      alice,
+    )
+    assert_eq(missing_res.code, 404)
+  })
+}

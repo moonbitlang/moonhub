@@ -857,11 +857,11 @@ async fn persist_review(
       }
       guard actor.id != mr.author_id ||
         (
-          submission is Formal(_, Approve(_)) &&
+          submission is Formal(_, Approve(_) | Withdraw(_)) &&
           @store.allow_self(tx, mr.repository_id, mr.target) is Some(_)
         ) else {
         raise @domain.Forbidden(
-          message="authors may only approve when self approval is enabled for the target branch",
+          message="authors may only approve or withdraw their own review when self approval is enabled for the target branch",
         )
       }
     }

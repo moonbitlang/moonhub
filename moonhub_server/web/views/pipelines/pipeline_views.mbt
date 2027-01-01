@@ -244,7 +244,10 @@ fn render_pipeline_list(
           let seen : Map[String, Bool] = Map([])
           b <+
             "<nav class=\"nav-group workflow-navigation\" aria-label=\"Workflows in this view\"><p class=\"nav-group-label\">Workflows in this view</p>"
-          for run in runs {
+          for i, run in runs {
+            if i >= 50 {
+              break
+            }
             if !seen.contains(run.workflow_path) {
               seen[run.workflow_path] = true
               b <+

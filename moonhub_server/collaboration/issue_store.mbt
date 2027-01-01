@@ -2,6 +2,9 @@
 pub type Issue = @store.Issue
 
 ///|
+pub type IssueSummary = @store.IssueSummary
+
+///|
 pub async fn require_issue(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -47,6 +50,27 @@ pub async fn list_issues(
   query : String,
 ) -> Array[Issue] {
   @store.issues(
+    pool,
+    scope.id,
+    status,
+    mine,
+    actor_id,
+    query,
+    (page - 1L) * 50L,
+  )
+}
+
+///|
+pub async fn list_issue_summaries(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  status : String,
+  page : Int64,
+  mine : Bool,
+  actor_id : @domain.UserId,
+  query : String,
+) -> Array[IssueSummary] {
+  @store.issue_summaries(
     pool,
     scope.id,
     status,

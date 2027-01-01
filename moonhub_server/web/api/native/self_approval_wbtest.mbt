@@ -74,24 +74,50 @@ async test "MR API self approval shares branch policy without granting execution
       ).0,
       400,
     )
-    for decision in ["changes_requested", "withdrawn"] {
-      assert_eq(
-        @http_test.api_request(
-          port,
-          review,
-          write,
-          Some({
-            "commit_id": mr.head_sha.unwrap(),
-            "merge_base_sha": mr.merge_base_sha.unwrap(),
-            "check_generation": mr.check_generation.to_string(),
-            "target": mr.target,
-            "decision": decision,
-          }),
-          prefix="/-/api/v1",
-        ).0,
-        403,
-      )
-    }
+    assert_eq(
+      @http_test.api_request(
+        port,
+        review,
+        write,
+        Some({
+          "commit_id": mr.head_sha.unwrap(),
+          "merge_base_sha": mr.merge_base_sha.unwrap(),
+          "check_generation": mr.check_generation.to_string(),
+          "target": mr.target,
+          "decision": "changes_requested",
+        }),
+        prefix="/-/api/v1",
+      ).0,
+      403,
+    )
+    assert_eq(
+      @http_test.api_request(
+        port,
+        review,
+        write,
+        Some({
+          "commit_id": mr.head_sha.unwrap(),
+          "merge_base_sha": mr.merge_base_sha.unwrap(),
+          "check_generation": mr.check_generation.to_string(),
+          "target": mr.target,
+          "decision": "withdrawn",
+        }),
+        prefix="/-/api/v1",
+      ).0,
+      200,
+    )
+    assert_eq(@collaboration.merge_review_counts(pool, scope, mr).0, 0L)
+    assert_eq(
+      @http_test.api_request(
+        port,
+        review,
+        write,
+        Some(body),
+        prefix="/-/api/v1",
+      ).0,
+      200,
+    )
+    assert_eq(@collaboration.merge_review_counts(pool, scope, mr).0, 1L)
     for action in ["approve-checks", "merge"] {
       assert_eq(
         @http_test.api_request(

@@ -172,6 +172,7 @@ const moonhubCodeViewStyles = `
 
 setCustomExtension("mbt", "moonbit");
 setCustomExtension("mbti", "moonbit");
+setCustomExtension("mbtx", "moonbit");
 
 type InlineThread = { id: string; oldPath: string; newPath: string; side: "old" | "new"; start: number; end: number; href: string; label: string; preview: string; node: HTMLDetailsElement | null };
 type InlineReview = { threads: InlineThread[]; target?: string; form: HTMLDivElement | null };
@@ -663,7 +664,7 @@ function getPatchLineCount(fileDiff: FileDiffMetadata): number {
 }
 
 function moonBitLanguageForPath(name: string | undefined): MoonBitLanguage | undefined {
-  return name?.endsWith(".mbt") || name?.endsWith(".mbti")
+  return name?.endsWith(".mbt") || name?.endsWith(".mbti") || name?.endsWith(".mbtx")
     ? "moonbit"
     : undefined;
 }

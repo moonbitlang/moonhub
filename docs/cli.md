@@ -291,7 +291,9 @@ moonhub ci list --page 2 --json
 
 Both text and JSON output for `ci list` use the compact view. Run
 `moonhub ci view 42 --json` to read the full context, including variables.
-The client limits each response to 4 MiB. Human-readable lists strip
+Text output for `issue list` requests `view=compact` (omitting descriptions),
+while `issue list --json` keeps the full issue payload.
+The client limits each response to 8 MiB. Human-readable lists strip
 terminal control characters from repository content.
 
 Webhook settings and branch protection files reject unknown fields before
@@ -348,7 +350,7 @@ Authorization and endpoint body limits come from the server.
 Success prints JSON to stdout and preserves the precision of JSON numbers.
 An empty successful response produces no output. Use `--json` for structured
 errors on stderr. Requests have a 30-second deadline and responses are
-limited to 4 MiB. The command accepts JSON responses and uses the configured
+limited to 8 MiB. The command accepts JSON responses and uses the configured
 origin for each request.
 
 ## Wait for CI and merge readiness
@@ -848,7 +850,7 @@ emit one JSON object on stderr, for example
 `{"error":{"status":400,"code":"stale_version","message":"merge request changed; reload before saving"}}`.
 API responses supply the HTTP status and error code. For non-JSON errors or
 older servers that omit the code, the CLI uses a status-based fallback.
-If a successful HTTP response exceeds the CLI limit of 4 MiB, the CLI exits
+If a successful HTTP response exceeds the CLI limit of 8 MiB, the CLI exits
 with code 1 and reports `response_too_large` with the original HTTP status.
 For write requests, check whether the change took effect before retrying.
 Local errors omit `status` and use `invalid_input`, `token_write_failed`, `timeout`,

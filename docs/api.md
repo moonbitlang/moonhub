@@ -117,6 +117,10 @@ requires a live repository-bound job credential with `contents: write`, not an
 account token, and retains protected-ref checks and execution reauthorization.
 It is unavailable under v3.
 
+`GET R/issues` and `GET R/issues?view=full` return full issues with `description`.
+Use `view=compact` to omit `description` while retaining `number`, `title`,
+`status`, `author`, `assignee`, `edit_version` and `updated_at`. Other views return 400.
+
 `GET R/runs` and `GET R/runs?view=full` return full runs with `context`.
 Use `view=compact` to omit that field and retain the identity, workflow,
 branch, commit, creation time, status and conclusion. Both views return

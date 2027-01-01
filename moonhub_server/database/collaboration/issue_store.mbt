@@ -96,6 +96,39 @@ pub async fn issues(
 }
 
 ///|
+pub async fn issue_summaries(
+  client : @database.Database,
+  repository_id : @domain.RepositoryId,
+  status : String,
+  mine : Bool,
+  actor_id : @domain.UserId,
+  query : String,
+  offset : Int64,
+) -> Array[IssueSummary] {
+  let sql =
+    // language = SQL
+    $|\{issue_summary_select}
+    #|WHERE i.repository_id = $1
+    #|  AND i.status = $2
+    #|  AND (NOT $3 OR i.assignee_id = $4)
+    #|  AND ($5 = '' OR strpos(lower(i.title), lower($6)) > 0)
+    #|ORDER BY i.number DESC
+    #|LIMIT 51
+    #|OFFSET $7
+  client
+  .query_all(sql, params=[
+    repository_id.0,
+    status,
+    mine,
+    actor_id.0,
+    query,
+    query,
+    offset,
+  ])
+  .map(IssueSummary::from_row)
+}
+
+///|
 pub struct IssueActivity {
   actor : String
   kind : String
@@ -161,6 +194,60 @@ let issue_select : String =
   #|FROM issue AS i
   #|JOIN "user" AS author ON author.id = i.author_id
   #|LEFT JOIN "user" AS assignee ON assignee.id = i.assignee_id
+
+///|
+pub struct IssueSummary {
+  id : @ids.IssueId
+  number : @ids.IssueNumber
+  author_id : @domain.UserId
+  author : String
+  assignee_id : @domain.UserId?
+  assignee : String
+  title : String
+  status : String
+  edit_version : @ids.IssueEditVersion
+  created_at : String
+  updated_at : String
+}
+
+///|
+let issue_summary_select : String =
+  // language = SQL
+  #|SELECT
+  #|  i.id,
+  #|  i.number,
+  #|  i.author_id,
+  #|  i.assignee_id,
+  #|  i.title,
+  #|  i.status,
+  #|  i.edit_version,
+  #|  i.created_at,
+  #|  i.updated_at,
+  #|  author.display_name AS author,
+  #|  COALESCE(assignee.display_name, '') AS assignee
+  #|FROM issue AS i
+  #|JOIN "user" AS author ON author.id = i.author_id
+  #|LEFT JOIN "user" AS assignee ON assignee.id = i.assignee_id
+
+///|
+fn IssueSummary::from_row(row : @pgclient.Row) -> IssueSummary raise {
+  {
+    id: @ids.Id::new(row.get_name("id")),
+    number: @ids.Id::new(row.get_name("number")),
+    author_id: @ids.Id::new(row.get_name("author_id")),
+    author: row.get_name("author"),
+    assignee_id: match (row.get_name("assignee_id") : Int64?) {
+      Some(n) => Some(@ids.Id::new(n))
+      None => None
+    },
+    assignee: row.get_name("assignee"),
+    title: row.get_name("title"),
+    status: row.get_name("status"),
+    edit_version: @ids.Version::new(row.get_name("edit_version")),
+    created_at: row.get_name("created_at"),
+    updated_at: row.get_name("updated_at"),
+  }
+}
 
 ///|
 fn Issue::from_row(row : @pgclient.Row) -> Issue raise {

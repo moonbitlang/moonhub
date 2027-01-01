@@ -123,7 +123,7 @@ class Loader {
       this.pending.set(id, resolve);
       void (async () => {
         try {
-          const lang = /\.mbti?$/.test(path) ? "moonbit" : getFiletypeFromFileName(path);
+          const lang = /\.mbt[ix]?$/.test(path) ? "moonbit" : getFiletypeFromFileName(path);
           const grammar = lang === "text" || lang === "ansi" || lang === "moonbit"
             ? undefined : await getResolvedOrResolveLanguage(lang);
           if (!this.controller.signal.aborted) this.worker.postMessage({ id, text, lang, grammar: grammar?.data });

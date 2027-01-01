@@ -115,6 +115,8 @@ fn render_review_composer(
           }
           if user.id != mr.author_id {
             decisions.push(("changes_requested", "Request changes"))
+          }
+          if user.id != mr.author_id || allow_self_approval {
             decisions.push(("withdrawn", "Withdraw review"))
           }
         }
@@ -148,6 +150,27 @@ fn render_review_composer(
       b <+ "<div class=\"comment-actions\">\{action}</div>"
     }
   })
+}
+
+///|
+fn render_revoked_review_recovery(
+  assets : Map[String, String],
+  user : @domain.CurrentUser,
+  body : String,
+) -> @moonback.Html {
+  @web_ui.layout(
+    "Review permission changed",
+    assets,
+    Html(b => {
+      b <+
+        "<section class=\"review-recovery\" aria-label=\"Unsent review\"><h1>Review permission changed</h1>"
+      b <+
+        "\{@web_ui.form_error("Your repository access changed, so this review could not be submitted.")}"
+      b <+
+        "<p class=\"muted\">Your review is preserved below so you can copy it. You no longer have access to this repository.</p><pre>\{body}</pre><p><a class=\"button-link secondary-button\" href=\"/\">Back to repositories</a></p></section>"
+    }),
+    current_user=Some(user),
+  )
 }
 
 ///|
