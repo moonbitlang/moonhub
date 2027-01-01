@@ -138,22 +138,60 @@ test "scheduling reads only canonical in-range array indexes" {
 ///|
 test "object matrix values obey workflow nesting and expansion bounds" {
   let prefix = basic_workflow + "\n    strategy:\n      matrix:\n        node: "
-  let axis = Array::makei(17, version => "{version: \{version}}").join(", ")
+  // 17 x 17 = 289 combinations now succeeds under the lifted 1024-shard cap.
+  let medium_axis = Array::makei(17, version => "{version: \{version}}").join(
+    ", ",
+  )
+  let medium = parse(
+    prefix + "[" + medium_axis + "]\n        shard: [" + medium_axis + "]",
+  )
+  assert_eq(medium.jobs.length(), 289)
+  // 33 x 33 = 1089 combinations exceeds the 1024-combination cap.
+  let large_axis = Array::makei(33, version => "{version: \{version}}").join(
+    ", ",
+  )
   expect_invalid(
-    prefix + "[" + axis + "]\n        shard: [" + axis + "]",
-    "matrix exceeds 256 combinations",
+    prefix + "[" + large_axis + "]\n        shard: [" + large_axis + "]",
+    "matrix exceeds 1024 combinations",
   )
   let nested = "{field: ".repeat(32) + "value" + "}".repeat(32)
   expect_invalid(prefix + "[" + nested + "]", "YAML nesting exceeds 32 levels")
   let large_object = "[{options: {flag: '" + "字".repeat(6000) + "'}}]"
-  let shards = Array::makei(64, shard => shard.to_string()).join(", ")
+  let shards = Array::makei(256, shard => shard.to_string()).join(", ")
   expect_invalid(
     prefix + large_object + "\n        shard: [" + shards + "]",
-    "normalized workflow exceeds 1 MiB",
+    "normalized workflow exceeds 4 MiB",
   )
   expect_invalid(
     prefix + "[{options: {flags: ['${{ github.ref }}']}}]",
     "matrix values must be literal",
+  )
+}
+
+///|
+test "large matrix sharding supports up to 1024 combinations while bounding max-parallel" {
+  let axis32 = Array::makei(32, i => i.to_string()).join(", ")
+  let source1024 = "on: workflow_dispatch\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    strategy:\n      max-parallel: 64\n      matrix:\n        group: [" +
+    axis32 +
+    "]\n        shard: [" +
+    axis32 +
+    "]\n    steps:\n      - run: echo ${{ matrix.group }}-${{ matrix.shard }}\n"
+  let parsed = parse(source1024)
+  assert_eq(parsed.jobs.length(), 1024)
+  assert_eq(parsed.jobs[0].max_parallel, 64)
+  assert_eq(parsed.jobs[1023].id, "test[1024]")
+  // Single-axis 1025 entries must be rejected.
+  let axis1025 = Array::makei(1025, i => i.to_string()).join(",")
+  expect_invalid(
+    "on: workflow_dispatch\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    strategy:\n      matrix:\n        shard: [" +
+    axis1025 +
+    "]\n    steps:\n      - run: echo ok\n",
+    "matrix axes require 1 to 1024 values",
+  )
+  // max-parallel remains safely bounded at 256 simultaneous workers per matrix group.
+  expect_invalid(
+    "on: workflow_dispatch\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    strategy:\n      max-parallel: 257\n      matrix:\n        shard: [1, 2]\n    steps:\n      - run: echo ok\n",
+    "strategy.max-parallel requires 1 to 256",
   )
 }
 

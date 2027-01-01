@@ -311,11 +311,14 @@ test "resolved env size and normalized plan limits remain bounded" {
       _ => fail("unsafe resolved env value accepted")
     }
   }
+  let step_block = "\n      - run: echo next\n        env: {HEAD: '${{ github.head_ref }}'}".repeat(
+    40,
+  )
   let source = basic_workflow +
     "\n        env: {HEAD: '${{ github.head_ref }}'}" +
-    "\n      - run: echo next\n        env: {HEAD: '${{ github.head_ref }}'}".repeat(
-      20,
-    )
+    step_block +
+    "\n  second:\n    runs-on: self-hosted\n    steps:\n      - run: echo first\n        env: {HEAD: '${{ github.head_ref }}'}" +
+    step_block
   try
     ignore(
       resolve_context(parse(source), {
@@ -324,7 +327,7 @@ test "resolved env size and normalized plan limits remain bounded" {
       }),
     )
   catch {
-    InvalidWorkflow(message) => assert_true(message.contains("1 MiB"))
+    InvalidWorkflow(message) => assert_true(message.contains("4 MiB"))
   } noraise {
     _ => fail("oversized resolved plan accepted")
   }

@@ -41,9 +41,9 @@ async fn expand_run_matrix(
   let (matrix, children) = @workflow.expand_dynamic_matrix(
     job,
     context,
-    remaining_jobs=256 - count,
-    remaining_steps=4096 - steps,
-    remaining_bytes=1048576 - bytes,
+    remaining_jobs=@workflow.max_workflow_jobs - count,
+    remaining_steps=@workflow.max_workflow_steps - steps,
+    remaining_bytes=@workflow.max_workflow_plan_bytes - bytes,
     saved_matrix~,
   )
   let ids = @queries.insert_jobs(tx, run.id, children, parent=job)
@@ -69,8 +69,9 @@ async fn expand_run_matrix(
       try {
         let resolved = child.resolve_scheduled_fields(context)
         let resolved_bytes = @utf8.encode(ToJson::to_json(resolved).stringify()).length()
-        guard bytes - template_bytes + resolved_bytes <= 1048576 else {
-          raise @domain.BadRequest(message="resolved workflow exceeds 1 MiB")
+        guard bytes - template_bytes + resolved_bytes <=
+          @workflow.max_workflow_plan_bytes else {
+          raise @domain.BadRequest(message="resolved workflow exceeds 4 MiB")
         }
         definitions.push((id, resolved))
         bytes += resolved_bytes - template_bytes

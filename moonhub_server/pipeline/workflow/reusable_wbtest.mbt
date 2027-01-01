@@ -221,14 +221,14 @@ test "workflow call input declarations require types and strictly typed defaults
 ///|
 test "nested expansion contributes to the global executable job budget" {
   let callee = "on: workflow_call\njobs:\n  build:\n    runs-on: self-hosted\n    strategy:\n      matrix:\n        index: [" +
-    Array::makei(256, index => index.to_string()).join(",") +
+    Array::makei(600, index => index.to_string()).join(",") +
     "]\n    steps: [{run: echo build}]\n"
   let caller = "on: workflow_dispatch\njobs:\n  one:\n    uses: ./.github/workflows/callee.yml\n  two:\n    uses: ./.github/workflows/callee.yml\n"
   try
     ignore(parse(caller, reusable={ ".github/workflows/callee.yml": callee }))
   catch {
     InvalidWorkflow(message) =>
-      assert_true(message.contains("256 jobs"), msg=message)
+      assert_true(message.contains("1024 jobs"), msg=message)
   } noraise {
     _ => fail("callee jobs escaped the workflow budget")
   }

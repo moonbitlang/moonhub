@@ -23,7 +23,15 @@ pub fn instantiate_reusable(Job, Map[String, @json.Json]) -> Array[Job] raise In
 
 pub fn job_condition(String, Map[String, @json.Json], Map[String, @protocol.JobNeed], inputs? : Map[String, @json.Json], variables? : Map[String, String]?, success~ : Bool, failure~ : Bool, cancelled~ : Bool) -> Bool raise InvalidWorkflow
 
+pub let max_matrix_combinations : Int32
+
 pub let max_source_bytes : Int32
+
+pub let max_workflow_jobs : Int32
+
+pub let max_workflow_plan_bytes : Int32
+
+pub let max_workflow_steps : Int32
 
 pub fn parse(String, jobs? : Array[String], reusable? : Map[String, String]) -> Workflow raise InvalidWorkflow
 

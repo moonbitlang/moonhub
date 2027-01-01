@@ -802,9 +802,9 @@ fn parse_definition(
         env,
         defaults,
         permissions,
-        remaining_jobs=256 - jobs.length(),
-        remaining_steps=4096 - step_count,
-        remaining_bytes=1048576 - plan_bytes,
+        remaining_jobs=max_workflow_jobs - jobs.length(),
+        remaining_steps=max_workflow_steps - step_count,
+        remaining_bytes=max_workflow_plan_bytes - plan_bytes,
       )
     }
     let expanded = match selected.get(id) {
@@ -826,22 +826,24 @@ fn parse_definition(
       if job.reusable_call is None && job.dynamic_matrix is None {
         budget[0] += 1
         budget[1] += job.steps.length()
-        guard budget[0] <= 256 && budget[1] <= 4096 else {
+        guard budget[0] <= max_workflow_jobs && budget[1] <= max_workflow_steps else {
           raise InvalidWorkflow(
-            "reusable workflow closure exceeds 256 jobs or 4096 steps",
+            "reusable workflow closure exceeds \{max_workflow_jobs} jobs or \{max_workflow_steps} steps",
           )
         }
       }
       plan_bytes += @utf8.encode(ToJson::to_json(job).stringify()).length()
-      guard plan_bytes <= 1048576 else {
-        raise InvalidWorkflow("normalized workflow exceeds 1 MiB")
+      guard plan_bytes <= max_workflow_plan_bytes else {
+        raise InvalidWorkflow("normalized workflow exceeds 4 MiB")
       }
       step_count += job.steps.length()
       jobs.push(job)
     }
   }
-  guard step_count <= 4096 && jobs.length() <= 256 else {
-    raise InvalidWorkflow("expanded workflow exceeds 256 jobs or 4096 steps")
+  guard step_count <= max_workflow_steps && jobs.length() <= max_workflow_jobs else {
+    raise InvalidWorkflow(
+      "expanded workflow exceeds \{max_workflow_jobs} jobs or \{max_workflow_steps} steps",
+    )
   }
   let expanded = jobs.map(job => {
     let needs : Array[String] = []
@@ -895,8 +897,9 @@ fn parse_definition(
       ),
     )
   }
-  guard @utf8.encode(ToJson::to_json(workflow).stringify()).length() <= 1048576 else {
-    raise InvalidWorkflow("normalized workflow exceeds 1 MiB")
+  guard @utf8.encode(ToJson::to_json(workflow).stringify()).length() <=
+    max_workflow_plan_bytes else {
+    raise InvalidWorkflow("normalized workflow exceeds 4 MiB")
   }
   workflow
 }

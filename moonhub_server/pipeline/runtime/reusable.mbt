@@ -27,14 +27,14 @@ async fn expand_reusable_call(
   let executable = children.filter(job => {
     job.dynamic_matrix is None && job.reusable_call is None
   })
-  guard count + executable.length() <= 256 &&
+  guard count + executable.length() <= @workflow.max_workflow_jobs &&
     steps + executable.fold(init=0, (count, job) => count + job.steps.length()) <=
-    4096 &&
+    @workflow.max_workflow_steps &&
     bytes +
     children.fold(init=0, (count, job) => {
       count + @utf8.encode(ToJson::to_json(job).stringify()).length()
     }) <=
-    1048576 else {
+    @workflow.max_workflow_plan_bytes else {
     raise @domain.BadRequest(
       message="reusable expansion exceeds workflow job, step or snapshot budget",
     )

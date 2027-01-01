@@ -315,10 +315,15 @@ test "structural limits apply before workflow field mapping" {
   expect_invalid("value: " + "[".repeat(33) + "0" + "]".repeat(33), "nesting")
   expect_invalid("- ".repeat(10000) + "0", "nesting")
   expect_invalid("value: [" + "0,".repeat(8200) + "0]", "8192 nodes")
+  let steps64 = "      - run: echo test\n".repeat(64)
   let expanded = "on: workflow_dispatch\nenv: {LARGE: '" +
     "x".repeat(32768) +
-    "'}\njobs:\n  build:\n    runs-on: self-hosted\n    steps:\n" +
-    "      - run: echo test\n".repeat(64)
+    "'}\njobs:\n  build1:\n    runs-on: self-hosted\n    steps:\n" +
+    steps64 +
+    "  build2:\n    runs-on: self-hosted\n    steps:\n" +
+    steps64 +
+    "  build3:\n    runs-on: self-hosted\n    steps:\n" +
+    steps64
   expect_invalid(expanded, "normalized workflow")
 }
 

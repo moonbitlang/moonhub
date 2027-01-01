@@ -128,8 +128,9 @@ pub fn resolve_context(
     }
   })
   let result = { ..workflow, jobs, }
-  guard @utf8.encode(ToJson::to_json(result).stringify()).length() <= 1048576 else {
-    raise InvalidWorkflow("resolved workflow exceeds 1 MiB")
+  guard @utf8.encode(ToJson::to_json(result).stringify()).length() <=
+    max_workflow_plan_bytes else {
+    raise InvalidWorkflow("resolved workflow exceeds 4 MiB")
   }
   result
 }

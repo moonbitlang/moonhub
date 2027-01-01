@@ -335,9 +335,10 @@ jobs:
 ```
 
 Limits: 64 KiB input, one YAML document, 32 collection levels, 8192 YAML nodes,
-16 logical jobs, 256 expanded jobs, 64 steps per instance, 4096 expanded steps,
-100 environment entries per scope,
-8 labels per job, and 1 MiB normalized plan JSON. Anchors, aliases, explicit tags,
+16 logical jobs, 1024 expanded jobs (up to 1024 static or dynamic matrix
+combinations with `strategy.max-parallel` up to 256 concurrent jobs), 64 steps
+per instance, 8192 expanded steps, 100 environment entries per scope,
+8 labels per job, and 4 MiB normalized plan JSON. Anchors, aliases, explicit tags,
 merge keys, empty/duplicate keys, decoded NULs and invalid UTF-8 are rejected.
 Dependencies must reference known jobs and form an acyclic graph. Generated step
 IDs (`step_1`, etc.) cannot collide with explicit IDs.
