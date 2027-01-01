@@ -135,3 +135,65 @@ async test "device code polling respects slow_down, access_denied and expired_to
     }
   }
 }
+
+///|
+test "git credential helper and HTTPS push protocol validate origin and arguments" {
+  let setup_cmd = command().parse(argv=[
+    "auth", "setup-git", "--server", "https://moonhub.example",
+  ])
+  assert_eq(setup_cmd.subcommand.unwrap().1.subcommand.unwrap().0, "setup-git")
+  let cred_cmd = command().parse(argv=["auth", "git-credential", "get"])
+  let cred_action = cred_cmd.subcommand.unwrap().1.subcommand.unwrap().1
+  assert_eq(
+    cred_action.values.get("operation").bind(values => values.get(0)),
+    Some("get"),
+  )
+  let mr_cmd = command().parse(argv=[
+    "mr", "create", "--title", "HTTPS push", "--push", "--protocol", "https",
+  ])
+  assert_eq(
+    option(mr_cmd.subcommand.unwrap().1.subcommand.unwrap().1, "protocol"),
+    Some("https"),
+  )
+  assert_eq(parse_push_protocol(None), None)
+  assert_eq(parse_push_protocol(Some("https")), Some("https"))
+  assert_eq(parse_push_protocol(Some("ssh")), Some("ssh"))
+  assert_invalid(() => ignore(parse_push_protocol(Some("ftp"))), "ftp")
+  // Git credential helper strictly matches protocol + host and never leaks to other hosts.
+  let matching = parse_git_credential_input([
+    "protocol=https", "host=MoonHub.Example", "path=alice/demo.git", "",
+  ])
+  assert_eq(
+    resolve_git_credential_reply(
+      matching, "https://moonhub.example", "mht_secret", "alice",
+    ),
+    Some(
+      "protocol=https\nhost=moonhub.example\nusername=alice\npassword=mht_secret\n",
+    ),
+  )
+  for
+    bad_input in [
+      ["protocol=https", "host=evil.example"],
+      ["protocol=http", "host=moonhub.example"],
+      ["protocol=https", "host=moonhub.example", "username=bob"],
+    ] {
+    assert_eq(
+      resolve_git_credential_reply(
+        parse_git_credential_input(bad_input),
+        "https://moonhub.example",
+        "mht_secret",
+        "alice",
+      ),
+      None,
+      msg=bad_input.join(";"),
+    )
+  }
+  assert_eq(
+    git_credential_helper_command("/usr/local/bin/moonhub", allow_http=false),
+    "!'/usr/local/bin/moonhub' auth git-credential",
+  )
+  assert_eq(
+    git_credential_helper_command("/usr/local/bin/moonhub", allow_http=true),
+    "!'/usr/local/bin/moonhub' --allow-http auth git-credential",
+  )
+}

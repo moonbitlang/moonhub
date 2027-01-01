@@ -7,6 +7,7 @@ pub async fn create_empty_repository(
   visibility : String,
   addresses : SshAddressConfig,
   write_token~ : String,
+  https_origin? : String,
 ) -> @v1.RepositoryResponse {
   ignore(@domain.parse_repo_name(repo.path()[:]))
   guard @identity.get_team_by_name_key(pool, repo.owner) is Some(team) else {
@@ -33,6 +34,7 @@ pub async fn create_empty_repository(
     state: Pending,
     default_branch: Nullable(None),
     clone_url: Nullable(endpoint.map(endpoint => endpoint.clone_url(repo))),
+    https_clone_url: https_origin.map(origin => "\{origin}/\{repo.path()}.git"),
   }
 }
 
@@ -44,6 +46,7 @@ pub async fn repository_details(
   repo : @domain.RepoId,
   addresses : SshAddressConfig,
   expected_id? : @domain.RepositoryId,
+  https_origin? : String,
 ) -> @v1.RepositoryResponse {
   let row = @repo_db.details(pool, repo.owner, repo.name)
   guard row is Some(row) else {
@@ -97,5 +100,10 @@ pub async fn repository_details(
         })
       },
     ),
+    https_clone_url: if transferring {
+      None
+    } else {
+      https_origin.map(origin => "\{origin}/\{repo.path()}.git")
+    },
   }
 }

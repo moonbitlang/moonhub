@@ -84,4 +84,17 @@ test "v1 repository responses require all seven keys including nullable values" 
     }
     assert_true(invalid is None)
   }
+  let with_https : Json = {
+    "owner": "org",
+    "name": "demo",
+    "full_name": "org/demo",
+    "visibility": "private",
+    "state": "ready",
+    "default_branch": "main",
+    "clone_url": null,
+    "https_clone_url": "https://git.example/org/demo.git",
+  }
+  let decoded : @v1.RepositoryResponse = @json.from_json(with_https)
+  assert_eq(decoded.https_clone_url, Some("https://git.example/org/demo.git"))
+  assert_true(ToJson::to_json(decoded) == with_https)
 }

@@ -105,6 +105,7 @@ pub(all) struct RepositoryResponse {
   state : RepositoryState
   default_branch : Nullable[String]
   clone_url : Nullable[String]
+  https_clone_url : String?
 }
 
 ///|

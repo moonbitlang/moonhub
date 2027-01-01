@@ -20,7 +20,7 @@ pub async fn create_issue(@database.Database, String, @repository.RepositoryScop
 
 pub async fn create_mr(@database.Database, String, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, @v1.CreateMergeRequest) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
 
-pub async fn create_repository(@database.Database, String, @moonhub_domain.CurrentUser, @repository.SshAddressConfig, String, @v1.CreateRepositoryRequest) -> @v1.RepositoryResponse
+pub async fn create_repository(@database.Database, String, @moonhub_domain.CurrentUser, @repository.SshAddressConfig, String, @v1.CreateRepositoryRequest, https_origin? : String) -> @v1.RepositoryResponse
 
 pub fn[T : @json.FromJson] decode(Map[String, @json.Json]) -> T raise
 
