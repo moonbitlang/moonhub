@@ -155,7 +155,7 @@ fn render_pipeline_list(
           "><span>Run push workflows</span></label><p class=\"muted\">Provider access and matching job labels still apply. Provider administration is managed separately at site level.</p><div><button type=\"submit\">Save settings</button></div></form></section>"
       } else if tab == "events" {
         b <+
-          "<p class=\"page-subtitle\">Automatic workflow triggers and their outcomes.</p><ul class=\"event-list\">"
+          "<p class=\"page-subtitle\">Automatic workflow triggers and their outcomes. Automatic push runs require push workflows to be enabled and a push by a repository owner or team administrator.</p><ul class=\"event-list\">"
         for event in events {
           b <+
             "<li><div class=\"record-title\"><code>\{event.reference}</code><span class=\"muted\">\{event.state}</span></div><p><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{event.commit_sha}\">\{event.commit_sha[:12].to_owned()}</a>"
@@ -170,10 +170,13 @@ fn render_pipeline_list(
               "<p><a href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a> \{pipeline_result_badge(run.state)}</p>"
           }
           if event.runs.is_empty() && event.state == "processed" {
-            b <+
-              "<p class=\"muted\">No workflow run was created for this event.</p>"
-          }
-          if !event.error.is_empty() {
+            if !event.error.is_empty() {
+              b <+ "<p class=\"muted\">\{event.error}</p>"
+            } else {
+              b <+
+                "<p class=\"muted\">No workflow run was created for this event.</p>"
+            }
+          } else if !event.error.is_empty() {
             b <+
               "<details class=\"event-diagnostic\"><summary>Workflow trigger diagnostics</summary><p>\{event.error}</p></details>"
           }
@@ -215,8 +218,13 @@ fn render_pipeline_list(
             "<li><div class=\"run-identity\">\{pipeline_result_badge(run.state)}<div><a class=\"record-title\" href=\"\{base}/\{run.number.to_string()}\">#\{run.number.to_string()} · \{run.workflow_name}</a><p class=\"record-meta\"><span>\{run.source_branch}</span><a class=\"path\" href=\"\{@web_ui.repo_link(scope.repo)}/commit/\{run.commit_sha}\">\{run.commit_sha[:12].to_owned()}</a></p></div></div>\{@web_ui.timestamp(run.created_at, relative=true)}</li>"
         }
         if runs.is_empty() {
-          b <+
-            "<li class=\"empty-state\"><h2>\{if status.is_empty() && branch.is_empty() && workflow.is_empty() { "No pipeline runs yet" } else { "No matching runs" }}</h2><p>\{if status.is_empty() && branch.is_empty() && workflow.is_empty() { "Run a workflow or push code to an enabled workflow to get started." } else { "Change your filters or reset them to see all runs." }}</p></li>"
+          if status.is_empty() && branch.is_empty() && workflow.is_empty() {
+            b <+
+              "<li class=\"empty-state\"><h2>No pipeline runs yet</h2><p>Run a workflow or push code as a repository owner or team administrator to an enabled workflow to get started. <a href=\"\{base}?tab=events\">View trigger events</a></p></li>"
+          } else {
+            b <+
+              "<li class=\"empty-state\"><h2>No matching runs</h2><p>Change your filters or reset them to see all runs.</p></li>"
+          }
         }
         b <+
           "</ul><nav class=\"pagination\" aria-label=\"Pipeline pagination\">"

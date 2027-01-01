@@ -96,10 +96,16 @@ pub async fn run_next_ref_event(
       }
       let mut changes : Array[String]? = None
       let mut changes_loaded = false
+      let mut triggered_count = 0
+      let mut skipped_no_push_trigger = 0
+      let mut skipped_ref_filter = 0
+      let mut skipped_path_filter = 0
+      let mut skipped_release_trigger = 0
       for entry in listing.entries {
         let path = entry.path
         let exists = @queries.triggered_run(pool, id, path) is Some(_)
         if exists {
+          triggered_count += 1
           continue
         }
         try {
@@ -121,13 +127,19 @@ pub async fn run_next_ref_event(
             let prerelease = value.prerelease
             if !trigger.release ||
               (prerelease && !trigger.release_types.contains("published")) {
+              skipped_release_trigger += 1
               continue
             }
           } else {
+            if !trigger.push {
+              skipped_no_push_trigger += 1
+              continue
+            }
             if !trigger.matches_push(
                 branch,
                 tag=reference.has_prefix("refs/tags/"),
               ) {
+              skipped_ref_filter += 1
               continue
             }
             if !reference.has_prefix("refs/tags/") &&
@@ -144,6 +156,7 @@ pub async fn run_next_ref_event(
                 paths=changes,
                 tag=reference.has_prefix("refs/tags/"),
               ) {
+              skipped_path_filter += 1
               continue
             }
           }
@@ -200,6 +213,7 @@ pub async fn run_next_ref_event(
           }
           let published = @queries.triggered_run(pool, id, path) is Some(_)
           if published {
+            triggered_count += 1
             continue
           }
           ignore(
@@ -240,6 +254,7 @@ pub async fn run_next_ref_event(
                   ),
                 )
               })
+              triggered_count += 1
               ((), true)
             },
             freeze~,
@@ -250,6 +265,30 @@ pub async fn run_next_ref_event(
               error = path + ": " + message
             }
           err => raise err
+        }
+      }
+      if triggered_count == 0 && error.is_empty() {
+        if listing.entries.is_empty() {
+          error = "No workflow files were found in .github/workflows at this commit."
+        } else if release_tag is Some(_) {
+          if skipped_release_trigger > 0 {
+            error = "No workflow matched this release event."
+          }
+        } else {
+          let target_label = if reference.has_prefix("refs/tags/") {
+            "tag '\{branch}'"
+          } else {
+            "branch '\{branch}'"
+          }
+          if skipped_ref_filter > 0 && skipped_path_filter > 0 {
+            error = "No workflow matched this push: excluded by branch/tag filters for \{target_label} and by path filters."
+          } else if skipped_ref_filter > 0 {
+            error = "No workflow matched this push: excluded by branch/tag filters for \{target_label}."
+          } else if skipped_path_filter > 0 {
+            error = "No workflow matched this push: excluded by path filters for the changed files."
+          } else if skipped_no_push_trigger > 0 {
+            error = "No workflow at this commit is configured for push triggers."
+          }
         }
       }
     } catch {

@@ -265,6 +265,8 @@ async test "default-branch workflows remain discoverable in the Pipelines sideba
         )
         assert_eq(list_res.code, 200)
         assert_true(list_body.contains("No pipeline runs yet"))
+        assert_true(list_body.contains("View trigger events"))
+        assert_true(list_body.contains("?tab=events"))
         assert_true(list_body.contains("Manual Release"))
         assert_true(list_body.contains("Continuous Integration"))
         assert_true(list_body.contains("workflow=.github/workflows/manual.yml"))
@@ -276,9 +278,108 @@ async test "default-branch workflows remain discoverable in the Pipelines sideba
         )
         assert_eq(filtered_res.code, 200)
         assert_true(filtered_body.contains("No matching runs"))
+        assert_false(filtered_body.contains("View trigger events"))
         assert_true(filtered_body.contains("Manual Release"))
         assert_true(filtered_body.contains("Continuous Integration"))
         assert_true(filtered_body.contains("All workflows"))
+      },
+      repo_root=root,
+    )
+  })
+}
+
+///|
+async test "trigger events explain why a push produced no pipeline run" {
+  @test_support.with_git_test_repo((root, git_dir) => {
+    let wf =
+      #|name: Branch and Path CI
+      #|on:
+      #|  push:
+      #|    branches: [main]
+      #|    paths: [src/**]
+      #|jobs:
+      #|  check:
+      #|    runs-on: [self-hosted]
+      #|    steps:
+      #|      - run: echo ok
+      #|
+    let base_sha = @test_support.workflow_commit(git_dir, wf)
+    let docs_blob = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input="docs only\n",
+      )
+      .trim()
+      .to_owned()
+    let gh_tree = @gitops.merge_git(git_dir, [
+        "rev-parse",
+        "\{base_sha}:.github",
+      ])
+      .trim()
+      .to_owned()
+    let docs_only_tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="040000 tree \{gh_tree}\t.github\n100644 blob \{docs_blob}\tREADME.md\n",
+      )
+      .trim()
+      .to_owned()
+    let docs_sha = @gitops.merge_git(git_dir, [
+        "commit-tree", docs_only_tree, "-p", base_sha, "-m", "Docs only",
+      ])
+      .trim()
+      .to_owned()
+    @page_test.with_test_app(
+      pipeline_module,
+      (port, pool, sessions) => {
+        let alice = @identity.active_user_by_name(pool, "alice")
+        let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+        @repository.set_pipeline_push_enabled(pool, root, alice, repo, true)
+        // 1. Push to excluded branch 'feature'
+        @repository.record_received_transaction(
+          pool,
+          alice,
+          repo,
+          "1".repeat(32),
+          "prepared",
+          "\{"0".repeat(40)} \{base_sha} refs/heads/feature",
+        )
+        ignore(
+          @gitops.merge_git(git_dir, [
+            "update-ref", "refs/heads/feature", base_sha,
+          ]),
+        )
+        assert_true(@pipeline.run_next_ref_event(pool, root))
+        // 2. Push to matching branch 'main' touching only excluded path README.md
+        @repository.record_received_transaction(
+          pool,
+          alice,
+          repo,
+          "2".repeat(32),
+          "prepared",
+          "\{base_sha} \{docs_sha} refs/heads/main",
+        )
+        ignore(
+          @gitops.merge_git(git_dir, ["update-ref", "refs/heads/main", docs_sha]),
+        )
+        assert_true(@pipeline.run_next_ref_event(pool, root))
+        let (events_res, events_html) = @http_test.http_get_path_with_cookie(
+          port,
+          "/alice/demo/pipelines?tab=events",
+          sessions.alice,
+        )
+        assert_eq(events_res.code, 200)
+        assert_true(
+          events_html.contains(
+            "excluded by branch/tag filters for branch 'feature'",
+          ),
+        )
+        assert_true(
+          events_html.contains("excluded by path filters for the changed files"),
+        )
+        assert_true(
+          events_html.contains("repository owner or team administrator"),
+        )
       },
       repo_root=root,
     )

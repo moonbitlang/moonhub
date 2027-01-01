@@ -133,6 +133,11 @@ async test "push trigger settings filters invalid workflows aborted updates and 
     )
     assert_true(run_next_ref_event(pool, root))
     assert_true(@runtime.list_runs(pool, actor, repo).is_empty())
+    assert_true(
+      @db_test.ref_events(pool, scope.id)[0].error.contains(
+        "excluded by branch/tag filters for branch 'feature'",
+      ),
+    )
     let invalid = @test_support.workflow_commit(
       git_dir,
       @test_support.single_job_workflow
