@@ -100,3 +100,183 @@ pub async fn list_team_deliveries(
     next_attempt_at: row.get_name("next_attempt_at"),
   })
 }
+
+///|
+pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
+  let expire_deliveries_sql =
+    // language = SQL
+    #|UPDATE team_webhook_delivery
+    #|SET
+    #|  status = CASE
+    #|    WHEN attempts >= max_attempts THEN 'failed'
+    #|    ELSE 'pending'
+    #|  END,
+    #|  completed_at = CASE
+    #|    WHEN attempts >= max_attempts THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|    ELSE NULL
+    #|  END,
+    #|  last_error = 'Delivery lease expired'
+    #|WHERE id IN (
+    #|  SELECT id FROM team_webhook_delivery
+    #|  WHERE status = 'sending'
+    #|    AND next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  ORDER BY next_attempt_at, id
+    #|  LIMIT 32 FOR UPDATE SKIP LOCKED
+    #|)
+  let cancel_deliveries_sql =
+    // language = SQL
+    #|UPDATE team_webhook_delivery
+    #|SET
+    #|  status = 'cancelled',
+    #|  last_error = 'Webhook disabled or owner access revoked',
+    #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id IN (
+    #|  SELECT id FROM team_webhook_delivery
+    #|  WHERE status = 'pending'
+    #|    AND NOT EXISTS (
+    #|      SELECT 1
+    #|      FROM team_webhook h
+    #|      JOIN "user" u ON u.id = h.creator_id
+    #|        AND u.status = 'active'
+    #|      LEFT JOIN team_member m ON m.team_id = h.team_id
+    #|        AND m.user_id = u.id
+    #|      WHERE h.id = team_webhook_delivery.webhook_id
+    #|        AND h.active = TRUE
+    #|        AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+    #|    )
+    #|  ORDER BY id LIMIT 32 FOR UPDATE SKIP LOCKED
+    #|)
+  let select_delivery_sql =
+    // language = SQL
+    #|SELECT d.id, d.event_id, d.attempts, e.kind, e.payload, h.url, h.secret
+    #|FROM team_webhook_delivery d
+    #|JOIN team_webhook_event e ON e.id = d.event_id
+    #|JOIN team_webhook h ON h.id = d.webhook_id
+    #|JOIN "user" u ON u.id = h.creator_id
+    #|WHERE d.status = 'pending' AND h.active AND u.status = 'active'
+    #|  AND (u.is_site_admin OR EXISTS (
+    #|    SELECT 1 FROM team_member m
+    #|    WHERE m.team_id = h.team_id
+    #|      AND m.user_id = u.id
+    #|      AND m.role IN ('owner', 'admin')
+    #|    FOR SHARE
+    #|  ))
+    #|  AND d.next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|ORDER BY d.next_attempt_at, d.id
+    #|LIMIT 1 FOR UPDATE OF d SKIP LOCKED FOR SHARE OF h, u SKIP LOCKED
+  let claim_sql =
+    // language = SQL
+    #|UPDATE team_webhook_delivery
+    #|SET
+    #|  status = 'sending',
+    #|  attempts = $1,
+    #|  next_attempt_at = to_char(
+    #|    clock_timestamp() AT TIME ZONE 'UTC' + interval '1 minute',
+    #|    'YYYY-MM-DD HH24:MI:SS'
+    #|  )
+    #|WHERE id = $2
+    #|  AND status = 'pending'
+    #|  AND attempts = $1::bigint - 1
+    #|  AND EXISTS (
+    #|    SELECT 1
+    #|    FROM team_webhook h
+    #|    JOIN "user" u ON u.id = h.creator_id
+    #|    WHERE h.id = team_webhook_delivery.webhook_id
+    #|      AND h.active
+    #|      AND u.status = 'active'
+    #|      AND (u.is_site_admin OR EXISTS (
+    #|        SELECT 1 FROM team_member m
+    #|        WHERE m.team_id = h.team_id
+    #|          AND m.user_id = u.id
+    #|          AND m.role IN ('owner', 'admin')
+    #|        FOR SHARE
+    #|      ))
+    #|  )
+    #|RETURNING id
+  ignore(tx.execute(expire_deliveries_sql))
+  ignore(tx.execute(cancel_deliveries_sql))
+  guard tx.query_opt(select_delivery_sql) is Some(row) else { return None }
+  let id : Int64 = row.get_name("id")
+  let attempt : Int64 = (row.get_name("attempts") : Int64) + 1L
+  guard tx.query_opt(claim_sql, params=[attempt, id]) is Some(_) else {
+    return None
+  }
+  Some({
+    id,
+    event_id: row.get_name("event_id"),
+    kind: row.get_name("kind"),
+    body: row.get_name("payload"),
+    url: row.get_name("url"),
+    secret: row.get_name("secret"),
+    attempt,
+    lease: "",
+  })
+}
+
+///|
+pub async fn finish_team_delivery(
+  tx : @database.DbTransaction,
+  job : Assignment,
+  success : Bool,
+  code : Int32,
+  error : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|UPDATE team_webhook_delivery
+    #|SET
+    #|  status = CASE
+    #|    WHEN $1 THEN 'succeeded'
+    #|    WHEN attempts >= max_attempts THEN 'failed'
+    #|    ELSE 'pending'
+    #|  END,
+    #|  response_code = $2,
+    #|  last_error = $3,
+    #|  next_attempt_at = to_char(
+    #|    clock_timestamp() AT TIME ZONE 'UTC' + (CASE max_attempts - attempts WHEN 4 THEN 10 WHEN 3 THEN 60 WHEN 2 THEN 300 ELSE 1800 END) * interval '1 second',
+    #|    'YYYY-MM-DD HH24:MI:SS'
+    #|  ),
+    #|  completed_at = CASE
+    #|    WHEN $4 OR attempts >= max_attempts THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|    ELSE NULL
+    #|  END
+    #|WHERE id = $5
+    #|  AND status = 'sending'
+    #|  AND attempts = $6
+  ignore(
+    tx.execute(sql, params=[
+      success,
+      code.to_int64(),
+      error,
+      success,
+      job.id,
+      job.attempt,
+    ]),
+  )
+}
+
+///|
+pub async fn is_current_team_delivery(
+  client : @database.Database,
+  job : Assignment,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT d.id
+    #|FROM team_webhook_delivery d
+    #|JOIN team_webhook h ON h.id = d.webhook_id
+    #|JOIN "user" u ON u.id = h.creator_id
+    #|  AND u.status = 'active'
+    #|LEFT JOIN team_member m ON m.team_id = h.team_id
+    #|  AND m.user_id = u.id
+    #|WHERE d.id = $1
+    #|  AND d.status = 'sending'
+    #|  AND d.attempts = $2
+    #|  AND d.next_attempt_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND h.url = $3
+    #|  AND h.secret = $4
+    #|  AND h.active = TRUE
+    #|  AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+  client.query_opt(sql, params=[job.id, job.attempt, job.url, job.secret])
+  is Some(_)
+}

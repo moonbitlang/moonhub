@@ -118,6 +118,7 @@ extenum @moonback.TypedBox += {
   GitHookBinary(String)
   GitHttpsOrigin(String?)
   CasService(@cas.Service)
+  HumanOidcSigner(@identity.HumanOidcSigner?)
 }
 
 ///|
@@ -151,6 +152,18 @@ pub let cas_service_key : @moonback.TypedKey[@cas.Service] = TypedKey(
   unbox=value => {
     match value {
       CasService(service) => Some(service)
+      _ => None
+    }
+  },
+)
+
+///|
+pub let human_oidc_signer_key : @moonback.TypedKey[@identity.HumanOidcSigner?] = TypedKey(
+  name="moonhub.human_oidc_signer",
+  box=value => HumanOidcSigner(value),
+  unbox=value => {
+    match value {
+      HumanOidcSigner(signer) => Some(signer)
       _ => None
     }
   },

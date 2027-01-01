@@ -124,7 +124,11 @@ let device_code_module : @moonback.Module = Module(ctx => {
     .unwrap_or(None)
   let start_limiter = LoginRateLimiter::new(account_limit=10, ip_limit=10)
   let verify_limiter = LoginRateLimiter::new(account_limit=5, ip_limit=20)
-  let oidc_holder = HumanOidcHolder::new()
+  let configured_human_oidc = ctx
+    .config()
+    .get_custom(@web_context.human_oidc_signer_key)
+    .unwrap_or(None)
+  let oidc_holder = HumanOidcHolder::new(configured_human_oidc)
   register_oauth_sso_routes(ctx, assets, pool, configured_origin, oidc_holder)
 
   ctx.post("/-/oauth/device/code", async fn(req, res) {

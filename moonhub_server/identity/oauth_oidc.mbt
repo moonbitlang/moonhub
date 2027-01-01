@@ -6,6 +6,7 @@ pub struct HumanOidcSigner {
   private_pem : String
   kid : String
   jwk : Json
+  previous_jwks : Array[Json]
   node : String
   signing : @async.Semaphore
 }
@@ -24,6 +25,52 @@ let human_oidc_keygen_script : String =
   #|  kid: jwk.kid,
   #|  jwk
   #|}));
+
+///|
+let human_oidc_load_script : String =
+  #|const fs = require('node:fs');
+  #|const crypto = require('node:crypto');
+  #|function exportEd25519Jwk(pub) {
+  #|  if (pub.asymmetricKeyType !== 'ed25519') throw new Error('ed25519 required');
+  #|  const jwk = pub.export({ format: 'jwk' });
+  #|  const spki = pub.export({ format: 'der', type: 'spki' });
+  #|  jwk.kid = 'human-' + crypto.createHash('sha256').update(spki).digest('base64url').slice(0, 24);
+  #|  jwk.alg = 'EdDSA';
+  #|  jwk.use = 'sig';
+  #|  return jwk;
+  #|}
+  #|try {
+  #|  const req = JSON.parse(fs.readFileSync(0, 'utf8'));
+  #|  if (typeof req.private_key !== 'string' || !req.private_key.trim()) {
+  #|    throw new Error('private_key required');
+  #|  }
+  #|  const priv = crypto.createPrivateKey(req.private_key);
+  #|  if (priv.asymmetricKeyType !== 'ed25519') throw new Error('ed25519 required');
+  #|  const pub = crypto.createPublicKey(priv);
+  #|  const jwk = exportEd25519Jwk(pub);
+  #|  const seen = new Set([jwk.kid]);
+  #|  const previous_jwks = [];
+  #|  const prev = Array.isArray(req.previous_keys) ? req.previous_keys : [];
+  #|  if (prev.length > 8) throw new Error('too many previous_keys');
+  #|  for (const raw of prev) {
+  #|    if (typeof raw !== 'string' || !raw.trim()) throw new Error('invalid previous key');
+  #|    const prevPub = crypto.createPublicKey(raw);
+  #|    const prevJwk = exportEd25519Jwk(prevPub);
+  #|    if (!seen.has(prevJwk.kid)) {
+  #|      seen.add(prevJwk.kid);
+  #|      previous_jwks.push(prevJwk);
+  #|    }
+  #|  }
+  #|  process.stdout.write(JSON.stringify({
+  #|    private_pem: priv.export({ format: 'pem', type: 'pkcs8' }),
+  #|    kid: jwk.kid,
+  #|    jwk,
+  #|    previous_jwks
+  #|  }));
+  #|} catch {
+  #|  process.stderr.write('invalid human oidc signing config');
+  #|  process.exitCode = 1;
+  #|}
 
 ///|
 let human_oidc_sign_script : String =
@@ -87,12 +134,87 @@ pub async fn HumanOidcSigner::ephemeral(
     } else {
     raise @domain.BadRequest(message="invalid human OIDC key output")
   }
-  { private_pem, kid, jwk, node, signing: @async.Semaphore(4), }
+  {
+    private_pem,
+    kid,
+    jwk,
+    previous_jwks: [],
+    node,
+    signing: @async.Semaphore(4),
+  }
+}
+
+///|
+/// Load a persistent Human OIDC signing key configuration from disk.
+/// Expects a JSON object with allowlisted keys `private_key` (Ed25519 PKCS#8 PEM)
+/// and optional `previous_keys` (up to 8 Ed25519 public key PEMs for JWKS rotation).
+/// Fails closed on unreadable, oversized, or non-Ed25519 key material.
+pub async fn HumanOidcSigner::load(
+  path : String,
+  node~ : String = "node",
+) -> HumanOidcSigner {
+  let bytes = @fs.read_file(path)
+  guard bytes.binary().length() <= 65536 else {
+    raise @domain.BadRequest(message="human OIDC configuration exceeds 64 KiB")
+  }
+  let config = @json.parse(bytes.text())
+  guard config is Object(fields) &&
+    fields.keys().all(key => ["private_key", "previous_keys"].contains(key)) &&
+    fields.get("private_key") is Some(String(_)) else {
+    raise @domain.BadRequest(message="invalid human OIDC signing configuration")
+  }
+  if fields.get("previous_keys") is Some(prev) {
+    guard prev is Array(items) &&
+      items.length() <= 8 &&
+      items.all(item => item is String(_)) else {
+      raise @domain.BadRequest(
+        message="invalid human OIDC previous_keys configuration",
+      )
+    }
+  }
+  let raw_json = config.stringify()
+  let parsed = @async.with_timeout(10000, () => {
+    @async.with_task_group(group => {
+      let (stdin_pipe, writer) = @process.write_to_process()
+      defer writer.close()
+      group.spawn_bg(() => {
+        writer.write(raw_json)
+        writer.close()
+      })
+      let (code, output, _) = @process.collect_output(
+        node,
+        ["-e", human_oidc_load_script],
+        stdin=stdin_pipe,
+        inherit_env=false,
+      )
+      guard code == 0 else {
+        raise @domain.BadRequest(
+          message="invalid human OIDC signing key configuration",
+        )
+      }
+      @json.parse(output.text())
+    })
+  })
+  guard parsed
+    is {
+      "private_pem": String(private_pem),
+      "kid": String(kid),
+      "jwk": jwk,
+      "previous_jwks": Array(previous_jwks),
+      ..
+    } else {
+    raise @domain.BadRequest(message="invalid human OIDC key output")
+  }
+  { private_pem, kid, jwk, previous_jwks, node, signing: @async.Semaphore(4), }
 }
 
 ///|
 pub fn HumanOidcSigner::jwks_json(self : HumanOidcSigner) -> Json {
-  { "keys": Json::array([self.jwk]) }
+  let keys : Array[Json] = [self.jwk]
+  for prev in self.previous_jwks {
+    keys.push(prev)
+  }
+  { "keys": Json::array(keys) }
 }
 
 ///|

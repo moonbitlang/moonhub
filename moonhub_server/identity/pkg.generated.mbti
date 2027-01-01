@@ -209,12 +209,14 @@ pub struct HumanOidcSigner {
   private_pem : String
   kid : String
   jwk : @json.Json
+  previous_jwks : Array[@json.Json]
   node : String
   signing : @semaphore.Semaphore
 }
 pub fn HumanOidcSigner::discovery_json(String) -> @json.Json
 pub async fn HumanOidcSigner::ephemeral(node? : String) -> Self
 pub fn HumanOidcSigner::jwks_json(Self) -> @json.Json
+pub async fn HumanOidcSigner::load(String, node? : String) -> Self
 pub async fn HumanOidcSigner::sign_id_token(Self, String, String, @ids.Id[@ids.UserTag], String, String, nonce? : String, include_profile? : Bool, ttl_seconds? : Int64) -> String
 
 pub struct InvitationLogin {

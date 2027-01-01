@@ -3,6 +3,7 @@ import {
   "hackwaly/moonhub_server/database/identity" @queries,
   "hackwaly/moonhub_server/database/mail" @outbox,
   "moonbitlang/async",
+  "moonbitlang/async/fs",
   "moonbitlang/async/process",
   "moonbitlang/x/bcrypt",
   "moonbitlang/x/crypto",

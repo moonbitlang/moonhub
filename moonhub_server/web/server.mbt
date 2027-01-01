@@ -63,6 +63,17 @@ pub async fn serve(config : Config) -> Unit {
     } else {
       None
     }
+    let human_oidc = if @config.env_value("MOONHUB_HUMAN_OIDC_CONFIG")
+      is Some(path) {
+      Some(
+        @identity.HumanOidcSigner::load(
+          path,
+          node=@config.env_value("MOONHUB_OIDC_NODE").unwrap_or("node"),
+        ),
+      )
+    } else {
+      None
+    }
     let storage = if @config.env_value("MOONHUB_STORAGE_CONFIG") is Some(path) {
       Some(
         @storage.Config::load(
@@ -174,6 +185,7 @@ pub async fn serve(config : Config) -> Unit {
     let custom = [
       @moonback.Config::custom(@web_context.pipeline_results_key, results),
       @moonback.Config::custom(@web_context.pipeline_oidc_key, oidc_service),
+      @moonback.Config::custom(@web_context.human_oidc_signer_key, human_oidc),
       @moonback.Config::custom(@web_context.release_service_key, releases),
       @moonback.Config::custom(@web_context.cas_service_key, cas_service),
       @moonback.Config::custom(@web_context.release_origin_key, release_origin),
