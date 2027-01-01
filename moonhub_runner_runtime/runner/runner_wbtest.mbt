@@ -46,6 +46,7 @@ fn test_assignment(steps : Array[@protocol.StepPlan]) -> @protocol.Assignment {
         actions_read: false,
         checks_write: false,
         pull_requests_write: false,
+        packages_write: false,
         id_token_write: false,
       },
       matrix: Map([]),

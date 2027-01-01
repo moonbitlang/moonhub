@@ -228,12 +228,23 @@ test "job metadata check and actions scopes inherit replace and reject unsupport
     parse(source + "\n    permissions: {checks: write}").jobs[0].permissions.api_mask(),
     16,
   )
-  for key in ["pull-requests", "checks"] {
+  for key in ["pull-requests", "checks", "packages"] {
     expect_invalid(
       "permissions: {" + key + ": read}\n" + basic_workflow,
       "permissions",
     )
   }
+  let pkg_job = parse("permissions: {packages: write}\n" + basic_workflow).jobs[0]
+  assert_true(pkg_job.permissions.allows(PackagesWrite))
+  assert_eq(pkg_job.permissions.api_mask(), 32)
+  assert_true(pkg_job.dependency_access() == RepositoryGrants)
+  assert_false(
+    parse(
+      "permissions: {packages: write}\n" +
+      basic_workflow +
+      "\n    permissions: {packages: none}",
+    ).jobs[0].permissions.allows(PackagesWrite),
+  )
   for value in ["issues: none", "deployments: none"] {
     assert_eq(
       parse("permissions: {" + value + "}\n" + basic_workflow).jobs[0].permissions.contents,

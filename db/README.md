@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**103**. Package the entire `db/postgres` directory with the server. From the
+**104**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -14,10 +14,15 @@ New and upgraded databases then share the same finalization sequence in
 `migrate-90-to-91.sql`, `migrate-91-to-92.sql`, `migrate-92-to-93.sql`,
 `migrate-93-to-94.sql`, `migrate-94-to-95.sql`, `migrate-95-to-96.sql`,
 `migrate-96-to-97.sql`, `migrate-97-to-98.sql`, `migrate-98-to-99.sql`,
-`migrate-99-to-100.sql`, `migrate-100-to-101.sql`, `migrate-101-to-102.sql` and
-`migrate-102-to-103.sql`. The schema marker is recorded in the same transaction.
-It can upgrade 84 through 102 or verify 103. All other versions are rejected.
-Web, SSH and ordinary commands require 103.
+`migrate-99-to-100.sql`, `migrate-100-to-101.sql`, `migrate-101-to-102.sql`,
+`migrate-102-to-103.sql` and `migrate-103-to-104.sql`. The schema marker is
+recorded in the same transaction.
+It can upgrade 84 through 103 or verify 104. All other versions are rejected.
+Web, SSH and ordinary commands require 104.
+
+Schema 104 adds `repository_package_version` for repository-scoped package
+version publishing from workflows with `packages: write` permission. Upgrading
+directly from schema 88 through 103 does not require `--pr-ref-evidence`.
 
 Schema 103 adds `repository_retention_policy`, `repository_ref_garbage`, and
 `pipeline_job_attempt.logs_expired_at` for repository-level pipeline history,

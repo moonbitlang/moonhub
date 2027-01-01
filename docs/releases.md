@@ -243,3 +243,15 @@ completion, cancellation, lease expiry or access revocation. External App
 credentials are outside this implementation. See the
 [GitHub check-run contract](https://docs.github.com/en/rest/checks/runs) and
 [MoonHub named merge requirements](merge-checks.md#named-results).
+
+### Job package publishing (`packages: write`)
+
+`packages: write` grants `POST /repos/OWNER/REPO/packages` (under `/api/v3` and
+the compatibility mount) for trusted `push`, `workflow_dispatch`, `schedule`,
+and `release` runs. Untrusted merge-request runs, read-only tokens, expired or
+completed job credentials, and out-of-scope repository or package-owner scopes
+are rejected. Each published package version is immutable, records server-computed
+SHA-256 and byte size, and records publishing job provenance (`run_id`,
+`run_number`, `job_key`, `attempt_id`, `commit_sha`). `GET /repos/OWNER/REPO/packages`
+and `GET /repos/OWNER/REPO/packages/TYPE/NAME/versions/VERSION` expose published
+versions to repository readers.

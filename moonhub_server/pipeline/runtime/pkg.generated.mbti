@@ -35,6 +35,8 @@ pub async fn delete_variable(@database.Database, @moonhub_domain.CurrentUser, @m
 
 pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@v1.DependencyGrant]
 
+pub async fn get_package_version(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String) -> @hackwaly/moonhub_server/database/runtime.PackageVersion
+
 pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> @hackwaly/moonhub_server/database/runtime.Run
 
 pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> @hackwaly/moonhub_server/database/runtime.Run
@@ -46,6 +48,8 @@ pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @m
 pub async fn list_deployment_environments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/runtime.DeploymentEnvironment]
 
 pub async fn list_jobs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[@hackwaly/moonhub_server/database/runtime.JobRun]
+
+pub async fn list_package_versions(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, page? : Int64, per_page? : Int64) -> @hackwaly/moonhub_server/database/runtime.PackageVersionPage
 
 pub async fn list_run_summaries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Array[@hackwaly/moonhub_server/database/runtime.RunSummary]
 
@@ -164,6 +168,7 @@ pub async fn Coordinator::list_providers(Self, @moonhub_domain.CurrentUser) -> A
 pub fn Coordinator::new(@database.Database, storage? : @storage.Config, clock? : () -> Int64) -> Self
 pub async fn Coordinator::private_action_archive(Self, String, String, String, download? : async (String, String, String, Bool) -> Bytes) -> Bytes
 pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, Int64) -> ProviderControl
+pub async fn Coordinator::publish_package_version(Self, String, @moonhub_domain.RepoId, PackagePublishRequest) -> @hackwaly/moonhub_server/database/runtime.PackageVersion
 pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, QueueReason]
 pub async fn Coordinator::read_acceptance_reports(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> @v1.RunAcceptanceReports
 pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> RunDisplay
@@ -210,6 +215,7 @@ pub(all) enum JobApiOperation {
   ActionsRead
   PullRequestsWrite
   ChecksWrite
+  PackagesWrite
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -246,6 +252,14 @@ pub struct LiveRunSnapshot {
   jobs : Array[@hackwaly/moonhub_server/database/runtime.JobRun]
   display : RunDisplay
   deployments : Array[@v1.JobDeployment]
+}
+
+pub(all) struct PackagePublishRequest {
+  package_type : String
+  name : String
+  version : String
+  content_base64 : String
+  metadata_json : String
 }
 
 pub(all) struct ProtectedRetentionItem {
@@ -473,6 +487,10 @@ pub using @database {type MergeGroupEvent}
 pub type MergeGroupId = @ids.Id[@hackwaly/moonhub_server/database/runtime.MergeGroupTag]
 
 pub using @hackwaly/moonhub_server/database/runtime {type MergeGroupTag}
+
+pub using @hackwaly/moonhub_server/database/runtime {type PackageVersion}
+
+pub using @hackwaly/moonhub_server/database/runtime {type PackageVersionPage}
 
 pub type RefEventId = @ids.Id[@hackwaly/moonhub_server/database/runtime.RefEventTag]
 

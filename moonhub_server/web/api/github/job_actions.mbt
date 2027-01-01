@@ -48,6 +48,58 @@ priv struct ArtifactPage {
 }
 
 ///|
+#derive(ToJson)
+priv struct PublishedByJobResponse {
+  run_id : @v1.Nullable[Double]
+  run_number : @v1.Nullable[Double]
+  job_key : String
+  attempt_id : @v1.Nullable[Double]
+  commit_sha : String
+}
+
+///|
+#derive(ToJson)
+priv struct PackageVersionResponse {
+  id : Double
+  package_type : String
+  name : String
+  version : String
+  sha256 : String
+  size_bytes : Double
+  created_at : String
+  published_by_job : PublishedByJobResponse
+}
+
+///|
+#derive(ToJson)
+priv struct PackageVersionPageResponse {
+  total_count : Double
+  packages : Array[PackageVersionResponse]
+}
+
+///|
+fn package_version_json(
+  item : @runtime.PackageVersion,
+) -> PackageVersionResponse {
+  {
+    id: item.id.to_double(),
+    package_type: item.package_type,
+    name: item.package_name,
+    version: item.version,
+    sha256: item.sha256,
+    size_bytes: item.size_bytes.to_double(),
+    created_at: item.created_at,
+    published_by_job: {
+      run_id: @v1.Nullable(item.run_id.map(id => id.0.to_double())),
+      run_number: @v1.Nullable(item.run_number.map(n => n.to_double())),
+      job_key: item.job_key,
+      attempt_id: @v1.Nullable(item.attempt_id.map(id => id.0.to_double())),
+      commit_sha: item.commit_sha,
+    },
+  }
+}
+
+///|
 let job_actions_api_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
@@ -157,6 +209,91 @@ let job_actions_api_module : @moonback.Module = Module(ctx => {
         total_count: result.total_count.to_double(),
         check_runs: result.check_runs.map(check_json),
       })
+    }),
+  )
+  ctx.post(
+    "/repos/:owner/:repo/packages",
+    release_handler((req, res) => {
+      let repo = @web_context.repo_param(req)
+      let token = release_token(req).unwrap_or("")
+      ignore(coordinator.authenticate_job_api(token, repo, PackagesWrite))
+      let fields = @common.json_body(
+        req,
+        ["package_type", "name", "version", "content_base64", "metadata"],
+        body_limit=1500000,
+      )
+      let metadata_json = match fields.get("metadata") {
+        None | Some(Null) => "{}"
+        Some(Object(_) as obj) => obj.stringify()
+        Some(_) =>
+          raise @domain.BadRequest(
+            message="package metadata must be a JSON object",
+          )
+      }
+      let published = coordinator.publish_package_version(token, repo, {
+        package_type: @common.field(fields, "package_type", fallback="generic"),
+        name: @common.field(fields, "name"),
+        version: @common.field(fields, "version"),
+        content_base64: @common.field(fields, "content_base64"),
+        metadata_json,
+      })
+      res.send_json(
+        ToJson::to_json(package_version_json(published)),
+        status=201,
+        headers={ "Cache-Control": "no-store" },
+      )
+    }),
+  )
+  ctx.get(
+    "/repos/:owner/:repo/packages",
+    github_json_handler(req => {
+      let repo = @web_context.repo_param(req)
+      let token = release_token(req).unwrap_or("")
+      let actor = @identity.authenticate_access_token(pool, token, "read") catch {
+        @domain.Unauthorized(_) =>
+          coordinator.authenticate_job_api(token, repo, PackagesWrite) catch {
+            @domain.Forbidden(_) =>
+              coordinator.authenticate_job_api(token, repo, ContentsRead)
+            err => raise err
+          }
+        err => raise err
+      }
+      let result = @runtime.list_package_versions(
+        pool,
+        actor,
+        repo,
+        page=@common.page(req),
+        per_page=@common.number(req.query().get("per_page").unwrap_or("30")),
+      )
+      ToJson::to_json(PackageVersionPageResponse::{
+        total_count: result.total_count.to_double(),
+        packages: result.packages.map(package_version_json),
+      })
+    }),
+  )
+  ctx.get(
+    "/repos/:owner/:repo/packages/:package_type/:name/versions/:version",
+    github_json_handler(req => {
+      let repo = @web_context.repo_param(req)
+      let token = release_token(req).unwrap_or("")
+      let actor = @identity.authenticate_access_token(pool, token, "read") catch {
+        @domain.Unauthorized(_) =>
+          coordinator.authenticate_job_api(token, repo, PackagesWrite) catch {
+            @domain.Forbidden(_) =>
+              coordinator.authenticate_job_api(token, repo, ContentsRead)
+            err => raise err
+          }
+        err => raise err
+      }
+      let item = @runtime.get_package_version(
+        pool,
+        actor,
+        repo,
+        @web_context.required_param(req, "package_type", "package type"),
+        @web_context.required_param(req, "name", "package name"),
+        @web_context.required_param(req, "version", "package version"),
+      )
+      ToJson::to_json(package_version_json(item))
     }),
   )
   ctx.get(

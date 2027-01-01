@@ -587,3 +587,262 @@ async test "workflow job API returns matrix names and real failures to an action
     }
   })
 }
+
+///|
+async test "packages: write job token publishes fixture versions and rejects read-only expired and out-of-scope tokens" {
+  @repo_test.with_repository_test_app(github_test_module, (port, pool, root, _) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let sha = @test_support.workflow_commit(
+      repo.git_dir(root),
+      @test_support.single_job_workflow + "\npermissions: {packages: write}",
+    )
+    let c = @runtime.Coordinator::new(pool)
+    ignore(
+      c.create_provider(
+        @identity.active_user_by_name(pool, "admin"),
+        "pkg-api",
+        "e".repeat(64),
+        ["self-hosted", "linux"],
+        [repo],
+      ),
+    )
+    let run = @pipeline.create_run(
+      pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let lease = "f1".repeat(32)
+    let claim = c
+      .claim("e".repeat(64), {
+        version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
+        request_id: "c1".repeat(16),
+        attempt_token: lease,
+        runner_os: None,
+        environments: None,
+      })
+      .unwrap()
+    let attempt_id = @runtime.parse_attempt_id(claim.attempt_id)
+    ignore(c.start(attempt_id, lease, 1, execution_id="d".repeat(32)))
+    let pkg_token = c.api_runtime(attempt_id, lease, {
+        version: 1,
+        execution_id: "d".repeat(32),
+      }).token
+
+    // Publish a fixture version to an authorized scope (@alice/fixture-pkg)
+    let payload : Json = {
+      "package_type": "moonbit",
+      "name": "@alice/fixture-pkg",
+      "version": "0.1.0",
+      "content_base64": "aGVsbG8tcGFja2FnZQ==",
+      "metadata": { "note": "secret=" + pkg_token },
+    }
+    let (status, created) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      pkg_token,
+      Some(payload),
+      prefix="/api/v3",
+    )
+    assert_eq(status, 201, msg=created.stringify())
+    assert_false(created.stringify().contains(pkg_token))
+    assert_true(
+      created
+      is {
+        "package_type": String("moonbit"),
+        "name": String("@alice/fixture-pkg"),
+        "version": String("0.1.0"),
+        "size_bytes": Number(13.0, ..),
+        "published_by_job": {
+          "run_id": Number(recorded_run_id, ..),
+          "run_number": Number(recorded_run_number, ..),
+          "job_key": String("build"),
+          "attempt_id": Number(recorded_attempt_id, ..),
+          "commit_sha": String(recorded_sha),
+          ..
+        },
+        ..
+      } &&
+      recorded_run_id.to_int64() == run.id.0 &&
+      recorded_run_number.to_int64() == run.number.0 &&
+      recorded_attempt_id.to_int64() == attempt_id.0 &&
+      recorded_sha == sha,
+      msg=created.stringify(),
+    )
+
+    // Also publish an unscoped fixture package and read back via GET list and single-version route
+    let (status2, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      pkg_token,
+      Some({
+        "package_type": "generic",
+        "name": "demo-fixture",
+        "version": "1.0.0",
+        "content_base64": "Zml4dHVyZQ==",
+      }),
+      prefix="/api/v3",
+    )
+    assert_eq(status2, 201)
+
+    // Duplicate version rejected (422)
+    let (dup_status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      pkg_token,
+      Some(payload),
+      prefix="/api/v3",
+    )
+    assert_eq(dup_status, 422)
+
+    // Out-of-scope package owner (@bob/fixture-pkg) rejected (403)
+    let (wrong_scope_status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      pkg_token,
+      Some({
+        "package_type": "moonbit",
+        "name": "@bob/fixture-pkg",
+        "version": "0.1.0",
+        "content_base64": "aGVsbG8=",
+      }),
+      prefix="/api/v3",
+    )
+    assert_eq(wrong_scope_status, 403)
+
+    // Out-of-scope repository (/repos/bob/demo/packages) rejected (403)
+    let (wrong_repo_status, _) = @http_test.api_request(
+      port,
+      "/repos/bob/demo/packages",
+      pkg_token,
+      Some(payload),
+      prefix="/api/v3",
+    )
+    assert_eq(wrong_repo_status, 403)
+
+    // GET list & version endpoints return published fixture and job provenance
+    let (list_status, list_json) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      pkg_token,
+      None,
+      prefix="/api/v3",
+    )
+    assert_eq(list_status, 200, msg=list_json.stringify())
+    assert_true(list_json is { "total_count": Number(2.0, ..), .. })
+    let (get_status, get_json) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages/generic/demo-fixture/versions/1.0.0",
+      pkg_token,
+      None,
+      prefix="/api/v3",
+    )
+    assert_eq(get_status, 200, msg=get_json.stringify())
+    assert_true(
+      get_json
+      is {
+        "name": String("demo-fixture"),
+        "version": String("1.0.0"),
+        "published_by_job": { "job_key": String("build"), .. },
+        ..
+      },
+    )
+
+    // Complete attempt -> token is now expired/invalid and cannot publish (401)
+    for state in ["running", "success"] {
+      ignore(
+        c.update_step(attempt_id, lease, {
+          version: 1,
+          step_id: "check",
+          report: if state == "running" {
+            Running
+          } else {
+            Finished(Success)
+          },
+        }),
+      )
+    }
+    ignore(
+      c.complete(attempt_id, lease, {
+        version: 1,
+        conclusion: "success",
+        last_log_sequence: "0",
+        outputs: Map([]),
+      }),
+    )
+    let (expired_status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      pkg_token,
+      Some({
+        "package_type": "generic",
+        "name": "demo-fixture",
+        "version": "1.0.1",
+        "content_base64": "Zml4dHVyZQ==",
+      }),
+      prefix="/api/v3",
+    )
+    assert_eq(expired_status, 401)
+
+    // Read-only job token (contents: read) cannot publish (403)
+    ignore(
+      @test_support.workflow_commit(
+        repo.git_dir(root),
+        @test_support.single_job_workflow + "\npermissions: {contents: read}",
+      ),
+    )
+    ignore(
+      @pipeline.create_run(
+        pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+      ),
+    )
+    let ro_lease = "f2".repeat(32)
+    let ro_claim = c
+      .claim("e".repeat(64), {
+        version: 1,
+        assignment_version: 20,
+        capabilities: [
+          "scripts", "actions", "checkout", "moonbit", "oidc", "api", "dependencies",
+          "secrets", "reports", "containers",
+        ],
+        request_id: "c2".repeat(16),
+        attempt_token: ro_lease,
+        runner_os: None,
+        environments: None,
+      })
+      .unwrap()
+    let ro_id = @runtime.parse_attempt_id(ro_claim.attempt_id)
+    ignore(c.start(ro_id, ro_lease, 1, execution_id="e".repeat(32)))
+    let ro_token = c.api_runtime(ro_id, ro_lease, {
+        version: 1,
+        execution_id: "e".repeat(32),
+      }).token
+    let (ro_status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/packages",
+      ro_token,
+      Some({
+        "package_type": "generic",
+        "name": "demo-fixture",
+        "version": "1.0.2",
+        "content_base64": "Zml4dHVyZQ==",
+      }),
+      prefix="/api/v3",
+    )
+    assert_eq(ro_status, 403)
+    // Read-only job token CAN still read published packages (200)
+    assert_eq(
+      @http_test.api_request(
+        port,
+        "/repos/alice/demo/packages",
+        ro_token,
+        None,
+        prefix="/api/v3",
+      ).0,
+      200,
+    )
+  })
+}
