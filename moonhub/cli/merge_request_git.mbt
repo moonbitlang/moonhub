@@ -178,6 +178,13 @@ async fn create_cli_merge_request(
       ),
     )
   }
+  let assignment : @v1.Nullable[@v1.UserId]? = option(options, "assignee").map(id => {
+    if id == "0" {
+      Nullable(None)
+    } else {
+      Nullable(Some(contract_option(options, "assignee")))
+    }
+  })
   let result = request(
     server,
     token,
@@ -190,6 +197,7 @@ async fn create_cli_merge_request(
         target,
         draft: options.flags.get("draft"),
         issue: None,
+        assignee: assignment,
       }),
     ),
     allow_http~,

@@ -59,7 +59,7 @@ async test "schema 99 rejects other versions and preserves native flags on reope
     )
     defer db.close()
     @db_test.install_legacy_schema(db)
-    for version in [80L, 81L, 82L, 83L, 100L] {
+    for version in [80L, 81L, 82L, 83L, 101L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()

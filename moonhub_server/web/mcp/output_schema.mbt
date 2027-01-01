@@ -380,6 +380,7 @@ fn Output::schema(self : Output) -> JsonSchema {
         "title": s,
         "description": s,
         "author": user_summary_schema(),
+        "assignee": nullable_schema(user_summary_schema()),
         "head": record_schema({ "ref": s, "sha": n }),
         "base": record_schema({ "ref": s, "sha": n }),
         "merge_base_sha": n,

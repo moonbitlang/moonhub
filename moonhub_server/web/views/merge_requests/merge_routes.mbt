@@ -27,6 +27,7 @@ priv enum MergeFormAction {
   EditBody
   RequestReview
   RemoveReviewer
+  SetAssignee
   Dequeue
   Comment
   Review
@@ -397,7 +398,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     }
     let query = req.query().get("q").unwrap_or("")
     let mine = req.query().get("mine").unwrap_or("all")
-    guard ["all", "author", "reviews"].contains(mine) else {
+    guard ["all", "author", "reviews", "assigned"].contains(mine) else {
       raise @domain.BadRequest(message="invalid merge request filter")
     }
     let author_filter = req
@@ -412,6 +413,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       .unwrap_or("")
       .trim()
       .to_owned()
+    let assignee_filter = req
+      .query()
+      .get("assignee")
+      .unwrap_or("")
+      .trim()
+      .to_owned()
     let target_filter = req
       .query()
       .get("target")
@@ -420,6 +427,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       .to_owned()
     guard author_filter.length() <= 100 &&
       reviewer_filter.length() <= 100 &&
+      assignee_filter.length() <= 100 &&
       target_filter.length() <= 255 else {
       raise @domain.BadRequest(message="invalid merge request filter")
     }
@@ -455,6 +463,20 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       0L
     }
+    let assignee_id = if !assignee_filter.is_empty() {
+      let resolved = @collaboration.resolve_merge_filter_user(
+        pool, assignee_filter,
+      )
+      if mine == "assigned" && resolved != actor.id.0 {
+        -1L
+      } else {
+        resolved
+      }
+    } else if mine == "assigned" {
+      actor.id.0
+    } else {
+      0L
+    }
     let (rows, counts) = @collaboration.list_merge_requests_with_counts(
       pool,
       scope,
@@ -463,6 +485,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       query~,
       author=author_id,
       reviewer=reviewer_id,
+      assignee=assignee_id,
       target=target_filter,
       recently_updated=sort == "updated",
     )
@@ -493,6 +516,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         clone,
         author_filter~,
         reviewer_filter~,
+        assignee_filter~,
         target_filter~,
         filter_options~,
       ),
@@ -1484,6 +1508,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         checks,
         @collaboration.review_requests(pool, actor, scope, mr),
         @collaboration.review_candidates(pool, actor, scope, mr),
+        assignee_candidates=@collaboration.merge_assignee_candidates(
+          pool, actor, scope,
+        ),
         @collaboration.thread_subscription(pool, actor, scope, mr.id, false),
         @web_context.request_form_token(req, "notifications"),
         queue_policy=@collaboration.merge_queue_policy(
@@ -1604,6 +1631,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       "edit-body" => Direct(EditBody)
       "request-review" => Direct(RequestReview)
       "remove-reviewer" => Direct(RemoveReviewer)
+      "assignee" => Direct(SetAssignee)
       "dequeue" => Direct(Dequeue)
       "comment" => Direct(Comment)
       "review" => Direct(Review)
@@ -1892,6 +1920,19 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
                 ),
               ),
             )
+          Direct(SetAssignee) => {
+            let value = form.get("assignee").unwrap_or("0")
+            let assignee : @domain.UserId? = if value == "0" || value.is_empty() {
+              None
+            } else {
+              Some(
+                @domain.UserId::new(
+                  @web_context.positive_resource_number(value),
+                ),
+              )
+            }
+            @collaboration.set_merge_assignee(pool, actor, scope, mr, assignee)
+          }
           Direct(Dequeue) =>
             @collaboration.dequeue_merge(
               pool,

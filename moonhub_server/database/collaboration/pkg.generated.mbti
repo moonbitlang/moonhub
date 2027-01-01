@@ -136,7 +136,7 @@ pub async fn due_comparisons(@database.Database, @ids.Id[@ids.RepositoryTag]) ->
 
 pub async fn edit_issue(@database.DbTransaction, String, String, @ids.Id[@ids.UserTag]?, @ids.Id[@ids.IssueTag]) -> Int32
 
-pub async fn edit_merge(@database.DbTransaction, String, String, Int64) -> Int32
+pub async fn edit_merge(@database.DbTransaction, String, String, Int64, assignee_id? : @ids.Id[@ids.UserTag]?, update_assignee? : Bool) -> Int32
 
 pub async fn eligible_assignee(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Unit?
 
@@ -196,7 +196,7 @@ pub async fn insert_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], 
 
 pub async fn insert_issue_comment(@database.DbTransaction, @ids.Id[@ids.IssueTag], @ids.Id[@ids.UserTag], String) -> Int64
 
-pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?) -> Int64
+pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?, assignee_id? : @ids.Id[@ids.UserTag]?) -> Int64
 
 pub async fn insert_reply(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64, Int64) -> Int64
 
@@ -228,9 +228,9 @@ pub async fn legacy_range(@database.Database, Int64, Int64) -> Revision?
 
 pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, String, String, String, Int64) -> Array[Discussion]
 
-pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String) -> Array[MergeRequest]
+pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, assignee? : Int64) -> Array[MergeRequest]
 
-pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, recently_updated? : Bool) -> (Array[MergeRequest], MergeStatusCounts)
+pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, assignee? : Int64, recently_updated? : Bool) -> (Array[MergeRequest], MergeStatusCounts)
 
 pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
 
@@ -386,7 +386,7 @@ pub async fn reset_job(@database.DbTransaction, Int64) -> Int32
 
 pub async fn resolve(@database.DbTransaction, Bool, @ids.Id[@ids.UserTag], Int64, Int64, @ids.Version[@ids.DiscussionStateTag]) -> Int32
 
-pub async fn retarget(@database.DbTransaction, String, String, String, Int64, Bool, Int64, @ids.Version[@ids.MergeEditTag], String?) -> Int32
+pub async fn retarget(@database.DbTransaction, String, String, String, Int64, Bool, Int64, @ids.Version[@ids.MergeEditTag], String?, assignee_id? : @ids.Id[@ids.UserTag]?, update_assignee? : Bool) -> Int32
 
 pub async fn retire_check(@database.DbTransaction, Int64) -> Int32
 
@@ -423,6 +423,8 @@ pub async fn set_email(@database.Database, @ids.Id[@ids.UserTag], Bool) -> Int32
 pub async fn set_entry_stack_root(@database.DbTransaction, Int64, Int64) -> Int32
 
 pub async fn set_issue_status(@database.DbTransaction, String, @ids.Id[@ids.IssueTag]) -> Int32
+
+pub async fn set_merge_assignee(@database.DbTransaction, @ids.Id[@ids.UserTag]?, Int64) -> Int32
 
 pub async fn set_merge_status(@database.DbTransaction, String, Int64) -> Int32
 
@@ -734,6 +736,7 @@ pub struct JobState {
 pub struct MergeFilterOptions {
   authors : Array[MergeFilterUser]
   reviewers : Array[MergeFilterUser]
+  assignees : Array[MergeFilterUser]
   targets : Array[String]
 }
 
@@ -750,6 +753,9 @@ pub(all) struct MergeRequest {
   author_id : @ids.Id[@ids.UserTag]
   author : String
   author_name_key : String
+  assignee_id : @ids.Id[@ids.UserTag]?
+  assignee : String
+  assignee_name_key : String
   title : String
   description : String
   created_at : String

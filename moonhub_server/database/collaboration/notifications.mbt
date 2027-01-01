@@ -39,30 +39,56 @@ pub async fn inbox(
     #|OFFSET $2
   let select_issue_sql =
     // language = SQL
-    #|SELECT
-    #|  0::bigint AS id,
-    #|  t.id AS thread_id,
-    #|  owner.name_key AS owner,
-    #|  r.name AS repository_name,
-    #|  i.number,
-    #|  i.title,
-    #|  TRUE AS is_issue,
-    #|  'assigned' AS kind,
-    #|  '' AS actor,
-    #|  0::bigint AS version,
-    #|  NULL::bigint AS discussion_id,
-    #|  NULL::bigint AS comment_id,
-    #|  TRUE AS is_read,
-    #|  i.updated_at AS created_at
-    #|FROM issue i
-    #|JOIN collaboration_thread t ON t.issue_id = i.id
-    #|JOIN collaboration_access a ON a.repository_id = t.repository_id
-    #|  AND a.user_id = i.assignee_id
-    #|JOIN repository r ON r.id = t.repository_id
-    #|JOIN namespace owner ON owner.id = r.namespace_id
-    #|WHERE i.assignee_id = $1
-    #|  AND i.status = 'open'
-    #|ORDER BY i.updated_at DESC, i.id DESC
+    #|SELECT * FROM (
+    #|  SELECT
+    #|    0::bigint AS id,
+    #|    t.id AS thread_id,
+    #|    owner.name_key AS owner,
+    #|    r.name AS repository_name,
+    #|    i.number,
+    #|    i.title,
+    #|    TRUE AS is_issue,
+    #|    'assigned' AS kind,
+    #|    '' AS actor,
+    #|    0::bigint AS version,
+    #|    NULL::bigint AS discussion_id,
+    #|    NULL::bigint AS comment_id,
+    #|    TRUE AS is_read,
+    #|    i.updated_at AS created_at
+    #|  FROM issue i
+    #|  JOIN collaboration_thread t ON t.issue_id = i.id
+    #|  JOIN collaboration_access a ON a.repository_id = t.repository_id
+    #|    AND a.user_id = i.assignee_id
+    #|  JOIN repository r ON r.id = t.repository_id
+    #|  JOIN namespace owner ON owner.id = r.namespace_id
+    #|  WHERE i.assignee_id = $1
+    #|    AND i.status = 'open'
+    #|  UNION ALL
+    #|  SELECT
+    #|    0::bigint AS id,
+    #|    t.id AS thread_id,
+    #|    owner.name_key AS owner,
+    #|    r.name AS repository_name,
+    #|    m.number,
+    #|    m.title,
+    #|    FALSE AS is_issue,
+    #|    'assigned' AS kind,
+    #|    '' AS actor,
+    #|    m.range_activity_id AS version,
+    #|    NULL::bigint AS discussion_id,
+    #|    NULL::bigint AS comment_id,
+    #|    TRUE AS is_read,
+    #|    m.updated_at AS created_at
+    #|  FROM merge_request m
+    #|  JOIN collaboration_thread t ON t.merge_request_id = m.id
+    #|  JOIN collaboration_access a ON a.repository_id = t.repository_id
+    #|    AND a.user_id = m.assignee_id
+    #|  JOIN repository r ON r.id = t.repository_id
+    #|  JOIN namespace owner ON owner.id = r.namespace_id
+    #|  WHERE m.assignee_id = $1
+    #|    AND m.status = 'open'
+    #|) AS assigned_items
+    #|ORDER BY created_at DESC, thread_id DESC
     #|LIMIT 51
     #|OFFSET $2
   let unread_filter =

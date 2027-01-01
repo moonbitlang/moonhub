@@ -266,6 +266,7 @@ pub(all) struct CreateMergeRequest {
   target : String
   draft : Bool?
   issue : @ids.Id[@ids.IssueNumberTag]?
+  assignee : Nullable[@ids.Id[@ids.UserTag]]?
 }
 pub impl WriteRequest for CreateMergeRequest
 
@@ -988,6 +989,7 @@ pub(all) struct MergeRequestEdit {
   title : String?
   description : String?
   target : String?
+  assignee : Nullable[@ids.Id[@ids.UserTag]]?
 }
 pub impl WriteRequest for MergeRequestEdit
 
@@ -997,6 +999,7 @@ pub(all) struct MergeRequestResponse {
   title : String
   description : String
   author : UserSummary
+  assignee : Nullable[UserSummary]?
   head : MergeBranch
   base : MergeBranch
   merge_base_sha : Nullable[CommitId]
