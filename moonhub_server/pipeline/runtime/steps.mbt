@@ -38,7 +38,6 @@ pub async fn Coordinator::update_step(
   check_version(request.version)
   let next : @protocol.StepProgress = Reported(request.report)
   self.authenticate_attempt(id, token)
-  ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
     @queries.lock_attempt(tx, id)
     let row = load_live_attempt(tx, id, token, (self.clock)())

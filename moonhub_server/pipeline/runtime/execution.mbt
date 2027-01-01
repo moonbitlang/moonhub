@@ -531,7 +531,6 @@ pub async fn Coordinator::start(
     }
   }
   self.authenticate_attempt(id, token)
-  ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
     @queries.lock_attempt(tx, id)
     let now = (self.clock)()
@@ -572,7 +571,6 @@ pub async fn Coordinator::heartbeat(
 ) -> @protocol.LeaseState {
   check_version(version)
   self.authenticate_attempt(id, token)
-  ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
     @queries.lock_attempt(tx, id)
     let now = (self.clock)()
@@ -603,7 +601,6 @@ pub async fn Coordinator::complete(
     raise @domain.BadRequest(message="invalid attempt conclusion")
   }
   self.authenticate_attempt(id, token)
-  ignore(self.expire_attempts())
   let payload = ToJson::to_json(CompletionIdentity::new(request))
   let hash = @identity.hash_token(payload.stringify())
   self.pool.with_transaction(tx => {
@@ -670,8 +667,18 @@ pub fn Coordinator::start_lease_worker(
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {
-      ignore(self.expire_attempts()) catch {
-        _ => println("pipeline lease reconciliation failed")
+      let mut batches = 0
+      while batches < 10 {
+        let expired = self.expire_attempts() catch {
+          _ => {
+            println("pipeline lease reconciliation failed")
+            0
+          }
+        }
+        batches += 1
+        if expired < 100 {
+          break
+        }
       }
       @async.sleep(2000)
     }

@@ -37,7 +37,6 @@ pub async fn Coordinator::append_log(
     raise LogLimit
   }
   self.authenticate_attempt(id, token)
-  ignore(self.expire_attempts())
   let hash = @identity.hash_token(ToJson::to_json(request).stringify())
   self.pool.with_transaction(tx => {
     @queries.lock_attempt(tx, id)
