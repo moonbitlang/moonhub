@@ -5,6 +5,7 @@ fn render_collaborators(
   repo : @domain.RepoId,
   collaborators : Array[@repository.RepositoryCollaborator],
   csrf_token : String,
+  org_teams~ : Array[@identity.RepositoryOrgTeamGrant] = [],
   username~ : String = "",
   role~ : String = "read",
   notice~ : String? = None,
@@ -65,7 +66,17 @@ fn render_collaborators(
             "</select><button class=\"secondary-button\" type=\"submit\">Update</button></form></td><td class=\"muted\">\{@web_ui.timestamp(item.created_at)}</td><td><form class=\"inline-form\" method=\"post\" action=\"\{base}/\{item.username}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf_token}\"><button class=\"danger-button secondary-button\" type=\"submit\" aria-label=\"Remove \{item.username}\">Remove</button></form></td></tr>"
         }
       }
-      b <+ "</tbody></table></div></div></section>"
+      b <+ "</tbody></table></div></div>"
+      if !org_teams.is_empty() {
+        b <+
+          "<section class=\"panel\"><h2>Organization teams</h2><p class=\"muted\">Teams granted repository access by organization administrators. Manage team memberships and repository grants from the organization's Teams tab.</p><div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"members-table\"><thead><tr><th>Team</th><th>Permission</th><th>Granted</th></tr></thead><tbody>"
+        for item in org_teams {
+          b <+
+            "<tr><td><a href=\"/\{repo.owner}/-/teams/\{item.slug}\"><strong>\{item.display_name}</strong></a><div class=\"cell-secondary\">@\{repo.owner}/\{item.slug}</div></td><td><span class=\"role-label\">\{item.role}</span></td><td class=\"muted\">\{@web_ui.timestamp(item.created_at)}</td></tr>"
+        }
+        b <+ "</tbody></table></div></div></section>"
+      }
+      b <+ "</section>"
     }),
     current_user=Some(actor),
     navigation=@web_ui.RepositoryNavigation(repo, "collaborators", true),

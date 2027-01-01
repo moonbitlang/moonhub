@@ -17,9 +17,55 @@ fn org_secret_response(
 ) -> @v1.OrgSecretMetadata raise {
   {
     name: secret.name,
+    visibility: secret.visibility,
+    repositories: secret.repositories,
+    branch: secret.branch,
+    workflow_path: secret.workflow_path,
     version: @v1.Version::new(secret.version),
     created_at: @dto.timestamp(secret.created_at),
     updated_at: @dto.timestamp(secret.updated_at),
+  }
+}
+
+///|
+fn org_team_response(
+  team : @identity.OrgTeamSummary,
+) -> @v1.OrgTeamSummary raise {
+  {
+    id: @v1.ResourceId::new(team.id),
+    slug: team.slug,
+    display_name: team.display_name,
+    description: team.description,
+    member_count: @v1.Count::new(team.member_count),
+    repository_count: @v1.Count::new(team.repository_count),
+    created_at: @dto.timestamp(team.created_at),
+    updated_at: @dto.timestamp(team.updated_at),
+  }
+}
+
+///|
+fn org_team_member_response(
+  person : @identity.OrgTeamMember,
+) -> @v1.OrgTeamMember {
+  {
+    user_id: person.user_id,
+    name_key: person.name_key,
+    display_name: person.display_name,
+    role: person.role,
+    created_at: @dto.timestamp(person.created_at),
+  }
+}
+
+///|
+fn org_team_repository_response(
+  repo : @identity.OrgTeamRepository,
+) -> @v1.OrgTeamRepository raise {
+  {
+    repository_id: @v1.ResourceId::new(repo.repository_id.0),
+    name: repo.name,
+    visibility: repo.visibility,
+    role: repo.role,
+    created_at: @dto.timestamp(repo.created_at),
   }
 }
 
@@ -64,6 +110,7 @@ async fn org_summary_response(
     name_key: team.name_key,
     display_name: team.display_name,
     kind: team.kind,
+    default_repo_permission: team.default_repo_permission,
     member_count: @v1.Count::new(member_count),
     repository_count: @v1.Count::new(repos.length().to_int64()),
     role,
@@ -140,11 +187,12 @@ let orgs_api_module : @moonback.Module = Module(ctx => {
       let actor = api_actor(pool, req, "write")
       let team = require_org_team(pool, req)
       let body : @v1.UpdateOrg = read_request(req)
-      let updated = @identity.update_team_display_name(
-        pool,
-        actor,
-        team,
-        body.display_name,
+      let next_display_name = body.display_name.unwrap_or(team.display_name)
+      let next_perm = body.default_repo_permission.unwrap_or(
+        team.default_repo_permission,
+      )
+      let updated = @identity.update_org_settings(
+        pool, actor, team, next_display_name, next_perm,
       )
       org_summary_response(pool, actor, updated)
     }),
@@ -306,13 +354,17 @@ let orgs_api_module : @moonback.Module = Module(ctx => {
       let name = @web_context.required_param(req, "name", "secret")
       let body : @v1.SaveOrgSecret = read_request(req, body_limit=327680)
       let version = body.version.map(v => v.0).unwrap_or(0L)
-      let saved = @runtime.save_team_secret(
+      let saved = @runtime.save_org_secret(
         pool,
         actor,
         team,
         name,
         body.value,
         version,
+        visibility=body.visibility.unwrap_or("all"),
+        repositories=body.repositories.unwrap_or([]),
+        branch=body.branch.unwrap_or(""),
+        workflow_path=body.workflow_path.unwrap_or(""),
       )
       org_secret_response(saved)
     }),
@@ -437,6 +489,165 @@ let orgs_api_module : @moonback.Module = Module(ctx => {
       let id = @common.number(@web_context.required_param(req, "id", "webhook"))
       let rows = @webhooks.list_org_deliveries(pool, actor, team, id)
       @v1.ListResponse::{ items: rows.map(org_webhook_delivery_response), }
+    }),
+  )
+  ctx.get(
+    "/orgs/:org/teams",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let org = require_org_team(pool, req)
+      let items = @identity.list_org_teams(pool, actor, org)
+      @v1.ListResponse::{ items: items.map(org_team_response), }
+    }),
+  )
+  ctx.post(
+    "/orgs/:org/teams",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let body : @v1.CreateOrgTeam = read_request(req)
+      let created = @identity.create_org_team(
+        pool,
+        actor,
+        org,
+        body.slug,
+        body.display_name,
+        description=body.description.unwrap_or(""),
+      ) catch {
+        @domain.StaleVersion(message~) =>
+          raise @commands.MergeConflict(code="conflict", message~)
+        err => raise err
+      }
+      org_team_response(created)
+    }),
+  )
+  ctx.get(
+    "/orgs/:org/teams/:slug",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let team = @identity.get_org_team(pool, actor, org, slug)
+      org_team_response(team)
+    }),
+  )
+  ctx.add_route(
+    Patch,
+    "/orgs/:org/teams/:slug",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let body : @v1.UpdateOrgTeam = read_request(req)
+      let updated = @identity.update_org_team(
+        pool,
+        actor,
+        org,
+        slug,
+        new_slug=body.slug,
+        display_name=body.display_name,
+        description=body.description,
+      ) catch {
+        @domain.StaleVersion(message~) =>
+          raise @commands.MergeConflict(code="conflict", message~)
+        err => raise err
+      }
+      org_team_response(updated)
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/orgs/:org/teams/:slug",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      @identity.delete_org_team(pool, actor, org, slug)
+      @v1.Acknowledgement::{ ok: true, }
+    }),
+  )
+  ctx.get(
+    "/orgs/:org/teams/:slug/members",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let members = @identity.list_org_team_members(pool, actor, org, slug)
+      @v1.ListResponse::{ items: members.map(org_team_member_response), }
+    }),
+  )
+  ctx.add_route(
+    Put,
+    "/orgs/:org/teams/:slug/members/:user",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let username = @web_context.required_param(req, "user", "member")
+      let body : @v1.SetOrgTeamMember = read_request(req)
+      let saved = @identity.set_org_team_member(
+        pool,
+        actor,
+        org,
+        slug,
+        username,
+        body.role.unwrap_or("member"),
+      )
+      org_team_member_response(saved)
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/orgs/:org/teams/:slug/members/:user",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let username = @web_context.required_param(req, "user", "member")
+      @identity.remove_org_team_member(pool, actor, org, slug, username)
+      @v1.Acknowledgement::{ ok: true, }
+    }),
+  )
+  ctx.get(
+    "/orgs/:org/teams/:slug/repos",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let repos = @identity.list_org_team_repositories(pool, actor, org, slug)
+      @v1.ListResponse::{ items: repos.map(org_team_repository_response), }
+    }),
+  )
+  ctx.add_route(
+    Put,
+    "/orgs/:org/teams/:slug/repos/:repo",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let repo_name = @web_context.required_param(req, "repo", "repository")
+      let body : @v1.SetOrgTeamRepository = read_request(req)
+      let saved = @identity.set_org_team_repository(
+        pool,
+        actor,
+        org,
+        slug,
+        repo_name,
+        body.role,
+      )
+      org_team_repository_response(saved)
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/orgs/:org/teams/:slug/repos/:repo",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let org = require_org_team(pool, req)
+      let slug = @web_context.required_param(req, "slug", "team")
+      let repo_name = @web_context.required_param(req, "repo", "repository")
+      @identity.remove_org_team_repository(pool, actor, org, slug, repo_name)
+      @v1.Acknowledgement::{ ok: true, }
     }),
   )
 })

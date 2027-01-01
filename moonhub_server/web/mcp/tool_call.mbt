@@ -42,6 +42,17 @@ priv enum ToolKind {
   ListOrgMembers
   SetOrgMemberRole
   RemoveOrgMember
+  ListOrgTeams
+  GetOrgTeam
+  CreateOrgTeam
+  UpdateOrgTeam
+  DeleteOrgTeam
+  ListOrgTeamMembers
+  SetOrgTeamMember
+  RemoveOrgTeamMember
+  ListOrgTeamRepos
+  SetOrgTeamRepo
+  RemoveOrgTeamRepo
   ListCollaborators
   SetCollaborator
   RemoveCollaborator
@@ -75,6 +86,17 @@ fn ToolKind::name(self : ToolKind) -> String {
     ListOrgMembers => "moonhub_list_org_members"
     SetOrgMemberRole => "moonhub_set_org_member_role"
     RemoveOrgMember => "moonhub_remove_org_member"
+    ListOrgTeams => "moonhub_list_org_teams"
+    GetOrgTeam => "moonhub_get_org_team"
+    CreateOrgTeam => "moonhub_create_org_team"
+    UpdateOrgTeam => "moonhub_update_org_team"
+    DeleteOrgTeam => "moonhub_delete_org_team"
+    ListOrgTeamMembers => "moonhub_list_org_team_members"
+    SetOrgTeamMember => "moonhub_set_org_team_member"
+    RemoveOrgTeamMember => "moonhub_remove_org_team_member"
+    ListOrgTeamRepos => "moonhub_list_org_team_repos"
+    SetOrgTeamRepo => "moonhub_set_org_team_repo"
+    RemoveOrgTeamRepo => "moonhub_remove_org_team_repo"
     ListCollaborators => "moonhub_list_collaborators"
     SetCollaborator => "moonhub_set_collaborator"
     RemoveCollaborator => "moonhub_remove_collaborator"
@@ -190,10 +212,21 @@ priv enum ToolCall {
   ListOrgs
   GetOrg(String)
   CreateOrg(String, String)
-  RenameOrg(String, String)
+  RenameOrg(String, String?, String?)
   ListOrgMembers(String)
   SetOrgMemberRole(String, String, String)
   RemoveOrgMember(String, String)
+  ListOrgTeams(String)
+  GetOrgTeam(String, String)
+  CreateOrgTeam(String, String, String, String)
+  UpdateOrgTeam(String, String, String?, String?, String?)
+  DeleteOrgTeam(String, String)
+  ListOrgTeamMembers(String, String)
+  SetOrgTeamMember(String, String, String, String)
+  RemoveOrgTeamMember(String, String, String)
+  ListOrgTeamRepos(String, String)
+  SetOrgTeamRepo(String, String, String, String)
+  RemoveOrgTeamRepo(String, String, String)
   ListCollaborators(@domain.RepoId)
   SetCollaborator(@domain.RepoId, String, String)
   RemoveCollaborator(@domain.RepoId, String)
@@ -317,7 +350,11 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
     CreateOrg =>
       CreateOrg(argument(args, "org"), argument(args, "display_name"))
     RenameOrg =>
-      RenameOrg(argument(args, "org"), argument(args, "display_name"))
+      RenameOrg(
+        argument(args, "org"),
+        args.get("display_name").map(v => @json.from_json(v)),
+        args.get("default_repo_permission").map(v => @json.from_json(v)),
+      )
     ListOrgMembers => ListOrgMembers(argument(args, "org"))
     SetOrgMemberRole =>
       SetOrgMemberRole(
@@ -327,6 +364,55 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
       )
     RemoveOrgMember =>
       RemoveOrgMember(argument(args, "org"), argument(args, "username"))
+    ListOrgTeams => ListOrgTeams(argument(args, "org"))
+    GetOrgTeam => GetOrgTeam(argument(args, "org"), argument(args, "team"))
+    CreateOrgTeam =>
+      CreateOrgTeam(
+        argument(args, "org"),
+        argument(args, "slug"),
+        argument(args, "display_name"),
+        string_arg(args, "description", fallback=""),
+      )
+    UpdateOrgTeam =>
+      UpdateOrgTeam(
+        argument(args, "org"),
+        argument(args, "team"),
+        args.get("slug").map(v => @json.from_json(v)),
+        args.get("display_name").map(v => @json.from_json(v)),
+        args.get("description").map(v => @json.from_json(v)),
+      )
+    DeleteOrgTeam =>
+      DeleteOrgTeam(argument(args, "org"), argument(args, "team"))
+    ListOrgTeamMembers =>
+      ListOrgTeamMembers(argument(args, "org"), argument(args, "team"))
+    SetOrgTeamMember =>
+      SetOrgTeamMember(
+        argument(args, "org"),
+        argument(args, "team"),
+        argument(args, "username"),
+        string_arg(args, "role", fallback="member"),
+      )
+    RemoveOrgTeamMember =>
+      RemoveOrgTeamMember(
+        argument(args, "org"),
+        argument(args, "team"),
+        argument(args, "username"),
+      )
+    ListOrgTeamRepos =>
+      ListOrgTeamRepos(argument(args, "org"), argument(args, "team"))
+    SetOrgTeamRepo =>
+      SetOrgTeamRepo(
+        argument(args, "org"),
+        argument(args, "team"),
+        argument(args, "repo"),
+        argument(args, "role"),
+      )
+    RemoveOrgTeamRepo =>
+      RemoveOrgTeamRepo(
+        argument(args, "org"),
+        argument(args, "team"),
+        argument(args, "repo"),
+      )
     ListCollaborators => ListCollaborators(tool_repo(args))
     SetCollaborator =>
       SetCollaborator(

@@ -513,7 +513,7 @@ pub fn normalize_route_template(path : StringView) -> String {
     [_] => "/:owner"
     [_, "-", section, .. rest] =>
       match section {
-        "repositories" | "members" | "invitations" | "settings" =>
+        "repositories" | "teams" | "members" | "invitations" | "settings" =>
           join_tail("/:owner/-/\{section}", rest)
         _ => "/:owner/-/*"
       }

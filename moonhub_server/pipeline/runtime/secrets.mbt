@@ -23,13 +23,17 @@ pub async fn list_team_secrets(
 }
 
 ///|
-pub async fn save_team_secret(
+pub async fn save_org_secret(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : @identity.TeamSummary,
   name : String,
-  value : String,
+  value : String?,
   version : Int64,
+  visibility~ : String = "all",
+  repositories~ : Array[String] = [],
+  branch~ : String = "",
+  workflow_path~ : String = "",
 ) -> TeamSecret {
   let org_id = require_org_id(team)
   guard @workflow.valid_secret_name(name) && version >= 0L else {
@@ -38,11 +42,42 @@ pub async fn save_team_secret(
     )
   }
   let name = name.to_upper()
-  guard !value.is_empty() &&
-    !value.contains("\u{0000}") &&
-    @utf8.encode(value).length() <= 16384 else {
+  if value is Some(value) {
+    guard !value.is_empty() &&
+      !value.contains("\u{0000}") &&
+      @utf8.encode(value).length() <= 16384 else {
+      raise @domain.BadRequest(
+        message="Secret values must contain 1 to 16,384 UTF-8 bytes and no NUL characters.",
+      )
+    }
+  }
+  let vis = visibility.trim().to_lower().to_owned()
+  guard vis == "all" || vis == "selected" else {
     raise @domain.BadRequest(
-      message="Secret values must contain 1 to 16,384 UTF-8 bytes and no NUL characters.",
+      message="Organization secret visibility must be all or selected.",
+    )
+  }
+  let branch = branch.trim().to_owned()
+  guard !branch.contains("\u{0000}") && branch.length() <= 255 else {
+    raise @domain.BadRequest(message="Invalid branch restriction.")
+  }
+  let workflow_path = workflow_path.trim().to_owned()
+  if !workflow_path.is_empty() {
+    validate_workflow_path(workflow_path)
+  }
+  let unique_repos : Array[String] = []
+  let seen_repos : Map[String, Unit] = Map([])
+  for raw in repositories {
+    let repo_name = raw.trim().to_owned()
+    if !repo_name.is_empty() && !seen_repos.contains(repo_name) {
+      seen_repos[repo_name] = ()
+      unique_repos.push(repo_name)
+    }
+  }
+  unique_repos.sort_by((a, b) => a.lexical_compare(b))
+  if vis == "all" && !unique_repos.is_empty() {
+    raise @domain.BadRequest(
+      message="Repository selection requires visibility=selected.",
     )
   }
   pool.with_transaction(tx => {
@@ -59,6 +94,9 @@ pub async fn save_team_secret(
       guard version == 0L else {
         raise Conflict("Secret was deleted. Reload its settings before saving.")
       }
+      guard value is Some(_) else {
+        raise @domain.BadRequest(message="Enter a value for the new secret.")
+      }
       let count : Int64 = @queries.team_secret_count(tx, org_id)
       guard count < 64L else {
         raise @domain.BadRequest(
@@ -66,12 +104,65 @@ pub async fn save_team_secret(
         )
       }
     }
-    guard @queries.save_team_secret(tx, org_id, name, value, version)
+    let repository_ids : Array[@domain.RepositoryId] = []
+    let repository_names : Array[String] = []
+    if vis == "selected" {
+      for repo_name in unique_repos {
+        guard @queries.find_org_secret_repository_tx(tx, org_id, repo_name)
+          is Some((repo_id, canonical_name)) else {
+          raise @domain.BadRequest(
+            message="Repository \{repo_name} was not found in this organization.",
+          )
+        }
+        repository_ids.push(repo_id)
+        repository_names.push(canonical_name)
+      }
+    }
+    let saved_value = value.unwrap_or_else(() => existing.unwrap().value)
+    guard @queries.save_team_secret(
+        tx,
+        org_id,
+        name,
+        saved_value,
+        version,
+        visibility=vis,
+        branch~,
+        workflow_path~,
+        repository_ids~,
+        repository_names~,
+      )
       is Some(saved) else {
       raise Conflict("Secret changed. Reload its settings before saving.")
     }
     saved
   })
+}
+
+///|
+pub async fn save_team_secret(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+  name : String,
+  value : String,
+  version : Int64,
+  visibility~ : String = "all",
+  repositories~ : Array[String] = [],
+  branch~ : String = "",
+  workflow_path~ : String = "",
+) -> TeamSecret {
+  save_org_secret(
+    pool,
+    actor,
+    team,
+    name,
+    Some(value),
+    version,
+    visibility~,
+    repositories~,
+    branch~,
+    workflow_path~,
+  )
 }
 
 ///|
@@ -237,7 +328,10 @@ async fn require_secret_policy(
     }
     return
   }
-  guard @queries.team_secret_for_repository(tx, repository_id, name) is Some(_) else {
+  guard @queries.team_secret_for_repository(
+      tx, repository_id, name, branch, workflow_path,
+    )
+    is Some(_) else {
     raise @domain.Forbidden(
       message="Secret \{name} is missing or is not allowed for this branch and workflow.",
     )
@@ -363,7 +457,13 @@ pub async fn Coordinator::step_secrets(
           )
         } else {
           match
-            @queries.team_secret_for_repository(tx, row.repository_id, name) {
+            @queries.team_secret_for_repository(
+              tx,
+              row.repository_id,
+              name,
+              run.source_branch,
+              run.workflow_path,
+            ) {
             Some(org_value) => org_value
             None =>
               raise @domain.Forbidden(

@@ -1,7 +1,7 @@
 ///|
 test "all tools publish argument and success schemas" {
   let catalog = tool_catalog()
-  assert_eq(catalog.length(), 67)
+  assert_eq(catalog.length(), 78)
   let seen : Map[String, Bool] = Map([])
   for tool in catalog {
     assert_false(seen.contains(tool.call.name()))

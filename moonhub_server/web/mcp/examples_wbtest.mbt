@@ -324,14 +324,14 @@ fn Output::encoded_example(self : Output) -> Json raise {
     Orgs =>
       encode_fixture(
         (
-          #|{"items":[{"id":"1","name_key":"acme","display_name":"Acme","kind":"org","member_count":"2","repository_count":"1","role":"owner"}]}
+          #|{"items":[{"id":"1","name_key":"acme","display_name":"Acme","kind":"org","default_repo_permission":"write","member_count":"2","repository_count":"1","role":"owner"}]}
         ),
         value => (@json.from_json(value) : @v1.ListResponse[@v1.OrgSummary]),
       )
     OrgSummary =>
       encode_fixture(
         (
-          #|{"id":"1","name_key":"acme","display_name":"Acme","kind":"org","member_count":"2","repository_count":"1"}
+          #|{"id":"1","name_key":"acme","display_name":"Acme","kind":"org","default_repo_permission":"write","member_count":"2","repository_count":"1"}
         ),
         value => (@json.from_json(value) : @v1.OrgSummary),
       )
@@ -348,6 +348,50 @@ fn Output::encoded_example(self : Output) -> Json raise {
           #|{"user_id":"1","name_key":"alice","display_name":"Alice","role":"owner"}
         ),
         value => (@json.from_json(value) : @v1.OrgMember),
+      )
+    OrgTeams =>
+      encode_fixture(
+        (
+          #|{"items":[{"id":"1","slug":"compiler","display_name":"Compiler","description":"Compiler team","member_count":"2","repository_count":"1","created_at":"2026-12-16T08:00:00Z","updated_at":"2026-12-16T08:00:00Z"}]}
+        ),
+        value => (@json.from_json(value) : @v1.ListResponse[@v1.OrgTeamSummary]),
+      )
+    OrgTeam =>
+      encode_fixture(
+        (
+          #|{"id":"1","slug":"compiler","display_name":"Compiler","description":"Compiler team","member_count":"2","repository_count":"1","created_at":"2026-12-16T08:00:00Z","updated_at":"2026-12-16T08:00:00Z"}
+        ),
+        value => (@json.from_json(value) : @v1.OrgTeamSummary),
+      )
+    OrgTeamMembers =>
+      encode_fixture(
+        (
+          #|{"items":[{"user_id":"1","name_key":"alice","display_name":"Alice","role":"maintainer","created_at":"2026-12-16T08:00:00Z"}]}
+        ),
+        value => (@json.from_json(value) : @v1.ListResponse[@v1.OrgTeamMember]),
+      )
+    OrgTeamMember =>
+      encode_fixture(
+        (
+          #|{"user_id":"1","name_key":"alice","display_name":"Alice","role":"maintainer","created_at":"2026-12-16T08:00:00Z"}
+        ),
+        value => (@json.from_json(value) : @v1.OrgTeamMember),
+      )
+    OrgTeamRepos =>
+      encode_fixture(
+        (
+          #|{"items":[{"repository_id":"1","name":"demo","visibility":"private","role":"write","created_at":"2026-12-16T08:00:00Z"}]}
+        ),
+        value => {
+          (@json.from_json(value) : @v1.ListResponse[@v1.OrgTeamRepository])
+        },
+      )
+    OrgTeamRepo =>
+      encode_fixture(
+        (
+          #|{"repository_id":"1","name":"demo","visibility":"private","role":"write","created_at":"2026-12-16T08:00:00Z"}
+        ),
+        value => (@json.from_json(value) : @v1.OrgTeamRepository),
       )
     Collaborators =>
       encode_fixture(

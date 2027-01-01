@@ -53,6 +53,12 @@ pub async fn delete_expired_authorization_codes(@database.DbTransaction) -> Int3
 
 pub async fn delete_expired_device_codes(@database.DbTransaction) -> Int32
 
+pub async fn delete_org_team(@database.DbTransaction, Int64, Int64) -> Int32
+
+pub async fn delete_org_team_member(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn delete_org_team_repository(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag]) -> Int32
+
 pub async fn delete_org_team_tx(@database.DbTransaction, Int64) -> Int32
 
 pub async fn delete_team_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
@@ -74,6 +80,12 @@ pub async fn find_oauth_client(@database.DbTransaction, String) -> OAuthClient?
 pub async fn find_oauth_client_full(@database.DbReadSnapshot, String) -> OAuthClientFull?
 
 pub async fn find_oauth_userinfo_token(@database.DbReadSnapshot, String) -> OAuthUserinfoToken?
+
+pub async fn find_org_repository_tx(@database.DbTransaction, Int64, String) -> OrgRepositoryTarget?
+
+pub async fn find_org_team(@database.Database, Int64, String) -> OrgTeamSummary?
+
+pub async fn find_org_team_tx(@database.DbTransaction, Int64, String) -> OrgTeamSummary?
 
 pub async fn find_pending_device_code_by_user_code(@database.DbReadSnapshot, String) -> OAuthDeviceCodeSummary?
 
@@ -100,6 +112,8 @@ pub async fn insert_invitation_session(@database.DbTransaction, Int64, String) -
 pub async fn insert_invited_user(@database.DbTransaction, String, String, String, String, Bool) -> @moonhub_domain.CurrentUser?
 
 pub async fn insert_oauth_access_token(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, @model.TokenPermissions?, String, Int64) -> Int32
+
+pub async fn insert_org_team(@database.DbTransaction, Int64, String, String, String) -> OrgTeamSummary?
 
 pub async fn insert_personal_namespace(@database.DbTransaction, String, @ids.Id[@ids.UserTag]) -> Bool
 
@@ -141,6 +155,14 @@ pub async fn list_codes(@database.DbReadSnapshot, String, String, Int64, Int64) 
 
 pub async fn list_oauth_clients(@database.Database) -> Array[OAuthClientFull]
 
+pub async fn list_org_team_members(@database.Database, Int64, Int64) -> Array[OrgTeamMember]
+
+pub async fn list_org_team_repositories(@database.Database, Int64, Int64) -> Array[OrgTeamRepository]
+
+pub async fn list_org_teams(@database.Database, Int64) -> Array[OrgTeamSummary]
+
+pub async fn list_repository_org_teams(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RepositoryOrgTeamGrant]
+
 pub async fn lock_authorization_code(@database.DbTransaction, String) -> AuthorizationCodeRow?
 
 pub async fn lock_device_code_for_poll(@database.DbTransaction, String, Int64?) -> OAuthDeviceCodePollRow?
@@ -156,6 +178,14 @@ pub async fn member_teams(@database.Database, @ids.Id[@ids.UserTag]) -> Array[Te
 pub async fn namespace_reserved(@database.DbTransaction, String) -> Bool
 
 pub async fn org_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn org_team_count_tx(@database.DbTransaction, Int64) -> Int64
+
+pub async fn org_team_member_role(@database.Database, Int64, Int64, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn org_team_member_role_tx(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.UserTag]) -> String?
+
+pub async fn org_team_slug_taken_tx(@database.DbTransaction, Int64, String, Int64) -> Bool
 
 pub async fn pending_invitations(@database.Database, @ids.Id[@ids.UserTag]) -> Array[PendingTeamInvitation]
 
@@ -223,6 +253,10 @@ pub async fn team_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag])
 
 pub async fn update_device_code_poll(@database.DbTransaction, Int64, Int64, Int64) -> Int32
 
+pub async fn update_org_settings(@database.DbTransaction, Int64, String, String) -> Int32
+
+pub async fn update_org_team(@database.DbTransaction, Int64, Int64, String, String, String) -> OrgTeamSummary?
+
 pub async fn update_team_display_name(@database.DbTransaction, Int64, String) -> Int32
 
 pub async fn update_team_member_role(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
@@ -230,6 +264,10 @@ pub async fn update_team_member_role(@database.DbTransaction, Int64, @ids.Id[@id
 pub async fn upsert_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
 
 pub async fn upsert_oauth_client(@database.DbTransaction, String, String, String, String?, String, String, String, Bool) -> Int32
+
+pub async fn upsert_org_team_member(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.UserTag], String) -> String
+
+pub async fn upsert_org_team_repository(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag], String) -> String
 
 pub async fn user_profile(@database.Database, @ids.Id[@ids.UserTag]) -> UserProfile?
 
@@ -385,6 +423,41 @@ pub(all) struct OAuthUserinfoToken {
   oauth_scopes : String
 }
 
+pub struct OrgRepositoryTarget {
+  id : @ids.Id[@ids.RepositoryTag]
+  name : String
+  visibility : String
+}
+
+pub(all) struct OrgTeamMember {
+  user_id : @ids.Id[@ids.UserTag]
+  name_key : String
+  display_name : String
+  email : String?
+  role : String
+  created_at : String
+}
+
+pub(all) struct OrgTeamRepository {
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  name : String
+  visibility : String
+  role : String
+  created_at : String
+}
+
+pub(all) struct OrgTeamSummary {
+  id : Int64
+  organization_id : Int64
+  slug : String
+  display_name : String
+  description : String
+  member_count : Int64
+  repository_count : Int64
+  created_at : String
+  updated_at : String
+}
+
 pub(all) struct PendingTeamInvitation {
   id : Int64
   team_name_key : String
@@ -413,6 +486,14 @@ pub(all) struct RegistrationCode {
   redeemed_by : String?
 }
 
+pub(all) struct RepositoryOrgTeamGrant {
+  team_id : Int64
+  slug : String
+  display_name : String
+  role : String
+  created_at : String
+}
+
 pub(all) struct TeamMemberSummary {
   user_id : @ids.Id[@ids.UserTag]
   name_key : String
@@ -427,6 +508,7 @@ pub(all) struct TeamSummary {
   name_key : String
   display_name : String
   kind : String
+  default_repo_permission : String
   role : String?
 }
 

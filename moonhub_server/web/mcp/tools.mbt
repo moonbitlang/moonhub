@@ -37,9 +37,22 @@ fn Tool::definition(self : Tool) -> ToolDefinition {
       " and repository team owner or administrator access."
     ListSshKeys | AddSshKey | RevokeSshKey | ListOrgs | CreateOrg =>
       " for the authenticated account."
-    GetOrg | ListOrgMembers => " and organization membership."
-    RenameOrg | SetOrgMemberRole | RemoveOrgMember =>
-      " and organization owner or administrator access."
+    GetOrg
+    | ListOrgMembers
+    | ListOrgTeams
+    | GetOrgTeam
+    | ListOrgTeamMembers
+    | ListOrgTeamRepos => " and organization membership."
+    RenameOrg
+    | SetOrgMemberRole
+    | RemoveOrgMember
+    | CreateOrgTeam
+    | UpdateOrgTeam
+    | DeleteOrgTeam
+    | SetOrgTeamRepo
+    | RemoveOrgTeamRepo => " and organization owner or administrator access."
+    SetOrgTeamMember | RemoveOrgTeamMember =>
+      " and organization administrator or team maintainer access."
     ListCollaborators | SetCollaborator | RemoveCollaborator =>
       " and repository administrator or maintainer access."
     _ => " and existing repository access."
@@ -792,14 +805,19 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: RenameOrg,
       outputs: [OrgSummary],
-      description: "Update an organization's display name. Requires explicit user intent.",
+      description: "Update an organization's display name or default repository permission. Requires explicit user intent.",
       permission: "write",
       arguments: [
         required("org", Text, description="Organization handle."),
-        required(
+        optional(
           "display_name",
           Text,
           description="New display name (1-100 characters).",
+        ),
+        optional(
+          "default_repo_permission",
+          Choice(["none", "read", "write"]),
+          description="Default repository permission for organization members.",
         ),
       ],
     },
@@ -833,6 +851,152 @@ fn tool_catalog() -> Array[Tool] {
       arguments: [
         required("org", Text, description="Organization handle."),
         required("username", Text, description="Member username."),
+      ],
+    },
+    {
+      call: ListOrgTeams,
+      outputs: [OrgTeams],
+      description: "List flat teams within an organization.",
+      permission: "read",
+      arguments: [required("org", Text, description="Organization handle.")],
+    },
+    {
+      call: GetOrgTeam,
+      outputs: [OrgTeam],
+      description: "Get metadata and counts for a team within an organization.",
+      permission: "read",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+      ],
+    },
+    {
+      call: CreateOrgTeam,
+      outputs: [OrgTeam],
+      description: "Create a flat team within an organization. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required(
+          "slug",
+          Text,
+          description="Lowercase team slug (1-40 chars, letters/numbers/hyphens).",
+        ),
+        required(
+          "display_name",
+          Text,
+          description="Team display name (1-100 characters).",
+        ),
+        optional(
+          "description",
+          Text,
+          description="Optional team description (up to 500 characters).",
+        ),
+      ],
+    },
+    {
+      call: UpdateOrgTeam,
+      outputs: [OrgTeam],
+      description: "Update a team's slug, display name, or description. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Current team slug."),
+        optional("slug", Text, description="Updated team slug."),
+        optional("display_name", Text, description="Updated team display name."),
+        optional("description", Text, description="Updated team description."),
+      ],
+    },
+    {
+      call: DeleteOrgTeam,
+      outputs: [Acknowledgement],
+      description: "Delete a team from an organization. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+      ],
+    },
+    {
+      call: ListOrgTeamMembers,
+      outputs: [OrgTeamMembers],
+      description: "List members and roles of an organization team.",
+      permission: "read",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+      ],
+    },
+    {
+      call: SetOrgTeamMember,
+      outputs: [OrgTeamMember],
+      description: "Add an organization member to a team or update their team role. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+        required("username", Text, description="Organization member username."),
+        optional(
+          "role",
+          Choice(["member", "maintainer"]),
+          description="Team role (default: member).",
+        ),
+      ],
+    },
+    {
+      call: RemoveOrgTeamMember,
+      outputs: [Acknowledgement],
+      description: "Remove a member from an organization team. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+        required("username", Text, description="Member username."),
+      ],
+    },
+    {
+      call: ListOrgTeamRepos,
+      outputs: [OrgTeamRepos],
+      description: "List repositories assigned to an organization team.",
+      permission: "read",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+      ],
+    },
+    {
+      call: SetOrgTeamRepo,
+      outputs: [OrgTeamRepo],
+      description: "Grant or update a team's permission on a repository in the same organization. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+        required(
+          "repo",
+          Text,
+          description="Repository name in the organization.",
+        ),
+        required(
+          "role",
+          Choice(["read", "write", "maintain"]),
+          description="Repository permission level.",
+        ),
+      ],
+    },
+    {
+      call: RemoveOrgTeamRepo,
+      outputs: [Acknowledgement],
+      description: "Revoke a team's permission on a repository. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("team", Text, description="Team slug."),
+        required(
+          "repo",
+          Text,
+          description="Repository name in the organization.",
+        ),
       ],
     },
     {
@@ -920,6 +1084,7 @@ async fn mcp_org_summary(
     name_key: team.name_key,
     display_name: team.display_name,
     kind: team.kind,
+    default_repo_permission: team.default_repo_permission,
     member_count: @v1.Count::new(member_count),
     repository_count: @v1.Count::new(repos.length().to_int64()),
     role,
@@ -1080,10 +1245,14 @@ async fn invoke_tool(
       let team = mcp_require_org(pool, name_key)
       return mcp_org_summary(pool, actor, team)
     }
-    RenameOrg(org, display_name) => {
+    RenameOrg(org, display_name, default_repo_permission) => {
       let team = mcp_require_org(pool, org)
-      let updated = @identity.update_team_display_name(
-        pool, actor, team, display_name,
+      let updated = @identity.update_org_settings(
+        pool,
+        actor,
+        team,
+        display_name.unwrap_or(team.display_name),
+        default_repo_permission.unwrap_or(team.default_repo_permission),
       )
       return mcp_org_summary(pool, actor, updated)
     }
@@ -1121,6 +1290,155 @@ async fn invoke_tool(
       let team = mcp_require_org(pool, org)
       let target = @identity.active_user_by_name(pool, username)
       @identity.remove_team_member(pool, actor, team, target.id)
+      return @v1.Acknowledgement::{ ok: true, }
+    }
+    ListOrgTeams(org) => {
+      let team = mcp_require_org(pool, org)
+      let items = @identity.list_org_teams(pool, actor, team)
+      return @v1.ListResponse::{
+        items: items.map(item => {
+          (
+            {
+              id: @v1.ResourceId::new(item.id),
+              slug: item.slug,
+              display_name: item.display_name,
+              description: item.description,
+              member_count: @v1.Count::new(item.member_count),
+              repository_count: @v1.Count::new(item.repository_count),
+              created_at: @dto.timestamp(item.created_at),
+              updated_at: @dto.timestamp(item.updated_at),
+            } : @v1.OrgTeamSummary)
+        }),
+      }
+    }
+    GetOrgTeam(org, slug) => {
+      let team = mcp_require_org(pool, org)
+      let item = @identity.get_org_team(pool, actor, team, slug)
+      return @v1.OrgTeamSummary::{
+        id: @v1.ResourceId::new(item.id),
+        slug: item.slug,
+        display_name: item.display_name,
+        description: item.description,
+        member_count: @v1.Count::new(item.member_count),
+        repository_count: @v1.Count::new(item.repository_count),
+        created_at: @dto.timestamp(item.created_at),
+        updated_at: @dto.timestamp(item.updated_at),
+      }
+    }
+    CreateOrgTeam(org, slug, display_name, description) => {
+      let team = mcp_require_org(pool, org)
+      let item = @identity.create_org_team(
+        pool,
+        actor,
+        team,
+        slug,
+        display_name,
+        description~,
+      )
+      return @v1.OrgTeamSummary::{
+        id: @v1.ResourceId::new(item.id),
+        slug: item.slug,
+        display_name: item.display_name,
+        description: item.description,
+        member_count: @v1.Count::new(item.member_count),
+        repository_count: @v1.Count::new(item.repository_count),
+        created_at: @dto.timestamp(item.created_at),
+        updated_at: @dto.timestamp(item.updated_at),
+      }
+    }
+    UpdateOrgTeam(org, slug, new_slug, display_name, description) => {
+      let team = mcp_require_org(pool, org)
+      let item = @identity.update_org_team(
+        pool,
+        actor,
+        team,
+        slug,
+        new_slug~,
+        display_name~,
+        description~,
+      )
+      return @v1.OrgTeamSummary::{
+        id: @v1.ResourceId::new(item.id),
+        slug: item.slug,
+        display_name: item.display_name,
+        description: item.description,
+        member_count: @v1.Count::new(item.member_count),
+        repository_count: @v1.Count::new(item.repository_count),
+        created_at: @dto.timestamp(item.created_at),
+        updated_at: @dto.timestamp(item.updated_at),
+      }
+    }
+    DeleteOrgTeam(org, slug) => {
+      let team = mcp_require_org(pool, org)
+      @identity.delete_org_team(pool, actor, team, slug)
+      return @v1.Acknowledgement::{ ok: true, }
+    }
+    ListOrgTeamMembers(org, slug) => {
+      let team = mcp_require_org(pool, org)
+      let items = @identity.list_org_team_members(pool, actor, team, slug)
+      return @v1.ListResponse::{
+        items: items.map(item => {
+          (
+            {
+              user_id: item.user_id,
+              name_key: item.name_key,
+              display_name: item.display_name,
+              role: item.role,
+              created_at: @dto.timestamp(item.created_at),
+            } : @v1.OrgTeamMember)
+        }),
+      }
+    }
+    SetOrgTeamMember(org, slug, username, role) => {
+      let team = mcp_require_org(pool, org)
+      let item = @identity.set_org_team_member(
+        pool, actor, team, slug, username, role,
+      )
+      return @v1.OrgTeamMember::{
+        user_id: item.user_id,
+        name_key: item.name_key,
+        display_name: item.display_name,
+        role: item.role,
+        created_at: @dto.timestamp(item.created_at),
+      }
+    }
+    RemoveOrgTeamMember(org, slug, username) => {
+      let team = mcp_require_org(pool, org)
+      @identity.remove_org_team_member(pool, actor, team, slug, username)
+      return @v1.Acknowledgement::{ ok: true, }
+    }
+    ListOrgTeamRepos(org, slug) => {
+      let team = mcp_require_org(pool, org)
+      let items = @identity.list_org_team_repositories(pool, actor, team, slug)
+      return @v1.ListResponse::{
+        items: items.map(item => {
+          (
+            {
+              repository_id: @v1.ResourceId::new(item.repository_id.0),
+              name: item.name,
+              visibility: item.visibility,
+              role: item.role,
+              created_at: @dto.timestamp(item.created_at),
+            } : @v1.OrgTeamRepository)
+        }),
+      }
+    }
+    SetOrgTeamRepo(org, slug, repo_name, role) => {
+      let team = mcp_require_org(pool, org)
+      let item = @identity.set_org_team_repository(
+        pool, actor, team, slug, repo_name, role,
+      )
+      return @v1.OrgTeamRepository::{
+        repository_id: @v1.ResourceId::new(item.repository_id.0),
+        name: item.name,
+        visibility: item.visibility,
+        role: item.role,
+        created_at: @dto.timestamp(item.created_at),
+      }
+    }
+    RemoveOrgTeamRepo(org, slug, repo_name) => {
+      let team = mcp_require_org(pool, org)
+      @identity.remove_org_team_repository(pool, actor, team, slug, repo_name)
       return @v1.Acknowledgement::{ ok: true, }
     }
     ListCollaborators(repo) => {

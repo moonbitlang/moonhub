@@ -138,6 +138,38 @@ pub async fn leave_team(
 }
 
 ///|
+/// Updates an organization's display name and default repository permission
+/// inside a namespace-locked transaction.
+/// Requires org owner, org admin, or site administrator access.
+pub async fn update_org_settings(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : TeamSummary,
+  display_name : String,
+  default_repo_permission : String,
+) -> TeamSummary {
+  let trimmed = display_name.trim().to_owned()
+  guard !trimmed.is_empty() && trimmed.length() <= 100 else {
+    raise @domain.BadRequest(
+      message="Display name must be between 1 and 100 characters.",
+    )
+  }
+  let perm = default_repo_permission.trim().to_lower().to_owned()
+  guard perm == "none" || perm == "read" || perm == "write" else {
+    raise @domain.BadRequest(
+      message="Default repository permission must be none, read, or write.",
+    )
+  }
+  with_org_lock(pool, team, (tx, org_id) => {
+    ignore(require_member_manager_tx(tx, actor, org_id))
+    guard @queries.update_org_settings(tx, org_id, trimmed, perm) == 1 else {
+      raise @domain.NotFound(message="organization not found")
+    }
+  })
+  { ..team, display_name: trimmed, default_repo_permission: perm, }
+}
+
+///|
 /// Updates an organization's display name inside a namespace-locked transaction.
 /// Requires org owner, org admin, or site administrator access.
 pub async fn update_team_display_name(
@@ -146,19 +178,13 @@ pub async fn update_team_display_name(
   team : TeamSummary,
   display_name : String,
 ) -> TeamSummary {
-  let trimmed = display_name.trim().to_owned()
-  guard !trimmed.is_empty() && trimmed.length() <= 100 else {
-    raise @domain.BadRequest(
-      message="Display name must be between 1 and 100 characters.",
-    )
-  }
-  with_org_lock(pool, team, (tx, org_id) => {
-    ignore(require_member_manager_tx(tx, actor, org_id))
-    guard @queries.update_team_display_name(tx, org_id, trimmed) == 1 else {
-      raise @domain.NotFound(message="organization not found")
-    }
-  })
-  { ..team, display_name: trimmed, }
+  update_org_settings(
+    pool,
+    actor,
+    team,
+    display_name,
+    team.default_repo_permission,
+  )
 }
 
 ///|

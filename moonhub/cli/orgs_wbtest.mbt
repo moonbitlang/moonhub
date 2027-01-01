@@ -26,6 +26,8 @@ test "org and collaborator commands parse and enforce required arguments" {
       ["org", "member-role", "acme", "bob"],
       ["org", "secret-delete", "acme", "TOKEN"],
       ["org", "webhook-redeliver", "acme", "1"],
+      ["org", "team-create", "acme", "compiler"],
+      ["org", "team-repo-set", "acme", "compiler", "demo"],
       ["collaborator", "set", "bob"],
       ["collaborator", "remove"],
     ] {
@@ -34,4 +36,40 @@ test "org and collaborator commands parse and enforce required arguments" {
       msg=bad.join(" "),
     )
   }
+  let org_edit = command().parse(argv=[
+    "org", "edit", "acme", "--default-repo-permission", "none",
+  ])
+  let (_, edit_sub) = org_edit.subcommand.unwrap()
+  let (edit_action, edit_m) = edit_sub.subcommand.unwrap()
+  assert_eq(edit_action, "edit")
+  assert_eq(option(edit_m, "default-repo-permission"), Some("none"))
+  let secret_policy = command().parse(argv=[
+    "org", "secret-set", "acme", "DEPLOY", "--version", "1", "--visibility", "selected",
+    "--repositories", "app,api", "--branch", "main", "--workflow", ".github/workflows/release.yml",
+  ])
+  let (_, sec_sub) = secret_policy.subcommand.unwrap()
+  let (sec_action, sec_m) = sec_sub.subcommand.unwrap()
+  assert_eq(sec_action, "secret-set")
+  assert_eq(option(sec_m, "visibility"), Some("selected"))
+  assert_eq(option(sec_m, "repositories"), Some("app,api"))
+  assert_eq(option(sec_m, "branch"), Some("main"))
+  assert_eq(option(sec_m, "workflow"), Some(".github/workflows/release.yml"))
+  let team_create = command().parse(argv=[
+    "org", "team-create", "acme", "compiler", "--display-name", "Compiler", "--description",
+    "Core compiler team",
+  ])
+  let (_, tc_sub) = team_create.subcommand.unwrap()
+  let (tc_action, tc_m) = tc_sub.subcommand.unwrap()
+  assert_eq(tc_action, "team-create")
+  assert_eq(option(tc_m, "org"), Some("acme"))
+  assert_eq(option(tc_m, "team"), Some("compiler"))
+  assert_eq(option(tc_m, "display-name"), Some("Compiler"))
+  let team_repo = command().parse(argv=[
+    "org", "team-repo-set", "acme", "compiler", "demo", "--role", "maintain",
+  ])
+  let (_, tr_sub) = team_repo.subcommand.unwrap()
+  let (tr_action, tr_m) = tr_sub.subcommand.unwrap()
+  assert_eq(tr_action, "team-repo-set")
+  assert_eq(option(tr_m, "repo"), Some("demo"))
+  assert_eq(option(tr_m, "role"), Some("maintain"))
 }

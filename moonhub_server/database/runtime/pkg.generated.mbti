@@ -302,6 +302,8 @@ pub async fn find_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTa
 
 pub async fn find_environment_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int64?
 
+pub async fn find_org_secret_repository_tx(@database.DbTransaction, Int64, String) -> (@ids.Id[@ids.RepositoryTag], String)?
+
 pub async fn find_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> StoredSecret?
 
 pub async fn find_team_secret(@database.DbTransaction, Int64, String) -> StoredSecret?
@@ -640,7 +642,7 @@ pub async fn save_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], S
 
 pub async fn save_tail(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
 
-pub async fn save_team_secret(@database.DbTransaction, Int64, String, String, Int64) -> TeamSecret?
+pub async fn save_team_secret(@database.DbTransaction, Int64, String, String, Int64, visibility? : String, branch? : String, workflow_path? : String, repository_ids? : Array[@ids.Id[@ids.RepositoryTag]], repository_names? : Array[String]) -> TeamSecret?
 
 pub async fn save_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> @v1.Variable?
 
@@ -684,7 +686,7 @@ pub async fn sync_worker(@database.DbTransaction, String, Int64, Int64, Int64, I
 
 pub async fn team_secret_count(@database.DbTransaction, Int64) -> Int64
 
-pub async fn team_secret_for_repository(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> String?
+pub async fn team_secret_for_repository(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String) -> String?
 
 pub async fn unfinished_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
 
@@ -1392,6 +1394,10 @@ pub struct TailContent {
 #derive(@debug.Debug)
 pub(all) struct TeamSecret {
   name : String
+  visibility : String
+  repositories : Array[String]
+  branch : String
+  workflow_path : String
   version : Int64
   created_at : String
   updated_at : String

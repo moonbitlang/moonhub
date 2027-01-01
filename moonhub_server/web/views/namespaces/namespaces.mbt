@@ -1,6 +1,6 @@
 ///|
 fn valid_namespace_tab(tab : String) -> Bool {
-  ["repositories", "members", "invitations", "settings"].contains(tab)
+  ["repositories", "teams", "members", "invitations", "settings"].contains(tab)
 }
 
 ///|
@@ -72,6 +72,11 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
       ([], @identity.count_team_members(pool, team))
     }
     let invitations = @identity.list_invitations(pool, team)
+    let org_teams = if active_tab == "teams" {
+      @identity.list_org_teams(pool, actor, team)
+    } else {
+      []
+    }
     let (org_secrets, org_webhooks) = if active_tab == "settings" {
       (
         @runtime.list_team_secrets(pool, actor, team),
@@ -89,11 +94,17 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
         members,
         invitations,
         member_count=Some(member_count),
-        repositories=@repository.team_repositories(pool, team),
+        repositories=@repository.namespace_repositories(
+          pool,
+          Some(actor),
+          team,
+          can_manage,
+        ),
         can_manage~,
         actor_role~,
         active_tab~,
         invite_open=req.query().get("invite") == Some("1"),
+        org_teams~,
         org_secrets~,
         org_webhooks~,
         notice=match req.query().get("notice") {
@@ -102,6 +113,8 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
           Some("resent") => Some("Invitation email queued.")
           Some("role-updated") => Some("Member role updated.")
           Some("member-removed") => Some("Member removed.")
+          Some("team-created") => Some("Team created.")
+          Some("team-deleted") => Some("Team deleted.")
           Some("profile-updated") => Some("Organization display name updated.")
           Some("secret-saved") => Some("Organization secret saved.")
           Some("secret-deleted") => Some("Organization secret deleted.")

@@ -851,3 +851,154 @@ async test "org-level shared secrets support fallback, repo override precedence,
     }
   })
 }
+
+///|
+async test "organization secret visibility whitelist, branch, and workflow policies enforce runtime injection" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    assert_true(
+      @identity.create_team(pool, alice, "acme-pol", "Acme Secret Policy"),
+    )
+    let org = @identity.get_team_by_name_key(pool, "acme-pol").unwrap()
+    let allowed_repo : @domain.RepoId = { owner: "acme-pol", name: "allowed", }
+    let blocked_repo : @domain.RepoId = { owner: "acme-pol", name: "blocked", }
+    @repository.create_managed_repository(
+      pool, root, allowed_repo, "private", false,
+    )
+    @repository.create_managed_repository(
+      pool, root, blocked_repo, "private", false,
+    )
+    let workflow =
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  build:
+      #|    runs-on: [self-hosted, linux]
+      #|    steps:
+      #|      - id: check
+      #|        env:
+      #|          SEL_VAR: ${{ secrets.SCOPED_ORG_SECRET }}
+      #|        run: echo "$SEL_VAR"
+    for r in [allowed_repo, blocked_repo] {
+      let sha = @test_support.workflow_commit(r.git_dir(root), workflow)
+      ignore(
+        @gitops.merge_git(r.git_dir(root), [
+          "update-ref", "refs/heads/master", sha,
+        ]),
+      )
+    }
+    // Create selected-repo, branch- and workflow-scoped org secret
+    let saved = @runtime.save_org_secret(
+      pool,
+      alice,
+      org,
+      "SCOPED_ORG_SECRET",
+      Some("scoped-secret-value"),
+      0L,
+      visibility="selected",
+      repositories=["allowed"],
+      branch="pipeline",
+      workflow_path=".github/workflows/build.yml",
+    )
+    assert_eq(saved.visibility, "selected")
+    assert_eq(saved.repositories, ["allowed"])
+    assert_eq(saved.branch, "pipeline")
+    assert_eq(saved.workflow_path, ".github/workflows/build.yml")
+    // Newly created repository must NOT automatically enter the selected whitelist
+    let newer_repo : @domain.RepoId = { owner: "acme-pol", name: "newer", }
+    @repository.create_managed_repository(
+      pool, root, newer_repo, "private", false,
+    )
+    ignore(@test_support.workflow_commit(newer_repo.git_dir(root), workflow))
+    // Blocked repo and newer repo are rejected on matching branch/workflow
+    for denied in [blocked_repo, newer_repo] {
+      try
+        ignore(
+          create_run(
+            pool, root, alice, denied, "pipeline", ".github/workflows/build.yml",
+          ),
+        )
+      catch {
+        @domain.BadRequest(_) | @domain.Forbidden(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("unlisted repo \{denied.name} accessed selected org secret")
+      }
+    }
+    // Allowed repo on wrong branch ("master" != "pipeline") is rejected
+    try
+      ignore(
+        create_run(
+          pool, root, alice, allowed_repo, "master", ".github/workflows/build.yml",
+        ),
+      )
+    catch {
+      @domain.BadRequest(_) | @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("wrong branch accessed branch-restricted org secret")
+    }
+    // Allowed repo on matching branch & workflow succeeds and injects exact value
+    let _run = create_run(
+      pool, root, alice, allowed_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let coordinator = test_services(pool)
+    ignore(
+      coordinator.runtime.create_provider(
+        admin,
+        "org-pol-runner",
+        provider_secret,
+        ["self-hosted", "linux"],
+        [allowed_repo],
+      ),
+    )
+    let assigned = coordinator.runtime
+      .claim(provider_secret, claim_request())
+      .unwrap()
+    let attempt_id = @runtime.parse_attempt_id(assigned.attempt_id)
+    let request : @protocol.SecretRequest = {
+      version: 1,
+      execution_id: "d".repeat(32),
+      step_id: "check",
+    }
+    ignore(
+      coordinator.runtime.start(
+        attempt_id,
+        attempt_secret,
+        1,
+        execution_id=request.execution_id,
+      ),
+    )
+    ignore(
+      coordinator.runtime.update_step(attempt_id, attempt_secret, {
+        version: 1,
+        step_id: "check",
+        report: Running,
+      }),
+    )
+    let delivered = coordinator.runtime.step_secrets(
+      attempt_id, attempt_secret, request,
+    )
+    assert_eq(delivered.env.get("SEL_VAR"), Some("scoped-secret-value"))
+    // Metadata-only policy update (value=None) preserves secret value and expands whitelist
+    let updated = @runtime.save_org_secret(
+      pool,
+      alice,
+      org,
+      "SCOPED_ORG_SECRET",
+      None,
+      saved.version,
+      visibility="selected",
+      repositories=["allowed", "newer"],
+      branch="pipeline",
+      workflow_path=".github/workflows/build.yml",
+    )
+    assert_eq(updated.repositories, ["allowed", "newer"])
+    // Now newer_repo can run cleanly
+    ignore(
+      create_run(
+        pool, root, alice, newer_repo, "pipeline", ".github/workflows/build.yml",
+      ),
+    )
+  })
+}

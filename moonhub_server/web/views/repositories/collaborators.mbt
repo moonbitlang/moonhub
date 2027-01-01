@@ -2,6 +2,16 @@
 pub let collaborators_module : @moonback.Module = Module(ctx => {
   let assets = ctx.require(@web_context.asset_paths_key)
   let pool = ctx.require(@web_context.config_db_pool)
+  ctx.get("/:owner/:repo/settings/access", async fn(req, res) {
+    let _ = @web_context.require_current_user(req)
+    let repo = @web_context.repo_param(req)
+    res.send_void(
+      status=308,
+      headers=@web_context.private_page_headers(
+        location="\{@web_ui.repo_link(repo)}/settings/collaborators",
+      ),
+    )
+  })
   ctx.get("/:owner/:repo/settings/collaborators", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let repo = @web_context.repo_param(req)
@@ -9,6 +19,7 @@ pub let collaborators_module : @moonback.Module = Module(ctx => {
     let collaborators = @repository.list_repository_collaborators(
       pool, actor, repo,
     )
+    let org_teams = @identity.list_repository_org_teams(pool, scope.id)
     let notice = match req.query().get("notice") {
       Some("saved") => Some("Collaborator access saved.")
       Some("removed") => Some("Collaborator removed.")
@@ -21,6 +32,7 @@ pub let collaborators_module : @moonback.Module = Module(ctx => {
         repo,
         collaborators,
         @web_context.request_form_token(req, "collaborators:\{scope.id}"),
+        org_teams~,
         notice~,
       ),
       headers=@web_context.private_page_headers(),
@@ -50,6 +62,7 @@ pub let collaborators_module : @moonback.Module = Module(ctx => {
       let collaborators = @repository.list_repository_collaborators(
         pool, actor, repo,
       )
+      let org_teams = @identity.list_repository_org_teams(pool, scope.id)
       res.send_html(
         render_collaborators(
           assets,
@@ -57,6 +70,7 @@ pub let collaborators_module : @moonback.Module = Module(ctx => {
           repo,
           collaborators,
           @web_context.request_form_token(req, token_scope),
+          org_teams~,
           username~,
           role~,
           error=Some(message),

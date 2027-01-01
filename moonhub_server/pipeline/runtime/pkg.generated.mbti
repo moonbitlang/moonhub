@@ -77,9 +77,11 @@ pub async fn save_dependency_grant(@database.Database, @moonhub_domain.CurrentUs
 
 pub async fn save_deployment_value(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
 
+pub async fn save_org_secret(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, String?, Int64, visibility? : String, repositories? : Array[String], branch? : String, workflow_path? : String) -> @hackwaly/moonhub_server/database/runtime.TeamSecret
+
 pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> @hackwaly/moonhub_server/database/runtime.RepositorySecret
 
-pub async fn save_team_secret(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, String, Int64) -> @hackwaly/moonhub_server/database/runtime.TeamSecret
+pub async fn save_team_secret(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, String, Int64, visibility? : String, repositories? : Array[String], branch? : String, workflow_path? : String) -> @hackwaly/moonhub_server/database/runtime.TeamSecret
 
 pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> @v1.Variable
 
