@@ -434,6 +434,12 @@ async test "ASG sees the next run after workflow concurrency is released" {
         ignore(@db_test.clear_admission(pool, next.id))
       }
       let restarted = test_services(pool)
+      // Provider sync does not run global scheduling; background reconciliation recovers missed handoffs.
+      assert_eq(
+        restarted.runtime.sync_provider("9".repeat(64), sync).queued_jobs,
+        0,
+      )
+      restarted.runtime.reconcile_runs()
       assert_eq(
         restarted.runtime.sync_provider("9".repeat(64), sync).queued_jobs,
         1,
@@ -523,8 +529,11 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
           create_run(pool, root, actor, protocol_repo, "pipeline", path),
         )
       }
-      // No concurrency slots. Only page reconciliation can make these jobs ready.
+      // No concurrency slots. Only background page reconciliation makes these jobs ready.
       ignore(@db_test.wait_for_later_runs(pool, targets[0].id))
+      // Polling claim alone must not run global page reconciliation.
+      assert_true(c.runtime.claim(provider_secret, claim_request()) is None)
+      c.runtime.reconcile_runs()
       assert_eq(
         c.runtime.claim(provider_secret, claim_request()).unwrap().run_id,
         targets[0].id.to_string(),
@@ -545,7 +554,7 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
         ignore(@db_test.wait_for_two_runs(pool, first.id, arrival.id))
       }
       let restarted = test_services(pool, clock=() => clock.val)
-      // The provider is still busy, but its poll advances the next page.
+      // A busy provider poll does not advance unrelated runs; reconciliation does.
       assert_true(
         restarted.runtime.claim(
           provider_secret,
@@ -553,6 +562,13 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
         )
         is None,
       )
+      for run in targets[1:] {
+        assert_true(
+          @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
+          is Waiting,
+        )
+      }
+      restarted.runtime.reconcile_runs()
       for run in targets[1:] {
         assert_true(
           @runtime.list_jobs(pool, actor, protocol_repo, run.number)[0].state
@@ -566,12 +582,7 @@ async test "PostgreSQL rotates past 99, 100 and 101 older runs across repositori
         )
       }
       ignore(create_run(pool, root, actor, other, "pipeline", path))
-      ignore(
-        c.runtime.claim(
-          provider_secret,
-          claim_request(id="3", secret="d".repeat(64)),
-        ),
-      )
+      c.runtime.reconcile_runs()
       assert_true(
         @runtime.list_jobs(pool, actor, protocol_repo, first.number)[0].state
         is Queued,

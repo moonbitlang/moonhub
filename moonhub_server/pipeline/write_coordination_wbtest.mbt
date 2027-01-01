@@ -390,6 +390,17 @@ async test "PostgreSQL rejected runner polls leave scheduling and expired leases
       }
     }
     assert_eq(@db_test.scheduling_state(pool), before)
+    // Valid provider sync and claim polls must also leave expired leases and
+    // global reconciliation to the background lease worker.
+    ignore(c.runtime.sync_provider(controller, sync))
+    assert_true(
+      c.runtime.claim(
+        provider_secret,
+        claim_request(id="2", secret="9".repeat(64)),
+      )
+      is None,
+    )
+    assert_eq(@db_test.scheduling_state(pool), before)
     c.runtime.revoke_provider(admin, managed.id)
     for token in [controller, worker] {
       try c.runtime.claim(token, claim) catch {
@@ -406,12 +417,8 @@ async test "PostgreSQL rejected runner polls leave scheduling and expired leases
       _ => fail("revoked sync accepted")
     }
     assert_eq(@db_test.scheduling_state(pool), before)
-    ignore(
-      c.runtime.claim(
-        provider_secret,
-        claim_request(id="2", secret="9".repeat(64)),
-      ),
-    )
+    assert_eq(c.runtime.expire_attempts(), 1)
+    c.runtime.reconcile_runs()
     assert_true(@db_test.scheduling_state(pool) is (0L, _, 0L))
   })
 }
@@ -462,6 +469,8 @@ async test "PostgreSQL deployment commits survive scheduling failure but roll ba
       }),
     )
     ignore(c.runtime.claim(provider_secret, claim_request()))
+    assert_true(@db_test.scheduling_state(pool) is (1L, _, _))
+    c.runtime.reconcile_runs()
     assert_true(@db_test.scheduling_state(pool) is (0L, _, _))
   })
 }
