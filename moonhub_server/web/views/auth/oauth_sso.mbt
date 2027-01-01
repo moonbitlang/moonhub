@@ -101,6 +101,33 @@ fn extract_oauth_bearer(req : @moonback.Request) -> String? {
 }
 
 ///|
+fn oauth_redirect_csp_origin(uri : String) -> String? {
+  guard @identity.valid_oauth_redirect_uri(uri) else { return None }
+  guard !uri
+    .iter()
+    .any(ch => ch == ';' || ch == ',' || ch == '\'' || ch == '"' || ch == '@') else {
+    return None
+  }
+  let scheme_len = if uri.has_prefix("https://") {
+    8
+  } else if uri.has_prefix("http://") {
+    7
+  } else {
+    return None
+  }
+  let mut end = uri.length()
+  for i in scheme_len..<uri.length() {
+    let ch = uri[i].to_int()
+    if ch == '/'.to_int() || ch == '?'.to_int() || ch == '#'.to_int() {
+      end = i
+      break
+    }
+  }
+  guard end > scheme_len else { return None }
+  Some(uri[:end].to_owned())
+}
+
+///|
 fn oauth_redirect_with_params(
   redirect_uri : String,
   pairs : Array[(String, String)],
@@ -174,7 +201,7 @@ fn render_oauth_authorize_consent(
         }
       }
       b <+
-        "</ul><form method=\"post\" action=\"/-/oauth/authorize\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"response_type\" value=\"code\"><input type=\"hidden\" name=\"client_id\" value=\"\{challenge.client_id}\"><input type=\"hidden\" name=\"redirect_uri\" value=\"\{challenge.redirect_uri}\"><input type=\"hidden\" name=\"scope\" value=\"\{challenge.scope}\"><input type=\"hidden\" name=\"state\" value=\"\{challenge.state}\"><input type=\"hidden\" name=\"code_challenge\" value=\"\{challenge.code_challenge}\"><input type=\"hidden\" name=\"code_challenge_method\" value=\"S256\">"
+        "</ul><form method=\"post\" action=\"/-/oauth/authorize\" data-native-navigation><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"response_type\" value=\"code\"><input type=\"hidden\" name=\"client_id\" value=\"\{challenge.client_id}\"><input type=\"hidden\" name=\"redirect_uri\" value=\"\{challenge.redirect_uri}\"><input type=\"hidden\" name=\"scope\" value=\"\{challenge.scope}\"><input type=\"hidden\" name=\"state\" value=\"\{challenge.state}\"><input type=\"hidden\" name=\"code_challenge\" value=\"\{challenge.code_challenge}\"><input type=\"hidden\" name=\"code_challenge_method\" value=\"S256\">"
       if challenge.nonce is Some(nonce) {
         b <+ "<input type=\"hidden\" name=\"nonce\" value=\"\{nonce}\">"
       }
@@ -332,7 +359,10 @@ fn register_oauth_sso_routes(
     let csrf = @web_context.request_form_token(req, OAUTH_AUTHORIZE_CSRF_SCOPE)
     res.send_html(
       render_oauth_authorize_consent(assets, user, csrf, challenge),
-      headers=@web_context.private_page_headers(),
+      headers=@web_context.private_page_headers(
+        form_action?=oauth_redirect_csp_origin(challenge.redirect_uri),
+        document_reload=true,
+      ),
     )
   })
 

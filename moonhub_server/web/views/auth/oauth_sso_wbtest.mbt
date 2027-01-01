@@ -142,6 +142,24 @@ async test "RFC 0007 P1 OAuth2 Authorization Code + PKCE S256 + userinfo + separ
     assert_eq(consent_res.code, 200)
     assert_true(consent_html.contains("MoonChat"))
     assert_true(consent_html.contains("teams:read"))
+    assert_true(
+      consent_html.contains(
+        "action=\"/-/oauth/authorize\" data-native-navigation",
+      ),
+    )
+    assert_eq(consent_res.headers.get("x-moonhub-document-reload"), Some("1"))
+    assert_eq(
+      consent_res.headers.get("content-security-policy"),
+      Some(
+        "frame-ancestors 'none'; form-action 'self' http://127.0.0.1:4100; base-uri 'none'",
+      ),
+    )
+    assert_eq(
+      oauth_redirect_csp_origin("https://app.example.com:8443/cb?x=1"),
+      Some("https://app.example.com:8443"),
+    )
+    assert_eq(oauth_redirect_csp_origin("https://app.example/*"), None)
+    assert_eq(oauth_redirect_csp_origin("https://app.example;evil/cb"), None)
     let csrf = @http_test.extract_attr(
       consent_html, "name=\"csrf_token\"", "value=\"",
     )

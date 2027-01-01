@@ -27,13 +27,15 @@ async test "organization settings UI manages profile, secrets, webhooks, and emp
     assert_eq(owner_page.code, 200)
     assert_true(owner_body.contains("id=\"team-settings\""))
     assert_true(owner_body.contains("/acme-ui?tab=settings"))
+    assert_true(owner_body.contains("Save organization settings"))
+    assert_false(owner_body.contains("Save display name"))
     assert_true(owner_body.contains("Delete organization"))
     // Missing CSRF is rejected on settings routes
     let (no_csrf, _) = @http_test.http_post_path_with_cookie(
       port, "/acme-ui/-/settings/profile", "display_name=Blocked", alice,
     )
     assert_eq(no_csrf.code, 403)
-    // Rename display name
+    // Rename display name only
     let profile_csrf = @web_context.form_csrf_token(
       alice.value,
       "org-settings-profile:\{team.id}",
@@ -46,8 +48,92 @@ async test "organization settings UI manages profile, secrets, webhooks, and emp
     )
     assert_eq(renamed.code, 303)
     assert_eq(
+      renamed.headers.get("location"),
+      Some("/acme-ui?tab=settings&notice=profile-updated"),
+    )
+    let (after_rename, after_rename_body) = @http_test.http_get_path_with_cookie(
+      port, "/acme-ui?tab=settings&notice=profile-updated", alice,
+    )
+    assert_eq(after_rename.code, 200)
+    assert_true(
+      after_rename_body.contains("Organization display name updated."),
+    )
+    assert_eq(
       @identity.get_team_by_name_key(pool, "acme-ui").unwrap().display_name,
       "Acme Renamed",
+    )
+    // Permission-only update reports the saved permission without claiming a rename
+    let (perm_only, _) = @http_test.http_post_path_with_cookie(
+      port,
+      "/acme-ui/-/settings/profile",
+      "csrf_token=\{profile_csrf}&display_name=Acme+Renamed&default_repo_permission=none",
+      alice,
+    )
+    assert_eq(perm_only.code, 303)
+    assert_eq(
+      perm_only.headers.get("location"),
+      Some("/acme-ui?tab=settings&notice=permission-updated"),
+    )
+    let (after_perm, after_perm_body) = @http_test.http_get_path_with_cookie(
+      port, "/acme-ui?tab=settings&notice=permission-updated", alice,
+    )
+    assert_eq(after_perm.code, 200)
+    assert_true(
+      after_perm_body.contains(
+        "Default repository permission updated to No access (team grants only).",
+      ),
+    )
+    assert_false(after_perm_body.contains("Organization display name updated."))
+    assert_eq(
+      @identity.get_team_by_name_key(pool, "acme-ui").unwrap().default_repo_permission,
+      "none",
+    )
+    // Combined update reports both changes
+    let (both_updated, _) = @http_test.http_post_path_with_cookie(
+      port,
+      "/acme-ui/-/settings/profile",
+      "csrf_token=\{profile_csrf}&display_name=Acme+Combined&default_repo_permission=read",
+      alice,
+    )
+    assert_eq(both_updated.code, 303)
+    assert_eq(
+      both_updated.headers.get("location"),
+      Some("/acme-ui?tab=settings&notice=settings-updated"),
+    )
+    let (after_both, after_both_body) = @http_test.http_get_path_with_cookie(
+      port, "/acme-ui?tab=settings&notice=settings-updated", alice,
+    )
+    assert_eq(after_both.code, 200)
+    assert_true(
+      after_both_body.contains(
+        "Organization display name and default repository permission (Read) updated.",
+      ),
+    )
+    // Unchanged submit reports generic saved notice
+    let (unchanged, _) = @http_test.http_post_path_with_cookie(
+      port,
+      "/acme-ui/-/settings/profile",
+      "csrf_token=\{profile_csrf}&display_name=Acme+Combined&default_repo_permission=read",
+      alice,
+    )
+    assert_eq(unchanged.code, 303)
+    assert_eq(
+      unchanged.headers.get("location"),
+      Some("/acme-ui?tab=settings&notice=settings-saved"),
+    )
+    let (after_unchanged, after_unchanged_body) = @http_test.http_get_path_with_cookie(
+      port, "/acme-ui?tab=settings&notice=settings-saved", alice,
+    )
+    assert_eq(after_unchanged.code, 200)
+    assert_true(after_unchanged_body.contains("Organization settings saved."))
+    // Restore original permission so subsequent checks run cleanly
+    ignore(
+      @http_test.http_post_path_with_cookie(
+        port,
+        "/acme-ui/-/settings/profile",
+        "csrf_token=\{profile_csrf}&display_name=Acme+Renamed&default_repo_permission=write",
+        alice,
+      ),
     )
     // Create and delete org secret without leaking secret value
     let secrets_csrf = @web_context.form_csrf_token(

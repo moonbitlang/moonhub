@@ -116,6 +116,15 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
           Some("team-created") => Some("Team created.")
           Some("team-deleted") => Some("Team deleted.")
           Some("profile-updated") => Some("Organization display name updated.")
+          Some("permission-updated") =>
+            Some(
+              "Default repository permission updated to \{org_default_repo_permission_label(team.default_repo_permission)}.",
+            )
+          Some("settings-updated") =>
+            Some(
+              "Organization display name and default repository permission (\{org_default_repo_permission_label(team.default_repo_permission)}) updated.",
+            )
+          Some("settings-saved") => Some("Organization settings saved.")
           Some("secret-saved") => Some("Organization secret saved.")
           Some("secret-deleted") => Some("Organization secret deleted.")
           Some("webhook-created") => Some("Organization webhook created.")

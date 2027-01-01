@@ -107,7 +107,7 @@ pub let pipeline_results_key : @moonback.TypedKey[@results.Service]
 
 pub fn positive_resource_number(String) -> Int64 raise
 
-pub fn private_page_headers(location? : String, refresh? : Bool) -> @moonback.Headers
+pub fn private_page_headers(location? : String, refresh? : Bool, form_action? : String, document_reload? : Bool) -> @moonback.Headers
 
 pub async fn protected_form(@moonback.Request, String, limit? : Int32) -> Map[String, String]
 

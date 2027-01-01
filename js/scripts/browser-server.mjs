@@ -348,6 +348,12 @@ try {
       {step_id:'second',summary:'## Second summary\nAll done',annotations:[{severity:'notice',message:'completed successfully',title:'',file:'',line:0,end_line:0,column:0,end_column:0}]}
     ]};
     db.query('INSERT INTO pipeline_attempt_report(attempt_id,revision,payload_hash,content_json) VALUES($1,1,$2,$3)', [reportAttempt,'browser-fixture',JSON.stringify(report)]);
+    const oauthCallbackPort = process.env.MOONHUB_OAUTH_CALLBACK_PORT ?? '18093';
+    db.query(
+      `INSERT INTO oauth_client (client_id, name, client_type, client_secret_hash, allowed_grants, max_scopes, redirect_uris, enabled)
+       VALUES ($1, $2, 'public', NULL, 'authorization_code', 'openid,profile,teams:read', $3, TRUE)`,
+      ['browser-oauth-client', 'Browser OAuth App', `http://127.0.0.1:${oauthCallbackPort}/callback`],
+    );
   }
   try {
     db.seedNumberedRows(seedBrowserData);
