@@ -343,8 +343,36 @@ export function mountShell(signal: AbortSignal) {
   for (const form of document.querySelectorAll<HTMLFormElement>('[data-branch-comparison]')) {
     const source = form.querySelector<HTMLSelectElement>('[name=source]')!, target = form.querySelector<HTMLSelectElement>('[name=target]')!;
     const warning = form.querySelector<HTMLElement>('[data-branch-warning]')!;
-    const validate = () => { const invalid = source.value === target.value; source.setCustomValidity(invalid ? 'Choose different source and target branches.' : ''); warning.hidden = !invalid; };
-    source.addEventListener('change', validate, { signal }); target.addEventListener('change', validate, { signal }); validate();
+    const previewUrl = form.dataset.previewUrl;
+    const preview = document.getElementById('mr-branch-preview');
+    let previewAbort: AbortController | null = null;
+    const refreshPreview = () => {
+      if (!previewUrl || !preview) return;
+      previewAbort?.abort();
+      if (source.value === target.value) {
+        preview.innerHTML = '<section class="mr-preview-panel" aria-label="Branch changes preview"><div class="mr-preview-header"><h2>Preview changes</h2></div><p class="muted">Choose different source and target branches to preview changes.</p></section>';
+        return;
+      }
+      const controller = new AbortController();
+      previewAbort = controller;
+      const params = new URLSearchParams({ target: target.value, source: source.value });
+      fetch(`${previewUrl}?${params.toString()}`, { signal: controller.signal, credentials: 'same-origin' })
+        .then(res => res.ok ? res.text() : null)
+        .then(html => {
+          if (html !== null && !controller.signal.aborted) preview.innerHTML = html;
+        })
+        .catch(() => {});
+    };
+    const validate = (reload: boolean) => {
+      const invalid = source.value === target.value;
+      source.setCustomValidity(invalid ? 'Choose different source and target branches.' : '');
+      warning.hidden = !invalid;
+      if (reload) refreshPreview();
+    };
+    source.addEventListener('change', () => validate(true), { signal });
+    target.addEventListener('change', () => validate(true), { signal });
+    signal.addEventListener('abort', () => previewAbort?.abort());
+    validate(false);
   }
   mountDraftForms(signal);
   mountReviewDialog(signal);

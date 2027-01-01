@@ -214,9 +214,28 @@ fn render_merge_list(
   contributor : Bool,
   manager : Bool,
   _clone : String?,
+  author_filter~ : String = "",
+  reviewer_filter~ : String = "",
+  target_filter~ : String = "",
+  filter_options~ : @collaboration.MergeFilterOptions,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/merge-requests"
   let filters = "&q=\{@web_context.url_escape_path(query)}&mine=\{mine}" +
+    (if !author_filter.is_empty() {
+      "&author=\{@web_context.url_escape_path(author_filter)}"
+    } else {
+      ""
+    }) +
+    (if !reviewer_filter.is_empty() {
+      "&reviewer=\{@web_context.url_escape_path(reviewer_filter)}"
+    } else {
+      ""
+    }) +
+    (if !target_filter.is_empty() {
+      "&target=\{@web_context.url_escape_path(target_filter)}"
+    } else {
+      ""
+    }) +
     (if sort == "updated" { "&sort=updated" } else { "" })
   @web_ui.layout(
     "Pull requests",
@@ -254,6 +273,54 @@ fn render_merge_list(
           b <+ " selected"
         }
         b <+ ">\{label}</option>"
+      }
+      b <+
+        "</select></label><label class=\"field\"><span>Author</span><select name=\"author\"><option value=\"\">Any author</option>"
+      if !author_filter.is_empty() &&
+        !filter_options.authors
+        .iter()
+        .any(u => u.name_key.to_lower() == author_filter.to_lower()) {
+        b <+
+          "<option value=\"\{author_filter}\" selected>@\{author_filter}</option>"
+      }
+      for option in filter_options.authors {
+        b <+ "<option value=\"\{option.name_key}\""
+        if option.name_key.to_lower() == author_filter.to_lower() &&
+          !author_filter.is_empty() {
+          b <+ " selected"
+        }
+        b <+ ">\{option.display_name} (@\{option.name_key})</option>"
+      }
+      b <+
+        "</select></label><label class=\"field\"><span>Reviewer</span><select name=\"reviewer\"><option value=\"\">Any reviewer</option>"
+      if !reviewer_filter.is_empty() &&
+        !filter_options.reviewers
+        .iter()
+        .any(u => u.name_key.to_lower() == reviewer_filter.to_lower()) {
+        b <+
+          "<option value=\"\{reviewer_filter}\" selected>@\{reviewer_filter}</option>"
+      }
+      for option in filter_options.reviewers {
+        b <+ "<option value=\"\{option.name_key}\""
+        if option.name_key.to_lower() == reviewer_filter.to_lower() &&
+          !reviewer_filter.is_empty() {
+          b <+ " selected"
+        }
+        b <+ ">\{option.display_name} (@\{option.name_key})</option>"
+      }
+      b <+
+        "</select></label><label class=\"field\"><span>Base branch</span><select name=\"target\"><option value=\"\">Any base branch</option>"
+      if !target_filter.is_empty() &&
+        !filter_options.targets.contains(target_filter) {
+        b <+
+          "<option value=\"\{target_filter}\" selected>\{target_filter}</option>"
+      }
+      for branch in filter_options.targets {
+        b <+ "<option value=\"\{branch}\""
+        if branch == target_filter {
+          b <+ " selected"
+        }
+        b <+ ">\{branch}</option>"
       }
       b <+
         "</select></label><label class=\"field\"><span>Sort</span><select name=\"sort\">"
@@ -321,6 +388,77 @@ fn render_merge_list(
 }
 
 ///|
+priv struct BranchPreview {
+  target : String
+  source : String
+  commit_count : Int64
+  commits : Array[@gitops.RevisionCommitInfo]
+  files_count : Int32?
+  diff_totals : (Int64, Int64)?
+  patch : String
+  truncated : Bool
+  error : String?
+}
+
+///|
+fn render_branch_preview(
+  repo_link : String,
+  preview : BranchPreview,
+) -> @moonback.Html {
+  Html(b => {
+    b <+
+      "<section class=\"mr-preview-panel\" aria-label=\"Branch changes preview\"><div class=\"mr-preview-header\"><h2>Preview changes</h2>"
+    if preview.error is None {
+      b <+
+        "<div class=\"mr-preview-summary\"><span class=\"muted\">\{preview.commit_count.to_string()} \{if preview.commit_count == 1L { "commit" } else { "commits" }}</span>"
+      if preview.files_count is Some(files) {
+        b <+
+          " · <span class=\"muted\">\{files.to_string()} \{if files == 1 { "file" } else { "files" }} changed</span>"
+      }
+      if preview.diff_totals is Some((added, removed)) {
+        b <+
+          " <span class=\"workspace-stats\" aria-label=\"\{added.to_string()} lines added, \{removed.to_string()} lines removed\"><span class=\"additions\">+\{added.to_string()}</span> <span class=\"deletions\">−\{removed.to_string()}</span></span>"
+      }
+      b <+ "</div>"
+    }
+    b <+ "</div>"
+    if preview.error is Some(message) {
+      b <+ "<p class=\"muted\">\{message}</p>"
+    } else if preview.commit_count == 0L && preview.patch.is_empty() {
+      b <+
+        "<p class=\"muted\">There are no commits or file changes between <code>\{preview.target}</code> and <code>\{preview.source}</code>.</p>"
+    } else {
+      if !preview.commits.is_empty() {
+        b <+ "<h3>Commits</h3><ul class=\"mr-preview-commits compact-records\">"
+        for i, commit in preview.commits {
+          if i < 50 {
+            b <+
+              "<li><a href=\"\{repo_link}/commits/\{commit.hash}\"><code>\{short_sha(commit.hash)}</code></a> <span>\{commit_subject_preview(commit.subject)}</span> <span class=\"muted\">\{commit.author}</span></li>"
+          }
+        }
+        b <+ "</ul>"
+        if preview.commit_count > 50L {
+          b <+
+            "<p class=\"muted\">Showing first 50 of \{preview.commit_count.to_string()} commits.</p>"
+        }
+      }
+      b <+ "<h3>Files changed</h3>"
+      if preview.truncated {
+        b <+
+          "<p class=\"settings-notice\" role=\"status\">Diff preview is truncated because the comparison exceeds 512 KiB. Full changes will be available after creating the pull request.</p>"
+      }
+      if preview.patch.is_empty() {
+        b <+ "<p class=\"muted\">No file changes between these branches.</p>"
+      } else {
+        b <+
+          "<moonhub-commit-diff><pre data-patch>\{preview.patch}</pre></moonhub-commit-diff>"
+      }
+    }
+    b <+ "</section>"
+  })
+}
+
+///|
 fn render_merge_new(
   assets : Map[String, String],
   user : @domain.CurrentUser,
@@ -331,6 +469,7 @@ fn render_merge_new(
   form : Map[String, String],
   error : String?,
   manager~ : Bool = false,
+  preview~ : BranchPreview? = None,
 ) -> @moonback.Html {
   let default_branch = if branches.contains(default_branch) {
     default_branch
@@ -356,7 +495,7 @@ fn render_merge_new(
           "<p class=\"muted\">This repository needs two branches with commits.</p>"
       } else {
         b <+
-          "<form class=\"form-stack mr-form repository-form\" method=\"post\" action=\"\{base}\" data-branch-comparison><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><div class=\"mr-branch-fields\">"
+          "<form class=\"form-stack mr-form repository-form\" method=\"post\" action=\"\{base}\" data-branch-comparison data-preview-url=\"\{base}/preview\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><div class=\"mr-branch-fields\">"
         for field in ["target", "source"] {
           let selected = form
             .get(field)
@@ -392,8 +531,16 @@ fn render_merge_new(
         }
         b <+
           ">Draft pull request</option></select></label><div class=\"mr-actions\"><button type=\"submit\">Create pull request</button><a href=\"\{base}\">Cancel</a></div></form>"
+        b <+
+          "<div id=\"mr-branch-preview\" class=\"mr-branch-preview\" aria-live=\"polite\">"
+        if preview is Some(preview) {
+          b <+
+            "\{render_branch_preview(@web_ui.repo_link(scope.repo), preview)}"
+        }
+        b <+ "</div>"
       }
     }),
+    head_end=@web_assets.repository_assets_head(assets),
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(
       scope.repo,
