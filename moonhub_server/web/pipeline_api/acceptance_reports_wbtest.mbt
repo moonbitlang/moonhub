@@ -235,7 +235,10 @@ async test "acceptance report PUT enforces RFC 0004 validation, artifact ownersh
     assert_eq(retry_code, 200)
 
     // Different content for same (attempt_id, suite) -> 409 Conflict.
-    let conflict_body = office_body.replace(old="124", new="100")
+    let conflict_body = office_body.replace(
+      old="\"value\":124",
+      new="\"value\":100",
+    )
     let (conflict_code, _) = put_acceptance_report(
       port,
       a.attempt_id,
