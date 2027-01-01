@@ -23,36 +23,122 @@ priv suberror GitHttpError {
 }
 
 ///|
-pub let git_http_module : @moonback.Module = Module(ctx => {
-  let pool = ctx.require(@web_context.config_db_pool)
-  let root = ctx.require(@web_context.config_root)
-  let binary = ctx.require(@web_context.git_hook_binary_key)
-  let cas_service = ctx
-    .resolve(@web_context.cas_service_key)
-    .unwrap_or_else(() => @cas.Service::new(pool, root))
-  let configured_origin = ctx
-    .config()
-    .get_custom(@web_context.git_https_origin_key)
-    .unwrap_or(None)
-  let reads = @async.Semaphore(8)
-  let writes = @async.Semaphore(4)
-  let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
-  let source = "/-/ci-source/:attempt/:owner/:repo"
-  ctx.get(source + "/info/refs", (req, res) => {
-    serve_source_git(coordinator, root, reads, req, res, true)
-  })
-  ctx.post(source + "/git-upload-pack", (req, res) => {
-    serve_source_git(coordinator, root, reads, req, res, false)
-  })
-  for service in [UploadPack, ReceivePack] {
-    ctx.post("/:owner/:repo/git-" + service.command(), (req, res) => {
-      serve(pool, root, binary, reads, writes, req, res, Some(service))
-    })
+priv struct TransferConfig {
+  staging_slots : Int32
+  read_slots : Int32
+  write_slots : Int32
+  chunk_timeout_ms : Int32
+  receive_timeout_ms : Int32
+  upload_timeout_ms : Int32
+}
+
+///|
+fn parse_slot_limit(
+  raw : String?,
+  default_value : Int32,
+  min_value : Int32,
+  max_value : Int32,
+) -> Int32 {
+  match raw {
+    Some(text) => {
+      let trimmed = text.trim()
+      if trimmed.is_empty() {
+        default_value
+      } else {
+        let parsed = Some(@string.parse_int(trimmed)) catch { _ => None }
+        match parsed {
+          Some(value) if value < min_value => min_value
+          Some(value) if value > max_value => max_value
+          Some(value) => value
+          None => default_value
+        }
+      }
+    }
+    None => default_value
   }
-  ctx.get("/:owner/:repo/info/refs", (req, res) => {
-    serve(pool, root, binary, reads, writes, req, res, None)
+}
+
+///|
+fn default_transfer_config() -> TransferConfig {
+  {
+    staging_slots: parse_slot_limit(
+      @env.get_env_var("MOONHUB_GIT_HTTP_STAGING_SLOTS"),
+      16,
+      1,
+      64,
+    ),
+    read_slots: parse_slot_limit(
+      @env.get_env_var("MOONHUB_GIT_HTTP_READ_SLOTS"),
+      8,
+      1,
+      32,
+    ),
+    write_slots: parse_slot_limit(
+      @env.get_env_var("MOONHUB_GIT_HTTP_WRITE_SLOTS"),
+      4,
+      1,
+      16,
+    ),
+    chunk_timeout_ms: 30000,
+    receive_timeout_ms: 600000,
+    upload_timeout_ms: 30000,
+  }
+}
+
+///|
+fn git_http_module_with_config(config : TransferConfig) -> @moonback.Module {
+  Module(ctx => {
+    let pool = ctx.require(@web_context.config_db_pool)
+    let root = ctx.require(@web_context.config_root)
+    let binary = ctx.require(@web_context.git_hook_binary_key)
+    let cas_service = ctx
+      .resolve(@web_context.cas_service_key)
+      .unwrap_or_else(() => @cas.Service::new(pool, root))
+    let configured_origin = ctx
+      .config()
+      .get_custom(@web_context.git_https_origin_key)
+      .unwrap_or(None)
+    let staging = @async.Semaphore(config.staging_slots)
+    let reads = @async.Semaphore(config.read_slots)
+    let writes = @async.Semaphore(config.write_slots)
+    let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
+    let source = "/-/ci-source/:attempt/:owner/:repo"
+    ctx.get(source + "/info/refs", (req, res) => {
+      serve_source_git(
+        coordinator, root, staging, reads, config, req, res, true,
+      )
+    })
+    ctx.post(source + "/git-upload-pack", (req, res) => {
+      serve_source_git(
+        coordinator, root, staging, reads, config, req, res, false,
+      )
+    })
+    for service in [UploadPack, ReceivePack] {
+      ctx.post("/:owner/:repo/git-" + service.command(), (req, res) => {
+        serve(
+          pool,
+          root,
+          binary,
+          staging,
+          reads,
+          writes,
+          config,
+          req,
+          res,
+          Some(service),
+        )
+      })
+    }
+    ctx.get("/:owner/:repo/info/refs", (req, res) => {
+      serve(pool, root, binary, staging, reads, writes, config, req, res, None)
+    })
+    install_lfs_routes(ctx, pool, cas_service, configured_origin, reads, writes)
   })
-  install_lfs_routes(ctx, pool, cas_service, configured_origin, reads, writes)
+}
+
+///|
+pub let git_http_module : @moonback.Module = Module(ctx => {
+  ctx.use_(git_http_module_with_config(default_transfer_config()))
 })
 
 ///|
@@ -60,8 +146,10 @@ async fn serve(
   pool : @database.Database,
   root : String,
   binary : String,
+  staging : @async.Semaphore,
   reads : @async.Semaphore,
   writes : @async.Semaphore,
+  config : TransferConfig,
   req : @moonback.Request,
   res : @moonback.Responder,
   rpc : Service?,
@@ -105,13 +193,6 @@ async fn serve(
         raise @domain.NotFound(message="repository has changed")
       }
     }
-    let slots = if service is ReceivePack && !advertisement {
-      writes
-    } else {
-      reads
-    }
-    guard slots.try_acquire() else { raise TransferCapacity }
-    defer slots.release()
     let protocol = if service is UploadPack {
       requested_version(req.headers.get("Git-Protocol"))
     } else {
@@ -127,6 +208,8 @@ async fn serve(
       writer
     }
     if advertisement {
+      guard reads.try_acquire() else { raise TransferCapacity }
+      defer reads.release()
       read_exchange(
         pool,
         root,
@@ -139,11 +222,25 @@ async fn serve(
         respond,
       )
     } else {
+      // Bound request-body staging separately from Git execution so slow
+      // uploads cannot starve unrelated reads or writes while spooling.
+      guard staging.try_acquire() else { raise TransferCapacity }
+      defer staging.release()
       let directory = @fs.tmpdir(prefix="moonhub-git-http-")
       defer @async.protect_from_cancel(() => {
         @fs.rmdir(directory, recursive=true)
       })
-      let input = spool_request(req, directory, service)
+      let input = spool_request(
+        req,
+        directory,
+        service,
+        chunk_timeout_ms=config.chunk_timeout_ms,
+        receive_timeout_ms=config.receive_timeout_ms,
+        upload_timeout_ms=config.upload_timeout_ms,
+      )
+      let slots = if service is ReceivePack { writes } else { reads }
+      guard slots.try_acquire() else { raise TransferCapacity }
+      defer slots.release()
       match service {
         UploadPack =>
           read_exchange(
@@ -199,15 +296,20 @@ async fn send_git_error(res : @moonback.Responder, err : Error) -> Unit {
         }
       }
   }
+  let body = @utf8.encode(message + "\n")
   let headers = @moonback.MutHeaders()
   headers.set("Cache-Control", "no-store")
   headers.set("Connection", "close")
+  headers.set("Content-Type", "text/plain; charset=utf-8")
+  headers.set("Content-Length", body.length().to_string())
   if status == 401 {
     headers.set("WWW-Authenticate", "Basic realm=\"MoonHub Git\"")
   } else if status == 503 {
     headers.set("Retry-After", "2")
   }
-  res.send_text(message + "\n", status~, headers=headers.to_immut())
+  let writer = res.respond(status~, headers=headers.to_immut())
+  writer.write(body)
+  writer.flush()
 }
 
 ///|

@@ -15,6 +15,7 @@ import {
   "moonbitlang/async/process",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/moonback",
@@ -28,6 +29,7 @@ import {
   "hackwaly/moonhub_server/web/assembly",
   "hackwaly/moonhub_server/web/testkit/repository" @repo_test,
   "hackwaly/moonhub_server/web/testkit" @web_testkit,
+  "moonbitlang/async/socket",
   "moonbitlang/x/crypto",
 } for "wbtest"
 
