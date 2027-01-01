@@ -10,6 +10,7 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/semaphore",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
@@ -117,6 +118,8 @@ pub async fn resolve_content_commit(String, String?) -> String?
 pub async fn resolve_ref(String, String?) -> String
 
 pub async fn resolve_ref_path(String, String, String) -> (String, String)
+
+pub fn resolve_relative_symlink_path(String, String) -> String?
 
 pub async fn review_ancestry(String, String, String) -> ReviewAncestry?
 
@@ -268,6 +271,13 @@ pub(all) enum PathHistory {
   Found(PathCommit)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ResolvedSymlink {
+  File(String, TreeEntry)
+  Directory(String)
+  Broken(String)
+}
+
 pub struct ReviewAncestry {
   dir : String
   known : Map[(String, String), Bool]
@@ -301,12 +311,15 @@ pub struct RevisionComparison {
   parent_count : Int32
 }
 
+#derive(Eq, @debug.Debug)
 pub struct TreeEntry {
+  mode : String
   kind : String
   object_id : String
   name : String
   path_is_utf8 : Bool
 }
+pub fn TreeEntry::is_symlink(Self) -> Bool
 
 type TreeHistory
 pub fn TreeHistory::cached_count(Self, @ids.Id[@ids.RepositoryTag], String) -> Int64?
@@ -322,6 +335,7 @@ pub async fn TreeHistory::list_commits(Self, String, String) -> Array[CommitInfo
 pub fn TreeHistory::new() -> Self
 pub async fn TreeHistory::preview(Self, @ids.Id[@ids.RepositoryTag], String, String, Int32, line_limit? : Int32?) -> String?
 pub async fn TreeHistory::refs(Self, String) -> Array[(String, String)]
+pub async fn TreeHistory::resolve_symlink(Self, @ids.Id[@ids.RepositoryTag], String, String, String, TreeEntry, max_hops? : Int32) -> ResolvedSymlink
 pub async fn TreeHistory::revision(Self, String, String?, path? : String) -> BrowseRevision
 pub async fn TreeHistory::search_files(Self, @ids.Id[@ids.RepositoryTag], String, String, String) -> (Array[String], Bool)
 pub async fn TreeHistory::summary(Self, @ids.Id[@ids.RepositoryTag], String, String, deferred? : Bool) -> BrowseCommit

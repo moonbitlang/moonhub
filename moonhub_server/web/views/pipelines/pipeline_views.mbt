@@ -108,6 +108,7 @@ fn render_pipeline_list(
   branch : String,
   workflow : String,
   saved : Bool,
+  workflows~ : Array[@pipeline.WorkflowSummary] = [],
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(scope.repo) + "/pipelines"
   @web_ui.layout(
@@ -241,23 +242,54 @@ fn render_pipeline_list(
     sidebar_content=if tab == "runs" {
       Some(
         Html(b => {
-          let seen : Map[String, Bool] = Map([])
+          let current_paths : Map[String, Bool] = Map([])
           b <+
-            "<nav class=\"nav-group workflow-navigation\" aria-label=\"Workflows in this view\"><p class=\"nav-group-label\">Workflows in this view</p>"
+            "<nav class=\"nav-group workflow-navigation\" aria-label=\"Workflows\"><p class=\"nav-group-label\">Workflows</p>"
+          b <+
+            "<a class=\"nav-item\" href=\"\{base}?tab=runs&amp;status=\{@web_context.url_escape_path(status)}&amp;branch=\{@web_context.url_escape_path(branch)}\""
+          if workflow.is_empty() {
+            b <+ " aria-current=\"page\""
+          }
+          b <+ ">All workflows</a>"
+          for item in workflows {
+            current_paths[item.path] = true
+            b <+
+              "<a class=\"nav-item\" href=\"\{base}?tab=runs&amp;workflow=\{@web_context.url_escape_path(item.path)}&amp;status=\{@web_context.url_escape_path(status)}&amp;branch=\{@web_context.url_escape_path(branch)}\""
+            if workflow == item.path {
+              b <+ " aria-current=\"page\""
+            }
+            b <+ ">\{item.name}</a>"
+          }
+          if workflows.is_empty() {
+            b <+ "<p class=\"muted\">No workflows on the default branch.</p>"
+          }
+          b <+ "</nav>"
+          let historical : Array[(String, String)] = []
+          let seen_historical : Map[String, Bool] = Map([])
           for i, run in runs {
             if i >= 50 {
               break
             }
-            if !seen.contains(run.workflow_path) {
-              seen[run.workflow_path] = true
-              b <+
-                "<a class=\"nav-item\" href=\"\{base}?tab=runs&amp;workflow=\{@web_context.url_escape_path(run.workflow_path)}&amp;status=\{@web_context.url_escape_path(status)}&amp;branch=\{@web_context.url_escape_path(branch)}\">\{run.workflow_name}</a>"
+            if !current_paths.contains(run.workflow_path) &&
+              !seen_historical.contains(run.workflow_path) {
+              seen_historical[run.workflow_path] = true
+              historical.push((run.workflow_path, run.workflow_name))
             }
           }
-          if runs.is_empty() {
-            b <+ "<p class=\"muted\">No workflows in this view.</p>"
+          if !historical.is_empty() {
+            b <+
+              "<nav class=\"nav-group workflow-navigation\" aria-label=\"Workflows in this view\"><p class=\"nav-group-label\">Historical workflows</p>"
+            for entry in historical {
+              let (wf_path, wf_name) = entry
+              b <+
+                "<a class=\"nav-item\" href=\"\{base}?tab=runs&amp;workflow=\{@web_context.url_escape_path(wf_path)}&amp;status=\{@web_context.url_escape_path(status)}&amp;branch=\{@web_context.url_escape_path(branch)}\""
+              if workflow == wf_path {
+                b <+ " aria-current=\"page\""
+              }
+              b <+ ">\{wf_name}</a>"
+            }
+            b <+ "</nav>"
           }
-          b <+ "</nav>"
         }),
       )
     } else {

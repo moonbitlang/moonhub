@@ -639,6 +639,161 @@ pub async fn TreeHistory::directory(
 }
 
 ///|
+pub fn resolve_relative_symlink_path(
+  link_path : String,
+  target : String,
+) -> String? {
+  guard !target.is_empty() &&
+    !target.has_prefix("/") &&
+    !target.contains("\\") &&
+    !target.contains("\r") &&
+    !target.contains("\n") &&
+    !target.contains("\u{0000}") else {
+    return None
+  }
+  let segments : Array[String] = []
+  if link_path.rev_find("/") is Some(index) {
+    for part in link_path[:index].split("/") {
+      if !part.is_empty() {
+        segments.push(part.to_owned())
+      }
+    }
+  }
+  for part in target.split("/") {
+    let seg = part.to_owned()
+    if seg.is_empty() || seg == "." {
+      continue
+    }
+    if seg == ".." {
+      guard !segments.is_empty() else { return None }
+      ignore(segments.pop())
+    } else {
+      segments.push(seg)
+    }
+  }
+  Some(segments.join("/"))
+}
+
+///|
+/// Resolve a Git mode-120000 symlink strictly within `root_tree` without
+/// touching the host filesystem. Enforces bounded hops, cycle detection, and
+/// rejects absolute or escaping (`..` past root) targets.
+pub async fn TreeHistory::resolve_symlink(
+  self : TreeHistory,
+  repo_id : @domain.RepositoryId,
+  dir : String,
+  root_tree : String,
+  link_path : String,
+  entry : TreeEntry,
+  max_hops~ : Int32 = 8,
+) -> ResolvedSymlink {
+  let initial_target = match
+    (self.preview(repo_id, dir, entry.object_id, 4096, line_limit=Some(1)) catch {
+      _ => None
+    }) {
+    Some(text) => text
+    None => return Broken("")
+  }
+  let visited : Map[String, Bool] = Map([(link_path, true)])
+  let mut current_path = link_path
+  let mut current_target = initial_target
+  let mut hops = 0
+  while hops < max_hops {
+    hops += 1
+    guard resolve_relative_symlink_path(current_path, current_target)
+      is Some(next_path) else {
+      return Broken(initial_target)
+    }
+    if next_path.is_empty() {
+      return Directory("")
+    }
+    if visited.contains(next_path) {
+      return Broken(initial_target)
+    }
+    visited[next_path] = true
+    let parts = next_path.split("/").collect()
+    let mut tree_oid = root_tree
+    let mut redirected = false
+    for i, part in parts {
+      let entries = self.tree_entries(repo_id, dir, tree_oid, deferred=false) catch {
+        _ => return Broken(initial_target)
+      }
+      let seg = part.to_owned()
+      guard entries
+        .iter()
+        .find_first(item => item.path_is_utf8 && item.name == seg)
+        is Some(found) else {
+        return Broken(initial_target)
+      }
+      let is_last = i + 1 == parts.length()
+      if is_last {
+        if found.kind == "tree" {
+          return Directory(next_path)
+        }
+        if found.is_symlink() {
+          match
+            (self.preview(
+              repo_id,
+              dir,
+              found.object_id,
+              4096,
+              line_limit=Some(1),
+            ) catch {
+              _ => None
+            }) {
+            Some(chained) => {
+              current_path = next_path
+              current_target = chained
+              redirected = true
+              break
+            }
+            None => return Broken(initial_target)
+          }
+        }
+        if found.kind == "blob" {
+          return File(next_path, found)
+        }
+        return Broken(initial_target)
+      }
+      if found.kind == "tree" {
+        tree_oid = found.object_id
+      } else if found.is_symlink() {
+        let prefix = parts[:i + 1].map(p => p.to_owned()).join("/")
+        let rest = parts[i + 1:].map(p => p.to_owned()).join("/")
+        match
+          (self.preview(repo_id, dir, found.object_id, 4096, line_limit=Some(1)) catch {
+            _ => None
+          }) {
+          Some(dir_target) => {
+            guard resolve_relative_symlink_path(prefix, dir_target)
+              is Some(resolved_dir) else {
+              return Broken(initial_target)
+            }
+            current_path = next_path
+            current_target = if resolved_dir.is_empty() {
+              rest
+            } else {
+              resolved_dir + "/" + rest
+            }
+            // Re-resolve from repository root by using empty link_path.
+            current_path = ""
+            redirected = true
+            break
+          }
+          None => return Broken(initial_target)
+        }
+      } else {
+        return Broken(initial_target)
+      }
+    }
+    if !redirected {
+      return Broken(initial_target)
+    }
+  }
+  Broken(initial_target)
+}
+
+///|
 async fn TreeHistory::tree_entries(
   self : TreeHistory,
   repo_id : @domain.RepositoryId,

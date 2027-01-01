@@ -22,6 +22,8 @@ pub async fn job_git_exchange(@database.Database, @hackwaly/moonhub_server/pipel
 
 pub async fn job_git_hook(@database.Database, String, String) -> Unit
 
+pub async fn list_default_branch_workflows(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[WorkflowSummary]
+
 pub async fn request_merge_check_run_cancellation(@database.DbTransaction, Int64) -> Unit
 
 pub async fn rerun_run(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], selection? : @hackwaly/moonhub_server/pipeline/runtime.RerunSelection, expected_mr? : Int64?) -> @hackwaly/moonhub_server/database/runtime.Run
@@ -64,6 +66,11 @@ pub struct WorkflowChoice {
   inputs : Array[@workflow.DispatchInput]
   jobs : Array[String]
   dispatch : Bool
+}
+
+pub struct WorkflowSummary {
+  path : String
+  name : String
 }
 
 // Type aliases

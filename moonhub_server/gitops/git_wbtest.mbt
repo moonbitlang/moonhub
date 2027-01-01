@@ -163,6 +163,23 @@ test "tree metadata preserves whitespace and Unicode in filenames" {
   let invalid = parse_tree_entry(b"100644 blob abc123\tbad-\xff").unwrap()
   assert_false(invalid.path_is_utf8)
   assert_eq(invalid.name, "\"bad-\\xff\"")
+  assert_eq(file.mode, "100644")
+  assert_false(file.is_symlink())
+  let link = parse_tree_entry(b"120000 blob abc123\tREADME.md").unwrap()
+  assert_eq(link.mode, "120000")
+  assert_true(link.is_symlink())
+  assert_eq(
+    resolve_relative_symlink_path("README.md", "README.mbt.md"),
+    Some("README.mbt.md"),
+  )
+  assert_eq(
+    resolve_relative_symlink_path("docs/guide.md", "../README.mbt.md"),
+    Some("README.mbt.md"),
+  )
+  assert_eq(resolve_relative_symlink_path("docs/root", ".."), Some(""))
+  assert_eq(resolve_relative_symlink_path("README.md", "../escape"), None)
+  assert_eq(resolve_relative_symlink_path("README.md", "/etc/passwd"), None)
+  assert_eq(resolve_relative_symlink_path("README.md", ""), None)
 }
 
 ///|

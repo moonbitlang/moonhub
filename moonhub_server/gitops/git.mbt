@@ -338,9 +338,12 @@ fn display_git_path(bytes : BytesView) -> (String, Bool) {
 fn parse_tree_entry(record : BytesView) -> TreeEntry? {
   guard record.find(b"\t") is Some(separator) else { return None }
   let meta = @utf8.decode(record[:separator]) catch { _ => return None }
-  guard meta.split(" ").collect() is [_, kind, object_id] else { return None }
+  guard meta.split(" ").collect() is [mode, kind, object_id] else {
+    return None
+  }
   let (name, escaped) = display_git_path(record[separator + 1:])
   Some({
+    mode: mode.to_owned(),
     kind: kind.to_owned(),
     object_id: object_id.to_owned(),
     name,

@@ -1,4 +1,78 @@
 ///|
+pub struct WorkflowSummary {
+  path : String
+  name : String
+}
+
+///|
+/// List `.github/workflows/*.{yml,yaml}` definitions on the repository's
+/// default branch for any authorized reader, independent of run history.
+pub async fn list_default_branch_workflows(
+  pool : @database.Database,
+  root : String,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+) -> Array[WorkflowSummary] {
+  let scope = @repository.repository_scope(pool, actor, repo)
+  let (reader, git_dir) = @repository.open_repository_read(
+    pool,
+    root,
+    Some(actor),
+    scope,
+  )
+  defer reader.close()
+  let branches = @domain.split_lines(
+    @gitops.merge_git(git_dir, [
+      "for-each-ref", "--format=%(refname:strip=2)", "--count=1000", "refs/heads/",
+    ]),
+  ) catch {
+    _ => []
+  }
+  let default = @gitops.default_ref(git_dir) catch { _ => "" }
+  let branch = if !default.is_empty() && branches.contains(default) {
+    default
+  } else if branches.contains("main") {
+    "main"
+  } else if branches.contains("master") {
+    "master"
+  } else {
+    branches.get(0).unwrap_or("")
+  }
+  if branch.is_empty() {
+    return []
+  }
+  let commit = @gitops.branch_sha(git_dir, branch) catch { _ => return [] }
+  let paths = (@domain.split_lines(
+    @gitops.merge_git(git_dir, [
+      "ls-tree", "--name-only", commit, ".github/workflows/",
+    ]),
+  ) catch {
+    _ => []
+  }).filter(path => path.has_suffix(".yml") || path.has_suffix(".yaml"))
+  let workflows : Array[WorkflowSummary] = []
+  for i, path in paths {
+    if i >= 64 {
+      break
+    }
+    let name = try {
+      @runtime.validate_workflow_path(path)
+      let source = read_workflow_source(git_dir, commit, path)
+      let definition = read_workflow_definition(git_dir, commit, source)
+      if definition.name.is_empty() {
+        path
+      } else {
+        definition.name
+      }
+    } catch {
+      _ => path
+    }
+    workflows.push({ path, name, })
+  }
+  @repository.require_repository_read(pool, Some(actor), scope)
+  workflows
+}
+
+///|
 pub struct WorkflowChoice {
   path : String
   name : String
