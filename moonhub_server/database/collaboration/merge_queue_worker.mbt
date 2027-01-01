@@ -33,6 +33,7 @@ fn decode_requirement(row : @pgclient.Row) -> @v1.RequiredCheck raise {
     "" => Workflow(path)
     "job" => Job(path, row.get_name("name"))
     "check" => Check(path, row.get_name("name"))
+    "status" => Status(path, row.get_name("name"))
     _ => raise Failure::Failure("invalid required result")
   }
 }
@@ -48,8 +49,14 @@ let select_branch_required_check_sql : String =
   #|UNION ALL
   #|SELECT workflow_path, kind, name
   #|FROM branch_required_result
-  #|WHERE repository_id = $3
-  #|  AND branch = $4
+  #|WHERE repository_id = $1
+  #|  AND branch = $2
+  #|UNION ALL
+  #|SELECT a.slug AS workflow_path, 'status' AS kind, s.context AS name
+  #|FROM branch_required_status s
+  #|JOIN repository_status_app a ON a.id = s.app_id
+  #|WHERE s.repository_id = $1
+  #|  AND s.branch = $2
   #|ORDER BY workflow_path, kind, name
 
 ///|
@@ -59,12 +66,7 @@ pub async fn queue_checks(
   target : String,
 ) -> Array[@v1.RequiredCheck] {
   client
-  .query_all(select_branch_required_check_sql, params=[
-    repository_id.0,
-    target,
-    repository_id.0,
-    target,
-  ])
+  .query_all(select_branch_required_check_sql, params=[repository_id.0, target])
   .map(decode_requirement)
 }
 

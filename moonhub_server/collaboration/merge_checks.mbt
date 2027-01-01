@@ -276,9 +276,18 @@ async fn merge_checks_readiness(
     return whole
   }
   let named = named_results_readiness(pool, scope, mr)
-  if named is Blocked(..) || whole is Ready {
+  let workflow_readiness = if named is Blocked(..) || whole is Ready {
     named
   } else {
     whole
+  }
+  if workflow_readiness is Blocked(..) {
+    return workflow_readiness
+  }
+  let external = external_statuses_readiness(pool, scope, mr)
+  if external is Blocked(..) || workflow_readiness is Ready {
+    external
+  } else {
+    workflow_readiness
   }
 }

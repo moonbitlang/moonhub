@@ -5,6 +5,7 @@ pub let github_api_module : @moonback.Module = Module(ctx => {
   ctx.add_middleware(@common.rest_error_middleware(release_handler))
   ctx.use_(job_actions_api_module)
   ctx.use_(github_releases_api_module)
+  ctx.use_(github_statuses_api_module)
 })
 
 ///|

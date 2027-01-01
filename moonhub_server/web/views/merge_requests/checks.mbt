@@ -110,12 +110,13 @@ fn render_merge_checks(
   can_run : Bool,
   acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
   deployments~ : Array[@collaboration.MergeDeploymentLink] = [],
+  external_statuses~ : Array[@collaboration.MergeExternalStatusDetail] = [],
 ) -> @moonback.Html {
   let query = "?tab=checks\{range.map(r=>r.query()).unwrap_or("")}#pr-checks"
   Html(b => {
     b <+
       "<section class=\"mr-checks\" id=\"pr-checks\" aria-label=\"Checks\"><div class=\"mr-checks-heading\"><a href=\"\{base}\{query}\">Refresh checks</a>\{render_check_approval(base, csrf, mr, range, checks, can_run, query)}</div>"
-    let rows = merge_check_rows(repo, checks)
+    let rows = merge_check_rows(repo, checks, external_statuses~)
     let rollup = checks_rollup(
       rows.map(row => row.state),
       optional_failures=rows
@@ -139,6 +140,9 @@ fn render_merge_checks(
         b <+ "<p class=\"flash-error\" role=\"alert\">\{check.error}</p>"
       }
       b <+ "</div>"
+    }
+    if !external_statuses.is_empty() {
+      b <+ "\{render_external_statuses(external_statuses)}"
     }
     if !deployments.is_empty() {
       b <+ "\{render_deployment_links(repo, deployments)}"
@@ -281,9 +285,72 @@ priv struct MergeCheckRow {
 }
 
 ///|
+
+///|
+fn external_status_display_state(state : String) -> String {
+  match state {
+    "error" => "failure"
+    other => other
+  }
+}
+
+///|
+fn render_external_statuses(
+  statuses : Array[@collaboration.MergeExternalStatusDetail],
+) -> @moonback.Html {
+  Html(b => {
+    b <+
+      "<section class=\"mr-external-statuses\" aria-label=\"External commit statuses\"><h4>External statuses</h4><ul>"
+    for item in statuses {
+      let source_label = "\{item.app_name} (\{item.app_slug})"
+      let display_state = external_status_display_state(item.state)
+      let (state_label, tone) = check_state_display
+        .get(display_state)
+        .unwrap_or(("Waiting", Pending))
+      let badge = @web_ui.status_badge(
+        display_state,
+        state_label,
+        tone,
+        extra_class="mr-external-status-state",
+      )
+      b <+ "<li><strong>\{item.context}</strong> \{badge} "
+      if item.required {
+        if item.state == "waiting" {
+          b <+
+            "<span class=\"muted\">Required · waiting for source \{source_label}</span>"
+        } else {
+          b <+ "<span class=\"muted\">Required · source \{source_label}</span>"
+        }
+      } else {
+        b <+ "<span class=\"muted\">Optional · source \{source_label}</span>"
+      }
+      if !item.candidate_sha.is_empty() {
+        b <+
+          " · <span class=\"muted\">candidate <code title=\"\{item.candidate_sha}\">\{short_sha(item.candidate_sha)}</code></span>"
+      }
+      if !item.description.is_empty() {
+        b <+ " · <span>\{item.description}</span>"
+      }
+      if !item.target_url.is_empty() {
+        b <+
+          " · <a href=\"\{item.target_url}\" target=\"_blank\" rel=\"noopener noreferrer\">Details</a>"
+      }
+      if !item.other_sources.is_empty() && item.state == "waiting" {
+        let others = item.other_sources.join(", ")
+        b <+
+          " · <span class=\"muted\">Received from non-matching source: \{others}</span>"
+      }
+      b <+ "</li>"
+    }
+    b <+ "</ul></section>"
+  })
+}
+
+///|
 fn merge_check_rows(
   repo : @domain.RepoId,
   checks : Array[@collaboration.MergeCheckDetail],
+  external_statuses~ : Array[@collaboration.MergeExternalStatusDetail] = [],
 ) -> Array[MergeCheckRow] {
   let repo_url = @web_ui.repo_link(repo)
   let rows = []
@@ -330,6 +397,33 @@ fn merge_check_rows(
         url,
       })
     }
+  }
+  for item in external_statuses {
+    let source_label = "\{item.app_name} (\{item.app_slug})"
+    let label = if item.required && item.state == "waiting" {
+      if item.other_sources.is_empty() {
+        "\{item.context} (waiting for \{source_label})"
+      } else {
+        let others = item.other_sources.join(", ")
+        "\{item.context} (waiting for \{source_label}; received from \{others})"
+      }
+    } else {
+      "\{item.context} (\{source_label})"
+    }
+    rows.push({
+      label,
+      state: external_status_display_state(item.state),
+      requirement: if item.required {
+        "Required"
+      } else {
+        "Optional"
+      },
+      url: if !item.target_url.is_empty() {
+        Some(item.target_url)
+      } else {
+        None
+      },
+    })
   }
   rows.sort_by((a, b) => a.label.compare(b.label))
   rows
@@ -405,6 +499,7 @@ fn render_merge_box(
   stack~ : @collaboration.MergeStack = @collaboration.MergeStack::empty(""),
   acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
   deployments~ : Array[@collaboration.MergeDeploymentLink] = [],
+  external_statuses~ : Array[@collaboration.MergeExternalStatusDetail] = [],
   can_delete_source_branch~ : Bool = false,
 ) -> @moonback.Html {
   let queue_url = @web_ui.repo_link(repo) +
@@ -471,6 +566,11 @@ fn render_merge_box(
       }
     }
   }
+  for status in external_statuses {
+    if status.required {
+      required_states.push(external_status_display_state(status.state))
+    }
+  }
   let blockers = required_states.filter(state => {
     state != "success" && !(queue_enabled && state == "deferred")
   })
@@ -511,7 +611,7 @@ fn render_merge_box(
     b <+
       "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div>"
     b <+
-      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks, acceptance_reports~, deployments~)}"
+      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks, acceptance_reports~, deployments~, external_statuses~)}"
     b <+
       "</div></li><li><span class=\"mr-merge-indicator\" data-tone=\"\{branch_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{branch_icon}\"></span></span><div><h3>\{branch_title}</h3>"
     if !branch_detail.is_empty() {

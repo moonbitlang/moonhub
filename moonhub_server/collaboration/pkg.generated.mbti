@@ -24,6 +24,8 @@ pub async fn activate_merge_request_with_checks(@database.Database, @repository.
 
 pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Unit
 
+pub async fn authenticate_status_app(@database.Database, @moonhub_domain.RepoId, String) -> (@ids.Id[@ids.RepositoryTag], StatusApp)
+
 pub async fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule]
 
 pub async fn can_delete_merged_source_branch(@database.Database, @repository.RepositoryScope, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Bool
@@ -45,6 +47,8 @@ pub async fn create_merge_request(@database.Database, @repository.RepositoryScop
 pub async fn create_pending_merge_comment(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, PreparedDiscussion) -> Int64
 
 pub async fn create_prepared_merge_discussion(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, PreparedDiscussion) -> Int64
+
+pub async fn create_status_app(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, String) -> CreatedStatusApp
 
 pub fn current_comparison(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @gitops.Revision raise
 
@@ -82,6 +86,10 @@ pub async fn last_review_sha(@database.Database, @hackwaly/moonhub_server/databa
 
 pub async fn legacy_merge_range(@database.Database, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64) -> @gitops.Revision
 
+pub async fn list_commit_statuses_for_app(@database.Database, @moonhub_domain.RepoId, String, String) -> Array[CommitStatus]
+
+pub async fn list_commit_statuses_for_user(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String) -> Array[CommitStatus]
+
 pub async fn list_issue_activity(@database.Database, @hackwaly/moonhub_server/database/collaboration.Issue, Int64, include_opened? : Bool) -> Array[@v1.IssueActivity]
 
 pub async fn list_issue_summaries(@database.Database, @repository.RepositoryScope, String, Int64, Bool, @ids.Id[@ids.UserTag], String) -> Array[@hackwaly/moonhub_server/database/collaboration.IssueSummary]
@@ -97,6 +105,8 @@ pub async fn list_merge_requests(@database.Database, @repository.RepositoryScope
 pub async fn list_merge_requests_with_counts(@database.Database, @repository.RepositoryScope, String, Int64, query~ : String, author~ : Int64, reviewer~ : Int64, assignee? : Int64, target? : String, recently_updated? : Bool) -> (Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest], @hackwaly/moonhub_server/database/collaboration.MergeStatusCounts)
 
 pub async fn list_pending_merge_comments(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, git_dir? : String) -> Array[PendingMergeComment]
+
+pub async fn list_status_apps(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope) -> Array[StatusApp]
 
 pub async fn managed_branch_rules(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope) -> Array[BranchRule]
 
@@ -136,6 +146,8 @@ pub async fn merge_discussion_comment_page(@database.Database, @repository.Repos
 
 pub async fn merge_discussion_replies_after(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, Int64) -> Array[MergeActivity]
 
+pub async fn merge_external_status_details(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeExternalStatusDetail]
+
 pub async fn merge_file_discussions(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @moonhub_diff_protocol.DiffManifest, @moonhub_diff_protocol.DiffFile, after? : Int64) -> Array[MergeDiscussion]
 
 pub async fn merge_file_progress(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @moonhub_diff_protocol.DiffManifest) -> Map[String, FileProgress]
@@ -170,6 +182,8 @@ pub async fn prepare_anchored_merge_discussion(@database.Database, @repository.R
 
 pub async fn prepare_merge_checks(@database.Database, @repository.RepositoryScope, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest, actor? : @moonhub_domain.CurrentUser, workflows? : Array[String], reapprove? : Bool) -> Unit
 
+pub async fn publish_external_commit_status(@database.Database, @moonhub_domain.RepoId, String, String, String, String, description? : String, target_url? : String) -> CommitStatus
+
 pub async fn readable_repository_open_counts(@database.Database, @moonhub_domain.CurrentUser?, @moonhub_domain.RepoId) -> (Int64, Int64)
 
 pub async fn refresh_merge_request(@database.Database, @repository.RepositoryScope, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
@@ -203,6 +217,8 @@ pub async fn review_candidates(@database.Database, @moonhub_domain.CurrentUser, 
 pub async fn review_requests(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[@v1.Reviewer]
 
 pub async fn review_team_candidates(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[@hackwaly/moonhub_server/database/collaboration.ReviewTeamCandidate]
+
+pub async fn revoke_status_app(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, Int64) -> StatusApp
 
 pub async fn run_next_merge_job(@database.Database, String) -> Bool
 
@@ -242,6 +258,10 @@ pub async fn unresolved_merge_discussions(@database.Database, @repository.Reposi
 
 pub async fn update_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String, String, String, @ids.Version[@ids.MergeEditTag], observed? : ObservedRetarget, assignee? : @moonhub_shared_types.Patch[@ids.Id[@ids.UserTag]]) -> Unit
 
+pub fn valid_status_app_slug(String) -> Bool
+
+pub fn valid_status_context(String) -> Bool
+
 pub fn wake_merge_comparison_worker() -> Unit
 
 pub fn wake_merge_worker() -> Unit
@@ -279,6 +299,26 @@ pub(all) enum BranchRuleMutation {
 }
 
 pub(all) struct CommentBody(String)
+
+pub struct CommitStatus {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  app_id : Int64
+  app_slug : String
+  app_name : String
+  commit_sha : String
+  context : String
+  state : String
+  description : String
+  target_url : String
+  created_at : String
+  updated_at : String
+}
+
+pub struct CreatedStatusApp {
+  app : StatusApp
+  token : String
+}
 
 pub(all) enum DiscussionMutation {
   Resolve(@ids.Version[@ids.DiscussionStateTag])
@@ -440,6 +480,18 @@ pub(all) enum MergeEdit {
   Draft(String)
 }
 
+pub struct MergeExternalStatusDetail {
+  context : String
+  app_slug : String
+  app_name : String
+  state : String
+  description : String
+  target_url : String
+  candidate_sha : String
+  required : Bool
+  other_sources : Array[String]
+}
+
 pub struct MergeListMeta {
   approvals : Int64
   requested : Int64
@@ -529,6 +581,15 @@ type PreparedDiscussion
 pub(all) enum ReviewSelection {
   Activity(Int64)
   Coordinates(String, String, String, String?)
+}
+
+pub struct StatusApp {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  slug : String
+  name : String
+  created_at : String
+  revoked_at : String?
 }
 
 pub struct ThreadSubscription {

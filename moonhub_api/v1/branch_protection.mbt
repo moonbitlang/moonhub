@@ -17,6 +17,7 @@ pub(all) enum RequiredCheck {
   Workflow(String)
   Job(String, String)
   Check(String, String)
+  Status(String, String)
 }
 
 ///|
@@ -25,12 +26,26 @@ pub impl ToJson for RequiredCheck with fn to_json(self) {
     Workflow(path) => { "kind": "workflow", "workflow": path }
     Job(path, name) => { "kind": "job", "workflow": path, "name": name }
     Check(path, name) => { "kind": "check", "workflow": path, "name": name }
+    Status(app, name) => { "kind": "status", "app": app, "name": name }
   }
 }
 
 ///|
 pub impl @json.FromJson for RequiredCheck with fn from_json(json, path) {
-  guard json is Object(obj) &&
+  guard json is Object(obj) else {
+    raise @json.JsonDecodeError((path, "invalid selector"))
+  }
+  if obj.get("kind") is Some(String("status")) {
+    guard obj.get("workflow") is None &&
+      obj.get("app") is Some(String(app)) &&
+      !app.contains("::") &&
+      obj.get("name") is Some(String(name)) &&
+      !name.contains("::") else {
+      raise @json.JsonDecodeError((path, "invalid status selector"))
+    }
+    return Status(app, name)
+  }
+  guard obj.get("app") is None &&
     obj.get("workflow") is Some(String(workflow)) &&
     !workflow.contains("::") else {
     raise @json.JsonDecodeError((path, "invalid workflow"))
@@ -83,6 +98,7 @@ pub fn RequiredCheck::selector(self : RequiredCheck) -> String {
     Workflow(path) => path
     Job(path, name) => path + "::job::" + name
     Check(path, name) => path + "::check::" + name
+    Status(app, name) => "app::" + app + "::" + name
   }
 }
 
@@ -168,7 +184,7 @@ pub impl WriteRequest for SetBranchProtection with fn valid_nested(fields) {
   if fields.get("required_checks") is Some(Array(checks)) {
     for check in checks {
       guard check is Object(obj) &&
-        obj.keys().all(key => ["workflow", "name", "kind"].contains(key)) else {
+        obj.keys().all(key => ["workflow", "name", "kind", "app"].contains(key)) else {
         return false
       }
     }
@@ -221,6 +237,7 @@ pub fn RequiredCheck::parts(self : RequiredCheck) -> (String, String, String) {
     Workflow(path) => (path, "", "")
     Job(path, name) => (path, "job", name)
     Check(path, name) => (path, "check", name)
+    Status(app, name) => (app, "status", name)
   }
 }
 

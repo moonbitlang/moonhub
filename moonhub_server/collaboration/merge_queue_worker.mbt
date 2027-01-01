@@ -255,50 +255,73 @@ async fn queue_group_readiness(
     Ready
   }
   for rule in @store.queue_checks(pool, mr.repository_id, queue_target) {
-    let (path, kind, name) = rule.parts()
-    let run = @store.candidate_run(pool, group_id, path, sha, mr.repository_id)
-    let result : MergeReadiness = match run {
-      None if state == "pending" =>
-        Waiting(code="checks_pending", message="Discovering " + path)
-      None => {
-        let diagnostic : String = group.last_error
-        let detail = if diagnostic.is_empty() { "" } else { " " + diagnostic }
-        Blocked(
-          code="checks_failed",
-          message="Required merge_group workflow did not run: " +
-            path +
-            "." +
-            detail,
-        )
-      }
-      Some(run) if kind.is_empty() =>
-        if (run.conclusion : String?) == Some("success") &&
-          (run.state : String) == "completed" {
-          let finished : Int64? = run.finished_at_ms
-          if finished is Some(time) && time >= deadline_ms {
-            Blocked(
-              code="checks_failed",
-              message="Merge group required checks timed out.",
-            )
-          } else {
-            Ready
-          }
-        } else {
-          incomplete_required_check(
-            run.state,
-            "Required merge group check did not pass: " + path,
-          )
-        }
-      Some(_) =>
-        named_result_readiness(
+    let result : MergeReadiness = match rule {
+      Status(app_slug, context) =>
+        external_status_readiness_for_sha(
           pool,
           mr.repository_id,
-          run,
-          kind,
-          name,
-          path + " :: " + kind + " :: " + name,
+          app_slug,
+          context,
+          sha,
           deadline_ms~,
         )
+      _ => {
+        let (path, kind, name) = rule.parts()
+        let run = @store.candidate_run(
+          pool,
+          group_id,
+          path,
+          sha,
+          mr.repository_id,
+        )
+        match run {
+          None if state == "pending" =>
+            Waiting(code="checks_pending", message="Discovering " + path)
+          None => {
+            let diagnostic : String = group.last_error
+            let detail = if diagnostic.is_empty() {
+              ""
+            } else {
+              " " + diagnostic
+            }
+            Blocked(
+              code="checks_failed",
+              message="Required merge_group workflow did not run: " +
+                path +
+                "." +
+                detail,
+            )
+          }
+          Some(run) if kind.is_empty() =>
+            if (run.conclusion : String?) == Some("success") &&
+              (run.state : String) == "completed" {
+              let finished : Int64? = run.finished_at_ms
+              if finished is Some(time) && time >= deadline_ms {
+                Blocked(
+                  code="checks_failed",
+                  message="Merge group required checks timed out.",
+                )
+              } else {
+                Ready
+              }
+            } else {
+              incomplete_required_check(
+                run.state,
+                "Required merge group check did not pass: " + path,
+              )
+            }
+          Some(_) =>
+            named_result_readiness(
+              pool,
+              mr.repository_id,
+              run,
+              kind,
+              name,
+              path + " :: " + kind + " :: " + name,
+              deadline_ms~,
+            )
+        }
+      }
     }
     match result {
       Blocked(..) => return result

@@ -707,6 +707,7 @@ fn render_merge_detail(
   edit_comment_body~ : String? = None,
   changes_query~ : String = "",
   pending_comments~ : Array[@collaboration.PendingMergeComment] = [],
+  external_statuses~ : Array[@collaboration.MergeExternalStatusDetail] = [],
 ) -> @moonback.Html {
   let repo = @web_ui.repo_link(scope.repo)
   let base = "\{repo}/merge-requests/\{mr.number}"
@@ -1047,7 +1048,7 @@ fn render_merge_detail(
         current
       if tab == "discussion" || tab == "checks" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~, acceptance_reports~, deployments~, can_delete_source_branch~)}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~, acceptance_reports~, deployments~, external_statuses~, can_delete_source_branch~)}"
       }
       if tab == "discussion" {
         b <+
@@ -1351,6 +1352,9 @@ fn render_branch_rules(
   csrf : String,
   error~ : String? = None,
   submitted~ : Map[String, String] = Map([]),
+  status_apps~ : Array[@collaboration.StatusApp] = [],
+  created_app~ : @collaboration.CreatedStatusApp? = None,
+  app_error~ : String? = None,
 ) -> @moonback.Html {
   let base = "\{@web_ui.repo_link(scope.repo)}/settings/branches"
   @web_ui.layout(
@@ -1401,6 +1405,39 @@ fn render_branch_rules(
       }
       b <+
         "</ul>\{render_branch_rule_form(base, csrf, None, submitted=new_rule)}"
+      b <+
+        "<section class=\"settings-section\" id=\"external-status-apps\" aria-label=\"External status Apps\"><h2>External status Apps</h2><p class=\"muted\">Register an external status App to publish commit statuses via <code>POST /repos/\{scope.repo.owner}/\{scope.repo.name}/statuses/:sha</code> and require them in branch protection using <code>app::&lt;slug&gt;::&lt;context&gt;</code>.</p>"
+      if app_error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
+      if created_app is Some(created) {
+        b <+
+          "<div class=\"settings-notice\" role=\"status\"><p>Created external status App <strong>\{created.app.name}</strong> (<code>\{created.app.slug}</code>). Save this token now; it will not be shown again:</p><p><code>\{created.token}</code></p></div>"
+      }
+      if status_apps.is_empty() {
+        b <+ "<p class=\"muted\">No external status Apps registered.</p>"
+      } else {
+        b <+ "<ul class=\"mr-list\">"
+        for app in status_apps {
+          b <+
+            "<li class=\"mr-rule\"><div><strong>\{app.name}</strong> (<code>\{app.slug}</code>) "
+          if app.revoked_at is Some(revoked) {
+            b <+ "<span class=\"muted\">Revoked \{revoked}</span>"
+          } else {
+            b <+
+              "<span class=\"muted\">Active · selector <code>app::\{app.slug}::&lt;context&gt;</code></span>"
+          }
+          b <+ "</div>"
+          if app.revoked_at is None {
+            b <+
+              "<form method=\"post\" action=\"\{base}/apps/\{app.id.to_string()}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button class=\"danger-button\" type=\"submit\">Revoke App</button></form>"
+          }
+          b <+ "</li>"
+        }
+        b <+ "</ul>"
+      }
+      b <+
+        "<form class=\"form-stack mr-form\" method=\"post\" action=\"\{base}/apps\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>App slug</span><input name=\"slug\" required maxlength=\"64\" spellcheck=\"false\" placeholder=\"ci-bot\"></label><label class=\"field\"><span>App display name</span><input name=\"name\" required maxlength=\"100\" placeholder=\"CI Bot\"></label><button class=\"primary-button\" type=\"submit\">Create status App</button></form></section>"
     }),
     current_user=Some(user),
     navigation=@web_ui.RepositoryNavigation(scope.repo, "settings", true),
@@ -1521,7 +1558,7 @@ fn render_branch_rule_form(
       b <+ ">No</option></select></label>"
     }
     b <+
-      "<label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, or append ::job::name or ::check::name.</small></label><label class=\"field\"><span>Check policy</span><select name=\"check_policy\">"
+      "<label class=\"field\"><span>Required results (one per line)</span><textarea name=\"checks\" aria-label=\"Required results (one per line)\" rows=\"3\" maxlength=\"4096\" spellcheck=\"false\" placeholder=\".github/workflows/build.yml\">\{checks}</textarea><small>Use a workflow path, append ::job::name or ::check::name, or use app::slug::status for an external status App.</small></label><label class=\"field\"><span>Check policy</span><select name=\"check_policy\">"
     for
       (value, label) in [
         ("candidate", "Test the merge candidate"),

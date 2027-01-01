@@ -1480,6 +1480,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       []
     }
+    let external_statuses = if (tab == "discussion" || tab == "checks") &&
+      revision is Some(comparison) {
+      @collaboration.merge_external_status_details(pool, scope, mr, comparison)
+    } else {
+      []
+    }
     let contributor = @repository.can_access_repository(
       pool,
       actor,
@@ -1683,6 +1689,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         edit_comment_body~,
         changes_query~,
         pending_comments~,
+        external_statuses~,
       ),
       status=if action_error is Some(_) { error_status } else { 200 },
       headers=headers.to_immut(),
@@ -2577,6 +2584,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       @web_context.repo_param(req),
     )
     let rules = @collaboration.managed_branch_rules(pool, actor, scope)
+    let status_apps = @collaboration.list_status_apps(pool, actor, scope)
     res.send_html(
       render_branch_rules(
         assets,
@@ -2584,8 +2592,78 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         scope,
         rules,
         @web_context.request_form_token(req, "branch-rules"),
+        status_apps~,
       ),
       headers=@web_context.private_page_headers(),
+    )
+  })
+  ctx.post("/:owner/:repo/settings/branches/apps", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let repo = @web_context.repo_param(req)
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let form = @web_context.protected_form(req, "branch-rules")
+    let csrf = @web_context.request_form_token(req, "branch-rules")
+    try {
+      let created = @collaboration.create_status_app(
+        pool,
+        scope,
+        actor,
+        form.get("slug").unwrap_or(""),
+        form.get("name").unwrap_or(""),
+      )
+      let rules = @collaboration.managed_branch_rules(pool, actor, scope)
+      let status_apps = @collaboration.list_status_apps(pool, actor, scope)
+      res.send_html(
+        render_branch_rules(
+          assets,
+          actor,
+          scope,
+          rules,
+          csrf,
+          status_apps~,
+          created_app=Some(created),
+        ),
+        status=201,
+        headers=@web_context.private_page_headers(),
+      )
+    } catch {
+      @domain.BadRequest(message~) => {
+        let rules = @collaboration.managed_branch_rules(pool, actor, scope)
+        let status_apps = @collaboration.list_status_apps(pool, actor, scope)
+        res.send_html(
+          render_branch_rules(
+            assets,
+            actor,
+            scope,
+            rules,
+            csrf,
+            status_apps~,
+            app_error=Some(message),
+          ),
+          status=400,
+          headers=@web_context.private_page_headers(),
+        )
+      }
+      err => raise err
+    }
+  })
+  ctx.post("/:owner/:repo/settings/branches/apps/:id/revoke", async fn(
+    req,
+    res,
+  ) {
+    let actor = @web_context.require_current_user(req)
+    let repo = @web_context.repo_param(req)
+    let scope = @repository.repository_scope(pool, actor, repo)
+    ignore(@web_context.protected_form(req, "branch-rules"))
+    let app_id = @web_context.positive_resource_number(
+      @web_context.required_param(req, "id", "status app"),
+    )
+    ignore(@collaboration.revoke_status_app(pool, scope, actor, app_id))
+    res.send_void(
+      status=303,
+      headers=@web_context.private_page_headers(
+        location="\{@web_ui.repo_link(repo)}/settings/branches#external-status-apps",
+      ),
     )
   })
   ctx.post("/:owner/:repo/settings/branches", async fn(req, res) {
@@ -2684,6 +2762,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             @web_context.request_form_token(req, "branch-rules"),
             error=Some(message),
             submitted=form,
+            status_apps=@collaboration.list_status_apps(pool, actor, scope),
           ),
           status=400,
           headers=@web_context.private_page_headers(),

@@ -60,12 +60,15 @@ async fn upgrade_legacy_to_version(pool : Database, target : Int64) -> Unit {
     if target >= 104L {
       install_package_publishing_schema(tx)
     }
+    if target >= 105L {
+      install_self_service_ssh_import_schema(tx)
+    }
     ignore(tx.execute(set_version_sql, params=[target]))
   })
 }
 
 ///|
-async test "schema 105 installs self-service SSH import tables and upgrades schemas 89..104 cleanly" {
+async test "schema 106 installs external commit status tables and upgrades schemas 89..105 cleanly" {
   let bad_oid_sql =
     // language = SQL
     #|INSERT INTO cas_object
@@ -84,8 +87,8 @@ async test "schema 105 installs self-service SSH import tables and upgrades sche
   })
   for
     version in [
-      104L, 103L, 102L, 101L, 100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L, 91L,
-      90L, 89L,
+      105L, 104L, 103L, 102L, 101L, 100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L,
+      91L, 90L, 89L,
     ] {
     @db_test.with_ssh_test_db(fresh=true, legacy=true, pool => {
       upgrade_legacy_to_version(pool, version)

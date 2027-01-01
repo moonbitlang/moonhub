@@ -5,12 +5,7 @@ pub async fn required_results(
   branch : String,
 ) -> Array[@v1.RequiredCheck] {
   tx
-  .query_all(select_branch_required_check_sql, params=[
-    repository.0,
-    branch,
-    repository.0,
-    branch,
-  ])
+  .query_all(select_branch_required_check_sql, params=[repository.0, branch])
   .map(decode_requirement)
 }
 
