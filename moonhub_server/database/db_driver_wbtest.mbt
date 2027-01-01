@@ -93,7 +93,7 @@ async test "write coordination is shared on reopen and isolated across cloned da
   let select_team_sql =
     // language = SQL
     #|SELECT id
-    #|FROM team
+    #|FROM namespace
   if @env.get_env_var("MOONHUB_TEST_CLONE_DATABASES") == Some("1") {
     @async.with_task_group(group => {
       let config = @db_test.test_database_config(group, initialized=true)

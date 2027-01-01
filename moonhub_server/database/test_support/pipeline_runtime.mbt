@@ -510,19 +510,19 @@ pub async fn change_config_access(
 ) -> Unit {
   let demote =
     // language = SQL
-    #|UPDATE team_member SET role = 'member' WHERE team_id = 1 AND user_id = 1
+    #|UPDATE organization_member SET role = 'member' WHERE organization_id = 3 AND user_id = 1
   let disable =
     // language = SQL
     #|UPDATE "user" SET status = 'disabled' WHERE id = 1
   let hold_member =
     // language = SQL
-    #|SELECT role FROM team_member WHERE team_id = 1 AND user_id = 1 FOR UPDATE
+    #|SELECT id FROM namespace WHERE id = 1 FOR UPDATE
   let transfer =
     // language = SQL
-    #|UPDATE repository SET team_id = 3 WHERE id = $1
+    #|UPDATE repository SET namespace_id = 3 WHERE id = $1
   let replace =
     // language = SQL
-    #|INSERT INTO repository (team_id, name) VALUES (1, 'demo')
+    #|INSERT INTO repository (namespace_id, name) VALUES (1, 'demo')
   match change {
     "demote" => ignore(tx.execute(demote))
     "disable" => ignore(tx.execute(disable))

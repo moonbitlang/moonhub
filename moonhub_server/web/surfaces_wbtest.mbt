@@ -179,7 +179,7 @@ async test "system names reject HTTP resource creation while compatibility RPC a
       )
       let (response, _) = @http_test.http_post_path_with_cookie(
         port,
-        "/-/teams",
+        "/-/orgs",
         "csrf_token=" +
         create_csrf +
         "&name_key=" +

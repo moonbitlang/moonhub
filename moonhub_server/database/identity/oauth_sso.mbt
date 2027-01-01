@@ -324,12 +324,11 @@ pub async fn user_team_memberships(
 ) -> Array[OAuthUserTeam] {
   let sql =
     // language = SQL
-    #|SELECT t.id, t.name_key, tm.role
-    #|FROM team_member tm
-    #|JOIN team t ON t.id = tm.team_id
-    #|WHERE tm.user_id = $1
-    #|  AND t.kind = 'org'
-    #|ORDER BY t.name_key
+    #|SELECT o.id, o.name_key, om.role
+    #|FROM organization_member om
+    #|JOIN organization o ON o.id = om.organization_id
+    #|WHERE om.user_id = $1
+    #|ORDER BY o.name_key
   reader
   .query_all(sql, params=[user_id.0])
   .map(r => {

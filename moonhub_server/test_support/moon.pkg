@@ -1,5 +1,6 @@
 import {
   "moonbitlang/async",
+  "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/database",
   "moonbitlang/async/fs",
   "hackwaly/moonhub_server/gitops",

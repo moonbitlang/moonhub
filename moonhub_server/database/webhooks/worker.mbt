@@ -58,15 +58,15 @@ pub async fn claim_delivery(
     #|    SELECT 1
     #|    FROM repository_webhook h
     #|    JOIN repository r ON r.id = h.repository_id
-    #|    JOIN team t ON t.id = r.team_id
+    #|    JOIN namespace n ON n.id = r.namespace_id
     #|    JOIN "user" u ON u.id = h.creator_id
     #|      AND u.status = 'active'
-    #|    LEFT JOIN team_member m ON m.team_id = t.id
+    #|    LEFT JOIN organization_member m ON m.organization_id = n.organization_id
     #|      AND m.user_id = u.id
     #|    WHERE h.id = webhook_delivery.webhook_id
     #|      AND h.active = TRUE
     #|      AND r.ready = TRUE
-    #|      AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+    #|      AND (u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR m.role IN ('owner', 'admin'))
     #|  )
     #|ORDER BY id LIMIT 32 FOR UPDATE SKIP LOCKED)
   let select_webhook_delivery_sql =
@@ -77,9 +77,10 @@ pub async fn claim_delivery(
     #|JOIN webhook_event e ON e.id = d.event_id
     #|JOIN repository_webhook h ON h.id = d.webhook_id
     #|JOIN repository r ON r.id=h.repository_id
+    #|JOIN namespace n ON n.id=r.namespace_id
     #|JOIN "user" u ON u.id=h.creator_id
     #|WHERE d.status = 'pending' AND h.active AND r.ready AND u.status='active'
-    #| AND (u.is_site_admin OR EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=r.team_id
+    #| AND (u.is_site_admin OR (n.kind='user' AND n.user_id=u.id) OR EXISTS (SELECT 1 FROM organization_member m WHERE m.organization_id=n.organization_id
     #|   AND m.user_id=u.id AND m.role IN ('owner','admin') FOR SHARE))
     #|  AND d.next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|  AND NOT EXISTS (
@@ -101,10 +102,11 @@ pub async fn claim_delivery(
     #|  AND EXISTS (
     #|    SELECT 1 FROM repository_webhook h
     #|    JOIN repository r ON r.id=h.repository_id
+    #|    JOIN namespace n ON n.id=r.namespace_id
     #|    JOIN "user" u ON u.id=h.creator_id
     #|    WHERE h.id=webhook_delivery.webhook_id AND h.active AND r.ready AND u.status='active'
     #|      AND NOT EXISTS (SELECT 1 FROM repository_transfer x WHERE x.repository_id=r.id)
-    #|      AND (u.is_site_admin OR EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=r.team_id
+    #|      AND (u.is_site_admin OR (n.kind='user' AND n.user_id=u.id) OR EXISTS (SELECT 1 FROM organization_member m WHERE m.organization_id=n.organization_id
     #|        AND m.user_id=u.id AND m.role IN ('owner','admin') FOR SHARE))
     #|  ) RETURNING id
   let insert_webhook_attempt_sql =
@@ -221,9 +223,10 @@ pub async fn is_current(client : @database.Database, job : Assignment) -> Bool {
     #|FROM webhook_delivery d
     #|JOIN repository_webhook h ON h.id = d.webhook_id
     #|JOIN repository r ON r.id = h.repository_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN "user" u ON u.id = h.creator_id
     #|  AND u.status = 'active'
-    #|LEFT JOIN team_member m ON m.team_id = r.team_id
+    #|LEFT JOIN organization_member m ON m.organization_id = n.organization_id
     #|  AND m.user_id = u.id
     #|WHERE d.id = $1
     #|  AND d.lease = $2
@@ -233,7 +236,7 @@ pub async fn is_current(client : @database.Database, job : Assignment) -> Bool {
     #|  AND NOT EXISTS (SELECT 1 FROM repository_transfer x WHERE x.repository_id=r.id)
     #|  AND h.active = TRUE
     #|  AND r.ready = TRUE
-    #|  AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+    #|  AND (u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR m.role IN ('owner', 'admin'))
   client.query_opt(sql, params=[
     job.id,
     job.lease,

@@ -290,7 +290,11 @@ pub async fn username_reserved(
   let sql =
     // language = SQL
     #|SELECT 1
-    #|FROM team
+    #|FROM namespace
+    #|WHERE name_key = $1
+    #|UNION ALL
+    #|SELECT 1
+    #|FROM organization
     #|WHERE name_key = $1
     #|UNION ALL
     #|SELECT 1

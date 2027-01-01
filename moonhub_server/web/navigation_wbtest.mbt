@@ -5,18 +5,18 @@ async test "all shell breadcrumbs link to existing sections and identify the cur
     for
       (path, current, destinations) in [
         ("/", "Repositories", ["/", "/"]),
-        ("/-/teams", "Teams", ["/", "/-/teams"]),
+        ("/-/orgs", "Organizations", ["/", "/-/orgs"]),
         ("/-/notifications", "Inbox", ["/", "/-/notifications"]),
         ("/alice", "Alice", ["/", "/alice"]),
         (
           "/workshop?tab=members",
           "Members",
-          ["/-/teams", "/workshop", "/workshop?tab=members"],
+          ["/-/orgs", "/workshop", "/workshop?tab=members"],
         ),
         (
           "/workshop?tab=invitations",
           "Invitations",
-          ["/-/teams", "/workshop", "/workshop?tab=invitations"],
+          ["/-/orgs", "/workshop", "/workshop?tab=invitations"],
         ),
         ("/alice/demo", "demo", ["/alice"]),
         ("/alice/demo/tree/master", "demo", ["/alice", "/alice/demo"]),
@@ -216,7 +216,7 @@ async test "site administrators reach site settings from the global drawer" {
     let admin = sessions.admin
     for
       path in [
-        "/", "/-/teams", "/workshop", "/alice/demo", "/-/settings/profile", "/-/settings/ssh-keys",
+        "/", "/-/orgs", "/workshop", "/alice/demo", "/-/settings/profile", "/-/settings/ssh-keys",
         "/-/change-password",
       ] {
       let (response, body) = @http_test.http_get_path_with_cookie(

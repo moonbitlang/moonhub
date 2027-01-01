@@ -7,11 +7,11 @@ pub async fn lookup_scope(
 ) -> Scope? {
   let sql =
     // language = SQL
-    #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
+    #|SELECT r.id, r.namespace_id AS team_id, r.name, n.name_key AS owner
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.ready = TRUE
-    #|  AND (r.id = $1 OR (t.name_key = $2 AND r.name = $3))
+    #|  AND (r.id = $1 OR (n.name_key = $2 AND r.name = $3))
     #|ORDER BY (r.id = $4) DESC
     #|LIMIT 1
   client
@@ -31,9 +31,9 @@ pub async fn current_scope(
 ) -> Scope? {
   let sql =
     // language = SQL
-    #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
+    #|SELECT r.id, r.namespace_id AS team_id, r.name, n.name_key AS owner
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.id = $1
     #|  AND r.ready = TRUE
   tx

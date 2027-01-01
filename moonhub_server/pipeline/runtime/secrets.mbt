@@ -2,15 +2,24 @@
 pub using @queries {type RepositorySecret, type TeamSecret}
 
 ///|
+fn require_org_id(team : @identity.TeamSummary) -> Int64 raise {
+  guard team.kind == "org" && team.organization_id is Some(org_id) else {
+    raise @domain.BadRequest(message="organization required")
+  }
+  org_id
+}
+
+///|
 pub async fn list_team_secrets(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : @identity.TeamSummary,
 ) -> Array[TeamSecret] {
+  let org_id = require_org_id(team)
   guard @identity.can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="organization owner or admin required")
   }
-  @queries.list_team_secrets(pool, team.id)
+  @queries.list_team_secrets(pool, org_id)
 }
 
 ///|
@@ -22,6 +31,7 @@ pub async fn save_team_secret(
   value : String,
   version : Int64,
 ) -> TeamSecret {
+  let org_id = require_org_id(team)
   guard @workflow.valid_secret_name(name) && version >= 0L else {
     raise @domain.BadRequest(
       message="Use a secret name containing letters, numbers and underscores, without a reserved prefix or leading number.",
@@ -40,7 +50,7 @@ pub async fn save_team_secret(
     guard @identity.can_manage_team_tx(tx, actor, team.id) else {
       raise @domain.Forbidden(message="organization owner or admin required")
     }
-    let existing = @queries.find_team_secret(tx, team.id, name)
+    let existing = @queries.find_team_secret(tx, org_id, name)
     if existing is Some(existing) {
       guard (existing.version : Int64) == version else {
         raise Conflict("Secret changed. Reload its settings before saving.")
@@ -49,14 +59,14 @@ pub async fn save_team_secret(
       guard version == 0L else {
         raise Conflict("Secret was deleted. Reload its settings before saving.")
       }
-      let count : Int64 = @queries.team_secret_count(tx, team.id)
+      let count : Int64 = @queries.team_secret_count(tx, org_id)
       guard count < 64L else {
         raise @domain.BadRequest(
           message="Each organization supports at most 64 shared secrets.",
         )
       }
     }
-    guard @queries.save_team_secret(tx, team.id, name, value, version)
+    guard @queries.save_team_secret(tx, org_id, name, value, version)
       is Some(saved) else {
       raise Conflict("Secret changed. Reload its settings before saving.")
     }
@@ -72,13 +82,13 @@ pub async fn delete_team_secret(
   name : String,
   version : Int64,
 ) -> Unit {
+  let org_id = require_org_id(team)
   pool.with_transaction(tx => {
     tx.lock(Namespace(team.name_key))
     guard @identity.can_manage_team_tx(tx, actor, team.id) else {
       raise @domain.Forbidden(message="organization owner or admin required")
     }
-    guard @queries.delete_team_secret(tx, team.id, name.to_upper(), version) ==
-      1 else {
+    guard @queries.delete_team_secret(tx, org_id, name.to_upper(), version) == 1 else {
       raise Conflict(
         "Secret changed or was deleted. Reload its settings before deleting.",
       )

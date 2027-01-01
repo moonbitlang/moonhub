@@ -6,7 +6,7 @@ pub async fn seed_unavailable_repository(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (id, team_id, name)
+    #|INSERT INTO repository (id, namespace_id, name)
     #|VALUES ($1, 1, $2)
   client.execute(sql, params=[id, name])
 }
@@ -183,8 +183,9 @@ pub async fn restore_transferred_repository(
 pub async fn seed_webhook_membership(client : @database.Database) -> Unit {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 2, 'member');
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES (1, 2, 'write')
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE SET role = 'write';
     #|
     #|INSERT INTO issue (id, repository_id, number, author_id, title)
     #|VALUES (1, 1, 1, 2, 'Before');

@@ -546,7 +546,7 @@ async test "drafts conflicts and changes requested block merges" {
 ///|
 async test "merge execution rechecks permissions and deleted source branches" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let git_dir = repo.git_dir(root)
     let alice = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, alice, repo)
@@ -967,7 +967,7 @@ async test "mismatched merge receipts fail closed without blocking other queued 
 ///|
 async test "self approvals retain version, contributor and independent review gates" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let git_dir = repo.git_dir(root)
     let alice = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")

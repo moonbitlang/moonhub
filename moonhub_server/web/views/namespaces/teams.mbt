@@ -66,12 +66,12 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       }
     }
   }
-  ctx.get("/-/teams", async fn(req, res) {
+  ctx.get("/-/orgs", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let teams = @identity.list_teams(pool, actor)
     let invitations = @identity.pending_team_invitations(pool, actor)
     let notice = match req.query().get("notice") {
-      Some("left") => Some("You left the team.")
+      Some("left") => Some("You left the organization.")
       Some("deleted") => Some("Organization deleted.")
       _ => None
     }
@@ -87,7 +87,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       headers=@web_context.private_page_headers(),
     )
   })
-  ctx.get("/-/teams/new", async fn(req, res) {
+  ctx.get("/-/orgs/new", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     res.send_html(
       render_new_team(
@@ -99,15 +99,15 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       headers=@web_context.private_page_headers(),
     )
   })
-  ctx.post("/-/teams", async fn(req, res) {
+  ctx.post("/-/orgs", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let form = @web_context.protected_form(req, "team-create")
     let csrf = @web_context.request_form_token(req, "team-create")
     let name_key = @web_context.required_form_value(
-      form, "name_key", "team name_key",
+      form, "name_key", "organization name_key",
     )
     let display_name = @web_context.required_form_value(
-      form, "display_name", "team display name",
+      form, "display_name", "organization display name",
     )
     if !@domain.valid_name_key(name_key) {
       res.send_html(
@@ -142,7 +142,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
               asset_path_map,
               actor,
               csrf,
-              Some("team already exists"),
+              Some("organization already exists"),
             ),
             status=400,
             headers=@web_context.private_page_headers(),
@@ -155,7 +155,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       }
     }
   })
-  ctx.post("/-/teams/invitations/:invitation/accept", async fn(req, res) {
+  ctx.post("/-/orgs/invitations/:invitation/accept", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let _ = @web_context.protected_form(req, "accept-team-invitation")
     let name_key = @identity.accept_team_invitation(
@@ -167,6 +167,37 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       status=303,
       headers=@web_context.private_page_headers(
         location="/\{name_key}?tab=members",
+      ),
+    )
+  })
+  ctx.get("/-/teams", async fn(req, res) {
+    let location = match req.query().get("notice") {
+      Some("left" | "deleted" as notice) => "/-/orgs?notice=\{notice}"
+      _ => "/-/orgs"
+    }
+    res.send_void(
+      status=308,
+      headers=@web_context.private_page_headers(location~),
+    )
+  })
+  ctx.get("/-/teams/new", async fn(_req, res) {
+    res.send_void(
+      status=308,
+      headers=@web_context.private_page_headers(location="/-/orgs/new"),
+    )
+  })
+  ctx.post("/-/teams", async fn(_req, res) {
+    res.send_void(
+      status=308,
+      headers=@web_context.private_page_headers(location="/-/orgs"),
+    )
+  })
+  ctx.post("/-/teams/invitations/:invitation/accept", async fn(req, res) {
+    let invitation_id = require_invitation_id(req)
+    res.send_void(
+      status=308,
+      headers=@web_context.private_page_headers(
+        location="/-/orgs/invitations/\{invitation_id}/accept",
       ),
     )
   })
@@ -303,7 +334,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       let target_user_id = require_member_id(req)
       @identity.remove_team_member(pool, actor, team, target_user_id)
       if target_user_id == actor.id && !actor.is_site_admin {
-        "/-/teams?notice=left"
+        "/-/orgs?notice=left"
       } else {
         "/\{team.name_key}?tab=members&notice=member-removed"
       }
@@ -315,7 +346,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
     let _ = @web_context.protected_form(req, "team-leave:\{team.id}")
     respond_member_action(req, res, actor, team, () => {
       @identity.leave_team(pool, actor, team)
-      "/-/teams?notice=left"
+      "/-/orgs?notice=left"
     })
   })
 })

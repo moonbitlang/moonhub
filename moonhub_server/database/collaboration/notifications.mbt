@@ -29,7 +29,7 @@ pub async fn inbox(
     #|  AND a.user_id = q.user_id
     #|  AND a.contributor
     #|JOIN repository r ON r.id = t.repository_id
-    #|JOIN team owner ON owner.id = r.team_id
+    #|JOIN namespace owner ON owner.id = r.namespace_id
     #|WHERE q.user_id = $1
     #|  AND q.pending = TRUE
     #|  AND m.status = 'open'
@@ -59,7 +59,7 @@ pub async fn inbox(
     #|JOIN collaboration_access a ON a.repository_id = t.repository_id
     #|  AND a.user_id = i.assignee_id
     #|JOIN repository r ON r.id = t.repository_id
-    #|JOIN team owner ON owner.id = r.team_id
+    #|JOIN namespace owner ON owner.id = r.namespace_id
     #|WHERE i.assignee_id = $1
     #|  AND i.status = 'open'
     #|ORDER BY i.updated_at DESC, i.id DESC
@@ -219,7 +219,7 @@ pub async fn thread(
     #|JOIN collaboration_access a ON a.repository_id = t.repository_id
     #|  AND a.user_id = $1
     #|JOIN repository r ON r.id = t.repository_id
-    #|JOIN team owner ON owner.id = r.team_id
+    #|JOIN namespace owner ON owner.id = r.namespace_id
     #|LEFT JOIN issue i ON i.id = t.issue_id
     #|LEFT JOIN merge_request m ON m.id = t.merge_request_id
     #|WHERE t.id = $2

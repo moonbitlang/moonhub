@@ -260,10 +260,10 @@ curl --fail --silent --show-error -b "$tmp/cookies" "$http/root/demo" > "$tmp/re
 grep -q 'README.md' "$tmp/response"
 
 # Team creation and an empty repository are exercised through their web forms.
-curl --fail --silent --show-error -b "$tmp/cookies" "$http/-/teams/new" > "$tmp/settings"
+curl --fail --silent --show-error -b "$tmp/cookies" "$http/-/orgs/new" > "$tmp/settings"
 csrf=$(settings_value csrf < "$tmp/settings")
 status=$(curl --silent --show-error --output "$tmp/response" --write-out '%{http_code}' \
-  -b "$tmp/cookies" --data-urlencode "csrf_token=$csrf" -d 'name_key=smoke-team&display_name=Smoke%20Team' "$http/-/teams")
+  -b "$tmp/cookies" --data-urlencode "csrf_token=$csrf" -d 'name_key=smoke-team&display_name=Smoke%20Team' "$http/-/orgs")
 test "$status" = 303
 curl --fail --silent --show-error -b "$tmp/cookies" "$http/smoke-team/-/repositories/new" > "$tmp/settings"
 csrf=$(settings_value csrf < "$tmp/settings")

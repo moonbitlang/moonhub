@@ -401,12 +401,12 @@ pub async fn active_provider(
 ///|
 let select_pipeline_provider_repository_sql : String =
   // language = SQL
-  #|SELECT t.name_key AS owner, r.name
+  #|SELECT n.name_key AS owner, r.name
   #|FROM pipeline_provider_repository g
   #|JOIN repository r ON r.id = g.repository_id
-  #|JOIN team t ON t.id = r.team_id
+  #|JOIN namespace n ON n.id = r.namespace_id
   #|WHERE g.provider_id = $1
-  #|ORDER BY t.name_key, r.name
+  #|ORDER BY n.name_key, r.name
 
 ///|
 pub async fn provider_repositories_tx(

@@ -66,7 +66,7 @@ async test "a site registration code is required and is redeemed only after emai
       browser,
     )
     assert_eq(registered.code, 303)
-    assert_eq(registered.headers.get("location"), Some("/-/teams"))
+    assert_eq(registered.headers.get("location"), Some("/-/orgs"))
     let session = registered.cookies
       .iter()
       .find_first(cookie => cookie.name == @web_context.session_cookie_name)

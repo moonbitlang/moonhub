@@ -7,15 +7,14 @@ async test "baseline projects discussion targets and preserves notification read
     #|  (1, 'alice', 'Alice', 'hash', 'alice@example.invalid'),
     #|  (2, 'bob', 'Bob', 'hash', 'bob@example.invalid');
     #|
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'alice', 'Alice', 'personal');
+    #|INSERT INTO namespace (id, name_key, kind, user_id)
+    #|VALUES (1, 'alice', 'user', 1);
     #|
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 1, 'owner'),
-    #|  (1, 2, 'member');
-    #|
-    #|INSERT INTO repository (id, team_id, name)
+    #|INSERT INTO repository (id, namespace_id, name)
     #|VALUES (1, 1, 'demo');
+    #|
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES (1, 2, 'write');
     #|
     #|INSERT INTO merge_request (
     #|  id,
@@ -152,11 +151,9 @@ async test "webhook merge activity trigger emits discussion_id for non-empty rev
     // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash, email)
     #|VALUES (1, 'alice', 'Alice', 'hash', 'alice@example.invalid');
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'alice', 'Alice', 'personal');
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 1, 'owner');
-    #|INSERT INTO repository (id, team_id, name)
+    #|INSERT INTO namespace (id, name_key, kind, user_id)
+    #|VALUES (1, 'alice', 'user', 1);
+    #|INSERT INTO repository (id, namespace_id, name)
     #|VALUES (1, 1, 'demo');
     #|INSERT INTO repository_webhook (id, repository_id, creator_id, url, secret, events, active)
     #|VALUES (1, 1, 1, 'https://example.invalid/hook', 'secret', 'review,merge_request', TRUE);

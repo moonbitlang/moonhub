@@ -177,10 +177,10 @@ pub async fn comparison_scopes(
     #|  UNION
     #|  SELECT repository_id FROM merge_ref_publication WHERE repository_id > $1
     #|)
-    #|SELECT r.id, r.team_id, r.name, t.name_key AS owner
+    #|SELECT r.id, r.namespace_id AS team_id, r.name, n.name_key AS owner
     #|FROM due
     #|JOIN repository r ON r.id = due.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.ready = TRUE
     #|ORDER BY r.id
     #|LIMIT 16

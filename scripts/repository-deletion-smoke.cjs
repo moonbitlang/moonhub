@@ -61,7 +61,7 @@ async function request(route, fields) {
   if (response.headers.get('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
   return { status: response.status, body: await response.text() };
 }
-const repoId = () => db(c => c.query("SELECT r.id FROM repository r JOIN team t ON t.id=r.team_id WHERE t.name_key='root' AND r.name='demo'").rows[0]?.id);
+const repoId = () => db(c => c.query("SELECT r.id FROM repository r JOIN namespace n ON n.id=r.namespace_id WHERE n.name_key='root' AND r.name='demo'").rows[0]?.id);
 async function main() {
   assert.equal(process.platform, 'linux', 'FD barriers require Linux (the self-check runner)');
   fs.mkdirSync(repos);
@@ -137,7 +137,7 @@ async function main() {
     db(c => {
       c.query('BEGIN');
       c.query('DELETE FROM repository WHERE id=$1', [repoId()]);
-      c.query("INSERT INTO repository(team_id,name) SELECT id,'demo' FROM team WHERE name_key='root'; COMMIT");
+      c.query("INSERT INTO repository(namespace_id,name) SELECT id,'demo' FROM namespace WHERE name_key='root'; COMMIT");
     });
     fs.rmSync(gitDir, { recursive: true });
     run('git', ['init', '--bare', gitDir]);

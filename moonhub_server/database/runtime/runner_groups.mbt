@@ -79,10 +79,10 @@ pub async fn group_repositories(
 ) -> Array[GroupRepository] {
   let sql =
     // language = SQL
-    #|SELECT t.name_key || '/' || r.name AS name
+    #|SELECT n.name_key || '/' || r.name AS name
     #|FROM pipeline_runner_group_repository g
     #|JOIN repository r ON r.id = g.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE g.group_id = $1
     #|ORDER BY name
   client.query_all(sql, params=[id]).map(decode_group_repository)

@@ -146,9 +146,10 @@ let provider_job_candidates : String =
   #|JOIN pipeline_current_run r ON r.id = j.run_id
   #|JOIN pipeline_provider provider ON provider.id = $1
   #|JOIN repository repo ON repo.id = r.repository_id
+  #|JOIN namespace ns ON ns.id = repo.namespace_id
   #|JOIN "user" u ON u.id = r.requested_by_user_id
-  #|LEFT JOIN team_member tm ON tm.user_id = u.id
-  #|  AND tm.team_id = repo.team_id
+  #|LEFT JOIN organization_member om ON om.user_id = u.id
+  #|  AND om.organization_id = ns.organization_id
   #|WHERE j.status = 'queued'
   $|  AND \{retired_job_label_absent_sql("j.id")}
   #|  AND r.status IN ('queued', 'running')
@@ -190,7 +191,7 @@ let provider_job_candidates : String =
   #|  )
   $|  AND \{merge_check_execution_allowed}
   #|  AND u.status = 'active'
-  #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+  #|  AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin'))
   $|  AND \{provider_authorized_for_repo_sql("provider", "r.repository_id")}
   $|  AND \{provider_matches_job_os_sql("provider", "j.id")}
 
@@ -226,7 +227,7 @@ let attempt_select : String =
   #|JOIN pipeline_job j ON j.id = a.job_id
   #|JOIN pipeline_current_run r ON r.id = j.run_id
   #|JOIN repository repo ON repo.id = r.repository_id
-  #|JOIN team t ON t.id = repo.team_id
+  #|JOIN namespace t ON t.id = repo.namespace_id
   #|LEFT JOIN pipeline_job_environment pinned ON pinned.job_id = j.id
   #|LEFT JOIN pipeline_job_definition expanded ON expanded.job_id = j.id
 
@@ -250,14 +251,15 @@ let attempt_allowed : String =
   #|  AND EXISTS (
   #|    SELECT 1
   #|    FROM pipeline_provider p
+  #|    JOIN namespace ns ON ns.id = repo.namespace_id
   #|    JOIN "user" u ON u.id = r.requested_by_user_id
-  #|    LEFT JOIN team_member tm ON tm.user_id = u.id
-  #|      AND tm.team_id = repo.team_id
+  #|    LEFT JOIN organization_member om ON om.user_id = u.id
+  #|      AND om.organization_id = ns.organization_id
   #|    WHERE p.id = a.provider_id
   #|      AND p.revoked = FALSE
   #|      AND repo.ready = TRUE
   #|      AND u.status = 'active'
-  #|      AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+  #|      AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin'))
   $|      AND \{provider_authorized_for_repo_sql("p", "repo.id")}
   #|      AND (
   #|        j.requires_containers = FALSE
@@ -293,7 +295,7 @@ let running_attempt_sql : String =
   #|  r.id AS run_id,
   #|  r.repository_id,
   #|  r.commit_sha,
-  #|  repo.team_id,
+  #|  repo.namespace_id AS team_id,
   #|  repo.name AS repo_name,
   $|  (r.cancel_requested = FALSE AND \{attempt_allowed}) AS authorized
   $|\{attempt_from}

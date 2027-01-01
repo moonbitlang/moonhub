@@ -77,9 +77,9 @@ pub async fn find_git_owner(
     // language = SQL
     #|SELECT r.id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.id = $1
-    #|  OR (t.name_key = $2 AND r.name = $3)
+    #|  OR (n.name_key = $2 AND r.name = $3)
     #|LIMIT 1
   client.query_opt(sql, params=[repository_id.0, owner, name]).map(_ => ())
 }

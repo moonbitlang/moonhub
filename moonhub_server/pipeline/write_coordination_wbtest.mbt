@@ -498,20 +498,24 @@ async fn reject_stale_config_write(
 async test "PostgreSQL configuration writes reject repository and permission changes before commit" {
   for change in ["transfer", "reuse", "demote", "disable"] {
     @db_test.with_ssh_test_db(pool => {
+      let repo : @domain.RepoId = if change == "demote" {
+        @db_test.move_repository_to_workshop(pool)
+        { owner: "workshop", name: "demo", }
+      } else {
+        protocol_repo
+      }
       let alice = @identity.active_user_by_name(pool, "alice")
       let original = @runtime.save_variable(
-        pool, alice, protocol_repo, "MESSAGE", "original", 0L,
+        pool, alice, repo, "MESSAGE", "original", 0L,
       )
       let version = original.version.0
       reject_stale_config_write(pool, change, () => {
         if change == "demote" {
-          @runtime.delete_variable(
-            pool, alice, protocol_repo, "MESSAGE", version,
-          )
+          @runtime.delete_variable(pool, alice, repo, "MESSAGE", version)
         } else {
           ignore(
             @runtime.save_variable(
-              pool, alice, protocol_repo, "MESSAGE", "changed", version,
+              pool, alice, repo, "MESSAGE", "changed", version,
             ),
           )
         }
@@ -528,14 +532,15 @@ async test "PostgreSQL configuration writes reject repository and permission cha
 async test "PostgreSQL grants require current site admin and source repository identity" {
   for change in ["revoke_admin", "move_source"] {
     @db_test.with_ssh_test_db(pool => {
+      @db_test.move_repository_to_workshop(pool)
+      let repo : @domain.RepoId = { owner: "workshop", name: "demo", }
       let admin = @identity.active_user_by_name(pool, "admin")
-      ignore(@db_test.grant_team_membership(pool, 1L, admin.id))
-      @db_test.set_team_role(pool, 1L, admin.id, "admin")
+      @db_test.add_team_member(pool, 3L, admin.id.0, "admin")
       reject_stale_config_write(pool, change, () => {
         @runtime.save_dependency_grant(
           pool,
           admin,
-          protocol_repo,
+          repo,
           "moonhub",
           "alice/public",
           "refs/heads/main",
@@ -551,21 +556,21 @@ async test "PostgreSQL grants require current site admin and source repository i
 ///|
 async test "PostgreSQL configuration authorization holds membership until commit" {
   @db_test.with_ssh_test_db(pool => {
+    @db_test.move_repository_to_workshop(pool)
+    let repo : @domain.RepoId = { owner: "workshop", name: "demo", }
     let alice = @identity.active_user_by_name(pool, "alice")
     @async.with_task_group(group => {
       let (writer, demotion) = pool.with_transaction(tx => {
         tx.lock(PipelineConfig(1L))
         let writer = group.spawn(() => {
-          @runtime.save_variable(
-            pool, alice, protocol_repo, "MESSAGE", "allowed", 0L,
-          )
+          @runtime.save_variable(pool, alice, repo, "MESSAGE", "allowed", 0L)
         })
         @async.with_timeout(4000, () => {
           while @db_test.blocked_writers(tx) == 0L {
             @async.pause()
           }
           let demotion = group.spawn(() => {
-            @db_test.set_team_role(pool, 1L, alice.id, "member")
+            @db_test.set_team_role(pool, 3L, alice.id, "member")
           })
           while @db_test.blocked_writers(tx) < 2L {
             @async.pause()

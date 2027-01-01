@@ -353,9 +353,9 @@ test('responsive headers keep one navigation trigger and preserve both navigatio
         await expect(sidebar).toHaveAttribute('aria-modal', 'true');
         await switcher.click();
         await expect(sidebar.getByRole('link', { name: 'All repositories', exact: true })).toBeVisible();
-        const teams = sidebar.getByRole('link', { name: 'All teams', exact: true });
+        const teams = sidebar.getByRole('link', { name: 'All organizations', exact: true });
         await expect(teams).toBeVisible();
-        await expect(teams).toHaveAttribute('href', '/-/teams');
+        await expect(teams).toHaveAttribute('href', '/-/orgs');
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await expect(opener).toBeFocused();

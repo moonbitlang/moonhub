@@ -504,9 +504,9 @@ pub async fn claim_remap(client : @database.Database) -> Remap? {
   let sql =
     // language = SQL
     #|WITH next AS (
-    #|  SELECT j.merge_request_id, r.id AS repository_id, r.team_id, t.name_key, r.name
+    #|  SELECT j.merge_request_id, r.id AS repository_id, r.namespace_id AS team_id, ns.name_key, r.name
     #|  FROM merge_discussion_remap j JOIN merge_request m ON m.id=j.merge_request_id
-    #|  JOIN repository r ON r.id=m.repository_id JOIN team t ON t.id=r.team_id
+    #|  JOIN repository r ON r.id=m.repository_id JOIN namespace ns ON ns.id=r.namespace_id
     #|  WHERE r.ready AND j.due_at<=statement_timestamp()
     #|    AND (j.lease_until IS NULL OR j.lease_until<=statement_timestamp())
     #|    AND m.comparison_state='current' AND m.comparison_processed=m.comparison_requested

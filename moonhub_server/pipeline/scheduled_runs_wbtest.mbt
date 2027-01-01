@@ -294,14 +294,20 @@ let daily_due = 1794463200000L
 async fn with_failed_scan(
   f : async (@database.Database, String, @domain.CurrentUser) -> Unit,
   source~ : String = daily_workflow,
+  org~ : Bool = false,
 ) -> Unit {
   @test_support.with_repository_test_data((pool, root) => {
+    let repo = if org {
+      @test_support.move_demo_to_workshop(pool, root)
+    } else {
+      protocol_repo
+    }
     let actor = @identity.active_user_by_name(pool, "alice")
-    ignore(@test_support.workflow_commit(protocol_repo.git_dir(root), source))
+    ignore(@test_support.workflow_commit(repo.git_dir(root), source))
     ignore(@db_test.set_pipeline_branch(pool))
-    set_scheduled_runs(pool, root, actor, protocol_repo, true, now_ms=daily_due)
+    set_scheduled_runs(pool, root, actor, repo, true, now_ms=daily_due)
     run_due_schedules(pool, root + "/unavailable", now_ms=daily_due)
-    let error = scheduled_runs_status(pool, actor, protocol_repo).1
+    let error = scheduled_runs_status(pool, actor, repo).1
     assert_false(error.is_empty())
     assert_false(error.contains(root))
     f(pool, root, actor)
@@ -353,34 +359,38 @@ async test "expired schedule failure survives idle scans until a later due succe
 
 ///|
 async test "schedule retries respect revoked access and reconfiguration" {
-  with_failed_scan((pool, root, actor) => {
-    @db_test.set_team_role(pool, 1L, actor.id, "member")
-    run_due_schedules(pool, root, now_ms=daily_due + 60000L)
-    {
-      assert_true(@db_test.schedule_tick_count(pool) == 0)
-      @db_test.set_team_role(pool, 1L, actor.id, "owner")
-    }
-    set_scheduled_runs(
-      pool,
-      root,
-      actor,
-      protocol_repo,
-      false,
-      now_ms=daily_due + 60000L,
-    )
-    assert_true(scheduled_runs_status(pool, actor, protocol_repo).1.is_empty())
-    run_due_schedules(pool, root, now_ms=daily_due + 75000L)
-    set_scheduled_runs(
-      pool,
-      root,
-      actor,
-      protocol_repo,
-      true,
-      now_ms=daily_due + 90000L,
-    )
-    run_due_schedules(pool, root, now_ms=daily_due + 90000L)
-    assert_true(@runtime.list_runs(pool, actor, protocol_repo).is_empty())
-  })
+  let org_repo : @domain.RepoId = { owner: "workshop", name: "demo", }
+  with_failed_scan(
+    (pool, root, actor) => {
+      @db_test.set_team_role(pool, 3L, actor.id, "member")
+      run_due_schedules(pool, root, now_ms=daily_due + 60000L)
+      {
+        assert_true(@db_test.schedule_tick_count(pool) == 0)
+        @db_test.set_team_role(pool, 3L, actor.id, "owner")
+      }
+      set_scheduled_runs(
+        pool,
+        root,
+        actor,
+        org_repo,
+        false,
+        now_ms=daily_due + 60000L,
+      )
+      assert_true(scheduled_runs_status(pool, actor, org_repo).1.is_empty())
+      run_due_schedules(pool, root, now_ms=daily_due + 75000L)
+      set_scheduled_runs(
+        pool,
+        root,
+        actor,
+        org_repo,
+        true,
+        now_ms=daily_due + 90000L,
+      )
+      run_due_schedules(pool, root, now_ms=daily_due + 90000L)
+      assert_true(@runtime.list_runs(pool, actor, org_repo).is_empty())
+    },
+    org=true,
+  )
 }
 
 ///|

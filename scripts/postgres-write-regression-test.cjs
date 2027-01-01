@@ -10,8 +10,8 @@ const assert = require('node:assert/strict');
 
 const seed = `
 INSERT INTO "user"(name_key,display_name,password_hash) VALUES ('alice','Alice','fixture');
-INSERT INTO team(name_key,display_name,kind) VALUES ('alice','Alice','personal');
-INSERT INTO repository(team_id,name) SELECT 1,'demo'||i FROM generate_series(1,64)i;
+INSERT INTO namespace(name_key,kind,user_id) VALUES ('alice','user',1);
+INSERT INTO repository(namespace_id,name) SELECT 1,'demo'||i FROM generate_series(1,64)i;
 INSERT INTO pipeline_provider(name,token_hash) SELECT 'provider'||i,'token'||i FROM generate_series(1,64)i;
 INSERT INTO pipeline_run(repository_id,number,requested_by_user_id,workflow_path,workflow_name,source_branch,
   commit_sha,source_ref,definition_version,workflow_source,definition_json)

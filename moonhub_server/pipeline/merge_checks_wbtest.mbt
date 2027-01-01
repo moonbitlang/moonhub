@@ -80,11 +80,17 @@ async fn with_merge_check_fixture(
   required~ : Bool = true,
   check_policy~ : String = "candidate",
   authorize~ : Bool = true,
+  org~ : Bool = false,
 ) -> Unit {
   @test_support.with_repository_test_data((pool, root) => {
+    let repo = if org {
+      @test_support.move_demo_to_workshop(pool, root)
+    } else {
+      protocol_repo
+    }
     let actor = @identity.active_user_by_name(pool, "alice")
-    let scope = @repository.repository_scope(pool, actor, protocol_repo)
-    let dir = protocol_repo.git_dir(root)
+    let scope = @repository.repository_scope(pool, actor, repo)
+    let dir = repo.git_dir(root)
     let base = @test_support.workflow_commit(dir, workflow)
     ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
     // Ordinary source edits retain workflows; deletion is tested explicitly.
@@ -505,7 +511,10 @@ async test "retargeting selects the new target required workflows and reports mi
 }
 
 ///|
-async fn merge_check_provider(pool : @database.Database) -> PipelineFixture {
+async fn merge_check_provider(
+  pool : @database.Database,
+  repo~ : @domain.RepoId = protocol_repo,
+) -> PipelineFixture {
   let coordinator = test_services(pool)
   ignore(
     coordinator.runtime.create_provider(
@@ -513,7 +522,7 @@ async fn merge_check_provider(pool : @database.Database) -> PipelineFixture {
       "mr-provider",
       provider_secret,
       ["self-hosted", "linux"],
-      [protocol_repo],
+      [repo],
     ),
   )
   coordinator
@@ -1496,75 +1505,78 @@ async test "MR draft close and policy changes fence queued checks immediately" {
 
 ///|
 async test "MR worker and merge worker reject changed target and revoked permissions" {
-  with_merge_check_fixture((pool, root, scope, actor, mr) => {
-    let dir = protocol_repo.git_dir(root)
-    poll_merge_checks(pool, root)
-    let coordinator = merge_check_provider(pool)
-    finish_merge_check(coordinator)
-    @collaboration.enqueue_merge(
-      pool,
-      scope,
-      dir,
-      actor,
-      mr.number,
-      observed_merge(mr),
-    )
-    let old = @gitops.branch_sha(dir, "master")
-    let tree = @gitops.merge_git(dir, ["rev-parse", old + "^{tree}"])
-      .trim()
-      .to_owned()
-    let next = @gitops.merge_git(dir, [
-        "commit-tree", tree, "-p", old, "-m", "Target advanced",
-      ])
-      .trim()
-      .to_owned()
-    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", next]))
-    assert_true(@collaboration.run_next_merge_job(pool, root))
-    assert_eq(@gitops.branch_sha(dir, "master"), next)
-    assert_eq(
-      @collaboration.require_merge_request(pool, scope, mr.number).job_status,
-      "failed",
-    )
-    poll_merge_checks(pool, root)
-    let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    assert_true(latest.target_sha != mr.target_sha)
-    assert_eq(latest.head_sha, mr.head_sha)
-    assert_false(
-      @collaboration.merge_blocker(
+  with_merge_check_fixture(
+    (pool, root, scope, actor, mr) => {
+      let dir = scope.repo.git_dir(root)
+      poll_merge_checks(pool, root)
+      let coordinator = merge_check_provider(pool, repo=scope.repo)
+      finish_merge_check(coordinator)
+      @collaboration.enqueue_merge(
         pool,
         scope,
-        latest,
-        @collaboration.current_comparison(latest),
-      ).is_empty(),
-    )
-    assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
-    coordinator.runtime.cancel_run(
-      actor,
-      protocol_repo,
-      @runtime.RunNumber::new(2L),
-    )
-    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
-    // Exercise revoked authorization on a fresh approved generation.
-    @collaboration.edit_merge_request(pool, scope, actor, latest, Draft(dir))
-    let draft = @collaboration.require_merge_request(pool, scope, mr.number)
-    ignore(
-      @collaboration.activate_merge_request(
-        pool,
-        scope,
-        scope.repo.git_dir(root),
+        dir,
         actor,
-        draft,
-        draft.edit_version,
-        MarkReady,
-      ),
-    )
-    let latest = @collaboration.require_merge_request(pool, scope, mr.number)
-    @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
-    @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
-    poll_merge_checks(pool, root)
-    assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "error")
-    assert_eq(@runtime.list_runs(pool, actor, protocol_repo).length(), 2)
-  })
+        mr.number,
+        observed_merge(mr),
+      )
+      let old = @gitops.branch_sha(dir, "master")
+      let tree = @gitops.merge_git(dir, ["rev-parse", old + "^{tree}"])
+        .trim()
+        .to_owned()
+      let next = @gitops.merge_git(dir, [
+          "commit-tree", tree, "-p", old, "-m", "Target advanced",
+        ])
+        .trim()
+        .to_owned()
+      ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", next]))
+      assert_true(@collaboration.run_next_merge_job(pool, root))
+      assert_eq(@gitops.branch_sha(dir, "master"), next)
+      assert_eq(
+        @collaboration.require_merge_request(pool, scope, mr.number).job_status,
+        "failed",
+      )
+      poll_merge_checks(pool, root)
+      let latest = @collaboration.require_merge_request(pool, scope, mr.number)
+      assert_true(latest.target_sha != mr.target_sha)
+      assert_eq(latest.head_sha, mr.head_sha)
+      assert_false(
+        @collaboration.merge_blocker(
+          pool,
+          scope,
+          latest,
+          @collaboration.current_comparison(latest),
+        ).is_empty(),
+      )
+      assert_eq(@runtime.list_runs(pool, actor, scope.repo).length(), 2)
+      coordinator.runtime.cancel_run(
+        actor,
+        scope.repo,
+        @runtime.RunNumber::new(2L),
+      )
+      @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
+      // Exercise revoked authorization on a fresh approved generation.
+      @collaboration.edit_merge_request(pool, scope, actor, latest, Draft(dir))
+      let draft = @collaboration.require_merge_request(pool, scope, mr.number)
+      ignore(
+        @collaboration.activate_merge_request(
+          pool,
+          scope,
+          scope.repo.git_dir(root),
+          actor,
+          draft,
+          draft.edit_version,
+          MarkReady,
+        ),
+      )
+      let latest = @collaboration.require_merge_request(pool, scope, mr.number)
+      @collaboration.approve_merge_checks(pool, scope, dir, actor, latest)
+      @db_test.set_team_role(pool, scope.team_id, @db_test.alice_id, "member")
+      poll_merge_checks(pool, root)
+      assert_eq(@collaboration.merge_checks(pool, latest)[0].state, "error")
+      assert_eq(@runtime.list_runs(pool, actor, scope.repo).length(), 2)
+    },
+    org=true,
+  )
 }
 
 ///|
@@ -1678,7 +1690,7 @@ async test "optional pull request runs stop when their approving manager loses a
   with_merge_check_fixture(
     (pool, root, scope, actor, mr) => {
       poll_merge_checks(pool, root)
-      let coordinator = merge_check_provider(pool)
+      let coordinator = merge_check_provider(pool, repo=scope.repo)
       let (assignment, token) = claim_dag_attempt(coordinator, provider_secret)
       let id = @runtime.parse_attempt_id(assignment.attempt_id)
       ignore(coordinator.runtime.start(id, token, 1))
@@ -1688,6 +1700,7 @@ async test "optional pull request runs stop when their approving manager loses a
     },
     workflow=pull_request_workflow,
     required=false,
+    org=true,
   )
 }
 

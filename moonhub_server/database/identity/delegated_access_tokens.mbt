@@ -11,19 +11,51 @@ pub async fn delegation_target(
     // language = SQL
     #|SELECT r.id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
-    #|LEFT JOIN team_member m ON m.team_id = t.id
+    #|JOIN namespace n ON n.id = r.namespace_id
+    #|LEFT JOIN organization o ON o.id = n.organization_id
+    #|LEFT JOIN organization_member m ON m.organization_id = n.organization_id
     #|  AND m.user_id = $1
     #|LEFT JOIN repository_collaborator rc ON rc.repository_id = r.id
     #|  AND rc.user_id = $2
-    #|WHERE t.name_key = $3
+    #|WHERE n.name_key = $3
     #|  AND r.name = $4
     #|  AND r.ready = TRUE
     #|  AND (
     #|    $5
-    #|    OR m.role IN ('owner', 'admin', 'member')
+    #|    OR (n.kind = 'user' AND n.user_id = $1)
+    #|    OR m.role IN ('owner', 'admin')
+    #|    OR (m.role = 'member' AND o.default_repo_permission = 'write')
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM team_member tm
+    #|      JOIN team_repository tr
+    #|        ON tr.team_id = tm.team_id
+    #|       AND tr.organization_id = tm.organization_id
+    #|      WHERE tm.organization_id = n.organization_id
+    #|        AND tm.user_id = $1
+    #|        AND tr.repository_id = r.id
+    #|        AND tr.role IN ('write', 'maintain')
+    #|    )
     #|    OR rc.role IN ('write', 'maintain')
-    #|    OR ($6 = 'read' AND (rc.role = 'read' OR r.visibility = 'public'))
+    #|    OR (
+    #|      $6 = 'read'
+    #|      AND (
+    #|        (m.role = 'member' AND o.default_repo_permission = 'read')
+    #|        OR EXISTS (
+    #|          SELECT 1
+    #|          FROM team_member tm
+    #|          JOIN team_repository tr
+    #|            ON tr.team_id = tm.team_id
+    #|           AND tr.organization_id = tm.organization_id
+    #|          WHERE tm.organization_id = n.organization_id
+    #|            AND tm.user_id = $1
+    #|            AND tr.repository_id = r.id
+    #|            AND tr.role = 'read'
+    #|        )
+    #|        OR rc.role = 'read'
+    #|        OR r.visibility = 'public'
+    #|      )
+    #|    )
     #|  )
   tx
   .query_opt(sql, params=[user_id.0, user_id.0, owner, name, admin, permission])
@@ -95,9 +127,9 @@ pub async fn matches_repository(
     // language = SQL
     #|SELECT r.id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.id = $1
-    #|  AND t.name_key = $2
+    #|  AND n.name_key = $2
     #|  AND r.name = $3
     #|  AND r.ready = TRUE
   reader.query_opt(sql, params=[repository_id.0, owner, name]) is Some(_)

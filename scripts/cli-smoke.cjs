@@ -70,8 +70,8 @@ async function main() {
   execFileSync(serverBinary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
   const db = new PostgresFixture(database);
   db.query(`INSERT INTO "user"(name_key, display_name, password_hash) SELECT 'reviewer', 'Reviewer', password_hash FROM "user" WHERE name_key = 'root';
-    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t CROSS JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';
-    UPDATE repository SET default_branch = 'main' WHERE name = 'demo' AND team_id = (SELECT id FROM team WHERE name_key = 'root');`);
+    INSERT INTO repository_collaborator(repository_id, user_id, role) SELECT r.id, u.id, 'write' FROM repository r JOIN namespace n ON n.id = r.namespace_id CROSS JOIN "user" u WHERE n.name_key = 'root' AND u.name_key = 'reviewer';
+    UPDATE repository SET default_branch = 'main' WHERE name = 'demo' AND namespace_id = (SELECT id FROM namespace WHERE name_key = 'root');`);
   db.close();
   async function tokenFile(permission, name) {
     const page = await (await fetch(base + '/-/settings/tokens', { headers: { Cookie: cookie } })).text();

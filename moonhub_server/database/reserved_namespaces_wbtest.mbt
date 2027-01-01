@@ -2,41 +2,34 @@
 async test "existing conflicting namespaces and pending identities stop upgrades without deleting data" {
   let insert_team_sql =
     // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ('api', 'API', 'org'),
-    #|  ('twirp', 'RPC', 'org');
-    #|
-    #|INSERT INTO repository (team_id, name)
-    #|SELECT id, 'v3'
-    #|FROM team
-    #|WHERE name_key = 'api';
-    #|
-    #|INSERT INTO repository (team_id, name)
-    #|SELECT id, 'graphql'
-    #|FROM team
-    #|WHERE name_key = 'api';
-    #|
-    #|INSERT INTO repository (team_id, name)
-    #|SELECT id, 'github.actions.results.api.v1.ArtifactService'
-    #|FROM team
-    #|WHERE name_key = 'twirp';
-    #|
-    #|INSERT INTO repository (team_id, name)
-    #|SELECT id, 'github.actions.results.api.v1.CacheService'
-    #|FROM team
-    #|WHERE name_key = 'twirp';
+    #|WITH org_api AS (
+    #|  INSERT INTO organization (name_key, display_name) VALUES ('api', 'API') RETURNING id
+    #|), ns_api AS (
+    #|  INSERT INTO namespace (name_key, kind, organization_id)
+    #|  SELECT 'api', 'organization', id FROM org_api RETURNING id
+    #|), org_twirp AS (
+    #|  INSERT INTO organization (name_key, display_name) VALUES ('twirp', 'RPC') RETURNING id
+    #|), ns_twirp AS (
+    #|  INSERT INTO namespace (name_key, kind, organization_id)
+    #|  SELECT 'twirp', 'organization', id FROM org_twirp RETURNING id
+    #|)
+    #|INSERT INTO repository (namespace_id, name)
+    #|SELECT id, 'v3' FROM ns_api
+    #|UNION ALL SELECT id, 'graphql' FROM ns_api
+    #|UNION ALL SELECT id, 'github.actions.results.api.v1.ArtifactService' FROM ns_twirp
+    #|UNION ALL SELECT id, 'github.actions.results.api.v1.CacheService' FROM ns_twirp;
   let select_repository_sql =
     // language = SQL
     #|SELECT count(*) n
     #|FROM repository
   let rename_api_team_sql =
     // language = SQL
-    #|UPDATE team
+    #|UPDATE organization
     #|SET name_key = 'rest'
     #|WHERE name_key = 'api'
   let rename_twirp_team_sql =
     // language = SQL
-    #|UPDATE team
+    #|UPDATE organization
     #|SET name_key = 'rpc'
     #|WHERE name_key = 'twirp'
   let insert_invitation_sql =

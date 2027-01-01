@@ -42,13 +42,28 @@ pub async fn assignees(
     #|SELECT u.id, u.display_name, u.name_key
     #|FROM "user" AS u
     #|JOIN repository AS r ON r.id = $1
+    #|JOIN namespace AS n ON n.id = r.namespace_id
+    #|LEFT JOIN organization AS o ON o.id = n.organization_id
     #|WHERE u.status = 'active'
     #|  AND (
-    #|    EXISTS (
+    #|    (n.kind = 'user' AND n.user_id = u.id)
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM organization_member AS om
+    #|      WHERE om.organization_id = n.organization_id
+    #|        AND om.user_id = u.id
+    #|        AND (om.role IN ('owner', 'admin') OR (om.role = 'member' AND o.default_repo_permission = 'write'))
+    #|    )
+    #|    OR EXISTS (
     #|      SELECT 1
     #|      FROM team_member AS tm
-    #|      WHERE tm.team_id = r.team_id
+    #|      JOIN team_repository AS tr
+    #|        ON tr.team_id = tm.team_id
+    #|       AND tr.organization_id = tm.organization_id
+    #|      WHERE tm.organization_id = n.organization_id
     #|        AND tm.user_id = u.id
+    #|        AND tr.repository_id = r.id
+    #|        AND tr.role IN ('write', 'maintain')
     #|    )
     #|    OR EXISTS (
     #|      SELECT 1

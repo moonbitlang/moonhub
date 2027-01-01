@@ -5,7 +5,7 @@ let select_moonhub_schema_sql : String =
   #|FROM moonhub_schema
 
 ///|
-pub let database_schema_version : Int64 = 98L
+pub let database_schema_version : Int64 = 99L
 
 ///|
 async fn database_asset_path(path : String) -> String {
@@ -45,7 +45,7 @@ async fn require_namespace_policy(client : DbReadSnapshot) -> Unit {
   let sql =
     // language = SQL
     #|SELECT name_key
-    #|FROM team
+    #|FROM namespace
     #|UNION
     #|SELECT name_key
     #|FROM "user"

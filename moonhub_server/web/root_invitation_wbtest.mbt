@@ -14,10 +14,10 @@ async test "root invitation creates team and revoked membership invitations cann
       port, test_auth_name_key, "changedPassword123",
     )
     let (teams_response, teams_body) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", root_cookie,
+      port, "/-/orgs", root_cookie,
     )
     assert_eq(teams_response.code, 200)
-    assert_true(teams_body.contains("New team"))
+    assert_true(teams_body.contains("New organization"))
 
     let create_csrf = @web_context.form_csrf_token(
       root_cookie.value,
@@ -25,7 +25,7 @@ async test "root invitation creates team and revoked membership invitations cann
     )
     let (create_response, _) = @http_test.http_post_path_with_cookie(
       port,
-      "/-/teams",
+      "/-/orgs",
       "csrf_token=\{create_csrf}&name_key=moonhub_test_team&display_name=Moonhub%20Test%20Team",
       root_cookie,
     )
@@ -138,7 +138,7 @@ async test "root invitation creates team and revoked membership invitations cann
     )
     let (denied, _) = @http_test.http_post_path_with_cookie(
       port,
-      "/-/teams/invitations/\{invitation_id}/accept",
+      "/-/orgs/invitations/\{invitation_id}/accept",
       "csrf_token=\{token}",
       invitee,
     )

@@ -201,7 +201,7 @@ pub async fn with_ssh_test_db(
   fresh~ : Bool = false,
   connections~ : Int32 = 8,
 ) -> Unit {
-  let insert_user_sql =
+  let legacy_insert_user_sql =
     // language = SQL
     #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
     #|VALUES
@@ -225,11 +225,46 @@ pub async fn with_ssh_test_db(
     #|INSERT INTO repository (team_id, name, visibility)
     #|VALUES (1, 'demo', 'private'),
     #|  (1, 'public', 'public');
-  let reset_sequences_sql =
+  let legacy_reset_sequences_sql =
     // language = SQL
     #|SELECT setval(pg_get_serial_sequence('"user"', 'id'), 3);
     #|
     #|SELECT setval(pg_get_serial_sequence('team', 'id'), 4);
+  let insert_user_sql =
+    // language = SQL
+    #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
+    #|VALUES
+    #|  (1, 'alice', 'Alice', 'test', FALSE),
+    #|  (2, 'bob', 'Bob', 'test', FALSE),
+    #|  (3, 'admin', 'Admin', 'test', TRUE);
+    #|
+    #|INSERT INTO organization (id, name_key, display_name, default_repo_permission)
+    #|VALUES
+    #|  (3, 'workshop', 'Workshop', 'write'),
+    #|  (4, 'squad', 'Squad', 'write');
+    #|
+    #|INSERT INTO namespace (id, name_key, kind, user_id, organization_id)
+    #|VALUES
+    #|  (1, 'alice', 'user', 1, NULL),
+    #|  (2, 'bob', 'user', 2, NULL),
+    #|  (3, 'workshop', 'organization', NULL, 3),
+    #|  (4, 'squad', 'organization', NULL, 4);
+    #|
+    #|INSERT INTO organization_member (organization_id, user_id, role)
+    #|VALUES
+    #|  (3, 1, 'owner'),
+    #|  (4, 2, 'owner');
+    #|
+    #|INSERT INTO repository (namespace_id, name, visibility)
+    #|VALUES (1, 'demo', 'private'),
+    #|  (1, 'public', 'public');
+  let reset_sequences_sql =
+    // language = SQL
+    #|SELECT setval(pg_get_serial_sequence('"user"', 'id'), 3);
+    #|
+    #|SELECT setval(pg_get_serial_sequence('organization', 'id'), 4);
+    #|
+    #|SELECT setval(pg_get_serial_sequence('namespace', 'id'), 4);
   database_test_slot.acquire()
   defer database_test_slot.release()
   @async.with_task_group(group => {
@@ -245,9 +280,12 @@ pub async fn with_ssh_test_db(
     defer pool.close()
     if legacy {
       install_legacy_schema(pool)
+      pool.batch_execute(legacy_insert_user_sql)
+      pool.batch_execute(legacy_reset_sequences_sql)
+    } else {
+      pool.batch_execute(insert_user_sql)
+      pool.batch_execute(reset_sequences_sql)
     }
-    pool.batch_execute(insert_user_sql)
-    pool.batch_execute(reset_sequences_sql)
     f(pool)
   })
 }

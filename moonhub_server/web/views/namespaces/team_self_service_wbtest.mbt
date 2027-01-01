@@ -3,25 +3,43 @@ async test "a regular user can create a team and invite an existing account" {
   @page_test.with_test_app(namespace_module, (port, pool, sessions) => {
     let alice = sessions.alice
     let bob = sessions.bob
-    let (new_team, body) = @http_test.http_get_path_with_cookie(
+    let (legacy_list, _) = @http_test.http_get_path_with_cookie(
+      port, "/-/teams", alice,
+    )
+    assert_eq(legacy_list.code, 308)
+    assert_eq(legacy_list.headers.get("location"), Some("/-/orgs"))
+    let (legacy_notice, _) = @http_test.http_get_path_with_cookie(
+      port, "/-/teams?notice=left", alice,
+    )
+    assert_eq(legacy_notice.code, 308)
+    assert_eq(
+      legacy_notice.headers.get("location"),
+      Some("/-/orgs?notice=left"),
+    )
+    let (legacy_new, _) = @http_test.http_get_path_with_cookie(
       port, "/-/teams/new", alice,
     )
+    assert_eq(legacy_new.code, 308)
+    assert_eq(legacy_new.headers.get("location"), Some("/-/orgs/new"))
+    let (new_team, body) = @http_test.http_get_path_with_cookie(
+      port, "/-/orgs/new", alice,
+    )
     assert_eq(new_team.code, 200)
-    assert_true(body.contains("Create team"))
+    assert_true(body.contains("Create organization"))
     let create_csrf = @http_test.extract_attr(
       body, "name=\"csrf_token\"", "value=\"",
     )
-    // Missing or wrong-scope CSRF token is rejected for team creation.
+    // Missing or wrong-scope CSRF token is rejected for organization creation.
     assert_eq(
       @http_test.http_post_path_with_cookie(
-        port, "/-/teams", "name_key=studio&display_name=Studio", alice,
+        port, "/-/orgs", "name_key=studio&display_name=Studio", alice,
       ).0.code,
       403,
     )
     // Whitespace-only display name is rejected cleanly.
     let (blank_name, blank_body) = @http_test.http_post_path_with_cookie(
       port,
-      "/-/teams",
+      "/-/orgs",
       "csrf_token=\{create_csrf}&name_key=blank&display_name=%20%20",
       alice,
     )
@@ -29,14 +47,14 @@ async test "a regular user can create a team and invite an existing account" {
     assert_true(blank_body.contains("1-100 characters"))
     let (reserved, _) = @http_test.http_post_path_with_cookie(
       port,
-      "/-/teams",
+      "/-/orgs",
       "csrf_token=\{create_csrf}&name_key=admin&display_name=Reserved",
       alice,
     )
     assert_eq(reserved.code, 400)
     let (created, _) = @http_test.http_post_path_with_cookie(
       port,
-      "/-/teams",
+      "/-/orgs",
       "csrf_token=\{create_csrf}&name_key=studio&display_name=Studio",
       alice,
     )
@@ -83,7 +101,7 @@ async test "a regular user can create a team and invite an existing account" {
     }
     assert_true(@mail.claim_next_email(pool, "team-test") is None)
     let (_, bob_teams) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", bob,
+      port, "/-/orgs", bob,
     )
     assert_true(bob_teams.contains("Pending invitations"))
     assert_true(bob_teams.contains("<strong>Studio</strong>"))
@@ -107,7 +125,7 @@ async test "a registered user accepts invitations to multiple teams with the sam
     let create_csrf = @web_context.form_csrf_token(alice.value, "team-create")
     let (created, _) = @http_test.http_post_path_with_cookie(
       port,
-      "/-/teams",
+      "/-/orgs",
       "csrf_token=\{create_csrf}&name_key=studio&display_name=Studio",
       alice,
     )
@@ -149,7 +167,7 @@ async test "a registered user accepts invitations to multiple teams with the sam
       assert_eq(before.code, 403, msg=path)
     }
     let (inbox, body) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", bob,
+      port, "/-/orgs", bob,
     )
     assert_eq(inbox.code, 200)
     assert_true(body.contains("Pending invitations"))
@@ -160,7 +178,7 @@ async test "a registered user accepts invitations to multiple teams with the sam
     let pending = @identity.pending_team_invitations(pool, recipient)
     assert_eq(pending.length(), 2)
     for invitation in pending {
-      let path = "/-/teams/invitations/\{invitation.id}/accept"
+      let path = "/-/orgs/invitations/\{invitation.id}/accept"
       let other_token = @web_context.form_csrf_token(
         alice.value,
         "accept-team-invitation",
@@ -196,7 +214,7 @@ async test "a registered user accepts invitations to multiple teams with the sam
       assert_eq(replay.code, 404)
     }
     let (teams, body) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", bob,
+      port, "/-/orgs", bob,
     )
     assert_eq(teams.code, 200)
     assert_true(!body.contains("Pending invitations"))

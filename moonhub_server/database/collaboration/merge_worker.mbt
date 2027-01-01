@@ -222,14 +222,14 @@ pub async fn next_job(client : @database.Database) -> Job? {
     #|  j.actor_id,
     #|  j.job_id,
     #|  r.id AS repository_id,
-    #|  r.team_id,
+    #|  r.namespace_id AS team_id,
     #|  r.name,
-    #|  t.name_key AS owner,
+    #|  n.name_key AS owner,
     #|  m.number
     #|FROM merge_job AS j
     #|JOIN merge_request AS m ON m.id = j.merge_request_id
     #|JOIN repository AS r ON r.id = m.repository_id
-    #|JOIN team AS t ON t.id = r.team_id
+    #|JOIN namespace AS n ON n.id = r.namespace_id
     #|WHERE j.status IN ('pending', 'running')
     #|  AND NOT EXISTS (
     #|    SELECT 1

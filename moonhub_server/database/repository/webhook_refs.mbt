@@ -30,11 +30,12 @@ pub async fn prepare_webhook(
     #|    AND strpos(',' || events || ',', ',push,') > 0
     #|) OR EXISTS (
     #|  SELECT 1
-    #|  FROM team_webhook th
-    #|  JOIN repository r ON r.team_id = th.team_id
+    #|  FROM organization_webhook oh
+    #|  JOIN namespace n ON n.organization_id = oh.organization_id
+    #|  JOIN repository r ON r.namespace_id = n.id
     #|  WHERE r.id = $9
-    #|    AND th.active = TRUE
-    #|    AND strpos(',' || th.events || ',', ',push,') > 0
+    #|    AND oh.active = TRUE
+    #|    AND strpos(',' || oh.events || ',', ',push,') > 0
     #|)
     #|ON CONFLICT DO NOTHING
   tx.execute(sql, params=[

@@ -11,7 +11,7 @@ pub async fn api_request(Int32, String, String, @json.Json?, verb? : @moonbitlan
 
 pub fn conforms(@json.Json, @json.Json) -> Bool
 
-pub async fn danger_form_token(Int32, @moonbitlang/async/http.Cookie, String) -> String
+pub async fn danger_form_token(Int32, @moonbitlang/async/http.Cookie, String, repo? : String) -> String
 
 pub fn extract_attr(String, String, String) -> String
 

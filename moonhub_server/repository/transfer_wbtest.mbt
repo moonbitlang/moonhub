@@ -280,3 +280,27 @@ async test "transfer recovery waits for the name lock and restores the source af
     )
   })
 }
+
+///|
+async test "cross-organization transfer clears team_repository, organization_secret_repository, and collaborators" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let source = @test_support.move_demo_to_workshop(pool, root)
+    let admin = @identity.active_user_by_name(pool, "admin")
+    @db_test.seed_workshop_team_and_secret_bindings(pool, 1L)
+    assert_eq(@db_test.repository_org_binding_counts(pool, 1L), (1L, 1L, 1L))
+    let moved = transfer_repository(
+      pool,
+      root,
+      admin,
+      source,
+      1L,
+      4L,
+      source.path(),
+    )
+    assert_eq(moved.path(), "squad/demo")
+    assert_eq(@db_test.repository_org_binding_counts(pool, 1L), (0L, 0L, 0L))
+    let audit = @db_test.transfer_audit(pool)
+    assert_eq((audit.actor_id : Int64), admin.id.0)
+    assert_true(audit.detail.contains("workshop/demo -> squad/demo"))
+  })
+}

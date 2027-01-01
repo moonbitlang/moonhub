@@ -197,114 +197,121 @@ async test "scope is preserved by ordinary ensure and changed only with an expli
 
 ///|
 async test "queue diagnostics explain missing grants labels paused busy and recent contact" {
-  with_protocol_fixture((coordinator, pool, root, run, provider, clock) => {
-    let admin = @identity.active_user_by_name(pool, "admin")
-    let key = "build"
-    coordinator.runtime.set_provider_scope(
-      admin,
-      provider.id,
-      @runtime.ProviderScope::parse("selected"),
-      [],
-    )
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
-      is NoAuthorizedProvider,
-    )
-    ignore(@db_test.add_build_labels(pool, run.id))
-    coordinator.runtime.set_provider_scope(
-      admin,
-      provider.id,
-      @runtime.ProviderScope::parse("all"),
-      [],
-    )
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
-      is NoMatchingLabels,
-    )
-    coordinator.runtime.set_provider_labels(admin, provider.id, [
-      "self-hosted", "linux", "moonhub-build",
-    ])
-    coordinator.runtime.set_provider_paused(admin, provider.id, true)
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
-      is ProvidersPaused,
-    )
-    assert_true(
-      coordinator.runtime.claim(provider_secret, claim_request()) is None,
-    )
-    coordinator.runtime.set_provider_paused(admin, provider.id, false)
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
-      is AwaitingClaim,
-    )
-    assert_true(coordinator.runtime.list_providers(admin)[0].online)
-    clock.val += 60000L
-    assert_false(coordinator.runtime.list_providers(admin)[0].online)
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, protocol_repo, run.number)[key]
-      is NoRecentProviderContact,
-    )
-    let attempt = coordinator.runtime
-      .claim(provider_secret, claim_request())
-      .unwrap()
-    ignore(
-      coordinator.runtime.start(
-        @runtime.parse_attempt_id(attempt.attempt_id),
-        attempt_secret,
-        1,
-      ),
-    )
-    let queued = create_run(
-      pool, root, admin, protocol_repo, "pipeline", ".github/workflows/build.yml",
-    )
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, protocol_repo, queued.number)[key]
-      is ProvidersBusy,
-    )
-    assert_true(
-      coordinator.runtime
-      .queue_reasons(admin, protocol_repo, run.number)
-      .is_empty(),
-    )
-    @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
-    assert_true(
-      coordinator.runtime.heartbeat(
-        @runtime.parse_attempt_id(attempt.attempt_id),
-        attempt_secret,
-        1,
-      ).cancel_requested,
-    )
-  })
+  with_protocol_fixture(
+    (coordinator, pool, root, run, provider, clock) => {
+      let org_repo : @domain.RepoId = { owner: "workshop", name: "demo", }
+      let admin = @identity.active_user_by_name(pool, "admin")
+      let key = "build"
+      coordinator.runtime.set_provider_scope(
+        admin,
+        provider.id,
+        @runtime.ProviderScope::parse("selected"),
+        [],
+      )
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, org_repo, run.number)[key]
+        is NoAuthorizedProvider,
+      )
+      ignore(@db_test.add_build_labels(pool, run.id))
+      coordinator.runtime.set_provider_scope(
+        admin,
+        provider.id,
+        @runtime.ProviderScope::parse("all"),
+        [],
+      )
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, org_repo, run.number)[key]
+        is NoMatchingLabels,
+      )
+      coordinator.runtime.set_provider_labels(admin, provider.id, [
+        "self-hosted", "linux", "moonhub-build",
+      ])
+      coordinator.runtime.set_provider_paused(admin, provider.id, true)
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, org_repo, run.number)[key]
+        is ProvidersPaused,
+      )
+      assert_true(
+        coordinator.runtime.claim(provider_secret, claim_request()) is None,
+      )
+      coordinator.runtime.set_provider_paused(admin, provider.id, false)
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, org_repo, run.number)[key]
+        is AwaitingClaim,
+      )
+      assert_true(coordinator.runtime.list_providers(admin)[0].online)
+      clock.val += 60000L
+      assert_false(coordinator.runtime.list_providers(admin)[0].online)
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, org_repo, run.number)[key]
+        is NoRecentProviderContact,
+      )
+      let attempt = coordinator.runtime
+        .claim(provider_secret, claim_request())
+        .unwrap()
+      ignore(
+        coordinator.runtime.start(
+          @runtime.parse_attempt_id(attempt.attempt_id),
+          attempt_secret,
+          1,
+        ),
+      )
+      let queued = create_run(
+        pool, root, admin, org_repo, "pipeline", ".github/workflows/build.yml",
+      )
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, org_repo, queued.number)[key]
+        is ProvidersBusy,
+      )
+      assert_true(
+        coordinator.runtime
+        .queue_reasons(admin, org_repo, run.number)
+        .is_empty(),
+      )
+      @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
+      assert_true(
+        coordinator.runtime.heartbeat(
+          @runtime.parse_attempt_id(attempt.attempt_id),
+          attempt_secret,
+          1,
+        ).cancel_requested,
+      )
+    },
+    org=true,
+  )
 }
 
 ///|
 async test "queue diagnostics remain authorized and distinguish dependency waiting" {
-  with_dag_fixture((coordinator, pool, repo, run, _) => {
-    let admin = @identity.active_user_by_name(pool, "admin")
-    let reasons = coordinator.runtime.queue_reasons(admin, repo, run.number)
-    assert_true(reasons["test"] is WaitingDependencies)
-    assert_true(reasons["deploy"] is WaitingDependencies)
-    assert_true(reasons["build"] is NoRecentProviderContact)
-    try
-      ignore(
-        coordinator.runtime.queue_reasons(
-          @identity.active_user_by_name(pool, "bob"),
-          repo,
-          run.number,
-        ),
+  with_dag_fixture(
+    (coordinator, pool, repo, run, _) => {
+      let admin = @identity.active_user_by_name(pool, "admin")
+      let reasons = coordinator.runtime.queue_reasons(admin, repo, run.number)
+      assert_true(reasons["test"] is WaitingDependencies)
+      assert_true(reasons["deploy"] is WaitingDependencies)
+      assert_true(reasons["build"] is NoRecentProviderContact)
+      try
+        ignore(
+          coordinator.runtime.queue_reasons(
+            @identity.active_user_by_name(pool, "bob"),
+            repo,
+            run.number,
+          ),
+        )
+      catch {
+        @domain.NotFound(_) | @domain.Forbidden(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("exposed another repository queue")
+      }
+      @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
+      assert_true(
+        coordinator.runtime.queue_reasons(admin, repo, run.number)["build"]
+        is RequesterUnavailable,
       )
-    catch {
-      @domain.NotFound(_) | @domain.Forbidden(_) => ()
-      err => raise err
-    } noraise {
-      _ => fail("exposed another repository queue")
-    }
-    @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
-    assert_true(
-      coordinator.runtime.queue_reasons(admin, repo, run.number)["build"]
-      is RequesterUnavailable,
-    )
-  })
+    },
+    org=true,
+  )
 }
 
 ///|

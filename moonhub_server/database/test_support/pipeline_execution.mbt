@@ -126,7 +126,7 @@ pub async fn cancellation_time(
 pub async fn seed_dependency_repository(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name, visibility)
+    #|INSERT INTO repository (namespace_id, name, visibility)
     #|VALUES (2, 'dependency', 'private')
   client.execute(sql)
 }
