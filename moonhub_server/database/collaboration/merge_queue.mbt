@@ -193,6 +193,38 @@ pub async fn obsolete_group_by_id(
 }
 
 ///|
+pub async fn obsolete_entry_groups(
+  tx : @database.DbTransaction,
+  entry_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_group
+    #|SET state = 'obsolete'
+    #|WHERE entry_id = $1
+    #|  AND state IN ('pending', 'checking')
+  tx.execute(sql, params=[entry_id])
+}
+
+///|
+pub async fn obsolete_merge_request_groups(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_queue_group
+    #|SET state = 'obsolete'
+    #|WHERE state IN ('pending', 'checking')
+    #|  AND entry_id IN (
+    #|    SELECT id
+    #|    FROM merge_queue_entry
+    #|    WHERE merge_request_id = $1
+    #|  )
+  tx.execute(sql, params=[merge_id])
+}
+
+///|
 pub struct StackPeerEntry {
   entry_id : Int64
   merge_request_id : Int64
