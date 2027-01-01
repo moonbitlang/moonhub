@@ -272,6 +272,71 @@ pub async fn delete_org_team_member(
 }
 
 ///|
+/// Transactionally enqueue a `team_membership` organization webhook event for
+/// RFC 0009 flat team membership mutations (`scope = "team"`), matching the
+/// delivery fanout contract of `webhook_organization_membership_change`.
+pub async fn emit_org_team_membership_webhook(
+  tx : @database.DbTransaction,
+  organization_id : Int64,
+  org_name_key : String,
+  team_id : Int64,
+  team_slug : String,
+  team_name : String,
+  user_id : @domain.UserId,
+  username : String,
+  role : String,
+  action : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO organization_webhook_event (organization_id, repository_id, event_key, kind, payload)
+    #|SELECT
+    #|  $1::bigint,
+    #|  NULL,
+    #|  'org_team_membership:' || $1::bigint || ':' || $3::bigint || ':' || $6::bigint || ':' || $9::text || ':' || $8::text || ':' || extract(epoch FROM clock_timestamp())::text,
+    #|  'team_membership',
+    #|  jsonb_build_object(
+    #|    'schema_version', 1,
+    #|    'event', 'team_membership',
+    #|    'scope', 'team',
+    #|    'action', $9::text,
+    #|    'organization', $2::text,
+    #|    'team', jsonb_build_object(
+    #|      'id', $3::bigint,
+    #|      'slug', $4::text,
+    #|      'name', $5::text
+    #|    ),
+    #|    'member', jsonb_build_object(
+    #|      'id', $6::bigint,
+    #|      'username', $7::text,
+    #|      'role', $8::text
+    #|    ),
+    #|    'occurred_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  )::text
+    #|WHERE EXISTS (
+    #|  SELECT 1
+    #|  FROM organization_webhook h
+    #|  WHERE h.organization_id = $1::bigint
+    #|    AND h.active = TRUE
+    #|    AND strpos(',' || h.events || ',', ',team_membership,') > 0
+    #|)
+    #|ON CONFLICT DO NOTHING
+  ignore(
+    tx.execute(sql, params=[
+      organization_id,
+      org_name_key,
+      team_id,
+      team_slug,
+      team_name,
+      user_id.0,
+      username,
+      role,
+      action,
+    ]),
+  )
+}
+
+///|
 fn decode_org_team_repository(row : @pgclient.Row) -> OrgTeamRepository raise {
   {
     repository_id: @ids.Id::new(row.get_name("repository_id")),

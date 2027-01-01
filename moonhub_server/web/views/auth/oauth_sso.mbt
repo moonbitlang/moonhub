@@ -442,6 +442,32 @@ fn register_oauth_sso_routes(
         }),
       )
     }
+    if info.organizations is Some(orgs) {
+      payload["organizations"] = Json::array(
+        orgs.map(o => {
+          Json::object({
+            "id": Json::string(o.id.to_string()),
+            "name_key": Json::string(o.name_key),
+            "display_name": Json::string(o.display_name),
+            "role": Json::string(o.role),
+          })
+        }),
+      )
+    }
+    if info.org_teams is Some(org_teams) {
+      payload["org_teams"] = Json::array(
+        org_teams.map(t => {
+          Json::object({
+            "organization_id": Json::string(t.organization_id.to_string()),
+            "org_name_key": Json::string(t.org_name_key),
+            "team_id": Json::string(t.team_id.to_string()),
+            "slug": Json::string(t.slug),
+            "name": Json::string(t.name),
+            "role": Json::string(t.role),
+          })
+        }),
+      )
+    }
     send_oauth_json(res, Json::object(payload))
   })
 }

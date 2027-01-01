@@ -27,6 +27,7 @@ import {
   "hackwaly/moonhub_server/pipeline",
   "hackwaly/moonhub_server/ssh",
   "moonbitlang/async/http",
+  "moonbitlang/core/json",
 } for "wbtest"
 
 supported_targets = "native"

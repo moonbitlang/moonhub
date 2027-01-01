@@ -277,6 +277,12 @@ pub async fn set_org_team_member(
         message="Only organization members can be added to a team.",
       )
     }
+    let previous_role = @queries.org_team_member_role_tx(
+      tx,
+      team.id,
+      org_id,
+      target.id,
+    )
     let created_at = @queries.upsert_org_team_member(
       tx,
       team.id,
@@ -284,6 +290,21 @@ pub async fn set_org_team_member(
       target.id,
       normalized_role,
     )
+    if previous_role != Some(normalized_role) {
+      let action = if previous_role is None { "added" } else { "role_updated" }
+      @queries.emit_org_team_membership_webhook(
+        tx,
+        org_id,
+        org.name_key,
+        team.id,
+        team.slug,
+        team.display_name,
+        target.id,
+        target.name_key,
+        normalized_role,
+        action,
+      )
+    }
     let profile = @queries.user_profile(pool, target.id)
     {
       user_id: target.id,
@@ -313,9 +334,27 @@ pub async fn remove_org_team_member(
       raise @domain.NotFound(message="team not found")
     }
     require_org_team_member_manager_tx(tx, actor, org_id, team.id)
+    let previous_role = @queries.org_team_member_role_tx(
+      tx,
+      team.id,
+      org_id,
+      target.id,
+    )
     guard @queries.delete_org_team_member(tx, team.id, org_id, target.id) == 1 else {
       raise @domain.NotFound(message="team member not found")
     }
+    @queries.emit_org_team_membership_webhook(
+      tx,
+      org_id,
+      org.name_key,
+      team.id,
+      team.slug,
+      team.display_name,
+      target.id,
+      target.name_key,
+      previous_role.unwrap_or("member"),
+      "removed",
+    )
   })
 }
 

@@ -318,6 +318,24 @@ pub(all) struct OAuthUserTeam {
 }
 
 ///|
+pub(all) struct OAuthUserOrganization {
+  id : Int64
+  name_key : String
+  display_name : String
+  role : String
+}
+
+///|
+pub(all) struct OAuthUserOrgTeam {
+  organization_id : Int64
+  org_name_key : String
+  team_id : Int64
+  slug : String
+  name : String
+  role : String
+}
+
+///|
 pub async fn user_team_memberships(
   reader : @database.DbReadSnapshot,
   user_id : @domain.UserId,
@@ -334,6 +352,54 @@ pub async fn user_team_memberships(
   .map(r => {
     id: r.get_name("id"),
     name_key: r.get_name("name_key"),
+    role: r.get_name("role"),
+  })
+}
+
+///|
+pub async fn user_organization_memberships(
+  reader : @database.DbReadSnapshot,
+  user_id : @domain.UserId,
+) -> Array[OAuthUserOrganization] {
+  let sql =
+    // language = SQL
+    #|SELECT o.id, o.name_key, o.display_name, om.role
+    #|FROM organization_member om
+    #|JOIN organization o ON o.id = om.organization_id
+    #|WHERE om.user_id = $1
+    #|ORDER BY o.name_key
+  reader
+  .query_all(sql, params=[user_id.0])
+  .map(r => {
+    id: r.get_name("id"),
+    name_key: r.get_name("name_key"),
+    display_name: r.get_name("display_name"),
+    role: r.get_name("role"),
+  })
+}
+
+///|
+pub async fn user_org_team_memberships(
+  reader : @database.DbReadSnapshot,
+  user_id : @domain.UserId,
+) -> Array[OAuthUserOrgTeam] {
+  let sql =
+    // language = SQL
+    #|SELECT tm.organization_id, o.name_key AS org_name_key,
+    #|  t.id AS team_id, t.slug, t.display_name AS name, tm.role
+    #|FROM team_member tm
+    #|JOIN team t ON t.id = tm.team_id
+    #|JOIN organization o ON o.id = tm.organization_id
+    #|WHERE tm.user_id = $1
+    #|ORDER BY o.name_key, t.slug
+  reader
+  .query_all(sql, params=[user_id.0])
+  .map(r => {
+    organization_id: r.get_name("organization_id"),
+    org_name_key: r.get_name("org_name_key"),
+    team_id: r.get_name("team_id"),
+    slug: r.get_name("slug"),
+    name: r.get_name("name"),
     role: r.get_name("role"),
   })
 }

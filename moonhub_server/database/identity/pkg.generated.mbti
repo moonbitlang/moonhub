@@ -65,6 +65,8 @@ pub async fn delete_team_member(@database.DbTransaction, Int64, @ids.Id[@ids.Use
 
 pub async fn delete_team_org_resources_tx(@database.DbTransaction, Int64) -> Unit
 
+pub async fn emit_org_team_membership_webhook(@database.DbTransaction, Int64, String, Int64, String, String, @ids.Id[@ids.UserTag], String, String, String) -> Unit
+
 pub async fn end_invitation_sessions(@database.DbTransaction, Int64) -> Int32
 
 pub async fn ensure_namespace_owner(@database.DbTransaction, String, @ids.Id[@ids.UserTag]) -> Int32
@@ -269,6 +271,10 @@ pub async fn upsert_org_team_member(@database.DbTransaction, Int64, Int64, @ids.
 
 pub async fn upsert_org_team_repository(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag], String) -> String
 
+pub async fn user_org_team_memberships(@database.DbReadSnapshot, @ids.Id[@ids.UserTag]) -> Array[OAuthUserOrgTeam]
+
+pub async fn user_organization_memberships(@database.DbReadSnapshot, @ids.Id[@ids.UserTag]) -> Array[OAuthUserOrganization]
+
 pub async fn user_profile(@database.Database, @ids.Id[@ids.UserTag]) -> UserProfile?
 
 pub async fn user_team_memberships(@database.DbReadSnapshot, @ids.Id[@ids.UserTag]) -> Array[OAuthUserTeam]
@@ -408,6 +414,22 @@ pub(all) struct OAuthDeviceCodeSummary {
   device_name : String
   scope : String
   expires_days : Int64
+}
+
+pub(all) struct OAuthUserOrgTeam {
+  organization_id : Int64
+  org_name_key : String
+  team_id : Int64
+  slug : String
+  name : String
+  role : String
+}
+
+pub(all) struct OAuthUserOrganization {
+  id : Int64
+  name_key : String
+  display_name : String
+  role : String
 }
 
 pub(all) struct OAuthUserTeam {

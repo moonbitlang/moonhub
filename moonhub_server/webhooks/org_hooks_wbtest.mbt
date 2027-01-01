@@ -300,3 +300,105 @@ async test "organization webhook update, ping, and redeliver preserve secret and
     })
   })
 }
+
+///|
+async test "flat org team membership changes emit signed team_membership webhooks with team scope" {
+  @db_test.with_ssh_test_db(pool => {
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      defer server.close()
+      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      let payloads : Array[Json] = []
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((req, body, conn) => {
+          let raw = body.read_all().text()
+          assert_eq(req.headers.get("X-MoonHub-Event"), Some("team_membership"))
+          assert_eq(
+            req.headers.get("X-MoonHub-Signature-256"),
+            Some(signature("0123456789abcdef", raw)),
+          )
+          payloads.push(@json.parse(raw))
+          conn.send_response(204, "No Content", extra_headers={
+            "Content-Length": "0",
+          })
+          conn.end_response()
+        })
+      })
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let bob = @identity.active_user_by_name(pool, "bob")
+      assert_true(@identity.create_team(pool, alice, "chat-org", "Chat Org"))
+      let org = @identity.get_team_by_name_key(pool, "chat-org").unwrap()
+      @db_test.add_team_member(pool, org.id, bob.id.0, "member")
+      let policy = Policy::new(allowed_origins=[origin])
+      let hook = create_org_hook(
+        pool,
+        alice,
+        org,
+        origin + "/moonchat-hook",
+        "0123456789abcdef",
+        [TeamMembership],
+        true,
+        policy,
+      )
+      let compiler = @identity.create_org_team(
+        pool, alice, org, "compiler", "Compiler Core",
+      )
+      // 1. Add bob to flat team -> added
+      ignore(
+        @identity.set_org_team_member(
+          pool, alice, org, "compiler", "bob", "member",
+        ),
+      )
+      // 2. Idempotent re-set with same role -> must NOT emit duplicate event
+      ignore(
+        @identity.set_org_team_member(
+          pool, alice, org, "compiler", "bob", "member",
+        ),
+      )
+      // 3. Promote bob to maintainer -> role_updated
+      ignore(
+        @identity.set_org_team_member(
+          pool, alice, org, "compiler", "bob", "maintainer",
+        ),
+      )
+      // 4. Remove bob from flat team -> removed
+      @identity.remove_org_team_member(pool, alice, org, "compiler", "bob")
+
+      let pending = list_org_deliveries(pool, alice, org, hook.id)
+      assert_eq(pending.length(), 3)
+      for _ in 0..<3 {
+        assert_true(deliver_next(pool, policy))
+      }
+      assert_false(deliver_next(pool, policy))
+      assert_eq(payloads.length(), 3)
+      let expected : Array[(String, String)] = [
+        ("added", "member"),
+        ("role_updated", "maintainer"),
+        ("removed", "maintainer"),
+      ]
+      for i = 0; i < expected.length(); i = i + 1 {
+        let (want_action, want_role) = expected[i]
+        guard payloads[i]
+          is {
+            "event": String("team_membership"),
+            "scope": String("team"),
+            "action": String(act),
+            "organization": String("chat-org"),
+            "team": {
+              "id": Number(tid, ..),
+              "slug": String("compiler"),
+              "name": String("Compiler Core"),
+              ..
+            },
+            "member": { "username": String("bob"), "role": String(r), .. },
+            ..
+          } else {
+          fail("unexpected team webhook payload: " + payloads[i].stringify())
+        }
+        assert_eq(act, want_action)
+        assert_eq(r, want_role)
+        assert_eq(tid.to_int64(), compiler.id)
+      }
+    })
+  })
+}

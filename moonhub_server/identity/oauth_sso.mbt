@@ -47,10 +47,17 @@ pub(all) struct OAuthUserinfoResponse {
   preferred_username : String?
   name : String?
   teams : Array[OAuthUserTeam]?
+  organizations : Array[OAuthUserOrganization]?
+  org_teams : Array[OAuthUserOrgTeam]?
 }
 
 ///|
-pub using @queries {type OAuthUserTeam, type OAuthClientFull}
+pub using @queries {
+  type OAuthUserTeam,
+  type OAuthUserOrganization,
+  type OAuthUserOrgTeam,
+  type OAuthClientFull,
+}
 
 ///|
 fn hash_oauth_client_secret(secret : String) -> String {
@@ -672,8 +679,19 @@ pub async fn load_oauth_userinfo(
       scopes.contains("teams:read") else {
       raise @domain.Forbidden(message="access token lacks userinfo scope")
     }
-    let teams = if scopes.contains("teams:read") {
+    let has_teams_scope = scopes.contains("teams:read")
+    let teams = if has_teams_scope {
       Some(@queries.user_team_memberships(reader, info.user_id))
+    } else {
+      None
+    }
+    let organizations = if has_teams_scope {
+      Some(@queries.user_organization_memberships(reader, info.user_id))
+    } else {
+      None
+    }
+    let org_teams = if has_teams_scope {
+      Some(@queries.user_org_team_memberships(reader, info.user_id))
     } else {
       None
     }
@@ -690,6 +708,8 @@ pub async fn load_oauth_userinfo(
         None
       },
       teams,
+      organizations,
+      org_teams,
     }
   })
 }
