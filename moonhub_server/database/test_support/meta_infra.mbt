@@ -192,3 +192,122 @@ pub async fn expire_team_delivery_claim(
     params=[delivery_id],
   )
 }
+
+///|
+pub async fn create_org_repository(
+  pool : @database.Database,
+  team_id : Int64,
+  name : String,
+) -> Int64 {
+  pool
+  .query_one(
+    "INSERT INTO repository (team_id, name, ready) VALUES ($1, $2, TRUE) RETURNING id",
+    params=[team_id, name],
+  )
+  .get_name("id")
+}
+
+///|
+pub async fn trigger_org_repo_issue_activity(
+  pool : @database.Database,
+  repository_id : Int64,
+  actor_id : Int64,
+  number : Int64,
+) -> Unit {
+  let issue_id : Int64 = pool
+    .query_one(
+      "INSERT INTO issue (repository_id, number, author_id, title, description) VALUES ($1, $2, $3, 'Org webhook issue', 'Body') RETURNING id",
+      params=[repository_id, number, actor_id],
+    )
+    .get_name("id")
+  ignore(
+    pool.execute(
+      "INSERT INTO issue_activity (issue_id, actor_id, kind, body) VALUES ($1, $2, 'opened', 'Initial report')",
+      params=[issue_id, actor_id],
+    ),
+  )
+}
+
+///|
+pub async fn trigger_org_repo_merge_review_and_pipeline(
+  pool : @database.Database,
+  repository_id : Int64,
+  actor_id : Int64,
+  reviewer_id : Int64,
+) -> Unit {
+  let head_sha = "1111111111111111111111111111111111111111"
+  let target_sha = "2222222222222222222222222222222222222222"
+  let merged_sha = "3333333333333333333333333333333333333333"
+  let mr_id : Int64 = pool
+    .query_one(
+      "INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, head_sha, target_sha, merge_base_sha) VALUES ($1, 1, $2, 'Org webhook MR', 'feat', 'main', $3, $4, $4) RETURNING id",
+      params=[repository_id, actor_id, head_sha, target_sha],
+    )
+    .get_name("id")
+  ignore(
+    pool.execute(
+      "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body) VALUES ($1, $2, 'opened', 'Please review')",
+      params=[mr_id, actor_id],
+    ),
+  )
+  ignore(
+    pool.execute(
+      "INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, generation) VALUES ($1, $2, $3, 1)",
+      params=[mr_id, reviewer_id, actor_id],
+    ),
+  )
+  ignore(
+    pool.execute(
+      "UPDATE merge_review_request SET generation = 2 WHERE merge_request_id = $1 AND user_id = $2",
+      params=[mr_id, reviewer_id],
+    ),
+  )
+  ignore(
+    pool.execute(
+      "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body) VALUES ($1, $2, 'approved', 'LGTM')",
+      params=[mr_id, reviewer_id],
+    ),
+  )
+  ignore(
+    pool.execute(
+      "UPDATE merge_request SET status = 'merged', merged_sha = $2 WHERE id = $1",
+      params=[mr_id, merged_sha],
+    ),
+  )
+  ignore(
+    pool.execute(
+      "INSERT INTO merge_activity (merge_request_id, actor_id, kind, body) VALUES ($1, $2, 'merged', '')",
+      params=[mr_id, actor_id],
+    ),
+  )
+  let run_id : Int64 = pool
+    .query_one(
+      "INSERT INTO pipeline_run (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch, commit_sha, source_ref, definition_version, workflow_source, definition_json, status) VALUES ($1, 1, $2, '.github/workflows/ci.yml', 'CI', 'main', $3, $4, 10, 'on: push', '{}', 'queued') RETURNING id",
+      params=[
+        repository_id,
+        actor_id,
+        merged_sha,
+        "refs/moonhub/runs/org-trigger-\{repository_id}",
+      ],
+    )
+    .get_name("id")
+  ignore(
+    pool.execute(
+      "UPDATE pipeline_run SET status = 'completed', conclusion = 'success' WHERE id = $1",
+      params=[run_id],
+    ),
+  )
+}
+
+///|
+pub async fn repo_webhook_event_count(
+  pool : @database.Database,
+  repository_id : Int64,
+) -> Int64 {
+  pool
+  .query_one(
+    "SELECT COUNT(*) AS c FROM webhook_event WHERE repository_id = $1",
+    params=[repository_id],
+  )
+  .get_name("c")
+}

@@ -348,7 +348,7 @@ def upgrade(timeout, preflight=False):
             return
         if journal.exists():
             manifest = json.loads(journal.read_text())
-            require(site and manifest['site'] == {**site, 'version': '97'},
+            require(site and manifest['site'] == {**site, 'version': '98'},
                     'unfinished PR migration belongs to another database')
             for repo in map(Path, manifest['repositories']):
                 require(repo.is_relative_to(root) and repo.resolve(strict=True) == repo,
@@ -365,7 +365,7 @@ def upgrade(timeout, preflight=False):
                 stream.seek(0)
                 stream.readline()
                 manifest = inventory(stream, root, int(site['version']))
-                manifest.update(site={**site, 'version': '97'}, digest=digest.hexdigest())
+                manifest.update(site={**site, 'version': '98'}, digest=digest.hexdigest())
                 # Publish a complete plan on the repository volume before any
                 # Git write. A replacement one-off container can resume it.
                 with tempfile.NamedTemporaryFile(mode='w', dir=root) as output:
@@ -393,7 +393,7 @@ def upgrade(timeout, preflight=False):
         subprocess.run(command, check=True)
     if manifest is not None:
         require(json.loads(subprocess.check_output(probe)) == manifest['site'],
-                'expected schema 97 in the original database before PR ref cleanup')
+                'expected schema 98 in the original database before PR ref cleanup')
         # cleanup validates every repository before changing any of them and
         # accepts a partially completed multi-repository cleanup.
         transition(manifest, 'cleanup')
@@ -429,7 +429,7 @@ if __name__ == '__main__':
         manifest = json.loads(args.manifest.read_text())
         if args.action in ('rollback', 'create', 'cleanup') and manifest['summary'].get('site'):
             expected = manifest['summary']['site']
-            version = 97 if args.action == 'cleanup' else manifest['summary']['schema']
+            version = 98 if args.action == 'cleanup' else manifest['summary']['schema']
             actual = subprocess.check_output(probe_command(600)).splitlines()[0]
             require(json.loads(actual) == dict(expected, version=str(version)),
                     f'expected original database at schema {version} before {args.action}')

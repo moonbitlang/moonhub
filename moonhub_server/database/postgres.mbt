@@ -200,7 +200,10 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         if version <= 95L {
           install_oauth_sso_schema(tx)
         }
-        install_meta_infra_schema(tx)
+        if version <= 96L {
+          install_meta_infra_schema(tx)
+        }
+        install_org_webhook_triggers_schema(tx)
         guard tx.execute(upgrade_sql, params=[database_schema_version, version]) ==
           1 else {
           raise @domain.BadRequest(
@@ -228,6 +231,7 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         install_acceptance_report_schema(tx)
         install_oauth_sso_schema(tx)
         install_meta_infra_schema(tx)
+        install_org_webhook_triggers_schema(tx)
         ignore(
           tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
@@ -316,6 +320,13 @@ async fn install_oauth_sso_schema(tx : DbTransaction) -> Unit {
 async fn install_meta_infra_schema(tx : DbTransaction) -> Unit {
   tx.batch_execute(
     @fs.read_file(database_asset_path("db/postgres/migrate-96-to-97.sql")).text(),
+  )
+}
+
+///|
+async fn install_org_webhook_triggers_schema(tx : DbTransaction) -> Unit {
+  tx.batch_execute(
+    @fs.read_file(database_asset_path("db/postgres/migrate-97-to-98.sql")).text(),
   )
 }
 

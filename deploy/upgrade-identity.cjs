@@ -2,7 +2,7 @@
 // and its own runtime configuration, including the client's search_path rules.
 const { createHash } = require('node:crypto');
 const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require('./deploy/postgres-client.cjs');
-const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97'];
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98'];
 
 async function main() {
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG);
