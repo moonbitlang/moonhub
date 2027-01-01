@@ -307,9 +307,8 @@ try {
     const { password_hash } = db.query('SELECT password_hash FROM invitation WHERE kind = $1', ['root']).rows[0];
     db.query('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)', ['alice', 'Alice', password_hash]);
     db.query('INSERT INTO "user" (name_key, display_name, password_hash) VALUES ($1, $2, $3)', ['outsider', 'Outside user', password_hash]);
-    db.query(`INSERT INTO team (name_key, display_name, kind) VALUES ('alice', 'Alice', 'personal');
-      INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner');
-      INSERT INTO repository (team_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master'), (1, 'many-refs', 'private', 'master');`);
+    db.query(`INSERT INTO namespace (name_key, kind, user_id) VALUES ('alice', 'user', 1);
+      INSERT INTO repository (namespace_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master'), (1, 'many-refs', 'private', 'master');`);
     db.query(`INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Public issue');
       INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES
         (2, 1, 1, 'Public pull request', 'feature/breadcrumbs', 'master', FALSE),
