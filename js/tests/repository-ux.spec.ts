@@ -589,7 +589,7 @@ test('pull request creation and review use existing fields, SHA comparisons and 
     } else {
       expect(summaryBox.y).toBeGreaterThanOrEqual(badgeBox.y + badgeBox.height - 1);
     }
-    await expect(page.locator('.mr-sidebar h2')).toHaveText(['Reviewers', 'Notifications', 'Related issue']);
+    await expect(page.locator('.mr-sidebar h2')).toHaveText(['Reviewers', 'Assignee', 'Notifications', 'Related issue']);
     await expect(page.locator('a.back-link, [data-copy-reference]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
