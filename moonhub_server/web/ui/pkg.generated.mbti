@@ -18,7 +18,7 @@ pub fn form_error(String) -> @moonback.Html
 
 pub fn layout(String, Map[String, String], @moonback.Html, head_end? : @moonback.Html, header_content? : @moonback.Html?, body_class? : String, sidebar_content? : @moonback.Html?, current_user? : @moonhub_domain.CurrentUser?, navigation? : PageNavigation) -> @moonback.Html
 
-pub fn markdown(String, repo? : @moonhub_domain.RepoId?) -> @moonback.Html
+pub fn markdown(String, repo? : @moonhub_domain.RepoId?, file_context? : MarkdownFileContext?) -> @moonback.Html
 
 pub fn merge_credit(@moonhub_domain.UserSummary?) -> @moonback.Html
 
@@ -63,6 +63,12 @@ pub fn url_escape_path(String) -> String
 // Errors
 
 // Types and methods
+pub(all) struct MarkdownFileContext {
+  repo : @moonhub_domain.RepoId
+  commit_sha : String
+  directory : String
+}
+
 pub struct MergeStatus {
   state : String
   label : String
