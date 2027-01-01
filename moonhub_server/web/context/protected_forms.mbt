@@ -110,10 +110,16 @@ pub let collaboration_form_limit : Int32 = 262144
 pub fn private_page_headers(
   location? : String,
   refresh~ : Bool = false,
+  form_action? : String,
+  document_reload~ : Bool = false,
 ) -> @moonback.Headers {
+  let form_policy = match form_action {
+    Some(extra) if !extra.is_empty() => "'self' " + extra
+    _ => "'self'"
+  }
   let headers = @moonback.MutHeaders::from({
     "cache-control": "no-store",
-    "content-security-policy": "frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+    "content-security-policy": "frame-ancestors 'none'; form-action \{form_policy}; base-uri 'none'",
     "x-frame-options": "DENY",
     "referrer-policy": "same-origin",
   })
@@ -122,6 +128,9 @@ pub fn private_page_headers(
   }
   if refresh {
     headers.set("refresh", "2")
+  }
+  if document_reload {
+    headers.set("x-moonhub-document-reload", "1")
   }
   headers.to_immut()
 }

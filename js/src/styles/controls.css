@@ -179,6 +179,13 @@ textarea { resize: vertical; }
   gap: 10px;
   margin: 4px 0 0;
 }
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 0;
+}
 .form-page > .panel, .repository-form, .mr-form, .ssh-settings--form { max-width: 720px; }
 .panel { padding: 0; background: transparent; }
 .panel > .form-stack { margin-top: 0; }

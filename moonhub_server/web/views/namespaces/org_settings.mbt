@@ -65,12 +65,19 @@ pub let org_settings_module : @moonback.Module = Module(ctx => {
       let default_repo_permission = form
         .get("default_repo_permission")
         .unwrap_or(team.default_repo_permission)
-      ignore(
-        @identity.update_org_settings(
-          pool, actor, team, display_name, default_repo_permission,
-        ),
+      let updated = @identity.update_org_settings(
+        pool, actor, team, display_name, default_repo_permission,
       )
-      "/\{team.name_key}?tab=settings&notice=profile-updated"
+      let name_changed = updated.display_name != team.display_name
+      let perm_changed = updated.default_repo_permission !=
+        team.default_repo_permission
+      let notice = match (name_changed, perm_changed) {
+        (true, true) => "settings-updated"
+        (false, true) => "permission-updated"
+        (true, false) => "profile-updated"
+        (false, false) => "settings-saved"
+      }
+      "/\{team.name_key}?tab=settings&notice=\{notice}"
     })
   })
   ctx.post("/:owner/-/settings/secrets", async fn(req, res) {

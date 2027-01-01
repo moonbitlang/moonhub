@@ -1,4 +1,14 @@
 ///|
+fn org_default_repo_permission_label(permission : String) -> String {
+  match permission {
+    "none" => "No access (team grants only)"
+    "read" => "Read"
+    "write" => "Write"
+    other => other
+  }
+}
+
+///|
 fn render_teams(
   asset_path_map : Map[String, String],
   user : @domain.CurrentUser,
@@ -411,9 +421,9 @@ fn render_team_detail(
           "<section class=\"panel\"><h2>Organization profile</h2><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/profile\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{profile_csrf}\"><label class=\"field\" for=\"org-display-name\"><span>Display name</span><input id=\"org-display-name\" name=\"display_name\" value=\"\{team.display_name}\" maxlength=\"100\" required></label><div class=\"field\"><label for=\"org-default-repo-permission\">Default repository permission</label><select id=\"org-default-repo-permission\" name=\"default_repo_permission\">"
         for
           (perm_val, perm_label) in [
-            ("none", "No access (team grants only)"),
-            ("read", "Read"),
-            ("write", "Write"),
+            ("none", org_default_repo_permission_label("none")),
+            ("read", org_default_repo_permission_label("read")),
+            ("write", org_default_repo_permission_label("write")),
           ] {
           b <+ "<option value=\"\{perm_val}\""
           if team.default_repo_permission == perm_val {
@@ -422,7 +432,7 @@ fn render_team_detail(
           b <+ ">\{perm_label}</option>"
         }
         b <+
-          "</select></div><div class=\"form-actions\"><button type=\"submit\">Save display name</button></div></form></section>"
+          "</select></div><div class=\"form-actions\"><button type=\"submit\">Save organization settings</button></div></form></section>"
         b <+
           "<section class=\"panel\"><h2>Organization CI secrets</h2><p class=\"muted\">Shared secrets are injected into workflows across this organization unless overridden by a repository secret. Secret values are never displayed after saving.</p><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"0\"><div class=\"invite-fields\"><label class=\"field\" for=\"org-secret-name\"><span>Secret name</span><input id=\"org-secret-name\" name=\"name\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required></label><label class=\"field\" for=\"org-secret-value\"><span>Value</span><input id=\"org-secret-value\" name=\"value\" type=\"password\" autocomplete=\"new-password\" required></label></div><div class=\"invite-fields\"><div class=\"field\"><label for=\"org-secret-visibility\">Repository access</label><select id=\"org-secret-visibility\" name=\"visibility\"><option value=\"all\" selected>All organization repositories</option><option value=\"selected\">Selected repositories only</option></select></div><label class=\"field\" for=\"org-secret-repositories\"><span>Selected repositories (comma-separated)</span><input id=\"org-secret-repositories\" name=\"repositories\" autocomplete=\"off\" placeholder=\"repo-a, repo-b\"></label></div><div class=\"invite-fields\"><label class=\"field\" for=\"org-secret-branch\"><span>Branch restriction (optional)</span><input id=\"org-secret-branch\" name=\"branch\" autocomplete=\"off\" placeholder=\"main\"></label><label class=\"field\" for=\"org-secret-workflow\"><span>Workflow path restriction (optional)</span><input id=\"org-secret-workflow\" name=\"workflow_path\" autocomplete=\"off\" placeholder=\".github/workflows/release.yml\"></label></div><div class=\"form-actions\"><button type=\"submit\">Add secret</button></div></form>"
         if org_secrets.is_empty() {

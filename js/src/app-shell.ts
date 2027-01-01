@@ -132,8 +132,9 @@ async function navigate(url: URL, options: { body?: URLSearchParams; form?: HTML
     if (receivedURL.origin !== location.origin) throw new Error('The page redirected to another site.');
     const rejected = mutation && !response.ok;
     if (rejected) options.form?.dispatchEvent(new Event('moonhub:submission-rejected'));
-    // Downloads, raw blobs and other non-page endpoints keep browser navigation.
-    if (!(response.headers.get('content-type') ?? '').startsWith(pageType)) {
+    // Downloads, raw blobs, document-policy transitions (e.g. OAuth consent
+    // form-action CSP), and other non-page endpoints keep browser navigation.
+    if (response.headers.get('X-MoonHub-Document-Reload') === '1' || !(response.headers.get('content-type') ?? '').startsWith(pageType)) {
       location.assign((rejected ? currentURL : receivedURL).href); return;
     }
     let destination = rejected ? currentURL : receivedURL;
