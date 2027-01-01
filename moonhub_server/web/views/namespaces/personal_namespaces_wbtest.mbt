@@ -60,8 +60,7 @@ async test "a personal namespace is not a team anywhere in the product" {
         "/alice/-/invitations", "/alice/-/invitations/1/revoke", "/alice/-/invitations/1/resend",
       ] {
       let (denied, _) = @http_test.http_post_path_with_cookie(
-        port, path, "email=guest@example.com&name_key=guest&display_name=Guest",
-        alice,
+        port, path, "username=bob", alice,
       )
       assert_eq(denied.code, 404, msg=path)
     }
@@ -74,7 +73,7 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_eq(credentials.code, 404)
     // The same endpoints keep working for an organization team.
     let (org_invite, _) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob&role=member", alice,
+      port, "/workshop/-/invitations", "username=bob&role=member", alice,
     )
     assert_eq(org_invite.code, 303)
   })

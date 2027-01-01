@@ -292,36 +292,23 @@ pub async fn invite_team_member(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : TeamSummary,
-  recipient : String,
+  username : String,
   role : String,
 ) -> Int64 {
   guard can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="team admin required")
   }
-  let recipient = recipient.trim().to_owned()
-  let by_email = recipient.contains("@")
-  let recipient = if by_email {
-    @domain.normalize_email(recipient)
-  } else {
-    recipient
-  }
-  let valid_recipient = if by_email {
-    @domain.valid_email(recipient)
-  } else {
-    @domain.valid_name_key(recipient)
-  }
-  guard valid_recipient else {
-    raise @domain.BadRequest(
-      message="Enter an email address or an existing username.",
-    )
+  let username = username.trim().to_owned()
+  guard @domain.valid_name_key(username) else {
+    raise @domain.BadRequest(message="Enter a valid username.")
   }
   guard @domain.valid_team_invite_role(role) else {
     raise @domain.BadRequest(message="invalid role")
   }
   pool.with_transaction(tx => {
-    guard @queries.find_recipient(tx, recipient, by_email) is Some(user) else {
+    guard @queries.find_recipient(tx, username) is Some(user) else {
       raise @domain.BadRequest(
-        message="No active account matches this email address or username.",
+        message="No active account matches this username.",
       )
     }
     let user_id : @domain.UserId = user.id
@@ -333,12 +320,8 @@ pub async fn invite_team_member(
     }
     let expired = @queries.expire_invitations(tx, team.id, user_id)
     @outbox.invalidate_invitations(tx, expired)
-    // Username invitations leave the account's email out of the team history.
-    let submitted_email = if by_email { recipient } else { "-" }
-
     let invitation_row = @queries.invite_member(
       tx,
-      submitted_email,
       name_key,
       team.id,
       role,

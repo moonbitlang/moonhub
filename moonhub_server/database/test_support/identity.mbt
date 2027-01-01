@@ -1309,7 +1309,7 @@ pub async fn admin_invitation(
     // language = SQL
     #|SELECT id, status AS status
     #|FROM invitation
-    #|WHERE email = 'invited-admin@example.com'
+    #|WHERE name_key = 'moonhub_invited_admin'
     #|ORDER BY id DESC
     #|LIMIT 1
   let row = client.query_one(sql)

@@ -260,7 +260,7 @@ Press `Ctrl-C` in the terminal running `moon run` to stop the server.
 
 Any signed-in user can create an organization from **Teams > New team** and
 becomes its owner. Team owners and admins can invite people from **Members**.
-Enter the username or email address of an active MoonHub account. The recipient
+Enter the username of an active MoonHub account. The recipient
 signs in and accepts under **Teams > Pending invitations**, including when they
 already belong to another team.
 

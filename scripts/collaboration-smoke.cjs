@@ -110,7 +110,7 @@ async function main() {
   await reviewer.waitForURL(base + '/-/teams');
 
   await owner.goto(base + '/engineering?tab=invitations&invite=1');
-  await owner.getByLabel('Email or username', { exact: true }).fill('reviewer');
+  await owner.getByLabel('Username', { exact: true }).fill('reviewer');
   await owner.getByRole('button', { name: 'Send invite', exact: true }).click();
   await owner.getByText('Invitation created.', { exact: true }).waitFor();
   await reviewer.reload();

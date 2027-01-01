@@ -144,12 +144,12 @@ pub let teams_module : @moonback.Module = Module(ctx => {
       raise @domain.Forbidden(message="team admin required")
     }
     let form = @web_context.read_form(req)
-    let recipient = form.get("email").unwrap_or("")
+    let username = form.get("username").unwrap_or("")
     let role = @web_context.optional_form_value(form, "role").unwrap_or(
       "member",
     )
     let bad_message = try {
-      let _ = @identity.invite_team_member(pool, actor, team, recipient, role)
+      let _ = @identity.invite_team_member(pool, actor, team, username, role)
       None
     } catch {
       @domain.BadRequest(message~) => Some(message)

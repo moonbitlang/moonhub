@@ -704,18 +704,16 @@ pub struct Recipient {
 ///|
 pub async fn find_recipient(
   tx : @database.DbTransaction,
-  recipient : String,
-  by_email : Bool,
+  username : String,
 ) -> Recipient? {
-  let column = if by_email { "email" } else { "name_key" }
   let sql =
     // language = SQL
     #|SELECT id, name_key, email
     #|FROM "user"
-    $|WHERE \{column} = $1
+    #|WHERE name_key = $1
     #|  AND status = 'active'
   tx
-  .query_opt(sql, params=[recipient])
+  .query_opt(sql, params=[username])
   .map(row => {
     id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
@@ -759,13 +757,13 @@ pub async fn expire_invitations(
 ///|
 pub async fn invite_member(
   tx : @database.DbTransaction,
-  submitted_email : String,
   name_key : String,
   team_id : Int64,
   role : String,
   actor_id : @domain.UserId,
   user_id : @domain.UserId,
 ) -> Int64? {
+  // Keep the account's notification address out of the team's invitation history.
   let sql =
     // language = SQL
     #|INSERT INTO invitation (
@@ -783,20 +781,19 @@ pub async fn invite_member(
     #|VALUES
     #|  (
     #|    'team_member',
+    #|    '-',
     #|    $1,
-    #|    $2,
     #|    'Existing account',
     #|    'account-invitation',
     #|    FALSE,
+    #|    $2,
     #|    $3,
     #|    $4,
-    #|    $5,
-    #|    $6
+    #|    $5
     #|  )
     #|ON CONFLICT DO NOTHING
     #|RETURNING id
   let params : Array[&@pgclient.ToSql] = [
-    submitted_email,
     name_key,
     team_id,
     role,
