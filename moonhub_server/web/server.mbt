@@ -44,6 +44,7 @@ pub async fn serve(config : Config) -> Unit {
       import_config,
       group,
       addresses~,
+      mirror_config~,
     )
     @collaboration.start_merge_worker(
       pool,

@@ -1,15 +1,10 @@
 ///|
 async fn ssh_import_available(
+  pool : @database.Database,
   config : @repository.RepoImportConfig?,
-  owner : String,
+  team : @identity.TeamSummary,
 ) -> Bool {
-  guard config is Some(config) else { return false }
-  try {
-    ignore(@repository.team_import_credentials(config, owner))
-    true
-  } catch {
-    _ => false
-  }
+  @repository.namespace_ssh_import_available(pool, config, team)
 }
 
 ///|
@@ -44,19 +39,21 @@ async fn handle_repository_create(
   } else {
     ""
   }
-  let available = ssh_import_available(config, team.name_key)
+  let available = ssh_import_available(pool, config, team)
   let repo = try {
     if importing {
       let source = @repository.resolve_repository_import_source(
         pool, actor, source_url, addresses,
       )
-      guard available && config is Some(config) else {
+      guard available else {
         raise @domain.BadRequest(
           message="SSH imports are not configured for this namespace",
         )
       }
-      @repository.authorize_import_source(
-        @repository.team_import_credentials(config, team.name_key),
+      @repository.authorize_namespace_import_source(
+        pool,
+        config,
+        team,
         source.transport,
       )
     }
@@ -106,7 +103,18 @@ pub let repositories_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
   let config = ctx.resolve(@web_context.config_repo_import)
+  let mirror_config = match ctx.resolve(@web_context.config_mirror) {
+    Some(value) => value
+    None =>
+      ctx
+      .config()
+      .get_custom(@web_context.config_mirror)
+      .unwrap_or(@repository.default_mirror_config)
+  }
   let addresses = ctx.require(@web_context.config_ssh_addresses)
+  register_ssh_import_setup_routes(
+    ctx, assets, pool, root, config, mirror_config,
+  )
   ctx.get("/:owner/-/repositories/new", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let team = @web_context.require_owner_namespace(pool, req)
@@ -118,7 +126,7 @@ pub let repositories_module : @moonback.Module = Module(ctx => {
         team,
         @web_context.request_form_token(req, "team-repositories:\{team.id}"),
         false,
-        ssh_import_available(config, team.name_key),
+        ssh_import_available(pool, config, team),
         "",
         "private",
         "",
@@ -138,7 +146,7 @@ pub let repositories_module : @moonback.Module = Module(ctx => {
         team,
         @web_context.request_form_token(req, "team-repositories:\{team.id}"),
         true,
-        ssh_import_available(config, team.name_key),
+        ssh_import_available(pool, config, team),
         "",
         "private",
         "",

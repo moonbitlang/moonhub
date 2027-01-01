@@ -404,6 +404,32 @@ this directory separately and protect it as a secret.
 After changing credentials or host pins, run `docker compose restart web` and
 retry a failed operation. User login keys are never used implicitly for imports.
 
+### Self-service SSH import setup in the web UI
+
+Personal namespace owners and organization owners/admins can also configure SSH
+imports directly from `/<owner>/-/repositories/import/setup` without operator
+directory mounts or restarting `web`:
+
+1. Initialize a namespace-scoped Ed25519 import identity (kept separate from
+   personal login keys and push mirror identities; private keys are generated on
+   the server and never exposed for viewing or download).
+2. Add the displayed public key as a read-only deploy key on the source repository.
+3. Scan the source SSH URL's host key, verify the displayed `SHA256:` fingerprint,
+   and explicitly confirm trust for that `(host, port)` scope.
+4. Check connectivity/read access, then submit the import job. Key rotation,
+   per-host trust revocation, and disabling self-service imports are available on
+   the same page and persist in PostgreSQL across service restarts.
+
+Self-service host scans and imports enforce the instance outbound network policy
+(public IPv4 addresses only unless explicitly allowlisted in
+`MOONHUB_MIRROR_ALLOWED_HOSTS`). When both self-service and deployment-managed
+credentials exist for a namespace, enabled self-service credentials take
+precedence for hosts explicitly confirmed in the web UI, and other allowed hosts
+continue to fall back to deployment-managed credentials under
+`MOONHUB_SSH_IMPORT_ROOT`. To migrate away from deployment-managed files, confirm
+the source hosts and authorize the self-service public key, then remove the
+namespace directory on the next restart.
+
 Imports use strict host-key verification, no SSH agent or forwarding, and only
 the selected team's identity. One repository operation runs at a time per shared
 repository root. The timeout defaults to 300 seconds; set
