@@ -1,5 +1,90 @@
 ///|
-pub using @queries {type RepositorySecret}
+pub using @queries {type RepositorySecret, type TeamSecret}
+
+///|
+pub async fn list_team_secrets(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+) -> Array[TeamSecret] {
+  guard @identity.can_manage_team(pool, actor, team.id) else {
+    raise @domain.Forbidden(message="organization owner or admin required")
+  }
+  @queries.list_team_secrets(pool, team.id)
+}
+
+///|
+pub async fn save_team_secret(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+  name : String,
+  value : String,
+  version : Int64,
+) -> TeamSecret {
+  guard @workflow.valid_secret_name(name) && version >= 0L else {
+    raise @domain.BadRequest(
+      message="Use a secret name containing letters, numbers and underscores, without a reserved prefix or leading number.",
+    )
+  }
+  let name = name.to_upper()
+  guard !value.is_empty() &&
+    !value.contains("\u{0000}") &&
+    @utf8.encode(value).length() <= 16384 else {
+    raise @domain.BadRequest(
+      message="Secret values must contain 1 to 16,384 UTF-8 bytes and no NUL characters.",
+    )
+  }
+  pool.with_transaction(tx => {
+    tx.lock(Namespace(team.name_key))
+    guard @identity.can_manage_team_tx(tx, actor, team.id) else {
+      raise @domain.Forbidden(message="organization owner or admin required")
+    }
+    let existing = @queries.find_team_secret(tx, team.id, name)
+    if existing is Some(existing) {
+      guard (existing.version : Int64) == version else {
+        raise Conflict("Secret changed. Reload its settings before saving.")
+      }
+    } else {
+      guard version == 0L else {
+        raise Conflict("Secret was deleted. Reload its settings before saving.")
+      }
+      let count : Int64 = @queries.team_secret_count(tx, team.id)
+      guard count < 64L else {
+        raise @domain.BadRequest(
+          message="Each organization supports at most 64 shared secrets.",
+        )
+      }
+    }
+    guard @queries.save_team_secret(tx, team.id, name, value, version)
+      is Some(saved) else {
+      raise Conflict("Secret changed. Reload its settings before saving.")
+    }
+    saved
+  })
+}
+
+///|
+pub async fn delete_team_secret(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+  name : String,
+  version : Int64,
+) -> Unit {
+  pool.with_transaction(tx => {
+    tx.lock(Namespace(team.name_key))
+    guard @identity.can_manage_team_tx(tx, actor, team.id) else {
+      raise @domain.Forbidden(message="organization owner or admin required")
+    }
+    guard @queries.delete_team_secret(tx, team.id, name.to_upper(), version) ==
+      1 else {
+      raise Conflict(
+        "Secret changed or was deleted. Reload its settings before deleting.",
+      )
+    }
+  })
+}
 
 ///|
 pub async fn list_secrets(
@@ -132,9 +217,17 @@ async fn require_secret_policy(
   context : @workflow.RunContext?,
 ) -> Unit {
   require_secret_event(context)
-  guard @queries.secret_policy_matches(
-    tx, repository_id, name, branch, workflow_path,
-  ) else {
+  if @queries.find_secret(tx, repository_id, name) is Some(_) {
+    guard @queries.secret_policy_matches(
+      tx, repository_id, name, branch, workflow_path,
+    ) else {
+      raise @domain.Forbidden(
+        message="Secret \{name} is missing or is not allowed for this branch and workflow.",
+      )
+    }
+    return
+  }
+  guard @queries.team_secret_for_repository(tx, repository_id, name) is Some(_) else {
     raise @domain.Forbidden(
       message="Secret \{name} is missing or is not allowed for this branch and workflow.",
     )
@@ -241,12 +334,32 @@ pub async fn Coordinator::step_secrets(
       } else {
         let value : String = if environment_secret is Some(secret) {
           secret.value
-        } else {
+        } else if @queries.find_secret(tx, row.repository_id, name) is Some(_) {
+          guard @queries.secret_policy_matches(
+            tx,
+            row.repository_id,
+            name,
+            run.source_branch,
+            run.workflow_path,
+          ) else {
+            raise @domain.Forbidden(
+              message="Secret \{name} is missing or is not allowed for this branch and workflow.",
+            )
+          }
           @queries.repository_secret(
             tx,
             (row.repository_id : @domain.RepositoryId),
             name,
           )
+        } else {
+          match
+            @queries.team_secret_for_repository(tx, row.repository_id, name) {
+            Some(org_value) => org_value
+            None =>
+              raise @domain.Forbidden(
+                message="Secret \{name} is missing or is not allowed for this branch and workflow.",
+              )
+          }
         }
         let bytes : Int64 = @queries.secret_delivery_bytes(tx, id)
 

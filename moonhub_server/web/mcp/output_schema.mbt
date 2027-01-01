@@ -428,6 +428,15 @@ fn Output::schema(self : Output) -> JsonSchema {
         "title": s,
         "message": s,
       })
+      let deployment = record_schema({
+        "environment": s,
+        "url": s,
+        "state": s,
+        "job_id": s,
+        "job_key": s,
+        "run_number": s,
+        "candidate_sha": s,
+      })
       record_schema(
         {
           "head": record_schema({ "ref": s, "sha": n }),
@@ -439,8 +448,9 @@ fn Output::schema(self : Output) -> JsonSchema {
             alternatives: Some([ready, reason]),
           },
           "annotations": array_schema(annotation),
+          "deployments": array_schema(deployment),
         },
-        optional=["annotations"],
+        optional=["annotations", "deployments"],
       )
     }
     MergeStackResponse =>

@@ -620,7 +620,16 @@ let routes_module : @moonback.Module = Module(ctx => {
       let annotations = @collaboration.current_merge_check_annotations(
         pool, scope, mr,
       )
-      @dto.merge_checks_response(mr, checks, readiness, annotations~)
+      let deployments = @collaboration.current_merge_check_deployment_links(
+        pool, scope, mr,
+      )
+      @dto.merge_checks_response(
+        mr,
+        checks,
+        readiness,
+        annotations~,
+        deployments~,
+      )
     }),
   )
   ctx.get(

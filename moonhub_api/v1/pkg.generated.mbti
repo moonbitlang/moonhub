@@ -335,6 +335,15 @@ pub(all) struct CreateMirror {
 }
 pub impl WriteRequest for CreateMirror
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CreateOrgWebhook {
+  url : String
+  secret : String
+  events : Array[String]
+  active : Bool?
+}
+pub impl WriteRequest for CreateOrgWebhook
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct CreateRelease {
   tag : String
@@ -893,6 +902,7 @@ pub(all) struct MergeChecksResponse {
   checks : Array[MergeCheck]
   merge_readiness : MergeReadiness
   annotations : Array[MergeCheckAnnotationItem]?
+  deployments : Array[MergeDeploymentLink]?
 }
 
 #derive(@json.FromJson, @json.ToJson)
@@ -900,6 +910,17 @@ pub(all) struct MergeComment {
   body : String
 }
 pub impl WriteRequest for MergeComment
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct MergeDeploymentLink {
+  environment : String
+  url : String
+  state : String
+  job_id : @ids.Id[@ids.ResourceTag]
+  job_key : String
+  run_number : @ids.Id[@ids.RunNumberTag]
+  candidate_sha : CommitId
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MergeJobStatus {
@@ -1097,6 +1118,54 @@ pub(all) struct NotificationLink {
 pub(all) struct Nullable[T](T?)
 pub impl[T : @json.FromJson] @json.FromJson for Nullable[T]
 pub impl[T : @json.ToJson] @json.ToJson for Nullable[T]
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OrgMember {
+  user_id : @ids.Id[@ids.ResourceTag]
+  name_key : String
+  display_name : String
+  role : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OrgSecretMetadata {
+  name : String
+  version : @ids.Version[@ids.ResourceTag]
+  created_at : String
+  updated_at : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OrgSummary {
+  id : @ids.Id[@ids.ResourceTag]
+  name_key : String
+  display_name : String
+  kind : String
+  member_count : Count
+  repository_count : Count
+  role : String?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OrgWebhook {
+  id : @ids.Id[@ids.ResourceTag]
+  url : String
+  events : Array[String]
+  active : Bool
+  version : @ids.Version[@ids.ResourceTag]
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OrgWebhookDelivery {
+  id : @ids.Id[@ids.ResourceTag]
+  event_id : @ids.Id[@ids.ResourceTag]
+  kind : String
+  status : String
+  attempts : Count
+  response_code : Count
+  error : String
+  created_at : String
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Page(Int64)
@@ -1438,6 +1507,13 @@ pub(all) enum RunState {
 pub fn RunState::write(Self, Map[String, @json.Json]) -> Unit
 pub impl @json.FromJson for RunState
 pub impl @json.ToJson for RunState
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SaveOrgSecret {
+  value : String
+  version : WriteVersion?
+}
+pub impl WriteRequest for SaveOrgSecret
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct Schedule {

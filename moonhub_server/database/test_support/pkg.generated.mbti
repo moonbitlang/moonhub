@@ -22,6 +22,8 @@ pub async fn add_build_labels(@database.Database, @ids.Id[@ids.RunTag]) -> Int32
 
 pub async fn add_job_label(@database.Database, Int64, String) -> Int32
 
+pub async fn add_team_member(@database.Database, Int64, Int64, String) -> Unit
+
 pub async fn add_webhook_comment(@database.DbTransaction) -> Int32
 
 pub let admin_id : @ids.Id[@ids.UserTag]
@@ -316,6 +318,8 @@ pub async fn enqueue_plain_mail(@database.Database) -> Int32
 
 pub async fn enqueue_settings_mail(@database.Database) -> Int32
 
+pub async fn ensure_run_deployment_and_check_run(@database.Database, Int64, Int64, Int64, String, Int64, String) -> Unit
+
 pub async fn execution_approval_count(@database.Database) -> Int32
 
 pub async fn execution_approval_targets(@database.Database) -> Array[String?]
@@ -431,6 +435,8 @@ pub async fn hold_runner_group(@database.DbTransaction, String) -> Unit
 pub async fn hold_secret_delivery(@database.DbTransaction) -> Unit
 
 pub async fn insert_legacy_run(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
+
+pub async fn insert_pipeline_environment(@database.Database, Int64, String) -> Int64
 
 pub async fn install_legacy_schema(@database.Database) -> Unit
 
@@ -792,6 +798,8 @@ pub async fn revoke_provider(@database.Database, Int64) -> Int32
 
 pub async fn revoke_ssh_key(@database.Database, Int64) -> Int32
 
+pub async fn rolled_back_team_member_insert(@database.Database, Int64, Int64) -> Unit
+
 pub async fn run_admitted(@database.Database, @ids.Id[@ids.RunTag]) -> Bool
 
 pub async fn run_count(@database.Database) -> Int32
@@ -939,6 +947,8 @@ pub async fn seed_mirror(@database.Database) -> Int32
 pub async fn seed_mirror_attempt(@database.Database, Int64) -> Int32
 
 pub async fn seed_mirror_cleanup(@database.Database) -> Int32
+
+pub async fn seed_mr_deployment_check(@database.Database, Int64, Int64, Int64, String, String, String) -> Unit
 
 pub async fn seed_named_repository(@database.Database, String) -> Int32
 
@@ -1103,6 +1113,8 @@ pub async fn successful_job_count(@database.Database) -> Int64
 pub async fn tag_intent_count(@database.Database, String) -> Int32
 
 pub async fn target_markdown(@database.DbTransaction, String, String) -> String
+
+pub async fn team_webhook_event_count(@database.Database, Int64) -> Int64
 
 pub async fn[G] test_database_config(@async.TaskGroup[G], initialized? : Bool) -> String
 

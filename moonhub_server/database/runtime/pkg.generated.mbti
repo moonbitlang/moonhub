@@ -206,6 +206,8 @@ pub async fn delete_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], 
 
 pub async fn delete_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int32
 
+pub async fn delete_team_secret(@database.DbTransaction, Int64, String, Int64) -> Int32
+
 pub async fn delete_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @ids.Version[@ids.ResourceTag]) -> Int32
 
 pub async fn deliver_api_token(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
@@ -301,6 +303,8 @@ pub async fn find_environment(@database.DbTransaction, @ids.Id[@ids.RepositoryTa
 pub async fn find_environment_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int64?
 
 pub async fn find_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> StoredSecret?
+
+pub async fn find_team_secret(@database.DbTransaction, Int64, String) -> StoredSecret?
 
 pub async fn finish_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> Unit
 
@@ -429,6 +433,8 @@ pub async fn list_jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[JobRun
 pub async fn list_runs(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, String, String, String) -> Array[Run]
 
 pub async fn list_secrets(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RepositorySecret]
+
+pub async fn list_team_secrets(@database.Database, Int64) -> Array[TeamSecret]
 
 pub async fn list_trigger_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[TriggerEvent]
 
@@ -634,6 +640,8 @@ pub async fn save_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], S
 
 pub async fn save_tail(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
 
+pub async fn save_team_secret(@database.DbTransaction, Int64, String, String, Int64) -> TeamSecret?
+
 pub async fn save_variable(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> @v1.Variable?
 
 pub async fn saved_call_inputs(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Map[String, @json.Json]?
@@ -673,6 +681,10 @@ pub async fn still_waiting(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Boo
 pub async fn sync_controller(@database.DbTransaction, String, Int64, Int64, Int64, Int64, String, Int64, Int64) -> Int32
 
 pub async fn sync_worker(@database.DbTransaction, String, Int64, Int64, Int64, Int64, Array[String], Int64) -> Int32
+
+pub async fn team_secret_count(@database.DbTransaction, Int64) -> Int64
+
+pub async fn team_secret_for_repository(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> String?
 
 pub async fn unfinished_jobs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
 
@@ -1375,6 +1387,14 @@ pub struct StoredSecret {
 
 pub struct TailContent {
   content : String
+}
+
+#derive(@debug.Debug)
+pub(all) struct TeamSecret {
+  name : String
+  version : Int64
+  created_at : String
+  updated_at : String
 }
 
 pub struct TriggerEvent {

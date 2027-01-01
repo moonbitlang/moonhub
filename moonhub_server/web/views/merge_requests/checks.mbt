@@ -109,6 +109,7 @@ fn render_merge_checks(
   checks : Array[@collaboration.MergeCheckDetail],
   can_run : Bool,
   acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
+  deployments~ : Array[@collaboration.MergeDeploymentLink] = [],
 ) -> @moonback.Html {
   let query = "?tab=checks\{range.map(r=>r.query()).unwrap_or("")}#pr-checks"
   Html(b => {
@@ -139,10 +140,44 @@ fn render_merge_checks(
       }
       b <+ "</div>"
     }
+    if !deployments.is_empty() {
+      b <+ "\{render_deployment_links(repo, deployments)}"
+    }
     if !acceptance_reports.is_empty() {
       b <+ "\{render_acceptance_reports(repo, acceptance_reports)}"
     }
     b <+ "</section>"
+  })
+}
+
+///|
+fn render_deployment_links(
+  repo : @domain.RepoId,
+  deployments : Array[@collaboration.MergeDeploymentLink],
+) -> @moonback.Html {
+  let repo_url = @web_ui.repo_link(repo)
+  Html(b => {
+    b <+
+      "<section class=\"mr-deployments\" aria-label=\"Deployments\"><h4>Deployments</h4><ul>"
+    for item in deployments {
+      let (label, tone, icon) : (String, @web_ui.StatusTone, String) = match
+        item.state {
+        "approved" => ("Approved", Passed, "check")
+        "rejected" => ("Rejected", Failed, "x")
+        "cancelled" => ("Cancelled", Neutral, "x")
+        _ => ("Pending", Pending, "history")
+      }
+      let badge = @web_ui.status_badge(
+        item.state,
+        label,
+        tone,
+        extra_class="mr-deployment-state",
+        icon~,
+      )
+      b <+
+        "<li><strong>\{item.environment}</strong> \{badge} · <a href=\"\{item.url}\" target=\"_blank\" rel=\"noopener noreferrer\">Open deployment</a> · <span class=\"muted\"><a href=\"\{repo_url}/pipelines/\{item.run_number.to_string()}\">#\{item.run_number.to_string()}</a> (\{item.job_key}) · candidate <code title=\"\{item.candidate_sha}\">\{short_sha(item.candidate_sha)}</code></span></li>"
+    }
+    b <+ "</ul></section>"
   })
 }
 
@@ -369,6 +404,7 @@ fn render_merge_box(
   can_dequeue : Bool,
   stack~ : @collaboration.MergeStack = @collaboration.MergeStack::empty(""),
   acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
+  deployments~ : Array[@collaboration.MergeDeploymentLink] = [],
 ) -> @moonback.Html {
   let queue_url = @web_ui.repo_link(repo) +
     "/merge-queue?branch=" +
@@ -474,7 +510,7 @@ fn render_merge_box(
     b <+
       "<li><span class=\"mr-merge-indicator\" data-tone=\"\{checks_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{checks_icon}\"></span></span><div><div class=\"mr-merge-checks-heading\"><h3>\{checks_title}</h3><a href=\"\{base}\{checks_query}\">View checks</a></div>"
     b <+
-      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks, acceptance_reports~)}"
+      "\{render_merge_checks(repo, base, csrf, mr, range, checks, can_run_checks, acceptance_reports~, deployments~)}"
     b <+
       "</div></li><li><span class=\"mr-merge-indicator\" data-tone=\"\{branch_tone}\" aria-hidden=\"true\"><span class=\"ui-icon\" data-icon=\"\{branch_icon}\"></span></span><div><h3>\{branch_title}</h3>"
     if !branch_detail.is_empty() {

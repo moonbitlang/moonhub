@@ -6,6 +6,7 @@ import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/database/identity",
   "hackwaly/moonhub_server/pipeline/workflow",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/repository/model",
@@ -26,6 +27,8 @@ pub async fn commit_workflow_runs(@database.Database, @moonhub_domain.CurrentUse
 
 pub async fn delete_secret(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64) -> Unit
 
+pub async fn delete_team_secret(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, Int64) -> Unit
+
 pub async fn delete_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, Int64) -> Unit
 
 pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@v1.DependencyGrant]
@@ -45,6 +48,8 @@ pub async fn list_run_summaries(@database.Database, @moonhub_domain.CurrentUser,
 pub async fn list_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, page? : Int64, status? : String, branch? : String, workflow? : String) -> Array[@hackwaly/moonhub_server/database/runtime.Run]
 
 pub async fn list_secrets(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/runtime.RepositorySecret]
+
+pub async fn list_team_secrets(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/runtime.TeamSecret]
 
 pub async fn list_trigger_events(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/runtime.TriggerEvent]
 
@@ -73,6 +78,8 @@ pub async fn save_dependency_grant(@database.Database, @moonhub_domain.CurrentUs
 pub async fn save_deployment_value(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, String?, Int64, secret~ : Bool, expected_environment_id? : Int64) -> Unit
 
 pub async fn save_secret(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, String?, String, String, Int64) -> @hackwaly/moonhub_server/database/runtime.RepositorySecret
+
+pub async fn save_team_secret(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, String, Int64) -> @hackwaly/moonhub_server/database/runtime.TeamSecret
 
 pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> @v1.Variable
 
@@ -414,6 +421,8 @@ pub using @v1 {type RunState}
 pub using @hackwaly/moonhub_server/database/runtime {type RunSummary}
 
 pub using @hackwaly/moonhub_server/database/runtime {type SnapshotData}
+
+pub using @hackwaly/moonhub_server/database/runtime {type TeamSecret}
 
 pub using @hackwaly/moonhub_server/database/runtime {type TriggerEvent}
 

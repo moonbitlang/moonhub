@@ -312,3 +312,132 @@ fn secret_metadata(row : @pgclient.Row) -> RepositorySecret raise {
     updated_at: row.get_name("updated_at"),
   }
 }
+
+///|
+#derive(Debug)
+pub(all) struct TeamSecret {
+  name : String
+  version : Int64
+  created_at : String
+  updated_at : String
+}
+
+///|
+fn team_secret_metadata(row : @pgclient.Row) -> TeamSecret raise {
+  {
+    name: row.get_name("name"),
+    version: row.get_name("version"),
+    created_at: row.get_name("created_at"),
+    updated_at: row.get_name("updated_at"),
+  }
+}
+
+///|
+pub async fn list_team_secrets(
+  client : @database.Database,
+  team_id : Int64,
+) -> Array[TeamSecret] {
+  let sql =
+    // language = SQL
+    #|SELECT name, version, created_at, updated_at
+    #|FROM team_secret
+    #|WHERE team_id = $1
+    #|ORDER BY name
+  client.query_all(sql, params=[team_id]).map(team_secret_metadata)
+}
+
+///|
+pub async fn find_team_secret(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  name : String,
+) -> StoredSecret? {
+  let sql =
+    // language = SQL
+    #|SELECT version, value
+    #|FROM team_secret
+    #|WHERE team_id = $1
+    #|  AND name = $2
+  tx
+  .query_opt(sql, params=[team_id, name])
+  .map(row => {
+    version: row.get_name("version"),
+    value: row.get_name("value"),
+  })
+}
+
+///|
+pub async fn team_secret_count(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS total
+    #|FROM team_secret
+    #|WHERE team_id = $1
+  tx.query_one(sql, params=[team_id]).get_name("total")
+}
+
+///|
+pub async fn save_team_secret(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  name : String,
+  value : String,
+  version : Int64,
+) -> TeamSecret? {
+  let create =
+    // language = SQL
+    #|INSERT INTO team_secret (team_id, name, value)
+    #|VALUES ($1, $2, $3)
+    #|ON CONFLICT DO NOTHING
+    #|RETURNING name, version, created_at, updated_at
+  let update =
+    // language = SQL
+    #|UPDATE team_secret
+    #|SET value = $3, version = DEFAULT,
+    #|    updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE team_id = $1 AND name = $2 AND version = $4
+    #|RETURNING name, version, created_at, updated_at
+  let row = if version == 0L {
+    tx.query_opt(create, params=[team_id, name, value])
+  } else {
+    tx.query_opt(update, params=[team_id, name, value, version])
+  }
+  row.map(team_secret_metadata)
+}
+
+///|
+pub async fn delete_team_secret(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  name : String,
+  version : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM team_secret
+    #|WHERE team_id = $1
+    #|  AND name = $2
+    #|  AND version = $3
+  tx.execute(sql, params=[team_id, name, version])
+}
+
+///|
+pub async fn team_secret_for_repository(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  name : String,
+) -> String? {
+  let sql =
+    // language = SQL
+    #|SELECT ts.value
+    #|FROM team_secret ts
+    #|JOIN repository r ON r.team_id = ts.team_id
+    #|WHERE r.id = $1
+    #|  AND ts.name = $2
+  tx
+  .query_opt(sql, params=[repository_id.0, name])
+  .map(r => r.get_name("value"))
+}

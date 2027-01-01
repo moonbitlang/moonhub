@@ -46,6 +46,8 @@ pub fn current_comparison(@hackwaly/moonhub_server/database/collaboration.MergeR
 
 pub async fn current_merge_check_annotations(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[MergeCheckAnnotation]
 
+pub async fn current_merge_check_deployment_links(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[MergeDeploymentLink]
+
 pub async fn dequeue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, Int64) -> Unit
 
 pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, MergeEdit, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit
@@ -93,6 +95,8 @@ pub async fn merge_blocker(@database.Database, @repository.RepositoryScope, @hac
 pub async fn merge_check_acceptance_reports(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeAcceptanceReport]
 
 pub async fn merge_check_annotations(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckAnnotation]
+
+pub async fn merge_check_deployment_links(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeDeploymentLink]
 
 pub async fn merge_check_details(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @gitops.Revision) -> Array[MergeCheckDetail]
 
@@ -370,6 +374,16 @@ pub struct MergeCheckResult {
   job_id : @ids.Id[@ids.JobTag]?
   state : String
   required : Bool
+}
+
+pub struct MergeDeploymentLink {
+  environment : String
+  url : String
+  state : String
+  job_id : Int64
+  job_key : String
+  run_number : Int64
+  candidate_sha : String
 }
 
 pub struct MergeDiscussion {
