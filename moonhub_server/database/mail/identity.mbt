@@ -38,9 +38,10 @@ pub async fn resend_invitation(
     #|  SELECT email_outbox.id
     #|  FROM email_outbox
     #|  JOIN invitation ON invitation.id = email_outbox.invitation_id
+    #|  JOIN namespace n ON n.organization_id = invitation.organization_id
     #|  WHERE invitation.id = $1
-    #|    AND invitation.team_id = $2
-    #|    AND invitation.kind = 'team_member'
+    #|    AND n.id = $2
+    #|    AND invitation.kind = 'organization_member'
     #|    AND invitation.status = 'sent'
     #|    AND invitation.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|    AND email_outbox.status IN ('pending', 'failed')

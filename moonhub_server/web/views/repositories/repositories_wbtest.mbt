@@ -54,7 +54,7 @@ async test "failed jobs can be discarded and permissions are rechecked before ex
   ) => {
     let alice_cookie = sessions.alice
     let alice = @identity.active_user_by_name(pool, "alice")
-    let team = @identity.get_team_by_name_key(pool, "alice").unwrap()
+    let team = @identity.get_team_by_name_key(pool, "workshop").unwrap()
     let repo = @repository.enqueue_repository(
       pool, root, alice, team, "failed", "private", "",
     )
@@ -71,13 +71,13 @@ async test "failed jobs can be discarded and permissions are rechecked before ex
       let _ = @db_test.restore_alice_membership(pool)
     }
     let (confirmation, body) = @http_test.http_get_path_with_cookie(
-      port, "/alice/-/repositories/failed/discard", alice_cookie,
+      port, "/workshop/-/repositories/failed/discard", alice_cookie,
     )
     assert_eq(confirmation.code, 200)
     let csrf = @http_test.extract_attr(body, "name=\"csrf_token\"", "value=\"")
     let (discarded, _) = @http_test.http_post_path_with_cookie(
       port,
-      "/alice/-/repositories/failed/discard",
+      "/workshop/-/repositories/failed/discard",
       "csrf_token=\{csrf}",
       alice_cookie,
     )

@@ -36,7 +36,7 @@ async test "users change their own display name and never their username" {
       "Alice Liddell",
     )
     let (list, list_body) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", alice,
+      port, "/-/orgs", alice,
     )
     assert_eq(list.code, 200)
     assert_true(list_body.contains("Alice Liddell"))

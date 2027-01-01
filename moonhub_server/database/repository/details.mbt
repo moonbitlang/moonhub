@@ -16,13 +16,13 @@ pub async fn details(
 ) -> Details? {
   let sql =
     // language = SQL
-    #|SELECT r.id, r.team_id, r.visibility, r.ready, j.status,
+    #|SELECT r.id, r.namespace_id AS team_id, r.visibility, r.ready, j.status,
     #|  x.repository_id AS transfer_id
     #|FROM repository AS r
-    #|JOIN team AS t ON t.id = r.team_id
+    #|JOIN namespace AS n ON n.id = r.namespace_id
     #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
     #|LEFT JOIN repository_transfer AS x ON x.repository_id = r.id
-    #|WHERE t.name_key = $1
+    #|WHERE n.name_key = $1
     #|  AND r.name = $2
   client
   .query_opt(sql, params=[owner, name])

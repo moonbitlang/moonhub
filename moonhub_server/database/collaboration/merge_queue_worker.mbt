@@ -362,12 +362,12 @@ fn decode_nextqueue(row : @pgclient.Row) -> NextQueue raise {
 pub async fn next_queue(client : @database.Database) -> NextQueue? {
   let sql =
     // language = SQL
-    #|SELECT r.id AS repository_id, r.team_id, r.name, t.name_key AS owner,
+    #|SELECT r.id AS repository_id, r.namespace_id AS team_id, r.name, n.name_key AS owner,
     #|  COALESCE(q.queue_target_branch, m.target_branch) AS target_branch
     #|FROM merge_queue_entry q
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN repository r ON r.id = m.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.ready = TRUE
     #|  AND q.active = TRUE
     #|  AND q.poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
@@ -426,14 +426,14 @@ pub async fn cleanup_group(client : @database.Database) -> Cleanup? {
     #|  g.head_ref,
     #|  g.head_sha,
     #|  r.id AS repository_id,
-    #|  r.team_id,
+    #|  r.namespace_id AS team_id,
     #|  r.name,
-    #|  t.name_key AS owner
+    #|  n.name_key AS owner
     #|FROM merge_queue_group g
     #|JOIN merge_queue_entry q ON q.id = g.entry_id
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN repository r ON r.id = m.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE g.ref_cleaned = FALSE
     #|  AND g.state IN ('merged', 'failed', 'obsolete')
     #|  AND g.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint

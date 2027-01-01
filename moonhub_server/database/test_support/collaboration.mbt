@@ -91,11 +91,28 @@ pub async fn grant_team_membership(
   scope_team_id : Int64,
   admin_id : @ids.UserId,
 ) -> Int32 {
-  let sql =
+  let org_sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES ($1, $2, 'member')
-  client.execute(sql, params=[scope_team_id, admin_id.0])
+    #|INSERT INTO organization_member (organization_id, user_id, role)
+    #|SELECT organization_id, $2, 'member'
+    #|FROM namespace
+    #|WHERE id = $1
+    #|  AND kind = 'organization'
+    #|ON CONFLICT (organization_id, user_id) DO NOTHING
+  let org_rows = client.execute(org_sql, params=[scope_team_id, admin_id.0])
+  if org_rows > 0 {
+    return org_rows
+  }
+  let collab_sql =
+    // language = SQL
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|SELECT r.id, $2, 'write'
+    #|FROM repository r
+    #|JOIN namespace n ON n.id = r.namespace_id
+    #|WHERE n.id = $1
+    #|  AND n.kind = 'user'
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE SET role = 'write'
+  client.execute(collab_sql, params=[scope_team_id, admin_id.0])
 }
 
 ///|
@@ -189,8 +206,8 @@ pub async fn comment_audit_count(client : @database.Database) -> Int64 {
 pub async fn remove_alice_membership(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|DELETE FROM team_member
-    #|WHERE team_id = 1
+    #|DELETE FROM organization_member
+    #|WHERE organization_id = 3
     #|  AND user_id = 1
   client.execute(sql)
 }
@@ -199,8 +216,9 @@ pub async fn remove_alice_membership(client : @database.Database) -> Int32 {
 pub async fn restore_alice_membership(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 1, 'owner')
+    #|INSERT INTO organization_member (organization_id, user_id, role)
+    #|VALUES (3, 1, 'owner')
+    #|ON CONFLICT (organization_id, user_id) DO UPDATE SET role = 'owner'
   client.execute(sql)
 }
 
@@ -241,12 +259,25 @@ pub async fn remove_team_member(
   scope_team_id : Int64,
   alice_id : @ids.UserId,
 ) -> Int32 {
-  let sql =
+  let org_sql =
     // language = SQL
-    #|DELETE FROM team_member
-    #|WHERE team_id = $1
-    #|  AND user_id = $2
-  client.execute(sql, params=[scope_team_id, alice_id.0])
+    #|DELETE FROM organization_member om
+    #|USING namespace n
+    #|WHERE n.id = $1
+    #|  AND om.organization_id = n.organization_id
+    #|  AND om.user_id = $2
+  let org_rows = client.execute(org_sql, params=[scope_team_id, alice_id.0])
+  if org_rows > 0 {
+    return org_rows
+  }
+  let collab_sql =
+    // language = SQL
+    #|DELETE FROM repository_collaborator rc
+    #|USING repository r
+    #|WHERE r.namespace_id = $1
+    #|  AND rc.repository_id = r.id
+    #|  AND rc.user_id = $2
+  client.execute(collab_sql, params=[scope_team_id, alice_id.0])
 }
 
 ///|
@@ -371,9 +402,11 @@ pub async fn review_event_count(client : @database.Database) -> Bool {
 pub async fn remove_bob_membership(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|DELETE FROM team_member
-    #|WHERE team_id = 1
-    #|  AND user_id = 2
+    #|DELETE FROM repository_collaborator rc
+    #|USING repository r
+    #|WHERE r.namespace_id = 1
+    #|  AND rc.repository_id = r.id
+    #|  AND rc.user_id = 2
   client.execute(sql)
 }
 

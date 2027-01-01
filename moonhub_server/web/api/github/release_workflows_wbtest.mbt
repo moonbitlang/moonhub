@@ -3,7 +3,7 @@ async test "prereleases and untrusted release publishers do not create runs" {
   @repo_test.with_repository_test_app(github_test_module, (port, pool, root, _) => {
     let actor = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let dir = repo.git_dir(root)
     let off_branch = @test_support.workflow_commit(
       dir,
@@ -23,8 +23,8 @@ async test "prereleases and untrusted release publishers do not create runs" {
     let member_token = @identity.create_access_token(
       pool, bob, "Member", "execute", 1,
     )
-    ignore(@db_test.add_bob_to_alice(pool))
-    let route = "/repos/alice/demo/releases"
+    @db_test.add_team_member(pool, 3L, @db_test.bob_id.0, "member")
+    let route = "/repos/workshop/demo/releases"
     for
       (tag, target, prerelease, credential) in [
         ("v1.0.0-rc", sha, true, execute),
@@ -64,7 +64,7 @@ async test "prereleases and untrusted release publishers do not create runs" {
       ).0,
       201,
     )
-    @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
+    @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
     assert_true(@pipeline.run_next_ref_event(pool, root))
     let revoked = @runtime.list_trigger_events(pool, actor, repo)[0]
     assert_eq(revoked.reference, "refs/tags/v1.0.3")

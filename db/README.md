@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**98**. Package the entire `db/postgres` directory with the server. From the
+**99**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -13,9 +13,21 @@ New and upgraded databases then share the same finalization sequence in
 `sha-history.sql`, `migrate-88-to-89.sql`, `migrate-89-to-90.sql`,
 `migrate-90-to-91.sql`, `migrate-91-to-92.sql`, `migrate-92-to-93.sql`,
 `migrate-93-to-94.sql`, `migrate-94-to-95.sql`, `migrate-95-to-96.sql`,
-`migrate-96-to-97.sql` and `migrate-97-to-98.sql`. The schema marker is recorded
-in the same transaction. It can upgrade 84 through 97 or verify 98. All other
-versions are rejected. Web, SSH and ordinary commands require 98.
+`migrate-96-to-97.sql`, `migrate-97-to-98.sql` and `migrate-98-to-99.sql`. The
+schema marker is recorded in the same transaction. It can upgrade 84 through 98
+or verify 99. All other versions are rejected. Web, SSH and ordinary commands
+require 99.
+
+Schema 99 implements the RFC 0009 GitHub-aligned Organization and flat Team data
+model: it replaces legacy `team(kind IN ('personal', 'org'))` with `namespace`,
+`organization`, `organization_member`, `organization_secret` (plus
+`organization_secret_repository`), `organization_webhook*`, and brand-new flat
+`team` / `team_member` / `team_repository` tables (no sub-teams), migrates
+`repository.team_id` to `namespace_id`, `repository_transfer.target_team_id` to
+`target_namespace_id`, and `invitation` to `organization_id` /
+`organization_role` (`kind = 'organization_member'`), and updates all views and
+triggers. Upgrading directly from schema 88 through 98 does not require
+`--pr-ref-evidence`.
 
 Schema 98 extends the repository webhook trigger functions (`issue`,
 `merge_request`, `review`, `merge-push`, and `workflow_run`) so org repositories
@@ -102,7 +114,7 @@ keys for job outputs and latest releases, drops
 the old foreign keys and redundant pipeline_run_repository index, and updates
 the version atomically. Allow space for two new unique indexes.
 
-After migration, verify version 98, the runner routing view, both validated
+After migration, verify version 99, the runner routing view, both validated
 composite foreign keys and the absence of `pipeline_run_repository`. Check service health before resuming
 claims. [Webhook attempt statistics](postgres/webhook-attempt-stats.sql)
 can identify historical unfinished attempts whose end times are unknown.

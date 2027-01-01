@@ -112,7 +112,7 @@ async test "anonymous browsing never opens account management team data or write
     assert_true(!body.contains(">Invitations<"))
     for
       path in [
-        "/-/settings/profile", "/-/settings/ssh-keys", "/-/teams", "/-/admin/settings/ssh",
+        "/-/settings/profile", "/-/settings/ssh-keys", "/-/orgs", "/-/teams", "/-/admin/settings/ssh",
         "/-/notifications", "/workshop?tab=members", "/workshop?tab=invitations",
         "/alice/-/repositories/new", "/alice/demo/settings/deploy-keys", "/alice/demo/issues/new",
       ] {

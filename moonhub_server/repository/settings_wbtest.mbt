@@ -4,7 +4,7 @@ async test "repository visibility changes enforce managers and current state" {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let admin = @identity.active_user_by_name(pool, "admin")
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let settings = repository_settings(pool, alice, repo)
     assert_eq(settings.visibility, "private")
     assert_false(can_read_repository(pool, None, repo))
@@ -42,7 +42,7 @@ async test "repository visibility changes enforce managers and current state" {
       _ => fail("accepted stale visibility")
     }
     for role in ["member", "admin", "owner"] {
-      ignore(@db_test.set_bob_role(pool, role))
+      @db_test.add_team_member(pool, 3L, @db_test.bob_id.0, role)
       if role == "admin" || role == "owner" {
         assert_eq(repository_settings(pool, bob, repo).visibility, "public")
       } else {
@@ -90,7 +90,7 @@ async test "waiting settings writes recheck identity and authorization" {
   for action in ["visibility", "delete"] {
     @test_support.with_repository_test_data((pool, root) => {
       let alice = @identity.active_user_by_name(pool, "alice")
-      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let repo = @test_support.move_demo_to_workshop(pool, root)
       for mode in ["permission", "identity"] {
         let settings = repository_settings(pool, alice, repo)
         let lock = repository_write_lock(root, repo)
@@ -126,14 +126,14 @@ async test "waiting settings writes recheck identity and authorization" {
           })
           @async.sleep(50)
           if mode == "permission" {
-            @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
+            @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
           } else {
-            @db_test.replace_demo(pool)
+            @db_test.replace_demo(pool, namespace_id=3L)
           }
           lock.close()
           waiting.wait()
         })
-        @db_test.set_team_role(pool, 1L, @db_test.alice_id, "owner")
+        @db_test.set_team_role(pool, 3L, @db_test.alice_id, "owner")
         assert_eq(repository_settings(pool, alice, repo).visibility, "private")
       }
     })

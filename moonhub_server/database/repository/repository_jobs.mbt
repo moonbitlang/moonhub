@@ -18,8 +18,8 @@ let repository_job_select : String =
   // language = SQL
   #|SELECT
   #|  r.id,
-  #|  r.team_id,
-  #|  t.name_key AS owner,
+  #|  r.namespace_id AS team_id,
+  #|  n.name_key AS owner,
   #|  r.name,
   #|  j.requested_by_user_id,
   #|  j.source_url,
@@ -31,7 +31,7 @@ let repository_job_select : String =
   #|  j.source_repository_id
   #|FROM repository_job AS j
   #|JOIN repository AS r ON r.id = j.repository_id
-  #|JOIN team AS t ON t.id = r.team_id
+  #|JOIN namespace AS n ON n.id = r.namespace_id
 
 ///|
 fn decode_job(row : @pgclient.Row) -> RepositoryJob raise {
@@ -84,7 +84,7 @@ pub async fn team_repos(
     #|  END AS status
     #|FROM repository AS r
     #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
-    #|WHERE r.team_id = $1
+    #|WHERE r.namespace_id = $1
     #|ORDER BY r.name
   client.query_all(sql, params=[team_id]).map(decode_team_repo)
 }
@@ -105,7 +105,7 @@ pub async fn public_team_repos(
     #|  END AS status
     #|FROM repository AS r
     #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
-    #|WHERE r.team_id = $1
+    #|WHERE r.namespace_id = $1
     #|  AND r.ready = TRUE
     #|  AND r.visibility = 'public'
     #|ORDER BY r.name
@@ -131,7 +131,7 @@ pub async fn readable_team_repos(
     #|JOIN collaboration_access AS access ON access.repository_id = r.id
     #|  AND access.user_id = $2
     #|LEFT JOIN repository_job AS j ON j.repository_id = r.id
-    #|WHERE r.team_id = $1
+    #|WHERE r.namespace_id = $1
     #|ORDER BY r.name
   client.query_all(sql, params=[team_id, actor_id.0]).map(decode_team_repo)
 }
@@ -145,7 +145,7 @@ pub async fn find_job(
   let sql =
     // language = SQL
     $|\{repository_job_select}
-    #|WHERE r.team_id = $1
+    #|WHERE r.namespace_id = $1
     #|  AND r.name = $2
   client.query_opt(sql, params=[team_id, name]).map(row => decode_job(row))
 }
@@ -159,9 +159,9 @@ pub async fn reserve_name(
 ) -> Identifier? {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name, visibility, ready)
+    #|INSERT INTO repository (namespace_id, name, visibility, ready)
     #|VALUES ($1, $2, $3, FALSE)
-    #|ON CONFLICT (team_id, name) DO NOTHING
+    #|ON CONFLICT (namespace_id, name) DO NOTHING
     #|RETURNING id
   tx
   .query_opt(sql, params=[team_id, name, visibility])
@@ -222,7 +222,7 @@ pub async fn retry_job(
     #|  AND repository_id IN (
     #|    SELECT id
     #|    FROM repository
-    #|    WHERE team_id = $2
+    #|    WHERE namespace_id = $2
     #|      AND name = $3
     #|      AND ready = FALSE
     #|  )

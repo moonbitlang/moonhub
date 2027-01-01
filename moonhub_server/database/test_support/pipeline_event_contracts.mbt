@@ -161,12 +161,25 @@ pub async fn revoke_membership(
   actor_id : @ids.UserId,
   scope_team_id : Int64,
 ) -> Int32 {
-  let sql =
+  let org_sql =
     // language = SQL
-    #|DELETE FROM team_member
-    #|WHERE user_id = $1
-    #|  AND team_id = $2
-  client.execute(sql, params=[actor_id.0, scope_team_id])
+    #|DELETE FROM organization_member om
+    #|USING namespace n
+    #|WHERE n.id = $2
+    #|  AND om.organization_id = n.organization_id
+    #|  AND om.user_id = $1
+  let org_rows = client.execute(org_sql, params=[actor_id.0, scope_team_id])
+  if org_rows > 0 {
+    return org_rows
+  }
+  let collab_sql =
+    // language = SQL
+    #|DELETE FROM repository_collaborator rc
+    #|USING repository r
+    #|WHERE r.namespace_id = $2
+    #|  AND rc.repository_id = r.id
+    #|  AND rc.user_id = $1
+  client.execute(collab_sql, params=[actor_id.0, scope_team_id])
 }
 
 ///|

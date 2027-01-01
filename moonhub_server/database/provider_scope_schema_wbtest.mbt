@@ -2,10 +2,13 @@
 async test "baseline defaults providers to selected scope and preserves grants" {
   let insert_team_sql =
     // language = SQL
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'team', 'Team', 'org');
+    #|INSERT INTO organization (id, name_key, display_name)
+    #|VALUES (1, 'team', 'Team');
     #|
-    #|INSERT INTO repository (id, team_id, name, visibility)
+    #|INSERT INTO namespace (id, name_key, kind, organization_id)
+    #|VALUES (1, 'team', 'organization', 1);
+    #|
+    #|INSERT INTO repository (id, namespace_id, name, visibility)
     #|VALUES (1, 1, 'repo', 'private');
     #|
     #|INSERT INTO pipeline_provider (id, name, token_hash, paused, revoked)

@@ -71,13 +71,16 @@ pub async fn rename_personal_namespace(
   display_name : String,
   name_key : String,
 ) -> Int32 {
+  ignore(display_name)
   let sql =
     // language = SQL
-    #|UPDATE team
-    #|SET
-    #|  display_name = $1,
-    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|WHERE name_key = $2
-    #|  AND kind = 'personal'
-  tx.execute(sql, params=[display_name, name_key])
+    #|SELECT id
+    #|FROM namespace
+    #|WHERE name_key = $1
+    #|  AND kind = 'user'
+  if tx.query_opt(sql, params=[name_key]) is Some(_) {
+    1
+  } else {
+    0
+  }
 }

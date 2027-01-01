@@ -67,16 +67,17 @@ pub async fn current_schedule(
     #|SELECT s.repository_id
     #|FROM pipeline_schedule_config s
     #|JOIN repository r ON r.id = s.repository_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN "user" u ON u.id = s.actor_id
-    #|LEFT JOIN team_member tm ON tm.team_id = r.team_id
-    #|  AND tm.user_id = u.id
+    #|LEFT JOIN organization_member om ON om.organization_id = n.organization_id
+    #|  AND om.user_id = u.id
     #|WHERE s.repository_id = $1
     #|  AND s.enabled = TRUE
     #|  AND s.actor_id = $2
     #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+    #|  AND (u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR om.role IN ('owner', 'admin'))
     #|  AND r.ready = TRUE
-    #|  AND r.team_id = $3
+    #|  AND r.namespace_id = $3
     #|  AND r.default_branch = $4
     #|  AND s.scan_revision = $5
     #|  AND (

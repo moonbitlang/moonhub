@@ -102,7 +102,7 @@ async function main() {
   git(['update-ref', 'refs/heads/main', sha]);
   // Recover a tag update left prepared by a simulated process interruption.
   const key = 'a'.repeat(32), zero = '0'.repeat(40);
-  sql("INSERT INTO webhook_ref_intent(repository_id,actor_id,source_key,reference,old_sha,new_sha,state) SELECT r.id,u.id,$1,'refs/tags/v1',$2,$3,'prepared' FROM repository r JOIN team t ON t.id=r.team_id JOIN \"user\" u ON u.name_key='root' WHERE t.name_key='root' AND r.name='demo'", key, zero, sha);
+  sql("INSERT INTO webhook_ref_intent(repository_id,actor_id,source_key,reference,old_sha,new_sha,state) SELECT r.id,u.id,$1,'refs/tags/v1',$2,$3,'prepared' FROM repository r JOIN namespace n ON n.id=r.namespace_id JOIN \"user\" u ON u.name_key='root' WHERE n.name_key='root' AND r.name='demo'", key, zero, sha);
   git(['update-ref', 'refs/tags/v1', sha]);
   await until(() => seen.some(x => x.payload.ref === 'refs/tags/v1'), 'recovered tag event missing');
   // Exercise actual Git receive-pack and trusted hooks; only SSH transport is local.

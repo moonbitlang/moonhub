@@ -232,7 +232,7 @@ pub async fn configure_notification_recipient(
 pub async fn begin_demo_transfer(client : @database.Database) -> Unit {
   let sql =
     // language = SQL
-    #|INSERT INTO repository_transfer (repository_id, target_team_id, name)
+    #|INSERT INTO repository_transfer (repository_id, target_namespace_id, name)
     #|VALUES (1, 3, 'demo');
     #|
     #|UPDATE repository

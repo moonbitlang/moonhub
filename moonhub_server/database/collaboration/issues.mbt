@@ -9,14 +9,29 @@ pub async fn eligible_assignee(
     #|SELECT u.id
     #|FROM "user" AS u
     #|JOIN repository AS r ON r.id = $1
+    #|JOIN namespace AS n ON n.id = r.namespace_id
+    #|LEFT JOIN organization AS o ON o.id = n.organization_id
     #|WHERE u.id = $2
     #|  AND u.status = 'active'
     #|  AND (
-    #|    EXISTS (
+    #|    (n.kind = 'user' AND n.user_id = u.id)
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM organization_member AS om
+    #|      WHERE om.organization_id = n.organization_id
+    #|        AND om.user_id = u.id
+    #|        AND (om.role IN ('owner', 'admin') OR (om.role = 'member' AND o.default_repo_permission = 'write'))
+    #|    )
+    #|    OR EXISTS (
     #|      SELECT 1
     #|      FROM team_member AS tm
-    #|      WHERE tm.team_id = r.team_id
+    #|      JOIN team_repository AS tr
+    #|        ON tr.team_id = tm.team_id
+    #|       AND tr.organization_id = tm.organization_id
+    #|      WHERE tm.organization_id = n.organization_id
     #|        AND tm.user_id = u.id
+    #|        AND tr.repository_id = r.id
+    #|        AND tr.role IN ('write', 'maintain')
     #|    )
     #|    OR EXISTS (
     #|      SELECT 1
@@ -41,11 +56,12 @@ pub async fn issue_access(
     // language = SQL
     #|SELECT u.id
     #|FROM "user" AS u
-    #|LEFT JOIN team_member AS m ON m.team_id = $1
+    #|LEFT JOIN namespace AS n ON n.id = $1
+    #|LEFT JOIN organization_member AS m ON m.organization_id = n.organization_id
     #|  AND m.user_id = u.id
     #|WHERE u.id = $2
     #|  AND u.status = 'active'
-    #|  AND (u.id = $3 OR u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+    #|  AND (u.id = $3 OR u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR m.role IN ('owner', 'admin'))
   tx.query_opt(sql, params=[team_id, actor_id.0, author_id.0]).map(_ => ())
 }
 

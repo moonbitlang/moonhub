@@ -90,10 +90,10 @@ pub async fn pending_mirror(
 ) -> PendingMirror? {
   let sql =
     // language = SQL
-    #|SELECT m.*, r.name, r.team_id, t.name_key AS owner
+    #|SELECT m.*, r.name, r.namespace_id AS team_id, n.name_key AS owner
     #|FROM repository_mirror m
     #|JOIN repository r ON r.id = m.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE m.id = $1
     #|  AND m.active = TRUE
     #|  AND r.ready = TRUE
@@ -292,10 +292,10 @@ pub async fn mirror_scopes(
 ) -> Array[Scope] {
   let sql =
     // language = SQL
-    #|SELECT DISTINCT r.id, r.name, r.team_id, t.name_key AS owner
+    #|SELECT DISTINCT r.id, r.name, r.namespace_id AS team_id, n.name_key AS owner
     #|FROM mirror_ref_intent e
     #|JOIN repository r ON r.id = e.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE e.state = 'prepared'
     #|  AND r.id > $1
     #|ORDER BY r.id

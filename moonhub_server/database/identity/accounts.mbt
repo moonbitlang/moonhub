@@ -219,9 +219,9 @@ pub async fn personal_namespace_exists(
   let sql =
     // language = SQL
     #|SELECT id
-    #|FROM team
+    #|FROM namespace
     #|WHERE name_key = $1
-    #|  AND kind = 'personal'
+    #|  AND kind = 'user'
   tx.query_opt(sql, params=[name_key]) is Some(_)
 }
 
@@ -229,15 +229,15 @@ pub async fn personal_namespace_exists(
 pub async fn insert_personal_namespace(
   tx : @database.DbTransaction,
   name_key : String,
-  display_name : String,
+  user_id : @domain.UserId,
 ) -> Bool {
   let sql =
     // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ($1, $2, 'personal')
+    #|INSERT INTO namespace (name_key, kind, user_id)
+    #|VALUES ($1, 'user', $2)
     #|ON CONFLICT (name_key) DO NOTHING
     #|RETURNING id
-  tx.query_opt(sql, params=[name_key, display_name]) is Some(_)
+  tx.query_opt(sql, params=[name_key, user_id.0]) is Some(_)
 }
 
 ///|
@@ -248,20 +248,16 @@ pub async fn ensure_namespace_owner(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (
-    #|  (
-    #|    SELECT id
-    #|    FROM team
-    #|    WHERE name_key = $1
-    #|      AND kind = 'personal'
-    #|  ),
-    #|  $2,
-    #|  'owner'
-    #|)
-    #|ON CONFLICT (team_id, user_id) DO UPDATE
-    #|SET role = excluded.role
-  tx.execute(sql, params=[name_key, user_id.0])
+    #|SELECT id
+    #|FROM namespace
+    #|WHERE name_key = $1
+    #|  AND kind = 'user'
+    #|  AND user_id = $2
+  if tx.query_opt(sql, params=[name_key, user_id.0]) is Some(_) {
+    1
+  } else {
+    0
+  }
 }
 
 ///|
@@ -289,8 +285,8 @@ pub async fn find_invitation(
     #|  name_key,
     #|  display_name,
     #|  is_site_admin,
-    #|  team_id,
-    #|  team_role AS team_role
+    #|  organization_id AS team_id,
+    #|  organization_role AS team_role
     #|FROM invitation
     #|WHERE id = $1
     #|  AND invited_user_id IS NULL
@@ -352,9 +348,9 @@ pub async fn upsert_member(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
+    #|INSERT INTO organization_member (organization_id, user_id, role)
     #|VALUES ($1, $2, $3)
-    #|ON CONFLICT (team_id, user_id) DO UPDATE
+    #|ON CONFLICT (organization_id, user_id) DO UPDATE
     #|SET role = excluded.role
   let member_params : Array[&@pgclient.ToSql] = [team_id, user_id.0, role]
   tx.execute(sql, params=member_params)
@@ -403,6 +399,14 @@ pub async fn namespace_reserved(
     #|WHERE name_key = $1
     #|UNION ALL
     #|SELECT 1
+    #|FROM namespace
+    #|WHERE name_key = $1
+    #|UNION ALL
+    #|SELECT 1
+    #|FROM organization
+    #|WHERE name_key = $1
+    #|UNION ALL
+    #|SELECT 1
     #|FROM invitation
     #|WHERE name_key = $2
     #|  AND invited_user_id IS NULL
@@ -421,10 +425,19 @@ pub async fn insert_team(
 ) -> Int64? {
   let sql =
     // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ($1, $2, 'org')
-    #|ON CONFLICT (name_key) DO NOTHING
-    #|RETURNING id
+    #|WITH org AS (
+    #|  INSERT INTO organization (name_key, display_name)
+    #|  VALUES ($1, $2)
+    #|  ON CONFLICT (name_key) DO NOTHING
+    #|  RETURNING id, name_key
+    #|), ns AS (
+    #|  INSERT INTO namespace (name_key, kind, organization_id)
+    #|  SELECT name_key, 'organization', id
+    #|  FROM org
+    #|  RETURNING organization_id
+    #|)
+    #|SELECT organization_id AS id
+    #|FROM ns
   tx
   .query_opt(sql, params=[name_key, display_name])
   .map(row => row.get_name("id"))
@@ -438,7 +451,7 @@ pub async fn insert_team_owner(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
+    #|INSERT INTO organization_member (organization_id, user_id, role)
     #|VALUES ($1, $2, 'owner')
   let params : Array[&@pgclient.ToSql] = [team_id, user_id.0]
   tx.execute(sql, params~)
@@ -448,6 +461,7 @@ pub async fn insert_team_owner(
 fn decode_team(row : @pgclient.Row) -> TeamSummary raise {
   {
     id: row.get_name("id"),
+    organization_id: row.get_name("organization_id"),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     kind: row.get_name("kind"),
@@ -463,16 +477,17 @@ pub async fn all_teams(
   let sql =
     // language = SQL
     #|SELECT
-    #|  team.id,
-    #|  team.name_key,
-    #|  team.display_name,
-    #|  team.kind AS kind,
-    #|  team_member.role AS role
-    #|FROM team
-    #|LEFT JOIN team_member ON team_member.team_id = team.id
-    #|  AND team_member.user_id = $1
-    #|WHERE team.kind = 'org'
-    #|ORDER BY team.name_key
+    #|  n.id,
+    #|  o.id AS organization_id,
+    #|  o.name_key,
+    #|  o.display_name,
+    #|  'org'::text AS kind,
+    #|  om.role AS role
+    #|FROM organization o
+    #|JOIN namespace n ON n.organization_id = o.id
+    #|LEFT JOIN organization_member om ON om.organization_id = o.id
+    #|  AND om.user_id = $1
+    #|ORDER BY o.name_key
   client.query_all(sql, params=[user_id.0]).map(row => decode_team(row))
 }
 
@@ -484,16 +499,17 @@ pub async fn member_teams(
   let sql =
     // language = SQL
     #|SELECT
-    #|  team.id,
-    #|  team.name_key,
-    #|  team.display_name,
-    #|  team.kind AS kind,
-    #|  team_member.role AS role
-    #|FROM team
-    #|JOIN team_member ON team_member.team_id = team.id
-    #|WHERE team_member.user_id = $1
-    #|  AND team.kind = 'org'
-    #|ORDER BY team.name_key
+    #|  n.id,
+    #|  o.id AS organization_id,
+    #|  o.name_key,
+    #|  o.display_name,
+    #|  'org'::text AS kind,
+    #|  om.role AS role
+    #|FROM organization o
+    #|JOIN namespace n ON n.organization_id = o.id
+    #|JOIN organization_member om ON om.organization_id = o.id
+    #|WHERE om.user_id = $1
+    #|ORDER BY o.name_key
   client.query_all(sql, params=[user_id.0]).map(row => decode_team(row))
 }
 
@@ -504,13 +520,21 @@ pub async fn find_team(
 ) -> TeamSummary? {
   let sql =
     // language = SQL
-    #|SELECT id, name_key, display_name, kind AS kind
-    #|FROM team
-    #|WHERE name_key = $1
+    #|SELECT
+    #|  n.id,
+    #|  n.organization_id,
+    #|  n.name_key,
+    #|  COALESCE(o.display_name, u.display_name) AS display_name,
+    #|  CASE WHEN n.kind = 'organization' THEN 'org' ELSE 'personal' END AS kind
+    #|FROM namespace n
+    #|LEFT JOIN organization o ON o.id = n.organization_id
+    #|LEFT JOIN "user" u ON u.id = n.user_id
+    #|WHERE n.name_key = $1
   client
   .query_opt(sql, params=[name_key])
   .map(row => {
     id: row.get_name("id"),
+    organization_id: row.get_name("organization_id"),
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     kind: row.get_name("kind"),
@@ -521,10 +545,20 @@ pub async fn find_team(
 ///|
 let team_role_sql : String =
   // language = SQL
-  #|SELECT role
-  #|FROM team_member
-  #|WHERE team_id = $1
-  #|  AND user_id = $2
+  #|SELECT
+  #|  CASE
+  #|    WHEN n.kind = 'user' AND n.user_id = $2 THEN 'owner'
+  #|    ELSE om.role
+  #|  END AS role
+  #|FROM namespace n
+  #|LEFT JOIN organization_member om
+  #|  ON om.organization_id = n.organization_id
+  #| AND om.user_id = $2
+  #|WHERE n.id = $1
+  #|  AND (
+  #|    (n.kind = 'user' AND n.user_id = $2)
+  #|    OR om.role IS NOT NULL
+  #|  )
 
 ///|
 pub async fn team_role(
@@ -545,31 +579,62 @@ pub async fn team_role_tx(
 ) -> String? {
   let sql =
     // language = SQL
-    $|\{team_role_sql}
-    #|FOR SHARE
+    #|SELECT
+    #|  CASE
+    #|    WHEN n.kind = 'user' AND n.user_id = $2 THEN 'owner'
+    #|    ELSE om.role
+    #|  END AS role
+    #|FROM namespace n
+    #|LEFT JOIN organization_member om
+    #|  ON om.organization_id = n.organization_id
+    #| AND om.user_id = $2
+    #|WHERE n.id = $1
+    #|  AND (
+    #|    (n.kind = 'user' AND n.user_id = $2)
+    #|    OR om.role IS NOT NULL
+    #|  )
+    #|FOR SHARE OF n
   tx
   .query_opt(sql, params=[team_id, user_id.0])
   .map(row => row.get_name("role"))
 }
 
 ///|
+pub async fn org_role_tx(
+  tx : @database.DbTransaction,
+  organization_id : Int64,
+  user_id : @domain.UserId,
+) -> String? {
+  let sql =
+    // language = SQL
+    #|SELECT role
+    #|FROM organization_member
+    #|WHERE organization_id = $1
+    #|  AND user_id = $2
+    #|FOR SHARE
+  tx
+  .query_opt(sql, params=[organization_id, user_id.0])
+  .map(row => row.get_name("role"))
+}
+
+///|
 pub async fn team_members(
   client : @database.Database,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Array[TeamMemberSummary] {
   let sql =
     // language = SQL
-    #|SELECT "user".id, "user".name_key, "user".display_name, "user".email, team_member.role AS role
-    #|FROM team_member
-    #|JOIN "user" ON "user".id = team_member.user_id
-    #|WHERE team_member.team_id = $1
-    #|ORDER BY CASE team_member.role
+    #|SELECT "user".id, "user".name_key, "user".display_name, "user".email, organization_member.role AS role
+    #|FROM organization_member
+    #|JOIN "user" ON "user".id = organization_member.user_id
+    #|WHERE organization_member.organization_id = $1
+    #|ORDER BY CASE organization_member.role
     #|  WHEN 'owner' THEN 0
     #|  WHEN 'admin' THEN 1
     #|  ELSE 2
     #|END, "user".name_key
   client
-  .query_all(sql, params=[team_id])
+  .query_all(sql, params=[organization_id])
   .map(row => {
     user_id: @ids.Id::new(row.get_name("id")),
     name_key: row.get_name("name_key"),
@@ -582,155 +647,160 @@ pub async fn team_members(
 ///|
 pub async fn count_team_members(
   client : @database.Database,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Int64 {
   let sql =
     // language = SQL
     #|SELECT COUNT(*) AS n
-    #|FROM team_member
-    #|WHERE team_id = $1
-  client.query_one(sql, params=[team_id]).get_name("n")
+    #|FROM organization_member
+    #|WHERE organization_id = $1
+  client.query_one(sql, params=[organization_id]).get_name("n")
 }
 
 ///|
 pub async fn count_team_owners_tx(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Int64 {
   let sql =
     // language = SQL
     #|SELECT COUNT(*) AS n
-    #|FROM team_member
-    #|WHERE team_id = $1
+    #|FROM organization_member
+    #|WHERE organization_id = $1
     #|  AND role = 'owner'
-  tx.query_one(sql, params=[team_id]).get_name("n")
+  tx.query_one(sql, params=[organization_id]).get_name("n")
 }
 
 ///|
 pub async fn update_team_member_role(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
   user_id : @domain.UserId,
   role : String,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|UPDATE team_member
+    #|UPDATE organization_member
     #|SET role = $3
-    #|WHERE team_id = $1
+    #|WHERE organization_id = $1
     #|  AND user_id = $2
-  let params : Array[&@pgclient.ToSql] = [team_id, user_id.0, role]
+  let params : Array[&@pgclient.ToSql] = [organization_id, user_id.0, role]
   tx.execute(sql, params~)
 }
 
 ///|
 pub async fn delete_team_member(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
   user_id : @domain.UserId,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|DELETE FROM team_member
-    #|WHERE team_id = $1
+    #|DELETE FROM organization_member
+    #|WHERE organization_id = $1
     #|  AND user_id = $2
-  tx.execute(sql, params=[team_id, user_id.0])
+  tx.execute(sql, params=[organization_id, user_id.0])
 }
 
 ///|
 pub async fn update_team_display_name(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
   display_name : String,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|UPDATE team
+    #|UPDATE organization
     #|SET
     #|  display_name = $2,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
-    #|  AND kind = 'org'
-  let params : Array[&@pgclient.ToSql] = [team_id, display_name]
+  let params : Array[&@pgclient.ToSql] = [organization_id, display_name]
   tx.execute(sql, params~)
 }
 
 ///|
 pub async fn count_team_repositories_tx(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Int64 {
   let sql =
     // language = SQL
     #|SELECT COUNT(*) AS n
-    #|FROM repository
-    #|WHERE team_id = $1
-  tx.query_one(sql, params=[team_id]).get_name("n")
+    #|FROM repository r
+    #|JOIN namespace n ON n.id = r.namespace_id
+    #|WHERE n.organization_id = $1
+  tx.query_one(sql, params=[organization_id]).get_name("n")
 }
 
 ///|
 pub async fn count_team_pending_transfers_tx(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Int64 {
   let sql =
     // language = SQL
     #|SELECT COUNT(*) AS n
-    #|FROM repository_transfer
-    #|WHERE target_team_id = $1
-  tx.query_one(sql, params=[team_id]).get_name("n")
+    #|FROM repository_transfer t
+    #|JOIN namespace n ON n.id = t.target_namespace_id
+    #|WHERE n.organization_id = $1
+  tx.query_one(sql, params=[organization_id]).get_name("n")
 }
 
 ///|
 pub async fn team_invitation_ids_tx(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Array[Int64] {
   let sql =
     // language = SQL
     #|SELECT id
     #|FROM invitation
-    #|WHERE team_id = $1
-  tx.query_all(sql, params=[team_id]).map(row => row.get_name("id"))
+    #|WHERE organization_id = $1
+  tx.query_all(sql, params=[organization_id]).map(row => row.get_name("id"))
 }
 
 ///|
 pub async fn delete_team_org_resources_tx(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Unit {
-  // Remove org webhooks before cascading team_member deletes so the
-  // team_membership trigger does not attempt to insert into team_webhook_event.
+  // Remove org webhooks before cascading organization_member deletes so the
+  // organization_membership trigger does not attempt to insert into organization_webhook_event.
   ignore(
-    tx.execute("DELETE FROM team_webhook WHERE team_id = $1", params=[team_id]),
-  )
-  ignore(
-    tx.execute("DELETE FROM team_webhook_event WHERE team_id = $1", params=[
-      team_id,
+    tx.execute("DELETE FROM organization_webhook WHERE organization_id = $1", params=[
+      organization_id,
     ]),
   )
   ignore(
-    tx.execute("DELETE FROM team_secret WHERE team_id = $1", params=[team_id]),
+    tx.execute(
+      "DELETE FROM organization_webhook_event WHERE organization_id = $1",
+      params=[organization_id],
+    ),
+  )
+  ignore(
+    tx.execute("DELETE FROM organization_secret WHERE organization_id = $1", params=[
+      organization_id,
+    ]),
   )
 }
 
 ///|
 pub async fn delete_org_team_tx(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|DELETE FROM team
+    #|DELETE FROM organization
     #|WHERE id = $1
-    #|  AND kind = 'org'
-  tx.execute(sql, params=[team_id])
+  tx.execute(sql, params=[organization_id])
 }
 
 ///|
 pub async fn invitations(
   client : @database.Database,
-  team_id : Int64,
+  organization_id : Int64,
 ) -> Array[InvitationSummary] {
   let sql =
     // language = SQL
@@ -740,7 +810,7 @@ pub async fn invitations(
     #|  invitation.name_key,
     #|  invitation.display_name,
     #|  invitation.invited_user_id IS NOT NULL AS for_existing_account,
-    #|  invitation.team_role AS role, CASE
+    #|  invitation.organization_role AS role, CASE
     #|    WHEN invitation.status = 'sent' AND invitation.expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') THEN 'expired'
     #|    ELSE invitation.status
     #|  END AS status,
@@ -766,10 +836,10 @@ pub async fn invitations(
     #|    LIMIT 1
     #|  ) AS email_last_error
     #|FROM invitation
-    #|WHERE invitation.team_id = $1
+    #|WHERE invitation.organization_id = $1
     #|ORDER BY invitation.id DESC
   client
-  .query_all(sql, params=[team_id])
+  .query_all(sql, params=[organization_id])
   .map(row => {
     id: row.get_name("id"),
     email: row.get_name("email"),
@@ -816,22 +886,22 @@ pub async fn find_recipient(
 ///|
 pub async fn is_member(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
   user_id : @domain.UserId,
 ) -> Bool {
   let sql =
     // language = SQL
     #|SELECT 1
-    #|FROM team_member
-    #|WHERE team_id = $1
+    #|FROM organization_member
+    #|WHERE organization_id = $1
     #|  AND user_id = $2
-  tx.query_opt(sql, params=[team_id, user_id.0]) is Some(_)
+  tx.query_opt(sql, params=[organization_id, user_id.0]) is Some(_)
 }
 
 ///|
 pub async fn expire_invitations(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  organization_id : Int64,
   user_id : @domain.UserId,
 ) -> Array[Int64] {
   let sql =
@@ -840,10 +910,12 @@ pub async fn expire_invitations(
     #|SET status = 'expired'
     #|WHERE status = 'sent'
     #|  AND expires_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|  AND team_id = $1
+    #|  AND organization_id = $1
     #|  AND invited_user_id = $2
     #|RETURNING id
-  tx.query_all(sql, params=[team_id, user_id.0]).map(row => row.get_name("id"))
+  tx
+  .query_all(sql, params=[organization_id, user_id.0])
+  .map(row => row.get_name("id"))
 }
 
 ///|
@@ -851,7 +923,7 @@ pub async fn invite_member(
   tx : @database.DbTransaction,
   submitted_email : String,
   name_key : String,
-  team_id : Int64,
+  organization_id : Int64,
   role : String,
   actor_id : @domain.UserId,
   user_id : @domain.UserId,
@@ -865,14 +937,14 @@ pub async fn invite_member(
     #|  display_name,
     #|  password_hash,
     #|  is_site_admin,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id,
     #|  invited_user_id
     #|)
     #|VALUES
     #|  (
-    #|    'team_member',
+    #|    'organization_member',
     #|    $1,
     #|    $2,
     #|    'Existing account',
@@ -888,7 +960,7 @@ pub async fn invite_member(
   let params : Array[&@pgclient.ToSql] = [
     submitted_email,
     name_key,
-    team_id,
+    organization_id,
     role,
     actor_id.0,
     user_id.0,
@@ -900,17 +972,18 @@ pub async fn invite_member(
 pub async fn invitation_team(
   client : @database.Database,
   invitation_id : Int64,
-  team_id : Int64,
+  namespace_id : Int64,
 ) -> Int64? {
   let sql =
     // language = SQL
-    #|SELECT team_id
-    #|FROM invitation
-    #|WHERE id = $1
-    #|  AND team_id = $2
-    #|  AND kind = 'team_member'
+    #|SELECT n.id AS team_id
+    #|FROM invitation i
+    #|JOIN namespace n ON n.organization_id = i.organization_id
+    #|WHERE i.id = $1
+    #|  AND n.id = $2
+    #|  AND i.kind = 'organization_member'
   client
-  .query_opt(sql, params=[invitation_id, team_id])
+  .query_opt(sql, params=[invitation_id, namespace_id])
   .map(row => row.get_name("team_id"))
 }
 

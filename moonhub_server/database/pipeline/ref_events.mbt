@@ -24,10 +24,10 @@ fn decode_ref_candidate(row : @pgclient.Row) -> RefCandidate raise {
 pub async fn next_ref(client : @database.Database) -> RefCandidate? {
   let sql =
     // language = SQL
-    #|SELECT e.id, e.state, e.repository_id, r.team_id, r.name, t.name_key AS owner
+    #|SELECT e.id, e.state, e.repository_id, r.namespace_id AS team_id, r.name, n.name_key AS owner
     #|FROM repository_ref_event e
     #|JOIN repository r ON r.id = e.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.ready = TRUE
     #|  AND e.state IN ('prepared', 'committed', 'ready')
     #|  AND e.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint

@@ -207,8 +207,8 @@ async function measure({ sourceRoot, schema, storage: counts, db, run, gitDir, g
 
 function seedReviewHistory(db, repository, history) {
   if (history === 'long') {
-    db.query(`INSERT INTO repository (team_id, name)
-      SELECT team_id, 'history-' || n FROM repository CROSS JOIN generate_series(1,7) n`);
+    db.query(`INSERT INTO repository (namespace_id, name)
+      SELECT namespace_id, 'history-' || n FROM repository CROSS JOIN generate_series(1,7) n`);
   }
   if (history !== 'empty') {
     db.seedNumberedRows(() => {

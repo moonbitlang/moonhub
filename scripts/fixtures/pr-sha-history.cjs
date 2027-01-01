@@ -46,8 +46,9 @@ function run(tree) {
     db.query(`
       INSERT INTO "user"(name_key,display_name,password_hash,is_site_admin)
         VALUES ('admin','Admin','fixture',true),('member','Member','fixture',false);
-      INSERT INTO team(name_key,display_name,kind) VALUES('team','Team','org');
-      INSERT INTO repository(team_id,name) SELECT 1,'r'||n FROM generate_series(1,8) n;
+      INSERT INTO organization(name_key,display_name) VALUES('team','Team');
+      INSERT INTO namespace(name_key,kind,organization_id) VALUES('team','organization',1);
+      INSERT INTO repository(namespace_id,name) SELECT 1,'r'||n FROM generate_series(1,8) n;
       INSERT INTO merge_request(repository_id,number,author_id,title,source_branch,target_branch,
                                 head_sha,target_sha,merge_base_sha,range_activity_id)
         SELECT r.id,n,1,'test','topic-'||n,'master',repeat('a',40),repeat('b',40),repeat('b',40),1

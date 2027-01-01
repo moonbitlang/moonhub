@@ -65,9 +65,8 @@ pub async fn grant_run_membership(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|SELECT team_id, $1, 'member'
-    #|FROM repository
-    #|WHERE id = 1
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES (1, $1, 'write')
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE SET role = 'write'
   client.execute(sql, params=[bob_id.0])
 }

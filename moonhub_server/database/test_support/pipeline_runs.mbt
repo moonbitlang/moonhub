@@ -116,13 +116,10 @@ pub async fn seed_pipeline_accounts(client : @database.Database) -> Unit {
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'alice', 'Alice', 'test');
     #|
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'alice', 'Alice', 'personal');
+    #|INSERT INTO namespace (id, name_key, kind, user_id)
+    #|VALUES (1, 'alice', 'user', 1);
     #|
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 1, 'owner');
-    #|
-    #|INSERT INTO repository (id, team_id, name, visibility)
+    #|INSERT INTO repository (id, namespace_id, name, visibility)
     #|VALUES (1, 1, 'demo', 'private');
   client.batch_execute(sql)
 }

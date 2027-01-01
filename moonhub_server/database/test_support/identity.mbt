@@ -114,7 +114,7 @@ pub async fn delete_team_demo(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
     #|DELETE FROM repository
-    #|WHERE team_id = 1
+    #|WHERE namespace_id = 1
     #|  AND name = 'demo'
   client.execute(sql)
 }
@@ -123,7 +123,7 @@ pub async fn delete_team_demo(client : @database.Database) -> Int32 {
 pub async fn seed_private_demo(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name, visibility)
+    #|INSERT INTO repository (namespace_id, name, visibility)
     #|VALUES (1, 'demo', 'private')
   client.execute(sql)
 }
@@ -166,30 +166,30 @@ pub async fn seed_invitations(client : @database.Database) -> Unit {
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
     #|VALUES
     #|  (
     #|    1,
-    #|    'team_member',
+    #|    'organization_member',
     #|    'guest@example.com',
     #|    'guest',
     #|    'Guest',
     #|    'test',
-    #|    1,
+    #|    3,
     #|    'member',
     #|    3
     #|  ),
     #|  (
     #|    4,
-    #|    'team_member',
+    #|    'organization_member',
     #|    'pending@example.com',
     #|    'pending',
     #|    'Pending',
     #|    'test',
-    #|    1,
+    #|    3,
     #|    'member',
     #|    3
     #|  );
@@ -253,18 +253,18 @@ pub async fn reject_invitation_acceptance(client : @database.Database) -> Unit {
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
     #|VALUES (
     #|  4,
-    #|  'team_member',
+    #|  'organization_member',
     #|  'guest@example.com',
     #|  'guest',
     #|  'Guest',
     #|  'test',
-    #|  1,
+    #|  3,
     #|  'member',
     #|  3
     #|);
@@ -288,7 +288,7 @@ pub async fn guest_membership_exists(client : @database.Database) -> Bool {
   let sql =
     // language = SQL
     #|SELECT user_id
-    #|FROM team_member
+    #|FROM organization_member
     #|WHERE user_id = 4
   client.query_opt(sql) is Some(_)
 }
@@ -348,14 +348,14 @@ pub async fn seed_guest_invitation(
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
     #|VALUES
     #|  (
     #|    41,
-    #|    'team_member',
+    #|    'organization_member',
     #|    'guest+team@example.com',
     #|    'guest',
     #|    'Guest',
@@ -449,11 +449,11 @@ pub async fn seed_alice_invitation(
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
-    #|VALUES ('team_member', 'alice@example.com', 'alice', 'Alice', $1, 3, 'member', 3)
+    #|VALUES ('organization_member', 'alice@example.com', 'alice', 'Alice', $1, 3, 'member', 3)
   client.execute(sql, params=[password_hash])
 }
 
@@ -796,9 +796,15 @@ pub async fn allow_reset_revocation(client : @database.Database) -> Unit {
 pub async fn seed_reserved_names(client : @database.Database) -> Unit {
   let sql =
     // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ('acme', 'Acme', 'org');
-    #|
+    #|WITH org AS (
+    #|  INSERT INTO organization (name_key, display_name)
+    #|  VALUES ('acme', 'Acme')
+    #|  RETURNING id
+    #|), ns AS (
+    #|  INSERT INTO namespace (name_key, kind, organization_id)
+    #|  SELECT 'acme', 'organization', id FROM org
+    #|  RETURNING organization_id
+    #|)
     #|INSERT INTO invitation (
     #|  id,
     #|  kind,
@@ -806,26 +812,21 @@ pub async fn seed_reserved_names(client : @database.Database) -> Unit {
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
-    #|VALUES
-    #|  (
-    #|    9,
-    #|    'team_member',
-    #|    'newcomer@example.com',
-    #|    'newcomer',
-    #|    'Newcomer',
-    #|    'test',
-    #|    (
-    #|      SELECT id
-    #|      FROM team
-    #|      WHERE name_key = 'acme'
-    #|    ),
-    #|    'member',
-    #|    3
-    #|  );
+    #|SELECT
+    #|  9,
+    #|  'organization_member',
+    #|  'newcomer@example.com',
+    #|  'newcomer',
+    #|  'Newcomer',
+    #|  'test',
+    #|  organization_id,
+    #|  'member',
+    #|  3
+    #|FROM ns;
   client.batch_execute(sql)
 }
 
@@ -835,12 +836,13 @@ pub async fn namespace_count(
   table : String,
   name : String,
 ) -> Int64 {
+  let resolved = if table == "team" { "namespace" } else { table }
   let sql =
     // language = SQL
     #|SELECT count(*) n
-    $|FROM \{table}
+    $|FROM \{resolved}
     #|WHERE name_key = $1
-  guard ["team", "\"user\"", "invitation"].contains(table) else {
+  guard ["namespace", "\"user\"", "invitation"].contains(resolved) else {
     fail("unknown fixture table")
   }
   client.query_one(sql, params=[name]).get_name("n")
@@ -879,7 +881,7 @@ pub async fn api_team_count(client : @database.Database) -> Int64 {
   let sql =
     // language = SQL
     #|SELECT count(*) n
-    #|FROM team
+    #|FROM namespace
     #|WHERE name_key = 'api'
   client.query_one(sql).get_name("n")
 }
@@ -930,10 +932,10 @@ pub async fn seed_management_admin(client : @database.Database) -> Unit {
     #|INSERT INTO "user" (id, name_key, display_name, password_hash, is_site_admin)
     #|VALUES (1, 'admin', 'Admin', 'test', TRUE);
     #|
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'admin', 'Admin', 'personal');
+    #|INSERT INTO namespace (id, name_key, kind, user_id)
+    #|VALUES (1, 'admin', 'user', 1);
     #|
-    #|INSERT INTO repository (team_id, name, visibility)
+    #|INSERT INTO repository (namespace_id, name, visibility)
     #|VALUES (1, 'demo', 'private');
   client.batch_execute(sql)
 }
@@ -965,15 +967,15 @@ pub async fn seed_team_invitations(
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
     #|VALUES
-    #|  (4, 'team_member', 'first@example.com', 'first', 'First', $1, 3, 'admin', 3),
+    #|  (4, 'organization_member', 'first@example.com', 'first', 'First', $1, 3, 'admin', 3),
     #|  (
     #|    5,
-    #|    'team_member',
+    #|    'organization_member',
     #|    'second@example.com',
     #|    'second',
     #|    'Second',
@@ -1017,8 +1019,8 @@ pub async fn workshop_role(
   let sql =
     // language = SQL
     #|SELECT role
-    #|FROM team_member
-    #|WHERE team_id = 3
+    #|FROM organization_member
+    #|WHERE organization_id = 3
     #|  AND user_id = $1
   client.query_one(sql, params=[user_id]).get_name("role")
 }
@@ -1086,10 +1088,10 @@ pub async fn personal_team(
 ) -> PersonalTeamRow {
   let sql =
     // language = SQL
-    #|SELECT t.name_key, t.kind, m.role
-    #|FROM team_member AS m
-    #|JOIN team AS t ON t.id = m.team_id
-    #|WHERE m.user_id = $1
+    #|SELECT n.name_key, 'personal'::text AS kind, 'owner'::text AS role
+    #|FROM namespace AS n
+    #|WHERE n.kind = 'user'
+    #|  AND n.user_id = $1
   let row = client.query_one(sql, params=[user_id.0])
   {
     name_key: row.get_name("name_key"),
@@ -1108,11 +1110,11 @@ pub async fn seed_conflicting_invitation(client : @database.Database) -> Int64 {
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
-    #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', 'test', 3, 'member', 1)
+    #|VALUES ('organization_member', 'guest@example.com', 'guest', 'Guest', 'test', 3, 'member', 1)
     #|RETURNING id
   client.query_one(sql).get_name("id")
 }
@@ -1165,8 +1167,8 @@ pub async fn bob_membership(client : @database.Database) -> Bool {
   let sql =
     // language = SQL
     #|SELECT user_id
-    #|FROM team_member
-    #|WHERE team_id = 3
+    #|FROM organization_member
+    #|WHERE organization_id = 3
     #|  AND user_id = 2
   client.query_opt(sql) is Some(_)
 }
@@ -1199,11 +1201,11 @@ pub async fn seed_login_invitation(
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
-    #|VALUES (41, 'team_member', 'guest@example.com', 'guest', 'Guest', $1, 3, 'member', 3)
+    #|VALUES (41, 'organization_member', 'guest@example.com', 'guest', 'Guest', $1, 3, 'member', 3)
   client.execute(sql, params=[password_hash])
 }
 
@@ -1402,11 +1404,11 @@ pub async fn seed_invitation_credentials(
     #|  name_key,
     #|  display_name,
     #|  password_hash,
-    #|  team_id,
-    #|  team_role,
+    #|  organization_id,
+    #|  organization_role,
     #|  invited_by_user_id
     #|)
-    #|VALUES ('team_member', 'guest@example.com', 'guest', 'Guest', $1, 3, 'member', 3)
+    #|VALUES ('organization_member', 'guest@example.com', 'guest', 'Guest', $1, 3, 'member', 3)
     #|RETURNING id
   let row = client.query_one(sql, params=[password_hash])
   { id: row.get_name("id"), }
@@ -1601,19 +1603,23 @@ pub async fn allow_invitation_mail(client : @database.Database) -> Unit {
 pub async fn grant_variable_access(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|SELECT team_id, 2, 'member'
-    #|FROM repository
-    #|WHERE id = 1
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES (1, 2, 'write')
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE SET role = 'write'
   client.execute(sql)
 }
 
 ///|
 pub async fn reset_auth_test_data(pool : @database.Database) -> Unit {
-  let delete_team_sql =
+  let delete_org_sql =
     // language = SQL
-    #|DELETE FROM team
-    #|WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
+    #|DELETE FROM organization
+    #|WHERE id IN (
+    #|  SELECT organization_id
+    #|  FROM namespace
+    #|  WHERE name_key IN ('moonhub_test_root', 'moonhub_test_team')
+    #|    AND organization_id IS NOT NULL
+    #|)
   let delete_test_users_sql =
     // language = SQL
     #|DELETE FROM "user"
@@ -1626,7 +1632,7 @@ pub async fn reset_auth_test_data(pool : @database.Database) -> Unit {
     // language = SQL
     #|DELETE FROM email_outbox
     #|WHERE to_email IN ('invited-admin@example.com')
-  let _ = pool.execute(delete_team_sql)
+  let _ = pool.execute(delete_org_sql)
   let _ = pool.execute(delete_test_users_sql)
   let _ = pool.execute(delete_invitation_sql)
   let _ = pool.execute(delete_email_outbox_sql)
@@ -1684,9 +1690,16 @@ pub async fn set_team_role(
 ) -> Unit {
   let sql =
     // language = SQL
-    #|UPDATE team_member
+    #|UPDATE organization_member om
     #|SET role = $1
-    #|WHERE team_id = $2
-    #|  AND user_id = $3
-  ignore(client.execute(sql, params=[role, team_id, user_id.0]))
+    #|FROM namespace n
+    #|WHERE n.id = $2
+    #|  AND om.organization_id = n.organization_id
+    #|  AND om.user_id = $3
+  let updated = client.execute(sql, params=[role, team_id, user_id.0])
+  guard updated > 0 else {
+    fail(
+      "set_team_role matched no organization_member row for namespace \{team_id}, user \{user_id.0}",
+    )
+  }
 }

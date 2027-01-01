@@ -52,7 +52,7 @@ async function main() {
   execFileSync(binary, ['repo-create', 'root/demo'], { cwd: temp, env, stdio: 'pipe' });
   const db = new PostgresFixture(database);
   db.query(`INSERT INTO "user"(name_key, display_name, password_hash, email) SELECT 'reviewer', 'Reviewer', password_hash, 'reviewer@example.invalid' FROM "user" WHERE name_key = 'root';
-    INSERT INTO team_member(team_id, user_id, role) SELECT t.id, u.id, 'member' FROM team t CROSS JOIN "user" u WHERE t.name_key = 'root' AND u.name_key = 'reviewer';`);
+    INSERT INTO repository_collaborator(repository_id, user_id, role) SELECT r.id, u.id, 'write' FROM repository r JOIN namespace n ON n.id = r.namespace_id CROSS JOIN "user" u WHERE n.name_key = 'root' AND u.name_key = 'reviewer';`);
   db.close();
   const git = (args, input) => execFileSync('git', ['--git-dir=' + path.join(temp, 'repos/root/demo.git'), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { input, encoding: 'utf8' }).trim();
   const blob = text => git(['hash-object', '-w', '--stdin'], text);

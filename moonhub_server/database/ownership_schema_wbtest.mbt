@@ -45,11 +45,11 @@ async test "job outputs and latest releases enforce ownership on fresh and upgra
     #|SELECT (SELECT count(*) FROM pipeline_job_output) AS outputs,
     #|       (SELECT count(*) FROM repository_release_latest) AS latest
   let mut fresh : Array[(String, String)] = []
-  for version in [98L, 87L, 85L, 84L] {
-    @db_test.with_ssh_test_db(fresh=true, legacy=version != 98L, pool => {
+  for version in [99L, 87L, 85L, 84L] {
+    @db_test.with_ssh_test_db(fresh=true, legacy=version != 99L, pool => {
       pool.batch_execute(parents)
       match version {
-        98L => fresh = schema_catalog(pool)
+        99L => fresh = schema_catalog(pool)
         87L =>
           initialize_db(
             pool,
@@ -57,7 +57,7 @@ async test "job outputs and latest releases enforce ownership on fresh and upgra
           )
         _ => migrate_ownership_fixture(pool, version, wrong_job, wrong_repo)
       }
-      if version != 98L {
+      if version != 99L {
         assert_eq(schema_catalog(pool), fresh)
       }
       for sql in [wrong_job, wrong_repo] {

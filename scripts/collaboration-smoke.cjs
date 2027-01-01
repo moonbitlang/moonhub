@@ -72,11 +72,11 @@ async function main() {
   const errors = [];
   owner.on('pageerror', error => errors.push(error.message));
   await activate(owner, base, 'root', password, password);
-  await owner.goto(base + '/-/teams');
-  await owner.getByRole('link', { name: 'New team', exact: true }).click();
+  await owner.goto(base + '/-/orgs');
+  await owner.getByRole('link', { name: 'New organization', exact: true }).click();
   await owner.locator('[name=name_key]').fill('engineering');
   await owner.locator('[name=display_name]').fill('Engineering');
-  await owner.getByRole('button', { name: 'Create team', exact: true }).click();
+  await owner.getByRole('button', { name: 'Create organization', exact: true }).click();
   await owner.waitForURL(base + '/engineering');
   await owner.goto(base + '/-/admin/settings/registration-codes');
   await owner.getByRole('link', { name: 'Generate codes', exact: true }).click();
@@ -107,7 +107,7 @@ async function main() {
   await reviewer.getByLabel('Display name', { exact: true }).fill('Reviewer');
   await reviewer.getByLabel('Password', { exact: true }).fill(password);
   await reviewer.getByRole('button', { name: 'Create account', exact: true }).click();
-  await reviewer.waitForURL(base + '/-/teams');
+  await reviewer.waitForURL(base + '/-/orgs');
 
   await owner.goto(base + '/engineering?tab=invitations&invite=1');
   await owner.getByLabel('Email or username', { exact: true }).fill('reviewer');

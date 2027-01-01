@@ -2,8 +2,9 @@
 async test "PostgreSQL reference transactions preserve execution permissions with one connection" {
   @db_test.with_ssh_test_db(
     pool => {
-      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
       ignore(@db_test.enable_push_pipeline(pool))
+      @db_test.move_repository_to_workshop(pool)
+      let repo : @domain.RepoId = { owner: "workshop", name: "demo", }
       let zero = "0".repeat(40)
       let sha = "a".repeat(40)
       let updates = "\{zero} \{sha} refs/heads/main"
@@ -14,7 +15,7 @@ async test "PostgreSQL reference transactions preserve execution permissions wit
           ("alice", "member"),
           ("admin", "member"),
         ] {
-        @db_test.set_team_role(pool, 1L, @db_test.alice_id, role)
+        @db_test.set_team_role(pool, 3L, @db_test.alice_id, role)
         let actor = @identity.active_user_by_name(pool, name)
         assert_eq(actor.is_site_admin, name == "admin")
         let key = (index + 1).to_string().repeat(32)

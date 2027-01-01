@@ -1299,7 +1299,7 @@ test('navigation drawer, PR header/list, headings, toolbar, commits, filters and
     { url: '/alice/demo/issues', hasFilters: true },
     { url: '/alice/demo/merge-requests', hasFilters: true },
     { url: '/alice/demo/pipelines', hasFilters: true },
-    { url: '/-/teams', hasFilters: false },
+    { url: '/-/orgs', hasFilters: false },
   ]) {
     await page.goto(url);
     await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');

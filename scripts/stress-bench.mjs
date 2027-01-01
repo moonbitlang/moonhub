@@ -349,22 +349,22 @@ export async function startBenchServer({ reposMount, repoDefs, serverBin, worker
       return t;
     };
     if (org) {
-      teamId = Number(db.query("INSERT INTO team (name_key, display_name, kind) VALUES ($1, $2, 'org') RETURNING id", [org.nameKey, org.displayName]).rows[0].id);
+      const orgId = Number(db.query("INSERT INTO organization (name_key, display_name) VALUES ($1, $2) RETURNING id", [org.nameKey, org.displayName]).rows[0].id);
+      teamId = Number(db.query("INSERT INTO namespace (name_key, kind, organization_id) VALUES ($1, 'organization', $2) RETURNING id", [org.nameKey, orgId]).rows[0].id);
       for (const m of org.members) {
         const id = Number(db.query('INSERT INTO "user" (name_key, display_name, email, password_hash, is_site_admin) VALUES ($1, $2, $3, $4, FALSE) RETURNING id', [m.nameKey, m.displayName, m.email ?? `${m.nameKey}@team.bench.invalid`, password_hash]).rows[0].id);
-        db.query('INSERT INTO team_member (team_id, user_id, role) VALUES ($1, $2, $3)', [teamId, id, m.role]);
+        db.query('INSERT INTO organization_member (organization_id, user_id, role) VALUES ($1, $2, $3)', [orgId, id, m.role]);
         orgUsers.push({ id, nameKey: m.nameKey, displayName: m.displayName, role: m.role, token: mintToken(id) });
       }
       loginName = (orgUsers.find(u => u.role === 'owner') ?? orgUsers[0]).nameKey;
     } else {
       db.query('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)', ['bench', 'Bench', password_hash]);
-      db.query("INSERT INTO team (name_key, display_name, kind) VALUES ('bench', 'Bench', 'personal')");
-      db.query("INSERT INTO team_member (team_id, user_id, role) VALUES (1, 1, 'owner')");
+      db.query("INSERT INTO namespace (name_key, kind, user_id) VALUES ('bench', 'user', 1)");
       token = mintToken(1);
     }
     const repoIds = {};
     for (const r of repoDefs)
-      repoIds[r.name] = Number(db.query("INSERT INTO repository (team_id, name, visibility, default_branch) VALUES ($1, $2, 'public', $3) RETURNING id", [teamId, r.name, r.defaultBranch]).rows[0].id);
+      repoIds[r.name] = Number(db.query("INSERT INTO repository (namespace_id, name, visibility, default_branch) VALUES ($1, $2, 'public', $3) RETURNING id", [teamId, r.name, r.defaultBranch]).rows[0].id);
     if (seedMegaPr && repoIds['synth-mega-diff'])
       db.query("INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES ($1, 1, 1, 'Mega 1500-file refactor', 'mega-pr', 'master', FALSE)", [repoIds['synth-mega-diff']]);
     db.close();

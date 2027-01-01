@@ -8,13 +8,14 @@ pub async fn queue_eligible(
     // language = SQL
     #|SELECT repo.id
     #|FROM repository repo
+    #|JOIN namespace ns ON ns.id = repo.namespace_id
     #|JOIN "user" u ON u.id = $1
-    #|LEFT JOIN team_member tm ON tm.team_id = repo.team_id
-    #|  AND tm.user_id = u.id
+    #|LEFT JOIN organization_member om ON om.organization_id = ns.organization_id
+    #|  AND om.user_id = u.id
     #|WHERE repo.id = $2
     #|  AND repo.ready = TRUE
     #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+    #|  AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin'))
   client
   .query_opt(sql, params=[requested_by_user_id.0, repository_id.0])
   .map(_ => ())

@@ -28,10 +28,11 @@ pub async fn invitation_credentials(
     #|  e.sent_at AS email_sent_at,
     #|  e.last_error AS email_last_error
     #|FROM invitation AS i
+    #|JOIN namespace AS n ON n.organization_id = i.organization_id
     #|JOIN email_outbox AS e ON e.invitation_id = i.id
     #|WHERE i.id = $1
-    #|  AND i.team_id = $2
-    #|  AND i.kind = 'team_member'
+    #|  AND n.id = $2
+    #|  AND i.kind = 'organization_member'
     #|  AND i.invited_user_id IS NULL
     #|  AND i.status = 'sent'
     #|  AND i.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')

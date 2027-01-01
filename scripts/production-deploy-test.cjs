@@ -81,6 +81,8 @@ try {
   db.query('UPDATE moonhub_schema SET version=98');
   assert.equal(probe(config).status, 0, 'schema 98 failed upgrade preflight');
   db.query('UPDATE moonhub_schema SET version=99');
+  assert.equal(probe(config).status, 0, 'schema 99 failed upgrade preflight');
+  db.query('UPDATE moonhub_schema SET version=100');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.query(`UPDATE moonhub_schema SET version=84; CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT, applied_revision BIGINT NOT NULL DEFAULT 1);
@@ -174,9 +176,9 @@ try {
   const restored = stream('production-provider-state', 'restore', saved.stdout);
   assert.equal(restored.status, 0, restored.stderr);
   assert.deepEqual(db.query('SELECT id, paused FROM pipeline_provider').rows, [{id:largeId, paused:false}]);
-  db.query('UPDATE moonhub_schema SET version=99');
-  assert.notEqual(stream('active-attempts').status, 0, 'active-attempts accepted unsupported schema 99');
-  assert.notEqual(check('replacement', true).status, 0, 'production-readiness accepted unsupported schema 99');
+  db.query('UPDATE moonhub_schema SET version=100');
+  assert.notEqual(stream('active-attempts').status, 0, 'active-attempts accepted unsupported schema 100');
+  assert.notEqual(check('replacement', true).status, 0, 'production-readiness accepted unsupported schema 100');
   db.query('UPDATE moonhub_schema SET version=84');
   assert.equal(stream('active-attempts').status, 0, 'active-attempts rejected supported schema 84');
   const { SUPPORTED_SCHEMA_VERSIONS } = require('../deploy/postgres-client.cjs');
@@ -217,8 +219,9 @@ try {
       const nowMs = Date.now();
       realDb.query(`
         INSERT INTO "user"(id, name_key, display_name, password_hash) VALUES (10, 'alice', 'Alice', 'hash');
-        INSERT INTO team(id, name_key, display_name, kind) VALUES (1, 'ops', 'Ops', 'org');
-        INSERT INTO repository(id, team_id, name, ready) VALUES (20, 1, 'checkout', true);
+        INSERT INTO organization(id, name_key, display_name) VALUES (1, 'ops', 'Ops');
+        INSERT INTO namespace(id, name_key, kind, organization_id) VALUES (1, 'ops', 'organization', 1);
+        INSERT INTO repository(id, namespace_id, name, ready) VALUES (20, 1, 'checkout', true);
         INSERT INTO pipeline_provider(id, name, token_hash, paused, revoked, repository_scope, mode, config_json, config_revision, observed_revision, applied_revision, control_status, controller_until_ms)
         VALUES
           (${bigProviderId}, 'asg', 'tok-asg', false, false, 'all', 'asg', '{"execution_mode":"linux-ci"}', 2, 2, 2, 'applied', ${nowMs + 60000}),

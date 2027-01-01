@@ -235,11 +235,11 @@ fn decode_check_candidate(row : @pgclient.Row) -> CheckCandidate raise {
 pub async fn next_check(client : @database.Database) -> CheckCandidate? {
   let sql =
     // language = SQL
-    #|SELECT m.id, m.number, r.id AS repository_id, r.team_id, r.name,
-    #|  t.name_key AS owner
+    #|SELECT m.id, m.number, r.id AS repository_id, r.namespace_id AS team_id, r.name,
+    #|  n.name_key AS owner
     #|FROM merge_request m
     #|JOIN repository r ON r.id = m.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.ready = TRUE
     #|  AND m.checks_poll_after <= floor(extract(epoch FROM clock_timestamp()))::bigint
     #|  AND (

@@ -76,8 +76,11 @@ pub async fn deleted_deploy_key(
 pub async fn add_bob_to_alice(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 2, 'member')
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|SELECT id, 2, 'write'
+    #|FROM repository
+    #|WHERE namespace_id = 1
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE SET role = 'write'
   client.execute(sql)
 }
 

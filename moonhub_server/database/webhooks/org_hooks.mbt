@@ -6,8 +6,8 @@ pub async fn list_team_hooks(
   let sql =
     // language = SQL
     #|SELECT id, url, events, active, version
-    #|FROM team_webhook
-    #|WHERE team_id = $1
+    #|FROM organization_webhook
+    #|WHERE organization_id = $1
     #|ORDER BY id
   client.query_all(sql, params=[team_id]).map(hook_row)
 }
@@ -20,8 +20,8 @@ pub async fn team_hook_count(
   let sql =
     // language = SQL
     #|SELECT COUNT(*) AS count
-    #|FROM team_webhook
-    #|WHERE team_id = $1
+    #|FROM organization_webhook
+    #|WHERE organization_id = $1
   tx.query_one(sql, params=[team_id]).get_name("count")
 }
 
@@ -37,7 +37,7 @@ pub async fn insert_team_hook(
 ) -> Int64 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_webhook (team_id, creator_id, url, secret, events, active)
+    #|INSERT INTO organization_webhook (organization_id, creator_id, url, secret, events, active)
     #|VALUES ($1, $2, $3, $4, $5, $6)
     #|RETURNING id
   (
@@ -62,9 +62,9 @@ pub async fn get_team_hook(
   let sql =
     // language = SQL
     #|SELECT id, url, events, active, version
-    #|FROM team_webhook
+    #|FROM organization_webhook
     #|WHERE id = $1
-    #|  AND team_id = $2
+    #|  AND organization_id = $2
   tx.query_opt(sql, params=[id, team_id]).map(hook_row)
 }
 
@@ -82,7 +82,7 @@ pub async fn update_team_hook(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|UPDATE team_webhook
+    #|UPDATE organization_webhook
     #|SET
     #|  creator_id = $1,
     #|  url = $2,
@@ -92,7 +92,7 @@ pub async fn update_team_hook(
     #|  version = version + 1,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $7
-    #|  AND team_id = $8
+    #|  AND organization_id = $8
     #|  AND version = $9
   tx.execute(sql, params=[
     actor_id.0,
@@ -114,7 +114,7 @@ pub async fn cancel_team_deliveries(
 ) -> Unit {
   let sql =
     // language = SQL
-    #|UPDATE team_webhook_delivery
+    #|UPDATE organization_webhook_delivery
     #|SET
     #|  status = 'cancelled',
     #|  last_error = 'Webhook configuration changed',
@@ -132,7 +132,7 @@ pub async fn redeliver_team_delivery(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|UPDATE team_webhook_delivery
+    #|UPDATE organization_webhook_delivery
     #|SET
     #|  status = 'pending',
     #|  max_attempts = attempts + 5,
@@ -155,16 +155,16 @@ pub async fn insert_team_ping(
 ) -> Unit {
   let insert_event_sql =
     // language = SQL
-    #|INSERT INTO team_webhook_event (team_id, repository_id, event_key, kind, payload)
+    #|INSERT INTO organization_webhook_event (organization_id, repository_id, event_key, kind, payload)
     #|VALUES ($1, NULL, $2, 'ping', $3)
     #|RETURNING id
   let delete_deliveries_sql =
     // language = SQL
-    #|DELETE FROM team_webhook_delivery
+    #|DELETE FROM organization_webhook_delivery
     #|WHERE event_id = $1
   let insert_delivery_sql =
     // language = SQL
-    #|INSERT INTO team_webhook_delivery (webhook_id, event_id)
+    #|INSERT INTO organization_webhook_delivery (webhook_id, event_id)
     #|VALUES ($1, $2)
   let event_id : Int64 = tx
     .query_one(insert_event_sql, params=[team_id, key, payload])
@@ -183,9 +183,9 @@ pub async fn delete_team_hook(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|DELETE FROM team_webhook
+    #|DELETE FROM organization_webhook
     #|WHERE id = $1
-    #|  AND team_id = $2
+    #|  AND organization_id = $2
     #|  AND version = $3
   tx.execute(sql, params=[id, team_id, expected])
 }
@@ -200,10 +200,10 @@ pub async fn list_team_deliveries(
     // language = SQL
     #|SELECT d.id, d.event_id, e.kind, d.status, d.attempts,
     #|  d.response_code, d.last_error, d.created_at, d.next_attempt_at
-    #|FROM team_webhook_delivery d
-    #|JOIN team_webhook h ON h.id = d.webhook_id
-    #|JOIN team_webhook_event e ON e.id = d.event_id
-    #|WHERE h.team_id = $1
+    #|FROM organization_webhook_delivery d
+    #|JOIN organization_webhook h ON h.id = d.webhook_id
+    #|JOIN organization_webhook_event e ON e.id = d.event_id
+    #|WHERE h.organization_id = $1
     #|  AND h.id = $2
     #|ORDER BY d.id DESC
     #|LIMIT 50
@@ -226,7 +226,7 @@ pub async fn list_team_deliveries(
 pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
   let expire_deliveries_sql =
     // language = SQL
-    #|UPDATE team_webhook_delivery
+    #|UPDATE organization_webhook_delivery
     #|SET
     #|  status = CASE
     #|    WHEN attempts >= max_attempts THEN 'failed'
@@ -239,7 +239,7 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
     #|  last_error = 'Delivery lease expired'
     #|WHERE id IN (
-    #|  SELECT id FROM team_webhook_delivery
+    #|  SELECT id FROM organization_webhook_delivery
     #|  WHERE status = 'sending'
     #|    AND next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|  ORDER BY next_attempt_at, id
@@ -247,15 +247,15 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|)
   let cancel_deliveries_sql =
     // language = SQL
-    #|UPDATE team_webhook_delivery
+    #|UPDATE organization_webhook_delivery
     #|SET
     #|  status = 'cancelled',
     #|  last_error = 'Webhook disabled or owner access revoked',
     #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id IN (
     #|  SELECT d.id
-    #|  FROM team_webhook_delivery d
-    #|  JOIN team_webhook_event e ON e.id = d.event_id
+    #|  FROM organization_webhook_delivery d
+    #|  JOIN organization_webhook_event e ON e.id = d.event_id
     #|  WHERE d.status = 'pending'
     #|    AND (
     #|      e.repository_id IS NULL
@@ -265,15 +265,14 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|    )
     #|    AND NOT EXISTS (
     #|      SELECT 1
-    #|      FROM team_webhook h
-    #|      JOIN team t ON t.id = h.team_id
+    #|      FROM organization_webhook h
+    #|      JOIN organization o ON o.id = h.organization_id
     #|      JOIN "user" u ON u.id = h.creator_id
     #|        AND u.status = 'active'
-    #|      LEFT JOIN team_member m ON m.team_id = t.id
+    #|      LEFT JOIN organization_member m ON m.organization_id = o.id
     #|        AND m.user_id = u.id
     #|      WHERE h.id = d.webhook_id
     #|        AND h.active = TRUE
-    #|        AND t.kind = 'org'
     #|        AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
     #|    )
     #|  ORDER BY d.id LIMIT 32 FOR UPDATE OF d SKIP LOCKED
@@ -281,18 +280,17 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
   let select_delivery_sql =
     // language = SQL
     #|SELECT d.id, d.event_id, d.attempts, e.kind, e.payload, h.url, h.secret
-    #|FROM team_webhook_delivery d
-    #|JOIN team_webhook_event e ON e.id = d.event_id
-    #|JOIN team_webhook h ON h.id = d.webhook_id
-    #|JOIN team t ON t.id = h.team_id
+    #|FROM organization_webhook_delivery d
+    #|JOIN organization_webhook_event e ON e.id = d.event_id
+    #|JOIN organization_webhook h ON h.id = d.webhook_id
+    #|JOIN organization o ON o.id = h.organization_id
     #|JOIN "user" u ON u.id = h.creator_id
     #|WHERE d.status = 'pending'
     #|  AND h.active
-    #|  AND t.kind = 'org'
     #|  AND u.status = 'active'
     #|  AND (u.is_site_admin OR EXISTS (
-    #|    SELECT 1 FROM team_member m
-    #|    WHERE m.team_id = h.team_id
+    #|    SELECT 1 FROM organization_member m
+    #|    WHERE m.organization_id = h.organization_id
     #|      AND m.user_id = u.id
     #|      AND m.role IN ('owner', 'admin')
     #|    FOR SHARE
@@ -308,7 +306,7 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|LIMIT 1 FOR UPDATE OF d SKIP LOCKED FOR SHARE OF h, u SKIP LOCKED
   let claim_sql =
     // language = SQL
-    #|UPDATE team_webhook_delivery
+    #|UPDATE organization_webhook_delivery
     #|SET
     #|  status = 'sending',
     #|  attempts = $1,
@@ -321,16 +319,15 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|  AND attempts = $1::bigint - 1
     #|  AND EXISTS (
     #|    SELECT 1
-    #|    FROM team_webhook h
-    #|    JOIN team t ON t.id = h.team_id
+    #|    FROM organization_webhook h
+    #|    JOIN organization o ON o.id = h.organization_id
     #|    JOIN "user" u ON u.id = h.creator_id
-    #|    WHERE h.id = team_webhook_delivery.webhook_id
+    #|    WHERE h.id = organization_webhook_delivery.webhook_id
     #|      AND h.active
-    #|      AND t.kind = 'org'
     #|      AND u.status = 'active'
     #|      AND (u.is_site_admin OR EXISTS (
-    #|        SELECT 1 FROM team_member m
-    #|        WHERE m.team_id = h.team_id
+    #|        SELECT 1 FROM organization_member m
+    #|        WHERE m.organization_id = h.organization_id
     #|          AND m.user_id = u.id
     #|          AND m.role IN ('owner', 'admin')
     #|        FOR SHARE
@@ -369,7 +366,7 @@ pub async fn finish_team_delivery(
     // language = SQL
     #|WITH owned AS MATERIALIZED (
     #|  SELECT id, next_attempt_at
-    #|  FROM team_webhook_delivery
+    #|  FROM organization_webhook_delivery
     #|  WHERE id = $1
     #|    AND status = 'sending'
     #|    AND attempts = $2
@@ -381,7 +378,7 @@ pub async fn finish_team_delivery(
     #|WHERE next_attempt_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   let sql =
     // language = SQL
-    #|UPDATE team_webhook_delivery
+    #|UPDATE organization_webhook_delivery
     #|SET
     #|  status = CASE
     #|    WHEN $1 THEN 'succeeded'
@@ -427,13 +424,13 @@ pub async fn is_current_team_delivery(
   let sql =
     // language = SQL
     #|SELECT d.id
-    #|FROM team_webhook_delivery d
-    #|JOIN team_webhook_event e ON e.id = d.event_id
-    #|JOIN team_webhook h ON h.id = d.webhook_id
-    #|JOIN team t ON t.id = h.team_id
+    #|FROM organization_webhook_delivery d
+    #|JOIN organization_webhook_event e ON e.id = d.event_id
+    #|JOIN organization_webhook h ON h.id = d.webhook_id
+    #|JOIN organization o ON o.id = h.organization_id
     #|JOIN "user" u ON u.id = h.creator_id
     #|  AND u.status = 'active'
-    #|LEFT JOIN team_member m ON m.team_id = t.id
+    #|LEFT JOIN organization_member m ON m.organization_id = o.id
     #|  AND m.user_id = u.id
     #|WHERE d.id = $1
     #|  AND d.status = 'sending'
@@ -443,7 +440,6 @@ pub async fn is_current_team_delivery(
     #|  AND h.url = $4
     #|  AND h.secret = $5
     #|  AND h.active = TRUE
-    #|  AND t.kind = 'org'
     #|  AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
     #|  AND (
     #|    e.repository_id IS NULL

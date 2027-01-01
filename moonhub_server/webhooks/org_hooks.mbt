@@ -1,13 +1,22 @@
 ///|
+fn require_org_id(team : @identity.TeamSummary) -> Int64 raise {
+  guard team.kind == "org" && team.organization_id is Some(org_id) else {
+    raise @domain.BadRequest(message="organization required")
+  }
+  org_id
+}
+
+///|
 pub async fn list_org_hooks(
   pool : @database.Database,
   actor : @domain.CurrentUser,
   team : @identity.TeamSummary,
 ) -> Array[Hook] {
+  let org_id = require_org_id(team)
   guard @identity.can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="organization owner or admin required")
   }
-  @queries.list_team_hooks(pool, team.id)
+  @queries.list_team_hooks(pool, org_id)
 }
 
 ///|
@@ -21,6 +30,7 @@ pub async fn create_org_hook(
   active : Bool,
   policy : Policy,
 ) -> Hook {
+  let org_id = require_org_id(team)
   guard @identity.can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="organization owner or admin required")
   }
@@ -45,12 +55,12 @@ pub async fn create_org_hook(
     guard @identity.can_manage_team_tx(tx, actor, team.id) else {
       raise @domain.Forbidden(message="organization owner or admin required")
     }
-    guard @queries.team_hook_count(tx, team.id) < 20L else {
+    guard @queries.team_hook_count(tx, org_id) < 20L else {
       raise @domain.BadRequest(message="at most 20 webhooks per organization")
     }
     @queries.insert_team_hook(
       tx,
-      team.id,
+      org_id,
       actor.id,
       url,
       secret,
@@ -84,6 +94,7 @@ pub async fn update_org_hook(
   active : Bool,
   policy : Policy,
 ) -> Hook {
+  let org_id = require_org_id(team)
   guard @identity.can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="organization owner or admin required")
   }
@@ -113,7 +124,7 @@ pub async fn update_org_hook(
     }
     guard @queries.update_team_hook(
         tx,
-        team.id,
+        org_id,
         actor.id,
         url,
         secret,
@@ -139,12 +150,13 @@ pub async fn ping_org_hook(
   team : @identity.TeamSummary,
   id : Int64,
 ) -> Unit {
+  let org_id = require_org_id(team)
   pool.with_transaction(tx => {
     tx.lock(Namespace(team.name_key))
     guard @identity.can_manage_team_tx(tx, actor, team.id) else {
       raise @domain.Forbidden(message="organization owner or admin required")
     }
-    guard @queries.get_team_hook(tx, team.id, id) is Some(hook) else {
+    guard @queries.get_team_hook(tx, org_id, id) is Some(hook) else {
       raise @domain.NotFound(message="organization webhook not found")
     }
     guard hook.active else {
@@ -154,7 +166,7 @@ pub async fn ping_org_hook(
     }
     @queries.insert_team_ping(
       tx,
-      team.id,
+      org_id,
       id,
       "org-ping:" + @identity.random_hex(16),
       (
@@ -181,12 +193,13 @@ pub async fn redeliver_org_delivery(
   hook_id : Int64,
   delivery_id : Int64,
 ) -> Unit {
+  let org_id = require_org_id(team)
   pool.with_transaction(tx => {
     tx.lock(Namespace(team.name_key))
     guard @identity.can_manage_team_tx(tx, actor, team.id) else {
       raise @domain.Forbidden(message="organization owner or admin required")
     }
-    guard @queries.get_team_hook(tx, team.id, hook_id) is Some(hook) else {
+    guard @queries.get_team_hook(tx, org_id, hook_id) is Some(hook) else {
       raise @domain.NotFound(message="organization webhook not found")
     }
     guard hook.active else {
@@ -208,12 +221,13 @@ pub async fn delete_org_hook(
   id : Int64,
   expected : Int64,
 ) -> Unit {
+  let org_id = require_org_id(team)
   pool.with_transaction(tx => {
     tx.lock(Namespace(team.name_key))
     guard @identity.can_manage_team_tx(tx, actor, team.id) else {
       raise @domain.Forbidden(message="organization owner or admin required")
     }
-    guard @queries.delete_team_hook(tx, team.id, id, expected) == 1 else {
+    guard @queries.delete_team_hook(tx, org_id, id, expected) == 1 else {
       raise @domain.NotFound(
         message="organization webhook not found or version changed",
       )
@@ -228,8 +242,9 @@ pub async fn list_org_deliveries(
   team : @identity.TeamSummary,
   hook_id : Int64,
 ) -> Array[Delivery] {
+  let org_id = require_org_id(team)
   guard @identity.can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="organization owner or admin required")
   }
-  @queries.list_team_deliveries(pool, team.id, hook_id)
+  @queries.list_team_deliveries(pool, org_id, hook_id)
 }

@@ -126,10 +126,11 @@ pub async fn danger_form_token(
   port : Int32,
   cookie : @client.Cookie,
   action : String,
+  repo~ : String = "alice/demo",
 ) -> String {
   let (response, body) = http_get_path_with_cookie(
     port,
-    "/alice/demo/settings/danger-zone/\{action}",
+    "/\{repo}/settings/danger-zone/\{action}",
     cookie,
   )
   assert_eq(response.code, 200)

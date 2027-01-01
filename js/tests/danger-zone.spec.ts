@@ -106,10 +106,10 @@ for (const { width, javaScriptEnabled } of [
       await page.locator('[name=password]').fill('browser-test-password');
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       await expect(page).toHaveURL(baseURL + '/');
-      await page.goto(baseURL + '/-/teams/new');
-      await page.getByLabel('Team handle').fill(team);
+      await page.goto(baseURL + '/-/orgs/new');
+      await page.getByLabel('Organization handle').fill(team);
       await page.getByLabel('Display name').fill('Transfer test team');
-      await page.getByRole('button', { name: 'Create team', exact: true }).click();
+      await page.getByRole('button', { name: 'Create organization', exact: true }).click();
       await expect(page).toHaveURL(`${baseURL}/${team}`);
       await page.goto(baseURL + '/alice/-/repositories/new');
       await page.getByLabel('Repository name', { exact: true }).fill(name);

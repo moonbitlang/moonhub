@@ -11,17 +11,46 @@ pub struct Access {
 ///|
 let select_repository_access_sql : String =
   // language = SQL
-  #|SELECT r.id, r.team_id, r.visibility, u.is_site_admin, m.role,
-  #|  rc.role AS collaborator_role
+  #|SELECT
+  #|  r.id,
+  #|  r.namespace_id AS team_id,
+  #|  r.visibility,
+  #|  u.is_site_admin,
+  #|  CASE
+  #|    WHEN n.kind = 'user' AND n.user_id = u.id THEN 'owner'
+  #|    WHEN m.role IN ('owner', 'admin') THEN m.role
+  #|    WHEN m.role = 'member' AND o.default_repo_permission = 'write' THEN 'member'
+  #|    ELSE NULL
+  #|  END AS role,
+  #|  CASE GREATEST(
+  #|    CASE rc.role WHEN 'maintain' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END,
+  #|    COALESCE((
+  #|      SELECT MAX(CASE tr.role WHEN 'maintain' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)
+  #|      FROM team_member tm
+  #|      JOIN team_repository tr
+  #|        ON tr.team_id = tm.team_id
+  #|       AND tr.organization_id = tm.organization_id
+  #|      WHERE tm.organization_id = n.organization_id
+  #|        AND tm.user_id = u.id
+  #|        AND tr.repository_id = r.id
+  #|    ), 0),
+  #|    CASE WHEN m.role = 'member' AND o.default_repo_permission = 'read' THEN 1 ELSE 0 END
+  #|  )
+  #|    WHEN 3 THEN 'maintain'
+  #|    WHEN 2 THEN 'write'
+  #|    WHEN 1 THEN 'read'
+  #|    ELSE NULL
+  #|  END AS collaborator_role
   #|FROM repository r
-  #|JOIN team t ON t.id = r.team_id
+  #|JOIN namespace n ON n.id = r.namespace_id
   #|JOIN "user" u ON u.id = $1
   #|  AND u.status = 'active'
-  #|LEFT JOIN team_member m ON m.team_id = r.team_id
+  #|LEFT JOIN organization o ON o.id = n.organization_id
+  #|LEFT JOIN organization_member m ON m.organization_id = n.organization_id
   #|  AND m.user_id = u.id
   #|LEFT JOIN repository_collaborator rc ON rc.repository_id = r.id
   #|  AND rc.user_id = u.id
-  #|WHERE t.name_key = $2
+  #|WHERE n.name_key = $2
   #|  AND r.name = $3
   #|  AND r.ready = TRUE
 
@@ -197,8 +226,8 @@ pub async fn incoming_transfer(
     // language = SQL
     #|SELECT x.repository_id
     #|FROM repository_transfer x
-    #|JOIN team t ON t.id = x.target_team_id
-    #|WHERE t.name_key = $1
+    #|JOIN namespace n ON n.id = x.target_namespace_id
+    #|WHERE n.name_key = $1
     #|  AND x.name = $2
   client.query_opt(sql, params=[owner, name]).map(_ => ())
 }
@@ -213,13 +242,13 @@ pub async fn access_tx(
 ) -> Access? {
   let membership =
     // language = SQL
-    #|SELECT m.role FROM team_member m JOIN team t ON t.id=m.team_id
-    #|WHERE t.name_key=$1 AND m.user_id=$2 FOR SHARE OF m
+    #|SELECT m.role FROM organization_member m JOIN namespace n ON n.organization_id=m.organization_id
+    #|WHERE n.name_key=$1 AND m.user_id=$2 FOR SHARE OF m
   let mode = if exclusive { "UPDATE" } else { "KEY SHARE" }
   let sql =
     // language = SQL
     $|\{select_repository_access_sql}
-    $|FOR \{mode} OF r FOR SHARE OF u, t
+    $|FOR \{mode} OF r FOR SHARE OF u, n
   if exclusive {
     client.lock(RepositoryName(owner + "/" + name))
   }

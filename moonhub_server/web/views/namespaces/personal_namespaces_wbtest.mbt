@@ -5,15 +5,15 @@ async test "a personal namespace is not a team anywhere in the product" {
     let bob = sessions.bob
     let admin = sessions.admin
     let (response, body) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", alice,
+      port, "/-/orgs", alice,
     )
     assert_eq(response.code, 200)
-    // The directory lists organization teams only.
+    // The directory lists organizations only.
     assert_true(body.contains("href=\"/workshop\""))
     assert_true(!body.contains("href=\"/alice\""))
     assert_true(!body.contains(">Personal</td>"))
     let (bob_page, bob_body) = @http_test.http_get_path_with_cookie(
-      port, "/-/teams", bob,
+      port, "/-/orgs", bob,
     )
     assert_eq(bob_page.code, 200)
     assert_true(bob_body.contains("href=\"/squad\""))
@@ -41,7 +41,7 @@ async test "a personal namespace is not a team anywhere in the product" {
     assert_true(!home_body.contains(">Members<"))
     assert_true(!home_body.contains(">Invitations<"))
     assert_true(!home_body.contains("Invite member"))
-    assert_true(!home_body.contains("aria-label=\"Team\""))
+    assert_true(!home_body.contains("aria-label=\"Organization\""))
     // A visitor reads the same namespace without management actions.
     let (visitor, visitor_body) = @http_test.http_get_path_with_cookie(
       port, "/alice", bob,

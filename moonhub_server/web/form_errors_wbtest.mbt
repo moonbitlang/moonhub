@@ -81,7 +81,7 @@ async test "all form entry points reject oversized or invalid UTF8 bodies safely
     let admin = sessions.admin
     for
       path in [
-        "/-/login", "/-/change-password", "/-/teams", "/workshop/-/invitations",
+        "/-/login", "/-/change-password", "/-/orgs", "/workshop/-/invitations",
       ] {
       for
         (body, message) in [

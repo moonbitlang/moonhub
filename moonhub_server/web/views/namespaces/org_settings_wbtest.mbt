@@ -158,7 +158,7 @@ async test "organization settings UI manages profile, secrets, webhooks, and emp
       alice,
     )
     assert_eq(deleted.code, 303)
-    assert_eq(deleted.headers.get("location"), Some("/-/teams?notice=deleted"))
+    assert_eq(deleted.headers.get("location"), Some("/-/orgs?notice=deleted"))
     assert_true(@identity.get_team_by_name_key(pool, "acme-ui") is None)
   })
 }
