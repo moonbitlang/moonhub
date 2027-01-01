@@ -60,6 +60,7 @@ pub(all) enum MergeOperation[InlineInput] {
   Inline(InlineInput)
   Review(@v1.ReviewRequest)
   Invite(@v1.RequestReviewer)
+  RemoveReviewer(@v1.RequestReviewer)
   Reply(@v1.DiscussionReply)
   Resolve(@v1.ChangeDiscussionState)
   ReopenDiscussion(@v1.ChangeDiscussionState)
@@ -237,6 +238,7 @@ async fn apply_mr_change(
         },
       })
     Invite(x) => Invite(x)
+    RemoveReviewer(x) => RemoveReviewer(x)
     Resolve(x) => Resolve(x)
     ReopenDiscussion(x) => ReopenDiscussion(x)
     DeleteComment(x) => DeleteComment(x)
@@ -387,6 +389,14 @@ async fn apply_mr_change(
         )
       Invite(x) =>
         @collaboration.request_merge_review(pool, actor, scope, mr, x.reviewer)
+      RemoveReviewer(x) =>
+        @collaboration.remove_merge_review_request(
+          pool,
+          actor,
+          scope,
+          mr,
+          x.reviewer,
+        )
       Dequeue(x) =>
         @collaboration.dequeue_merge(
           pool,

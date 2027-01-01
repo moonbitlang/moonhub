@@ -127,3 +127,89 @@ async test "inbox requests enforce session CSRF recipient ownership and current 
     assert_eq(anonymous.code, 303)
   })
 }
+
+///|
+async test "removing and re-requesting a PR reviewer works via web form and API" {
+  @repo_test.with_repository_test_app(app_module, (port, pool, root, sessions) => {
+    let alice_cookie = sessions.alice
+    ignore(@db_test.add_bob_to_alice(pool))
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let write = @identity.create_access_token(pool, alice, "write", "write", 1)
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let git_dir = repo.git_dir(root)
+    ignore(
+      @test_support.merge_test_commit(
+        git_dir,
+        "remove-reviewer-web",
+        @gitops.branch_sha(git_dir, "master"),
+        "review\n",
+      ),
+    )
+    let mr = @collaboration.create_merge_request(
+      pool, scope, git_dir, alice, "Manage reviewers", "", "remove-reviewer-web",
+      "master", false,
+    )
+    let (_, html) = @http_test.http_get_path_with_cookie(
+      port, "/alice/demo/merge-requests/1", alice_cookie,
+    )
+    let csrf = @http_test.extract_attr(
+      html, "action=\"/alice/demo/merge-requests/1/request-review\"", "value=\"",
+    )
+    assert_eq(
+      @http_test.http_post_path_with_cookie(
+        port,
+        "/alice/demo/merge-requests/1/request-review",
+        "csrf_token=\{csrf}&reviewer=\{bob.id.0}",
+        alice_cookie,
+      ).0.code,
+      303,
+    )
+    let (_, with_reviewer) = @http_test.http_get_path_with_cookie(
+      port, "/alice/demo/merge-requests/1", alice_cookie,
+    )
+    assert_true(
+      with_reviewer.contains(
+        "action=\"/alice/demo/merge-requests/1/remove-reviewer\"",
+      ),
+    )
+    assert_eq(
+      @http_test.http_post_path_with_cookie(
+        port,
+        "/alice/demo/merge-requests/1/remove-reviewer",
+        "csrf_token=\{csrf}&reviewer=\{bob.id.0}",
+        alice_cookie,
+      ).0.code,
+      303,
+    )
+    assert_true(
+      @collaboration.review_requests(pool, alice, scope, mr).is_empty(),
+    )
+    // Re-requesting a previously removed reviewer increments generation cleanly.
+    assert_eq(
+      @http_test.http_post_path_with_cookie(
+        port,
+        "/alice/demo/merge-requests/1/request-review",
+        "csrf_token=\{csrf}&reviewer=\{bob.id.0}",
+        alice_cookie,
+      ).0.code,
+      303,
+    )
+    let requested = @collaboration.review_requests(pool, alice, scope, mr)
+    assert_eq(requested.length(), 1)
+    assert_eq(requested[0].request_round.0, 2L)
+    // Native API remove-reviewer removes the slot cleanly.
+    let (api_status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs/1/remove-reviewer",
+      write,
+      Some({ "reviewer": bob.id.0.to_string() }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(api_status, 200)
+    assert_true(
+      @collaboration.review_requests(pool, alice, scope, mr).is_empty(),
+    )
+  })
+}

@@ -66,8 +66,12 @@ subjectAltName = IP:127.0.0.1
   await once(proxy, 'listening');
   const base = `https://127.0.0.1:${proxy.address().port}/alice`;
   const privateRepo = `${base}/demo.git`;
+  const privateRepoNoGit = `${base}/demo`;
   const publicRepo = `${base}/public.git`;
+  const publicRepoNoGit = `${base}/public`;
   const emptyRepo = `${base}/empty-https.git`;
+  const dottedRepoNoGit = `${base}/typst.mbt`;
+  const dottedRepo = `${base}/typst.mbt.git`;
 
   async function git(args, token = '', { username = 'alice', reject = false } = {}) {
     try {
@@ -101,13 +105,24 @@ subjectAltName = IP:127.0.0.1
   }
 
   await git(['-c', 'protocol.version=0', 'clone', '--quiet', publicRepo, 'public']);
+  await git(['-c', 'protocol.version=0', 'clone', '--quiet', publicRepoNoGit, 'public-nogit']);
   const listed = await git(['-c', 'protocol.version=2', 'ls-remote', privateRepo], config.read);
   assert.match(listed, /refs\/heads\/master/);
   assert.doesNotMatch(listed, /refs\/moonhub\//);
+  const listedNoGit = await git(['-c', 'protocol.version=2', 'ls-remote', privateRepoNoGit], config.read);
+  assert.equal(listedNoGit, listed);
   await git(['ls-remote', privateRepo], '', { reject: true });
+  await git(['ls-remote', privateRepoNoGit], '', { reject: true });
   await git(['ls-remote', privateRepo], config.outsider, { username: 'bob', reject: true });
+  await git(['ls-remote', privateRepoNoGit], config.outsider, { username: 'bob', reject: true });
   await git(['ls-remote', privateRepo], config.read, { username: 'bob', reject: true });
   await git(['-c', 'protocol.version=2', 'clone', '--quiet', privateRepo, 'work'], config.read);
+  await git(['-c', 'protocol.version=2', 'clone', '--quiet', privateRepoNoGit, 'work-nogit'], config.read);
+  await git(['-C', 'work', 'push', dottedRepoNoGit, 'HEAD:refs/heads/main'], config.write);
+  const dottedNoGit = await git(['ls-remote', dottedRepoNoGit, 'refs/heads/main']);
+  const dottedWithGit = await git(['ls-remote', dottedRepo, 'refs/heads/main']);
+  assert.match(dottedNoGit, /refs\/heads\/main/);
+  assert.equal(dottedNoGit, dottedWithGit);
 
   async function post(url, body, headers) {
     return new Promise((resolve, reject) => {

@@ -434,12 +434,14 @@ MOONHUB_HTTP_PORT=8090 MOONHUB_SSH_PORT=2223 docker compose up -d --wait
 Set `MOONHUB_GIT_HTTPS_ORIGIN=https://moonhub.example.com` in the Compose
 environment and recreate the web container to show HTTPS clone URLs in the
 repository **Code** menu. Keep the HTTP upstream bound to loopback or a
-trusted private network. Terminate TLS at the reverse proxy and forward the
-repository's `*.git/info/refs`, `*.git/git-upload-pack` and
-`*.git/git-receive-pack` requests to the web service.
+trusted private network. Terminate TLS at the reverse proxy and forward each repository's Git smart HTTP
+routes to the web service, both with and without the `.git` suffix:
+`/<owner>/<repo>.git/{info/refs,git-upload-pack,git-receive-pack}` and
+`/<owner>/<repo>/{info/refs,git-upload-pack,git-receive-pack}`.
 
 ```sh
 git clone https://moonhub.example.com/team/repository.git
+git clone https://moonhub.example.com/team/repository
 ```
 
 Anyone can clone a public, ready repository. For a private repository, enter

@@ -373,11 +373,20 @@ let routes_module : @moonback.Module = Module(ctx => {
   ctx.get(
     "/user",
     api_handler(req => {
-      let actor = api_actor(pool, req, "read")
+      let info = @identity.authenticate_access_token_summary(
+        pool,
+        api_bearer_token(req),
+        "read",
+      )
       @v1.CurrentUserResponse::{
-        id: actor.id,
-        username: actor.name_key,
-        display_name: actor.display_name,
+        id: info.actor.id,
+        username: info.actor.name_key,
+        display_name: info.actor.display_name,
+        token: Some({
+          permissions: info.permissions,
+          expires_at: @dto.timestamp(info.expires_at),
+          repository: Nullable(None),
+        }),
       }
     }),
   )
@@ -450,6 +459,7 @@ let routes_module : @moonback.Module = Module(ctx => {
               id: @v1.ResourceId::new(person.id),
               username: person.name_key,
               display_name: person.display_name,
+              token: None,
             } : @v1.CurrentUserResponse)
         }),
         checks: compact.checks,
@@ -723,6 +733,10 @@ let routes_module : @moonback.Module = Module(ctx => {
           Comment(read_request(req, body_limit~, reject_code_version=true))
         "request-review" =>
           Invite(read_request(req, body_limit~, reject_code_version=true))
+        "remove-reviewer" =>
+          RemoveReviewer(
+            read_request(req, body_limit~, reject_code_version=true),
+          )
         "merge" =>
           Merge(read_request(req, body_limit~, reject_code_version=true))
         "jump-queue" =>

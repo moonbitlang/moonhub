@@ -156,6 +156,8 @@ pub async fn refresh_merge_request(@database.Database, @repository.RepositorySco
 
 pub async fn refresh_next_merge_request(@database.Database, String, request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit) -> Bool
 
+pub async fn remove_merge_review_request(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @ids.Id[@ids.UserTag]) -> Unit
+
 pub async fn reply_merge_discussion(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, String) -> Int64
 
 pub async fn repository_open_counts(@database.Database, @repository.RepositoryScope) -> (Int64, Int64)

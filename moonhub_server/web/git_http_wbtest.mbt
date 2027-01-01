@@ -19,6 +19,13 @@ async test "native Git clones and pushes over TLS with repository authorization 
         "private",
         false,
       )
+      @repository.create_managed_repository(
+        pool,
+        root,
+        { owner: "alice", name: "typst.mbt", },
+        "public",
+        false,
+      )
       let (clone_code, out) = @process.collect_output_merged("git", [
         "clone",
         "--bare",

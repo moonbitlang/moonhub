@@ -105,13 +105,67 @@ pub async fn request_review(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by)
-    #|VALUES ($1, $2, $3)
+    #|INSERT INTO merge_review_request (merge_request_id, user_id, requested_by, generation)
+    #|VALUES (
+    #|  $1,
+    #|  $2,
+    #|  $3,
+    #|  GREATEST(
+    #|    COALESCE((
+    #|      SELECT MAX(CAST(split_part(event_key, ':', 4) AS BIGINT))
+    #|      FROM collaboration_event
+    #|      WHERE event_key LIKE $4
+    #|    ), CAST(0 AS BIGINT)),
+    #|    COALESCE((
+    #|      SELECT MAX(CAST(split_part(event_key, ':', 4) AS BIGINT))
+    #|      FROM webhook_event
+    #|      WHERE event_key LIKE $5
+    #|    ), CAST(0 AS BIGINT))
+    #|  ) + CAST(1 AS BIGINT)
+    #|)
     #|ON CONFLICT (merge_request_id, user_id) DO UPDATE
     #|SET
     #|  requested_by = excluded.requested_by,
     #|  generation = merge_review_request.generation + 1,
     #|  pending = TRUE
     #|WHERE merge_review_request.pending = FALSE
-  tx.execute(sql, params=[merge_id, reviewer.0, actor_id.0])
+  let event_pattern = "review-request:\{merge_id}:\{reviewer.0}:%"
+  let webhook_pattern = "review:\{merge_id}:\{reviewer.0}:%"
+  tx.execute(sql, params=[
+    merge_id,
+    reviewer.0,
+    actor_id.0,
+    event_pattern,
+    webhook_pattern,
+  ])
+}
+
+///|
+pub async fn open_merge_for_review_management(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  repository_id : @domain.RepositoryId,
+) -> Unit? {
+  let sql =
+    // language = SQL
+    #|SELECT m.id
+    #|FROM merge_request m
+    #|WHERE m.id = $1
+    #|  AND m.repository_id = $2
+    #|  AND m.status = 'open'
+  tx.query_opt(sql, params=[merge_id, repository_id.0]).map(_ => ())
+}
+
+///|
+pub async fn remove_review_request(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  reviewer : @domain.UserId,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM merge_review_request
+    #|WHERE merge_request_id = $1
+    #|  AND user_id = $2
+  tx.execute(sql, params=[merge_id, reviewer.0])
 }

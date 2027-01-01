@@ -221,6 +221,16 @@ async function testAuthAndCredentialStorage(base, connection) {
   await checkLogin(credentials);
   const again = await cli(login.slice(0, -1));
   assert.match(again.stdout, windows ? /inherited Windows permissions/ : /private permissions/);
+  assert.match(again.stdout, /Token permissions: read, write \(missing: execute, merge, ssh, git:write\)/);
+  assert.match(again.stdout, /Token expires: 2027-02-01T00:00:00Z/);
+  const statusJson = JSON.parse((await cli(status)).stdout);
+  assert.deepEqual(statusJson.token.permissions, ['read', 'write']);
+  const requireConfig = { XDG_CONFIG_HOME: path.join(temp, 'require-fail-config') };
+  const requireFail = await cli([...login.slice(0, -1), '--require', 'merge,ssh'], 2, requireConfig);
+  assert.match(requireFail.stderr, /lacks required permission\(s\): merge, ssh/);
+  assert.equal(fs.existsSync(path.join(requireConfig.XDG_CONFIG_HOME, 'moonhub/auth.json')), false);
+  await cli([...login.slice(0, -1), '--require', 'read,write'], 0, requireConfig);
+  assert.equal(fs.existsSync(path.join(requireConfig.XDG_CONFIG_HOME, 'moonhub/auth.json')), true);
   fs.writeFileSync(credentials, '{broken');
   assert.match((await cli(status, 2)).stderr, /invalid credential file/);
   await cli(['api', 'GET', '/user', ...connection]);

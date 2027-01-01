@@ -79,6 +79,19 @@ test "device code CLI options and verification URI validation" {
     ),
     (Some("read,write,merge"), Some("14"), Some("workstation")),
   )
+  assert_eq(parse_required_permissions(None), [])
+  assert_eq(
+    parse_required_permissions(Some("merge, ssh, merge read git:write")),
+    ["merge", "ssh", "read", "git:write"],
+  )
+  for bad in ["", "   ", "admin", "read,unknown"] {
+    assert_invalid(() => ignore(parse_required_permissions(Some(bad))), bad)
+  }
+  let status_parsed = command().parse(argv=[
+    "auth", "status", "--require", "merge,ssh",
+  ])
+  let status_action = status_parsed.subcommand.unwrap().1.subcommand.unwrap().1
+  assert_eq(option(status_action, "require"), Some("merge,ssh"))
 }
 
 ///|

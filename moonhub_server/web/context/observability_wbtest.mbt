@@ -72,6 +72,18 @@ test "route template normalization collapses dynamic IDs and private names" {
     "/:owner/:repo.git/git-upload-pack",
   )
   assert_eq(
+    normalize_route_template("/alice/demo/info/refs"),
+    "/:owner/:repo/info/refs",
+  )
+  assert_eq(
+    normalize_route_template("/alice/demo/git-upload-pack"),
+    "/:owner/:repo/git-upload-pack",
+  )
+  assert_eq(
+    normalize_route_template("/alice/demo/git-receive-pack"),
+    "/:owner/:repo/git-receive-pack",
+  )
+  assert_eq(
     normalize_route_template("/-/api/v1/repos/alice/demo/mrs/17"),
     "/-/api/v1/repos/:owner/:repo/mrs/:id",
   )

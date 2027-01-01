@@ -118,6 +118,28 @@ pub async fn authenticate_access_token_tx(
 }
 
 ///|
+pub struct AuthenticatedAccountToken {
+  actor : @domain.CurrentUser
+  permissions : Array[String]
+  expires_at : String
+}
+
+///|
+pub async fn authenticate_access_token_summary(
+  pool : @database.Database,
+  token : String,
+  required : String,
+) -> AuthenticatedAccountToken {
+  pool.with_read_snapshot(reader => {
+    let access = authenticate_account(reader, token, required)
+    let permissions = @permissions.Permission::ordered()
+      .filter(permission => access.permission.allows_permission(permission))
+      .map(permission => permission.key())
+    { actor: access.actor, permissions, expires_at: access.expires_at, }
+  })
+}
+
+///|
 /// Report the credential's write capability alongside its authenticated reader.
 /// Callers must still check repository membership and management rights.
 pub async fn authenticate_account_reader(
