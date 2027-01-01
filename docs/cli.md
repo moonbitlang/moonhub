@@ -152,7 +152,11 @@ Logout removes the local plaintext file and succeeds if the directory or file
 is already missing. Revoke the token separately on the server.
 
 For automation, use `MOONHUB_SERVER` and `MOONHUB_TOKEN`, or `--token-file`, without
-saving credentials. Tokens are never accepted as command-line values. Saved tokens
+saving credentials. Both `auth login` and `auth status` report the presenting
+token's granted permissions and expiry (as text and under `token` in `--json`),
+never echoing the token itself. Pass `--require merge,ssh` to fail up front if
+the token lacks any required permission before saving credentials or starting a
+workflow. Tokens are never accepted as command-line values. Saved tokens
 are used only for their saved server origin. HTTPS is required by default;
 `--allow-http` explicitly enables trusted local development. Redirects are rejected,
 not followed with credentials. Requests have a 30-second deadline and bounded

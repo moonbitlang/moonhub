@@ -24,6 +24,7 @@ priv enum MergeFormAction {
   Retarget
   EditBody
   RequestReview
+  RemoveReviewer
   Dequeue
   Comment
   Review
@@ -1232,6 +1233,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       "retarget" => Direct(Retarget)
       "edit-body" => Direct(EditBody)
       "request-review" => Direct(RequestReview)
+      "remove-reviewer" => Direct(RemoveReviewer)
       "dequeue" => Direct(Dequeue)
       "comment" => Direct(Comment)
       "review" => Direct(Review)
@@ -1460,6 +1462,18 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             )
           Direct(RequestReview) =>
             @collaboration.request_merge_review(
+              pool,
+              actor,
+              scope,
+              mr,
+              @domain.UserId::new(
+                @web_context.positive_resource_number(
+                  form.get("reviewer").unwrap_or(""),
+                ),
+              ),
+            )
+          Direct(RemoveReviewer) =>
+            @collaboration.remove_merge_review_request(
               pool,
               actor,
               scope,

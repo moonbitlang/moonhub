@@ -18,7 +18,7 @@ async test "user API token authentication scope repository isolation and version
     let outsider = @identity.create_access_token(
       pool, bob, "outside", "read", 1,
     )
-    let (status, _) = @http_test.api_request(
+    let (status, user_json) = @http_test.api_request(
       port,
       "/user",
       read,
@@ -26,6 +26,35 @@ async test "user API token authentication scope repository isolation and version
       prefix="/-/api/v1",
     )
     assert_eq(status, 200)
+    assert_true(
+      user_json
+      is {
+        "username": String("alice"),
+        "token": {
+          "permissions": [String("read")],
+          "expires_at": String(exp),
+          "repository": Null,
+          ..
+        },
+        ..
+      } &&
+      !exp.is_empty(),
+    )
+    let (write_user_status, write_user_json) = @http_test.api_request(
+      port,
+      "/user",
+      write,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(write_user_status, 200)
+    assert_true(
+      write_user_json
+      is {
+        "token": { "permissions": [String("read"), String("write")], .. },
+        ..
+      },
+    )
     let (outside, outside_error) = @http_test.api_request(
       port,
       "/repos/alice/demo/mrs",

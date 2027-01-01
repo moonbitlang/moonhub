@@ -883,6 +883,10 @@ fn render_merge_detail(
               b <+
                 "<form method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Request review again</button></form>"
             }
+            if editable && mr.status == "open" && current {
+              b <+
+                "<form method=\"post\" action=\"\{base}/remove-reviewer\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"reviewer\" value=\"\{reviewer.id.to_string()}\"><button class=\"secondary-button\" type=\"submit\">Remove</button></form>"
+            }
             b <+ "</div></li>"
           }
           b <+ "</ul>"

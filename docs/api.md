@@ -91,13 +91,13 @@ The named actions are the bounded operations described in [CLI](cli.md),
 
 | Methods | Paths and operations |
 | --- | --- |
-| GET | `/user`; `/repos`; `R` |
+| GET | `/user` (includes presenting token `permissions` and `expires_at`); `/repos`; `R` |
 | POST | `/repos` (create); `R/visibility` (change visibility); `R/access-tokens` (delegate) |
 | GET, POST | `/user/ssh-keys`; POST `/user/ssh-keys/ID/revoke` |
 | GET | `R/branches`, `R/tree`, `R/file`, `R/commits` |
 | GET, POST, DELETE | `R/branch-protection` |
 | GET, POST | `R/issues`; GET `R/issues/NUMBER`; POST its edit/close/reopen/comment actions (edit includes assignee) |
-| GET, POST | `R/mrs`; GET `R/mrs/NUMBER`, its checks/diff/commits/discussions; POST its edit/close/reopen/draft/ready/comment/review/approve-checks/merge/jump-queue/dequeue/request-review/inline-comment/reply/resolve-discussion/reopen-discussion/delete-comment/restore-comment actions |
+| GET, POST | `R/mrs`; GET `R/mrs/NUMBER`, its checks/diff/commits/discussions; POST its edit/close/reopen/draft/ready/comment/review/approve-checks/merge/jump-queue/dequeue/request-review/remove-reviewer/inline-comment/reply/resolve-discussion/reopen-discussion/delete-comment/restore-comment actions |
 | POST | `R/attachments` |
 | GET | `/inbox`; POST `/inbox/NUMBER/read` |
 | GET, POST | `R/hooks`; POST `R/hooks/ID`; POST its ping/delete; GET deliveries/detail; POST delivery redelivery |

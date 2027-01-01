@@ -360,3 +360,62 @@ async test "an administrator requesting review participates in the subsequent di
     assert_eq(inbox_items(pool, alice, "unread", 1L)[0].kind, "approved")
   })
 }
+
+///|
+async test "removing a reviewer stops push reactivation and preserves submitted approvals" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    ignore(@db_test.add_bob_to_alice(pool))
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let git_dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(git_dir, "master")
+    let first = @test_support.merge_test_commit(
+      git_dir, "remove-rev", base, "first\n",
+    )
+    let mr = create_merge_request(
+      pool, scope, git_dir, alice, "Remove reviewer", "", "remove-rev", "master",
+      false,
+    )
+    request_merge_review(pool, alice, scope, mr, admin.id)
+    assert_eq(review_requests(pool, alice, scope, mr).length(), 1)
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Approve("Looks good"),
+    )
+    assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
+    // Non-author non-manager contributor cannot remove reviewers.
+    try remove_merge_review_request(pool, bob, scope, mr, admin.id) catch {
+      @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("ordinary contributor removed a reviewer")
+    }
+    remove_merge_review_request(pool, alice, scope, mr, admin.id)
+    assert_true(review_requests(pool, alice, scope, mr).is_empty())
+    // Submitted approval remains intact after removing the review request slot.
+    assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
+    // Pushing a new commit does not automatically re-invite the removed reviewer.
+    let second = @test_support.merge_test_commit(
+      git_dir, "remove-rev", first, "second\n",
+    )
+    record_comparison_test_push(pool, scope, alice, "remove-rev", first, second)
+    assert_true(
+      refresh_next_merge_request(pool, root, request_run_cancellation=(_, _) => {
+        ()
+      }),
+    )
+    let latest = require_merge_request(pool, scope, mr.number)
+    assert_true(review_requests(pool, alice, scope, latest).is_empty())
+    assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
+    // Removing an absent reviewer is idempotent.
+    remove_merge_review_request(pool, alice, scope, latest, admin.id)
+  })
+}

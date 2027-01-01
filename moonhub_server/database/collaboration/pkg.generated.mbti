@@ -272,6 +272,8 @@ pub async fn one_discussion(@database.Database, Int64, Int64) -> Array[Discussio
 
 pub async fn open_issue(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
+pub async fn open_merge_for_review_management(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag]) -> Unit?
+
 pub async fn open_notification(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Inbox?
 
 pub async fn original_anchors(@database.Database, Int64) -> Array[(Int64, @model.DiffAnchor)]
@@ -345,6 +347,8 @@ pub async fn recovery_entries(@database.Database, @ids.Id[@ids.RepositoryTag], S
 pub async fn ref_actor(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], String, String) -> RefActor?
 
 pub async fn refresh_checks(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
+pub async fn remove_review_request(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn reopen_conflict(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> Unit?
 

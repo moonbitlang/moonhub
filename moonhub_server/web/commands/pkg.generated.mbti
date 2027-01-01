@@ -50,6 +50,7 @@ pub(all) enum MergeOperation[InlineInput] {
   Inline(InlineInput)
   Review(@v1.ReviewRequest)
   Invite(@v1.RequestReviewer)
+  RemoveReviewer(@v1.RequestReviewer)
   Reply(@v1.DiscussionReply)
   Resolve(@v1.ChangeDiscussionState)
   ReopenDiscussion(@v1.ChangeDiscussionState)

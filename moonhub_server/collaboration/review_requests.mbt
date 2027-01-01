@@ -84,3 +84,41 @@ pub async fn request_merge_review(
     ignore(@store.request_review(tx, mr.id, reviewer, actor.id))
   })
 }
+
+///|
+// Remove a requested reviewer slot without deleting any submitted reviews or
+// comments. Frees capacity against the 16-reviewer cap and stops future
+// revisions from reactivating the invitation.
+pub async fn remove_merge_review_request(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+  reviewer : @domain.UserId,
+) -> Unit {
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+  guard actor.id == mr.author_id ||
+    @identity.can_manage_team(pool, actor, scope.team_id) else {
+    raise @domain.Forbidden(
+      message="only the author or a team administrator may manage reviewers",
+    )
+  }
+  require_mutable_merge(mr)
+  guard mr.status == "open" else {
+    raise @domain.BadRequest(
+      message="reload the current open merge request before removing a reviewer",
+    )
+  }
+  pool.with_transaction(tx => {
+    guard @store.open_merge_for_review_management(tx, mr.id, scope.id)
+      is Some(_) else {
+      raise @domain.StaleVersion(
+        message="merge request changed; reload before removing a reviewer",
+      )
+    }
+    ignore(@store.remove_review_request(tx, mr.id, reviewer))
+  })
+}

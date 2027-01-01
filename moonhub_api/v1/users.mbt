@@ -7,10 +7,19 @@ pub(all) struct UserSummary {
 
 ///|
 #derive(ToJson, FromJson)
+pub(all) struct CurrentTokenInfo {
+  permissions : Array[String]
+  expires_at : String
+  repository : Nullable[String]
+}
+
+///|
+#derive(ToJson, FromJson)
 pub(all) struct CurrentUserResponse {
   id : UserId
   username : String
   display_name : String
+  token : CurrentTokenInfo?
 }
 
 ///|

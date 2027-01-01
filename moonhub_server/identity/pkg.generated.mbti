@@ -22,6 +22,8 @@ pub async fn active_user_by_name(@database.Database, String) -> @moonhub_domain.
 
 pub async fn authenticate_access_token(@database.Database, String, String) -> @moonhub_domain.CurrentUser
 
+pub async fn authenticate_access_token_summary(@database.Database, String, String) -> AuthenticatedAccountToken
+
 pub async fn authenticate_access_token_tx(@database.DbTransaction, String, String) -> @moonhub_domain.CurrentUser
 
 pub async fn authenticate_account_reader(@database.Database, String) -> (@moonhub_domain.CurrentUser, Bool)
@@ -171,6 +173,12 @@ pub async fn verify_jwt_with_jwks(String, @json.Json, node? : String) -> Bool
 // Errors
 
 // Types and methods
+pub struct AuthenticatedAccountToken {
+  actor : @moonhub_domain.CurrentUser
+  permissions : Array[String]
+  expires_at : String
+}
+
 pub(all) struct DeviceAuthorizationPending {
   client_id : String
   client_name : String

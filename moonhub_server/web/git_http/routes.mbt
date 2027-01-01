@@ -70,9 +70,6 @@ async fn serve(
   try {
     let owner = req.params["owner"]
     let name = req.params["repo"]
-    guard name.has_suffix(".git") else {
-      raise @domain.NotFound(message="repository not found")
-    }
     let repo = @domain.parse_transport_repo("\{owner}/\{name}")
     let advertisement = rpc is None
     let service = match rpc {
@@ -86,7 +83,12 @@ async fn serve(
     }
     let command = service.command()
     let suffix = if advertisement { "info/refs" } else { "git-" + command }
-    guard req.path == "/\{repo.path()}.git/\{suffix}" else {
+    let expected = if name.has_suffix(".git") {
+      "/\{repo.path()}.git/\{suffix}"
+    } else {
+      "/\{repo.path()}/\{suffix}"
+    }
+    guard req.path == expected else {
       raise @domain.NotFound(message="repository not found")
     }
     if !advertisement {

@@ -271,6 +271,22 @@ fn mr_command() -> @argparse.Command {
         ],
       ),
       @argparse.Command(
+        "remove-reviewer",
+        about=(
+          #|Remove a requested reviewer from an open merge request without deleting submitted reviews.
+          #|Example: moonhub mr remove-reviewer 12 --reviewer 7
+        ),
+        positionals=[number],
+        options=[
+          repo_option(),
+          @argparse.OptionArg(
+            "reviewer",
+            required=true,
+            about="Account ID of the reviewer to remove.",
+          ),
+        ],
+      ),
+      @argparse.Command(
         "merge",
         about=(
           #|Queue a merge request for merging. Check closing_issue_numbers for Closes directives first.
@@ -695,6 +711,15 @@ async fn run_mr(
     "request-review" =>
       (
         "\{base}/mrs/\{id}/request-review",
+        Some(
+          ToJson::to_json(@v1.RequestReviewer::{
+            reviewer: contract_option(options, "reviewer"),
+          }),
+        ),
+      )
+    "remove-reviewer" =>
+      (
+        "\{base}/mrs/\{id}/remove-reviewer",
         Some(
           ToJson::to_json(@v1.RequestReviewer::{
             reviewer: contract_option(options, "reviewer"),

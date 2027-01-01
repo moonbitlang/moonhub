@@ -6,6 +6,35 @@ priv struct AuthConfig {
 }
 
 ///|
+fn parse_required_permissions(value : String?) -> Array[String] raise CliError {
+  guard value is Some(raw) else { return [] }
+  let allowed = ["read", "write", "execute", "merge", "ssh", "git:write"]
+  let parsed : Array[String] = []
+  for part in raw.split(",") {
+    for token in part.split(" ") {
+      let perm = token.trim().to_owned()
+      if perm.is_empty() {
+        continue
+      }
+      guard allowed.contains(perm) else {
+        raise Invalid(
+          "unknown permission '\{perm}'; choose from read, write, execute, merge, ssh, git:write",
+        )
+      }
+      if !parsed.contains(perm) {
+        parsed.push(perm)
+      }
+    }
+  }
+  guard !parsed.is_empty() else {
+    raise Invalid(
+      "--require needs at least one permission (read, write, execute, merge, ssh, git:write)",
+    )
+  }
+  parsed
+}
+
+///|
 fn auth_command() -> @argparse.Command {
   @argparse.Command(
     "auth",
@@ -39,14 +68,24 @@ fn auth_command() -> @argparse.Command {
             "device-name",
             about="Device label shown on the browser consent page and in Account > Access tokens (max 64 ASCII chars).",
           ),
+          @argparse.OptionArg(
+            "require",
+            about="Fail unless the token grants these comma-separated permissions (read, write, execute, merge, ssh, git:write).",
+          ),
         ],
       ),
       @argparse.Command(
         "status",
         about=(
-          #|Check credentials and show the signed-in account.
+          #|Check credentials and show the signed-in account and token permissions.
           #|Example: moonhub auth status --json
         ),
+        options=[
+          @argparse.OptionArg(
+            "require",
+            about="Fail unless the token grants these comma-separated permissions (read, write, execute, merge, ssh, git:write).",
+          ),
+        ],
       ),
       @argparse.Command(
         "logout",
@@ -353,9 +392,30 @@ async fn run_auth(
     }
     credentials(options, allow_http)
   }
+  let required_permissions = parse_required_permissions(
+    option(options, "require"),
+  )
   let user = request(server, token, "/user", None, allow_http~)
   let (user, account) : (Json, @v1.CurrentUserResponse) = checked_output(user)
   guard !account.username.is_empty() else { raise InvalidResponse }
+  if !required_permissions.is_empty() {
+    guard account.token is Some(info) else {
+      raise Invalid(
+        "server did not report token permissions; upgrade the server or omit --require",
+      )
+    }
+    let missing = required_permissions.filter(p => !info.permissions.contains(p))
+    guard missing.is_empty() else {
+      let granted = if info.permissions.is_empty() {
+        "none"
+      } else {
+        info.permissions.join(", ")
+      }
+      raise Invalid(
+        "access token lacks required permission(s): \{missing.join(", ")} (granted: \{granted})",
+      )
+    }
+  }
   if destination is Some((directory, path)) {
     save_credentials(directory, path, { server, token, }) catch {
       err if @async.is_being_cancelled() => raise err
@@ -372,6 +432,26 @@ async fn run_auth(
     println(
       "Signed in to \{server} as \{terminal_text(account.username)} (account ID \{account.id.0}).",
     )
+    if account.token is Some(info) {
+      let all_perms = ["read", "write", "execute", "merge", "ssh", "git:write"]
+      let missing = all_perms.filter(p => !info.permissions.contains(p))
+      let granted = if info.permissions.is_empty() {
+        "none"
+      } else {
+        info.permissions.join(", ")
+      }
+      if missing.is_empty() {
+        println("Token permissions: \{granted}")
+      } else {
+        println(
+          "Token permissions: \{granted} (missing: \{missing.join(", ")})",
+        )
+      }
+      println("Token expires: \{terminal_text(info.expires_at)}")
+      if info.repository is Nullable(Some(repo)) {
+        println("Token repository: \{terminal_text(repo)}")
+      }
+    }
     if destination is Some((_, path)) {
       let permissions = if @async.platform is Windows {
         "inherited Windows permissions"

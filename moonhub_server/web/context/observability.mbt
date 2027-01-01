@@ -528,6 +528,9 @@ pub fn normalize_route_template(path : StringView) -> String {
       match section {
         "blob" | "tree" | "raw" | "blame" | "compare" | "attachments" =>
           "/:owner/:repo/\{section}/*"
+        "info" if rest is ["refs", ..] => "/:owner/:repo/info/refs"
+        "git-upload-pack" => "/:owner/:repo/git-upload-pack"
+        "git-receive-pack" => "/:owner/:repo/git-receive-pack"
         "commit" =>
           match rest {
             [_] => "/:owner/:repo/commit/:sha"

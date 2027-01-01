@@ -340,10 +340,18 @@ pub(all) struct CreateWebhook {
 pub impl WriteRequest for CreateWebhook
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct CurrentTokenInfo {
+  permissions : Array[String]
+  expires_at : String
+  repository : Nullable[String]
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct CurrentUserResponse {
   id : @ids.Id[@ids.UserTag]
   username : String
   display_name : String
+  token : CurrentTokenInfo?
 }
 
 #derive(Eq, @debug.Debug)

@@ -149,7 +149,16 @@ function createCliWasmMockServer({ token }) {
     } else if (request.url === '/-/api/v1/fixture/denied') {
       response.writeHead(403).end(JSON.stringify({ error: { code: 'forbidden', message: 'denied' } }));
     } else if (request.url === '/-/api/v1/user') {
-      response.end(JSON.stringify({ id: '1', username: 'fixture', display_name: 'Fixture' }));
+      response.end(JSON.stringify({
+        id: '1',
+        username: 'fixture',
+        display_name: 'Fixture',
+        token: {
+          permissions: ['read', 'write'],
+          expires_at: '2027-02-01T00:00:00Z',
+          repository: null,
+        },
+      }));
     } else if (request.url === '/-/api/v1/inbox?filter=unread&page=1') {
       assert.equal(request.method, 'GET');
       response.end(JSON.stringify({ items: [], has_more: false, unread: '0' }));

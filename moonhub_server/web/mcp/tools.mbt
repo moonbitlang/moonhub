@@ -961,12 +961,21 @@ async fn invoke_tool(
   token~ : String,
 ) -> &ToJson {
   let (repo, action) = match call {
-    GetUser =>
+    GetUser => {
+      let info = @identity.authenticate_access_token_summary(
+        pool, token, "read",
+      )
       return @v1.CurrentUserResponse::{
-        id: actor.id,
-        username: actor.name_key,
-        display_name: actor.display_name,
+        id: info.actor.id,
+        username: info.actor.name_key,
+        display_name: info.actor.display_name,
+        token: Some({
+          permissions: info.permissions,
+          expires_at: @dto.timestamp(info.expires_at),
+          repository: Nullable(None),
+        }),
       }
+    }
     ListRepositories(namespace_filter, page) => {
       let (items, has_more) = @repository.list_accessible_repositories(
         pool, actor, namespace_filter, page,
