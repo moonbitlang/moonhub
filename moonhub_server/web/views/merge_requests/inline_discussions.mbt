@@ -90,9 +90,70 @@ fn pending_anchor_label(anchor : @gitops.DiffAnchor) -> String {
 }
 
 ///|
+fn pending_saved_diff_url(
+  base : String,
+  target : String,
+  anchor : @gitops.DiffAnchor,
+) -> String {
+  let commit_part = if anchor.commit_sha.is_empty() {
+    ""
+  } else {
+    "&commit=" + @web_context.url_escape_path(anchor.commit_sha)
+  }
+  "\{base}?tab=changes&base_sha=\{@web_context.url_escape_path(anchor.base_sha)}&head_sha=\{@web_context.url_escape_path(anchor.head_sha)}&target=\{@web_context.url_escape_path(target)}\{commit_part}"
+}
+
+///|
+fn render_pending_comment_location(
+  base : String,
+  target : String,
+  item : @collaboration.PendingMergeComment,
+) -> @moonback.Html {
+  let saved_sha = if item.anchor.commit_sha.is_empty() {
+    item.anchor.head_sha
+  } else {
+    item.anchor.commit_sha
+  }
+  let saved_url = pending_saved_diff_url(base, target, item.anchor)
+  Html(b => {
+    match item.position {
+      Current => b <+ "<code>\{pending_anchor_label(item.anchor)}</code>"
+      Checking => {
+        b <+
+          "<code>\{pending_anchor_label(item.anchor)}</code> <span class=\"discussion-badge\" data-pending-position=\"checking\">Checking position</span>"
+        b <+
+          "<p class=\"muted pending-position-meta\">Saved on <code title=\"\{saved_sha}\">\{short_sha(saved_sha)}</code> · <a href=\"\{saved_url}\">View saved diff</a></p>"
+        if !item.anchor.context.is_empty() {
+          b <+ "<pre class=\"anchor-context\">\{item.anchor.context}</pre>"
+        }
+      }
+      Moved(mapped) => {
+        b <+
+          "<code>\{pending_anchor_label(mapped)}</code> <span class=\"badge\" data-pending-position=\"moved\">Moved from \{pending_anchor_label(item.anchor)}</span>"
+        b <+
+          "<p class=\"muted pending-position-meta\">Saved on <code title=\"\{saved_sha}\">\{short_sha(saved_sha)}</code> · <a href=\"\{saved_url}\">View saved diff</a></p>"
+        if !item.anchor.context.is_empty() {
+          b <+ "<pre class=\"anchor-context\">\{item.anchor.context}</pre>"
+        }
+      }
+      Outdated => {
+        b <+
+          "<code>\{pending_anchor_label(item.anchor)}</code> <span class=\"discussion-badge\" data-pending-position=\"outdated\">Outdated</span>"
+        b <+
+          "<p class=\"muted pending-position-meta\">Original line changed since <code title=\"\{saved_sha}\">\{short_sha(saved_sha)}</code> · <a href=\"\{saved_url}\">View saved diff</a></p>"
+        if !item.anchor.context.is_empty() {
+          b <+ "<pre class=\"anchor-context\">\{item.anchor.context}</pre>"
+        }
+      }
+    }
+  })
+}
+
+///|
 fn render_pending_review_panel(
   repo : @domain.RepoId,
   base : String,
+  target : String,
   csrf : String,
   pending : Array[@collaboration.PendingMergeComment],
   view_query : String,
@@ -108,7 +169,7 @@ fn render_pending_review_panel(
     for item in pending {
       let id_str = item.id.to_string()
       b <+
-        "<article class=\"pending-comment-card\" id=\"pending-comment-\{id_str}\" data-pending-comment-id=\"\{id_str}\"><header class=\"pending-comment-header\"><span class=\"badge badge-pending\">Pending</span><code>\{pending_anchor_label(item.anchor)}</code></header><div class=\"markdown-body\">\{@web_ui.markdown(item.body, repo=Some(repo))}</div><div class=\"pending-comment-controls\"><details class=\"pending-comment-edit\"><summary>Edit</summary><form class=\"form-stack mr-form\" data-no-draft method=\"post\" action=\"\{base}/edit-pending-comment?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"pending_comment\" value=\"\{id_str}\"><label class=\"field\"><span>Pending comment</span><textarea name=\"body\" rows=\"3\" required maxlength=\"20000\">\{item.body}</textarea></label><div class=\"inline-editor-actions\"><button type=\"submit\">Save</button></div></form></details><form method=\"post\" action=\"\{base}/discard-pending-comment?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"pending_comment\" value=\"\{id_str}\"><button type=\"submit\" class=\"text-button\">Discard</button></form></div></article>"
+        "<article class=\"pending-comment-card\" id=\"pending-comment-\{id_str}\" data-pending-comment-id=\"\{id_str}\"><header class=\"pending-comment-header\"><span class=\"badge badge-pending\">Pending</span>\{render_pending_comment_location(base, target, item)}</header><div class=\"markdown-body\">\{@web_ui.markdown(item.body, repo=Some(repo))}</div><div class=\"pending-comment-controls\"><details class=\"pending-comment-edit\"><summary>Edit</summary><form class=\"form-stack mr-form\" data-no-draft method=\"post\" action=\"\{base}/edit-pending-comment?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"pending_comment\" value=\"\{id_str}\"><label class=\"field\"><span>Pending comment</span><textarea name=\"body\" rows=\"3\" required maxlength=\"20000\">\{item.body}</textarea></label><div class=\"inline-editor-actions\"><button type=\"submit\">Save</button></div></form></details><form method=\"post\" action=\"\{base}/discard-pending-comment?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"pending_comment\" value=\"\{id_str}\"><button type=\"submit\" class=\"text-button\">Discard</button></form></div></article>"
     }
     b <+ "</div></section>"
   })

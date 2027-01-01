@@ -531,11 +531,20 @@ async fn remap_next_discussion(
 }
 
 ///|
+pub(all) enum PendingCommentPosition {
+  Current
+  Checking
+  Moved(@gitops.DiffAnchor)
+  Outdated
+}
+
+///|
 pub struct PendingMergeComment {
   id : Int64
   version : Int64
   anchor : @gitops.DiffAnchor
   body : String
+  position : PendingCommentPosition
   created_at : String
   updated_at : String
 }
@@ -549,15 +558,73 @@ pub async fn list_pending_merge_comments(
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   mr : MergeRequest,
+  git_dir? : String,
 ) -> Array[PendingMergeComment] {
   require_discussion_access(pool, scope, actor, mr, false)
-  @store.list_pending_comments(pool, mr.id, actor.id).map(row => {
-    id: row.id,
-    version: row.version,
-    anchor: row.anchor,
-    body: row.body,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+  let rows = @store.list_pending_comments(pool, mr.id, actor.id)
+  if rows.is_empty() {
+    return []
+  }
+  let stale_anchors : Array[(Int64, @gitops.DiffAnchor)] = []
+  for row in rows {
+    let same_comparison = Some(row.anchor.base_sha) == mr.merge_base_sha &&
+      Some(row.anchor.head_sha) == mr.head_sha
+    if !same_comparison && row.anchor.commit_sha.is_empty() {
+      stale_anchors.push((row.id, row.anchor))
+    }
+  }
+  let mut remap_checked = false
+  let mapped_by_id : Map[Int64, @gitops.DiffAnchor] = Map([])
+  if !stale_anchors.is_empty() &&
+    mr.comparison_state == "current" &&
+    mr.merge_base_sha is Some(cur_base) &&
+    mr.head_sha is Some(cur_head) &&
+    git_dir is Some(dir) {
+    let mapped_result : Array[(Int64, @gitops.DiffAnchor)]? = Some(
+      @async.with_timeout(
+        5000,
+        () => @gitops.remap_anchors(dir, cur_base, cur_head, stale_anchors),
+        error=@domain.BadRequest(message="pending position check timed out"),
+      ),
+    ) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => None
+    }
+    if mapped_result is Some(mapped) {
+      remap_checked = true
+      for pair in mapped {
+        mapped_by_id[pair.0] = pair.1
+      }
+    }
+  }
+  rows.map(row => {
+    let same_comparison = Some(row.anchor.base_sha) == mr.merge_base_sha &&
+      Some(row.anchor.head_sha) == mr.head_sha
+    let position : PendingCommentPosition = if same_comparison {
+      Current
+    } else if !row.anchor.commit_sha.is_empty() {
+      if mr.comparison_state != "current" {
+        Checking
+      } else {
+        Current
+      }
+    } else if !remap_checked {
+      Checking
+    } else {
+      match mapped_by_id.get(row.id) {
+        Some(mapped) => Moved(mapped)
+        None => Outdated
+      }
+    }
+    {
+      id: row.id,
+      version: row.version,
+      anchor: row.anchor,
+      body: row.body,
+      position,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }
   })
 }
 

@@ -96,7 +96,7 @@ pub async fn list_merge_requests(@database.Database, @repository.RepositoryScope
 
 pub async fn list_merge_requests_with_counts(@database.Database, @repository.RepositoryScope, String, Int64, query~ : String, author~ : Int64, reviewer~ : Int64, assignee? : Int64, target? : String, recently_updated? : Bool) -> (Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest], @hackwaly/moonhub_server/database/collaboration.MergeStatusCounts)
 
-pub async fn list_pending_merge_comments(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[PendingMergeComment]
+pub async fn list_pending_merge_comments(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, git_dir? : String) -> Array[PendingMergeComment]
 
 pub async fn managed_branch_rules(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope) -> Array[BranchRule]
 
@@ -507,11 +507,19 @@ pub(all) struct ObservedReviewRange {
   check_generation : Int64
 }
 
+pub(all) enum PendingCommentPosition {
+  Current
+  Checking
+  Moved(@model.DiffAnchor)
+  Outdated
+}
+
 pub struct PendingMergeComment {
   id : Int64
   version : Int64
   anchor : @model.DiffAnchor
   body : String
+  position : PendingCommentPosition
   created_at : String
   updated_at : String
 }
