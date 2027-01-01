@@ -49,6 +49,7 @@ pub(all) struct Options {
   mode : String
   ignore_comments : Bool
   ignore_tests : Bool
+  ignore_whitespace : Bool?
   context_lines : Int32?
 }
 
@@ -57,18 +58,29 @@ pub fn Options::new(
   mode~ : String = "lexical",
   ignore_comments~ : Bool = true,
   ignore_tests~ : Bool = true,
+  ignore_whitespace~ : Bool = false,
   context_lines~ : Int32 = DEFAULT_CONTEXT_LINES,
 ) -> Options {
   {
     mode,
     ignore_comments,
     ignore_tests,
+    ignore_whitespace: if ignore_whitespace {
+      Some(true)
+    } else {
+      None
+    },
     context_lines: if context_lines == DEFAULT_CONTEXT_LINES {
       None
     } else {
       Some(context_lines)
     },
   }
+}
+
+///|
+pub fn Options::ignores_whitespace(self : Options) -> Bool {
+  self.ignore_whitespace == Some(true)
 }
 
 ///|

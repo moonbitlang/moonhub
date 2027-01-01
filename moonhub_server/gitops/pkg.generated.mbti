@@ -47,9 +47,9 @@ pub async fn create_commit(String, tree~ : String, parents~ : Array[String], mes
 
 pub async fn default_ref(String) -> String
 
-pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String, context_lines? : Int32) -> @moonhub_diff_protocol.Options raise
+pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : String, ignore_whitespace? : String, context_lines? : Int32) -> @moonhub_diff_protocol.Options raise
 
-pub fn diff_selection(String?, String?, String?, Int64?, mode~ : String?, ignore_comments~ : String?, ignore_tests~ : String?, context_lines~ : Int64?) -> DiffSelection? raise
+pub fn diff_selection(String?, String?, String?, Int64?, mode~ : String?, ignore_comments~ : String?, ignore_tests~ : String?, ignore_whitespace? : String?, context_lines~ : Int64?) -> DiffSelection? raise
 
 pub async fn file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock
 

@@ -36,6 +36,7 @@ pub fn structured_diff_options(
     mode=req.query().get("mode").unwrap_or("lexical"),
     ignore_comments=req.query().get("ignore_comments").unwrap_or("true"),
     ignore_tests=req.query().get("ignore_tests").unwrap_or("true"),
+    ignore_whitespace=req.query().get("ignore_whitespace").unwrap_or("false"),
     context_lines=diff_context_lines(req.query().get("context_lines")),
   )
 }
@@ -61,6 +62,7 @@ pub fn diff_selection(
       "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments",
       "ignore_tests",
     ].all(key => form.get(key) == Some("")) &&
+    optional_form_value(form, "ignore_whitespace").unwrap_or("false") == "false" &&
     optional_form_value(form, "context_lines").unwrap_or(
       @diff_protocol.context_lines.to_string(),
     ) ==
@@ -82,6 +84,7 @@ pub fn diff_selection(
     mode=form.get("mode"),
     ignore_comments=form.get("ignore_comments"),
     ignore_tests=form.get("ignore_tests"),
+    ignore_whitespace=optional_form_value(form, "ignore_whitespace"),
     context_lines=form
       .get("context_lines")
       .map(value => diff_context_lines(Some(value)).to_int64()),

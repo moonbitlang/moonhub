@@ -8,7 +8,7 @@ import { mountMarkdownEditors } from "./markdown-editor";
 import { mountDraftForms } from "./page-shell";
 import HighlightWorker from "./diff-highlight.worker?worker";
 
-type Options = { mode: "lexical" | "ast" | "line"; ignore_comments: boolean; ignore_tests: boolean; context_lines?: number | null };
+type Options = { mode: "lexical" | "ast" | "line"; ignore_comments: boolean; ignore_tests: boolean; ignore_whitespace?: boolean | null; context_lines?: number | null };
 type File = { id: string; status: string; old_path: string; new_path: string; old_mode: string; new_mode: string; path_error?: string | null; additions?: number | null; deletions?: number | null; stats_status?: string };
 type DiffSummary = { total_files?: number | null; binary_files: number; additions?: string | null; deletions?: string | null };
 type Manifest = { summary?: DiffSummary | null; protocol: string; comparison_id: string; page: number; total_files?: number | null; has_more: boolean; base_sha: string; head_sha: string; files: File[] };
@@ -49,7 +49,14 @@ function unifiedRows(rows: Row[]): Row[] {
 
 function optionsURL(base: string, options: Options) {
   const url = new URL(base, location.href);
-  for (const [key, value] of Object.entries(options)) { if (value != null) url.searchParams.set(key, String(value)); }
+  url.searchParams.delete("ignore_whitespace");
+  for (const [key, value] of Object.entries(options)) {
+    if (key === "ignore_whitespace") {
+      if (value) url.searchParams.set(key, "true");
+    } else if (value != null) {
+      url.searchParams.set(key, String(value));
+    }
+  }
   return url;
 }
 
@@ -417,6 +424,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
   const [completed, setCompleted] = useState<{ request: typeof request; result?: FileResult; error?: string } | undefined>(() => {
     if (initial && (initial.document || initial.error) && page === loader.manifest.page && initial.options.mode === loader.options.mode &&
       initial.options.ignore_comments === loader.options.ignore_comments && initial.options.ignore_tests === loader.options.ignore_tests &&
+      Boolean(initial.options.ignore_whitespace) === Boolean(loader.options.ignore_whitespace) &&
       (initial.options.context_lines ?? defaultContextLines()) === context) {
       return { request, result: initial };
     }
@@ -539,7 +547,7 @@ function FileView({ navigation, file, loader, initial, unified, wrap, select, th
     data-ready={ready || undefined} data-mode={result?.options.mode} data-document-id={result?.document_id}>
     <summary className="sr-only">{fileSide ? file.new_path || file.old_path : <>{file.status} · {file.old_path !== file.new_path ? `${file.old_path || "∅"} → ${file.new_path || "∅"}` : file.new_path}{file.old_mode !== file.new_mode && <small> · Mode: {file.old_mode || "∅"} → {file.new_mode || "∅"}</small>}</>}</summary>
     {!file.path_error && !result && !error && <p role="status">{open ? "Loading changes…" : "Expand to load changes"}</p>}
-    {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
+    {doc?.ignore_reason && <p className="filtered-file" data-change tabIndex={-1}>{doc.ignore_reason === "TestFile" ? "Test changes are hidden. Turn off “Ignore tests” to show them." : doc.ignore_reason === "WhitespaceOnly" ? "Only whitespace changed. Turn off “Ignore whitespace” to show formatting differences." : "Filters hide these changes. Select Line to see the original comparison."}</p>}
     {file.old_mode !== file.new_mode && !fileSide && <p className="structured-metadata" data-change tabIndex={-1}>Mode: {file.old_mode} → {file.new_mode}</p>}
     {(file.path_error || error) && <p role="alert" tabIndex={-1}>{file.path_error || error} {!file.path_error && <button onClick={retry}>Retry file</button>}</p>}
     {loading && result && <p role="status">Updating this file…</p>}
@@ -1266,7 +1274,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     const clear = () => {
       const body = form.elements.namedItem("body") as HTMLTextAreaElement | null;
       if (body?.dataset.imageUploadPending === "true") { body.dispatchEvent(new Event("markdown-upload-blocked")); return; }
-      for (const name of ["body", "path", "side", "start_line", "end_line", "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests", "context_lines"]) {
+      for (const name of ["body", "path", "side", "start_line", "end_line", "document_id", "file_id", "hunk_id", "diff_page", "mode", "ignore_comments", "ignore_tests", "ignore_whitespace", "context_lines"]) {
         const input = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null; if (input) input.value = "";
       }
       form.querySelector(".draft-notice")?.remove();
@@ -1369,7 +1377,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     if (!url.searchParams.has("page")) url.searchParams.set("page", String(manifest.page));
     if (host.dispatchEvent(new CustomEvent("moonhub:replace-view-url", { bubbles: true, cancelable: true, detail: { url: url.href } }))) {
       viewport.release();
-      setContexts(new Map()); setOptions(next); setNotice(next.mode === "line" ? "Showing Line comparison; comments and tests are included." : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}.`);
+      setContexts(new Map()); setOptions(next); setNotice(next.mode === "line" ? `Showing Line comparison; comments and tests are included${next.ignore_whitespace ? "; whitespace changes ignored" : ""}.` : `Showing ${next.mode === "lexical" ? "Token" : next.mode.toUpperCase()} comparison. Filters: comments ${next.ignore_comments ? "ignored" : "included"}, tests ${next.ignore_tests ? "ignored" : "included"}${next.ignore_whitespace ? ", whitespace ignored" : ""}.`);
     }
   };
   const navigate = (id: string, kind: "file" | "change" | "change-error") => {
@@ -1423,7 +1431,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       } else setNotice("Your draft keeps its original comparison and lines. Send or discard it before choosing another location.");
       return;
     }
-    const values = { document_id: result.document_id, file_id: result.file.id, hunk_id: hunk.id, diff_page: String(filePages.current.get(result.file.id) ?? manifest.page), mode: result.options.mode, ignore_comments: String(result.options.ignore_comments), ignore_tests: String(result.options.ignore_tests), context_lines: String(result.options.context_lines ?? defaultContextLines()), path: side === "old" ? result.file.old_path : result.file.new_path, side, start_line: String(from), end_line: String(end) };
+    const values = { document_id: result.document_id, file_id: result.file.id, hunk_id: hunk.id, diff_page: String(filePages.current.get(result.file.id) ?? manifest.page), mode: result.options.mode, ignore_comments: String(result.options.ignore_comments), ignore_tests: String(result.options.ignore_tests), ignore_whitespace: result.options.ignore_whitespace ? "true" : "", context_lines: String(result.options.context_lines ?? defaultContextLines()), path: side === "old" ? result.file.old_path : result.file.new_path, side, start_line: String(from), end_line: String(end) };
     for (const [name, value] of Object.entries(values)) { const input = field(name); if (input) input.value = value; }
     setSelection({ document: result.document_id, file: result.file.id, hunk: hunk.id, side, start, end: number });
     setComposerOpen(true);
@@ -1564,6 +1572,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       <div className="structured-toolbar-group" role="group" aria-label="Diff display">
         <label><input type="checkbox" checked={options.ignore_comments} disabled={options.mode === "line"} onChange={event => changeOptions({ ...options, ignore_comments: event.target.checked })} />Ignore comments</label>
         <label><input type="checkbox" checked={options.ignore_tests} disabled={options.mode === "line"} onChange={event => changeOptions({ ...options, ignore_tests: event.target.checked })} />Ignore tests</label>
+        <label><input type="checkbox" checked={Boolean(options.ignore_whitespace)} onChange={event => changeOptions({ ...options, ignore_whitespace: event.target.checked ? true : undefined })} />Ignore whitespace</label>
         <label><input type="checkbox" checked={wrap} onChange={event => { setWrap(event.target.checked); setNotice(event.target.checked ? "Lines wrap to fit the view." : "Lines scroll horizontally; Split sides scroll independently."); }} />Wrap lines</label>
         {hasInlineAnnotations && <label title="Toggle inline CI annotations (a)"><input ref={annotationsToggleRef} type="checkbox" aria-keyshortcuts="a" checked={allAnnotationsShown} onChange={event => toggleAllAnnotations(event.target.checked)} />Show annotations</label>}
       </div>

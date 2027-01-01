@@ -305,6 +305,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       mode=form.get("mode").unwrap_or("lexical"),
       ignore_comments=form.get("ignore_comments").unwrap_or("true"),
       ignore_tests=form.get("ignore_tests").unwrap_or("true"),
+      ignore_whitespace=form.get("ignore_whitespace").unwrap_or("false"),
       context_lines=context,
     )
     let state = form.get("viewed").unwrap_or("")
@@ -348,10 +349,15 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         headers={ "Cache-Control": "no-store" },
       )
     } else {
+      let ws = if options.ignores_whitespace() {
+        "&ignore_whitespace=true"
+      } else {
+        ""
+      }
       res.send_void(
         status=303,
         headers=@web_context.private_page_headers(
-          location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}?tab=changes\{range.query()}&commit=\{commit.unwrap_or("")}&page=\{page}&file_id=\{file_id}&mode=\{options.mode}&ignore_comments=\{options.ignore_comments.to_string()}&ignore_tests=\{options.ignore_tests.to_string()}&context_lines=\{context}#diff-code",
+          location="\{@web_ui.repo_link(scope.repo)}/merge-requests/\{mr.number}?tab=changes\{range.query()}&commit=\{commit.unwrap_or("")}&page=\{page}&file_id=\{file_id}&mode=\{options.mode}&ignore_comments=\{options.ignore_comments.to_string()}&ignore_tests=\{options.ignore_tests.to_string()}\{ws}&context_lines=\{context}#diff-code",
         ),
       )
     }
@@ -1001,7 +1007,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             target.write_string("&file_id=\{file_id}")
           }
           target.write_string(
-            "&mode=\{options.mode}&ignore_comments=\{(options.ignore_comments).to_string()}&ignore_tests=\{(options.ignore_tests).to_string()}",
+            "&mode=\{options.mode}&ignore_comments=\{(options.ignore_comments).to_string()}&ignore_tests=\{(options.ignore_tests).to_string()}\{if options.ignores_whitespace() { "&ignore_whitespace=true" } else { "" }}",
           )
           if comment is Some(comment) {
             target.write_string("&comment=\{comment}")
@@ -1229,7 +1235,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               if edit_mode == "inline" {
                 recovery_location = Some(
                   view_url +
-                  "&mode=\{options.mode}&ignore_comments=\{options.ignore_comments}&ignore_tests=\{options.ignore_tests}&context_lines=\{options.context_lines.unwrap_or(@diff_protocol.context_lines)}",
+                  "&mode=\{options.mode}&ignore_comments=\{options.ignore_comments}&ignore_tests=\{options.ignore_tests}\{if options.ignores_whitespace() { "&ignore_whitespace=true" } else { "" }}&context_lines=\{options.context_lines.unwrap_or(@diff_protocol.context_lines)}",
                 )
               }
               structured_view = Some(
@@ -2268,6 +2274,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           .get("commit")
           .map(value => "&commit=" + @web_context.url_escape_path(value))
           .unwrap_or("") +
+          (if form.get("ignore_whitespace") == Some("true") ||
+            req.query().get("ignore_whitespace") == Some("true") {
+            "&ignore_whitespace=true"
+          } else {
+            ""
+          }) +
           "&"
         } else {
           ""
