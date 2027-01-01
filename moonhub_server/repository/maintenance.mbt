@@ -6,9 +6,53 @@ priv enum MaintenanceOutcome {
 }
 
 ///|
+async fn prepare_and_pack_refs(
+  root : String,
+  repo : @domain.RepoId,
+  repository_id : @domain.RepositoryId?,
+  pack_refs_threshold : Int32,
+  force_commit_graph : Bool,
+) -> (MaintenanceOutcome, String?, @filelock.FileLock?, Bool) {
+  guard try_repository_write_lock(root, repo) is Some(write_lock) else {
+    return (Busy, None, None, false)
+  }
+  defer write_lock.close()
+  let reader_lock : @filelock.FileLock? = match repository_id {
+    Some(id) =>
+      match try_repository_reader_lock(root, id) {
+        Some(lock) => Some(lock)
+        None => return (Busy, None, None, false)
+      }
+    None => None
+  }
+  errdefer (if reader_lock is Some(lock) { lock.close() })
+  let dir = resolve_repository_dir(root, repo) catch {
+    _ => {
+      if reader_lock is Some(lock) {
+        lock.close()
+      }
+      return (Clean, None, None, false)
+    }
+  }
+  if !force_commit_graph &&
+    !@gitops.needs_browse_maintenance(dir, pack_refs_threshold~) {
+    if reader_lock is Some(lock) {
+      lock.close()
+    }
+    return (Clean, None, None, false)
+  }
+  // Only pack-refs mutates ref storage and requires the exclusive write lock.
+  // Returning releases write_lock immediately so slow repack/commit-graph work
+  // runs under reader_lock without stalling concurrent Git pushes or merges.
+  let packed = @gitops.pack_repository_refs(dir, pack_refs_threshold~)
+  (Maintained, Some(dir), reader_lock, packed)
+}
+
+///|
 async fn maintain_repository_indexes_outcome(
   root : String,
   repo : @domain.RepoId,
+  repository_id~ : @domain.RepositoryId? = None,
   pack_refs_threshold~ : Int32 = 128,
   force_commit_graph~ : Bool = false,
 ) -> MaintenanceOutcome {
@@ -18,19 +62,22 @@ async fn maintain_repository_indexes_outcome(
     !@gitops.needs_browse_maintenance(git_dir, pack_refs_threshold~) {
     return Clean
   }
-  guard try_repository_write_lock(root, repo) is Some(lock) else { return Busy }
-  defer lock.close()
-  let git_dir = resolve_repository_dir(root, repo) catch { _ => return Clean }
-  if !force_commit_graph &&
-    !@gitops.needs_browse_maintenance(git_dir, pack_refs_threshold~) {
-    return Clean
-  }
-  @gitops.maintain_browse_indexes(
-    git_dir,
-    pack_refs_threshold~,
-    force_commit_graph~,
+  let (outcome, resolved_dir, reader_lock, packed_refs) = prepare_and_pack_refs(
+    root, repo, repository_id, pack_refs_threshold, force_commit_graph,
   )
-  Maintained
+  defer (if reader_lock is Some(lock) { lock.close() })
+  guard outcome is Maintained && resolved_dir is Some(dir) else {
+    return outcome
+  }
+  let mut did_work = packed_refs
+  if @gitops.maintain_repository_objects(dir, force_commit_graph~) {
+    did_work = true
+  }
+  if did_work {
+    Maintained
+  } else {
+    Clean
+  }
 }
 
 ///|
@@ -65,7 +112,7 @@ async fn run_repository_maintenance_step(
     return (0, 0)
   }
   defer lock.close()
-  let repos = @repo_db.ready_names(pool)
+  let repos = @repo_db.ready_maintenance_targets(pool)
   let mut maintained = 0
   let mut busy = 0
   for row in repos {
@@ -73,6 +120,7 @@ async fn run_repository_maintenance_step(
     let outcome = maintain_repository_indexes_outcome(
       root,
       repo,
+      repository_id=Some(row.id),
       pack_refs_threshold~,
       force_commit_graph=false,
     ) catch {

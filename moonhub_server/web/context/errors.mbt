@@ -1,4 +1,14 @@
 ///|
+pub fn repository_busy_error(err : Error) -> String? {
+  match err {
+    @domain.ServiceUnavailable(message~) => Some(message)
+    @gitops.Failure(message~) if message == @gitops.repository_busy_message =>
+      Some(message)
+    _ => None
+  }
+}
+
+///|
 // Public errors shared by the collaboration REST and MCP transports.
 pub fn client_error(err : Error) -> (Int32, String, String)? {
   match err {

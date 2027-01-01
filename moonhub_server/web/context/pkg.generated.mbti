@@ -124,6 +124,8 @@ pub let release_service_key : @moonback.TypedKey[@releases.Service]
 
 pub fn repo_param(@moonback.Request) -> @moonhub_domain.RepoId raise @moonhub_domain.AppError
 
+pub fn repository_busy_error(Error) -> String?
+
 pub fn request_form_token(@moonback.Request, String) -> String raise @moonhub_domain.AppError
 
 pub fn request_is_https(@moonback.Request) -> Bool
