@@ -58,12 +58,15 @@ pub async fn reset_password(
     code.iter().all(ch => (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) else {
     return false
   }
+  // Hash outside the write transaction so user and password_reset row locks are
+  // never held during bcrypt work.
+  let password_hash = hash_password_async(password)
   pool.with_transaction(tx => {
     guard @queries.reset_user(tx, hash_token(code), email) is Some(reset) else {
       return false
     }
     let user_id = reset
-    let _ = @queries.change_password(tx, hash_password(password), user_id)
+    let _ = @queries.change_password(tx, password_hash, user_id)
 
     let _ = @queries.revoke_user_sessions(tx, user_id)
 

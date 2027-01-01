@@ -54,6 +54,7 @@ fn management_commands() -> Array[@argparse.Command] {
       hidden=true,
       positionals=[PositionArg("context-file"), PositionArg("phase")],
     ),
+    @argparse.Command("bcrypt-worker", hidden=true),
     @argparse.Command(
       "ssh-authorized-key",
       options=management_storage_options(),

@@ -200,6 +200,12 @@ async fn run_native_command(
           2
         }
       }
+    "bcrypt-worker" => {
+      @identity.run_bcrypt_worker() catch {
+        _ => return 1
+      }
+      0
+    }
     "runner" =>
       @runner_cli.execute_matches(options) catch {
         @runner.InvalidConfiguration(message) => {
