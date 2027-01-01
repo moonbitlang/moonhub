@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const config = process.env.MOONHUB_POSTGRES_CONFIG;
 const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
-const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101'];
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102'];
 async function main() {
   let db;
   try {

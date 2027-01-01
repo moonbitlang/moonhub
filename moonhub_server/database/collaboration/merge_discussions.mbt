@@ -603,3 +603,160 @@ pub async fn publish_remap(
   }
   true
 }
+
+///|
+pub struct PendingComment {
+  id : Int64
+  merge_request_id : Int64
+  author_id : @domain.UserId
+  version : Int64
+  anchor : @model.DiffAnchor
+  body : String
+  created_at : String
+  updated_at : String
+}
+
+///|
+fn decode_pending_comment(row : @pgclient.Row) -> PendingComment raise {
+  let anchor_text : String = row.get_name("anchor")
+  {
+    id: row.get_name("id"),
+    merge_request_id: row.get_name("merge_request_id"),
+    author_id: @ids.Id::new(row.get_name("author_id")),
+    version: row.get_name("version"),
+    anchor: @json.from_json(@json.parse(anchor_text)),
+    body: row.get_name("body"),
+    created_at: row.get_name("created_at"),
+    updated_at: row.get_name("updated_at"),
+  }
+}
+
+///|
+pub async fn list_pending_comments(
+  client : @database.Database,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+) -> Array[PendingComment] {
+  let sql =
+    // language = SQL
+    #|SELECT id, merge_request_id, author_id, version, anchor, body, created_at, updated_at
+    #|FROM merge_pending_comment
+    #|WHERE merge_request_id = $1
+    #|  AND author_id = $2
+    #|ORDER BY id ASC
+  client
+  .query_all(sql, params=[merge_id, author_id.0])
+  .map(decode_pending_comment)
+}
+
+///|
+pub async fn count_pending_comments_tx(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS count
+    #|FROM merge_pending_comment
+    #|WHERE merge_request_id = $1
+    #|  AND author_id = $2
+  tx.query_one(sql, params=[merge_id, author_id.0]).get_name("count")
+}
+
+///|
+pub async fn insert_pending_comment(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+  version : Int64,
+  anchor : @model.DiffAnchor,
+  body : String,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|INSERT INTO merge_pending_comment (merge_request_id, author_id, version, anchor, body)
+    #|VALUES ($1, $2, $3, $4, $5)
+    #|RETURNING id
+  tx
+  .query_one(sql, params=[
+    merge_id,
+    author_id.0,
+    version,
+    Json(anchor).stringify(),
+    body,
+  ])
+  .get_name("id")
+}
+
+///|
+pub async fn update_pending_comment(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+  id : Int64,
+  body : String,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_pending_comment
+    #|SET body = $4,
+    #|    updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE merge_request_id = $1
+    #|  AND author_id = $2
+    #|  AND id = $3
+  tx.execute(sql, params=[merge_id, author_id.0, id, body])
+}
+
+///|
+pub async fn delete_pending_comment(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+  id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM merge_pending_comment
+    #|WHERE merge_request_id = $1
+    #|  AND author_id = $2
+    #|  AND id = $3
+  tx.execute(sql, params=[merge_id, author_id.0, id])
+}
+
+///|
+pub async fn delete_all_pending_comments(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM merge_pending_comment
+    #|WHERE merge_request_id = $1
+    #|  AND author_id = $2
+  tx.execute(sql, params=[merge_id, author_id.0])
+}
+
+///|
+pub async fn take_pending_comments(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  author_id : @domain.UserId,
+) -> Array[PendingComment] {
+  let select_sql =
+    // language = SQL
+    #|SELECT id, merge_request_id, author_id, version, anchor, body, created_at, updated_at
+    #|FROM merge_pending_comment
+    #|WHERE merge_request_id = $1
+    #|  AND author_id = $2
+    #|ORDER BY id ASC
+    #|FOR UPDATE
+  let rows = tx
+    .query_all(select_sql, params=[merge_id, author_id.0])
+    .map(decode_pending_comment)
+  if !rows.is_empty() {
+    ignore(delete_all_pending_comments(tx, merge_id, author_id))
+  }
+  rows
+}

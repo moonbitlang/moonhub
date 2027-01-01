@@ -1621,7 +1621,11 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       <div className="workspace-toolbar-primary">
         <button type="button" ref={drawerButton} className="workspace-drawer-button secondary-button" aria-expanded={drawer} aria-controls="workspace-files" onClick={() => setDrawer(true)}>Files</button>
         {!!host.dataset.viewedUrl && <span className="workspace-progress">{Object.values(progress).filter(value => value.viewed).length} / {manifest.total_files ?? ordered.length} viewed</span>}
-        {host.dataset.viewedUrl && canReview && <button className="workspace-review-button" type="button" data-review-open>Review</button>}
+        {host.dataset.viewedUrl && canReview && (() => {
+          const pendingCount = Number(document.getElementById("mr-review-form")?.dataset.pendingReviewCount ?? "0");
+          const label = pendingCount > 0 ? `Finish review (${pendingCount})` : "Review";
+          return <button className="workspace-review-button" type="button" data-review-open>{label}</button>;
+        })()}
       </div>
     </div>
     <p role="status" className="workspace-notice">{[notice, ...hiddenViewedErrors].filter(Boolean).join(" ")}{notice.includes("discussions") && <button type="button" onClick={() => { void loadDiscussions(viewport.active); }}>Retry discussions</button>}</p>

@@ -934,11 +934,17 @@ async fn persist_review(
     guard body.length() <= 20000 else {
       raise @domain.BadRequest(message="comment is too long")
     }
-    if submission is Conversation(_) || submission is Formal(_, Comment(_)) {
+    let pending = if submission is Formal(_, _) {
+      @store.take_pending_comments(tx, mr.id, actor.id)
+    } else {
+      []
+    }
+    if submission is Conversation(_) ||
+      (submission is Formal(_, Comment(_)) && pending.is_empty()) {
       guard !body.trim().is_empty() else {
         raise @domain.BadRequest(message="comment cannot be empty")
       }
-    } else {
+    } else if !(submission is Formal(_, Comment(_))) {
       require_mutable_merge(mr)
       guard mr.status == "open" && !mr.draft else {
         raise @domain.BadRequest(
@@ -963,7 +969,35 @@ async fn persist_review(
         )
       }
     }
-    merge_activity(tx, mr, Some(actor.id), decision, body~)
+    for item in pending {
+      let id : Int64 = @store.insert_root(
+        tx,
+        mr.id,
+        actor.id,
+        item.body,
+        item.version,
+      )
+      ignore(@store.anchor(tx, item.anchor, id, mr.id))
+      if item.anchor.commit_sha.is_empty() &&
+        (
+          Some(item.anchor.base_sha) != mr.merge_base_sha ||
+          Some(item.anchor.head_sha) != mr.head_sha
+        ) {
+        @store.schedule_historical_anchor(tx, mr.id)
+      }
+      @attachments.replace_references(
+        tx,
+        mr.repository_id,
+        actor.id,
+        MergeComment(id),
+        item.body,
+      )
+    }
+    if !(submission is Formal(_, Comment(_)) &&
+      body.trim().is_empty() &&
+      !pending.is_empty()) {
+      merge_activity(tx, mr, Some(actor.id), decision, body~)
+    }
     if submission is Formal(_, Comment(_)) {
       ignore(@store.complete_review_request(tx, mr.id, actor.id))
     }

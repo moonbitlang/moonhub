@@ -65,6 +65,8 @@ try {
   }), '-p', wsBase, '-m', 'Whitespace and body edits']);
   git(['update-ref', 'refs/heads/whitespace-edit-base', wsBase]);
   git(['update-ref', 'refs/heads/whitespace-edit-head', wsHead]);
+  git(['update-ref', 'refs/heads/pending-review-base', wsBase]);
+  git(['update-ref', 'refs/heads/pending-review-head', wsHead]);
   const groupedTree = version => {
     const api = name => singleTree({ 'pkg.generated.mbti': version, [name + '.mbt']: version });
     const core = git(['mktree'], `040000 tree ${api('calc_rat')}\tcalc_rat\n040000 tree ${api('compute')}\tcompute\n`);

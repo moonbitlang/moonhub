@@ -21,6 +21,9 @@ priv enum MergeFormAction {
   DeleteComment
   RestoreComment
   EditComment
+  EditPendingComment
+  DiscardPendingComment
+  DiscardPendingReview
   DeleteSourceBranch
   EditHeader
   Retarget
@@ -1587,6 +1590,11 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         "\{detail}?tab=\{tab}\{range_query}",
       )
     }
+    let pending_comments = if contributor && tab == "changes" {
+      @collaboration.list_pending_merge_comments(pool, scope, actor, mr)
+    } else {
+      []
+    }
     res.send_html(
       render_merge_detail(
         assets,
@@ -1668,6 +1676,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         editing_comment~,
         edit_comment_body~,
         changes_query~,
+        pending_comments~,
       ),
       status=if action_error is Some(_) { error_status } else { 200 },
       headers=headers.to_immut(),
@@ -1745,6 +1754,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       "delete-comment" => Direct(DeleteComment)
       "restore-comment" => Direct(RestoreComment)
       "edit-comment" => Direct(EditComment)
+      "edit-pending-comment" => Direct(EditPendingComment)
+      "discard-pending-comment" => Direct(DiscardPendingComment)
+      "discard-pending-review" => Direct(DiscardPendingReview)
       "delete-source-branch" => Direct(DeleteSourceBranch)
       "edit-header" => Direct(EditHeader)
       "retarget" => Direct(Retarget)
@@ -1811,6 +1823,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       .map(@web_context.positive_resource_number)
     let mut reply_page = 1L
     let mut reply_id : Int64? = None
+    let mut pending_comment_id : Int64? = None
     let mut inline_error : String? = None
     let mut retargeted = false
     @collaboration.with_range_retry(() => {
@@ -1865,13 +1878,20 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       ) => {
         let mr = @collaboration.require_merge_request(pool, scope, number)
         match prepared {
-          InlineComment(prepared) => {
-            let created = @collaboration.create_prepared_merge_discussion(
-              pool, scope, actor, mr, prepared,
-            )
-            discussion = Some(created)
-            reply_id = Some(created)
-          }
+          InlineComment(prepared) =>
+            if form.get("submit_mode") == Some("pending") {
+              pending_comment_id = Some(
+                @collaboration.create_pending_merge_comment(
+                  pool, scope, actor, mr, prepared,
+                ),
+              )
+            } else {
+              let created = @collaboration.create_prepared_merge_discussion(
+                pool, scope, actor, mr, prepared,
+              )
+              discussion = Some(created)
+              reply_id = Some(created)
+            }
           Direct(Reply) => {
             guard discussion is Some(id) else {
               raise @domain.BadRequest(message="missing discussion")
@@ -2007,6 +2027,30 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               observed?,
             )
           }
+          Direct(EditPendingComment) => {
+            let id = @web_context.positive_resource_number(
+              form.get("pending_comment").unwrap_or(""),
+            )
+            @collaboration.edit_pending_merge_comment(
+              pool,
+              scope,
+              actor,
+              mr,
+              id,
+              form.get("body").unwrap_or(""),
+            )
+            pending_comment_id = Some(id)
+          }
+          Direct(DiscardPendingComment) => {
+            let id = @web_context.positive_resource_number(
+              form.get("pending_comment").unwrap_or(""),
+            )
+            @collaboration.discard_pending_merge_comment(
+              pool, scope, actor, mr, id,
+            )
+          }
+          Direct(DiscardPendingReview) =>
+            @collaboration.discard_pending_merge_review(pool, scope, actor, mr)
           Direct(EditBody) =>
             @collaboration.edit_merge_request(
               pool,
@@ -2455,6 +2499,25 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           "?\{view}discussion=\{id}&discussion_page=\{reply_page}&comment=\{reply}#comment-\{reply}"
         } else {
           "?\{view}discussion=\{id}#discussion-\{id}"
+        }
+      } else if pending_comment_id is Some(_) ||
+        action
+        is Direct(
+          EditPendingComment
+          | DiscardPendingComment
+          | DiscardPendingReview,
+        ) {
+        let query = "?tab=changes" +
+          preserved_range(req.query()) +
+          req
+          .query()
+          .get("commit")
+          .map(value => "&commit=" + @web_context.url_escape_path(value))
+          .unwrap_or("") +
+          form_or_query_diff_query(req, form)
+        match pending_comment_id {
+          Some(id) => "\{query}#pending-comment-\{id}"
+          None => "\{query}#pending-review"
         }
       } else if action is Direct(ApproveChecks) {
         "?tab=checks\{ReviewRange::of_form(form).query()}#pr-checks"

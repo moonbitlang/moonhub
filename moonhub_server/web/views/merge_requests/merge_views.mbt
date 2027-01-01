@@ -14,6 +14,7 @@ fn render_review_composer(
   state_action~ : @moonback.Html? = None,
   recovered~ : Map[String, String] = Map([]),
   error~ : String? = None,
+  pending_comments~ : Array[@collaboration.PendingMergeComment] = [],
 ) -> @moonback.Html {
   let formal = tab == "changes" ||
     (submitted is Some(_) && recovered.contains("decision"))
@@ -38,12 +39,18 @@ fn render_review_composer(
   Html(b => {
     if contributor && (observed is Some(_) || !formal) {
       if formal {
+        let pending_count = pending_comments.length()
+        let open_label = if pending_count > 0 {
+          "Finish review (\{pending_count.to_string()})"
+        } else {
+          "Review"
+        }
         if !stale || submitted is Some(_) {
           b <+
-            "<button type=\"button\" class=\"review-fallback\" data-review-open>Review</button>"
+            "<button type=\"button\" class=\"review-fallback\" data-review-open>\{open_label}</button>"
         }
         b <+
-          "<dialog id=\"mr-review-form\" class=\"review-dialog\" aria-labelledby=\"review-dialog-title\""
+          "<dialog id=\"mr-review-form\" class=\"review-dialog\" aria-labelledby=\"review-dialog-title\" data-pending-review-count=\"\{pending_count.to_string()}\""
         if stale {
           b <+ " data-review-stale"
         }
@@ -70,7 +77,17 @@ fn render_review_composer(
       }
       if formal {
         b <+
-          "<p class=\"muted\">Reviews apply to the full pull request. Inline comments are published immediately.</p>"
+          "<p class=\"muted\">Reviews apply to the full pull request. Pending inline comments are published together with your review, or you can post single comments immediately.</p>"
+        if !pending_comments.is_empty() {
+          let count = pending_comments.length()
+          let noun = if count == 1 { "comment" } else { "comments" }
+          b <+
+            "<div class=\"pending-review-summary\"><strong>\{count.to_string()} pending inline \{noun} will be published with this review</strong><ul>"
+          for item in pending_comments {
+            b <+ "<li><code>\{pending_anchor_label(item.anchor)}</code></li>"
+          }
+          b <+ "</ul></div>"
+        }
       }
       if stale {
         b <+
@@ -688,6 +705,7 @@ fn render_merge_detail(
   editing_comment~ : Int64? = None,
   edit_comment_body~ : String? = None,
   changes_query~ : String = "",
+  pending_comments~ : Array[@collaboration.PendingMergeComment] = [],
 ) -> @moonback.Html {
   let repo = @web_ui.repo_link(scope.repo)
   let base = "\{repo}/merge-requests/\{mr.number}"
@@ -858,7 +876,7 @@ fn render_merge_detail(
       }
       if tab == "changes" {
         b <+
-          "\{render_review_composer(base, csrf, mr, user, revision, range, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None })}"
+          "\{render_review_composer(base, csrf, mr, user, revision, range, contributor, allow_self_approval, busy, tab, review_body, recovered=edit_values, error=if review_body is Some(_) { action_error } else { None }, pending_comments~)}"
       }
       if tab == "discussion" {
         b <+
@@ -928,6 +946,10 @@ fn render_merge_detail(
           b <+ "</nav>"
         }
         if tab == "changes" {
+          if contributor && !pending_comments.is_empty() {
+            b <+
+              "\{render_pending_review_panel(scope.repo, base, csrf, pending_comments, inline_view_query)}"
+          }
           if !ci_annotations.is_empty() {
             b <+ "\{render_ci_diagnostics_banner(repo, ci_annotations)}"
           }

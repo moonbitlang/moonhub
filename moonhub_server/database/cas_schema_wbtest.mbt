@@ -48,12 +48,15 @@ async fn upgrade_legacy_to_version(pool : Database, target : Int64) -> Unit {
     if target >= 100L {
       install_pr_assignee_schema(tx)
     }
+    if target >= 101L {
+      install_team_review_and_webhook_schema(tx)
+    }
     ignore(tx.execute(set_version_sql, params=[target]))
   })
 }
 
 ///|
-async test "schema 101 installs team review and webhook model and upgrades schemas 89..100 cleanly" {
+async test "schema 102 installs pending review comments and upgrades schemas 89..101 cleanly" {
   let bad_oid_sql =
     // language = SQL
     #|INSERT INTO cas_object
@@ -70,7 +73,10 @@ async test "schema 101 installs team review and webhook model and upgrades schem
       _ => fail("accepted invalid sha256 oid in cas_object")
     }
   })
-  for version in [100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L, 91L, 90L, 89L] {
+  for
+    version in [
+      101L, 100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L, 92L, 91L, 90L, 89L,
+    ] {
     @db_test.with_ssh_test_db(fresh=true, legacy=true, pool => {
       upgrade_legacy_to_version(pool, version)
       assert_eq(@db_test.schema_version(pool), version)

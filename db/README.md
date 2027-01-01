@@ -1,7 +1,7 @@
 # Database initialization
 
 MoonHub uses [PostgreSQL 16 or later](postgres/README.md) with ICU and schema
-**101**. Package the entire `db/postgres` directory with the server. From the
+**102**. Package the entire `db/postgres` directory with the server. From the
 checkout root run `moon run moonhub_server -- migrate --db /path/to/postgres.json`
 or set `MOONHUB_POSTGRES_CONFIG` and omit `--db`. In the runtime image the
 command is `moonhub migrate`.
@@ -14,9 +14,15 @@ New and upgraded databases then share the same finalization sequence in
 `migrate-90-to-91.sql`, `migrate-91-to-92.sql`, `migrate-92-to-93.sql`,
 `migrate-93-to-94.sql`, `migrate-94-to-95.sql`, `migrate-95-to-96.sql`,
 `migrate-96-to-97.sql`, `migrate-97-to-98.sql`, `migrate-98-to-99.sql`,
-`migrate-99-to-100.sql` and `migrate-100-to-101.sql`. The schema marker is
-recorded in the same transaction. It can upgrade 84 through 100 or verify 101.
-All other versions are rejected. Web, SSH and ordinary commands require 101.
+`migrate-99-to-100.sql`, `migrate-100-to-101.sql` and `migrate-101-to-102.sql`.
+The schema marker is recorded in the same transaction. It can upgrade 84 through
+101 or verify 102. All other versions are rejected. Web, SSH and ordinary
+commands require 102.
+
+Schema 102 adds `merge_pending_comment` (and index `merge_pending_comment_author`)
+so pull request reviewers can save, edit, and discard private pending inline
+comments and publish them atomically when submitting a formal review. Upgrading
+directly from schema 88 through 101 does not require `--pr-ref-evidence`.
 
 Schema 101 implements RFC 0009 Phase 3: it adds nullable
 `merge_review_request.requested_via_team_id` (`REFERENCES team(id) ON DELETE SET NULL`)

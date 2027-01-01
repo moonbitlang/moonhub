@@ -275,3 +275,63 @@ body:has(.repository-shell) .inline-comment .mr-comment {
 .mr-main:has(.workspace-diff) .inline-discussions > a {
   display: none;
 }
+
+
+.pending-review-panel {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle, var(--surface));
+}
+.pending-review-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.pending-review-header p { margin: 4px 0 0; font-size: 13px; }
+.pending-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pending-review-list { display: flex; flex-direction: column; gap: 10px; }
+.pending-comment-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.pending-comment-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.pending-comment-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 8px;
+}
+.pending-comment-edit { flex: 1 1 280px; }
+.pending-comment-edit summary { cursor: pointer; font-size: 13px; }
+.badge-pending {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+.pending-review-summary {
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.pending-review-summary ul { margin: 6px 0 0 18px; padding: 0; }
