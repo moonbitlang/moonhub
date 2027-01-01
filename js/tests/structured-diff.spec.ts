@@ -872,6 +872,7 @@ test('structured diffs color supported languages and retain unknown and plain te
     ['sample.sh', ['if', '"after"', '# after comment']],
     ['sample.mbt', ['fn', '"after"', '// after comment']],
     ['sample.mbti', ['pub', '// after comment']],
+    ['sample.mbtx', ['fn', '"after"', '// after comment']],
   ] as const) {
     const file = diffFile(page, path);
     await file.scrollIntoViewIfNeeded();

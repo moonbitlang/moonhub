@@ -691,10 +691,19 @@ async function testResponsesAttachmentsAndDiffs(repoArgs, bodyFile, verifyHost) 
     await rejectResponse(['issue', 'view', '1'], { issue, activity: [], has_more: false, [key]: undefined });
   }
   await rejectResponse(['issue', 'list'], { items: [issue, {}], has_more: false });
-  const atLimit = JSON.stringify({ items: [issue], has_more: false }).padEnd(4 * 1024 * 1024);
+  const escapedIssue = (number) => ({ ...issue, number: String(number), title: `probe ${number}`, description: '\u001f'.repeat(20000) });
+  const largeIssuePage = JSON.stringify({ items: Array.from({ length: 50 }, (_, i) => escapedIssue(51 - i)), has_more: true });
+  assert.ok(Buffer.byteLength(largeIssuePage) > 4 * 1024 * 1024 && Buffer.byteLength(largeIssuePage) < 8 * 1024 * 1024);
+  const largeJson = await respond(['issue', 'list', '--page', '1'], largeIssuePage, true);
+  assert.equal(JSON.parse(largeJson.stdout).items.length, 50);
+  assert.equal(JSON.parse(largeJson.stdout).has_more, true);
+  const { description: _omittedDescription, ...issueSummary } = issue;
+  const compactList = await respond(['issue', 'list', '--page', '2'], { items: [issueSummary], has_more: false }, false);
+  assert.match(compactList.stdout, /Wasm CLI/);
+  const atLimit = JSON.stringify({ items: [issueSummary], has_more: false }).padEnd(8 * 1024 * 1024);
   const accepted = await respond(['issue', 'list'], atLimit, false);
   assert.match(accepted.stdout, /Wasm CLI/);
-  const message = 'API response exceeds the CLI limit of 4 MiB';
+  const message = 'API response exceeds the CLI limit of 8 MiB';
   for (const json of [true, false]) {
     const result = await respond(['issue', 'list'], atLimit + ' ', json, 1);
     assert.equal(result.stdout, '');

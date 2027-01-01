@@ -30,6 +30,8 @@ pub fn issue_detail(@hackwaly/moonhub_server/database/collaboration.Issue, Array
 
 pub fn issue_response(@hackwaly/moonhub_server/database/collaboration.Issue) -> @v1.IssueResponse raise
 
+pub fn issue_summary(@hackwaly/moonhub_server/database/collaboration.IssueSummary) -> @v1.IssueSummary raise
+
 pub fn job_detail(@runtime.JobRun, @environment.Definition?) -> @v1.JobDetail
 
 pub fn job_response(@runtime.JobRun) -> @v1.JobResponse

@@ -208,6 +208,8 @@ pub async fn issue_activity(@database.Database, @ids.Id[@ids.IssueTag], Bool, In
 
 pub async fn issue_merges(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueTag]) -> Array[MergeRequest]
 
+pub async fn issue_summaries(@database.Database, @ids.Id[@ids.RepositoryTag], String, Bool, @ids.Id[@ids.UserTag], String, Int64) -> Array[IssueSummary]
+
 pub async fn issues(@database.Database, @ids.Id[@ids.RepositoryTag], String, Bool, @ids.Id[@ids.UserTag], String, Int64) -> Array[Issue]
 
 pub async fn job(@database.Database, Int64) -> JobState?
@@ -679,6 +681,20 @@ pub struct IssueActivity {
   kind : String
   body : String
   created_at : String
+}
+
+pub struct IssueSummary {
+  id : @ids.Id[@ids.IssueTag]
+  number : @ids.Id[@ids.IssueNumberTag]
+  author_id : @ids.Id[@ids.UserTag]
+  author : String
+  assignee_id : @ids.Id[@ids.UserTag]?
+  assignee : String
+  title : String
+  status : String
+  edit_version : @ids.Version[@ids.IssueEditTag]
+  created_at : String
+  updated_at : String
 }
 
 pub struct Job {

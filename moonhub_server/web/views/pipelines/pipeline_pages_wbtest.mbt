@@ -138,3 +138,57 @@ test "run durations distinguish live elapsed time from missing historical finish
   assert_eq(pipeline_duration(Some(1000L), Some(62500L), 90000L, true), "1m 1s")
   assert_eq(pipeline_duration(Some(5000L), Some(1000L), 90000L, true), "0s")
 }
+
+///|
+async test "pipeline runs sidebar excludes the 51st pagination lookahead run" {
+  @test_support.with_git_test_repo((root, _) => {
+    @page_test.with_test_app(
+      pipeline_module,
+      (port, pool, sessions) => {
+        let alice = sessions.alice
+        let actor = @identity.active_user_by_name(pool, "alice")
+        let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+        ignore(
+          @test_support.workflow_commit(
+            repo.git_dir(root),
+            @test_support.single_job_workflow,
+            include_verify=true,
+          ),
+        )
+        // Oldest run (#1) belongs to verify.yml; newest 50 runs (#2..#51) belong to build.yml.
+        ignore(
+          @pipeline.create_run(
+            pool, root, actor, repo, "pipeline", ".github/workflows/verify.yml",
+          ),
+        )
+        for _ in 0..<50 {
+          ignore(
+            @pipeline.create_run(
+              pool, root, actor, repo, "pipeline", ".github/workflows/build.yml",
+            ),
+          )
+        }
+        let (page1_res, page1) = @http_test.http_get_path_with_cookie(
+          port, "/alice/demo/pipelines", alice,
+        )
+        assert_eq(page1_res.code, 200)
+        assert_true(page1.contains("Older runs"))
+        assert_true(page1.contains("/alice/demo/pipelines/51"))
+        assert_true(page1.contains("/alice/demo/pipelines/2"))
+        assert_false(page1.contains("/alice/demo/pipelines/1\""))
+        assert_true(page1.contains("workflow=.github/workflows/build.yml"))
+        assert_false(page1.contains("workflow=.github/workflows/verify.yml"))
+        let (page2_res, page2) = @http_test.http_get_path_with_cookie(
+          port, "/alice/demo/pipelines?tab=runs&page=2", alice,
+        )
+        assert_eq(page2_res.code, 200)
+        assert_true(page2.contains("Newer runs"))
+        assert_false(page2.contains("Older runs"))
+        assert_true(page2.contains("/alice/demo/pipelines/1\""))
+        assert_true(page2.contains("workflow=.github/workflows/verify.yml"))
+        assert_false(page2.contains("workflow=.github/workflows/build.yml"))
+      },
+      repo_root=root,
+    )
+  })
+}

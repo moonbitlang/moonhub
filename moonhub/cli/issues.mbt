@@ -121,12 +121,15 @@ async fn run_issue(
       Nullable(Some(contract_option(options, "assignee")))
     }
   })
+  let json = options.flags.get("json").unwrap_or(false)
   let (path, body) : (String, Json?) = match action {
-    "list" =>
+    "list" => {
+      let view = if json { "" } else { "&view=compact" }
       (
-        "\{base}/issues?status=\{escape(required(options, "status"))}&page=\{page_number(options)}",
+        "\{base}/issues?status=\{escape(required(options, "status"))}&page=\{page_number(options)}\{view}",
         None,
       )
+    }
     "view" => ("\{base}/issues/\{id}?page=\{page_number(options)}", None)
     "create" =>
       (
@@ -172,21 +175,38 @@ async fn run_issue(
     _ => raise Invalid("unsupported command")
   }
   let result = request(server, token, path, body, allow_http~)
-  let items : Array[@v1.IssueResponse] = match action {
+  let lines : Array[(@v1.IssueNumber, @v1.IssueStatus, String)] = match action {
     "list" =>
-      (decode_response(result) : @v1.PageResponse[@v1.IssueResponse]).items
-    "view" => [(decode_response(result) : @v1.IssueDetail).issue]
-    _ => [decode_response(result)]
+      if json {
+        (decode_response(result) : @v1.PageResponse[@v1.IssueResponse]).items.map(issue => {
+            (issue.number, issue.status, issue.title)
+          },
+        )
+      } else {
+        (decode_response(result) : @v1.PageResponse[@v1.IssueSummary]).items.map(issue => {
+            (issue.number, issue.status, issue.title)
+          },
+        )
+      }
+    "view" => {
+      let issue = (decode_response(result) : @v1.IssueDetail).issue
+      [(issue.number, issue.status, issue.title)]
+    }
+    _ => {
+      let issue : @v1.IssueResponse = decode_response(result)
+      [(issue.number, issue.status, issue.title)]
+    }
   }
-  if options.flags.get("json").unwrap_or(false) {
+  if json {
     println(result.stringify())
   } else {
-    for issue in items {
-      let status = match issue.status {
+    for line in lines {
+      let (number, status, title) = line
+      let status = match status {
         Open => "open"
         Closed => "closed"
       }
-      println("\{issue.number.0}\t\{status}\t\{terminal_text(issue.title)}")
+      println("\{number.0}\t\{status}\t\{terminal_text(title)}")
     }
     if action == "view" {
       println(result.stringify())

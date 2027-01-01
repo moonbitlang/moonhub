@@ -83,7 +83,9 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
     assert_true(enabled.contains("<option value=\"approved\">Approve</option>"))
     assert_false(enabled.contains("cannot approve it yourself"))
     assert_false(enabled.contains("Request changes</option>"))
-    assert_false(enabled.contains("Withdraw review</option>"))
+    assert_true(
+      enabled.contains("<option value=\"withdrawn\">Withdraw review</option>"),
+    )
     assert_eq(
       @http_test.http_post_path_with_cookie(
         port,
@@ -97,6 +99,31 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
     assert_true(approved.contains("1 approval · 1 required"))
     assert_true(approved.contains("No conflicts"))
     assert_true(approved.contains(">Ready to merge</h3>"))
+    assert_eq(
+      @http_test.http_post_path_with_cookie(
+        port,
+        detail + "/review",
+        "csrf_token=\{token}&\{posted}&decision=withdrawn&body=Rechecking",
+        bob,
+      ).0.code,
+      303,
+    )
+    let (_, withdrawn) = @http_test.http_get_path_with_cookie(port, detail, bob)
+    assert_true(withdrawn.contains("0 approvals · 1 required"))
+    assert_false(withdrawn.contains(">Ready to merge</h3>"))
+    assert_eq(
+      @http_test.http_post_path_with_cookie(
+        port,
+        detail + "/review",
+        "csrf_token=\{token}&\{posted}&decision=approved",
+        bob,
+      ).0.code,
+      303,
+    )
+    let (_, reapproved) = @http_test.http_get_path_with_cookie(
+      port, detail, bob,
+    )
+    assert_true(reapproved.contains("1 approval · 1 required"))
     assert_eq(
       @http_test.http_post_path_with_cookie(
         port,
@@ -120,15 +147,20 @@ async test "branch self approval forms enforce CSRF, manager permission and curr
     assert_false(
       disabled.contains("<option value=\"approved\">Approve</option>"),
     )
-    assert_true(disabled.contains("0 approvals · 1 required"))
-    assert_eq(
-      @http_test.http_post_path_with_cookie(
-        port,
-        detail + "/review",
-        "csrf_token=\{token}&\{posted}&decision=approved",
-        bob,
-      ).0.code,
-      403,
+    assert_false(
+      disabled.contains("<option value=\"withdrawn\">Withdraw review</option>"),
     )
+    assert_true(disabled.contains("0 approvals · 1 required"))
+    for decision in ["approved", "withdrawn"] {
+      assert_eq(
+        @http_test.http_post_path_with_cookie(
+          port,
+          detail + "/review",
+          "csrf_token=\{token}&\{posted}&decision=\{decision}",
+          bob,
+        ).0.code,
+        403,
+      )
+    }
   })
 }

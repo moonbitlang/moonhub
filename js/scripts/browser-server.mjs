@@ -157,6 +157,7 @@ try {
     'sample.sh': '# after comment\nif true; then\n  echo "after"\nfi\n',
     'sample.mbt': '// after comment\nfn greet() -> String { "after" }\n',
     'sample.mbti': '// after comment\npub fn greet_after() -> String\n',
+    'sample.mbtx': '// after comment\nfn greet_script() -> String { "after" }\n',
     'sample.unknown': '// after comment\nconst message = "after";\n',
     'sample.txt': '// after comment\nconst message = "after";\n',
     'another.js': '// after comment\nconst message = "after";\n',

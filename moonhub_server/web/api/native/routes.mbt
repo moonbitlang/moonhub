@@ -774,16 +774,40 @@ let routes_module : @moonback.Module = Module(ctx => {
       guard ["open", "closed"].contains(status) else {
         raise @domain.BadRequest(message="invalid Issue status")
       }
-      let rows = @collaboration.list_issues(
-        pool,
-        scope,
-        status,
-        @common.page(req),
-        assigned(req.query().get("assigned").unwrap_or("")),
-        actor.id,
-        req.query().get("q").unwrap_or(""),
-      )
-      @dto.page(rows, @dto.issue_response)
+      let page = @common.page(req)
+      let mine = assigned(req.query().get("assigned").unwrap_or(""))
+      let query = req.query().get("q").unwrap_or("")
+      match req.query().get("view").unwrap_or("full") {
+        "compact" =>
+          (
+            @dto.page(
+              @collaboration.list_issue_summaries(
+                pool,
+                scope,
+                status,
+                page,
+                mine,
+                actor.id,
+                query,
+              ),
+              @dto.issue_summary,
+            ) : &ToJson)
+        "full" =>
+          (
+            @dto.page(
+              @collaboration.list_issues(
+                pool,
+                scope,
+                status,
+                page,
+                mine,
+                actor.id,
+                query,
+              ),
+              @dto.issue_response,
+            ) : &ToJson)
+        _ => raise @domain.BadRequest(message="invalid Issue view")
+      }
     }),
   )
   ctx.post(

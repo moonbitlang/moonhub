@@ -1,5 +1,5 @@
 ///|
-const RESPONSE_LIMIT_MIB : Int32 = 4
+const RESPONSE_LIMIT_MIB : Int32 = 8
 
 ///|
 pub suberror CliError {

@@ -70,6 +70,8 @@ pub async fn legacy_merge_range(@database.Database, @hackwaly/moonhub_server/dat
 
 pub async fn list_issue_activity(@database.Database, @hackwaly/moonhub_server/database/collaboration.Issue, Int64, include_opened? : Bool) -> Array[@v1.IssueActivity]
 
+pub async fn list_issue_summaries(@database.Database, @repository.RepositoryScope, String, Int64, Bool, @ids.Id[@ids.UserTag], String) -> Array[@hackwaly/moonhub_server/database/collaboration.IssueSummary]
+
 pub async fn list_issues(@database.Database, @repository.RepositoryScope, String, Int64, Bool, @ids.Id[@ids.UserTag], String) -> Array[@hackwaly/moonhub_server/database/collaboration.Issue]
 
 pub async fn list_merge_activity(@database.Database, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64) -> Array[MergeActivity]
@@ -497,6 +499,8 @@ pub using @hackwaly/moonhub_server/database/collaboration {type Issue}
 pub using @v1 {type IssueActivity}
 
 pub type IssueNumber = @ids.Id[@ids.IssueNumberTag]
+
+pub using @hackwaly/moonhub_server/database/collaboration {type IssueSummary}
 
 pub using @v1 {type QueueItem as MergeQueueItem}
 

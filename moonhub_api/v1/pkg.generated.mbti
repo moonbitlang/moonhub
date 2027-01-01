@@ -714,6 +714,17 @@ pub impl @json.FromJson for IssueStatus
 pub impl @json.ToJson for IssueStatus
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct IssueSummary {
+  number : @ids.Id[@ids.IssueNumberTag]
+  title : String
+  status : IssueStatus
+  author : UserSummary
+  assignee : Nullable[UserSummary]
+  edit_version : @ids.Version[@ids.IssueEditTag]
+  updated_at : String
+}
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct IssuedRepositoryToken[T] {
   id : @ids.Id[@ids.ResourceTag]
   repository : String

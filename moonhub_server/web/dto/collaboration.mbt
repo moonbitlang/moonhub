@@ -66,6 +66,23 @@ pub fn issue_response(issue : @collaboration.Issue) -> @v1.IssueResponse raise {
 }
 
 ///|
+pub fn issue_summary(
+  issue : @collaboration.IssueSummary,
+) -> @v1.IssueSummary raise {
+  {
+    number: issue.number,
+    title: issue.title,
+    author: { id: issue.author_id, display_name: issue.author, },
+    assignee: Nullable(
+      issue.assignee_id.map(id => { id, display_name: issue.assignee, }),
+    ),
+    status: @v1.IssueStatus::parse(issue.status),
+    edit_version: issue.edit_version,
+    updated_at: timestamp(issue.updated_at),
+  }
+}
+
+///|
 pub fn check_response(
   check : @collaboration.MergeCheck,
 ) -> @v1.MergeCheck raise {

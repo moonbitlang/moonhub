@@ -1217,7 +1217,6 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
   ctx.post("/:owner/:repo/merge-requests/:number/:action", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let repo = @web_context.repo_param(req)
-    let scope = @repository.repository_scope(pool, actor, repo)
     let number = @web_context.positive_resource_number(
       @web_context.required_param(req, "number", "merge request"),
     )
@@ -1245,11 +1244,32 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       "draft" => Direct(Draft)
       _ => raise @domain.BadRequest(message="invalid merge request action")
     }
+    let scope : @repository.RepositoryScope? = Some(
+      @repository.repository_scope(pool, actor, repo),
+    ) catch {
+      @domain.NotFound(_) if action is Direct(Review | Comment) => None
+      err => raise err
+    }
     let form = @web_context.protected_form(
       req,
       "merge-requests",
       limit=@web_context.collaboration_form_limit,
     )
+    let send_revoked_review_recovery = async fn() {
+      res.send_html(
+        render_revoked_review_recovery(
+          assets,
+          actor,
+          form.get("body").unwrap_or(""),
+        ),
+        status=403,
+        headers=@web_context.private_page_headers(),
+      )
+    }
+    guard scope is Some(scope) else {
+      send_revoked_review_recovery()
+      return
+    }
     let obsolete = form.contains("version") ||
       req.query().has("version") ||
       req.query().has("activity")
@@ -1559,7 +1579,39 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           "",
           form,
           403,
-        )
+        ) catch {
+          @domain.NotFound(_) => send_revoked_review_recovery()
+          err => raise err
+        }
+        return
+      }
+      @domain.NotFound(_) as err if action is Direct(Review | Comment) => {
+        if @repository.can_access_repository(
+            pool,
+            actor,
+            scope.repo,
+            @repository.Write,
+          ) {
+          raise err
+        }
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(
+            "Your repository write access changed, so this review could not be submitted.",
+          ),
+          Some(form.get("body").unwrap_or("")),
+          None,
+          "",
+          form,
+          403,
+        ) catch {
+          @domain.NotFound(_) => send_revoked_review_recovery()
+          err => raise err
+        }
         return
       }
       @collaboration.ObservationConflict(..) | @domain.StaleVersion(_) if retargeted => {

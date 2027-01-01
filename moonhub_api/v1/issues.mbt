@@ -44,6 +44,18 @@ pub(all) struct IssueResponse {
 
 ///|
 #derive(ToJson, FromJson)
+pub(all) struct IssueSummary {
+  number : IssueNumber
+  title : String
+  status : IssueStatus
+  author : UserSummary
+  assignee : Nullable[UserSummary]
+  edit_version : IssueEditVersion
+  updated_at : String
+}
+
+///|
+#derive(ToJson, FromJson)
 pub(all) struct CreateIssue {
   title : String
   description : String?

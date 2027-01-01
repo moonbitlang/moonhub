@@ -880,3 +880,93 @@ async test "API Ready binds one workflow and activity to the latest draft compar
     )
   })
 }
+
+///|
+async test "issue list supports compact view and full multi-page escaped payloads within 8 MiB" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, _, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, alice, {
+      owner: "alice",
+      name: "demo",
+    })
+    let read = @identity.create_access_token(pool, alice, "read", "read", 1)
+    let escaped = "\u{001f}".repeat(20000)
+    for i in 1..<=51 {
+      ignore(
+        @collaboration.create_issue(
+          pool,
+          scope,
+          alice,
+          "probe \{i}",
+          escaped,
+          None,
+        ),
+      )
+    }
+    let (invalid_status, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/issues?status=open&page=1&view=bogus",
+      read,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(invalid_status, 400)
+
+    let (compact_status, compact_page1) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/issues?status=open&page=1&view=compact",
+      read,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(compact_status, 200)
+    assert_true(compact_page1.stringify().length() < 32768)
+    guard compact_page1
+      is { "items": Array(compact_items), "has_more": True, .. } else {
+      fail("expected 50 compact items with has_more=true")
+    }
+    assert_eq(compact_items.length(), 50)
+    assert_true(
+      compact_items[0]
+      is { "number": String("51"), "title": String("probe 51"), .. },
+    )
+    assert_true(compact_items[0] is Object(obj) && !obj.contains("description"))
+
+    let (full_status, full_page1) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/issues?status=open&page=1",
+      read,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(full_status, 200)
+    let full_bytes = @utf8.encode(full_page1.stringify()).length()
+    assert_true(full_bytes > 4 * 1024 * 1024 && full_bytes < 8 * 1024 * 1024)
+    guard full_page1 is { "items": Array(full_items), "has_more": True, .. } else {
+      fail("expected 50 full items with has_more=true")
+    }
+    assert_eq(full_items.length(), 50)
+    assert_true(
+      full_items[0]
+      is { "number": String("51"), "description": String(desc), .. } &&
+      desc == escaped,
+    )
+
+    let (page2_status, page2) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/issues?status=open&page=2&view=compact",
+      read,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(page2_status, 200)
+    guard page2 is { "items": Array(page2_items), "has_more": False, .. } else {
+      fail("expected final compact issue on page 2")
+    }
+    assert_eq(page2_items.length(), 1)
+    assert_true(
+      page2_items[0]
+      is { "number": String("1"), "title": String("probe 1"), .. },
+    )
+  })
+}

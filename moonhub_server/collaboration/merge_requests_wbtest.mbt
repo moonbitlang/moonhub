@@ -213,23 +213,21 @@ async test "self approval is branch scoped, opt in, and counts only while enable
         _ => fail("a different target inherited self approval")
       }
     }
-    for decision in [MergeReview::RequestChanges(""), MergeReview::Withdraw("")] {
-      try
-        submit_merge_review(
-          pool,
-          scope,
-          git_dir,
-          alice,
-          mr.number,
-          observed_range(mr),
-          decision,
-        )
-      catch {
-        @domain.Forbidden(_) => ()
-        err => raise err
-      } noraise {
-        _ => fail("author submitted a non-approval review decision")
-      }
+    try
+      submit_merge_review(
+        pool,
+        scope,
+        git_dir,
+        alice,
+        mr.number,
+        observed_range(mr),
+        MergeReview::RequestChanges(""),
+      )
+    catch {
+      @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("author submitted a changes_requested review decision")
     }
     submit_merge_review(
       pool,
@@ -243,6 +241,34 @@ async test "self approval is branch scoped, opt in, and counts only while enable
     assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
     assert_eq(merge_list_metadata(pool, scope, [mr])[mr.id].approvals, 1L)
     assert_eq(merge_blocker(pool, scope, mr, current_comparison(mr)), "")
+
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      mr.number,
+      observed_range(mr),
+      Withdraw("rechecking"),
+    )
+    assert_eq(merge_review_counts(pool, scope, mr).0, 0L)
+    assert_eq(merge_list_metadata(pool, scope, [mr])[mr.id].approvals, 0L)
+    assert_true(
+      merge_blocker(pool, scope, mr, current_comparison(mr)).contains(
+        "approval",
+      ),
+    )
+
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      alice,
+      mr.number,
+      observed_range(mr),
+      Approve(""),
+    )
+    assert_eq(merge_review_counts(pool, scope, mr).0, 1L)
 
     save_branch_rule(
       pool,
