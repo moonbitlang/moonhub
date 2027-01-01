@@ -13,7 +13,7 @@ pub(all) struct OrgSummary {
 ///|
 #derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct OrgMember {
-  user_id : ResourceId
+  user_id : UserId
   name_key : String
   display_name : String
   role : String

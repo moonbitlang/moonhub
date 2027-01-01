@@ -177,7 +177,7 @@ async test "Xet HTTP protocol achieves delta dedup, Range reconstruction, basic 
     }
     let recon_buf = Buffer(capacity=v2.length())
     for raw_term in raw_terms {
-      let term = @xet.ReconstructionTerm::from_json_value(raw_term)
+      let term : @xet.ReconstructionTerm = @json.from_json(raw_term)
       guard xorb_map.get(term.xorb_oid) is Some({ "href": String(xhref), .. }) else {
         fail("missing xorb download href")
       }

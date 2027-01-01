@@ -100,7 +100,7 @@ pub(all) struct MergeDeploymentLink {
   environment : String
   url : String
   state : String
-  job_id : ResourceId
+  job_id : JobId
   job_key : String
   run_number : RunNumber
   candidate_sha : CommitId

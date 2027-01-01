@@ -26,12 +26,14 @@ pub async fn Coordinator::write_acceptance_report(
   path_suite : String,
   raw_body : String,
 ) -> AcceptanceWriteOutcome {
-  guard @utf8.encode(raw_body).length() <= @v1.acceptance_envelope_max_bytes else {
+  guard @utf8.encode(raw_body).length() <=
+    @acceptance.acceptance_envelope_max_bytes else {
     raise LogLimit
   }
-  @v1.reject_duplicate_json_keys(raw_body) catch {
-    @v1.InvalidAcceptanceReport(msg) => raise @domain.BadRequest(message=msg)
-    @v1.AcceptanceReportTooLarge(_) => raise LogLimit
+  @acceptance.reject_duplicate_json_keys(raw_body) catch {
+    @acceptance.InvalidAcceptanceReport(msg) =>
+      raise @domain.BadRequest(message=msg)
+    @acceptance.AcceptanceReportTooLarge(_) => raise LogLimit
   }
   let parsed = @json.parse(raw_body, preserve_number_repr=true) catch {
     _ => raise @domain.BadRequest(message="invalid JSON body")
@@ -76,19 +78,22 @@ pub async fn Coordinator::write_acceptance_report(
   }
   let report_text_raw = report_json.stringify()
   let report_bytes = @utf8.encode(report_text_raw).length()
-  guard report_bytes <= @v1.acceptance_report_max_bytes else { raise LogLimit }
-  let doc = @v1.validate_acceptance_report_json(report_json) catch {
-    @v1.InvalidAcceptanceReport(msg) => raise @domain.BadRequest(message=msg)
-    @v1.AcceptanceReportTooLarge(_) => raise LogLimit
+  guard report_bytes <= @acceptance.acceptance_report_max_bytes else {
+    raise LogLimit
   }
-  guard @v1.valid_acceptance_id(path_suite) && path_suite == doc.suite else {
+  let doc = @acceptance.validate_acceptance_report_json(report_json) catch {
+    @acceptance.InvalidAcceptanceReport(msg) =>
+      raise @domain.BadRequest(message=msg)
+    @acceptance.AcceptanceReportTooLarge(_) => raise LogLimit
+  }
+  guard @acceptance.valid_acceptance_id(path_suite) && path_suite == doc.suite else {
     raise @domain.BadRequest(
       message="suite path parameter must match report.suite",
     )
   }
   self.authenticate_attempt(id, token)
   let digest = @identity.hash_token(raw_body)
-  let (summary_status, _) = @v1.evaluate_acceptance_report(doc)
+  let (summary_status, _) = @acceptance.evaluate_acceptance_report(doc)
   self.pool.with_transaction(tx => {
     @queries.lock_attempt(tx, id)
     let now = (self.clock)()
@@ -135,9 +140,9 @@ pub async fn Coordinator::write_acceptance_report(
       )
     }
     let usage = @queries.acceptance_attempt_usage(tx, id)
-    guard usage.count < @v1.acceptance_attempt_max_reports.to_int64() &&
+    guard usage.count < @acceptance.acceptance_attempt_max_reports.to_int64() &&
       usage.total_bytes + report_bytes.to_int64() <=
-      @v1.acceptance_attempt_max_bytes else {
+      @acceptance.acceptance_attempt_max_bytes else {
       raise LogLimit
     }
     let artifact_ids = doc.artifact_ids()
@@ -203,12 +208,14 @@ pub async fn Coordinator::read_acceptance_reports(
   }
   let rows = @queries.run_acceptance_reports(self.pool, run.id, attempt_id?)
   let parsed_rows : Array[
-    (@queries.RunAcceptanceReportRow, @v1.AcceptanceReportDocument),
+    (@queries.RunAcceptanceReportRow, @acceptance.AcceptanceReportDocument),
   ] = []
   let seen_artifacts : Map[Int64, Bool] = Map([])
   let all_artifact_ids : Array[Int64] = []
   for row in rows {
-    let doc = @v1.parse_and_validate_acceptance_report_json(row.payload_json) catch {
+    let doc = @acceptance.parse_and_validate_acceptance_report_json(
+      row.payload_json,
+    ) catch {
       _ => continue
     }
     for aid in doc.artifact_ids() {
@@ -234,8 +241,8 @@ pub async fn Coordinator::read_acceptance_reports(
   let items : Array[@v1.AcceptanceReportItem] = []
   for pair in parsed_rows {
     let (row, doc) = pair
-    let (summary_status, checks) = @v1.evaluate_acceptance_report(doc, resolve_evidence=raw_id => {
-      match @v1.parse_acceptance_artifact_id(raw_id) {
+    let (summary_status, checks) = @acceptance.evaluate_acceptance_report(doc, resolve_evidence=raw_id => {
+      match @acceptance.parse_acceptance_artifact_id(raw_id) {
         Some(art_id) =>
           match available_map.get(art_id) {
             Some(art_run_id) =>
@@ -253,7 +260,7 @@ pub async fn Coordinator::read_acceptance_reports(
     items.push({
       attempt_id: row.attempt_id,
       reused_from_attempt_id: row.reused_from_attempt_id,
-      job_id: @v1.ResourceId::new(row.job_id.0),
+      job_id: row.job_id,
       job_key: row.job_key,
       job_name: row.job_name.unwrap_or(row.job_key),
       job_status: row.job_status,
@@ -269,5 +276,9 @@ pub async fn Coordinator::read_acceptance_reports(
       checks,
     })
   }
-  { run_number: number, commit_sha: run.commit_sha, reports: items, }
+  {
+    run_number: number,
+    commit_sha: @v1.CommitId::parse(run.commit_sha),
+    reports: items,
+  }
 }

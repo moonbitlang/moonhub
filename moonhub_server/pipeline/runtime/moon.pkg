@@ -6,6 +6,7 @@ import {
   "hackwaly/moonhub_shared_types",
   "hackwaly/moonhub_shared_types/ids",
   "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_server/acceptance",
   "moonbitlang/core/buffer",
   "moonbitlang/core/string",
   "hackwaly/moonhub_runner_protocol/pipeline/actions",
