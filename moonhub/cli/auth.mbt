@@ -433,11 +433,7 @@ fn git_credential_helper_command(
   executable : String,
   allow_http~ : Bool,
 ) -> String {
-  let quoted = if @async.platform is Windows {
-    "\"" + executable.replace_all(old="\"", new="\\\"") + "\""
-  } else {
-    shell_argument(executable)
-  }
+  let quoted = shell_argument(executable)
   let extra = if allow_http { " --allow-http" } else { "" }
   "!\{quoted}\{extra} auth git-credential"
 }
