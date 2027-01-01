@@ -123,7 +123,7 @@ pub fn decode_term_range(
 }
 
 ///|
-pub fn ReconstructionTerm::to_json_value(self : ReconstructionTerm) -> Json {
+fn ReconstructionTerm::to_json_value(self : ReconstructionTerm) -> Json {
   let chunks_json = self.chunks.map(c => {
     (
       {
@@ -158,7 +158,7 @@ fn parse_int_field(
 }
 
 ///|
-pub fn ReconstructionTerm::from_json_value(
+fn ReconstructionTerm::from_json_value(
   value : Json,
 ) -> ReconstructionTerm raise XetCodecError {
   guard value is Object(obj) &&
@@ -196,5 +196,21 @@ pub fn ReconstructionTerm::from_json_value(
     byte_length,
     raw_length,
     chunks,
+  }
+}
+
+///|
+pub impl @json.ToJson for ReconstructionTerm with fn to_json(self) {
+  self.to_json_value()
+}
+
+///|
+pub impl @json.FromJson for ReconstructionTerm with fn from_json(value, path) {
+  ReconstructionTerm::from_json_value(value) catch {
+    InvalidHash(msg)
+    | CorruptLz4(msg)
+    | InvalidXorb(msg)
+    | ChunkDigestMismatch(msg)
+    | SizeLimitExceeded(msg) => raise @json.JsonDecodeError((path, msg))
   }
 }

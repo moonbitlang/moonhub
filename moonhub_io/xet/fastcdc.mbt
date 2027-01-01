@@ -1,11 +1,11 @@
 ///|
-pub let default_min_chunk_size : Int32 = 8192
+let default_min_chunk_size : Int32 = 8192
 
 ///|
-pub let default_avg_chunk_size : Int32 = 65536
+let default_avg_chunk_size : Int32 = 65536
 
 ///|
-pub let default_max_chunk_size : Int32 = 131072
+let default_max_chunk_size : Int32 = 131072
 
 ///|
 /// Normalized FastCDC masks for avg = 64 KiB (2^16):
@@ -99,7 +99,7 @@ pub fn fastcdc_chunk_bytes(
 /// Bounded-memory streaming Gearhash FastCDC chunker. Buffers at most
 /// `max_chunk_size` bytes while emitting deterministic chunks identical to
 /// `fastcdc_chunk_bytes`.
-pub struct FastCdcStream {
+struct FastCdcStream {
   min_size : Int32
   avg_size : Int32
   max_size : Int32

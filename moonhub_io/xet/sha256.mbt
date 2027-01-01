@@ -19,7 +19,7 @@ fn rotr32(x : UInt32, n : Int32) -> UInt32 {
 
 ///|
 /// Streaming FIPS 180-4 SHA-256 hasher (zero external dependencies, native+wasm).
-pub struct Sha256Hasher {
+struct Sha256Hasher {
   state : FixedArray[UInt32]
   block : FixedArray[Byte]
   mut block_len : Int32
@@ -162,7 +162,7 @@ pub fn Sha256Hasher::finalize_bytes(self : Sha256Hasher) -> Bytes {
 }
 
 ///|
-pub fn bytes_to_hex(bytes : BytesView) -> String {
+fn bytes_to_hex(bytes : BytesView) -> String {
   let digits = "0123456789abcdef"
   let buf = StringBuilder(capacity=bytes.length() * 2)
   for b in bytes {
@@ -174,7 +174,7 @@ pub fn bytes_to_hex(bytes : BytesView) -> String {
 }
 
 ///|
-pub fn hex_to_bytes32(hex : String) -> Bytes raise XetCodecError {
+fn hex_to_bytes32(hex : String) -> Bytes raise XetCodecError {
   guard hex.length() == 64 else {
     raise InvalidHash("expected 64-char hex SHA-256")
   }
@@ -204,7 +204,7 @@ pub fn Sha256Hasher::finalize_hex(self : Sha256Hasher) -> String {
 }
 
 ///|
-pub fn sha256_bytes(data : BytesView) -> Bytes {
+fn sha256_bytes(data : BytesView) -> Bytes {
   let hasher = Sha256Hasher::new()
   hasher.update(data)
   hasher.finalize_bytes()

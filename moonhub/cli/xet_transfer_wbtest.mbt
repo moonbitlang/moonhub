@@ -167,7 +167,7 @@ async test "moonhub xet-transfer custom transfer agent uploads deltas and recons
           "file_oid": foid,
           "total_size": total.to_double(),
           "xorbs": Json::object(xmap),
-          "terms": Json::array(terms.map(t => t.to_json_value())),
+          "terms": Json::array(terms.map(ToJson::to_json)),
         }
         return { status: 200, body: @utf8.encode(payload.stringify()), }
       }

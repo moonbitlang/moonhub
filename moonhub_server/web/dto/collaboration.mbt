@@ -119,7 +119,7 @@ pub fn merge_checks_response(
   let mapped = annotations.map(item => @v1.MergeCheckAnnotationItem::{
     workflow: item.workflow,
     run_number: @v1.RunNumber::new(item.run_number),
-    job_id: @v1.ResourceId::new(item.job_id),
+    job_id: @v1.JobId::new(item.job_id),
     job_name: item.job_name,
     step_id: item.step_id,
     file: item.file,
@@ -135,7 +135,7 @@ pub fn merge_checks_response(
     environment: item.environment,
     url: item.url,
     state: item.state,
-    job_id: @v1.ResourceId::new(item.job_id),
+    job_id: @v1.JobId::new(item.job_id),
     job_key: item.job_key,
     run_number: @v1.RunNumber::new(item.run_number),
     candidate_sha: @v1.CommitId::parse(item.candidate_sha),
