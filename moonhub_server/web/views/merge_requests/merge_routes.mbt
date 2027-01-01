@@ -394,9 +394,60 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     guard ["all", "author", "reviews"].contains(mine) else {
       raise @domain.BadRequest(message="invalid merge request filter")
     }
+    let author_filter = req
+      .query()
+      .get("author")
+      .unwrap_or("")
+      .trim()
+      .to_owned()
+    let reviewer_filter = req
+      .query()
+      .get("reviewer")
+      .unwrap_or("")
+      .trim()
+      .to_owned()
+    let target_filter = req
+      .query()
+      .get("target")
+      .unwrap_or("")
+      .trim()
+      .to_owned()
+    guard author_filter.length() <= 100 &&
+      reviewer_filter.length() <= 100 &&
+      target_filter.length() <= 255 else {
+      raise @domain.BadRequest(message="invalid merge request filter")
+    }
     let sort = req.query().get("sort").unwrap_or("newest")
     guard sort == "newest" || sort == "updated" else {
       raise @domain.BadRequest(message="invalid merge request sort")
+    }
+    let author_id = if !author_filter.is_empty() {
+      let resolved = @collaboration.resolve_merge_filter_user(
+        pool, author_filter,
+      )
+      if mine == "author" && resolved != actor.id.0 {
+        -1L
+      } else {
+        resolved
+      }
+    } else if mine == "author" {
+      actor.id.0
+    } else {
+      0L
+    }
+    let reviewer_id = if !reviewer_filter.is_empty() {
+      let resolved = @collaboration.resolve_merge_filter_user(
+        pool, reviewer_filter,
+      )
+      if mine == "reviews" && resolved != actor.id.0 {
+        -1L
+      } else {
+        resolved
+      }
+    } else if mine == "reviews" {
+      actor.id.0
+    } else {
+      0L
     }
     let (rows, counts) = @collaboration.list_merge_requests_with_counts(
       pool,
@@ -404,10 +455,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       status,
       page,
       query~,
-      author=if mine == "author" { actor.id.0 } else { 0L },
-      reviewer=if mine == "reviews" { actor.id.0 } else { 0L },
+      author=author_id,
+      reviewer=reviewer_id,
+      target=target_filter,
       recently_updated=sort == "updated",
     )
+    let filter_options = @collaboration.merge_filter_options(pool, scope)
     let clone = @repository.effective_ssh_endpoint(pool, addresses).map(endpoint => {
       endpoint.clone_url(scope.repo)
     })
@@ -432,7 +485,177 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         ),
         @identity.can_manage_team(pool, actor, scope.team_id),
         clone,
+        author_filter~,
+        reviewer_filter~,
+        target_filter~,
+        filter_options~,
       ),
+      headers=@web_context.private_page_headers(),
+    )
+  })
+  async fn load_branch_preview(
+    git_dir : String,
+    branches : Array[String],
+    target : String,
+    source : String,
+  ) -> BranchPreview {
+    if target.is_empty() || source.is_empty() || target == source {
+      return {
+        target,
+        source,
+        commit_count: 0L,
+        commits: [],
+        files_count: None,
+        diff_totals: None,
+        patch: "",
+        truncated: false,
+        error: Some(
+          "Choose different source and target branches to preview changes.",
+        ),
+      }
+    }
+    if !branches.contains(target) || !branches.contains(source) {
+      return {
+        target,
+        source,
+        commit_count: 0L,
+        commits: [],
+        files_count: None,
+        diff_totals: None,
+        patch: "",
+        truncated: false,
+        error: Some("Selected branch is unavailable."),
+      }
+    }
+    let shas = @gitops.branch_shas(git_dir, [target, source]) catch {
+      _ => Map([])
+    }
+    guard shas.get(target) is Some(target_sha) &&
+      shas.get(source) is Some(source_sha) else {
+      return {
+        target,
+        source,
+        commit_count: 0L,
+        commits: [],
+        files_count: None,
+        diff_totals: None,
+        patch: "",
+        truncated: false,
+        error: Some("Selected branch is unavailable."),
+      }
+    }
+    let revision = @gitops.compare_if_unique(
+      git_dir, source_sha, target_sha, target,
+    ) catch {
+      _ => None
+    }
+    guard revision is Some(revision) else {
+      return {
+        target,
+        source,
+        commit_count: 0L,
+        commits: [],
+        files_count: None,
+        diff_totals: None,
+        patch: "",
+        truncated: false,
+        error: Some("These branches do not share a unique common ancestor."),
+      }
+    }
+    let commit_count = @gitops.revision_commit_count(git_dir, revision) catch {
+      _ => 0L
+    }
+    let commits = @gitops.revision_commits(git_dir, revision, 1L) catch {
+      _ => []
+    }
+    let summary : @gitops.DiffSummary? = Some(
+      diff_executor.patch_summary(
+        git_dir,
+        revision.base_sha,
+        revision.source_sha,
+        object_mode=RawObjects,
+      ),
+    ) catch {
+      _ => None
+    }
+    let files_count = summary.map(s => s.total_files)
+    let diff_totals = summary.bind(s => {
+      match (s.additions, s.deletions) {
+        (Some(a), Some(d)) => Some((a, d))
+        _ => None
+      }
+    })
+    let mut truncated = false
+    let patch = try {
+      let (code, output) = @gitops.merge_git_command(
+        git_dir,
+        [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--find-renames",
+          "--unified=3",
+          "--no-color",
+          revision.base_sha,
+          revision.source_sha,
+          "--",
+        ],
+        object_mode=RawObjects,
+        stdout_only=true,
+        limit=512 * 1024,
+        limit_error=@gitops.DiffFailure("preview truncated"),
+      )
+      if code == 0 {
+        output
+      } else {
+        ""
+      }
+    } catch {
+      @gitops.DiffFailure(_) => {
+        truncated = true
+        ""
+      }
+      _ => ""
+    }
+    {
+      target,
+      source,
+      commit_count,
+      commits,
+      files_count,
+      diff_totals,
+      patch,
+      truncated,
+      error: None,
+    }
+  }
+  ctx.get("/:owner/:repo/merge-requests/preview", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let scope = @repository.repository_scope(
+      pool,
+      actor,
+      @web_context.repo_param(req),
+    )
+    @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+    let (reader, git_dir) = @repository.open_repository_read(
+      pool,
+      root,
+      Some(actor),
+      scope,
+    )
+    defer reader.close()
+    let branches = @domain.split_lines(
+      @gitops.merge_git(git_dir, [
+        "for-each-ref", "--format=%(refname:strip=2)", "--count=1000", "refs/heads/",
+      ]),
+    )
+    let target = req.query().get("target").unwrap_or("")
+    let source = req.query().get("source").unwrap_or("")
+    let preview = load_branch_preview(git_dir, branches, target, source)
+    @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+    reader.close()
+    res.send_html(
+      render_branch_preview(@web_ui.repo_link(scope.repo), preview),
       headers=@web_context.private_page_headers(),
     )
   })
@@ -457,6 +680,41 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       ]),
     )
     let default = @gitops.default_ref(git_dir)
+    let resolved_default = if branches.contains(default) {
+      default
+    } else if branches.contains("main") {
+      "main"
+    } else if branches.contains("master") {
+      "master"
+    } else {
+      branches.get(0).unwrap_or("")
+    }
+    let initial_form : Map[String, String] = {
+      "issue": req.query().get("issue").unwrap_or(""),
+    }
+    let target = match req.query().get("target") {
+      Some(value) if branches.contains(value) => {
+        initial_form.set("target", value)
+        value
+      }
+      _ => resolved_default
+    }
+    let source = match req.query().get("source") {
+      Some(value) if branches.contains(value) => {
+        initial_form.set("source", value)
+        value
+      }
+      _ =>
+        branches
+        .filter(branch => branch != target)
+        .get(0)
+        .unwrap_or(branches.get(0).unwrap_or(""))
+    }
+    let preview = if branches.length() >= 2 {
+      Some(load_branch_preview(git_dir, branches, target, source))
+    } else {
+      None
+    }
     @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
     reader.close()
     res.send_html(
@@ -467,9 +725,10 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         branches,
         default,
         @web_context.request_form_token(req, "merge-requests"),
-        { "issue": req.query().get("issue").unwrap_or("") },
+        initial_form,
         None,
         manager=@identity.can_manage_team(pool, actor, scope.team_id),
+        preview~,
       ),
       headers=@web_context.private_page_headers(),
     )
@@ -523,6 +782,18 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           ]),
         )
         let default = @gitops.default_ref(git_dir)
+        let preview = if branches.length() >= 2 {
+          Some(
+            load_branch_preview(
+              git_dir,
+              branches,
+              form.get("target").unwrap_or(default),
+              form.get("source").unwrap_or(""),
+            ),
+          )
+        } else {
+          None
+        }
         @repository.authorize_repository(
           pool,
           actor,
@@ -541,6 +812,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
             form,
             Some(message),
             manager=@identity.can_manage_team(pool, actor, scope.team_id),
+            preview~,
           ),
           status=400,
           headers=@web_context.private_page_headers(),

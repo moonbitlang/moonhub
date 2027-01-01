@@ -242,13 +242,49 @@ pub async fn list_merge_requests(
   query~ : String = "",
   author~ : Int64 = 0L,
   reviewer~ : Int64 = 0L,
+  target~ : String = "",
 ) -> Array[MergeRequest] {
   let offset = merge_list_offset(page, query)
-  @store.list_merges(pool, scope.id, status, query, author, reviewer, offset)
+  @store.list_merges(
+    pool,
+    scope.id,
+    status,
+    query,
+    author,
+    reviewer,
+    offset,
+    target~,
+  )
 }
 
 ///|
 pub type MergeStatusCounts = @store.MergeStatusCounts
+
+///|
+pub type MergeFilterUser = @store.MergeFilterUser
+
+///|
+pub type MergeFilterOptions = @store.MergeFilterOptions
+
+///|
+pub async fn merge_filter_options(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+) -> MergeFilterOptions {
+  @store.merge_filter_options(pool, scope.id)
+}
+
+///|
+pub async fn resolve_merge_filter_user(
+  pool : @database.Database,
+  name_key : String,
+) -> Int64 {
+  let trimmed = name_key.trim().to_owned()
+  if trimmed.is_empty() {
+    return 0L
+  }
+  @store.user_id_by_name_key(pool, trimmed).unwrap_or(-1L)
+}
 
 ///|
 pub async fn list_merge_requests_with_counts(
@@ -259,6 +295,7 @@ pub async fn list_merge_requests_with_counts(
   query~ : String,
   author~ : Int64,
   reviewer~ : Int64,
+  target~ : String = "",
   recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
   let offset = merge_list_offset(page, query)
@@ -270,6 +307,7 @@ pub async fn list_merge_requests_with_counts(
     author,
     reviewer,
     offset,
+    target~,
     recently_updated~,
   )
 }

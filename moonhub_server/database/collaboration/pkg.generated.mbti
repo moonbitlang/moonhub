@@ -226,9 +226,9 @@ pub async fn legacy_range(@database.Database, Int64, Int64) -> Revision?
 
 pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, String, String, String, Int64) -> Array[Discussion]
 
-pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64) -> Array[MergeRequest]
+pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String) -> Array[MergeRequest]
 
-pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, recently_updated? : Bool) -> (Array[MergeRequest], MergeStatusCounts)
+pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, recently_updated? : Bool) -> (Array[MergeRequest], MergeStatusCounts)
 
 pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
 
@@ -245,6 +245,8 @@ pub async fn mark_read(@database.Database, @ids.Id[@ids.UserTag], Int64) -> Int3
 pub async fn merge_check_history(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> Array[(String, String, Int64)]
 
 pub async fn merge_checks(@database.Database, MergeRequest) -> Array[Check]
+
+pub async fn merge_filter_options(@database.Database, @ids.Id[@ids.RepositoryTag]) -> MergeFilterOptions
 
 pub async fn merge_group(@database.DbTransaction, String, Int64) -> Int32
 
@@ -455,6 +457,8 @@ pub async fn unview_file(@database.Database, @ids.Id[@ids.UserTag], Int64, Strin
 pub async fn update_comment_body(@database.DbTransaction, String, Int64, Int64) -> Int32
 
 pub async fn updated_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue
+
+pub async fn user_id_by_name_key(@database.Database, String) -> Int64?
 
 pub async fn view_file(@database.Database, @ids.Id[@ids.UserTag], Int64, String) -> Int32
 
@@ -723,6 +727,18 @@ pub struct JobState {
   expected_edit_version : Int64
   push_current : Bool
   result_sha : String
+}
+
+pub struct MergeFilterOptions {
+  authors : Array[MergeFilterUser]
+  reviewers : Array[MergeFilterUser]
+  targets : Array[String]
+}
+
+pub struct MergeFilterUser {
+  id : Int64
+  name_key : String
+  display_name : String
 }
 
 pub(all) struct MergeRequest {

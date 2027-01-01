@@ -138,6 +138,23 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   flex: none;
   font-size: 13px;
 }
+.mr-branch-preview { margin-top: 24px; }
+.mr-preview-panel {
+  border-top: 1px solid var(--color-border);
+  padding-top: 20px;
+}
+.mr-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.mr-preview-header h2 { margin: 0; font-size: 17px; }
+.mr-preview-panel h3 { margin: 16px 0 8px; font-size: 14px; }
+.mr-preview-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.mr-preview-commits { margin: 0 0 12px; }
 
 .mr-checks h2 { font-size: 17px; }
 .mr-merge-decision {

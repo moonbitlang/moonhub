@@ -121,6 +121,7 @@ let merge_list_filters : String =
   #|        AND q.pending = TRUE
   #|    )
   #|  )
+  #|  AND ($7 = '' OR m.target_branch = $7)
 
 ///|
 let merge_list_rows_sql : String =
@@ -146,6 +147,7 @@ pub async fn list_merges(
   author : Int64,
   reviewer : Int64,
   offset : Int64,
+  target~ : String = "",
 ) -> Array[MergeRequest] {
   client
   .query_all(merge_list_newest_page_sql, params=[
@@ -155,6 +157,7 @@ pub async fn list_merges(
     reviewer,
     status,
     offset,
+    target,
   ])
   .map(MergeRequest::from_row)
 }
@@ -184,6 +187,7 @@ pub async fn list_merges_with_counts(
   author : Int64,
   reviewer : Int64,
   offset : Int64,
+  target~ : String = "",
   recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
   // A separate statement keeps the default order indexable in reusable plans.
@@ -225,6 +229,7 @@ pub async fn list_merges_with_counts(
     reviewer,
     status,
     offset,
+    target,
   ])
   let counts = rows[0]
   let merges = rows.filter_map(row => {
@@ -242,6 +247,84 @@ pub async fn list_merges_with_counts(
       closed_count: counts.get_name("closed_count"),
     },
   )
+}
+
+///|
+pub struct MergeFilterUser {
+  id : Int64
+  name_key : String
+  display_name : String
+}
+
+///|
+pub struct MergeFilterOptions {
+  authors : Array[MergeFilterUser]
+  reviewers : Array[MergeFilterUser]
+  targets : Array[String]
+}
+
+///|
+fn decode_filter_user(row : @pgclient.Row) -> MergeFilterUser raise {
+  {
+    id: row.get_name("id"),
+    name_key: row.get_name("name_key"),
+    display_name: row.get_name("display_name"),
+  }
+}
+
+///|
+pub async fn merge_filter_options(
+  client : @database.Database,
+  repository_id : @domain.RepositoryId,
+) -> MergeFilterOptions {
+  let authors_sql =
+    // language = SQL
+    #|SELECT DISTINCT u.id, u.name_key, u.display_name
+    #|FROM merge_request AS m
+    #|JOIN "user" AS u ON u.id = m.author_id
+    #|WHERE m.repository_id = $1
+    #|ORDER BY u.name_key
+  let reviewers_sql =
+    // language = SQL
+    #|SELECT DISTINCT u.id, u.name_key, u.display_name
+    #|FROM merge_review_request AS q
+    #|JOIN merge_request AS m ON m.id = q.merge_request_id
+    #|JOIN "user" AS u ON u.id = q.user_id
+    #|WHERE m.repository_id = $1
+    #|  AND q.pending = TRUE
+    #|ORDER BY u.name_key
+  let targets_sql =
+    // language = SQL
+    #|SELECT DISTINCT target_branch
+    #|FROM merge_request
+    #|WHERE repository_id = $1
+    #|ORDER BY target_branch
+  let authors = client
+    .query_all(authors_sql, params=[repository_id.0])
+    .map(decode_filter_user)
+  let reviewers = client
+    .query_all(reviewers_sql, params=[repository_id.0])
+    .map(decode_filter_user)
+  let targets = client
+    .query_all(targets_sql, params=[repository_id.0])
+    .map(row => (row.get_name("target_branch") : String))
+  { authors, reviewers, targets, }
+}
+
+///|
+pub async fn user_id_by_name_key(
+  client : @database.Database,
+  name_key : String,
+) -> Int64? {
+  let sql =
+    // language = SQL
+    #|SELECT id
+    #|FROM "user"
+    #|WHERE lower(name_key) = lower($1)
+    #|LIMIT 1
+  client
+  .query_opt(sql, params=[name_key])
+  .map(row => (row.get_name("id") : Int64))
 }
 
 ///|
