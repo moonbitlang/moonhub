@@ -1,6 +1,6 @@
 ///|
 fn valid_namespace_tab(tab : String) -> Bool {
-  ["repositories", "members", "invitations"].contains(tab)
+  ["repositories", "members", "invitations", "settings"].contains(tab)
 }
 
 ///|
@@ -62,6 +62,9 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
     }
     let can_manage = actor.is_site_admin ||
       actor_role is Some("owner" | "admin")
+    if active_tab == "settings" && !can_manage {
+      raise @domain.Forbidden(message="team admin required")
+    }
     let (members, member_count) = if active_tab == "members" {
       let rows = @identity.list_team_members(pool, team)
       (rows, rows.length().to_int64())
@@ -69,6 +72,14 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
       ([], @identity.count_team_members(pool, team))
     }
     let invitations = @identity.list_invitations(pool, team)
+    let (org_secrets, org_webhooks) = if active_tab == "settings" {
+      (
+        @runtime.list_team_secrets(pool, actor, team),
+        @webhooks.list_org_hooks(pool, actor, team),
+      )
+    } else {
+      ([], [])
+    }
     res.send_html(
       render_team_detail(
         assets,
@@ -83,12 +94,19 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
         actor_role~,
         active_tab~,
         invite_open=req.query().get("invite") == Some("1"),
+        org_secrets~,
+        org_webhooks~,
         notice=match req.query().get("notice") {
           Some("invited") => Some("Invitation created.")
           Some("revoked") => Some("Invitation revoked.")
           Some("resent") => Some("Invitation email queued.")
           Some("role-updated") => Some("Member role updated.")
           Some("member-removed") => Some("Member removed.")
+          Some("profile-updated") => Some("Organization display name updated.")
+          Some("secret-saved") => Some("Organization secret saved.")
+          Some("secret-deleted") => Some("Organization secret deleted.")
+          Some("webhook-created") => Some("Organization webhook created.")
+          Some("webhook-deleted") => Some("Organization webhook deleted.")
           _ => None
         },
       ),

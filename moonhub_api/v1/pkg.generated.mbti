@@ -280,6 +280,20 @@ pub(all) struct CreateMirror {
 pub impl WriteRequest for CreateMirror
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CreateOrg {
+  name_key : String
+  display_name : String
+}
+pub impl WriteRequest for CreateOrg
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CreateOrgInvitation {
+  recipient : String
+  role : String?
+}
+pub impl WriteRequest for CreateOrgInvitation
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct CreateOrgWebhook {
   url : String
   secret : String
@@ -1064,6 +1078,16 @@ pub impl[T : @json.FromJson] @json.FromJson for Nullable[T]
 pub impl[T : @json.ToJson] @json.ToJson for Nullable[T]
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OrgInvitation {
+  id : @ids.Id[@ids.ResourceTag]
+  name_key : String
+  display_name : String
+  email : String?
+  role : String?
+  status : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct OrgMember {
   user_id : @ids.Id[@ids.UserTag]
   name_key : String
@@ -1583,6 +1607,18 @@ pub(all) enum TreeEntryKind {
 pub fn TreeEntryKind::parse(String) -> Self raise Failure
 pub impl @json.FromJson for TreeEntryKind
 pub impl @json.ToJson for TreeEntryKind
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct UpdateOrg {
+  display_name : String
+}
+pub impl WriteRequest for UpdateOrg
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct UpdateOrgMemberRole {
+  role : String
+}
+pub impl WriteRequest for UpdateOrgMemberRole
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct UserSummary {

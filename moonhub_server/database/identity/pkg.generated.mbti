@@ -41,6 +41,10 @@ pub async fn count_team_members(@database.Database, Int64) -> Int64
 
 pub async fn count_team_owners_tx(@database.DbTransaction, Int64) -> Int64
 
+pub async fn count_team_pending_transfers_tx(@database.DbTransaction, Int64) -> Int64
+
+pub async fn count_team_repositories_tx(@database.DbTransaction, Int64) -> Int64
+
 pub async fn decide_pending_device_code(@database.DbTransaction, String, @ids.Id[@ids.UserTag]?) -> Int32
 
 pub async fn delegation_target(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, Bool, String) -> @ids.Id[@ids.RepositoryTag]?
@@ -49,7 +53,11 @@ pub async fn delete_expired_authorization_codes(@database.DbTransaction) -> Int3
 
 pub async fn delete_expired_device_codes(@database.DbTransaction) -> Int32
 
+pub async fn delete_org_team_tx(@database.DbTransaction, Int64) -> Int32
+
 pub async fn delete_team_member(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn delete_team_org_resources_tx(@database.DbTransaction, Int64) -> Unit
 
 pub async fn end_invitation_sessions(@database.DbTransaction, Int64) -> Int32
 
@@ -201,6 +209,8 @@ pub async fn set_mnemonic(@database.Database, String, Int64) -> Int32
 
 pub async fn set_time_zone(@database.DbTransaction, @ids.Id[@ids.UserTag], String) -> Int32
 
+pub async fn team_invitation_ids_tx(@database.DbTransaction, Int64) -> Array[Int64]
+
 pub async fn team_members(@database.Database, Int64) -> Array[TeamMemberSummary]
 
 pub async fn team_name(@database.DbTransaction, Int64) -> String
@@ -210,6 +220,8 @@ pub async fn team_role(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Stri
 pub async fn team_role_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> String?
 
 pub async fn update_device_code_poll(@database.DbTransaction, Int64, Int64, Int64) -> Int32
+
+pub async fn update_team_display_name(@database.DbTransaction, Int64, String) -> Int32
 
 pub async fn update_team_member_role(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String) -> Int32
 

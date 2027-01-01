@@ -8,6 +8,8 @@ import {
 // Values
 pub let namespaces_module : @moonback.Module
 
+pub let org_settings_module : @moonback.Module
+
 pub let teams_module : @moonback.Module
 
 // Errors

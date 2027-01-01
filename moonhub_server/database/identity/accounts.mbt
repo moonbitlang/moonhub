@@ -638,6 +638,96 @@ pub async fn delete_team_member(
 }
 
 ///|
+pub async fn update_team_display_name(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  display_name : String,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE team
+    #|SET
+    #|  display_name = $2,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+    #|  AND kind = 'org'
+  let params : Array[&@pgclient.ToSql] = [team_id, display_name]
+  tx.execute(sql, params~)
+}
+
+///|
+pub async fn count_team_repositories_tx(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS n
+    #|FROM repository
+    #|WHERE team_id = $1
+  tx.query_one(sql, params=[team_id]).get_name("n")
+}
+
+///|
+pub async fn count_team_pending_transfers_tx(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS n
+    #|FROM repository_transfer
+    #|WHERE target_team_id = $1
+  tx.query_one(sql, params=[team_id]).get_name("n")
+}
+
+///|
+pub async fn team_invitation_ids_tx(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Array[Int64] {
+  let sql =
+    // language = SQL
+    #|SELECT id
+    #|FROM invitation
+    #|WHERE team_id = $1
+  tx.query_all(sql, params=[team_id]).map(row => row.get_name("id"))
+}
+
+///|
+pub async fn delete_team_org_resources_tx(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Unit {
+  // Remove org webhooks before cascading team_member deletes so the
+  // team_membership trigger does not attempt to insert into team_webhook_event.
+  ignore(
+    tx.execute("DELETE FROM team_webhook WHERE team_id = $1", params=[team_id]),
+  )
+  ignore(
+    tx.execute("DELETE FROM team_webhook_event WHERE team_id = $1", params=[
+      team_id,
+    ]),
+  )
+  ignore(
+    tx.execute("DELETE FROM team_secret WHERE team_id = $1", params=[team_id]),
+  )
+}
+
+///|
+pub async fn delete_org_team_tx(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM team
+    #|WHERE id = $1
+    #|  AND kind = 'org'
+  tx.execute(sql, params=[team_id])
+}
+
+///|
 pub async fn invitations(
   client : @database.Database,
   team_id : Int64,

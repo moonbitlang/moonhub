@@ -122,6 +122,8 @@ pub async fn repository_transfer_targets(@database.Database, @moonhub_domain.Cur
 
 pub async fn repository_write_lock(String, @moonhub_domain.RepoId) -> @filelock.FileLock
 
+pub async fn require_collaborator_manager(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> RepositoryScope
+
 pub async fn require_current_scope(@database.Database, RepositoryScope) -> Unit
 
 pub async fn require_current_scope_tx(@database.DbTransaction, RepositoryScope) -> Unit
