@@ -70,6 +70,15 @@ for (const view of ['Commit', 'Files changed']) test(`${view} keeps only review 
     return gap >= 0 && gap <= 10;
   })).toBe(true);
   await page.setViewportSize({ width: 1024, height: 720 });
+  await expect.poll(() => toolbar.evaluate(node => {
+    const host = node.closest<HTMLElement>('moonhub-structured-diff');
+    if (!host) return false;
+    const measured = Number.parseFloat(getComputedStyle(host).getPropertyValue('--workspace-toolbar-height'));
+    return Math.abs(measured - node.getBoundingClientRect().height) <= 1;
+  })).toBe(true);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await page.mouse.move(500, 360);
+  await page.mouse.wheel(0, 1);
   await line.evaluate(node => node.scrollIntoView({ block: 'start' }));
   await expectBelowHeader(line);
   await page.evaluate(() => window.scrollTo(0, 0));

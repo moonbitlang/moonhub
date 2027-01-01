@@ -1000,14 +1000,17 @@ async test "merge queue and merge group workflow workers batch-merge promptly wi
     _,
   ) => {
     @async.with_task_group(group => {
+      // Use a long idle wait so any missed wakeup deterministically times out,
+      // while normal prompt handoffs have ample headroom for parallel CI load.
       @collaboration.start_merge_worker(
         pool,
         root,
         group,
         on_queue_group=wake_ref_event_worker,
+        idle_wait_ms=10_000,
       )
-      start_ref_event_worker(pool, root, group)
-      @async.with_timeout(900, () => {
+      start_ref_event_worker(pool, root, group, idle_wait_ms=10_000)
+      @async.with_timeout(5_000, () => {
         for ;; {
           if @collaboration.require_merge_request(pool, scope, first.number).status ==
             "merged" &&

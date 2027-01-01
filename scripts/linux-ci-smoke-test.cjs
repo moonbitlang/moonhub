@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const {createRunnerFixture, runWithConcurrency} = require('./linux-ci-smoke.cjs');
+const {createRunnerFixture, runWithConcurrency, serviceHealthOptions} = require('./linux-ci-smoke.cjs');
 
 for (const cancel of [false, true]) {
   test(`Linux CI fixture keeps valid leases across clock ticks (${cancel ? 'cancellation' : 'execution'})`, async t => {
@@ -253,4 +253,19 @@ test('Linux CI container fixture awaits async cleanup without blocking concurren
   const source = fs.readFileSync(path.join(__dirname, 'linux-ci-smoke.cjs'), 'utf8');
   assert.doesNotMatch(source, /\bexecFileSync\b|\bexecSync\b|\bspawnSync\b/,
     'linux-ci-smoke.cjs must not block the shared event loop with synchronous subprocess calls');
+});
+
+test('Linux CI service health options keep startup fast-failing and give postgres startup headroom', () => {
+  assert.deepEqual(serviceHealthOptions('startup'), [
+    '--health-cmd', 'false',
+    '--health-interval', '1s',
+    '--health-retries', '1',
+    '--health-timeout', '1s',
+  ]);
+  for (const mode of ['success', 'failure', 'cancel', 'timeout']) {
+    const opts = serviceHealthOptions(mode);
+    assert.equal(opts[opts.indexOf('--health-cmd') + 1], 'pg_isready -U postgres');
+    assert.ok(opts.includes('--health-start-period'), `${mode} must include --health-start-period`);
+    assert.ok(Number(opts[opts.indexOf('--health-retries') + 1]) >= 5);
+  }
 });

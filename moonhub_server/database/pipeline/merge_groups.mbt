@@ -148,9 +148,9 @@ pub async fn wake_queue_entry(
 
 ///|
 pub async fn fail_group(
-  client : @database.Database,
+  tx : @database.DbTransaction,
   message : String,
   id : Int64,
 ) -> Int32 {
-  client.execute(update_merge_queue_group_sql, params=[message, id])
+  tx.execute(update_merge_queue_group_sql, params=[message, id])
 }

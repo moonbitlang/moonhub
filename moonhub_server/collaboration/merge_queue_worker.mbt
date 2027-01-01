@@ -938,24 +938,34 @@ async fn run_next_merge_queue_step(
   } else {
     Busy
   }
-  guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
-    return busy_or_clean
+  let mut queued_group = false
+  let step : MergeJobStep = {
+    guard @repository.try_repository_work_lock(root, scope.id) is Some(work) else {
+      return busy_or_clean
+    }
+    defer work.close()
+    guard @repository.try_repository_reader_lock(root, scope.id)
+      is Some(lifetime) else {
+      return busy_or_clean
+    }
+    defer lifetime.close()
+    guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
+      return busy_or_clean
+    }
+    defer lock.close()
+    ignore(@store.defer_queue(pool, scope.id, branch))
+    @repository.require_current_scope(pool, scope)
+    let dir = @repository.resolve_repository_dir(root, scope.repo)
+    @repository.recover_ref_events_locked(pool, scope, dir)
+    process_merge_queue(pool, scope, dir, branch, on_queue_group=() => {
+      queued_group = true
+    })
+    Processed
   }
-  defer work.close()
-  guard @repository.try_repository_reader_lock(root, scope.id) is Some(lifetime) else {
-    return busy_or_clean
+  if queued_group {
+    on_queue_group()
   }
-  defer lifetime.close()
-  guard @repository.try_repository_write_lock(root, scope.repo) is Some(lock) else {
-    return busy_or_clean
-  }
-  defer lock.close()
-  ignore(@store.defer_queue(pool, scope.id, branch))
-  @repository.require_current_scope(pool, scope)
-  let dir = @repository.resolve_repository_dir(root, scope.repo)
-  @repository.recover_ref_events_locked(pool, scope, dir)
-  process_merge_queue(pool, scope, dir, branch, on_queue_group~)
-  Processed
+  step
 }
 
 ///|

@@ -1152,11 +1152,14 @@ async test "start_merge_worker and comparison worker wake promptly on merge and 
       pool, scope, git_dir, alice, "Peer recompare", "", "peer", "master", false,
     )
     @async.with_task_group(group => {
-      start_merge_worker(pool, root, group)
-      start_merge_comparison_worker(pool, root, group, request_run_cancellation=(
-        _,
-        _,
-      ) => ())
+      start_merge_worker(pool, root, group, idle_wait_ms=10_000)
+      start_merge_comparison_worker(
+        pool,
+        root,
+        group,
+        request_run_cancellation=(_, _) => (),
+        idle_wait_ms=10_000,
+      )
       @async.sleep(30)
       enqueue_merge(
         pool,
@@ -1166,7 +1169,7 @@ async test "start_merge_worker and comparison worker wake promptly on merge and 
         first.number,
         observed_merge(first),
       )
-      wait_until(700, () => {
+      wait_until(5_000, () => {
         let merged = require_merge_request(pool, scope, first.number)
         merged.status == "merged" &&
         require_merge_request(pool, scope, peer.number).target_sha ==
@@ -1192,7 +1195,7 @@ async test "start_merge_worker and comparison worker wake promptly on merge and 
         )
         @async.sleep(50)
       }
-      wait_until(500, () => {
+      wait_until(5_000, () => {
         require_merge_request(pool, scope, busy.number).status == "merged"
       })
     })
@@ -1212,10 +1215,10 @@ async test "start_merge_worker wakes immediately when enqueue_merge commits" {
       pool, scope, git_dir, alice, "Wake merge worker", "", "wake", "master", false,
     )
     @async.with_task_group(group => {
-      start_merge_worker(pool, root, group)
+      start_merge_worker(pool, root, group, idle_wait_ms=10_000)
       @async.sleep(30)
       enqueue_merge(pool, scope, git_dir, alice, mr.number, observed_merge(mr))
-      @async.with_timeout(700, () => {
+      @async.with_timeout(5_000, () => {
         for ;; {
           if require_merge_request(pool, scope, mr.number).status == "merged" {
             break

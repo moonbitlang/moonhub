@@ -315,8 +315,12 @@ priv struct ComparisonSchedule {
 }
 
 ///|
-fn ComparisonSchedule::wait_ms(self : ComparisonSchedule, now : Int64) -> Int32 {
-  let mut wait = 1000L
+fn ComparisonSchedule::wait_ms(
+  self : ComparisonSchedule,
+  now : Int64,
+  idle_wait_ms~ : Int32 = 1000,
+) -> Int32 {
+  let mut wait = idle_wait_ms.to_int64()
   for retry in self.retries.values() {
     wait = wait.min(retry.deadline - now)
   }
@@ -414,6 +418,7 @@ pub fn start_merge_comparison_worker(
   root : String,
   group : @async.TaskGroup[Unit],
   request_run_cancellation~ : async (@database.DbTransaction, Int64) -> Unit,
+  idle_wait_ms~ : Int32 = 1000,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {
@@ -446,7 +451,7 @@ pub fn start_merge_comparison_worker(
         }
       }
       if !processed && seen == merge_comparison_generation.val {
-        let wait_ms = schedule.wait_ms(@async.now())
+        let wait_ms = schedule.wait_ms(@async.now(), idle_wait_ms~)
         if wait_ms > 0 {
           ignore(
             @async.with_timeout_opt(wait_ms, () => merge_comparison_cond.wait()),
