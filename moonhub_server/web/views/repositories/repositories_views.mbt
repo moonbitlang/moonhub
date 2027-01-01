@@ -36,7 +36,10 @@ fn render_repository_form(
       }
       if importing && !import_available {
         b <+
-          "<p class=\"flash-error\" role=\"status\">SSH imports are not configured for this namespace.</p>"
+          "<p class=\"flash-error\" role=\"status\">SSH imports are not configured for this namespace. <a href=\"/\{team.name_key}/-/repositories/import/setup\">Configure SSH import</a></p>"
+      } else if importing {
+        b <+
+          "<p class=\"muted\">Need to view your import key, rotate credentials, or trust another source host? <a href=\"/\{team.name_key}/-/repositories/import/setup\">Manage SSH import setup</a>.</p>"
       }
       b <+
         "<form class=\"form-stack\" method=\"post\" action=\"\{action}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><div class=\"field\"><span>Owner</span><strong>\{team.name_key}</strong><span class=\"muted\">\{team.display_name}</span></div><div class=\"field\"><label for=\"repository-name\"><span>Repository name</span></label><div class=\"repository-name-field\"><span class=\"path muted\">\{team.name_key}/</span><input id=\"repository-name\" name=\"name\" value=\"\{name}\" maxlength=\"100\" autocomplete=\"off\" required></div></div><div class=\"field\"><label for=\"repository-visibility\"><span>Visibility</span></label><select id=\"repository-visibility\" name=\"visibility\">"

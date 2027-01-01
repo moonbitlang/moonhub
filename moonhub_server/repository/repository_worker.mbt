@@ -124,6 +124,7 @@ async fn provision_repository(
   job : RepositoryJob,
   stage : String,
   addresses : SshAddressConfig,
+  mirror_config : MirrorConfig,
 ) -> Unit {
   let actor = repository_job_actor(pool, job)
   guard @identity.get_team_by_name_key(pool, job.repo.owner) is Some(team) else {
@@ -163,16 +164,57 @@ async fn provision_repository(
         environment,
       )
     } else {
-      guard config is Some(config) else {
-        raise @domain.BadRequest(message="SSH imports are not configured")
-      }
       let source = source.unwrap()
-      let credentials = team_import_credentials(config, job.repo.owner)
-      authorize_import_source(credentials, source)
-      environment["GIT_SSH"] = config.ssh_wrapper
-      environment["GIT_SSH_VARIANT"] = "ssh"
-      environment["MOONHUB_IMPORT_IDENTITY"] = credentials.identity
-      environment["MOONHUB_IMPORT_KNOWN_HOSTS"] = credentials.known_hosts
+      let transport = resolve_worker_import_transport(
+        pool,
+        config,
+        mirror_config,
+        team.id,
+        job.repo.owner,
+        source,
+      )
+      let temp_dirs : Array[String] = []
+      defer (for dir in temp_dirs {
+        @fs.rmdir(dir, recursive=true) catch {
+          _ => ()
+        }
+      })
+      match transport {
+        SelfService(private_key~, known_hosts~, connect_host~) => {
+          let cred_dir = stage + ".ssh"
+          @fs.mkdir(cred_dir, permission=0o700)
+          temp_dirs.push(cred_dir)
+          let identity_path = cred_dir + "/moonhub-import-identity"
+          @fs.write_file(
+            identity_path,
+            private_key,
+            create_mode=@fs.CreateNew,
+            permission=0o600,
+          )
+          let hosts_path = cred_dir + "/moonhub-import-known-hosts"
+          @fs.write_file(
+            hosts_path,
+            known_hosts,
+            create_mode=@fs.CreateNew,
+            permission=0o600,
+          )
+          environment["GIT_SSH_COMMAND"] = mirror_config.ssh_command
+          environment["GIT_SSH_VARIANT"] = "ssh"
+          environment["MOONHUB_MIRROR_HOST_ADDR"] = connect_host
+          environment["MOONHUB_MIRROR_HOST_ALIAS"] = source.host
+          environment["MOONHUB_MIRROR_IDENTITY"] = identity_path
+          environment["MOONHUB_MIRROR_KNOWN_HOSTS"] = hosts_path
+        }
+        DeploymentManaged(credentials) => {
+          guard config is Some(config) else {
+            raise @domain.BadRequest(message="SSH imports are not configured")
+          }
+          environment["GIT_SSH"] = config.ssh_wrapper
+          environment["GIT_SSH_VARIANT"] = "ssh"
+          environment["MOONHUB_IMPORT_IDENTITY"] = credentials.identity
+          environment["MOONHUB_IMPORT_KNOWN_HOSTS"] = credentials.known_hosts
+        }
+      }
       run_repository_command(
         [
           "-c",
@@ -270,6 +312,7 @@ pub async fn run_next_repository_job(
   root : String,
   config : RepoImportConfig?,
   addresses~ : SshAddressConfig = no_ssh_address_config,
+  mirror_config~ : MirrorConfig = default_mirror_config,
 ) -> Bool {
   let exists = @repo_db.has_jobs(pool)
   guard exists is Some(_) else { return false }
@@ -317,6 +360,7 @@ pub async fn run_next_repository_job(
           { ..job, stage_token: token, },
           stage,
           addresses,
+          mirror_config,
         )
       },
       error=@domain.BadRequest(message="repository operation timed out"),
@@ -364,10 +408,17 @@ pub fn start_repository_worker(
   config : RepoImportConfig?,
   group : @async.TaskGroup[Unit],
   addresses~ : SshAddressConfig = no_ssh_address_config,
+  mirror_config~ : MirrorConfig = default_mirror_config,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     for ;; {
-      let processed = run_next_repository_job(pool, root, config, addresses~) catch {
+      let processed = run_next_repository_job(
+        pool,
+        root,
+        config,
+        addresses~,
+        mirror_config~,
+      ) catch {
         err => {
           println("repository worker error: \{err}")
           false

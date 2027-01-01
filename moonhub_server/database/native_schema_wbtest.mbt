@@ -1,5 +1,5 @@
 ///|
-async test "schema 104 rejects other versions and preserves native flags on reopen" {
+async test "schema 105 rejects other versions and preserves native flags on reopen" {
   let set_schema_version_sql =
     // language = SQL
     #|UPDATE moonhub_schema
@@ -59,7 +59,7 @@ async test "schema 104 rejects other versions and preserves native flags on reop
     )
     defer db.close()
     @db_test.install_legacy_schema(db)
-    for version in [80L, 81L, 82L, 83L, 105L] {
+    for version in [80L, 81L, 82L, 83L, 106L] {
       ignore(db.execute(set_schema_version_sql, params=[version]))
       try initialize_db(db) catch {
         @domain.BadRequest(message=_) => ()
@@ -139,7 +139,7 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 }
 
 ///|
-async test "schema 104 rolls back failed backfill and preserves only unambiguous historical mergers" {
+async test "schema 105 rolls back failed backfill and preserves only unambiguous historical mergers" {
   let legacy =
     // language = SQL
     #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;

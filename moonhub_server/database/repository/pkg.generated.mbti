@@ -42,6 +42,8 @@ pub async fn commit_publication(@database.DbTransaction, Int64) -> Unit
 
 pub async fn confirm_host(@database.DbTransaction, String, @ids.Id[@ids.UserTag], Int64) -> Int32
 
+pub async fn consume_namespace_ssh_import_host_check(@database.DbTransaction, Int64, String) -> NamespaceSshImportHostCheckRow?
+
 pub async fn create_mirror(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Bool, Bool, Bool, String, String) -> Int64
 
 pub async fn current_scope(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Scope?
@@ -53,6 +55,8 @@ pub async fn delete_collaborator(@database.DbTransaction, @ids.Id[@ids.Repositor
 pub async fn delete_garbage(@database.Database, Int64) -> Int32
 
 pub async fn delete_mirror(@database.DbTransaction, Int64) -> Int32
+
+pub async fn delete_namespace_ssh_import_host(@database.DbTransaction, Int64, Int64) -> Int32
 
 pub async fn delete_repository(@database.DbTransaction, Int64) -> Int32
 
@@ -89,6 +93,8 @@ pub async fn find_job(@database.Database, Int64, String) -> RepositoryJob?
 pub async fn find_key(@database.Database, Int64?) -> Unit?
 
 pub async fn find_name(@database.Database, Int64, String) -> Unit?
+
+pub async fn find_namespace_ssh_import_host(@database.Database, Int64, String, Int64) -> NamespaceSshImportHostRow?
 
 pub async fn find_pull_request_commit(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Unit?
 
@@ -133,6 +139,14 @@ pub async fn list_comparisons(@database.DbTransaction, @ids.Id[@ids.RepositoryTa
 pub async fn list_garbage(@database.Database) -> Array[Garbage]
 
 pub async fn list_mirrors(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[Mirror]
+
+pub async fn list_namespace_ssh_import_hosts(@database.Database, Int64) -> Array[NamespaceSshImportHostRow]
+
+pub async fn load_namespace_ssh_import_config(@database.Database, Int64) -> NamespaceSshImportConfigRow?
+
+pub async fn load_namespace_ssh_import_host_check(@database.Database, Int64) -> NamespaceSshImportHostCheckRow?
+
+pub async fn load_namespace_ssh_import_private_key(@database.Database, Int64) -> String?
 
 pub async fn local_id(@database.Database, String, String) -> Identifier?
 
@@ -260,9 +274,13 @@ pub async fn running_job(@database.DbReadSnapshot, Int64, Int64, String, String,
 
 pub async fn save_host_check(@database.DbTransaction, Int64, Int64, String, String, String) -> Int32
 
+pub async fn save_namespace_ssh_import_host_check(@database.DbTransaction, Int64, String, String, Int64, String, String) -> Unit
+
 pub async fn sending_email(@database.DbReadSnapshot, Int64) -> Unit?
 
 pub async fn sending_webhook(@database.DbReadSnapshot, Int64) -> Unit?
+
+pub async fn set_namespace_ssh_import_enabled(@database.DbTransaction, Int64, Bool, @ids.Id[@ids.UserTag]) -> Int32
 
 pub async fn set_push(@database.DbTransaction, Bool, @ids.Id[@ids.RepositoryTag]) -> Int32
 
@@ -291,6 +309,10 @@ pub async fn update_markdown(@database.DbTransaction, Document, String, Int64) -
 pub async fn update_mirror(@database.DbTransaction, @ids.Id[@ids.UserTag], String, String, String, Bool, Bool, Bool, String, Int64, @ids.Id[@ids.RepositoryTag], Int64) -> Identifier?
 
 pub async fn upsert_collaborator(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, @ids.Id[@ids.UserTag]) -> String
+
+pub async fn upsert_namespace_ssh_import_host(@database.DbTransaction, Int64, String, Int64, String, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn upsert_namespace_ssh_import_key(@database.DbTransaction, Int64, String, String, @ids.Id[@ids.UserTag]) -> NamespaceSshImportConfigRow
 
 pub async fn visible_names(@database.Database, @ids.Id[@ids.UserTag], String, Int64) -> Array[Name]
 
@@ -418,6 +440,33 @@ pub struct MirrorHost {
 pub struct Name {
   owner : String
   name : String
+}
+
+pub struct NamespaceSshImportConfigRow {
+  team_id : Int64
+  enabled : Bool
+  public_key : String
+  key_version : Int64
+  updated_at : String
+}
+
+pub struct NamespaceSshImportHostCheckRow {
+  team_id : Int64
+  source_url : String
+  host : String
+  port : Int64
+  challenge : String
+  host_keys : String
+  created_at : String
+}
+
+pub struct NamespaceSshImportHostRow {
+  id : Int64
+  team_id : Int64
+  host : String
+  port : Int64
+  host_keys : String
+  confirmed_at : String
 }
 
 pub struct PendingMirror {
