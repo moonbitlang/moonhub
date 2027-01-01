@@ -3,6 +3,9 @@ async fn spool_request(
   req : @moonback.Request,
   directory : String,
   service : Service,
+  chunk_timeout_ms~ : Int32 = 30000,
+  receive_timeout_ms~ : Int32 = 600000,
+  upload_timeout_ms~ : Int32 = 30000,
 ) -> String {
   let compressed = match req.headers.get("Content-Encoding") {
     None | Some("identity") => false
@@ -22,11 +25,11 @@ async fn spool_request(
   let reader = req.body.reader(no_buffer=true)
   @async.with_timeout(
     if service is ReceivePack {
-      600000
+      receive_timeout_ms
     } else {
-      30000
+      upload_timeout_ms
     },
-    () => spool_body(reader, input, limit),
+    () => spool_body(reader, input, limit, chunk_timeout_ms~),
     error=BodyTimedOut,
   )
   if compressed {
@@ -34,7 +37,7 @@ async fn spool_request(
     let file = @fs.open(input, mode=ReadOnly)
     defer file.close()
     let decoder = @gzip.Decoder(file)
-    spool_body(decoder, output, limit) catch {
+    spool_body(decoder, output, limit, chunk_timeout_ms~) catch {
       BodyTooLarge as err => raise err
       err if @async.is_being_cancelled() => raise err
       _ => raise @domain.BadRequest(message="invalid gzip Git request")
@@ -46,7 +49,12 @@ async fn spool_request(
 }
 
 ///|
-async fn spool_body(reader : &@io.Reader, path : String, limit : Int32) -> Unit {
+async fn spool_body(
+  reader : &@io.Reader,
+  path : String,
+  limit : Int32,
+  chunk_timeout_ms~ : Int32 = 30000,
+) -> Unit {
   let file = @fs.open(
     path,
     mode=WriteOnly,
@@ -56,7 +64,7 @@ async fn spool_body(reader : &@io.Reader, path : String, limit : Int32) -> Unit 
   defer file.close()
   let mut size = 0
   while @async.with_timeout(
-          30000,
+          chunk_timeout_ms,
           () => reader.read_some(max_len=65536),
           error=BodyTimedOut,
         )

@@ -51,7 +51,9 @@ fn check_source_request(
 async fn serve_source_git(
   coordinator : @runtime.Coordinator,
   root : String,
+  staging : @async.Semaphore,
   reads : @async.Semaphore,
+  config : TransferConfig,
   req : @moonback.Request,
   res : @moonback.Responder,
   advertisement : Bool,
@@ -88,65 +90,103 @@ async fn serve_source_git(
       [commit] if commit.length() == 40 => Some(commit.to_owned())
       _ => raise @domain.BadRequest(message="invalid source commit")
     }
-    guard reads.try_acquire() else { raise TransferCapacity }
-    defer reads.release()
     @async.with_timeout(
       180000,
       () => {
-        coordinator.with_source_git(root, id, token, repo, requested_commit, (
-          dir,
-          sha,
-          other_commit,
-          env,
-          recheck,
-        ) => {
-          let scratch = @fs.tmpdir(prefix="moonhub-ci-fetch-")
-          defer @async.protect_from_cancel(() => {
-            @fs.rmdir(scratch, recursive=true)
+        if advertisement {
+          guard reads.try_acquire() else { raise TransferCapacity }
+          defer reads.release()
+          coordinator.with_source_git(root, id, token, repo, requested_commit, (
+            dir,
+            _,
+            _,
+            env,
+            recheck,
+          ) => {
+            recheck()
+            @async.with_task_group(group => {
+              group.spawn_bg(no_wait=true, () => {
+                for ;; {
+                  @async.sleep(1000)
+                  recheck()
+                }
+              })
+              git_exchange(
+                UploadPack,
+                dir,
+                0,
+                None,
+                env,
+                () => {
+                  let writer = res.respond(headers={
+                    "Cache-Control": "no-store",
+                    "X-Accel-Buffering": "no",
+                    "Content-Type": "application/x-git-upload-pack-advertisement",
+                  })
+                  started = true
+                  writer
+                },
+                source_limit=67108864L,
+              )
+            })
           })
-          let input = if advertisement {
-            None
-          } else {
-            let input = spool_request(req, scratch, UploadPack)
+        } else {
+          coordinator.with_source_git(root, id, token, repo, requested_commit, (
+            dir,
+            sha,
+            other_commit,
+            env,
+            recheck,
+          ) => {
+            guard staging.try_acquire() else { raise TransferCapacity }
+            defer staging.release()
+            let scratch = @fs.tmpdir(prefix="moonhub-ci-fetch-")
+            defer @async.protect_from_cancel(() => {
+              @fs.rmdir(scratch, recursive=true)
+            })
+            let input = spool_request(
+              req,
+              scratch,
+              UploadPack,
+              chunk_timeout_ms=config.chunk_timeout_ms,
+              receive_timeout_ms=config.receive_timeout_ms,
+              upload_timeout_ms=config.upload_timeout_ms,
+            )
             check_source_request(
               @fs.read_file(input).binary(),
               sha,
               other_commit,
             )
-            Some(input)
-          }
-          recheck()
-          @async.with_task_group(group => {
-            group.spawn_bg(no_wait=true, () => {
-              for ;; {
-                @async.sleep(1000)
-                recheck()
-              }
-            })
-            git_exchange(
-              UploadPack,
-              dir,
-              0,
-              input,
-              env,
-              () => {
-                let kind = if advertisement {
-                  "advertisement"
-                } else {
-                  "result"
+            guard reads.try_acquire() else { raise TransferCapacity }
+            defer reads.release()
+            recheck()
+            @async.with_task_group(group => {
+              group.spawn_bg(no_wait=true, () => {
+                for ;; {
+                  @async.sleep(1000)
+                  recheck()
                 }
-                let writer = res.respond(headers={
-                  "Cache-Control": "no-store",
-                  "X-Accel-Buffering": "no",
-                  "Content-Type": "application/x-git-upload-pack-\{kind}",
-                })
-                started = true
-                writer
-              },
-              source_limit=67108864L,
-            )
+              })
+              git_exchange(
+                UploadPack,
+                dir,
+                0,
+                Some(input),
+                env,
+                () => {
+                  let writer = res.respond(headers={
+                    "Cache-Control": "no-store",
+                    "X-Accel-Buffering": "no",
+                    "Content-Type": "application/x-git-upload-pack-result",
+                  })
+                  started = true
+                  writer
+                },
+                source_limit=67108864L,
+              )
+            })
           })
-        })
+        }
       },
       error=BodyTimedOut,
     )
