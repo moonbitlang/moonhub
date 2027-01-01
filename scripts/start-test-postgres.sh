@@ -20,11 +20,20 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "$test_metrics" == 1 ]]; then
   options+=(-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=150000
     -c pg_stat_statements.track_utility=off -c pg_stat_statements.save=off)
 fi
+image="postgres:${TEST_POSTGRES_VERSION:-${MOONHUB_TEST_POSTGRES_VERSION:-16}}-alpine"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  for ((attempt=1; attempt<=4; attempt++)); do
+    if docker pull "$image" >&2; then break; fi
+    if ((attempt == 4)); then echo "Docker pull $image failed after 4 attempts" >&2; exit 1; fi
+    echo "Docker pull $image failed (attempt $attempt/4), retrying in 5s..." >&2
+    sleep 5
+  done
+fi
 container=$(docker run --detach --rm --publish 127.0.0.1::5432 \
   --tmpfs /tmp/pgdata-root:rw,size=2g \
   --env PGDATA=/tmp/pgdata-root/data \
   --env POSTGRES_PASSWORD=fixture-password --env POSTGRES_DB=moonhub \
-  "postgres:${TEST_POSTGRES_VERSION:-${MOONHUB_TEST_POSTGRES_VERSION:-16}}-alpine" \
+  "$image" \
   "${options[@]}")
 for ((attempt=1; attempt<=60; attempt++)); do
   if docker exec "$container" pg_isready -h 127.0.0.1 -d moonhub -U postgres >/dev/null; then break; fi
