@@ -874,6 +874,9 @@ async fn persist_review(
       }
     }
     merge_activity(tx, mr, Some(actor.id), decision, body~)
+    if submission is Formal(_, Comment(_)) {
+      ignore(@store.complete_review_request(tx, mr.id, actor.id))
+    }
   })
 }
 
