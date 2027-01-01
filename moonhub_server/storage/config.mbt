@@ -187,7 +187,7 @@ fn Location::store(
           raise InvalidConfiguration
         }
       }
-      { backend: S3, descriptor: self, node, helper, }
+      { backend: S3, descriptor: self, node, helper, pool: None, }
     }
   }
 }

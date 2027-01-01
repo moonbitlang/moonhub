@@ -2,13 +2,11 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/process",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/x/crypto",
 }
 
 supported_targets = "native"
-
-import {
-  "moonbitlang/core/env",
-} for "wbtest"

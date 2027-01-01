@@ -21,9 +21,32 @@ class NodeSha256 {
 
 const partBytes = 8 * 1024 * 1024;
 const maximumBytes = 2 * 1024 * 1024 * 1024;
+const defaultComposeConcurrency = 3;
+const maxComposeConcurrency = 6;
 const validSegment = s => typeof s === 'string' && /^[A-Za-z0-9_-]+$/.test(s);
 
-export function createStore(location, { signal, client, credentials } = {}) {
+function resolveComposeConcurrency(option) {
+  const raw = option ?? Number(process.env.MOONHUB_S3_COMPOSE_CONCURRENCY ?? defaultComposeConcurrency);
+  if (!Number.isFinite(raw)) return defaultComposeConcurrency;
+  return Math.min(maxComposeConcurrency, Math.max(1, Math.trunc(raw)));
+}
+
+function combineSignals(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([a, b]);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (a.aborted || b.aborted) {
+    controller.abort();
+    return controller.signal;
+  }
+  a.addEventListener('abort', abort, { once: true });
+  b.addEventListener('abort', abort, { once: true });
+  return controller.signal;
+}
+
+function validateLocation(location) {
   if (location?.type !== 's3' || !/^[a-z0-9.-]{3,63}$/.test(location.bucket ?? '') ||
       !/^[A-Za-z0-9-]{1,64}$/.test(location.region ?? '') ||
       !location.prefix?.split('/').every(validSegment)) throw Error('InvalidConfiguration');
@@ -34,22 +57,36 @@ export function createStore(location, { signal, client, credentials } = {}) {
       throw Error('InvalidConfiguration');
     }
   }
-  client ??= new S3Client({
+}
+
+export function createS3Client(location) {
+  validateLocation(location);
+  return new S3Client({
     region: location.region,
     endpoint: location.endpoint,
     forcePathStyle: location.force_path_style ?? false,
     maxAttempts: 3,
     requestHandler: { connectionTimeout: 5000, requestTimeout: 30000 },
   });
+}
+
+export function createStore(
+  location,
+  { signal, client, credentials, closeClient = true, composeConcurrency } = {},
+) {
+  validateLocation(location);
+  client ??= createS3Client(location);
   const Bucket = location.bucket;
-  const send = command => client.send(command, { abortSignal: signal });
+  const uploadConcurrency = resolveComposeConcurrency(composeConcurrency);
+  const send = (command, overrideSignal = signal) =>
+    client.send(command, overrideSignal ? { abortSignal: overrideSignal } : {});
   const key = value => {
     if (typeof value !== 'string' || value.length > 256 || value.split('/').length !== 2 ||
         !value.split('/').every(validSegment)) throw Error('InvalidKey');
     return `${location.prefix}/${value}`;
   };
-  const read = async (value, size) => {
-    const response = await send(new GetObjectCommand({ Bucket, Key: key(value) }));
+  const read = async (value, size, overrideSignal = signal) => {
+    const response = await send(new GetObjectCommand({ Bucket, Key: key(value) }), overrideSignal);
     if (response.ContentLength !== Number(size)) {
       response.Body?.destroy();
       throw Error('IntegrityFailure');
@@ -128,7 +165,7 @@ export function createStore(location, { signal, client, credentials } = {}) {
     return { url: `${signed.protocol}//${signed.hostname}${portPart}${signed.path}?${query.toString()}`, expires_in: ttl };
   };
   return {
-    close: () => client.destroy(),
+    close: () => { if (closeClient) client.destroy(); },
     async put(value, bytes) {
       if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 128 * 1024 * 1024) throw Error('IntegrityFailure');
       await send(new PutObjectCommand({ Bucket, Key: key(value), Body: bytes, ContentLength: bytes.length, IfNoneMatch: "*" }));
@@ -232,23 +269,69 @@ export function createStore(location, { signal, client, credentials } = {}) {
       if (exists) throw Error('PreconditionFailed');
       const { UploadId } = await send(new CreateMultipartUploadCommand({ Bucket, Key }));
       let success = false;
+      const composeAbort = new AbortController();
+      const composeSignal = combineSignals(signal, composeAbort.signal);
+      const inFlight = new Set();
+      let prefetched = null;
+      const destroyPrefetched = async () => {
+        if (!prefetched) return;
+        const pending = prefetched;
+        prefetched = null;
+        try {
+          const stream = await pending;
+          stream?.destroy?.();
+        } catch {}
+      };
       try {
         const completed = [];
         const fullHash = createHash('sha256');
-        let buffer = Buffer.allocUnsafe(partBytes), used = 0, total = 0;
-        const upload = async body => {
-          const PartNumber = completed.length + 1;
-          const response = await send(new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body: body, ContentLength: body.length }));
-          completed.push({ PartNumber, ETag: response.ETag });
+        let nextPartNumber = 1;
+        let firstUploadError = null;
+        const scheduleUpload = async body => {
+          if (firstUploadError) throw firstUploadError;
+          while (inFlight.size >= uploadConcurrency) {
+            await Promise.race(inFlight);
+            if (firstUploadError) throw firstUploadError;
+          }
+          const PartNumber = nextPartNumber++;
+          const task = (async () => {
+            const response = await send(
+              new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body: body, ContentLength: body.length }),
+              composeSignal,
+            );
+            completed[PartNumber - 1] = { PartNumber, ETag: response.ETag };
+          })().catch(err => {
+            if (!firstUploadError) {
+              firstUploadError = err;
+              composeAbort.abort();
+            }
+          });
+          inFlight.add(task);
+          task.finally(() => inFlight.delete(task));
         };
-        // Azure block sizes and order need not satisfy S3 multipart boundaries.
-        // Repack the ordered stream into bounded 8 MiB parts without a disk spool.
-        for (const part of parts) {
-          const body = await read(part.key, part.size);
+        let buffer = Buffer.allocUnsafe(partBytes), used = 0, total = 0;
+        // Repack the ordered stream into bounded 8 MiB parts without a disk spool,
+        // overlapping bounded part uploads and 1-ahead source part reads while
+        // preserving exact part numbers and byte order.
+        for (let i = 0; i < parts.length; i++) {
+          if (firstUploadError) throw firstUploadError;
+          if (composeSignal.aborted) throw Error('Aborted');
+          const part = parts[i];
+          const bodyPromise = prefetched ?? read(part.key, part.size, composeSignal);
+          prefetched = null;
+          if (i + 1 < parts.length) {
+            const nextPart = parts[i + 1];
+            prefetched = read(nextPart.key, nextPart.size, composeSignal);
+            // Prevent unhandledRejection if the current part fails before awaiting prefetched.
+            prefetched.catch(() => {});
+          }
+          const body = await bodyPromise;
           const hash = createHash('sha256');
           let length = 0;
           try {
             for await (const chunk of body) {
+              if (firstUploadError) throw firstUploadError;
+              if (composeSignal.aborted) throw Error('Aborted');
               length += chunk.length;
               if (length > Number(part.size)) throw Error('IntegrityFailure');
               hash.update(chunk); fullHash.update(chunk); total += chunk.length;
@@ -257,21 +340,31 @@ export function createStore(location, { signal, client, credentials } = {}) {
                 chunk.copy(buffer, used, offset, offset + copied);
                 used += copied; offset += copied;
                 if (used === partBytes) {
-                  await upload(buffer);
-                  buffer = Buffer.allocUnsafe(partBytes); used = 0;
+                  const fullBuffer = buffer;
+                  used = 0;
+                  await scheduleUpload(fullBuffer);
+                  buffer = Buffer.allocUnsafe(partBytes);
                 }
               }
             }
           } finally { body.destroy(); }
           if (length !== Number(part.size) || hash.digest('hex') !== part.digest) throw Error('IntegrityFailure');
         }
-        if (used) await upload(buffer.subarray(0, used));
+        if (used) await scheduleUpload(buffer.subarray(0, used));
+        if (inFlight.size) await Promise.all(inFlight);
+        if (firstUploadError) throw firstUploadError;
         if (total !== expectedTotal) throw Error('IntegrityFailure');
-        await send(new CompleteMultipartUploadCommand({ Bucket, Key, UploadId, IfNoneMatch: '*', MultipartUpload: { Parts: completed } }));
+        await send(
+          new CompleteMultipartUploadCommand({ Bucket, Key, UploadId, IfNoneMatch: '*', MultipartUpload: { Parts: completed } }),
+          composeSignal,
+        );
         success = true;
         return { size: String(total), digest: `sha256:${fullHash.digest('hex')}` };
       } finally {
         if (!success) {
+          composeAbort.abort();
+          await Promise.allSettled([...inFlight]);
+          await destroyPrefetched();
           // A durable application deletion intent and the bucket's incomplete
           // upload lifecycle rule cover a crash or an unsuccessful abort.
           await client.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => {});
