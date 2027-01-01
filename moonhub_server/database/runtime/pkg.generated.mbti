@@ -320,6 +320,8 @@ pub async fn find_environment_version(@database.DbTransaction, @ids.Id[@ids.Repo
 
 pub async fn find_org_secret_repository_tx(@database.DbTransaction, Int64, String) -> (@ids.Id[@ids.RepositoryTag], String)?
 
+pub async fn find_package_version(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, String) -> PackageVersion?
+
 pub async fn find_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> StoredSecret?
 
 pub async fn find_team_secret(@database.DbTransaction, Int64, String) -> StoredSecret?
@@ -420,6 +422,8 @@ pub async fn insert_outputs(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.
 
 pub async fn insert_overflow(@database.DbTransaction, @ids.Id[@ids.PublicRunTag]) -> Int32
 
+pub async fn insert_package_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, String, Int64, String, String, @ids.Id[@ids.UserTag], @ids.Id[@ids.RunTag], Int64, String, @ids.Id[@ids.AttemptTag], String) -> PackageVersion?
+
 pub async fn insert_profile(@database.DbTransaction, Int64, @hackwaly/moonhub_shared_types/environment.Definition, Bool, Int64) -> Int32
 
 pub async fn insert_provider(@database.DbTransaction, String, String, String) -> Int64
@@ -453,6 +457,8 @@ pub async fn linux_provider(@database.DbReadSnapshot, Int64) -> Bool
 pub async fn list_due_ref_garbage(@database.Database, @ids.Id[@ids.RepositoryTag]?, limit? : Int64) -> Array[RefGarbageRow]
 
 pub async fn list_jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[JobRun]
+
+pub async fn list_package_versions(@database.Database, @ids.Id[@ids.RepositoryTag], page? : Int64, per_page? : Int64) -> PackageVersionPage
 
 pub async fn list_retention_ref_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RetentionRefEventRow]
 
@@ -533,6 +539,8 @@ pub async fn output_merge_number(@database.DbTransaction, @ids.Id[@ids.RunTag]) 
 pub async fn output_secrets(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Array[SecretValue]
 
 pub async fn owned_check(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.AttemptTag]) -> CheckRun?
+
+pub async fn package_version_count_for_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag]) -> Int64
 
 pub async fn pause_provider(@database.Database, Bool, Int64) -> Int32
 
@@ -651,6 +659,8 @@ pub async fn routing_matches(@database.Database, Array[Int64], @ids.Id[@ids.Repo
 pub async fn run_acceptance_reports(@database.Database, @ids.Id[@ids.RunTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> Array[RunAcceptanceReportRow]
 
 pub async fn run_attempts(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> Array[Run]
+
+pub async fn run_number_for_id(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Int64
 
 pub async fn run_outcomes(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> (Bool, Array[String])
 
@@ -1211,6 +1221,29 @@ pub struct MergeEvent {
 }
 
 pub enum MergeGroupTag {
+}
+
+pub struct PackageVersion {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  package_type : String
+  package_name : String
+  version : String
+  sha256 : String
+  size_bytes : Int64
+  metadata_json : String
+  published_by_user_id : @ids.Id[@ids.UserTag]?
+  run_id : @ids.Id[@ids.RunTag]?
+  run_number : Int64?
+  job_key : String
+  attempt_id : @ids.Id[@ids.AttemptTag]?
+  commit_sha : String
+  created_at : String
+}
+
+pub struct PackageVersionPage {
+  total_count : Int64
+  packages : Array[PackageVersion]
 }
 
 pub struct PendingReview {

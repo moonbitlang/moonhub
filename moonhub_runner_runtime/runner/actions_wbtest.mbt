@@ -347,6 +347,7 @@ async test "contents none jobs do not fetch source or expose a source token" {
           actions_read: false,
           checks_write: false,
           pull_requests_write: false,
+          packages_write: false,
           id_token_write: false,
         },
         steps: [

@@ -777,6 +777,7 @@ fn parse_definition(
       actions_read: false,
       pull_requests_write: false,
       checks_write: false,
+      packages_write: false,
       id_token_write: false,
     },
     "permissions",

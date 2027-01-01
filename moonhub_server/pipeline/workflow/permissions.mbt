@@ -19,7 +19,7 @@ fn read_permissions(
   for
     scope in [
       "artifact-metadata", "attestations", "code-quality", "copilot-requests", "deployments",
-      "discussions", "drives", "issues", "models", "packages", "pages", "repository-projects",
+      "discussions", "drives", "issues", "models", "pages", "repository-projects",
       "security-events", "statuses", "vulnerability-alerts",
     ] {
     match fields.get(scope) {
@@ -59,6 +59,11 @@ fn read_permissions(
       None | Some(String("none")) => false
       Some(String("write")) => true
       _ => raise InvalidWorkflow("\{ctx}.checks supports only write or none")
+    },
+    packages_write: match fields.get("packages") {
+      None | Some(String("none")) => false
+      Some(String("write")) => true
+      _ => raise InvalidWorkflow("\{ctx}.packages supports only write or none")
     },
   }
 }

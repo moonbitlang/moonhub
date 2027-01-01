@@ -24,7 +24,9 @@ import {
   "moonbitlang/async/process",
   "hackwaly/moonhub_runner_protocol/pipeline/protocol",
   "hackwaly/moonhub_server/repository",
+  "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/x/crypto",
   "hackwaly/moonhub_server/pipeline/workflow",
 }
 

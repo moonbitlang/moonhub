@@ -6,6 +6,7 @@ pub(all) enum JobApiOperation {
   ActionsRead
   PullRequestsWrite
   ChecksWrite
+  PackagesWrite
 }
 
 ///|
@@ -112,6 +113,7 @@ pub async fn Coordinator::authorize_job_api(
     ActionsRead => permissions.allows(ActionsRead)
     PullRequestsWrite => permissions.allows(PullRequestsWrite)
     ChecksWrite => permissions.allows(ChecksWrite)
+    PackagesWrite => permissions.allows(PackagesWrite)
   }
   guard allowed else {
     raise @domain.Forbidden(message="job API permission denied")
@@ -125,6 +127,15 @@ pub async fn Coordinator::authorize_job_api(
     guard (run.merge_check_id : Int64?) is None &&
       ["push", "workflow_dispatch", "schedule"].contains(context.event_name) else {
       raise @domain.Forbidden(message="untrusted runs cannot publish releases")
+    }
+  } else if permission is PackagesWrite {
+    let run = @queries.api_run(tx, row.run_id)
+    let context : @workflow.RunContext = run.context
+    guard (run.merge_check_id : Int64?) is None &&
+      ["push", "workflow_dispatch", "schedule", "release"].contains(
+        context.event_name,
+      ) else {
+      raise @domain.Forbidden(message="untrusted runs cannot publish packages")
     }
   }
   row

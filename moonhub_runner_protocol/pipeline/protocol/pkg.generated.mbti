@@ -302,15 +302,17 @@ pub(all) enum JobPermission {
   ActionsRead
   PullRequestsWrite
   ChecksWrite
+  PackagesWrite
   IdTokenWrite
 }
 
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct JobPermissions {
   contents : ContentsPermission
   actions_read : Bool
   pull_requests_write : Bool
   checks_write : Bool
+  packages_write : Bool
   id_token_write : Bool
 }
 pub fn JobPermissions::allows(Self, JobPermission) -> Bool
@@ -319,6 +321,7 @@ pub fn JobPermissions::intersect(Self, Self) -> Self
 pub fn JobPermissions::requires_dependencies(Self, Array[StepKind]) -> Bool
 pub fn JobPermissions::script_backend(Self, Array[StepPlan], DependencyAccess, containers~ : @actions.ContainerPlan?, reports~ : Bool, outputs~ : Map[String, String]) -> ScriptBackend
 pub fn JobPermissions::supported_by(Self, Array[String], Array[StepPlan], DependencyAccess, containers~ : @actions.ContainerPlan?, reports~ : Bool, outputs~ : Map[String, String]) -> Bool
+pub impl @json.FromJson for JobPermissions
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct JobPlan {
