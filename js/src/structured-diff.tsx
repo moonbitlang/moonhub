@@ -62,23 +62,28 @@ function optionsURL(base: string, options: Options) {
 
 function syncInlineDiscussionLinks(root: ParentNode | null, options: Options) {
   if (!root) return;
-  for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-    const raw = link.getAttribute("href");
-    if (!raw || raw.startsWith("#")) continue;
-    const url = new URL(raw, location.href);
-    if (url.origin !== location.origin || url.searchParams.get("tab") !== "changes") continue;
-    const updated = optionsURL(url.href, options);
-    updated.hash = url.hash;
-    link.setAttribute("href", `${updated.pathname}${updated.search}${updated.hash}`);
-  }
-  for (const form of root.querySelectorAll<HTMLFormElement>("form[action]")) {
-    const raw = form.getAttribute("action");
-    if (!raw) continue;
-    const url = new URL(raw, location.href);
-    if (url.origin !== location.origin || url.searchParams.get("tab") !== "changes") continue;
-    const updated = optionsURL(url.href, options);
-    updated.hash = url.hash;
-    form.setAttribute("action", `${updated.pathname}${updated.search}${updated.hash}`);
+  const targets: ParentNode[] = root instanceof Element && root.matches("[data-discussion-anchor], .inline-discussions")
+    ? [root]
+    : [...root.querySelectorAll<HTMLElement>("[data-discussion-anchor], .inline-discussions")];
+  for (const container of targets) {
+    for (const link of container.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      const raw = link.getAttribute("href");
+      if (!raw || raw.startsWith("#")) continue;
+      const url = new URL(raw, location.href);
+      if (url.origin !== location.origin || url.searchParams.get("tab") !== "changes") continue;
+      const updated = optionsURL(url.href, options);
+      updated.hash = url.hash;
+      link.setAttribute("href", `${updated.pathname}${updated.search}${updated.hash}`);
+    }
+    for (const form of container.querySelectorAll<HTMLFormElement>("form[action]")) {
+      const raw = form.getAttribute("action");
+      if (!raw) continue;
+      const url = new URL(raw, location.href);
+      if (url.origin !== location.origin || url.searchParams.get("tab") !== "changes") continue;
+      const updated = optionsURL(url.href, options);
+      updated.hash = url.hash;
+      form.setAttribute("action", `${updated.pathname}${updated.search}${updated.hash}`);
+    }
   }
 }
 
