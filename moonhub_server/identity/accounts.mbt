@@ -10,7 +10,7 @@ pub async fn ensure_root_invitation(
     return
   }
 
-  let password_hash = hash_password(root.initial_password)
+  let password_hash = hash_password_async(root.initial_password)
   let _ = @queries.insert_root_invitation(pool, root.name_key, password_hash)
 }
 
@@ -36,7 +36,7 @@ pub async fn authenticate_user(
   let status : String = row.status
   guard invitation || status == "active" else { return None }
   let password_hash : String = row.password_hash
-  guard verify_password(password, password_hash) else { return None }
+  guard verify_password_async(password, password_hash) else { return None }
   let id : Int64 = row.id
   pool.with_transaction(tx => {
     // The winning account or invitation may change during bcrypt verification.
@@ -116,6 +116,9 @@ pub async fn accept_invitation(
   new_password : String,
   registration_code~ : String = "",
 ) -> LoginResult? {
+  // Perform bcrypt hashing outside the write transaction so database locks are
+  // never held during CPU-intensive password work.
+  let password_hash = hash_password_async(new_password)
   pool.with_transaction(tx => {
     if @queries.find_invitation(tx, invitation_session.id) is Some(row) {
       let kind : String = row.kind
@@ -135,7 +138,6 @@ pub async fn accept_invitation(
       } else {
         Some(available_registration_code_id(tx, registration_code))
       }
-      let password_hash = hash_password(new_password)
 
       let user_row = @queries.insert_invited_user(
         tx, name_key, display_name, email, password_hash, is_site_admin,

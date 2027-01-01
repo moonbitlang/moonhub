@@ -6,6 +6,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity/model",
   "hackwaly/moonhub_shared_types/ids",
+  "moonbitlang/async",
   "moonbitlang/async/semaphore",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -44,6 +45,10 @@ pub async fn can_manage_team_tx(@database.DbTransaction, @moonhub_domain.Current
 
 pub async fn cleanup_expired_device_codes(@database.Database) -> Int32
 
+pub fn close_password_worker() -> Unit
+
+pub fn configure_password_worker(String, @async.TaskGroup[Unit], workers? : Int32, max_pending? : Int32, timeout_ms? : Int32) -> Unit
+
 pub async fn count_team_members(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Int64
 
 pub async fn create_access_token(@database.Database, @moonhub_domain.CurrentUser, String, String, Int32) -> String
@@ -81,6 +86,8 @@ pub async fn grant_site_admin(@database.Database, @moonhub_domain.CurrentUser, @
 pub fn hash_device_code(String) -> String
 
 pub fn hash_password(String) -> String
+
+pub async fn hash_password_async(String) -> String
 
 pub fn hash_token(String) -> String
 
@@ -124,6 +131,8 @@ pub fn new_password_error(String) -> String?
 
 pub fn normalize_user_code(String) -> String?
 
+pub fn password_worker_reuses() -> Int64
+
 pub async fn pending_team_invitations(@database.Database, @moonhub_domain.CurrentUser) -> Array[@hackwaly/moonhub_server/database/identity.PendingTeamInvitation]
 
 pub async fn personal_namespace(@database.Database, @moonhub_domain.CurrentUser) -> @hackwaly/moonhub_server/database/identity.TeamSummary?
@@ -164,6 +173,8 @@ pub async fn revoke_registration_code(@database.Database, @moonhub_domain.Curren
 
 pub async fn revoke_session(@database.Database, String) -> Unit
 
+pub async fn run_bcrypt_worker() -> Unit
+
 pub async fn set_org_team_member(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String, String) -> @hackwaly/moonhub_server/database/identity.OrgTeamMember
 
 pub async fn set_org_team_repository(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String, String) -> @hackwaly/moonhub_server/database/identity.OrgTeamRepository
@@ -199,6 +210,8 @@ pub fn valid_team_slug(String) -> Bool
 pub async fn validate_oauth_authorize(@database.Database, String, String, String, String, String, String, String, nonce? : String) -> Result[OAuthAuthorizeChallenge, DeviceOAuthError]
 
 pub async fn verify_jwt_with_jwks(String, @json.Json, node? : String) -> Bool
+
+pub async fn verify_password_async(String, String) -> Bool
 
 // Errors
 

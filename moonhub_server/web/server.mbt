@@ -18,6 +18,8 @@ pub async fn serve(config : Config) -> Unit {
   let diff_enabled = @config.env_value("MOONHUB_WEB_MOONDIFF").unwrap_or("true") !=
     "false"
   @async.with_task_group(group => {
+    @identity.configure_password_worker(git_hook_binary, group)
+    group.add_defer(() => @identity.close_password_worker())
     if diff_enabled {
       start_diff_pool(diff_executor, group)
     }

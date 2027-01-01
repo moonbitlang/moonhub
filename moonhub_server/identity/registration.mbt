@@ -214,10 +214,15 @@ pub async fn register_user(
     raise @domain.BadRequest(message~)
   }
   let verification_code = verification_code.trim().to_owned().to_lower()
+  guard verification_code.length() == 32 else {
+    raise @domain.BadRequest(
+      message="The email verification code is invalid or expired.",
+    )
+  }
   let browser_hash = hash_token(browser_secret)
+  let password_hash = hash_password_async(password)
   pool.with_transaction(tx => {
-    guard verification_code.length() == 32 &&
-      @queries.find_verification(tx, browser_hash) is Some(verification) &&
+    guard @queries.find_verification(tx, browser_hash) is Some(verification) &&
       (verification.token_hash : String) == hash_token(verification_code) else {
       raise @domain.BadRequest(
         message="The email verification code is invalid or expired.",
@@ -229,11 +234,7 @@ pub async fn register_user(
       raise @domain.BadRequest(message="This username is already in use.")
     }
     guard @queries.register_user(
-        tx,
-        name_key,
-        display_name,
-        email,
-        hash_password(password),
+        tx, name_key, display_name, email, password_hash,
       )
       is Some(row) else {
       raise @domain.BadRequest(
