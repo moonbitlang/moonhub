@@ -233,7 +233,8 @@ async test "RFC 0007 P1 OAuth2 Authorization Code + PKCE S256 + userinfo + separ
     assert_eq(replay_res.code, 400)
     assert_eq(json_str(replay_json, "error"), "invalid_grant")
 
-    // 9. GET /-/oauth/userinfo returns sub, preferred_username, name, and live teams!
+    // 9. GET /-/oauth/userinfo returns sub, preferred_username, name, and ONLY org teams (excluding personal namespace)!
+    assert_true(@identity.create_team(pool, alice, "acme-sso", "Acme SSO"))
     let (ui_res, ui_json) = get_json_with_bearer(
       port,
       "/-/oauth/userinfo",
@@ -242,7 +243,12 @@ async test "RFC 0007 P1 OAuth2 Authorization Code + PKCE S256 + userinfo + separ
     assert_eq(ui_res.code, 200)
     assert_eq(json_str(ui_json, "sub"), "user:\{alice.id.0}")
     assert_eq(json_str(ui_json, "preferred_username"), "alice")
-    assert_true(ui_json is { "teams": Array(_), .. })
+    guard ui_json is { "teams": Array(teams), .. } else {
+      fail("expected teams array in userinfo: " + ui_json.stringify())
+    }
+    let team_keys = teams.map(item => json_str(item, "name_key"))
+    assert_true(team_keys.contains("acme-sso"), msg=ui_json.stringify())
+    assert_false(team_keys.contains("alice"), msg=ui_json.stringify())
 
     // 10. Trust-domain & scope isolation:
     // (a) Identity-only token (openid profile teams:read) CANNOT call /-/api/v1 (read)!

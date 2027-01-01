@@ -328,6 +328,7 @@ pub async fn user_team_memberships(
     #|FROM team_member tm
     #|JOIN team t ON t.id = tm.team_id
     #|WHERE tm.user_id = $1
+    #|  AND t.kind = 'org'
     #|ORDER BY t.name_key
   reader
   .query_all(sql, params=[user_id.0])

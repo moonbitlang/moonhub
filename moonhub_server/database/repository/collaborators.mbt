@@ -91,3 +91,15 @@ pub async fn delete_collaborator(
     #|  AND user_id = $2
   tx.execute(sql, params=[repository_id.0, user_id.0])
 }
+
+///|
+pub async fn clear_collaborators(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM repository_collaborator
+    #|WHERE repository_id = $1
+  tx.execute(sql, params=[repository_id.0])
+}

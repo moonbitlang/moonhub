@@ -14,16 +14,19 @@ pub async fn delegation_target(
     #|JOIN team t ON t.id = r.team_id
     #|LEFT JOIN team_member m ON m.team_id = t.id
     #|  AND m.user_id = $1
-    #|WHERE t.name_key = $2
-    #|  AND r.name = $3
+    #|LEFT JOIN repository_collaborator rc ON rc.repository_id = r.id
+    #|  AND rc.user_id = $2
+    #|WHERE t.name_key = $3
+    #|  AND r.name = $4
     #|  AND r.ready = TRUE
     #|  AND (
-    #|    $4
+    #|    $5
     #|    OR m.role IN ('owner', 'admin', 'member')
-    #|    OR ($5 = 'read' AND r.visibility = 'public')
+    #|    OR rc.role IN ('write', 'maintain')
+    #|    OR ($6 = 'read' AND (rc.role = 'read' OR r.visibility = 'public'))
     #|  )
   tx
-  .query_opt(sql, params=[user_id.0, owner, name, admin, permission])
+  .query_opt(sql, params=[user_id.0, user_id.0, owner, name, admin, permission])
   .map(row => @ids.Id::new(row.get_name("id")))
 }
 

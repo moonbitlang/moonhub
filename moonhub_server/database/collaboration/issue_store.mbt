@@ -35,17 +35,31 @@ fn decode_person(row : @pgclient.Row) -> Person raise {
 ///|
 pub async fn assignees(
   client : @database.Database,
-  team_id : Int64,
+  repository_id : @domain.RepositoryId,
 ) -> Array[Person] {
   let sql =
     // language = SQL
     #|SELECT u.id, u.display_name, u.name_key
     #|FROM "user" AS u
-    #|JOIN team_member AS tm ON tm.user_id = u.id
-    #|WHERE tm.team_id = $1
-    #|  AND u.status = 'active'
+    #|JOIN repository AS r ON r.id = $1
+    #|WHERE u.status = 'active'
+    #|  AND (
+    #|    EXISTS (
+    #|      SELECT 1
+    #|      FROM team_member AS tm
+    #|      WHERE tm.team_id = r.team_id
+    #|        AND tm.user_id = u.id
+    #|    )
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM repository_collaborator AS rc
+    #|      WHERE rc.repository_id = r.id
+    #|        AND rc.user_id = u.id
+    #|        AND rc.role IN ('write', 'maintain')
+    #|    )
+    #|  )
     #|ORDER BY u.name_key
-  client.query_all(sql, params=[team_id]).map(decode_person)
+  client.query_all(sql, params=[repository_id.0]).map(decode_person)
 }
 
 ///|

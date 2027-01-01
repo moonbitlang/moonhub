@@ -743,3 +743,136 @@ async test "hook edits close only outstanding attempts and fence late receipts a
     )
   })
 }
+
+///|
+async test "org webhooks deliver signed HTTP events on push without repo hooks, retry, reclaim leases, and cancel revoked creators" {
+  @test_support.with_repository_test_data((pool, root) => {
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      defer server.close()
+      let port = server.addr.port()
+      let origin = "http://127.0.0.1:\{port}"
+      let policy = Policy::new(allowed_origins=[origin])
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let bob = @identity.active_user_by_name(pool, "bob")
+      assert_true(@identity.create_team(pool, alice, "acme-wh", "Acme WH"))
+      let org = @identity.get_team_by_name_key(pool, "acme-wh").unwrap()
+      let org_repo : @domain.RepoId = { owner: "acme-wh", name: "service", }
+      @repository.create_managed_repository(
+        pool, root, org_repo, "private", false,
+      )
+      // Configure ONLY an organization webhook (no repository_webhook on acme-wh/service).
+      let hook = create_org_hook(
+        pool,
+        alice,
+        org,
+        origin + "/org-hook",
+        "org-signing-secret-1234",
+        [Push, TeamMembership],
+        true,
+        policy,
+      )
+      let events : Array[String] = []
+      let payloads : Array[String] = []
+      let mut response = 503
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((req, body, conn) => {
+          assert_eq(req.path, "/org-hook")
+          let text = body.read_all().text()
+          assert_eq(
+            req.headers.get("X-MoonHub-Signature-256"),
+            Some(signature("org-signing-secret-1234", text)),
+          )
+          events.push(req.headers.get("X-MoonHub-Event").unwrap())
+          payloads.push(text)
+          conn.send_response(response, "Fixture", extra_headers={
+            "Content-Length": "0",
+          })
+          conn.end_response()
+        })
+      })
+      // 1) Push to org repo with ZERO repository_webhooks -> must fan out to team_webhook and deliver HTTP!
+      let sha = @test_support.workflow_commit(
+        org_repo.git_dir(root),
+        @test_support.single_job_workflow,
+      )
+      let updates = "\{"0".repeat(40)} \{sha} refs/heads/org-push"
+      @repository.record_received_transaction(
+        pool,
+        alice,
+        org_repo,
+        "e".repeat(32),
+        "prepared",
+        updates,
+      )
+      @repository.record_received_transaction(
+        pool,
+        alice,
+        org_repo,
+        "e".repeat(32),
+        "committed",
+        updates,
+      )
+      let before = list_org_deliveries(pool, alice, org, hook.id)
+      assert_eq(before.length(), 1)
+      assert_eq(before[0].kind, "push")
+      assert_eq(before[0].status, "pending")
+      // First attempt gets 503 -> backs off as pending
+      assert_true(deliver_next(pool, policy))
+      let after_503 = list_org_deliveries(pool, alice, org, hook.id)
+      assert_eq(after_503[0].status, "pending")
+      assert_eq(after_503[0].response_code, 503L)
+      assert_eq(after_503[0].attempts, 1L)
+      assert_false(deliver_next(pool, policy))
+      // Advance retry schedule -> 204 succeeds
+      assert_eq(@db_test.retry_team_delivery(pool, after_503[0].id), 1)
+      response = 204
+      assert_true(deliver_next(pool, policy))
+      let after_204 = list_org_deliveries(pool, alice, org, hook.id)
+      assert_eq(after_204[0].status, "succeeded")
+      assert_eq(after_204[0].response_code, 204L)
+      assert_eq(after_204[0].attempts, 2L)
+      assert_eq(events, ["push", "push"])
+      assert_true(payloads[1].contains("acme-wh/service"))
+      // 2) Lease expiry reclaims stalled sending delivery and fences stale finisher.
+      @db_test.add_team_member(pool, org.id, bob.id.0, "admin")
+      let first_claim = claim_org(pool).unwrap()
+      assert_eq(first_claim.kind, "team_membership")
+      assert_true(claim_org(pool) is None)
+      assert_eq(@db_test.expire_team_delivery_claim(pool, first_claim.id), 1)
+      let reclaimed = claim_org(pool).unwrap()
+      assert_eq(reclaimed.id, first_claim.id)
+      assert_eq(reclaimed.attempt, 2L)
+      // Stale worker cannot finalize the reclaimed attempt.
+      pool.with_transaction(tx => {
+        @queries.finish_team_delivery(tx, first_claim, true, 200, "")
+      })
+      assert_true(@queries.is_current_team_delivery(pool, reclaimed))
+      pool.with_transaction(tx => {
+        @queries.finish_team_delivery(tx, reclaimed, true, 204, "")
+      })
+      // 3) Revoking the hook creator's org admin role cancels pending deliveries without HTTP.
+      let bob_hook = create_org_hook(
+        pool,
+        bob,
+        org,
+        origin + "/org-hook",
+        "org-signing-secret-1234",
+        [TeamMembership],
+        true,
+        policy,
+      )
+      // Demote bob from admin -> member (triggers team_membership event on bob_hook and revokes bob's admin rights)
+      @identity.update_team_member_role(pool, alice, org, bob.id, "member")
+      // Drain alice's hook delivery first, then bob_hook's delivery must be cancelled without HTTP.
+      let count_before = events.length()
+      while deliver_next(pool, policy) {
+        ()
+      }
+      assert_eq(events.length(), count_before + 1)
+      let bob_deliveries = list_org_deliveries(pool, alice, org, bob_hook.id)
+      assert_eq(bob_deliveries.length(), 1)
+      assert_eq(bob_deliveries[0].status, "cancelled")
+    })
+  })
+}

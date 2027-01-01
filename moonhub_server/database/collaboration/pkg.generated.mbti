@@ -38,7 +38,7 @@ pub async fn approved_execution(@database.DbTransaction, Int64, Int64, Int64, St
 
 pub async fn approved_source(@database.DbReadSnapshot, Int64, Int64, Int64, String) -> Unit?
 
-pub async fn assignees(@database.Database, Int64) -> Array[Person]
+pub async fn assignees(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[Person]
 
 pub async fn auto_retarget(@database.DbTransaction, String, Int64, Int64, @ids.Version[@ids.MergeEditTag]) -> Int32
 
@@ -136,7 +136,7 @@ pub async fn edit_issue(@database.DbTransaction, String, String, @ids.Id[@ids.Us
 
 pub async fn edit_merge(@database.DbTransaction, String, String, Int64) -> Int32
 
-pub async fn eligible_assignee(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+pub async fn eligible_assignee(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Unit?
 
 pub async fn email_enabled(@database.Database, @ids.Id[@ids.UserTag]) -> Bool
 

@@ -170,3 +170,25 @@ pub async fn seed_mr_deployment_check(
     ),
   )
 }
+
+///|
+pub async fn retry_team_delivery(
+  pool : @database.Database,
+  delivery_id : Int64,
+) -> Int32 {
+  pool.execute(
+    "UPDATE team_webhook_delivery SET next_attempt_at = '2000-01-01 00:00:00' WHERE id = $1 AND status = 'pending'",
+    params=[delivery_id],
+  )
+}
+
+///|
+pub async fn expire_team_delivery_claim(
+  pool : @database.Database,
+  delivery_id : Int64,
+) -> Int32 {
+  pool.execute(
+    "UPDATE team_webhook_delivery SET next_attempt_at = '2000-01-01 00:00:00' WHERE id = $1 AND status = 'sending'",
+    params=[delivery_id],
+  )
+}
