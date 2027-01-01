@@ -122,6 +122,7 @@ let merge_list_filters : String =
   #|    )
   #|  )
   #|  AND ($7 = '' OR m.target_branch = $7)
+  #|  AND (CAST($8 AS BIGINT) = 0 OR m.assignee_id = $8)
 
 ///|
 let merge_list_rows_sql : String =
@@ -148,6 +149,7 @@ pub async fn list_merges(
   reviewer : Int64,
   offset : Int64,
   target~ : String = "",
+  assignee~ : Int64 = 0L,
 ) -> Array[MergeRequest] {
   client
   .query_all(merge_list_newest_page_sql, params=[
@@ -158,6 +160,7 @@ pub async fn list_merges(
     status,
     offset,
     target,
+    assignee,
   ])
   .map(MergeRequest::from_row)
 }
@@ -188,6 +191,7 @@ pub async fn list_merges_with_counts(
   reviewer : Int64,
   offset : Int64,
   target~ : String = "",
+  assignee~ : Int64 = 0L,
   recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
   // A separate statement keeps the default order indexable in reusable plans.
@@ -230,6 +234,7 @@ pub async fn list_merges_with_counts(
     status,
     offset,
     target,
+    assignee,
   ])
   let counts = rows[0]
   let merges = rows.filter_map(row => {
@@ -260,6 +265,7 @@ pub struct MergeFilterUser {
 pub struct MergeFilterOptions {
   authors : Array[MergeFilterUser]
   reviewers : Array[MergeFilterUser]
+  assignees : Array[MergeFilterUser]
   targets : Array[String]
 }
 
@@ -293,6 +299,13 @@ pub async fn merge_filter_options(
     #|WHERE m.repository_id = $1
     #|  AND q.pending = TRUE
     #|ORDER BY u.name_key
+  let assignees_sql =
+    // language = SQL
+    #|SELECT DISTINCT u.id, u.name_key, u.display_name
+    #|FROM merge_request AS m
+    #|JOIN "user" AS u ON u.id = m.assignee_id
+    #|WHERE m.repository_id = $1
+    #|ORDER BY u.name_key
   let targets_sql =
     // language = SQL
     #|SELECT DISTINCT target_branch
@@ -305,10 +318,13 @@ pub async fn merge_filter_options(
   let reviewers = client
     .query_all(reviewers_sql, params=[repository_id.0])
     .map(decode_filter_user)
+  let assignees = client
+    .query_all(assignees_sql, params=[repository_id.0])
+    .map(decode_filter_user)
   let targets = client
     .query_all(targets_sql, params=[repository_id.0])
     .map(row => (row.get_name("target_branch") : String))
-  { authors, reviewers, targets, }
+  { authors, reviewers, assignees, targets, }
 }
 
 ///|
@@ -503,6 +519,9 @@ pub(all) struct MergeRequest {
   author_id : @domain.UserId
   author : String
   author_name_key : String
+  assignee_id : @domain.UserId?
+  assignee : String
+  assignee_name_key : String
   title : String
   description : String
   created_at : String
@@ -539,6 +558,8 @@ let merge_request_select : String =
   #|  merger.id AS merger_id, merger.name_key AS merger_key, merger.display_name AS merger_name,
   #|  u.display_name AS author,
   #|  u.name_key AS author_name_key,
+  #|  COALESCE(assignee.display_name, '') AS assignee,
+  #|  COALESCE(assignee.name_key, '') AS assignee_name_key,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,
   #|  COALESCE(j.status, '') AS job_status,
   #|  COALESCE(j.last_error, '') AS job_error,
@@ -552,6 +573,7 @@ let merge_request_select : String =
   #|  ) AS issue_number
   #|FROM merge_request AS m
   #|JOIN "user" AS u ON u.id = m.author_id
+  #|LEFT JOIN "user" AS assignee ON assignee.id = m.assignee_id
   #|LEFT JOIN merge_job AS j ON j.merge_request_id = m.id
   $|\{merge_actor_join}
 
@@ -564,6 +586,9 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     author_id: @ids.Id::new(row.get_name("author_id")),
     author: row.get_name("author"),
     author_name_key: row.get_name("author_name_key"),
+    assignee_id: (row.get_name("assignee_id") : Int64?).map(@ids.Id::new),
+    assignee: row.get_name("assignee"),
+    assignee_name_key: row.get_name("assignee_name_key"),
     title: row.get_name("title"),
     description: row.get_name("description"),
     created_at: row.get_name("created_at"),

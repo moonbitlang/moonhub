@@ -107,6 +107,7 @@ pub async fn insert_merge(
   target : String,
   draft : Bool,
   issue_id : @ids.IssueId?,
+  assignee_id~ : @domain.UserId? = None,
 ) -> Int64 {
   let sql =
     // language = SQL
@@ -119,9 +120,10 @@ pub async fn insert_merge(
     #|  source_branch,
     #|  target_branch,
     #|  draft,
-    #|  issue_id
+    #|  issue_id,
+    #|  assignee_id
     #|)
-    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
     #|RETURNING id
   tx
   .query_one(sql, params=[
@@ -134,6 +136,7 @@ pub async fn insert_merge(
     target,
     draft,
     issue_id.map(id => id.0),
+    assignee_id.map(id => id.0),
   ])
   .get_name("id")
 }
@@ -191,6 +194,8 @@ pub async fn retarget(
   merge_id : Int64,
   expected : @ids.MergeEditVersion,
   previous_head : String?,
+  assignee_id~ : @domain.UserId? = None,
+  update_assignee~ : Bool = false,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -200,6 +205,7 @@ pub async fn retarget(
     #|  title = $2,
     #|  description = $3,
     #|  range_activity_id = $4,
+    #|  assignee_id = CASE WHEN $11 THEN $10 ELSE assignee_id END,
     #|  edit_version = edit_version + 1,
     #|  check_generation = check_generation + 1,
     #|  checks_poll_after = 0,
@@ -229,6 +235,8 @@ pub async fn retarget(
     expected.0,
     previous_head,
     merge_id,
+    assignee_id.map(id => id.0),
+    update_assignee,
   ])
 }
 
@@ -254,6 +262,8 @@ pub async fn edit_merge(
   title : String,
   description : String,
   merge_id : Int64,
+  assignee_id~ : @domain.UserId? = None,
+  update_assignee~ : Bool = false,
 ) -> Int32 {
   let sql =
     // language = SQL
@@ -261,9 +271,33 @@ pub async fn edit_merge(
     #|SET
     #|  title = $1,
     #|  description = $2,
+    #|  assignee_id = CASE WHEN $5 THEN $4 ELSE assignee_id END,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $3
-  tx.execute(sql, params=[title, description, merge_id])
+  tx.execute(sql, params=[
+    title,
+    description,
+    merge_id,
+    assignee_id.map(id => id.0),
+    update_assignee,
+  ])
+}
+
+///|
+pub async fn set_merge_assignee(
+  tx : @database.DbTransaction,
+  assignee_id : @domain.UserId?,
+  merge_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_request
+    #|SET
+    #|  assignee_id = $1,
+    #|  edit_version = edit_version + 1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $2
+  tx.execute(sql, params=[assignee_id.map(id => id.0), merge_id])
 }
 
 ///|

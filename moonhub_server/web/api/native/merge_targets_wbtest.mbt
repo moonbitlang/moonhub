@@ -119,3 +119,120 @@ async test "MR edit API retargets atomically and returns historical target conte
     )
   })
 }
+
+///|
+async test "MR API creates, filters, sets and clears PR assignees independently from reviewers" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let write = @identity.create_access_token(
+      pool, alice, "assignee-write", "write", 1,
+    )
+    let read = @identity.create_access_token(
+      pool, alice, "assignee-read", "read", 1,
+    )
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let dir = repo.git_dir(root)
+    ignore(
+      @test_support.merge_test_commit(
+        dir,
+        "api-assignee",
+        @gitops.branch_sha(dir, "master"),
+        "change\n",
+      ),
+    )
+
+    // Non-contributor assignee is rejected on creation.
+    let (bad_create, _) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs",
+      write,
+      Some({
+        "title": "API Assignee",
+        "source": "api-assignee",
+        "target": "master",
+        "assignee": bob.id.0.to_string(),
+      }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(bad_create, 400)
+
+    ignore(@db_test.add_bob_to_alice(pool))
+    let (created_status, created) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs",
+      write,
+      Some({
+        "title": "API Assignee",
+        "source": "api-assignee",
+        "target": "master",
+        "assignee": bob.id.0.to_string(),
+      }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(created_status, 200)
+    assert_true(
+      created
+      is { "number": String("1"), "assignee": { "id": String(aid), .. }, .. } &&
+      aid == bob.id.0.to_string(),
+    )
+
+    // Filter MR list by assignee.
+    let (list_match_code, list_match) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs?status=open&assignee=\{bob.id.0}",
+      read,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(list_match_code, 200)
+    assert_true(list_match is { "items": [Object(_)], .. })
+
+    let (list_miss_code, list_miss) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs?status=open&assignee=\{alice.id.0}",
+      read,
+      None,
+      prefix="/-/api/v1",
+    )
+    assert_eq(list_miss_code, 200)
+    assert_true(list_miss is { "items": [], .. })
+
+    // Clear assignee via edit API without touching title/description/target.
+    let (clear_code, cleared) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs/1/edit",
+      write,
+      Some({ "edit_version": "1", "assignee": Json::null() }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(clear_code, 200)
+    assert_true(
+      cleared is { "assignee": Null, "edit_version": String("2"), .. },
+    )
+
+    // Re-assign to author via edit API and confirm no review request is created.
+    let (set_code, reassigned) = @http_test.api_request(
+      port,
+      "/repos/alice/demo/mrs/1/edit",
+      write,
+      Some({ "edit_version": "2", "assignee": alice.id.0.to_string() }),
+      prefix="/-/api/v1",
+    )
+    assert_eq(set_code, 200)
+    assert_true(
+      reassigned
+      is {
+        "assignee": { "id": String(aid), .. },
+        "edit_version": String("3"),
+        ..
+      } &&
+      aid == alice.id.0.to_string(),
+    )
+    let mr = @collaboration.require_merge_request(pool, scope, 1L)
+    assert_true(
+      @collaboration.review_requests(pool, alice, scope, mr).is_empty(),
+    )
+  })
+}

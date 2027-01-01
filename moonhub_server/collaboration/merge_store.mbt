@@ -242,6 +242,7 @@ pub async fn list_merge_requests(
   query~ : String = "",
   author~ : Int64 = 0L,
   reviewer~ : Int64 = 0L,
+  assignee~ : Int64 = 0L,
   target~ : String = "",
 ) -> Array[MergeRequest] {
   let offset = merge_list_offset(page, query)
@@ -254,6 +255,7 @@ pub async fn list_merge_requests(
     reviewer,
     offset,
     target~,
+    assignee~,
   )
 }
 
@@ -295,6 +297,7 @@ pub async fn list_merge_requests_with_counts(
   query~ : String,
   author~ : Int64,
   reviewer~ : Int64,
+  assignee~ : Int64 = 0L,
   target~ : String = "",
   recently_updated~ : Bool = false,
 ) -> (Array[MergeRequest], MergeStatusCounts) {
@@ -308,6 +311,7 @@ pub async fn list_merge_requests_with_counts(
     reviewer,
     offset,
     target~,
+    assignee~,
     recently_updated~,
   )
 }

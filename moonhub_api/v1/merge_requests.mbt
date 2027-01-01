@@ -85,6 +85,8 @@ pub(all) struct MergeRequestResponse {
   title : String
   description : String
   author : UserSummary
+  // Older servers omit this field. Current servers always send an object or null.
+  assignee : Nullable[UserSummary]?
   head : MergeBranch
   base : MergeBranch
   merge_base_sha : Nullable[CommitId]
@@ -152,6 +154,7 @@ pub(all) struct MergeRequestEdit {
   title : String?
   description : String?
   target : String?
+  assignee : Nullable[UserId]?
 }
 
 ///|
@@ -179,6 +182,7 @@ pub(all) struct CreateMergeRequest {
   target : String
   draft : Bool?
   issue : IssueNumber?
+  assignee : Nullable[UserId]?
 }
 
 ///|
@@ -242,7 +246,7 @@ pub impl WriteRequest for RequestReviewer with fn fields() {
 
 ///|
 pub impl WriteRequest for MergeRequestEdit with fn fields() {
-  ["edit_version", "title", "description", "target"]
+  ["edit_version", "title", "description", "target", "assignee"]
 }
 
 ///|
@@ -312,5 +316,5 @@ pub impl WriteRequest for DequeueMerge with fn fields() {
 
 ///|
 pub impl WriteRequest for CreateMergeRequest with fn fields() {
-  ["title", "description", "source", "target", "draft", "issue"]
+  ["title", "description", "source", "target", "draft", "issue", "assignee"]
 }

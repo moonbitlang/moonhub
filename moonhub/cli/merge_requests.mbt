@@ -113,6 +113,10 @@ fn mr_command() -> @argparse.Command {
             default_values=["open"],
             about="Select open, closed or merged.",
           ),
+          @argparse.OptionArg(
+            "assignee",
+            about="Filter by assignee account ID.",
+          ),
         ],
       ),
       @argparse.Command(
@@ -139,6 +143,10 @@ fn mr_command() -> @argparse.Command {
             about="Merge request description text.",
           ),
           body_file_option(),
+          @argparse.OptionArg(
+            "assignee",
+            about="Account ID. Use 0 to leave unassigned.",
+          ),
           @argparse.OptionArg(
             "protocol",
             about="Git protocol for --push (https or ssh).",
@@ -411,10 +419,14 @@ fn mr_command() -> @argparse.Command {
           @argparse.OptionArg("title", about="New title."),
           body_file_option(),
           target,
+          @argparse.OptionArg(
+            "assignee",
+            about="Account ID. Use 0 to remove the assignee.",
+          ),
         ],
         groups=[
           @argparse.ArgGroup("changes", required=true, args=[
-            "title", "body-file", "target",
+            "title", "body-file", "target", "assignee",
           ]),
         ],
       ),
@@ -574,11 +586,16 @@ async fn run_mr(
     )
   }
   let (path, body) : (String, Json?) = match action {
-    "list" =>
+    "list" => {
+      let assignee_param = match option(options, "assignee") {
+        Some(value) => "&assignee=\{escape(decimal(value))}"
+        None => ""
+      }
       (
-        "\{base}/mrs?status=\{escape(required(options, "status"))}&page=\{page_number(options)}",
+        "\{base}/mrs?status=\{escape(required(options, "status"))}&page=\{page_number(options)}\{assignee_param}",
         None,
       )
+    }
     "view" => ("\{base}/mrs/\{id}?page=\{page_number(options)}", None)
     "diff" | "commits" =>
       (
@@ -674,6 +691,14 @@ async fn run_mr(
         ),
       )
     "edit" => {
+      let assignment : @v1.Nullable[@v1.UserId]? = option(options, "assignee").map(id => {
+          if id == "0" {
+            Nullable(None)
+          } else {
+            Nullable(Some(contract_option(options, "assignee")))
+          }
+        },
+      )
       let input : @v1.MergeRequestEdit = {
         edit_version: contract_option(options, "edit-version"),
         title: option(options, "title"),
@@ -683,6 +708,7 @@ async fn run_mr(
         } else {
           None
         },
+        assignee: assignment,
       }
       ("\{base}/mrs/\{id}/edit", Some(ToJson::to_json(input)))
     }

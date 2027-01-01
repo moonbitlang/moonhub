@@ -201,6 +201,67 @@ async fn carry_forward_approvals(
 }
 
 ///|
+async fn validate_merge_assignee(
+  tx : @database.DbTransaction,
+  scope : @repository.RepositoryScope,
+  assignee : @domain.UserId?,
+) -> Unit {
+  if assignee is Some(id) {
+    guard @store.eligible_assignee(tx, scope.id, id) is Some(_) else {
+      raise @domain.BadRequest(
+        message="assignee must be a repository contributor",
+      )
+    }
+  }
+}
+
+///|
+pub async fn merge_assignee_candidates(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+) -> Array[IssueAssignee] {
+  @repository.authorize_repository(pool, actor, scope.repo, @repository.Read)
+  @store.assignees(pool, scope.id).map(row => {
+    id: row.id,
+    display_name: row.display_name,
+    name_key: row.name_key,
+  })
+}
+
+///|
+pub async fn set_merge_assignee(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+  assignee : @domain.UserId?,
+) -> Unit {
+  @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  let current = require_merge_request(pool, scope, mr.number)
+  require_mutable_merge(current)
+  guard actor.id == current.author_id ||
+    @identity.can_manage_team(pool, actor, scope.team_id) else {
+    raise @domain.Forbidden(
+      message="only the author or a team administrator may edit this merge request",
+    )
+  }
+  if assignee == current.assignee_id {
+    return
+  }
+  pool.with_transaction(tx => {
+    validate_merge_assignee(tx, scope, assignee)
+    let live = @store.lock_merge(tx, scope.id, current.id)
+    require_mutable_merge(live)
+    ignore(@store.set_merge_assignee(tx, assignee, live.id))
+    merge_activity(tx, live, Some(actor.id), "assigned")
+  })
+}
+
+///|
 pub async fn create_merge_request(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
@@ -212,6 +273,7 @@ pub async fn create_merge_request(
   target : String,
   draft : Bool,
   issue? : IssueNumber,
+  assignee? : @domain.UserId,
   authorize_checks~ : Bool = true,
 ) -> MergeRequest {
   @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
@@ -257,6 +319,7 @@ pub async fn create_merge_request(
           message="an open merge request already exists for these branches",
         )
       }
+      validate_merge_assignee(tx, scope, assignee)
       let row = @store.next_merge(tx, scope.id)
       guard row.number == number else {
         raise @domain.StaleVersion(message="merge request number changed")
@@ -272,6 +335,7 @@ pub async fn create_merge_request(
         target,
         draft,
         issue_id,
+        assignee_id=assignee,
       )
       @attachments.replace_references(
         tx,
@@ -347,9 +411,14 @@ pub async fn update_merge_request(
   target : String,
   expected : @ids.MergeEditVersion,
   observed? : ObservedRetarget,
+  assignee? : @core.Patch[@domain.UserId],
 ) -> Unit {
   let current = require_merge_request(pool, scope, mr.number)
   require_merge_editor(pool, scope, actor, current, expected)
+  let next_assignee = assignee
+    .map(patch => patch.apply(current.assignee_id))
+    .unwrap_or(current.assignee_id)
+  let assignee_changed = next_assignee != current.assignee_id
   if observed is Some(original) {
     original.range.validate(
       current,
@@ -358,14 +427,21 @@ pub async fn update_merge_request(
     )
   }
   if target == current.target {
-    if title != current.title || description != current.description {
+    if title != current.title ||
+      description != current.description ||
+      assignee_changed {
       pool.with_transaction(tx => {
+        if assignee_changed {
+          validate_merge_assignee(tx, scope, next_assignee)
+        }
         write_merge_request_edit(
           tx,
           scope,
           actor,
           current,
           Modify(Edit(title, description)),
+          assignee_id=next_assignee,
+          update_assignee=assignee_changed,
         )
       })
     }
@@ -433,6 +509,9 @@ pub async fn update_merge_request(
           message="another open merge request already uses these branches",
         )
       }
+      if assignee_changed {
+        validate_merge_assignee(tx, scope, next_assignee)
+      }
       let changed = @store.retarget(
         tx,
         target,
@@ -443,6 +522,8 @@ pub async fn update_merge_request(
         current.id,
         expected,
         current.head_sha,
+        assignee_id=next_assignee,
+        update_assignee=assignee_changed,
       )
       guard changed == 1 else {
         raise @domain.StaleVersion(
@@ -692,6 +773,8 @@ async fn write_merge_request_edit(
   actor : @domain.CurrentUser,
   mr : MergeRequest,
   action : MergeWrite,
+  assignee_id~ : @domain.UserId? = None,
+  update_assignee~ : Bool = false,
 ) -> Unit {
   match action {
     Modify(Edit(title, description)) => {
@@ -701,7 +784,14 @@ async fn write_merge_request_edit(
         description.length() <= 20000 else {
         raise @domain.BadRequest(message="invalid title or description length")
       }
-      let _ = @store.edit_merge(tx, title, description, mr.id)
+      let _ = @store.edit_merge(
+        tx,
+        title,
+        description,
+        mr.id,
+        assignee_id~,
+        update_assignee~,
+      )
       @attachments.replace_references(
         tx,
         scope.id,

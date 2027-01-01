@@ -113,6 +113,7 @@ pub async fn create_mr(
       input.target,
       input.draft.unwrap_or(false),
       issue?=input.issue,
+      assignee?=input.assignee.bind(value => value.0),
       authorize_checks=false,
     )
   })
@@ -338,9 +339,10 @@ async fn apply_mr_change(
       Edit(x) => {
         guard x.title is Some(_) ||
           x.description is Some(_) ||
-          x.target is Some(_) else {
+          x.target is Some(_) ||
+          x.assignee is Some(_) else {
           raise @domain.BadRequest(
-            message="MR edit requires title, description or target",
+            message="MR edit requires title, description, target or assignee",
           )
         }
         @collaboration.update_merge_request(
@@ -353,6 +355,11 @@ async fn apply_mr_change(
           x.description.unwrap_or(mr.description),
           x.target.unwrap_or(mr.target),
           x.edit_version,
+          assignee=match x.assignee {
+            None => Unchanged
+            Some(Nullable(None)) => Clear
+            Some(Nullable(Some(id))) => Set(id)
+          },
         )
       }
       DeleteComment(x) | RestoreComment(x) =>

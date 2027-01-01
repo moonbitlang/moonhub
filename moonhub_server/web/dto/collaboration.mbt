@@ -17,6 +17,14 @@ pub fn mr_response(
       @v1.ResourceNumber::new,
     ),
     author: { id: mr.author_id, display_name: mr.author, },
+    assignee: Some(
+      Nullable(
+        mr.assignee_id.map(id => @v1.UserSummary::{
+          id,
+          display_name: mr.assignee,
+        }),
+      ),
+    ),
     head: {
       reference: mr.source,
       sha: Nullable(mr.head_sha.map(@v1.CommitId::parse)),

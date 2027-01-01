@@ -398,11 +398,16 @@ let routes_module : @moonback.Module = Module(ctx => {
       guard ["open", "closed", "merged"].contains(status) else {
         raise @domain.BadRequest(message="invalid MR status")
       }
+      let assignee = match req.query().get("assignee") {
+        Some(value) if !value.trim().is_empty() => @common.number(value)
+        _ => 0L
+      }
       let rows = @collaboration.list_merge_requests(
         pool,
         scope,
         status,
         @common.page(req),
+        assignee~,
       )
       @dto.page(rows, @dto.mr_response)
     }),

@@ -216,6 +216,7 @@ fn render_merge_list(
   _clone : String?,
   author_filter~ : String = "",
   reviewer_filter~ : String = "",
+  assignee_filter~ : String = "",
   target_filter~ : String = "",
   filter_options~ : @collaboration.MergeFilterOptions,
 ) -> @moonback.Html {
@@ -228,6 +229,11 @@ fn render_merge_list(
     }) +
     (if !reviewer_filter.is_empty() {
       "&reviewer=\{@web_context.url_escape_path(reviewer_filter)}"
+    } else {
+      ""
+    }) +
+    (if !assignee_filter.is_empty() {
+      "&assignee=\{@web_context.url_escape_path(assignee_filter)}"
     } else {
       ""
     }) +
@@ -267,6 +273,7 @@ fn render_merge_list(
           ("all", "All pull requests"),
           ("author", "Authored by me"),
           ("reviews", "Needs my review"),
+          ("assigned", "Assigned to me"),
         ] {
         b <+ "<option value=\"\{key}\""
         if key == mine {
@@ -309,6 +316,23 @@ fn render_merge_list(
         b <+ ">\{option.display_name} (@\{option.name_key})</option>"
       }
       b <+
+        "</select></label><label class=\"field\"><span>Assignee</span><select name=\"assignee\"><option value=\"\">Any assignee</option>"
+      if !assignee_filter.is_empty() &&
+        !filter_options.assignees
+        .iter()
+        .any(u => u.name_key.to_lower() == assignee_filter.to_lower()) {
+        b <+
+          "<option value=\"\{assignee_filter}\" selected>@\{assignee_filter}</option>"
+      }
+      for option in filter_options.assignees {
+        b <+ "<option value=\"\{option.name_key}\""
+        if option.name_key.to_lower() == assignee_filter.to_lower() &&
+          !assignee_filter.is_empty() {
+          b <+ " selected"
+        }
+        b <+ ">\{option.display_name} (@\{option.name_key})</option>"
+      }
+      b <+
         "</select></label><label class=\"field\"><span>Base branch</span><select name=\"target\"><option value=\"\">Any base branch</option>"
       if !target_filter.is_empty() &&
         !filter_options.targets.contains(target_filter) {
@@ -338,7 +362,7 @@ fn render_merge_list(
         if i < 50 {
           let meta = metadata.get(mr.id)
           b <+
-            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a>\{@web_ui.merge_status(mr).badge()}</div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span>\{@web_ui.merge_credit(mr.merged_by)}</p>"
+            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a>\{@web_ui.merge_status(mr).badge()}</div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span>\{if mr.assignee.is_empty() { "" } else { " · Assigned to " + mr.assignee }}\{@web_ui.merge_credit(mr.merged_by)}</p>"
           if meta is Some(meta) {
             b <+
               "<div class=\"record-meta\"><span>\{meta.approvals.to_string()} approvals</span><span>\{meta.requested.to_string()} review requests pending</span>"
@@ -637,6 +661,7 @@ fn render_merge_detail(
   checks : Array[@collaboration.MergeCheckDetail],
   reviewers : Array[@collaboration.Reviewer],
   candidates : Array[@collaboration.IssueAssignee],
+  assignee_candidates~ : Array[@collaboration.IssueAssignee] = [],
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
   last_review~ : String? = None,
@@ -1053,6 +1078,29 @@ fn render_merge_detail(
           current {
           b <+
             "<div class=\"mr-actions\">\{merge_action(base, csrf, "draft", "Convert to draft", mr)}</div>"
+        }
+        b <+
+          "</section><section class=\"mr-assignees mr-sidebar-section\" aria-labelledby=\"mr-assignees-heading\"><h2 id=\"mr-assignees-heading\">Assignee</h2>"
+        if mr.assignee.is_empty() {
+          b <+ "<p class=\"muted\">Unassigned</p>"
+        } else {
+          b <+ "<p><strong>\{mr.assignee}</strong></p>"
+        }
+        if editable && mr.status != "merged" && !assignee_candidates.is_empty() {
+          let selected_assignee = mr.assignee_id
+            .map(id => id.to_string())
+            .unwrap_or("0")
+          b <+
+            "<form class=\"mr-actions\" method=\"post\" action=\"\{base}/assignee\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Assignee</span><select aria-label=\"Assignee\" name=\"assignee\"><option value=\"0\">Unassigned</option>"
+          for candidate in assignee_candidates {
+            b <+ "<option value=\"\{candidate.id.to_string()}\""
+            if selected_assignee == candidate.id.to_string() {
+              b <+ " selected"
+            }
+            b <+ ">\{candidate.display_name} (@\{candidate.name_key})</option>"
+          }
+          b <+
+            "</select></label><button class=\"secondary-button\" type=\"submit\">Update assignee</button></form>"
         }
         b <+
           "</section><section class=\"mr-sidebar-section\" aria-labelledby=\"mr-notifications-heading\"><h2 id=\"mr-notifications-heading\">Notifications</h2>\{@web_ui.render_thread_subscription(subscription, notification_csrf)}</section>"
