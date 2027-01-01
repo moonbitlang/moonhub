@@ -18,13 +18,24 @@ fn render_discussion_comment(
   outdated : Bool,
   author_id~ : @domain.UserId,
   presentation~ : DiscussionPresentation = Standard,
+  editing_comment~ : Int64? = None,
+  edit_comment_body~ : String? = None,
+  edit_comment_error~ : String? = None,
 ) -> @moonback.Html {
   let inline = presentation is Inline
   let view_query = conversation.map(query => "?\{query}").unwrap_or("")
   let permalink = conversation.map(query => query + "&").unwrap_or("")
+  let is_editing = editing_comment == Some(item.id) &&
+    contributor &&
+    item.actor_id == Some(user.id) &&
+    item.kind == "comment"
   let actions = @moonback.Html(b => {
     b <+
       "<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">Link to comment</a>"
+    if contributor && item.actor_id == Some(user.id) && item.kind == "comment" {
+      b <+
+        "<a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}&amp;edit_comment=\{item.id.to_string()}#comment-\{item.id.to_string()}\">Edit comment</a>"
+    }
     if contributor &&
       (manager || item.actor_id == Some(user.id)) &&
       (item.kind == "comment" || item.kind == "comment_deleted") {
@@ -52,6 +63,12 @@ fn render_discussion_comment(
     b <+ "</div>"
     if item.kind == "comment_deleted" {
       b <+ "<p class=\"muted\">Comment deleted.</p>"
+    } else if is_editing {
+      if edit_comment_error is Some(message) {
+        b <+ "\{@web_ui.form_error(message)}"
+      }
+      b <+
+        "<form class=\"form-stack mr-form\" data-no-draft method=\"post\" action=\"\{base}/edit-comment\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"comment\" value=\"\{item.id.to_string()}\"><input type=\"hidden\" name=\"discussion\" value=\"\{discussion.to_string()}\"><input type=\"hidden\" name=\"version\" value=\"\{item.version.to_string()}\"><label class=\"field\"><span>Edit comment</span><textarea aria-label=\"Edit comment\" name=\"body\" rows=\"4\" maxlength=\"20000\" required>\{edit_comment_body.unwrap_or(item.body)}</textarea></label><div class=\"mr-actions\"><button type=\"submit\">Save changes</button><a href=\"\{base}?\{permalink}discussion=\{discussion.to_string()}#comment-\{item.id.to_string()}\">Cancel</a></div></form>"
     } else {
       if item.kind != "comment" && is_review_event(item.kind) {
         b <+
@@ -83,6 +100,9 @@ fn render_merge_discussion(
   outdated~ : Bool = false,
   author_id~ : @domain.UserId,
   presentation~ : DiscussionPresentation = Standard,
+  editing_comment~ : Int64? = None,
+  edit_comment_body~ : String? = None,
+  edit_comment_error~ : String? = None,
 ) -> @moonback.Html {
   let inline = presentation is Inline
   let view_query = conversation.map(query => "?\{query}").unwrap_or("")
@@ -150,7 +170,7 @@ fn render_merge_discussion(
         "<p class=\"muted\">\{if discussion.resolved { "Resolved" } else { "Reopened" }} by \{discussion.state_actor} · \{@web_ui.timestamp(discussion.state_changed_at, relative=true)}</p>"
     }
     b <+
-      "\{render_discussion_comment(repo, base, csrf, user, discussion.root, id, contributor, manager, conversation, outdated, author_id~, presentation~)}"
+      "\{render_discussion_comment(repo, base, csrf, user, discussion.root, id, contributor, manager, conversation, outdated, author_id~, presentation~, editing_comment~, edit_comment_body~, edit_comment_error~)}"
     if !selected && discussion.reply_count > 3L {
       b <+
         "<a href=\"\{base}?\{permalink}discussion=\{id.to_string()}#discussion-\{id.to_string()}\">View all \{discussion.reply_count.to_string()} replies</a><p class=\"muted\">Showing the latest 3 replies.</p>"
@@ -161,7 +181,7 @@ fn render_merge_discussion(
     b <+ "<ol class=\"discussion-replies\">"
     for reply in discussion.replies {
       b <+
-        "<li>\{render_discussion_comment(repo, base, csrf, user, reply, id, contributor, manager, conversation, outdated, author_id~, presentation~)}</li>"
+        "<li>\{render_discussion_comment(repo, base, csrf, user, reply, id, contributor, manager, conversation, outdated, author_id~, presentation~, editing_comment~, edit_comment_body~, edit_comment_error~)}</li>"
     }
     b <+ "</ol>"
     if selected && discussion.reply_count > page * 50L {

@@ -132,6 +132,12 @@ body:has(.repository-shell) .mr-main > .mr-merge-panel {
   .mr-tabs a { gap: 4px; font-size: 12px; }
   .mr-tabs .pr-tab-count { min-width: 18px; padding-inline: 4px; }
 }
+.pr-diff-totals {
+  margin-left: auto;
+  align-self: center;
+  flex: none;
+  font-size: 13px;
+}
 
 .mr-checks h2 { font-size: 17px; }
 .mr-merge-decision {

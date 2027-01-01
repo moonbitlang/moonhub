@@ -20,6 +20,8 @@ priv enum MergeFormAction {
   ReopenDiscussion
   DeleteComment
   RestoreComment
+  EditComment
+  DeleteSourceBranch
   EditHeader
   Retarget
   EditBody
@@ -554,7 +556,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       ),
     )
   })
-  async fn send_merge_detail(
+  async fn send_merge_detail_with_edit(
     req : @moonback.Request,
     res : @moonback.Responder,
     actor : @domain.CurrentUser,
@@ -566,6 +568,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     edit_mode : String,
     edit_values : Map[String, String],
     error_status : Int32,
+    editing_comment : Int64?,
+    edit_comment_body : String?,
   ) -> Unit {
     let inline_form = if edit_mode == "inline" { edit_values } else { Map([]) }
     let inline_selection = @web_context.diff_selection(inline_form)
@@ -730,11 +734,24 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           if comment is Some(comment) {
             target.write_string("&comment=\{comment}")
           }
+          let edit_comment = req
+            .query()
+            .get("edit_comment")
+            .map(@web_context.positive_resource_number)
+          if edit_comment is Some(edit_comment) {
+            target.write_string("&edit_comment=\{edit_comment}")
+          }
           if code is Some(code) {
             target.write_string("&code=\{code}#diff-code")
           } else {
+            let anchor_comment = match comment {
+              Some(id) => Some(id)
+              None => edit_comment
+            }
             target.write_string(
-              comment.map(id => "#comment-\{id}").unwrap_or("#discussion-\{id}"),
+              anchor_comment
+              .map(id => "#comment-\{id}")
+              .unwrap_or("#discussion-\{id}"),
             )
           }
           @repository.require_repository_read(pool, Some(actor), scope)
@@ -784,7 +801,19 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       .query()
       .get("comment")
       .map(@web_context.positive_resource_number)
-    let discussion_page = if selected_comment is Some(comment) {
+    let editing_comment = match editing_comment {
+      Some(id) => Some(id)
+      None =>
+        req
+        .query()
+        .get("edit_comment")
+        .map(@web_context.positive_resource_number)
+    }
+    let page_comment = match selected_comment {
+      Some(id) => Some(id)
+      None => editing_comment
+    }
+    let discussion_page = if page_comment is Some(comment) {
       guard selected_discussion is Some(discussion) else {
         raise @domain.BadRequest(message="comment target requires a discussion")
       }
@@ -805,6 +834,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     let mut commits : Array[@gitops.RevisionCommitInfo] = []
     let mut commit_count : Int64? = None
     let mut files_count : Int32? = None
+    let mut diff_totals : (Int64, Int64)? = None
     let ci_annotations = if tab == "changes" && revision is Some(comparison) {
       @collaboration.merge_check_annotations(pool, scope, mr, comparison)
     } else {
@@ -828,16 +858,38 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           @gitops.Failure(_) => None
           err => raise err
         }
-        files_count = Some(
-          diff_executor.changed_file_count(
+        let summary : @gitops.DiffSummary? = Some(
+          diff_executor.patch_summary(
             git_dir,
             revision.base_sha,
             revision.source_sha,
             object_mode=RawObjects,
           ),
         ) catch {
-          @gitops.DiffFailure(_) | @gitops.Failure(_) => None
+          @gitops.DiffFailure(_) | @gitops.Failure(_) | @domain.BadRequest(_) =>
+            None
           err => raise err
+        }
+        match summary {
+          Some(summary) => {
+            files_count = Some(summary.total_files)
+            if summary.additions is Some(additions) &&
+              summary.deletions is Some(deletions) {
+              diff_totals = Some((additions, deletions))
+            }
+          }
+          None =>
+            files_count = Some(
+              diff_executor.changed_file_count(
+                git_dir,
+                revision.base_sha,
+                revision.source_sha,
+                object_mode=RawObjects,
+              ),
+            ) catch {
+              @gitops.DiffFailure(_) | @gitops.Failure(_) => None
+              err => raise err
+            }
         }
       }
       if tab == "changes" || tab == "commits" {
@@ -1038,7 +1090,17 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
     } else {
       []
     }
+    let contributor = @repository.can_access_repository(
+      pool,
+      actor,
+      scope.repo,
+      @repository.Write,
+    )
     let manager = @identity.can_manage_team(pool, actor, scope.team_id)
+    let can_delete_source_branch = mr.status == "merged" &&
+      contributor &&
+      (manager || mr.author_id == actor.id) &&
+      @collaboration.can_delete_merged_source_branch(pool, scope, git_dir, mr)
     let header_branches = [
       mr.source,
       revision.map(value => value.target_branch).unwrap_or(mr.target),
@@ -1137,12 +1199,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         @collaboration.required_merge_approvals(pool, scope, mr.target),
         stale,
         @collaboration.merge_self_approval_allowed(pool, mr),
-        @repository.can_access_repository(
-          pool,
-          actor,
-          scope.repo,
-          @repository.Write,
-        ),
+        contributor,
         manager,
         @web_context.request_form_token(req, "merge-requests"),
         clone,
@@ -1182,9 +1239,42 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         edit_values~,
         header_conflict~,
         inline_form~,
+        diff_totals~,
+        can_delete_source_branch~,
+        editing_comment~,
+        edit_comment_body~,
       ),
       status=if action_error is Some(_) { error_status } else { 200 },
       headers=headers.to_immut(),
+    )
+  }
+  async fn send_merge_detail(
+    req : @moonback.Request,
+    res : @moonback.Responder,
+    actor : @domain.CurrentUser,
+    scope : @repository.RepositoryScope,
+    number : Int64,
+    action_error : String?,
+    review_body : String?,
+    discussion_recovery : (Int64, String?)?,
+    edit_mode : String,
+    edit_values : Map[String, String],
+    error_status : Int32,
+  ) -> Unit {
+    send_merge_detail_with_edit(
+      req,
+      res,
+      actor,
+      scope,
+      number,
+      action_error,
+      review_body,
+      discussion_recovery,
+      edit_mode,
+      edit_values,
+      error_status,
+      None,
+      None,
     )
   }
   ctx.get("/:owner/:repo/merge-requests/:number", async fn(req, res) {
@@ -1229,6 +1319,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       "reopen-discussion" => Direct(ReopenDiscussion)
       "delete-comment" => Direct(DeleteComment)
       "restore-comment" => Direct(RestoreComment)
+      "edit-comment" => Direct(EditComment)
+      "delete-source-branch" => Direct(DeleteSourceBranch)
       "edit-header" => Direct(EditHeader)
       "retarget" => Direct(Retarget)
       "edit-body" => Direct(EditBody)
@@ -1276,7 +1368,14 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       req.query().has("version") ||
       req.query().has("activity")
     guard !obsolete ||
-      action is Direct(DeleteComment | RestoreComment | Retarget | EditHeader) else {
+      action
+      is Direct(
+        DeleteComment
+        | RestoreComment
+        | EditComment
+        | Retarget
+        | EditHeader,
+      ) else {
       raise @domain.BadRequest(
         message="This form uses an obsolete code version. Reload the pull request and confirm the commit SHA.",
       )
@@ -1410,6 +1509,37 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               action is Direct(DeleteComment),
             )
           }
+          Direct(EditComment) => {
+            let comment = @web_context.positive_resource_number(
+              form.get("comment").unwrap_or(""),
+            )
+            if discussion is Some(id) {
+              reply_page = @collaboration.merge_discussion_comment_page(
+                pool, scope, actor, mr, id, comment,
+              )
+              reply_id = Some(comment)
+            }
+            @collaboration.edit_merge_comment(
+              pool,
+              scope,
+              actor,
+              mr,
+              comment,
+              @web_context.positive_resource_number(
+                form.get("version").unwrap_or(""),
+              ),
+              form.get("body").unwrap_or(""),
+            )
+          }
+          Direct(DeleteSourceBranch) =>
+            @collaboration.delete_merged_source_branch(
+              pool,
+              scope,
+              git_dir,
+              actor,
+              mr,
+              expected_sha=form.get("head_sha").unwrap_or(""),
+            )
           Direct(EditHeader | Retarget) => {
             let target = form.get("target").unwrap_or(mr.target)
             retargeted = target != mr.target ||
@@ -1745,6 +1875,57 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           },
           form,
           400,
+        )
+        return
+      }
+      @domain.BadRequest(message~) | @domain.StaleVersion(message~) as err if action
+        is Direct(EditComment) => {
+        let comment = Some(
+          @web_context.positive_resource_number(
+            form.get("comment").unwrap_or(""),
+          ),
+        ) catch {
+          _ => None
+        }
+        let status = if err is @domain.StaleVersion(_) { 409 } else { 400 }
+        send_merge_detail_with_edit(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(message),
+          None,
+          discussion.map(id => (id, None)),
+          "",
+          Map([]),
+          status,
+          comment,
+          Some(form.get("body").unwrap_or("")),
+        )
+        return
+      }
+      @domain.BadRequest(message~)
+      | @domain.StaleVersion(message~)
+      | @domain.Forbidden(message~)
+      | @gitops.Failure(message~) as err if action is Direct(DeleteSourceBranch) => {
+        let status = match err {
+          @domain.Forbidden(_) => 403
+          @domain.StaleVersion(_) => 409
+          _ => 400
+        }
+        send_merge_detail(
+          req,
+          res,
+          actor,
+          scope,
+          number,
+          Some(message),
+          None,
+          None,
+          "",
+          Map([]),
+          status,
         )
         return
       }

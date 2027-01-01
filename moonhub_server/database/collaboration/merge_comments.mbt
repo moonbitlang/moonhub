@@ -51,3 +51,20 @@ pub async fn replace_comment(
     #|  AND merge_request_id = $4
   tx.execute(sql, params=[next, body, comment_id, merge_id])
 }
+
+///|
+pub async fn update_comment_body(
+  tx : @database.DbTransaction,
+  body : String,
+  comment_id : Int64,
+  merge_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_activity
+    #|SET body = $1
+    #|WHERE id = $2
+    #|  AND merge_request_id = $3
+    #|  AND kind = 'comment'
+  tx.execute(sql, params=[body, comment_id, merge_id])
+}

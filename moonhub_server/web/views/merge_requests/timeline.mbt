@@ -47,6 +47,9 @@ fn render_merge_timeline(
   contributor : Bool,
   manager : Bool,
   reply_body : String?,
+  editing_comment~ : Int64? = None,
+  edit_comment_body~ : String? = None,
+  edit_comment_error~ : String? = None,
 ) -> @moonback.Html {
   let query = "tab=discussion" + range_query
   let timeline_url = "\{base}?\{query}"
@@ -109,7 +112,7 @@ fn render_merge_timeline(
           stale_review
         }
         b <+
-          "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, author_id=mr.author_id, conversation=Some(query), outdated~, reply_body=if expanded { reply_body } else { None })}"
+          "\{render_merge_discussion(repo, base, csrf, user, thread, contributor, manager, expanded, reply_page, author_id=mr.author_id, conversation=Some(query), outdated~, reply_body=if expanded { reply_body } else { None }, editing_comment~, edit_comment_body~, edit_comment_error~)}"
         if expanded &&
           (reply_page > 1L || thread.reply_count > reply_page * 50L) {
           let url = "\{timeline_url}&discussion=\{(thread.id).to_string()}"

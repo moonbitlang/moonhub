@@ -510,6 +510,10 @@ fn render_merge_detail(
   edit_mode~ : String = "",
   edit_values~ : Map[String, String] = Map([]),
   header_conflict~ : Bool = false,
+  diff_totals~ : (Int64, Int64)? = None,
+  can_delete_source_branch~ : Bool = false,
+  editing_comment~ : Int64? = None,
+  edit_comment_body~ : String? = None,
 ) -> @moonback.Html {
   let repo = @web_ui.repo_link(scope.repo)
   let base = "\{repo}/merge-requests/\{mr.number}"
@@ -630,6 +634,10 @@ fn render_merge_detail(
         }
         b <+ "</a>"
       }
+      if diff_totals is Some((added, removed)) {
+        b <+
+          "<span class=\"workspace-stats pr-diff-totals\" aria-label=\"\{added.to_string()} lines added, \{removed.to_string()} lines removed\"><span class=\"additions\">+\{added.to_string()}</span> <span class=\"deletions\">−\{removed.to_string()}</span></span>"
+      }
       b <+ "</nav>"
       if range is Some(r) {
         if !current {
@@ -659,7 +667,8 @@ fn render_merge_detail(
       }
       if action_error is Some(message) &&
         (review_body is None || !contributor) &&
-        (edit_mode.is_empty() || !editable) {
+        (edit_mode.is_empty() || !editable) &&
+        editing_comment is None {
         b <+ "\{@web_ui.form_error(message)}"
       }
       b <+
@@ -697,7 +706,7 @@ fn render_merge_detail(
         }
         b <+ "</article>"
         b <+
-          "\{render_merge_timeline(scope.repo, base, csrf, user, mr, timeline, timeline_ranges, before, range_query, discussion_filter, selected_discussion, discussion_page, contributor, manager, reply_body)}"
+          "\{render_merge_timeline(scope.repo, base, csrf, user, mr, timeline, timeline_ranges, before, range_query, discussion_filter, selected_discussion, discussion_page, contributor, manager, reply_body, editing_comment~, edit_comment_body~, edit_comment_error=if editing_comment is Some(_) { action_error } else { None })}"
       } else if tab == "changes" || tab == "commits" {
         if tab == "changes" {
           b <+
@@ -802,7 +811,7 @@ fn render_merge_detail(
             if i < 50 {
               let selected = selected_discussion == Some(discussion.id)
               b <+
-                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, author_id=mr.author_id, presentation=Inline, conversation=Some(view_query), reply_body=if selected { reply_body } else { None })}"
+                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, author_id=mr.author_id, presentation=Inline, conversation=Some(view_query), reply_body=if selected { reply_body } else { None }, editing_comment~, edit_comment_body~, edit_comment_error=if editing_comment is Some(_) { action_error } else { None })}"
             }
           }
           if selected_discussion is Some(id) {
@@ -836,7 +845,7 @@ fn render_merge_detail(
         current
       if tab == "discussion" || tab == "checks" {
         b <+
-          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~, acceptance_reports~, deployments~)}"
+          "\{render_merge_box(scope.repo, base, csrf, mr, revision, range, blocker, !comparison_notice.is_empty(), approved, requested_changes, required, checks, manager && contributor, editable, can_run_checks, queue_policy is Some(_), queue_items, contributor && (manager || mr.author_id == user.id), stack~, acceptance_reports~, deployments~, can_delete_source_branch~)}"
       }
       if tab == "discussion" {
         b <+

@@ -405,6 +405,7 @@ fn render_merge_box(
   stack~ : @collaboration.MergeStack = @collaboration.MergeStack::empty(""),
   acceptance_reports~ : Array[@collaboration.MergeAcceptanceReport] = [],
   deployments~ : Array[@collaboration.MergeDeploymentLink] = [],
+  can_delete_source_branch~ : Bool = false,
 ) -> @moonback.Html {
   let queue_url = @web_ui.repo_link(repo) +
     "/merge-queue?branch=" +
@@ -577,6 +578,13 @@ fn render_merge_box(
       }
     }
     b <+ "</div>"
+    if !historical &&
+      mr.status == "merged" &&
+      can_delete_source_branch &&
+      mr.head_sha is Some(head_sha) {
+      b <+
+        "<form class=\"mr-merge-action\" method=\"post\" action=\"\{base}/delete-source-branch\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"head_sha\" value=\"\{head_sha}\"><button class=\"secondary-button\" type=\"submit\">Delete source branch</button></form>"
+    }
     if !historical && can_dequeue && entry is Some(item) {
       b <+
         "<form class=\"mr-merge-action\" method=\"post\" action=\"\{base}/dequeue\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"queue_entry\" value=\"\{item.id.to_string()}\"><button type=\"submit\">Remove from queue</button></form>"
