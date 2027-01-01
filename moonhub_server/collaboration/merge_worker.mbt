@@ -29,6 +29,7 @@ async fn finish_merge_in_transaction(
     )
   }
   ignore(@store.merge_group(tx, sha, mr.id))
+  ignore(@store.obsolete_merge_request_groups(tx, mr.id))
   ignore(@store.leave_queue(tx, mr.id))
   if changed == 1 {
     ignore(@store.poll_branch(tx, mr.repository_id, published_target))

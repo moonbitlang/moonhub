@@ -547,3 +547,135 @@ async test "batched merge queue resolves cross-PR semantic conflict cleanly with
     assert_true(tree.contains("gamma.txt"))
   })
 }
+
+///|
+async test "batched merge queue preserves in-flight prefix batch when another PR arrives and leaks zero groups" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let scope = @repository.repository_scope(pool, actor, protocol_repo)
+    let dir = protocol_repo.git_dir(root)
+    let base = @test_support.workflow_commit(dir, merge_group_workflow)
+    ignore(@gitops.merge_git(dir, ["update-ref", "refs/heads/master", base]))
+
+    let policy : @collaboration.MergeQueuePolicy = {
+      ..@collaboration.MergeQueuePolicy::default(),
+      minimum_batch: @v1.Count::new(2L),
+      maximum_batch: @v1.Count::new(3L),
+      batch_wait_minutes: @v1.Count::new(1L),
+      build_concurrency: @v1.Count::new(2L),
+      queue_mode: Some("batched"),
+    }
+    @collaboration.save_branch_rule(
+      pool,
+      scope,
+      dir,
+      actor,
+      "master",
+      Protect({
+        approvals: 0L,
+        checks: [@v1.RequiredCheck::Workflow(".github/workflows/build.yml")],
+        allow_self_approval: false,
+        merge_queue: Set(policy),
+      }),
+    )
+
+    let mrs : Array[@collaboration.MergeRequest] = []
+    for i = 1; i <= 4; i = i + 1 {
+      let branch = "prefix-batch-\{i}"
+      ignore(queue_test_commit(dir, branch, base, "p-\{i}.txt", "ok \{i}\n"))
+      let mr = @collaboration.create_merge_request(
+        pool,
+        scope,
+        dir,
+        actor,
+        "Prefix Batch \{i}",
+        "",
+        branch,
+        "master",
+        false,
+        authorize_checks=true,
+      )
+      mrs.push(mr)
+    }
+    while run_next_merge_check(pool, root) {
+
+    }
+
+    // Enqueue PR #1 and PR #2 first and trigger Group 1 for [1, 2].
+    for i in 0..<2 {
+      let live = @collaboration.require_merge_request(
+        pool,
+        scope,
+        mrs[i].number,
+      )
+      @collaboration.enqueue_merge(
+        pool,
+        scope,
+        dir,
+        actor,
+        live.number,
+        observed_merge(live),
+        authorize_queue_checks=true,
+      )
+    }
+    poll_queue_fixture(pool, root)
+
+    // Enqueue PR #3 and PR #4 while Group 1 ([1, 2]) is still checking.
+    for i in 2..<4 {
+      let live = @collaboration.require_merge_request(
+        pool,
+        scope,
+        mrs[i].number,
+      )
+      @collaboration.enqueue_merge(
+        pool,
+        scope,
+        dir,
+        actor,
+        live.number,
+        observed_merge(live),
+        authorize_queue_checks=true,
+      )
+    }
+    poll_queue_fixture(pool, root)
+
+    // Only Group 1's single merge_group run should be pending/claimed — no duplicate [1, 2, 3] group!
+    let coordinator = merge_check_provider(pool)
+    assert_eq(drive_merge_group_run(coordinator, _ => false), 1)
+
+    // Next poll publishes [1, 2] and starts Group 2 for [3, 4].
+    poll_queue_fixture(pool, root)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, mrs[0].number).status,
+      "merged",
+    )
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, mrs[1].number).status,
+      "merged",
+    )
+    poll_queue_fixture(pool, root)
+    assert_eq(drive_merge_group_run(coordinator, _ => false), 1)
+
+    // Next poll publishes [3, 4]; queue and all temporary batch refs drain cleanly.
+    poll_queue_fixture(pool, root)
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, mrs[2].number).status,
+      "merged",
+    )
+    assert_eq(
+      @collaboration.require_merge_request(pool, scope, mrs[3].number).status,
+      "merged",
+    )
+    assert_eq(
+      @collaboration.merge_queue_items(pool, scope, Some(actor), "master").length(),
+      0,
+    )
+    while @collaboration.run_next_merge_queue(pool, root) {
+
+    }
+    let leftover = @gitops.merge_git(dir, [
+      "for-each-ref", "--format=%(refname)", "refs/heads/gh-readonly-queue/",
+    ]).trim()
+    assert_eq(leftover, "")
+  })
+}

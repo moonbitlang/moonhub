@@ -643,7 +643,28 @@ async fn process_batched_merge_queue(
       lane.push(unit)
       count += unit_len
     }
-    lanes.push(lane)
+    // If a prefix of this lane already has a live batch group checking against
+    // the same base SHA, keep checking that prefix rather than abandoning it
+    // (and leaking its group/CI run) whenever a trailing PR enters the queue.
+    let mut selected_lane = lane
+    let prefix_units : Array[Array[ValidatedQueueEntry]] = []
+    for unit in lane {
+      prefix_units.push(unit)
+      if prefix_units.length() == lane.length() {
+        break
+      }
+      let prefix_entries = flatten_units(prefix_units)
+      let prefix_tip = prefix_entries[prefix_entries.length() - 1]
+      if @store.queue_group(pool, prefix_tip.entry.id) is Some(existing) &&
+        existing.base_sha == base &&
+        existing.parent_sha == base &&
+        decode_batch_members(existing.batch_members) is Some(members) &&
+        batch_members_match(members, prefix_entries) {
+        selected_lane = prefix_units.copy()
+        break
+      }
+    }
+    lanes.push(selected_lane)
   }
 
   // Step 4: Evaluate or start 1 merge_group CI per lane.
@@ -734,11 +755,14 @@ async fn process_batched_merge_queue(
         if building >= policy.build_concurrency.0 {
           break
         }
-        if group is Some(stale) {
-          pool.with_transaction(tx => {
+        pool.with_transaction(tx => {
+          if group is Some(stale) {
             ignore(@store.obsolete_group_by_id(tx, stale.id))
-          })
-        }
+          }
+          for item in lane_entries {
+            ignore(@store.obsolete_entry_groups(tx, item.entry.id))
+          }
+        })
         try {
           prepare_batched_queue_group(
             pool,

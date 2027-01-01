@@ -258,9 +258,13 @@ pub async fn next_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) ->
 
 pub async fn next_queue(@database.Database) -> NextQueue?
 
+pub async fn obsolete_entry_groups(@database.DbTransaction, Int64) -> Int32
+
 pub async fn obsolete_group_by_id(@database.DbTransaction, Int64) -> Int32
 
 pub async fn obsolete_groups(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int32
+
+pub async fn obsolete_merge_request_groups(@database.DbTransaction, Int64) -> Int32
 
 pub async fn one_discussion(@database.Database, Int64, Int64) -> Array[Discussion]
 
