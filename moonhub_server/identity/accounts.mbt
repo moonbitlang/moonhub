@@ -183,6 +183,12 @@ pub async fn create_team(
   guard @domain.valid_name_key(name_key) else {
     raise @domain.BadRequest(message="invalid or reserved namespace name")
   }
+  let display_name = display_name.trim().to_owned()
+  guard !display_name.is_empty() && display_name.length() <= 100 else {
+    raise @domain.BadRequest(
+      message="team display name must be 1-100 characters",
+    )
+  }
   pool.with_transaction(tx => {
     let reserved = @queries.namespace_reserved(tx, name_key)
 
@@ -295,6 +301,11 @@ pub async fn invite_team_member(
   recipient : String,
   role : String,
 ) -> Int64 {
+  guard team.kind == "org" else {
+    raise @domain.BadRequest(
+      message="personal namespace membership cannot be changed",
+    )
+  }
   guard can_manage_team(pool, actor, team.id) else {
     raise @domain.Forbidden(message="team admin required")
   }
@@ -319,6 +330,10 @@ pub async fn invite_team_member(
     raise @domain.BadRequest(message="invalid role")
   }
   pool.with_transaction(tx => {
+    tx.lock(Namespace(team.name_key))
+    guard can_manage_team_tx(tx, actor, team.id) else {
+      raise @domain.Forbidden(message="team admin required")
+    }
     guard @queries.find_recipient(tx, recipient, by_email) is Some(user) else {
       raise @domain.BadRequest(
         message="No active account matches this email address or username.",

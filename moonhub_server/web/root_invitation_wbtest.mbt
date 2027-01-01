@@ -19,14 +19,21 @@ async test "root invitation creates team and revoked membership invitations cann
     assert_eq(teams_response.code, 200)
     assert_true(teams_body.contains("New team"))
 
+    let create_csrf = @web_context.form_csrf_token(
+      root_cookie.value,
+      "team-create",
+    )
     let (create_response, _) = @http_test.http_post_path_with_cookie(
-      port, "/-/teams", "name_key=moonhub_test_team&display_name=Moonhub%20Test%20Team",
+      port,
+      "/-/teams",
+      "csrf_token=\{create_csrf}&name_key=moonhub_test_team&display_name=Moonhub%20Test%20Team",
       root_cookie,
     )
     assert_eq(create_response.code, 303)
     assert_true(
       create_response.headers.get("location") is Some("/moonhub_test_team"),
     )
+    let created_team = @identity.get_team_by_name_key(pool, "moonhub_test_team").unwrap()
 
     let invitee_password = "ExistingAccountPassword123"
     ignore(
@@ -35,7 +42,11 @@ async test "root invitation creates team and revoked membership invitations cann
         @identity.hash_password(invitee_password),
       ),
     )
-    let invite_body = "email=invited-admin%40example.com&role=admin"
+    let invite_csrf = @web_context.form_csrf_token(
+      root_cookie.value,
+      "team-invite:\{created_team.id}",
+    )
+    let invite_body = "csrf_token=\{invite_csrf}&email=invited-admin%40example.com&role=admin"
     let (invite_response, _) = @http_test.http_post_path_with_cookie(
       port, "/moonhub_test_team/-/invitations", invite_body, root_cookie,
     )
@@ -74,10 +85,14 @@ async test "root invitation creates team and revoked membership invitations cann
       port, "/moonhub_test_team", root_cookie,
     )
     assert_true(failed_page_body.contains(">Resend</button>"))
+    let resend_csrf = @web_context.form_csrf_token(
+      root_cookie.value,
+      "team-invitation-resend:\{created_team.id}",
+    )
     let (resend_response, _) = @http_test.http_post_path_with_cookie(
       port,
       "/moonhub_test_team/-/invitations/\{invitation_id.to_string()}/resend",
-      "",
+      "csrf_token=\{resend_csrf}",
       root_cookie,
     )
     assert_eq(resend_response.code, 303)
@@ -100,10 +115,14 @@ async test "root invitation creates team and revoked membership invitations cann
     assert_eq(sent_page_response.code, 200)
     assert_true(sent_page_body.contains("data-delivery=\"sent\">Delivered"))
 
+    let revoke_csrf = @web_context.form_csrf_token(
+      root_cookie.value,
+      "team-invitation-revoke:\{created_team.id}",
+    )
     let (revoke_response, _) = @http_test.http_post_path_with_cookie(
       port,
       "/moonhub_test_team/-/invitations/\{invitation_id.to_string()}/revoke",
-      "",
+      "csrf_token=\{revoke_csrf}",
       root_cookie,
     )
     assert_eq(revoke_response.code, 303)
