@@ -87,6 +87,12 @@ function listQuery(sourceRoot, repository) {
   const sql = storeSql(sourceRoot, 'fn list_merges(');
   if (/OFFSET \$6$/.test(sql)) {
     assert.match(sql, /^SELECT[\s\S]*m\.status = \$5\s+ORDER BY m\.number DESC\s+LIMIT 51\s+OFFSET \$6$/);
+    if (/\$8\b/.test(sql)) {
+      return { sql, params: [repository, '', 0, 0, 'open', 0, '', 0] };
+    }
+    if (/\$7\b/.test(sql)) {
+      return { sql, params: [repository, '', 0, 0, 'open', 0, ''] };
+    }
     return { sql, params: [repository, '', 0, 0, 'open', 0] };
   }
   assert.match(sql, /^SELECT[\s\S]*m\.status = \$2[\s\S]*LIMIT 51\s+OFFSET \$8$/);
