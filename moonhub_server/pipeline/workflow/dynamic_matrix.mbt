@@ -98,7 +98,7 @@ pub fn expand_dynamic_matrix(
       bytes + @utf8.encode(ToJson::to_json(job).stringify()).length()
     }) <=
     remaining_bytes else {
-    raise InvalidWorkflow("normalized workflow exceeds 1 MiB")
+    raise InvalidWorkflow("normalized workflow exceeds 4 MiB")
   }
   (value, jobs)
 }

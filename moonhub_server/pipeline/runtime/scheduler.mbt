@@ -26,9 +26,9 @@ async fn advance_run_jobs(
   let run = @queries.current_run(tx, run_id)
   let github = run_job_github(tx, run)
 
-  // Expanded workflows are bounded to 256 jobs. A fixed point keeps
-  // deeper branches from remaining waiting after an upstream failure.
-  for _ in 0..<512 {
+  // Expanded workflows are bounded to max_workflow_jobs (1024). A fixed point
+  // keeps deeper branches from remaining waiting after an upstream failure.
+  for _ in 0..<(@workflow.max_workflow_jobs * 2) {
     let mut changed = false
     let waiting = @queries.waiting_jobs(tx, run_id)
 
@@ -129,9 +129,10 @@ async fn advance_run_jobs(
               ToJson::to_json(resolved).stringify(),
             ).length()
             let (_, _, bytes) = expansion_budget(tx, run)
-            guard bytes - original_bytes + resolved_bytes <= 1048576 else {
+            guard bytes - original_bytes + resolved_bytes <=
+              @workflow.max_workflow_plan_bytes else {
               raise @domain.BadRequest(
-                message="resolved workflow exceeds 1 MiB",
+                message="resolved workflow exceeds 4 MiB",
               )
             }
             @queries.save_job_definitions(tx, [(job_id, resolved)])

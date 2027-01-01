@@ -1,4 +1,16 @@
 ///|
+pub let max_matrix_combinations : Int32 = 1024
+
+///|
+pub let max_workflow_jobs : Int32 = 1024
+
+///|
+pub let max_workflow_steps : Int32 = 8192
+
+///|
+pub let max_workflow_plan_bytes : Int32 = 4194304
+
+///|
 fn matrix_value(
   value : @yaml.Yaml,
   nested~ : Bool = false,
@@ -31,8 +43,10 @@ fn matrix_entries(
   ctx : String,
 ) -> Array[Map[String, Json]] raise InvalidWorkflow {
   guard value is Some(value) else { return [] }
-  guard value is Array(items) && items.length() <= 256 else {
-    raise InvalidWorkflow(ctx + " requires at most 256 entries")
+  guard value is Array(items) && items.length() <= max_matrix_combinations else {
+    raise InvalidWorkflow(
+      ctx + " requires at most \{max_matrix_combinations} entries",
+    )
   }
   items.map(item => {
     let fields = yaml_as_obj(item, ctx)
@@ -74,11 +88,17 @@ fn expand_matrix(
       raise InvalidWorkflow("invalid or duplicate matrix axis")
     }
     axis_names.push(name)
-    guard axis is Array(items) && !items.is_empty() && items.length() <= 256 else {
-      raise InvalidWorkflow("matrix axes require 1 to 256 values")
+    guard axis is Array(items) &&
+      !items.is_empty() &&
+      items.length() <= max_matrix_combinations else {
+      raise InvalidWorkflow(
+        "matrix axes require 1 to \{max_matrix_combinations} values",
+      )
     }
-    guard rows.length() * items.length() <= 256 else {
-      raise InvalidWorkflow("matrix exceeds 256 combinations")
+    guard rows.length() * items.length() <= max_matrix_combinations else {
+      raise InvalidWorkflow(
+        "matrix exceeds \{max_matrix_combinations} combinations",
+      )
     }
     let values = items.map(item => matrix_value(item))
     let next : Array[Map[String, Json]] = []
@@ -123,8 +143,10 @@ fn expand_matrix(
     if !matched {
       rows.push(entry.copy())
     }
-    guard rows.length() <= 256 else {
-      raise InvalidWorkflow("matrix exceeds 256 combinations")
+    guard rows.length() <= max_matrix_combinations else {
+      raise InvalidWorkflow(
+        "matrix exceeds \{max_matrix_combinations} combinations",
+      )
     }
   }
   guard !rows.is_empty() else {
@@ -140,9 +162,9 @@ fn expand_job(
   env : Map[String, String],
   defaults : RunDefaults,
   permissions : @protocol.JobPermissions,
-  remaining_jobs~ : Int32 = 256,
-  remaining_steps~ : Int32 = 4096,
-  remaining_bytes~ : Int32 = 1048576,
+  remaining_jobs~ : Int32 = max_workflow_jobs,
+  remaining_steps~ : Int32 = max_workflow_steps,
+  remaining_bytes~ : Int32 = max_workflow_plan_bytes,
   base_context~ : Map[String, Json] = Map([]),
   defer_metadata~ : Bool = false,
 ) -> Array[Job] raise InvalidWorkflow {
@@ -193,7 +215,9 @@ fn expand_job(
   }
   guard rows.length() <= remaining_jobs &&
     rows.length() * step_count <= remaining_steps else {
-    raise InvalidWorkflow("expanded workflow exceeds 256 jobs or 4096 steps")
+    raise InvalidWorkflow(
+      "expanded workflow exceeds \{max_workflow_jobs} jobs or \{max_workflow_steps} steps",
+    )
   }
   let mut expanded_bytes = 0
   rows.mapi((index, matrix) => {
@@ -256,7 +280,7 @@ fn expand_job(
     }
     expanded_bytes += @utf8.encode(ToJson::to_json(instance).stringify()).length()
     guard expanded_bytes <= remaining_bytes else {
-      raise InvalidWorkflow("normalized workflow exceeds 1 MiB")
+      raise InvalidWorkflow("normalized workflow exceeds 4 MiB")
     }
     instance
   })
