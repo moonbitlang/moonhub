@@ -188,13 +188,22 @@ async fn send_git_error(res : @moonback.Responder, err : Error) -> Unit {
     BodyTimedOut => (408, "Git request timed out")
     UnsupportedMediaType => (415, "unsupported Git request content")
     TransferCapacity => (503, "Git transfer capacity reached")
-    _ => (500, "Git transport failed")
+    _ =>
+      match @web_context.repository_busy_error(err) {
+        Some(busy) => (503, busy)
+        None => {
+          println("git http transport failed: \{err}")
+          (500, "Git transport failed")
+        }
+      }
   }
   let headers = @moonback.MutHeaders()
   headers.set("Cache-Control", "no-store")
   headers.set("Connection", "close")
   if status == 401 {
     headers.set("WWW-Authenticate", "Basic realm=\"MoonHub Git\"")
+  } else if status == 503 {
+    headers.set("Retry-After", "2")
   }
   res.send_text(message + "\n", status~, headers=headers.to_immut())
 }

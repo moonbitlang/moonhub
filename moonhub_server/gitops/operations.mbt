@@ -386,15 +386,15 @@ pub async fn branch_sha(git_dir : String, branch : String) -> String {
 }
 
 ///|
+pub let repository_busy_message : String = "repository is busy; retry after the current push or merge"
+
+///|
 pub async fn file_lock(
   path : String,
   mode~ : @fs.Lock = Exclusive,
 ) -> @filelock.FileLock {
   @filelock.acquire(open_lock_file(path), mode~, timeout_ms=15000) catch {
-    @async.TimeoutError =>
-      raise Failure(
-        message="repository is busy; retry after the current push or merge",
-      )
+    @async.TimeoutError => raise Failure(message=repository_busy_message)
     err => raise err
   }
 }

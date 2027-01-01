@@ -80,6 +80,8 @@ pub async fn loose_refs_exceed(String, Int32) -> Bool
 
 pub async fn maintain_browse_indexes(String, pack_refs_threshold? : Int32, loose_objects_threshold? : Int32, force_commit_graph? : Bool, timeout_ms? : Int32) -> Unit
 
+pub async fn maintain_repository_objects(String, loose_objects_threshold? : Int32, force_commit_graph? : Bool, timeout_ms? : Int32) -> Bool
+
 pub async fn matches_test_merge(String, Revision, String) -> Bool
 
 pub async fn merge_git(String, Array[String], object_mode? : GitObjectMode, input? : String) -> String
@@ -89,6 +91,8 @@ pub async fn merge_git_command(String, Array[String], object_mode? : GitObjectMo
 pub async fn merged_tree(String, Revision) -> String
 
 pub async fn needs_browse_maintenance(String, pack_refs_threshold? : Int32, loose_objects_threshold? : Int32) -> Bool
+
+pub async fn pack_repository_refs(String, pack_refs_threshold? : Int32, timeout_ms? : Int32) -> Bool
 
 pub async fn prepare_import_refs(String, archive~ : Bool) -> Unit
 
@@ -103,6 +107,8 @@ pub async fn reconcile_pull_archive(String, Map[String, String], apply~ : Bool) 
 pub async fn recover_pull_comparison(String, Int64, Int64, @model.PullRefs, @model.PullRefs, Bool) -> Unit
 
 pub async fn remap_anchors(String, String, String, Array[(Int64, @model.DiffAnchor)]) -> Array[(Int64, @model.DiffAnchor)]
+
+pub let repository_busy_message : String
 
 pub async fn resolve_content_commit(String, String?) -> String?
 

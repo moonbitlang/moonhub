@@ -130,4 +130,14 @@ test "stored merge blockers allow only known public messages" {
     ),
     @domain.merge_error_message,
   )
+  assert_eq(
+    repository_busy_error(
+      @domain.ServiceUnavailable(message=@gitops.repository_busy_message),
+    ),
+    Some(@gitops.repository_busy_message),
+  )
+  assert_eq(
+    repository_busy_error(@domain.BadRequest(message="other git failure")),
+    None,
+  )
 }

@@ -170,18 +170,40 @@ async fn run_maintenance_git(
 }
 
 ///|
-pub async fn maintain_browse_indexes(
+/// Pack loose refs into `packed-refs`. Fast (typically a few milliseconds) and
+/// should run under the repository write lock so concurrent ref updates stay
+/// serialized.
+pub async fn pack_repository_refs(
   git_dir : String,
   pack_refs_threshold~ : Int32 = 128,
+  timeout_ms~ : Int32 = 120000,
+) -> Bool {
+  if !@fs.exists("\{git_dir}/HEAD") || !@fs.exists("\{git_dir}/objects") {
+    return false
+  }
+  if needs_pack_refs(git_dir, pack_refs_threshold) {
+    run_maintenance_git(git_dir, ["pack-refs", "--all"], timeout_ms)
+    return true
+  }
+  false
+}
+
+///|
+/// Geometrically repack loose objects (without pruning unreachable objects)
+/// and refresh split commit-graph files. Safe to run concurrently with active
+/// Git pushes and readers while holding only a shared reader lock against
+/// physical deletion/transfer, so large repositories never stall pushes behind
+/// multi-second maintenance work.
+pub async fn maintain_repository_objects(
+  git_dir : String,
   loose_objects_threshold~ : Int32 = 512,
   force_commit_graph~ : Bool = false,
   timeout_ms~ : Int32 = 120000,
-) -> Unit {
+) -> Bool {
   if !@fs.exists("\{git_dir}/HEAD") || !@fs.exists("\{git_dir}/objects") {
-    return
+    return false
   }
-  // Pack loose objects and geometrically coalesce small packs without pruning
-  // unreachable objects so concurrent readers and in-flight writes stay safe.
+  let mut changed = false
   let repacked = loose_objects_exceed(git_dir, loose_objects_threshold)
   if repacked {
     run_maintenance_git(
@@ -189,9 +211,7 @@ pub async fn maintain_browse_indexes(
       ["repack", "--geometric=2", "-d", "-l", "-q"],
       timeout_ms,
     )
-  }
-  if needs_pack_refs(git_dir, pack_refs_threshold) {
-    run_maintenance_git(git_dir, ["pack-refs", "--all"], timeout_ms)
+    changed = true
   }
   if (force_commit_graph || repacked || !has_commit_graph(git_dir)) &&
     commit_at_ref(git_dir, "HEAD", object_mode=RawObjects) is Some(_) {
@@ -200,5 +220,26 @@ pub async fn maintain_browse_indexes(
       ["commit-graph", "write", "--reachable", "--changed-paths", "--split"],
       timeout_ms,
     )
+    changed = true
   }
+  changed
+}
+
+///|
+pub async fn maintain_browse_indexes(
+  git_dir : String,
+  pack_refs_threshold~ : Int32 = 128,
+  loose_objects_threshold~ : Int32 = 512,
+  force_commit_graph~ : Bool = false,
+  timeout_ms~ : Int32 = 120000,
+) -> Unit {
+  ignore(pack_repository_refs(git_dir, pack_refs_threshold~, timeout_ms~))
+  ignore(
+    maintain_repository_objects(
+      git_dir,
+      loose_objects_threshold~,
+      force_commit_graph~,
+      timeout_ms~,
+    ),
+  )
 }

@@ -46,6 +46,33 @@ pub async fn public_names(client : @database.Database) -> Array[Name] {
 }
 
 ///|
+pub(all) struct MaintenanceTarget {
+  id : @domain.RepositoryId
+  owner : String
+  name : String
+}
+
+///|
+pub async fn ready_maintenance_targets(
+  client : @database.Database,
+) -> Array[MaintenanceTarget] {
+  let sql =
+    // language = SQL
+    #|SELECT r.id, t.name_key AS owner, r.name
+    #|FROM repository r
+    #|JOIN team t ON t.id = r.team_id
+    #|WHERE r.ready = TRUE
+    #|ORDER BY t.name_key, r.name
+  client
+  .query_all(sql)
+  .map(row => MaintenanceTarget::{
+    id: @ids.Id::new(row.get_name("id")),
+    owner: row.get_name("owner"),
+    name: row.get_name("name"),
+  })
+}
+
+///|
 pub async fn ready_names(client : @database.Database) -> Array[Name] {
   let sql =
     // language = SQL
