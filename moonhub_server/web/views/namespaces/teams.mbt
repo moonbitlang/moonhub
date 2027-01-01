@@ -72,6 +72,7 @@ pub let teams_module : @moonback.Module = Module(ctx => {
     let invitations = @identity.pending_team_invitations(pool, actor)
     let notice = match req.query().get("notice") {
       Some("left") => Some("You left the team.")
+      Some("deleted") => Some("Organization deleted.")
       _ => None
     }
     res.send_html(

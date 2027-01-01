@@ -105,6 +105,9 @@ fn render_team_detail(
   active_tab~ : String = "repositories",
   invite_open~ : Bool = false,
   invitation_form~ : Map[String, String] = Map([]),
+  org_secrets~ : Array[@runtime.TeamSecret] = [],
+  org_webhooks~ : Array[@webhooks.Hook] = [],
+  settings_error~ : String? = None,
   notice~ : String? = None,
 ) -> @moonback.Html raise @domain.AppError {
   let invitation_credentials_csrf = @web_context.request_form_token(
@@ -353,8 +356,82 @@ fn render_team_detail(
         }
       }
       b <+ "</tbody></table></div></div></section>"
+      if active_tab == "settings" && can_manage {
+        let profile_csrf = @web_context.request_form_token(
+          req,
+          "org-settings-profile:\{team.id}",
+        )
+        let secrets_csrf = @web_context.request_form_token(
+          req,
+          "org-settings-secrets:\{team.id}",
+        )
+        let webhooks_csrf = @web_context.request_form_token(
+          req,
+          "org-settings-webhooks:\{team.id}",
+        )
+        let delete_csrf = @web_context.request_form_token(
+          req,
+          "org-settings-delete:\{team.id}",
+        )
+        let can_delete = user.is_site_admin || actor_role == Some("owner")
+        b <+ "<section id=\"team-settings\" class=\"ssh-settings\">"
+        if settings_error is Some(err) {
+          b <+ "<p class=\"flash-error\" role=\"alert\">\{err}</p>"
+        }
+        b <+
+          "<section class=\"panel\"><h2>Organization profile</h2><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/profile\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{profile_csrf}\"><label class=\"field\" for=\"org-display-name\"><span>Display name</span><input id=\"org-display-name\" name=\"display_name\" value=\"\{team.display_name}\" maxlength=\"100\" required></label><div class=\"form-actions\"><button type=\"submit\">Save display name</button></div></form></section>"
+        b <+
+          "<section class=\"panel\"><h2>Organization CI secrets</h2><p class=\"muted\">Shared secrets are injected into workflows across this organization unless overridden by a repository secret. Secret values are never displayed after saving.</p><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"0\"><div class=\"invite-fields\"><label class=\"field\" for=\"org-secret-name\"><span>Secret name</span><input id=\"org-secret-name\" name=\"name\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required></label><label class=\"field\" for=\"org-secret-value\"><span>Value</span><input id=\"org-secret-value\" name=\"value\" type=\"password\" autocomplete=\"new-password\" required></label></div><div class=\"form-actions\"><button type=\"submit\">Add secret</button></div></form>"
+        if org_secrets.is_empty() {
+          b <+ "<p class=\"muted\">No organization secrets configured.</p>"
+        } else {
+          b <+
+            "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"members-table\"><thead><tr><th>Name</th><th>Updated</th><th><span class=\"sr-only\">Actions</span></th></tr></thead><tbody>"
+          for secret in org_secrets {
+            let ver = secret.version.to_string()
+            b <+
+              "<tr><td><code>\{secret.name}</code></td><td class=\"muted\">\{@web_ui.timestamp(secret.updated_at)}</td><td><form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets/\{secret.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{ver}\"><button class=\"danger-button secondary-button\" type=\"submit\">Delete</button></form></td></tr>"
+          }
+          b <+ "</tbody></table></div></div>"
+        }
+        b <+ "</section>"
+        b <+
+          "<section class=\"panel\"><h2>Organization webhooks</h2><p class=\"muted\">Receive signed HTTP callbacks for events across all repositories and memberships in this organization. Signing secrets are never displayed after saving.</p><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/webhooks\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{webhooks_csrf}\"><label class=\"field\" for=\"org-webhook-url\"><span>Payload URL</span><input id=\"org-webhook-url\" name=\"url\" type=\"url\" placeholder=\"https://example.com/webhook\" required></label><label class=\"field\" for=\"org-webhook-secret\"><span>Signing secret (16-256 ASCII chars)</span><input id=\"org-webhook-secret\" name=\"secret\" type=\"password\" autocomplete=\"new-password\" required></label><fieldset class=\"field\"><legend>Events</legend>"
+        for kind in @webhooks.event_kinds {
+          let name = kind.name()
+          b <+
+            "<label class=\"checkbox-field\"><input type=\"checkbox\" name=\"event_\{name}\" value=\"1\""
+          if kind is (Push | MergeRequest | Review | WorkflowRun) {
+            b <+ " checked"
+          }
+          b <+ "><span>\{name}</span></label>"
+        }
+        b <+
+          "</fieldset><label class=\"checkbox-field\"><input type=\"checkbox\" name=\"active\" value=\"1\" checked><span>Active</span></label><div class=\"form-actions\"><button type=\"submit\">Add webhook</button></div></form>"
+        if org_webhooks.is_empty() {
+          b <+ "<p class=\"muted\">No organization webhooks configured.</p>"
+        } else {
+          b <+
+            "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"members-table\"><thead><tr><th>URL</th><th>Events</th><th>Status</th><th><span class=\"sr-only\">Actions</span></th></tr></thead><tbody>"
+          for hook in org_webhooks {
+            let id = hook.id.to_string()
+            let ver = hook.version.to_string()
+            let events_label = hook.events.map(e => e.name()).join(", ")
+            let state_label = if hook.active { "Active" } else { "Inactive" }
+            b <+
+              "<tr><td><code>\{hook.url}</code></td><td class=\"muted\">\{events_label}</td><td>\{state_label}</td><td><form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/webhooks/\{id}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{webhooks_csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{ver}\"><button class=\"danger-button secondary-button\" type=\"submit\">Delete</button></form></td></tr>"
+          }
+          b <+ "</tbody></table></div></div>"
+        }
+        b <+ "</section>"
+        if can_delete {
+          b <+
+            "<section class=\"danger-zone\"><div class=\"danger-zone-panel\"><div class=\"danger-zone-row\"><div><h2>Delete organization</h2><p>Permanently delete <strong>\{team.display_name}</strong> (<code>\{team.name_key}</code>) and its secrets, webhooks, invitations, and memberships. All repositories must be deleted or transferred first.</p></div></div><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{delete_csrf}\"><label class=\"field\" for=\"org-delete-confirmation\"><span>Type <code>\{team.name_key}</code> to confirm</span><input id=\"org-delete-confirmation\" name=\"confirmation\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" required></label><div class=\"form-actions\"><button class=\"danger-button\" type=\"submit\">Delete organization</button></div></form></div></section>"
+        }
+        b <+ "</section>"
+      }
     }),
     current_user=Some(user),
-    navigation=@web_ui.TeamNavigation(team, active_tab),
+    navigation=@web_ui.TeamNavigation({ ..team, role: actor_role, }, active_tab),
   )
 }

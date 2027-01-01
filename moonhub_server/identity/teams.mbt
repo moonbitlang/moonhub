@@ -143,3 +143,62 @@ pub async fn leave_team(
     }
   })
 }
+
+///|
+/// Updates an organization's display name inside a namespace-locked transaction.
+/// Requires org owner, org admin, or site administrator access.
+pub async fn update_team_display_name(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : TeamSummary,
+  display_name : String,
+) -> TeamSummary {
+  let trimmed = display_name.trim().to_owned()
+  guard !trimmed.is_empty() && trimmed.length() <= 100 else {
+    raise @domain.BadRequest(
+      message="Display name must be between 1 and 100 characters.",
+    )
+  }
+  with_org_lock(pool, team, tx => {
+    ignore(require_member_manager_tx(tx, actor, team.id))
+    guard @queries.update_team_display_name(tx, team.id, trimmed) == 1 else {
+      raise @domain.NotFound(message="organization not found")
+    }
+  })
+  { ..team, display_name: trimmed, }
+}
+
+///|
+/// Deletes an empty organization (zero repositories and zero pending incoming
+/// transfers) inside a namespace-locked transaction. Requires org owner or
+/// site administrator access plus exact handle confirmation.
+pub async fn delete_empty_team(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : TeamSummary,
+  confirmation : String,
+) -> Unit {
+  guard confirmation.trim().to_owned() == team.name_key else {
+    raise @domain.BadRequest(
+      message="Type the exact organization handle to confirm deletion.",
+    )
+  }
+  with_org_lock(pool, team, tx => {
+    let actor_role = @queries.team_role_tx(tx, team.id, actor.id)
+    guard actor.is_site_admin || actor_role == Some("owner") else {
+      raise @domain.Forbidden(message="team owner required")
+    }
+    guard @queries.count_team_repositories_tx(tx, team.id) == 0L &&
+      @queries.count_team_pending_transfers_tx(tx, team.id) == 0L else {
+      raise @domain.BadRequest(
+        message="Delete or transfer all repositories before deleting this organization.",
+      )
+    }
+    let invitation_ids = @queries.team_invitation_ids_tx(tx, team.id)
+    @outbox.invalidate_invitations(tx, invitation_ids)
+    @queries.delete_team_org_resources_tx(tx, team.id)
+    guard @queries.delete_org_team_tx(tx, team.id) == 1 else {
+      raise @domain.NotFound(message="organization not found")
+    }
+  })
+}

@@ -52,6 +52,8 @@ pub async fn create_team(@database.Database, @moonhub_domain.CurrentUser, String
 
 pub async fn decide_device_authorization(@database.Database, @moonhub_domain.CurrentUser, String, approve~ : Bool) -> DeviceDecisionResult
 
+pub async fn delete_empty_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> Unit
+
 pub fn display_time_zones() -> Array[String]
 
 pub async fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit
@@ -147,6 +149,8 @@ pub async fn start_device_authorization(@database.Database, String, String, devi
 pub async fn team_role(@database.Database, @moonhub_domain.CurrentUser, Int64) -> String?
 
 pub async fn update_profile(@database.Database, @moonhub_domain.CurrentUser, String, String?) -> Unit
+
+pub async fn update_team_display_name(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> @hackwaly/moonhub_server/database/identity.TeamSummary
 
 pub async fn update_team_member_role(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, @ids.Id[@ids.UserTag], String) -> Unit
 

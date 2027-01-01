@@ -51,32 +51,113 @@ fn org_webhook_delivery_response(
 }
 
 ///|
+async fn org_summary_response(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+) -> @v1.OrgSummary {
+  let member_count = @identity.count_team_members(pool, team)
+  let repos = @repository.namespace_repositories(pool, Some(actor), team, false)
+  let role = @identity.team_role(pool, actor, team.id)
+  {
+    id: @v1.ResourceId::new(team.id),
+    name_key: team.name_key,
+    display_name: team.display_name,
+    kind: team.kind,
+    member_count: @v1.Count::new(member_count),
+    repository_count: @v1.Count::new(repos.length().to_int64()),
+    role,
+  }
+}
+
+///|
+fn org_invitation_response(
+  invitation : @identity.InvitationSummary,
+) -> @v1.OrgInvitation raise {
+  {
+    id: @v1.ResourceId::new(invitation.id),
+    name_key: invitation.name_key,
+    display_name: invitation.display_name,
+    email: invitation.email,
+    role: invitation.role,
+    status: invitation.status,
+  }
+}
+
+///|
 let orgs_api_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let policy = ctx.require(@web_context.webhook_policy_key)
+  ctx.get(
+    "/orgs",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let teams = @identity.list_teams(pool, actor)
+      let items : Array[@v1.OrgSummary] = []
+      for team in teams {
+        items.push(org_summary_response(pool, actor, team))
+      }
+      @v1.ListResponse::{ items, }
+    }),
+  )
+  ctx.post(
+    "/orgs",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let body : @v1.CreateOrg = read_request(req)
+      let name_key = body.name_key.trim().to_owned()
+      let display_name = body.display_name.trim().to_owned()
+      guard @domain.valid_name_key(name_key) else {
+        raise @domain.BadRequest(
+          message="Invalid namespace name; assets, api and twirp are reserved for system routes.",
+        )
+      }
+      guard @identity.create_team(pool, actor, name_key, display_name) else {
+        raise @commands.MergeConflict(
+          code="conflict",
+          message="organization already exists",
+        )
+      }
+      guard @identity.get_team_by_name_key(pool, name_key) is Some(team) else {
+        raise @domain.NotFound(message="organization not found")
+      }
+      org_summary_response(pool, actor, team)
+    }),
+  )
   ctx.get(
     "/orgs/:org",
     api_handler(req => {
       let actor = api_actor(pool, req, "read")
       let team = require_org_team(pool, req)
       @identity.require_team_member_access(pool, actor, team)
-      let member_count = @identity.count_team_members(pool, team)
-      let repos = @repository.namespace_repositories(
+      org_summary_response(pool, actor, team)
+    }),
+  )
+  ctx.add_route(
+    Patch,
+    "/orgs/:org",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let body : @v1.UpdateOrg = read_request(req)
+      let updated = @identity.update_team_display_name(
         pool,
-        Some(actor),
+        actor,
         team,
-        false,
+        body.display_name,
       )
-      let role = @identity.team_role(pool, actor, team.id)
-      @v1.OrgSummary::{
-        id: @v1.ResourceId::new(team.id),
-        name_key: team.name_key,
-        display_name: team.display_name,
-        kind: team.kind,
-        member_count: @v1.Count::new(member_count),
-        repository_count: @v1.Count::new(repos.length().to_int64()),
-        role,
-      }
+      org_summary_response(pool, actor, updated)
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/orgs/:org",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let confirm = req.query().get("confirm").unwrap_or("")
+      @identity.delete_empty_team(pool, actor, team, confirm)
+      @v1.Acknowledgement::{ ok: true, }
     }),
   )
   ctx.get(
@@ -97,6 +178,99 @@ let orgs_api_module : @moonback.Module = Module(ctx => {
             } : @v1.OrgMember)
         }),
       }
+    }),
+  )
+  ctx.add_route(
+    Patch,
+    "/orgs/:org/members/:user",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let username = @web_context.required_param(req, "user", "member")
+      let body : @v1.UpdateOrgMemberRole = read_request(req)
+      let target = @identity.active_user_by_name(pool, username)
+      @identity.update_team_member_role(
+        pool,
+        actor,
+        team,
+        target.id,
+        body.role.trim().to_lower().to_owned(),
+      )
+      let role = @identity.team_role(pool, target, team.id).unwrap_or(
+        body.role.trim().to_lower().to_owned(),
+      )
+      @v1.OrgMember::{
+        user_id: target.id,
+        name_key: target.name_key,
+        display_name: target.display_name,
+        role,
+      }
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/orgs/:org/members/:user",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let username = @web_context.required_param(req, "user", "member")
+      let target = @identity.active_user_by_name(pool, username)
+      @identity.remove_team_member(pool, actor, team, target.id)
+      @v1.Acknowledgement::{ ok: true, }
+    }),
+  )
+  ctx.get(
+    "/orgs/:org/invitations",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "read")
+      let team = require_org_team(pool, req)
+      guard @identity.can_manage_team(pool, actor, team.id) else {
+        raise @domain.Forbidden(message="organization owner or admin required")
+      }
+      let items = @identity.list_invitations(pool, team)
+      @v1.ListResponse::{ items: items.map(org_invitation_response), }
+    }),
+  )
+  ctx.post(
+    "/orgs/:org/invitations",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let body : @v1.CreateOrgInvitation = read_request(req)
+      let role = body.role.unwrap_or("member").trim().to_lower().to_owned()
+      let id = @identity.invite_team_member(
+        pool,
+        actor,
+        team,
+        body.recipient,
+        role,
+      )
+      let items = @identity.list_invitations(pool, team)
+      match items.iter().find_first(item => item.id == id) {
+        Some(inv) => org_invitation_response(inv)
+        None =>
+          @v1.OrgInvitation::{
+            id: @v1.ResourceId::new(id),
+            name_key: body.recipient.trim().to_owned(),
+            display_name: "Existing account",
+            email: None,
+            role: Some(role),
+            status: "sent",
+          }
+      }
+    }),
+  )
+  ctx.add_route(
+    Delete,
+    "/orgs/:org/invitations/:id",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let id = @common.number(
+        @web_context.required_param(req, "id", "invitation"),
+      )
+      ignore(@identity.revoke_invitation(pool, actor, team.id, id))
+      @v1.Acknowledgement::{ ok: true, }
     }),
   )
   ctx.get(

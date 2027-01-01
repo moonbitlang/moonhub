@@ -66,6 +66,63 @@ pub impl WriteRequest for CreateOrgWebhook with fn fields() {
 
 ///|
 #derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct CreateOrg {
+  name_key : String
+  display_name : String
+}
+
+///|
+pub impl WriteRequest for CreateOrg with fn fields() {
+  ["name_key", "display_name"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct UpdateOrg {
+  display_name : String
+}
+
+///|
+pub impl WriteRequest for UpdateOrg with fn fields() {
+  ["display_name"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct UpdateOrgMemberRole {
+  role : String
+}
+
+///|
+pub impl WriteRequest for UpdateOrgMemberRole with fn fields() {
+  ["role"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct OrgInvitation {
+  id : ResourceId
+  name_key : String
+  display_name : String
+  email : String?
+  role : String?
+  status : String
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct CreateOrgInvitation {
+  recipient : String
+  role : String?
+}
+
+///|
+pub impl WriteRequest for CreateOrgInvitation with fn fields() {
+  ["recipient", "role"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct OrgWebhookDelivery {
   id : ResourceId
   event_id : ResourceId

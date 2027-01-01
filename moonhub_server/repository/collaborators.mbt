@@ -28,6 +28,24 @@ fn can_see_repository_row(access : @repo_db.Access) -> Bool {
 }
 
 ///|
+pub async fn require_collaborator_manager(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+) -> RepositoryScope {
+  guard @repo_db.access(pool, actor.id, repo.owner, repo.name) is Some(access) &&
+    can_see_repository_row(access) else {
+    raise @domain.NotFound(message="repository not found or access denied")
+  }
+  guard can_manage_collaborators(access) else {
+    raise @domain.Forbidden(
+      message="only team admins or repository maintainers can manage collaborators",
+    )
+  }
+  { id: access.id, team_id: access.team_id, repo, }
+}
+
+///|
 pub async fn list_repository_collaborators(
   pool : @database.Database,
   actor : @domain.CurrentUser,

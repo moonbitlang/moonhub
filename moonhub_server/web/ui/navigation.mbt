@@ -13,6 +13,7 @@ pub(all) enum PageNavigation {
 fn is_repository_settings(active : String) -> Bool {
   active
   is ("settings"
+  | "collaborators"
   | "action-settings"
   | "secrets"
   | "variables"
@@ -153,6 +154,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
       let label = match active {
         "members" => "Members"
         "invitations" => "Invitations"
+        "settings" => "Settings"
         _ => "Repositories"
       }
       [
@@ -195,6 +197,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
         | "pipeline-variables" => ("Actions", "/pipelines")
         "action-settings" =>
           ("Actions configuration", "/pipelines?tab=settings")
+        "collaborators" => ("Collaborators", "/settings/collaborators")
         "mirrors" => ("Mirrors", "/settings/mirrors")
         "releases" => ("Releases", "/releases")
         "webhooks" => ("Webhooks", "/settings/webhooks")
@@ -295,12 +298,17 @@ fn render_sidebar(
         b <+
           "<nav class=\"nav-group\" aria-label=\"Team\"><p class=\"nav-group-label\">\{team.display_name}</p>"
         let base = "/\{team.name_key}"
-        for
-          (key, label, icon) in [
-            ("repositories", "Team repositories", "book-open"),
-            ("members", "Members", "contact"),
-            ("invitations", "Invitations", "mail"),
-          ] {
+        let show_settings = team.role is Some("owner" | "admin") ||
+          current_user.map(user => user.is_site_admin).unwrap_or(false)
+        let items : Array[(String, String, String)] = [
+          ("repositories", "Team repositories", "book-open"),
+          ("members", "Members", "contact"),
+          ("invitations", "Invitations", "mail"),
+        ]
+        if show_settings {
+          items.push(("settings", "Settings", "settings"))
+        }
+        for (key, label, icon) in items {
           b <+
             "\{render_navigation_item("\{base}?tab=\{key}", label, icon, active == key)}"
         }
@@ -313,6 +321,9 @@ fn render_sidebar(
           [
             (
               "/settings/branches", "settings", "Branch protection", "git-branch",
+            ),
+            (
+              "/settings/collaborators", "collaborators", "Collaborators", "users",
             ),
             (
               "/pipelines?tab=settings", "action-settings", "Actions configuration",

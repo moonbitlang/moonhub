@@ -1,7 +1,9 @@
 import {
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/identity",
+  "hackwaly/moonhub_server/pipeline/runtime",
   "hackwaly/moonhub_server/repository",
+  "hackwaly/moonhub_server/webhooks",
   "hackwaly/moonhub_server/web/context" @web_context,
   "hackwaly/moonhub_server/web/ui" @web_ui,
   "moonbitlang/core/string",

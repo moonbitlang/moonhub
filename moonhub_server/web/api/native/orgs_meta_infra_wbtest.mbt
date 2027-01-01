@@ -377,3 +377,250 @@ async test "MR checks surface candidate-bound HTTPS deployment links and clear s
     assert_eq(parsed2.deployments, None)
   })
 }
+
+///|
+async test "native org lifecycle, member management, and invitation API endpoints enforce RBAC and invariants" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let alice_read = @identity.create_access_token(
+      pool, alice, "lc-read", "read", 1,
+    )
+    let alice_write = @identity.create_access_token(
+      pool, alice, "lc-write", "write", 1,
+    )
+    let bob_read = @identity.create_access_token(
+      pool, bob, "bob-lc-read", "read", 1,
+    )
+    let bob_write = @identity.create_access_token(
+      pool, bob, "bob-lc-write", "write", 1,
+    )
+    // Reserved namespace rejected (400)
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/orgs",
+        alice_write,
+        Some({ "name_key": "api", "display_name": "Reserved" }),
+      ).0,
+      400,
+    )
+    // Create org via POST /orgs
+    let (created_status, created) = org_api_call(
+      port,
+      Post,
+      "/orgs",
+      alice_write,
+      Some({ "name_key": "acme-lc", "display_name": "Acme Lifecycle" }),
+    )
+    assert_eq(created_status, 200)
+    assert_true(
+      created
+      is {
+        "name_key": String("acme-lc"),
+        "display_name": String("Acme Lifecycle"),
+        "role": String("owner"),
+        ..
+      },
+      msg=created.stringify(),
+    )
+    // Duplicate org rejected (409)
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/orgs",
+        alice_write,
+        Some({ "name_key": "acme-lc", "display_name": "Dup" }),
+      ).0,
+      409,
+    )
+    // GET /orgs lists alice's orgs and hides it from non-member bob
+    let (alice_orgs_status, alice_orgs) = org_api_call(
+      port,
+      Get,
+      "/orgs",
+      alice_read,
+      None,
+    )
+    assert_eq(alice_orgs_status, 200)
+    assert_true(alice_orgs.stringify().contains("\"acme-lc\""))
+    let (bob_orgs_status, bob_orgs) = org_api_call(
+      port,
+      Get,
+      "/orgs",
+      bob_read,
+      None,
+    )
+    assert_eq(bob_orgs_status, 200)
+    assert_false(bob_orgs.stringify().contains("\"acme-lc\""))
+    // Invite bob, list invitations, then revoke invitation
+    let (inv_status, inv_json) = org_api_call(
+      port,
+      Post,
+      "/orgs/acme-lc/invitations",
+      alice_write,
+      Some({ "recipient": "bob", "role": "admin" }),
+    )
+    assert_eq(inv_status, 200)
+    guard inv_json is { "id": String(inv_id), "status": String("sent"), .. } else {
+      fail("unexpected invitation response: " + inv_json.stringify())
+    }
+    let (list_inv_status, list_inv) = org_api_call(
+      port,
+      Get,
+      "/orgs/acme-lc/invitations",
+      alice_read,
+      None,
+    )
+    assert_eq(list_inv_status, 200)
+    assert_true(list_inv.stringify().contains("\"bob\""))
+    assert_eq(
+      org_api_call(
+        port,
+        Delete,
+        "/orgs/acme-lc/invitations/\{inv_id}",
+        alice_write,
+        None,
+      ).0,
+      200,
+    )
+    // Add bob as member; member cannot PATCH org or view invitations
+    let org = @identity.get_team_by_name_key(pool, "acme-lc").unwrap()
+    @db_test.add_team_member(pool, org.id, bob.id.0, "member")
+    assert_eq(
+      org_api_call(
+        port,
+        Patch,
+        "/orgs/acme-lc",
+        bob_write,
+        Some({ "display_name": "Nope" }),
+      ).0,
+      403,
+    )
+    assert_eq(
+      org_api_call(port, Get, "/orgs/acme-lc/invitations", bob_read, None).0,
+      403,
+    )
+    // Owner promotes bob to admin via PATCH /orgs/:org/members/:user
+    let (promote_status, promoted) = org_api_call(
+      port,
+      Patch,
+      "/orgs/acme-lc/members/bob",
+      alice_write,
+      Some({ "role": "admin" }),
+    )
+    assert_eq(promote_status, 200)
+    assert_true(
+      promoted is { "name_key": String("bob"), "role": String("admin"), .. },
+      msg=promoted.stringify(),
+    )
+    // Admin bob can rename display_name, cannot demote owner alice, cannot delete org
+    let (patch_status, patched) = org_api_call(
+      port,
+      Patch,
+      "/orgs/acme-lc",
+      bob_write,
+      Some({ "display_name": "Acme Updated" }),
+    )
+    assert_eq(patch_status, 200)
+    assert_true(patched is { "display_name": String("Acme Updated"), .. })
+    assert_eq(
+      org_api_call(
+        port,
+        Patch,
+        "/orgs/acme-lc/members/alice",
+        bob_write,
+        Some({ "role": "member" }),
+      ).0,
+      403,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Delete,
+        "/orgs/acme-lc?confirm=acme-lc",
+        bob_write,
+        None,
+      ).0,
+      403,
+    )
+    // Owner removes bob via DELETE /orgs/:org/members/:user
+    assert_eq(
+      org_api_call(port, Delete, "/orgs/acme-lc/members/bob", alice_write, None).0,
+      200,
+    )
+    // Cannot delete non-empty org (has a repository)
+    @repository.create_managed_repository(
+      pool,
+      root,
+      { owner: "acme-lc", name: "blocker", },
+      "private",
+      false,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Delete,
+        "/orgs/acme-lc?confirm=acme-lc",
+        alice_write,
+        None,
+      ).0,
+      400,
+    )
+    // Create a fresh empty org with secret + webhook, confirm missing ?confirm= fails 400 and matching ?confirm= succeeds 200
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/orgs",
+        alice_write,
+        Some({ "name_key": "acme-empty", "display_name": "Acme Empty" }),
+      ).0,
+      200,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Put,
+        "/orgs/acme-empty/secrets/SHARED_KEY",
+        alice_write,
+        Some({ "value": "cleanup-secret" }),
+      ).0,
+      200,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/orgs/acme-empty/webhooks",
+        alice_write,
+        Some({
+          "url": "https://example.com/empty-org-hook",
+          "secret": "0123456789abcdef",
+          "events": ["team_membership"],
+        }),
+      ).0,
+      200,
+    )
+    assert_eq(
+      org_api_call(port, Delete, "/orgs/acme-empty", alice_write, None).0,
+      400,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Delete,
+        "/orgs/acme-empty?confirm=acme-empty",
+        alice_write,
+        None,
+      ).0,
+      200,
+    )
+    assert_eq(
+      org_api_call(port, Get, "/orgs/acme-empty", alice_read, None).0,
+      404,
+    )
+  })
+}

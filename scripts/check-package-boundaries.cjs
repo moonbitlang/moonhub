@@ -167,7 +167,7 @@ const packageRules = {
       'web/views/attachments': ['attachments', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/views/auth': ['domain', 'database', 'identity', 'web/context', 'web/ui'],
       'web/views/account': ['domain', 'identity', 'ssh', 'web/context', 'web/ui'],
-      'web/views/namespaces': ['domain', 'identity', 'repository', 'web/context', 'web/ui'],
+      'web/views/namespaces': ['domain', 'identity', 'pipeline/runtime', 'repository', 'webhooks', 'web/context', 'web/ui'],
       'web/views/repositories': [
         'domain', 'database', 'gitops', 'identity', 'pipeline/runtime', 'repository', 'releases', 'ssh',
         'webhooks', 'web/assets', 'web/context', 'web/ui',
