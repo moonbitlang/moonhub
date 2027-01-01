@@ -664,6 +664,7 @@ fn render_merge_detail(
   assignee_candidates~ : Array[@collaboration.IssueAssignee] = [],
   subscription : @collaboration.ThreadSubscription,
   notification_csrf : String,
+  team_candidates~ : Array[@collaboration.ReviewTeamCandidate] = [],
   last_review~ : String? = None,
   timeline_ranges~ : Map[Int64, ReviewRange] = Map([]),
   queue_policy~ : @collaboration.MergeQueuePolicy? = None,
@@ -1049,6 +1050,25 @@ fn render_merge_detail(
           b <+
             "</select></label><button type=\"submit\">Request review</button></form>"
         }
+        if editable &&
+          mr.status == "open" &&
+          !mr.draft &&
+          current &&
+          !team_candidates.is_empty() {
+          b <+
+            "<form class=\"mr-actions reviewer-team-request-form\" method=\"post\" action=\"\{base}/request-review\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><label class=\"field\"><span>Request a team</span><select aria-label=\"Request a team\" name=\"team_slug\" required><option value=\"\">Choose a team</option>"
+          for team_candidate in team_candidates {
+            let label = if team_candidate.eligible_count == 1L {
+              "1 reviewer"
+            } else {
+              "\{team_candidate.eligible_count} reviewers"
+            }
+            b <+
+              "<option value=\"\{team_candidate.slug}\">@\{scope.repo.owner}/\{team_candidate.slug} (\{team_candidate.display_name}, \{label})</option>"
+          }
+          b <+
+            "</select></label><button type=\"submit\">Request team</button></form>"
+        }
         if reviewers.is_empty() {
           b <+ "<p class=\"muted\">No reviewers requested yet.</p>"
         } else {
@@ -1056,6 +1076,10 @@ fn render_merge_detail(
           for reviewer in reviewers {
             b <+
               "<li><div class=\"mr-actions\"><strong>\{reviewer.display_name}</strong><span class=\"muted\">\{if reviewer.pending { "Review requested" } else { "Review submitted" }}</span>"
+            if reviewer.requested_via_team is Some(team_slug) {
+              b <+
+                "<span class=\"muted\">via @\{scope.repo.owner}/\{team_slug}</span>"
+            }
             if editable &&
               mr.status == "open" &&
               !mr.draft &&

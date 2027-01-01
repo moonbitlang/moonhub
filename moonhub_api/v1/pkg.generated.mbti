@@ -1370,6 +1370,13 @@ pub impl @json.FromJson for RepositoryVisibility
 pub impl @json.ToJson for RepositoryVisibility
 
 #derive(@json.FromJson, @json.ToJson)
+pub(all) struct RequestReviewInput {
+  reviewer : @ids.Id[@ids.UserTag]?
+  team_slug : String?
+}
+pub impl WriteRequest for RequestReviewInput
+
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct RequestReviewer {
   reviewer : @ids.Id[@ids.UserTag]
 }
@@ -1432,6 +1439,7 @@ pub(all) struct Reviewer {
   display_name : String
   pending : Bool
   request_round : @ids.Version[@ids.ResourceTag]
+  requested_via_team : String?
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)

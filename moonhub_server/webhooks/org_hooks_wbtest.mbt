@@ -27,11 +27,11 @@ async test "organization webhook worker delivers pending team deliveries with si
         team,
         origin + "/org-hook",
         "0123456789abcdef",
-        [TeamMembership],
+        [OrganizationMembership],
         true,
         policy,
       )
-      // Trigger a real team_membership webhook event via SQL trigger.
+      // Trigger a real organization_membership webhook event via SQL trigger.
       let bob = @identity.active_user_by_name(pool, "bob")
       @db_test.add_team_member(pool, team.id, bob.id.0, "member")
       let before = list_org_deliveries(pool, alice, team, hook.id)
@@ -42,7 +42,9 @@ async test "organization webhook worker delivers pending team deliveries with si
       assert_eq(after[0].status, "succeeded")
       assert_eq(after[0].response_code, 204L)
       assert_eq(after[0].attempts, 1L)
-      assert_true(received.val.contains("X-MoonHub-Event: team_membership"))
+      assert_true(
+        received.val.contains("X-MoonHub-Event: organization_membership"),
+      )
       assert_true(received.val.contains("X-MoonHub-Signature-256: sha256="))
       assert_false(deliver_next(pool, policy))
     })
@@ -76,11 +78,11 @@ async test "organization webhook worker retries HTTP 500 and cancels revoked cre
         team,
         origin + "/org-retry",
         "fedcba9876543210",
-        [TeamMembership],
+        [OrganizationMembership],
         true,
         policy,
       )
-      // Trigger a real team_membership webhook event via role change.
+      // Trigger a real organization_membership webhook event via role change.
       @identity.update_team_member_role(pool, alice, team, bob.id, "owner")
       assert_true(deliver_next(pool, policy))
       let retried = list_org_deliveries(pool, alice, team, hook.id)
@@ -297,6 +299,134 @@ async test "organization webhook update, ping, and redeliver preserve secret and
         "succeeded",
       )
       assert_eq(seen_events, [("/v2", "ping")])
+    })
+  })
+}
+
+///|
+async test "team_membership and team_repository triggers deliver signed payloads for flat org teams" {
+  @db_test.with_ssh_test_db(pool => {
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      defer server.close()
+      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      let received : Array[(String, String)] = []
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((req, body, conn) => {
+          let payload = body.read_all().text()
+          assert_eq(
+            req.headers.get("X-MoonHub-Signature-256"),
+            Some(signature("team-secret-01234567", payload)),
+          )
+          received.push(
+            (req.headers.get("X-MoonHub-Event").unwrap_or(""), payload),
+          )
+          conn.send_response(204, "No Content", extra_headers={
+            "Content-Length": "0",
+          })
+          conn.end_response()
+        })
+      })
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let bob = @identity.active_user_by_name(pool, "bob")
+      assert_true(
+        @identity.create_team(pool, alice, "acme-flat-hooks", "Acme Flat Hooks"),
+      )
+      let org = @identity.get_team_by_name_key(pool, "acme-flat-hooks").unwrap()
+      @db_test.add_team_member(pool, org.id, bob.id.0, "member")
+      ignore(@db_test.create_org_repository(pool, org.id, "core"))
+      let policy = Policy::new(allowed_origins=[origin])
+      let hook = create_org_hook(
+        pool,
+        alice,
+        org,
+        origin + "/team-hook",
+        "team-secret-01234567",
+        [TeamMembership, TeamRepository],
+        true,
+        policy,
+      )
+      let flat_team = @identity.create_org_team(
+        pool, alice, org, "backend", "Backend",
+      )
+      assert_eq(flat_team.slug, "backend")
+      ignore(
+        @identity.set_org_team_member(
+          pool, alice, org, "backend", "bob", "member",
+        ),
+      )
+      ignore(
+        @identity.set_org_team_member(
+          pool, alice, org, "backend", "bob", "maintainer",
+        ),
+      )
+      ignore(
+        @identity.set_org_team_repository(
+          pool, alice, org, "backend", "core", "read",
+        ),
+      )
+      ignore(
+        @identity.set_org_team_repository(
+          pool, alice, org, "backend", "core", "write",
+        ),
+      )
+      @identity.remove_org_team_repository(pool, alice, org, "backend", "core")
+      @identity.remove_org_team_member(pool, alice, org, "backend", "bob")
+      let pending = list_org_deliveries(pool, alice, org, hook.id)
+      assert_eq(pending.length(), 6)
+      let mut delivered = 0
+      while deliver_next(pool, policy) {
+        delivered += 1
+      }
+      assert_eq(delivered, 6)
+      let tm_events = received.filter(e => e.0 == "team_membership")
+      let tr_events = received.filter(e => e.0 == "team_repository")
+      assert_eq(tm_events.length(), 3)
+      assert_eq(tr_events.length(), 3)
+      assert_true(
+        tm_events.any(e => {
+          e.1.contains("\"event\": \"team_membership\"") &&
+          e.1.contains("\"action\": \"added\"") &&
+          e.1.contains("\"organization\": \"acme-flat-hooks\"") &&
+          e.1.contains("\"slug\": \"backend\"") &&
+          e.1.contains("\"username\": \"bob\"") &&
+          e.1.contains("\"role\": \"member\"")
+        }),
+      )
+      assert_true(
+        tm_events.any(e => {
+          e.1.contains("\"action\": \"role_updated\"") &&
+          e.1.contains("\"role\": \"maintainer\"")
+        }),
+      )
+      assert_true(
+        tm_events.any(e => {
+          e.1.contains("\"action\": \"removed\"") &&
+          e.1.contains("\"slug\": \"backend\"")
+        }),
+      )
+      assert_true(
+        tr_events.any(e => {
+          e.1.contains("\"event\": \"team_repository\"") &&
+          e.1.contains("\"action\": \"added\"") &&
+          e.1.contains("\"organization\": \"acme-flat-hooks\"") &&
+          e.1.contains("\"slug\": \"backend\"") &&
+          e.1.contains("\"name\": \"core\"") &&
+          e.1.contains("\"role\": \"read\"")
+        }),
+      )
+      assert_true(
+        tr_events.any(e => {
+          e.1.contains("\"action\": \"role_updated\"") &&
+          e.1.contains("\"role\": \"write\"")
+        }),
+      )
+      assert_true(
+        tr_events.any(e => {
+          e.1.contains("\"action\": \"removed\"") &&
+          e.1.contains("\"name\": \"core\"")
+        }),
+      )
     })
   })
 }

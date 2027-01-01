@@ -174,6 +174,8 @@ pub async fn repository_open_counts(@database.Database, @repository.RepositorySc
 
 pub async fn request_merge_review(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, @ids.Id[@ids.UserTag]) -> Unit
 
+pub async fn request_merge_team_review(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest, String) -> Unit
+
 pub async fn require_current_merge_comparison(@database.Database, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Unit
 
 pub async fn require_issue(@database.Database, @repository.RepositoryScope, @ids.Id[@ids.IssueNumberTag]) -> @hackwaly/moonhub_server/database/collaboration.Issue
@@ -189,6 +191,8 @@ pub async fn resolve_merge_filter_user(@database.Database, String) -> Int64
 pub async fn review_candidates(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[IssueAssignee]
 
 pub async fn review_requests(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[@v1.Reviewer]
+
+pub async fn review_team_candidates(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[@hackwaly/moonhub_server/database/collaboration.ReviewTeamCandidate]
 
 pub async fn run_next_merge_job(@database.Database, String) -> Bool
 
@@ -533,6 +537,8 @@ pub using @hackwaly/moonhub_server/database/collaboration {type MergeRequest}
 pub using @gitops {type Revision as MergeRevision}
 
 pub using @hackwaly/moonhub_server/database/collaboration {type MergeStatusCounts}
+
+pub using @hackwaly/moonhub_server/database/collaboration {type ReviewTeamCandidate}
 
 pub using @v1 {type Reviewer}
 

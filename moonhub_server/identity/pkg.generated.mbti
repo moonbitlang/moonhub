@@ -311,6 +311,7 @@ pub(all) struct OAuthUserinfoResponse {
   preferred_username : String?
   name : String?
   teams : Array[@hackwaly/moonhub_server/database/identity.OAuthUserTeam]?
+  org_teams : Array[@hackwaly/moonhub_server/database/identity.OAuthUserOrgTeam]?
 }
 
 pub(all) struct OAuthUserinfoTeam {
@@ -342,6 +343,8 @@ pub using @hackwaly/moonhub_server/database/identity {type InvitationSession}
 pub using @hackwaly/moonhub_server/database/identity {type InvitationSummary}
 
 pub using @hackwaly/moonhub_server/database/identity {type OAuthClientFull}
+
+pub using @hackwaly/moonhub_server/database/identity {type OAuthUserOrgTeam}
 
 pub using @hackwaly/moonhub_server/database/identity {type OAuthUserTeam}
 

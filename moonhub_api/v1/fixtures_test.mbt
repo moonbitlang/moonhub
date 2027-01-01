@@ -449,6 +449,24 @@ test "wire example for RequestReviewer" {
 }
 
 ///|
+test "wire example for RequestReviewInput" {
+  check_fixture(
+    (
+      #|{"reviewer":"1"}
+    ),
+    value => (decode(value) : @v1.RequestReviewInput?) is Some(_),
+    optional=["reviewer"],
+  )
+  check_fixture(
+    (
+      #|{"team_slug":"backend"}
+    ),
+    value => (decode(value) : @v1.RequestReviewInput?) is Some(_),
+    optional=["team_slug"],
+  )
+}
+
+///|
 test "wire example for ReviewRequest" {
   check_fixture(
     (

@@ -365,3 +365,199 @@ async test "RFC 0009 Phase 2: flat org teams, default_repo_permission SSOT acros
     )
   })
 }
+
+///|
+async test "RFC 0009 Phase 3: @org/team MR review expansion, deduplication, and provenance" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let alice_write = @identity.create_access_token(
+      pool, alice, "write", "write", 1,
+    )
+    let alice_read = @identity.create_access_token(
+      pool, alice, "read", "read", 1,
+    )
+    // Create org with default_repo_permission = 'none' and repo
+    assert_true(@identity.create_team(pool, alice, "acme-mr", "Acme MR"))
+    let org = @identity.get_team_by_name_key(pool, "acme-mr").unwrap()
+    assert_eq(
+      org_api_call(
+        port,
+        Patch,
+        "/orgs/acme-mr",
+        alice_write,
+        Some({ "default_repo_permission": "none" }),
+      ).0,
+      200,
+    )
+    @db_test.add_team_member(pool, org.id, bob.id.0, "member")
+    @db_test.add_team_member(pool, org.id, admin.id.0, "member")
+    let repo : @domain.RepoId = { owner: "acme-mr", name: "service", }
+    @repository.create_managed_repository(pool, root, repo, "private", false)
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let dir = repo.git_dir(root)
+    let base = @test_support.workflow_commit(
+      dir, @test_support.single_job_workflow,
+    )
+    ignore(
+      @test_support.merge_test_commit(dir, "feature-team-review", base, "feat"),
+    )
+    let mr = @collaboration.create_merge_request(
+      pool, scope, dir, alice, "Team Review MR", "", "feature-team-review", "pipeline",
+      false,
+    )
+    // Create two teams: 'reviewers' (has write access) and 'unassigned' (no repo access)
+    ignore(
+      @identity.create_org_team(pool, alice, org, "reviewers", "Reviewers"),
+    )
+    ignore(
+      @identity.set_org_team_member(
+        pool, alice, org, "reviewers", "alice", "maintainer",
+      ),
+    )
+    ignore(
+      @identity.set_org_team_member(
+        pool, alice, org, "reviewers", "bob", "member",
+      ),
+    )
+    ignore(
+      @identity.set_org_team_member(
+        pool, alice, org, "reviewers", "admin", "member",
+      ),
+    )
+    ignore(
+      @identity.create_org_team(pool, alice, org, "unassigned", "Unassigned"),
+    )
+    ignore(
+      @identity.set_org_team_member(
+        pool, alice, org, "unassigned", "bob", "member",
+      ),
+    )
+    // Team without repo access is rejected (400)
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/acme-mr/service/mrs/\{mr.number}/request-review",
+        alice_write,
+        Some({ "team_slug": "unassigned" }),
+      ).0,
+      400,
+    )
+    // Cross-org prefix is rejected (400)
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/acme-mr/service/mrs/\{mr.number}/request-review",
+        alice_write,
+        Some({ "team_slug": "@other-org/reviewers" }),
+      ).0,
+      400,
+    )
+    // Missing or ambiguous reviewer/team_slug payload is rejected (400)
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/acme-mr/service/mrs/\{mr.number}/request-review",
+        alice_write,
+        Some({ "reviewer": bob.id.to_string(), "team_slug": "reviewers" }),
+      ).0,
+      400,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/acme-mr/service/mrs/\{mr.number}/request-review",
+        alice_write,
+        Some({}),
+      ).0,
+      400,
+    )
+    // Grant 'reviewers' write access to acme-mr/service
+    ignore(
+      @identity.set_org_team_repository(
+        pool, alice, org, "reviewers", "service", "write",
+      ),
+    )
+    let team_cands = @collaboration.review_team_candidates(
+      pool, alice, scope, mr,
+    )
+    assert_eq(team_cands.length(), 1)
+    assert_eq(team_cands[0].slug, "reviewers")
+    assert_eq(team_cands[0].eligible_count, 2L) // bob + admin (author alice excluded)
+    // Request review via @acme-mr/reviewers
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/acme-mr/service/mrs/\{mr.number}/request-review",
+        alice_write,
+        Some({ "team_slug": "@acme-mr/reviewers" }),
+      ).0,
+      200,
+    )
+    // Repeat request is idempotent (no duplicate rows, same round)
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/acme-mr/service/mrs/\{mr.number}/request-review",
+        alice_write,
+        Some({ "team_slug": "reviewers" }),
+      ).0,
+      200,
+    )
+    let (detail_status, detail_json) = org_api_call(
+      port,
+      Get,
+      "/repos/acme-mr/service/mrs/\{mr.number}",
+      alice_read,
+      None,
+    )
+    assert_eq(detail_status, 200)
+    guard detail_json is { "reviewers": Array(revs), .. } else {
+      fail("expected reviewers array: " + detail_json.stringify())
+    }
+    assert_eq(revs.length(), 2)
+    for rev in revs {
+      assert_true(
+        rev
+        is { "requested_via_team": String("reviewers"), "pending": True, .. },
+        msg=rev.stringify(),
+      )
+      // Author alice must never be requested as a reviewer
+      assert_false(
+        rev.stringify().contains("\"id\":\"\{alice.id.to_string()}\""),
+      )
+    }
+    // Deleting the team clears requested_via_team_id (ON DELETE SET NULL) without losing reviewer rows
+    @identity.delete_org_team(pool, alice, org, "reviewers")
+    let remaining = @collaboration.review_requests(pool, alice, scope, mr)
+    // Note: bob lost repo write access when team was deleted, while site admin still has access.
+    assert_eq(remaining.length(), 1)
+    assert_eq(remaining[0].requested_via_team, None)
+    // Personal repository rejects team_slug cleanly (400)
+    let personal_repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let p_scope = @repository.repository_scope(pool, alice, personal_repo)
+    let p_dir = personal_repo.git_dir(root)
+    let p_base = @gitops.branch_sha(p_dir, "master")
+    ignore(@test_support.merge_test_commit(p_dir, "p-team-rev", p_base, "p"))
+    let p_mr = @collaboration.create_merge_request(
+      pool, p_scope, p_dir, alice, "Personal MR", "", "p-team-rev", "master", false,
+    )
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/repos/alice/demo/mrs/\{p_mr.number}/request-review",
+        alice_write,
+        Some({ "team_slug": "reviewers" }),
+      ).0,
+      400,
+    )
+  })
+}

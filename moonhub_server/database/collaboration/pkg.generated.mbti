@@ -156,6 +156,8 @@ pub async fn entry_wait_done(@database.Database, Int64, Int64) -> Bool
 
 pub async fn existing_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> Unit?
 
+pub async fn existing_review_user_ids(@database.DbTransaction, Int64) -> Array[@ids.Id[@ids.UserTag]]
+
 pub async fn fail_check(@database.Database, String, Int64, Int64) -> Int32
 
 pub async fn fail_checks(@database.DbTransaction, Int64) -> Int32
@@ -175,6 +177,8 @@ pub async fn find_issue(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id
 pub async fn find_merge(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> MergeRequest?
 
 pub async fn find_notification(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Unit?
+
+pub async fn find_org_team_id(@database.DbTransaction, Int64, String) -> Int64?
 
 pub async fn finish_comparison(@database.DbTransaction, Int64, String, Int64) -> Int32
 
@@ -364,11 +368,13 @@ pub async fn replace_comment(@database.DbTransaction, String, String, Int64, Int
 
 pub async fn replies(@database.Database, Int64, Int64) -> Array[Activity]
 
+pub async fn repo_organization(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> (Int64, String)?
+
 pub async fn request_check(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64, Int64, String, Bool, Bool) -> Int32
 
 pub async fn request_comparison(@database.Database, Int64) -> Int32
 
-pub async fn request_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag]) -> Int32
+pub async fn request_review(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], @ids.Id[@ids.UserTag], via_team_id? : Int64) -> Int32
 
 pub async fn request_review_event(@database.DbTransaction, Int64) -> Int32
 
@@ -395,6 +401,8 @@ pub async fn retry_comparison(@database.DbTransaction, Int64, Int64) -> Int32
 pub async fn review_access(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Unit?
 
 pub async fn review_count(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int64
+
+pub async fn review_team_candidates(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Array[ReviewTeamCandidate]
 
 pub async fn reviewers(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Array[Person]
 
@@ -445,6 +453,10 @@ pub async fn subscribe(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Bo
 pub async fn subscription(@database.Database, @ids.Id[@ids.UserTag], @ids.Id[@ids.RepositoryTag], Int64, Bool) -> Subscription?
 
 pub async fn succeed_job(@database.DbTransaction, Int64, String, @ids.Id[@ids.UserTag]) -> Int64?
+
+pub async fn team_eligible_reviewers(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Array[@ids.Id[@ids.UserTag]]
+
+pub async fn team_has_repo_access(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag]) -> Bool
 
 pub async fn thread(@database.DbTransaction, @ids.Id[@ids.UserTag], Int64) -> Thread?
 
@@ -868,6 +880,13 @@ pub struct ResultEntry {
   status : String
   conclusion : String
   finished_at_ms : Int64?
+}
+
+pub(all) struct ReviewTeamCandidate {
+  id : Int64
+  slug : String
+  display_name : String
+  eligible_count : Int64
 }
 
 pub struct Revision {

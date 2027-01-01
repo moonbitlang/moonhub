@@ -107,7 +107,9 @@ pub(all) enum Event {
   WorkflowRun
   CheckRun
   DeploymentStatus
+  OrganizationMembership
   TeamMembership
+  TeamRepository
   Ping
 }
 pub fn Event::name(Self) -> String

@@ -165,6 +165,13 @@ pub(all) struct RequestReviewer {
 
 ///|
 #derive(ToJson, FromJson)
+pub(all) struct RequestReviewInput {
+  reviewer : UserId?
+  team_slug : String?
+}
+
+///|
+#derive(ToJson, FromJson)
 pub(all) struct MergeRequestAction {
   sha : CommitId
   target : String
@@ -242,6 +249,11 @@ pub impl WriteRequest for ReviewRequest with fn fields() {
 ///|
 pub impl WriteRequest for RequestReviewer with fn fields() {
   ["reviewer"]
+}
+
+///|
+pub impl WriteRequest for RequestReviewInput with fn fields() {
+  ["reviewer", "team_slug"]
 }
 
 ///|

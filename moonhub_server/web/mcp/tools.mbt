@@ -591,12 +591,21 @@ fn tool_catalog() -> Array[Tool] {
     {
       call: Repository(RequestMergeReview),
       outputs: [MergeRequestResponse],
-      description: "Request a review from a contributor. Repeating a pending request is idempotent.",
+      description: "Request a review from a contributor or an organization team (expanding eligible team members). Repeating a pending request is idempotent.",
       permission: "write",
       arguments: [
         repository_arg,
         required("number", Positive),
-        required("reviewer", Positive),
+        optional(
+          "reviewer",
+          Positive,
+          description="Account ID of an eligible repository contributor.",
+        ),
+        optional(
+          "team_slug",
+          Text,
+          description="Organization team slug (or @org/team) granted access to this repository.",
+        ),
       ],
     },
     {

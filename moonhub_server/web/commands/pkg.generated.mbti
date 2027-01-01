@@ -49,7 +49,7 @@ pub(all) enum MergeOperation[InlineInput] {
   Comment(@v1.MergeComment)
   Inline(InlineInput)
   Review(@v1.ReviewRequest)
-  Invite(@v1.RequestReviewer)
+  Invite(@v1.RequestReviewInput)
   RemoveReviewer(@v1.RequestReviewer)
   Reply(@v1.DiscussionReply)
   Resolve(@v1.ChangeDiscussionState)

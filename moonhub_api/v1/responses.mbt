@@ -107,6 +107,7 @@ pub(all) struct Reviewer {
   display_name : String
   pending : Bool
   request_round : Version
+  requested_via_team : String?
 }
 
 ///|

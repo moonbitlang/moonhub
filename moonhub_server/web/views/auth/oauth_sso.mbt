@@ -163,7 +163,7 @@ fn render_oauth_authorize_consent(
             "openid — verify your MoonHub account identity (ID token)"
           "profile" => "profile — read your username and display name"
           "teams:read" =>
-            "teams:read — read your current team memberships and roles"
+            "teams:read — read your organization and team memberships and roles"
           _ => s
         }
         b <+ "<li>\{desc}</li>"
@@ -437,6 +437,26 @@ fn register_oauth_sso_routes(
           Json::object({
             "id": Json::string(t.id.to_string()),
             "name_key": Json::string(t.name_key),
+            "role": Json::string(t.role),
+          })
+        }),
+      )
+      payload["organizations"] = Json::array(
+        teams.map(t => {
+          Json::object({
+            "id": Json::string(t.id.to_string()),
+            "slug": Json::string(t.name_key),
+            "role": Json::string(t.role),
+          })
+        }),
+      )
+    }
+    if info.org_teams is Some(org_teams) {
+      payload["org_teams"] = Json::array(
+        org_teams.map(t => {
+          Json::object({
+            "org": Json::string(t.org),
+            "slug": Json::string(t.slug),
             "role": Json::string(t.role),
           })
         }),
