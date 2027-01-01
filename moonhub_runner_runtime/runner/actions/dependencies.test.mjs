@@ -144,7 +144,9 @@ test('primary checkout retains captured branches and keeps non-branch events pin
     ['refs/heads/main', 'main', '', '0'],
     ['refs/heads/main', config.sha, config.sha, '1'],
     ['refs/pull/42/merge', '', '', '0'],
+    ['refs/pull/42/merge', '', '', '2'],
     ['refs/tags/v1.0.0', '', '', '1'],
+    ['refs/tags/v1.0.0', '', config.sha, '2'],
     ['', '', config.sha, '1'],
   ]) {
     const runtime = new ActionRuntime({ ...config, attempt_id: '1', context: { ref: event } });
@@ -156,6 +158,7 @@ test('primary checkout retains captured branches and keeps non-branch events pin
     } };
     runtime.process = async (_, __, env) => {
       assert.equal(env.INPUT_REF, expectedRef);
+      assert.equal(env['INPUT_FETCH-DEPTH'], fetchDepth);
       assert.equal(env.GITHUB_REF, event || config.sha);
       assert.equal(env.GITHUB_SHA, config.sha);
       assert.equal(env.INPUT_TOKEN, 'moonhub-local-source');
@@ -168,8 +171,61 @@ test('primary checkout retains captured branches and keeps non-branch events pin
       return 0;
     };
     assert.equal((await runtime.javascript(action, metadata, { ref: input, 'fetch-depth': fetchDepth }, {}, runtime.context(), {}, 'main')).code, 0);
-    assert.deepEqual(requests, fetchDepth === '0' ? [[config.repository, config.sha, true]] : []);
+    assert.deepEqual(requests, fetchDepth === '1' ? [] : [[config.repository, config.sha, true]]);
   }
+});
+
+test('fetch-depth > 1 preserves parent commits for PR merge diff and secondary checkouts', async t => {
+  const { root, config } = await fixture(t);
+  const origin = path.join(root, 'origin'); await fs.mkdir(origin);
+  git(origin, 'init', '-q', '-b', 'main');
+  await fs.writeFile(path.join(origin, 'base.txt'), 'base\n');
+  git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'base');
+  git(origin, 'checkout', '-qb', 'feature');
+  await fs.writeFile(path.join(origin, 'changed.txt'), 'from pr\n');
+  git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'pr change');
+  git(origin, 'checkout', '-q', 'main');
+  git(origin, 'merge', '--no-ff', '-qm', 'merge pr', 'feature');
+  const mergeSha = git(origin, 'rev-parse', 'HEAD');
+  git(origin, 'update-ref', 'refs/heads/moonhub-source', mergeSha);
+  const bundlePath = path.join(root, 'merge.bundle');
+  git(origin, 'bundle', 'create', bundlePath, 'refs/heads/moonhub-source');
+  const bundle = await fs.readFile(bundlePath);
+
+  const client = new DependencyClient(config, 'd'.repeat(64), config.server + '/-/runner-api/v1/dependencies', async (_, options) => {
+    assert.deepEqual(JSON.parse(options.body), { repository: config.repository, ref: mergeSha, full_history: true });
+    return new Response(bundle, { headers: { 'x-moonhub-commit': mergeSha } });
+  });
+  const runtime = new ActionRuntime({ ...config, sha: mergeSha, attempt_id: '1', context: { event_name: 'pull_request', ref: 'refs/pull/1/merge' } });
+  runtime.dependency = client;
+  const action = { repository: 'actions/checkout', directory: config.temp };
+  const metadata = { runs: { using: 'node24', main: 'checkout.cjs' } };
+  await fs.writeFile(path.join(config.temp, 'checkout.cjs'), '');
+  runtime.process = async (_, __, env) => {
+    assert.equal(env['INPUT_FETCH-DEPTH'], '2');
+    const checkoutDir = path.join(root, 'checkout'); await fs.mkdir(checkoutDir);
+    git(checkoutDir, 'init', '-q');
+    execFileSync('git', ['-C', checkoutDir, '-c', 'protocol.version=2', 'fetch', '--no-tags', '--prune', '--no-recurse-submodules', '--depth=2', `${config.server}/${config.repository}`, `+${mergeSha}:refs/remotes/pull/1/merge`], { env, encoding: 'utf8' });
+    git(checkoutDir, 'checkout', '-q', '--detach', 'refs/remotes/pull/1/merge');
+    const changed = git(checkoutDir, 'diff', '--no-renames', '--name-only', 'HEAD^1', 'HEAD');
+    assert.equal(changed, 'changed.txt');
+    return 0;
+  };
+  assert.equal((await runtime.javascript(action, metadata, { 'fetch-depth': '2' }, {}, runtime.context(), {}, 'main')).code, 0);
+
+  // Secondary checkout with fetch-depth > 1 must also request full_history: true.
+  const secondaryRequests = [];
+  const secRuntime = new ActionRuntime({ ...config, attempt_id: '1' });
+  secRuntime.dependency = { source: async (...args) => {
+    secondaryRequests.push(args.slice(0, 3));
+    return { repository: 'other/repo', sha: mergeSha, git: path.join(config.temp, 'sec.git') };
+  } };
+  secRuntime.process = async (_, __, env) => {
+    assert.equal(env['INPUT_FETCH-DEPTH'], '3');
+    return 0;
+  };
+  assert.equal((await secRuntime.javascript(action, metadata, { repository: 'other/repo', ref: 'refs/heads/main', path: 'vendor/other', 'fetch-depth': '3' }, {}, secRuntime.context(), {}, 'main')).code, 0);
+  assert.deepEqual(secondaryRequests, [['other/repo', 'refs/heads/main', true]]);
 });
 
 test('shallow checkout reports the source grant error only when it needs the grant', async t => {

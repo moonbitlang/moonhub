@@ -291,6 +291,9 @@ export class ActionRuntime {
     if (checkout) {
       if (managedCheckout && this.config.contents_read === false) throw new Error('Job permissions deny contents access');
       inputs = { ...inputs, 'persist-credentials': 'false', 'fetch-depth': inputs['fetch-depth']?.trim() };
+      const rawFetchDepth = inputs['fetch-depth'];
+      const parsedFetchDepth = rawFetchDepth ? Number(rawFetchDepth) : NaN;
+      const needsHistory = Number.isFinite(parsedFetchDepth) && (Math.trunc(parsedFetchDepth) <= 0 || Math.trunc(parsedFetchDepth) > 1);
       const repository = inputs.repository || this.config.repository;
       // Checkout uses the runtime origin. Keep the scoped Git authorization
       // out of user-configurable host and credential inputs.
@@ -307,7 +310,7 @@ export class ActionRuntime {
         if (inputs.ref && ![sourceCommit, original, original.replace(/^refs\/heads\//, ''), original.replace(/^refs\/tags\//, '')].includes(inputs.ref)) throw new Error('Primary checkout must retain the run commit or its captured pull request head');
         // An empty ref lets upstream checkout use both the captured branch and
         // GITHUB_SHA. A SHA-only input deliberately checks out a detached HEAD.
-        const bundledTag = original.startsWith('refs/tags/') && (lfs || inputs['fetch-depth'] === '0');
+        const bundledTag = original.startsWith('refs/tags/') && (lfs || needsHistory);
         inputs.ref = inputs.ref === sourceCommit || !original || bundledTag ? sourceCommit : '';
       } else {
         inputs.path = inputs.path?.trim();
@@ -326,9 +329,9 @@ export class ActionRuntime {
           if (info.isSymbolicLink()) throw new Error('Secondary checkout requires a path without symbolic links');
         }
       }
-      if (phase === 'main' && (lfs || !primary || inputs['fetch-depth'] === '0')) {
+      if (phase === 'main' && (lfs || !primary || needsHistory)) {
         if (!this.dependency) throw new Error('This checkout requires MoonHub dependency access');
-        source = await this.dependency.source(repository, primary ? sourceCommit : inputs.ref, inputs['fetch-depth'] === '0', this.baseEnv, lfs);
+        source = await this.dependency.source(repository, primary ? sourceCommit : inputs.ref, needsHistory, this.baseEnv, lfs);
         if (!primary) inputs.ref = source.sha;
       }
     }
