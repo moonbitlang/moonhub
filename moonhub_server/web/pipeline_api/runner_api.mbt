@@ -120,6 +120,7 @@ fn runner_error(err : Error) -> (Int32, @protocol.ErrorResponse) {
     @runtime.Conflict(message) => (409, "conflict", message)
     @runtime.LogLimit | PayloadTooLarge =>
       (413, "limit_exceeded", "request or log limit exceeded")
+    @domain.ServiceUnavailable(message~) => (503, "unavailable", message)
     _ => (500, "internal_error", "runner request failed")
   }
   (

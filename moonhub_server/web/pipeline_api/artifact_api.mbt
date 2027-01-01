@@ -15,10 +15,24 @@ fn artifact_error(err : Error) -> (Int32, Json) {
     409 => "already_exists"
     413 => "resource_exhausted"
     400 => "invalid_argument"
+    503 => "unavailable"
     _ => "internal"
   }
   let message = error.error.message
   (status, ToJson::to_json(RpcFailure::{ code, msg: message, }))
+}
+
+///|
+async fn send_artifact_error(res : @moonback.Responder, err : Error) -> Unit {
+  let (status, json) = artifact_error(err)
+  let headers : Map[String, String] = {
+    "Cache-Control": "no-store",
+    "Connection": "close",
+  }
+  if status == 503 {
+    headers["Retry-After"] = "2"
+  }
+  res.send_json(json, status~, headers~)
 }
 
 ///|
@@ -133,115 +147,144 @@ async fn[A, T] with_artifact_transfer(
   authorize : async () -> A,
   f : async (A) -> T,
   timeout_ms~ : Int32 = 30000,
+  timeout_error? : Error,
 ) -> T {
-  @web_context.with_semaphore_timeout(transfers, timeout_ms, () => {
-    f(authorize())
+  @web_context.with_semaphore_timeout(
+    transfers,
+    timeout_ms,
+    () => f(authorize()),
+    timeout_error?,
+  )
+}
+
+///|
+fn artifact_blob_module_with(
+  transfers~ : @async.Semaphore,
+  transfer_timeout_ms~ : Int32 = 30000,
+) -> @moonback.Module {
+  Module(ctx => {
+    let coordinator = ctx.require(@web_context.pipeline_results_key)
+    let root = ctx.require(@web_context.config_root)
+    let transfer_busy = @domain.ServiceUnavailable(
+      message="artifact transfer capacity unavailable",
+    )
+    ctx.add_route(@http.Put, "/:id", async fn(req, res) {
+      let mut started = false
+      try {
+        let id = @web_context.positive_resource_number(
+          @web_context.required_param(req, "id", "artifact"),
+        )
+        let sig = req.query().get("sig").unwrap_or("")
+        coordinator.authorize_artifact_blob(id, sig, "write")
+        with_artifact_transfer(
+          transfers,
+          () => coordinator.artifact_block_limit(id, sig),
+          limit => {
+            match req.query().get("comp") {
+              Some("block") => {
+                let block = req.query().get("blockid").unwrap_or("")
+                let bytes = artifact_request_bytes(req, limit)
+                coordinator.stage_artifact_block(root, id, sig, block, bytes)
+              }
+              Some("blocklist") => {
+                let text = @utf8.decode(artifact_request_bytes(req, 65536))
+                coordinator.commit_artifact_blocks(
+                  root,
+                  id,
+                  sig,
+                  artifact_block_list(text),
+                )
+              }
+              None => {
+                guard limit > @results.maximum_artifact_block_bytes else {
+                  raise @domain.BadRequest(message="unsupported blob operation")
+                }
+                let bytes = artifact_request_bytes(req, limit)
+                coordinator.stage_artifact_block(
+                  root, id, sig, "c2luZ2xl", bytes,
+                )
+                coordinator.commit_artifact_blocks(root, id, sig, ["c2luZ2xl"])
+              }
+              _ =>
+                raise @domain.BadRequest(message="unsupported blob operation")
+            }
+            let writer = @async.with_timeout(30000, () => {
+              res.respond(status=201, headers={
+                "Content-Length": "0",
+                "ETag": "\"moonhub-artifact\"",
+                "x-ms-request-id": @identity.random_hex(16),
+                "x-ms-version": "2023-11-03",
+                "Cache-Control": "no-store",
+              })
+            })
+            started = true
+            writer.write("")
+          },
+          timeout_ms=transfer_timeout_ms,
+          timeout_error=transfer_busy,
+        )
+      } catch {
+        err => {
+          if started {
+            raise err
+          }
+          send_artifact_error(res, err)
+        }
+      }
+    })
+    ctx.get("/:id", async fn(req, res) {
+      let mut started = false
+      try {
+        let id = @web_context.positive_resource_number(
+          @web_context.required_param(req, "id", "artifact"),
+        )
+        let sig = req.query().get("sig").unwrap_or("")
+        let blob = coordinator.artifact_blob(root, id, sig)
+        let authorize = () => {
+          coordinator.authorize_artifact_blob(blob.id, sig, "read")
+        }
+        with_artifact_transfer(
+          transfers,
+          authorize,
+          _ => {
+            blob.with_reader(reader => {
+              authorize()
+              let writer = @async.with_timeout(30000, () => {
+                res.respond(status=200, headers={
+                  "Content-Type": "application/zip",
+                  "Content-Length": blob.size.to_string(),
+                  "Cache-Control": "private, no-store",
+                  "X-Content-Type-Options": "nosniff",
+                  "Content-Disposition": "attachment; filename=artifact.zip",
+                })
+              })
+              started = true
+              @web_context.stream_artifact(
+                () => reader.read(),
+                writer,
+                authorize,
+              )
+            })
+          },
+          timeout_ms=transfer_timeout_ms,
+          timeout_error=transfer_busy,
+        )
+      } catch {
+        err => {
+          if started {
+            raise err
+          }
+          send_artifact_error(res, err)
+        }
+      }
+    })
   })
 }
 
 ///|
 pub let artifact_blob_module : @moonback.Module = Module(ctx => {
-  let coordinator = ctx.require(@web_context.pipeline_results_key)
-  let root = ctx.require(@web_context.config_root)
   // Bound in-flight upload buffers, disk staging and download file descriptors.
-  let transfers = @async.Semaphore(4)
-  ctx.add_route(@http.Put, "/:id", async fn(req, res) {
-    try {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "artifact"),
-      )
-      let sig = req.query().get("sig").unwrap_or("")
-      coordinator.authorize_artifact_blob(id, sig, "write")
-      with_artifact_transfer(
-        transfers,
-        () => coordinator.artifact_block_limit(id, sig),
-        limit => {
-          match req.query().get("comp") {
-            Some("block") => {
-              let block = req.query().get("blockid").unwrap_or("")
-              let bytes = artifact_request_bytes(req, limit)
-              coordinator.stage_artifact_block(root, id, sig, block, bytes)
-            }
-            Some("blocklist") => {
-              let text = @utf8.decode(artifact_request_bytes(req, 65536))
-              coordinator.commit_artifact_blocks(
-                root,
-                id,
-                sig,
-                artifact_block_list(text),
-              )
-            }
-            None => {
-              guard limit > @results.maximum_artifact_block_bytes else {
-                raise @domain.BadRequest(message="unsupported blob operation")
-              }
-              let bytes = artifact_request_bytes(req, limit)
-              coordinator.stage_artifact_block(root, id, sig, "c2luZ2xl", bytes)
-              coordinator.commit_artifact_blocks(root, id, sig, ["c2luZ2xl"])
-            }
-            _ => raise @domain.BadRequest(message="unsupported blob operation")
-          }
-          let writer = @async.with_timeout(30000, () => {
-            res.respond(status=201, headers={
-              "Content-Length": "0",
-              "ETag": "\"moonhub-artifact\"",
-              "x-ms-request-id": @identity.random_hex(16),
-              "x-ms-version": "2023-11-03",
-              "Cache-Control": "no-store",
-            })
-          })
-          writer.write("")
-        },
-      )
-    } catch {
-      err => {
-        let (status, json) = artifact_error(err)
-        res.send_json(json, status~, headers={
-          "Cache-Control": "no-store",
-          "Connection": "close",
-        })
-      }
-    }
-  })
-  ctx.get("/:id", async fn(req, res) {
-    let blob = try {
-      let id = @web_context.positive_resource_number(
-        @web_context.required_param(req, "id", "artifact"),
-      )
-      coordinator.artifact_blob(root, id, req.query().get("sig").unwrap_or(""))
-    } catch {
-      err => {
-        let (status, json) = artifact_error(err)
-        res.send_json(json, status~, headers={
-          "Cache-Control": "no-store",
-          "Connection": "close",
-        })
-        return
-      }
-    }
-    let authorize = () => {
-      coordinator.authorize_artifact_blob(
-        blob.id,
-        req.query().get("sig").unwrap_or(""),
-        "read",
-      )
-    }
-    with_artifact_transfer(transfers, authorize, _ => {
-      blob.with_reader(reader => {
-        authorize()
-        let writer = @async.with_timeout(30000, () => {
-          res.respond(status=200, headers={
-            "Content-Type": "application/zip",
-            "Content-Length": blob.size.to_string(),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": "attachment; filename=artifact.zip",
-          })
-        })
-        @web_context.stream_artifact(() => reader.read(), writer, authorize)
-      })
-    })
-  })
+  ctx.use_(artifact_blob_module_with(transfers=@async.Semaphore(4)))
 })
 
 ///|
