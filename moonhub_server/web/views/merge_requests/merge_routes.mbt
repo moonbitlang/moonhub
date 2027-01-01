@@ -1591,7 +1591,13 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
       )
     }
     let pending_comments = if contributor && tab == "changes" {
-      @collaboration.list_pending_merge_comments(pool, scope, actor, mr)
+      @collaboration.list_pending_merge_comments(
+        pool,
+        scope,
+        actor,
+        mr,
+        git_dir~,
+      )
     } else {
       []
     }

@@ -84,7 +84,8 @@ fn render_review_composer(
           b <+
             "<div class=\"pending-review-summary\"><strong>\{count.to_string()} pending inline \{noun} will be published with this review</strong><ul>"
           for item in pending_comments {
-            b <+ "<li><code>\{pending_anchor_label(item.anchor)}</code></li>"
+            b <+
+              "<li data-pending-summary-id=\"\{item.id.to_string()}\">\{render_pending_comment_location(base, mr.target, item)}</li>"
           }
           b <+ "</ul></div>"
         }
@@ -948,7 +949,7 @@ fn render_merge_detail(
         if tab == "changes" {
           if contributor && !pending_comments.is_empty() {
             b <+
-              "\{render_pending_review_panel(scope.repo, base, csrf, pending_comments, inline_view_query)}"
+              "\{render_pending_review_panel(scope.repo, base, mr.target, csrf, pending_comments, inline_view_query)}"
           }
           if !ci_annotations.is_empty() {
             b <+ "\{render_ci_diagnostics_banner(repo, ci_annotations)}"
