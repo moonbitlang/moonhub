@@ -76,13 +76,10 @@ test('editing an inline PR comment keeps Line mode, Ignore whitespace, folded li
   // both keep Line mode, Ignore whitespace, folded lines, and the R6 editor open.
   const setEditBody = async (value: string) => {
     const textarea = notesFile.locator('form[action*="/edit-comment"] textarea[name=body]');
-    if (await textarea.getAttribute('data-markdown-source') === 'easymde') {
-      const editor = textarea.locator('xpath=ancestor::div[contains(@class, "markdown-editor")][1]').locator('.CodeMirror');
-      await editor.evaluate((node: any, next) => node.CodeMirror.setValue(next), value);
-      await expect(textarea).toHaveValue(value);
-    } else {
-      await textarea.fill(value);
-    }
+    await expect(textarea).toHaveAttribute('data-markdown-source', 'easymde');
+    const editor = textarea.locator('xpath=ancestor::div[contains(@class, "markdown-editor")][1]').locator('.CodeMirror');
+    await editor.evaluate((node: any, next) => node.CodeMirror.setValue(next), value);
+    await expect(textarea).toHaveValue(value);
   };
 
   await openEdit();
