@@ -4,7 +4,7 @@ const { readFileSync, writeSync } = require('node:fs');
 const { join } = require('node:path');
 const { Query } = require('pg');
 const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require('./postgres-client.cjs');
-const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102'];
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102', '103'];
 
 async function main() {
   const db = await openPostgres(process.env.MOONHUB_POSTGRES_CONFIG, {
@@ -24,7 +24,7 @@ async function main() {
       throw new Error('Unsupported MoonHub schema');
     }
     writeSync(1, JSON.stringify(rows[0]) + '\n');
-    if (['88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102'].includes(rows[0].version)) return;
+    if (['88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102', '103'].includes(rows[0].version)) return;
     if (['84', '85'].includes(rows[0].version)) {
       const sql = readFileSync(join(__dirname, '../db/postgres/preflight-85-to-86.sql'), 'utf8');
       const [counts] = (await db.query(sql)).rows;

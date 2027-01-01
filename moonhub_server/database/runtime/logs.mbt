@@ -197,11 +197,15 @@ pub async fn advance_log(
 ///|
 pub struct LogAttempt {
   status : String
+  logs_expired_at : String?
 }
 
 ///|
 fn decode_log_attempt(row : @pgclient.Row) -> LogAttempt raise {
-  { status: row.get_name("status"), }
+  {
+    status: row.get_name("status"),
+    logs_expired_at: row.get_name("logs_expired_at"),
+  }
 }
 
 ///|
@@ -212,7 +216,7 @@ pub async fn log_attempt(
 ) -> LogAttempt? {
   let sql =
     // language = SQL
-    #|SELECT a.status
+    #|SELECT a.status, a.logs_expired_at
     #|FROM pipeline_job_attempt a
     #|JOIN pipeline_job j ON j.id = a.job_id
     #|WHERE a.id = $1

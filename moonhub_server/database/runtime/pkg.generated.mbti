@@ -194,6 +194,8 @@ pub async fn count_dependency_request(@database.DbTransaction, String) -> Int32
 
 pub async fn count_other_values(@database.DbTransaction, Int64, String, Bool) -> Int64
 
+pub async fn count_ref_garbage(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int64
+
 pub async fn creates_group_cycle(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @ids.Id[@ids.JobTag]) -> Bool
 
 pub async fn current_call_inputs(@database.DbTransaction, @ids.Id[@ids.RunTag], String) -> Map[String, @json.Json]?
@@ -209,6 +211,8 @@ pub async fn delete_environment_profile(@database.DbTransaction, Int64, Int64) -
 pub async fn delete_environment_value(@database.DbTransaction, Int64, String, Bool, Int64) -> Int32
 
 pub async fn delete_grant(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, Int64) -> Int32
+
+pub async fn delete_ref_garbage(@database.Database, Int64) -> Int32
 
 pub async fn delete_secret(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64) -> Int32
 
@@ -268,6 +272,8 @@ pub async fn earlier_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int
 
 pub fn encode_deployment_snapshot(Array[DeploymentSnapshot]) -> EncodedDeploymentSnapshot
 
+pub async fn enqueue_ref_garbage_tx(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, Int64?) -> Unit
+
 pub async fn ensure_provider(@database.DbTransaction, String, String) -> ProviderRecord
 
 pub async fn ensure_scope(@database.DbTransaction, String, Int64) -> Int32
@@ -289,6 +295,8 @@ pub async fn existing_acceptance_report(@database.DbTransaction, @ids.Id[@ids.At
 pub async fn existing_chunk(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64) -> ChunkHash?
 
 pub async fn expanded_jobs(@database.DbTransaction, Run) -> Array[ExpandedJob]
+
+pub async fn expire_completed_run_logs_tx(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> (Int64, Int64)
 
 pub async fn expire_provider_attempts(@database.DbTransaction, Int64, Int64) -> Int32
 
@@ -442,7 +450,13 @@ pub async fn last_active_run(@database.DbTransaction) -> Int64
 
 pub async fn linux_provider(@database.DbReadSnapshot, Int64) -> Bool
 
+pub async fn list_due_ref_garbage(@database.Database, @ids.Id[@ids.RepositoryTag]?, limit? : Int64) -> Array[RefGarbageRow]
+
 pub async fn list_jobs(@database.Database, @ids.Id[@ids.RunTag]) -> Array[JobRun]
+
+pub async fn list_retention_ref_events(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RetentionRefEventRow]
+
+pub async fn list_retention_runs(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[RetentionRunRow]
 
 pub async fn list_runs(@database.Database, @ids.Id[@ids.RepositoryTag], Int64, String, String, String) -> Array[Run]
 
@@ -457,6 +471,8 @@ pub async fn list_variables(@database.Database, @ids.Id[@ids.RepositoryTag]) -> 
 pub async fn live_attempt(@database.DbReadSnapshot, @ids.Id[@ids.AttemptTag], String, Int64) -> RunningJob?
 
 pub async fn load_display_rows(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.RunNumberTag], calls? : @ref.Ref[Int32]) -> (DisplayRun, Array[DisplayJob], Array[DisplayStep], Array[DisplayEdge])?
+
+pub async fn load_retention_policy(@database.Database, @ids.Id[@ids.RepositoryTag]) -> RetentionPolicyRow?
 
 pub async fn lock_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], scheduling? : Bool, pipeline_config? : Bool) -> Unit
 
@@ -582,6 +598,8 @@ pub async fn record_review(@database.DbTransaction, @ids.Id[@ids.JobTag], @ids.I
 
 pub async fn record_scheduling_error(@database.DbTransaction, String, @ids.Id[@ids.JobTag]) -> Int32
 
+pub async fn ref_garbage_protected(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64?) -> Bool
+
 pub async fn register_controller(@database.DbTransaction, String, String, String, Array[@protocol.ConfigField], Map[String, String], Int64) -> Int32
 
 pub async fn register_worker(@database.DbTransaction, Int64, String, String, Int64) -> Int32
@@ -613,6 +631,8 @@ pub async fn reset_deployment(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> 
 pub async fn reset_environment_jobs(@database.DbTransaction, Int64) -> Int32
 
 pub async fn resolve_waiting_job(@database.DbTransaction, @ids.Id[@ids.JobTag], Bool?) -> Int32
+
+pub async fn retry_ref_garbage(@database.Database, Int64, String, delay_seconds? : Int64) -> Int32
 
 pub async fn reuse_candidates(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Array[ReuseCandidate]
 
@@ -651,6 +671,8 @@ pub async fn save_environment_value(@database.DbTransaction, Int64, String, Stri
 pub async fn save_job_definitions(@database.DbTransaction, Array[(@ids.Id[@ids.JobTag], @workflow.Job)]) -> Unit
 
 pub async fn save_report(@database.DbTransaction, @ids.Id[@ids.AttemptTag], Int64, String, @protocol.JobReport) -> Int32
+
+pub async fn save_retention_policy(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64?, Int64?, Int64?, @ids.Id[@ids.UserTag]) -> Unit
 
 pub async fn save_reuse_source(@database.DbTransaction, @ids.Id[@ids.RunTag], @ids.Id[@ids.RunTag]) -> Unit
 
@@ -717,6 +739,8 @@ pub async fn update_profile(@database.DbTransaction, @hackwaly/moonhub_shared_ty
 pub async fn update_reviewers(@database.DbTransaction, Array[Int64], Int64, Int64) -> Int32
 
 pub async fn update_step(@database.DbTransaction, String, Int64, Int64, Int64, @ids.Id[@ids.AttemptTag], String) -> Int32
+
+pub async fn utc_cutoff_before_days(@database.Database, Int64, now_utc? : String) -> String
 
 pub async fn valid_attempt_evidence_artifacts(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.AttemptTag], Array[Int64], Int64) -> Array[Int64]
 
@@ -1133,6 +1157,7 @@ pub struct JobRun {
 
 pub struct LogAttempt {
   status : String
+  logs_expired_at : String?
 }
 
 pub struct LogChunk {
@@ -1256,6 +1281,18 @@ pub struct ReconciliationCursor {
 pub enum RefEventTag {
 }
 
+pub struct RefGarbageRow {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  owner : String
+  name : String
+  ref_name : String
+  expected_oid : String
+  kind : String
+  run_id : Int64?
+  attempts : Int64
+}
+
 pub struct ReportRecord {
   revision : Int64
   payload_hash : String
@@ -1278,6 +1315,33 @@ pub(all) enum RerunEnvironmentChange {
   Changed
   MayChange
   SavedUnavailable
+}
+
+pub struct RetentionPolicyRow {
+  log_retention_days : Int64?
+  archive_retention_days : Int64?
+  ref_retention_days : Int64?
+  updated_at : String
+}
+
+pub struct RetentionRefEventRow {
+  id : Int64
+  state : String
+  pin_ref : String
+  created_at : String
+}
+
+pub struct RetentionRunRow {
+  id : Int64
+  number : Int64
+  status : String
+  source_ref : String
+  updated_at : String
+  finished_at_ms : Int64?
+  protected_merge_check : Bool
+  protected_reuse : Bool
+  log_bytes : Int64
+  unexpired_log_attempts : Int64
 }
 
 pub struct ReuseCandidate {

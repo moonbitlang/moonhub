@@ -5,7 +5,7 @@ let select_moonhub_schema_sql : String =
   #|FROM moonhub_schema
 
 ///|
-pub let database_schema_version : Int64 = 102L
+pub let database_schema_version : Int64 = 103L
 
 ///|
 async fn database_asset_path(path : String) -> String {
