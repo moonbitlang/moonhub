@@ -558,3 +558,22 @@ test "MoonBit setup rejects arbitrary inputs expressions unsafe versions and mix
     is Action(_),
   )
 }
+
+///|
+test "workflow parser preserves actions/checkout fetch-depth after comment line in with block" {
+  let yaml =
+    #|on: pull_request
+    #|jobs:
+    #|  changes:
+    #|    runs-on: ubuntu-latest
+    #|    steps:
+    #|      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    #|        with:
+    #|          # A pull request is checked out as its merge into the base.
+    #|          fetch-depth: 2
+  let wf = parse(yaml)
+  guard wf.jobs[0].steps[0].kind is Action(action) else {
+    fail("expected checkout action step")
+  }
+  assert_eq(action.inputs.get("fetch-depth"), Some(@protocol.Literal("2")))
+}
