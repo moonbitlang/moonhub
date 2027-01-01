@@ -318,6 +318,13 @@ pub(all) struct OAuthUserTeam {
 }
 
 ///|
+pub(all) struct OAuthUserOrgTeam {
+  org : String
+  slug : String
+  role : String
+}
+
+///|
 pub async fn user_team_memberships(
   reader : @database.DbReadSnapshot,
   user_id : @domain.UserId,
@@ -334,6 +341,30 @@ pub async fn user_team_memberships(
   .map(r => {
     id: r.get_name("id"),
     name_key: r.get_name("name_key"),
+    role: r.get_name("role"),
+  })
+}
+
+///|
+pub async fn user_org_team_memberships(
+  reader : @database.DbReadSnapshot,
+  user_id : @domain.UserId,
+) -> Array[OAuthUserOrgTeam] {
+  let sql =
+    // language = SQL
+    #|SELECT o.name_key AS org, t.slug, tm.role
+    #|FROM team_member tm
+    #|JOIN team t
+    #|  ON t.id = tm.team_id
+    #| AND t.organization_id = tm.organization_id
+    #|JOIN organization o ON o.id = tm.organization_id
+    #|WHERE tm.user_id = $1
+    #|ORDER BY o.name_key, t.slug
+  reader
+  .query_all(sql, params=[user_id.0])
+  .map(r => {
+    org: r.get_name("org"),
+    slug: r.get_name("slug"),
     role: r.get_name("role"),
   })
 }

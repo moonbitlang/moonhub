@@ -72,4 +72,13 @@ test "org and collaborator commands parse and enforce required arguments" {
   assert_eq(tr_action, "team-repo-set")
   assert_eq(option(tr_m, "repo"), Some("demo"))
   assert_eq(option(tr_m, "role"), Some("maintain"))
+  let mr_team_review = command().parse(argv=[
+    "mr", "request-review", "12", "--team", "@acme/compiler",
+  ])
+  let (mr_g, mr_sub) = mr_team_review.subcommand.unwrap()
+  assert_eq(mr_g, "mr")
+  let (mr_action, mr_m) = mr_sub.subcommand.unwrap()
+  assert_eq(mr_action, "request-review")
+  assert_eq(option(mr_m, "team"), Some("@acme/compiler"))
+  assert_eq(option(mr_m, "reviewer"), None)
 }

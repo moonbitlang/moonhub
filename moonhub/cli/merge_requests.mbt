@@ -269,7 +269,7 @@ fn mr_command() -> @argparse.Command {
       @argparse.Command(
         "request-review",
         about=(
-          #|Request a review from an eligible account.
+          #|Request a review from an eligible account or an organization team.
           #|Example: moonhub mr request-review 12 --reviewer 7
         ),
         positionals=[number],
@@ -277,8 +277,11 @@ fn mr_command() -> @argparse.Command {
           repo_option(),
           @argparse.OptionArg(
             "reviewer",
-            required=true,
             about="Account ID from eligible_reviewers in mr view --json.",
+          ),
+          @argparse.OptionArg(
+            "team",
+            about="Organization team slug (or @org/team) with access to this repository.",
           ),
         ],
       ),
@@ -738,15 +741,20 @@ async fn run_mr(
       }
       ("\{base}/mrs/\{id}/review", Some(ToJson::to_json(input)))
     }
-    "request-review" =>
+    "request-review" => {
+      let reviewer : @v1.UserId? = match option(options, "reviewer") {
+        Some(_) => Some(contract_option(options, "reviewer"))
+        None => None
+      }
+      let team_slug = option(options, "team")
+      guard (reviewer is Some(_)) != (team_slug is Some(_)) else {
+        raise Invalid("specify exactly one of --reviewer or --team")
+      }
       (
         "\{base}/mrs/\{id}/request-review",
-        Some(
-          ToJson::to_json(@v1.RequestReviewer::{
-            reviewer: contract_option(options, "reviewer"),
-          }),
-        ),
+        Some(ToJson::to_json(@v1.RequestReviewInput::{ reviewer, team_slug, })),
       )
+    }
     "remove-reviewer" =>
       (
         "\{base}/mrs/\{id}/remove-reviewer",

@@ -155,9 +155,9 @@ async test "schema 98 to 99 preserves org and repo ids and rolls back on preflig
   let select_inv_sql =
     // language = SQL
     #|SELECT kind, organization_id, organization_role FROM invitation WHERE name_key = 'newbie'
-  let count_hook_sql =
+  let select_hook_sql =
     // language = SQL
-    #|SELECT COUNT(*) AS n FROM organization_webhook WHERE organization_id = 3
+    #|SELECT events FROM organization_webhook WHERE organization_id = 3
   @db_test.with_ssh_test_db(fresh=true, legacy=true, pool => {
     upgrade_legacy_to_version(pool, 98L)
     pool.batch_execute(bad_secret_sql)
@@ -194,7 +194,9 @@ async test "schema 98 to 99 preserves org and repo ids and rolls back on preflig
     assert_eq((inv_row.get_name("organization_id") : Int64), 3L)
     assert_eq((inv_row.get_name("organization_role") : String), "admin")
 
-    let hook_count : Int64 = pool.query_one(count_hook_sql).get_name("n")
-    assert_eq(hook_count, 1L)
+    let hook_events : String = pool
+      .query_one(select_hook_sql)
+      .get_name("events")
+    assert_eq(hook_events, "push,organization_membership")
   })
 }

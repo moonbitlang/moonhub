@@ -9,7 +9,9 @@ pub(all) enum Event {
   WorkflowRun
   CheckRun
   DeploymentStatus
+  OrganizationMembership
   TeamMembership
+  TeamRepository
   Ping
 }
 
@@ -24,7 +26,9 @@ pub fn Event::name(self : Event) -> String {
     WorkflowRun => "workflow_run"
     CheckRun => "check_run"
     DeploymentStatus => "deployment_status"
+    OrganizationMembership => "organization_membership"
     TeamMembership => "team_membership"
+    TeamRepository => "team_repository"
     Ping => "ping"
   }
 }
@@ -39,7 +43,9 @@ pub let event_kinds : Array[Event] = [
   WorkflowRun,
   CheckRun,
   DeploymentStatus,
+  OrganizationMembership,
   TeamMembership,
+  TeamRepository,
   Ping,
 ]
 

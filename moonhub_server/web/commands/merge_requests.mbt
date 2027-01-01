@@ -59,7 +59,7 @@ pub(all) enum MergeOperation[InlineInput] {
   Comment(@v1.MergeComment)
   Inline(InlineInput)
   Review(@v1.ReviewRequest)
-  Invite(@v1.RequestReviewer)
+  Invite(@v1.RequestReviewInput)
   RemoveReviewer(@v1.RequestReviewer)
   Reply(@v1.DiscussionReply)
   Resolve(@v1.ChangeDiscussionState)
@@ -395,7 +395,20 @@ async fn apply_mr_change(
           write_token=token,
         )
       Invite(x) =>
-        @collaboration.request_merge_review(pool, actor, scope, mr, x.reviewer)
+        match (x.reviewer, x.team_slug) {
+          (Some(reviewer), None) =>
+            @collaboration.request_merge_review(
+              pool, actor, scope, mr, reviewer,
+            )
+          (None, Some(team_slug)) =>
+            @collaboration.request_merge_team_review(
+              pool, actor, scope, mr, team_slug,
+            )
+          _ =>
+            raise @domain.BadRequest(
+              message="specify either reviewer or team_slug",
+            )
+        }
       RemoveReviewer(x) =>
         @collaboration.remove_merge_review_request(
           pool,

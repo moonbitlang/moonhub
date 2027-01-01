@@ -1513,6 +1513,9 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         ),
         @collaboration.thread_subscription(pool, actor, scope, mr.id, false),
         @web_context.request_form_token(req, "notifications"),
+        team_candidates=@collaboration.review_team_candidates(
+          pool, actor, scope, mr,
+        ),
         queue_policy=@collaboration.merge_queue_policy(
           pool,
           scope.id,
@@ -1896,18 +1899,29 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
               Edit(mr.title, form.get("description").unwrap_or("")),
               expected=form_edit_version(form),
             )
-          Direct(RequestReview) =>
-            @collaboration.request_merge_review(
-              pool,
-              actor,
-              scope,
-              mr,
-              @domain.UserId::new(
-                @web_context.positive_resource_number(
-                  form.get("reviewer").unwrap_or(""),
+          Direct(RequestReview) => {
+            let team_slug = form
+              .get("team_slug")
+              .map(s => s.trim().to_owned())
+              .unwrap_or("")
+            if !team_slug.is_empty() {
+              @collaboration.request_merge_team_review(
+                pool, actor, scope, mr, team_slug,
+              )
+            } else {
+              @collaboration.request_merge_review(
+                pool,
+                actor,
+                scope,
+                mr,
+                @domain.UserId::new(
+                  @web_context.positive_resource_number(
+                    form.get("reviewer").unwrap_or(""),
+                  ),
                 ),
-              ),
-            )
+              )
+            }
+          }
           Direct(RemoveReviewer) =>
             @collaboration.remove_merge_review_request(
               pool,

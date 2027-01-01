@@ -590,7 +590,7 @@ test "subscription order is canonical and duplicate choices collapse" {
   assert_eq(events.map(e => e.name()).join(" "), "push review ping")
   assert_eq(
     event_kinds.map(e => e.name()).join(" "),
-    "push issue merge_request merge_group review workflow_run check_run deployment_status team_membership ping",
+    "push issue merge_request merge_group review workflow_run check_run deployment_status organization_membership team_membership team_repository ping",
   )
 }
 
@@ -768,7 +768,7 @@ async test "org webhooks deliver signed HTTP events on push without repo hooks, 
         org,
         origin + "/org-hook",
         "org-signing-secret-1234",
-        [Push, TeamMembership],
+        [Push, OrganizationMembership],
         true,
         policy,
       )
@@ -837,7 +837,7 @@ async test "org webhooks deliver signed HTTP events on push without repo hooks, 
       // 2) Lease expiry reclaims stalled sending delivery and fences stale finisher.
       @db_test.add_team_member(pool, org.id, bob.id.0, "admin")
       let first_claim = claim_org(pool).unwrap()
-      assert_eq(first_claim.kind, "team_membership")
+      assert_eq(first_claim.kind, "organization_membership")
       assert_true(claim_org(pool) is None)
       assert_eq(@db_test.expire_team_delivery_claim(pool, first_claim.id), 1)
       let reclaimed = claim_org(pool).unwrap()
@@ -858,7 +858,7 @@ async test "org webhooks deliver signed HTTP events on push without repo hooks, 
         org,
         origin + "/org-hook",
         "org-signing-secret-1234",
-        [TeamMembership],
+        [OrganizationMembership],
         true,
         policy,
       )

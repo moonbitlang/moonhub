@@ -253,7 +253,7 @@ async test "transactional webhook triggers emit team_membership, check_run, and 
     let alice_write = @identity.create_access_token(
       pool, alice, "write", "write", 1,
     )
-    // Register org webhook for all three new RFC 0002 events
+    // Register org webhook for organization_membership, check_run, and deployment_status events
     let (wh_status, hook_json) = org_api_call(
       port,
       Post,
@@ -262,7 +262,7 @@ async test "transactional webhook triggers emit team_membership, check_run, and 
       Some({
         "url": "https://hooks.example.com/events",
         "secret": "signing-secret-abcdef123",
-        "events": ["check_run", "deployment_status", "team_membership"],
+        "events": ["check_run", "deployment_status", "organization_membership"],
       }),
     )
     assert_eq(wh_status, 200)
@@ -310,7 +310,7 @@ async test "transactional webhook triggers emit team_membership, check_run, and 
     )
     assert_eq(del_status, 200)
     let del_text = del_json.stringify()
-    assert_true(del_text.contains("\"team_membership\""), msg=del_text)
+    assert_true(del_text.contains("\"organization_membership\""), msg=del_text)
     assert_true(del_text.contains("\"deployment_status\""), msg=del_text)
     assert_true(del_text.contains("\"check_run\""), msg=del_text)
   })

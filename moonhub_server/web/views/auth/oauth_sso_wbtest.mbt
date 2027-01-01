@@ -233,8 +233,18 @@ async test "RFC 0007 P1 OAuth2 Authorization Code + PKCE S256 + userinfo + separ
     assert_eq(replay_res.code, 400)
     assert_eq(json_str(replay_json, "error"), "invalid_grant")
 
-    // 9. GET /-/oauth/userinfo returns sub, preferred_username, name, and ONLY org teams (excluding personal namespace)!
+    // 9. GET /-/oauth/userinfo returns sub, preferred_username, name, legacy teams,
+    //    structured organizations, and flat org_teams (excluding personal namespace)!
     assert_true(@identity.create_team(pool, alice, "acme-sso", "Acme SSO"))
+    let acme_org = @identity.get_team_by_name_key(pool, "acme-sso").unwrap()
+    ignore(
+      @identity.create_org_team(pool, alice, acme_org, "backend", "Backend"),
+    )
+    ignore(
+      @identity.set_org_team_member(
+        pool, alice, acme_org, "backend", "alice", "maintainer",
+      ),
+    )
     let (ui_res, ui_json) = get_json_with_bearer(
       port,
       "/-/oauth/userinfo",
@@ -249,6 +259,45 @@ async test "RFC 0007 P1 OAuth2 Authorization Code + PKCE S256 + userinfo + separ
     let team_keys = teams.map(item => json_str(item, "name_key"))
     assert_true(team_keys.contains("acme-sso"), msg=ui_json.stringify())
     assert_false(team_keys.contains("alice"), msg=ui_json.stringify())
+    guard ui_json is { "organizations": Array(orgs), .. } else {
+      fail("expected organizations array in userinfo: " + ui_json.stringify())
+    }
+    assert_true(
+      orgs.any(o => {
+        json_str(o, "slug") == "acme-sso" && json_str(o, "role") == "owner"
+      }),
+      msg=ui_json.stringify(),
+    )
+    assert_false(
+      orgs.any(o => json_str(o, "slug") == "alice"),
+      msg=ui_json.stringify(),
+    )
+    guard ui_json is { "org_teams": Array(org_teams), .. } else {
+      fail("expected org_teams array in userinfo: " + ui_json.stringify())
+    }
+    assert_true(
+      org_teams.any(t => {
+        json_str(t, "org") == "acme-sso" &&
+        json_str(t, "slug") == "backend" &&
+        json_str(t, "role") == "maintainer"
+      }),
+      msg=ui_json.stringify(),
+    )
+    // Removing from org team updates org_teams live while preserving organizations
+    @identity.remove_org_team_member(pool, alice, acme_org, "backend", "alice")
+    let (ui_res2, ui_json2) = get_json_with_bearer(
+      port,
+      "/-/oauth/userinfo",
+      token=access_token,
+    )
+    assert_eq(ui_res2.code, 200)
+    guard ui_json2 is { "org_teams": Array(org_teams2), .. } else {
+      fail("expected org_teams array after removal: " + ui_json2.stringify())
+    }
+    assert_false(
+      org_teams2.any(t => json_str(t, "slug") == "backend"),
+      msg=ui_json2.stringify(),
+    )
 
     // 10. Trust-domain & scope isolation:
     // (a) Identity-only token (openid profile teams:read) CANNOT call /-/api/v1 (read)!
