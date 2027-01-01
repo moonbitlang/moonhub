@@ -62,6 +62,145 @@ pub async fn create_org_hook(
 }
 
 ///|
+#derive(ToJson)
+priv struct OrgPingEvent {
+  schema_version : Int32
+  event : String
+  action : String
+  organization : String
+  sender : @database.WebhookSender
+}
+
+///|
+pub async fn update_org_hook(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+  id : Int64,
+  expected : Int64,
+  url : String,
+  secret : String,
+  events : Array[Event],
+  active : Bool,
+  policy : Policy,
+) -> Hook {
+  guard @identity.can_manage_team(pool, actor, team.id) else {
+    raise @domain.Forbidden(message="organization owner or admin required")
+  }
+  ignore(parse_target(url, policy))
+  guard !events.is_empty() &&
+    events.length() <= event_kinds.length() &&
+    events.all(kind => event_kinds.contains(kind)) else {
+    raise @domain.BadRequest(
+      message="select at least one supported webhook event",
+    )
+  }
+  guard secret.is_empty() ||
+    (
+      secret.length() >= 16 &&
+      secret.length() <= 256 &&
+      secret.iter().all(ch => ch.to_int() >= 33 && ch.to_int() <= 126)
+    ) else {
+    raise @domain.BadRequest(
+      message="signing secret must be 16-256 printable ASCII characters without spaces",
+    )
+  }
+  let selected = event_kinds.filter(kind => events.contains(kind))
+  pool.with_transaction(tx => {
+    tx.lock(Namespace(team.name_key))
+    guard @identity.can_manage_team_tx(tx, actor, team.id) else {
+      raise @domain.Forbidden(message="organization owner or admin required")
+    }
+    guard @queries.update_team_hook(
+        tx,
+        team.id,
+        actor.id,
+        url,
+        secret,
+        selected,
+        active,
+        id,
+        expected,
+      ) ==
+      1 else {
+      raise @domain.BadRequest(
+        message="organization webhook changed or was removed; reload before saving",
+      )
+    }
+    @queries.cancel_team_deliveries(tx, id)
+    { id, url, events: selected, active, version: expected + 1L, }
+  })
+}
+
+///|
+pub async fn ping_org_hook(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+  id : Int64,
+) -> Unit {
+  pool.with_transaction(tx => {
+    tx.lock(Namespace(team.name_key))
+    guard @identity.can_manage_team_tx(tx, actor, team.id) else {
+      raise @domain.Forbidden(message="organization owner or admin required")
+    }
+    guard @queries.get_team_hook(tx, team.id, id) is Some(hook) else {
+      raise @domain.NotFound(message="organization webhook not found")
+    }
+    guard hook.active else {
+      raise @domain.BadRequest(
+        message="enable the webhook before sending a test",
+      )
+    }
+    @queries.insert_team_ping(
+      tx,
+      team.id,
+      id,
+      "org-ping:" + @identity.random_hex(16),
+      (
+        ToJson::to_json(OrgPingEvent::{
+          schema_version: 1,
+          event: "ping",
+          action: "ping",
+          organization: team.name_key,
+          sender: @database.WebhookSender::{
+            kind: None,
+            id: actor.id.to_string(),
+            username: Some(actor.name_key),
+          },
+        }) : Json).stringify(),
+    )
+  })
+}
+
+///|
+pub async fn redeliver_org_delivery(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+  hook_id : Int64,
+  delivery_id : Int64,
+) -> Unit {
+  pool.with_transaction(tx => {
+    tx.lock(Namespace(team.name_key))
+    guard @identity.can_manage_team_tx(tx, actor, team.id) else {
+      raise @domain.Forbidden(message="organization owner or admin required")
+    }
+    guard @queries.get_team_hook(tx, team.id, hook_id) is Some(hook) else {
+      raise @domain.NotFound(message="organization webhook not found")
+    }
+    guard hook.active else {
+      raise @domain.BadRequest(message="enable the webhook before redelivery")
+    }
+    guard @queries.redeliver_team_delivery(tx, hook_id, delivery_id) == 1 else {
+      raise @domain.BadRequest(
+        message="delivery is pending, sending or missing",
+      )
+    }
+  })
+}
+
+///|
 pub async fn delete_org_hook(
   pool : @database.Database,
   actor : @domain.CurrentUser,

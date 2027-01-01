@@ -53,6 +53,39 @@ fn check_token(token : String) -> Unit raise CliError {
 }
 
 ///|
+pub async fn request_with_method(
+  server : String,
+  token : String,
+  verb : @http.RequestMethod,
+  path : String,
+  body : Json?,
+  allow_http~ : Bool = false,
+) -> Json {
+  let payload = body.map(value => @utf8.encode(value.stringify()))
+  let response = exchange_api(
+    server, token, verb, path, payload, "application/json", allow_http,
+  ) catch {
+    Rejected(status, code, message) as err => {
+      let secret = match body {
+        Some({ "secret": String(value), .. }) => value
+        Some({ "value": String(value), .. }) if path.contains("/secrets/") =>
+          value
+        _ => ""
+      }
+      if [token, secret].any(value => {
+          !value.is_empty() && (message.contains(value) || code.contains(value))
+        }) {
+        raise rejected_response(status, Json::null())
+      }
+      raise err
+    }
+    err => raise err
+  }
+  guard response is Some(result) else { raise InvalidResponse }
+  result
+}
+
+///|
 pub async fn request(
   server : String,
   token : String,

@@ -11,6 +11,8 @@ import {
 // Values
 pub async fn cancel_deliveries(@database.DbTransaction, Int64) -> Unit
 
+pub async fn cancel_team_deliveries(@database.DbTransaction, Int64) -> Unit
+
 pub async fn claim_delivery(@database.DbTransaction, String) -> Assignment?
 
 pub async fn claim_team_delivery(@database.DbTransaction) -> Assignment?
@@ -29,6 +31,8 @@ pub async fn finish_delivery(@database.DbTransaction, Assignment, Bool, Int32, S
 
 pub async fn finish_team_delivery(@database.DbTransaction, Assignment, Bool, Int32, String) -> Unit
 
+pub async fn get_team_hook(@database.DbTransaction, Int64, Int64) -> Hook?
+
 pub async fn group_timestamp(@database.Database) -> String
 
 pub async fn hook_count(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> Int64
@@ -38,6 +42,8 @@ pub async fn insert_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @
 pub async fn insert_ping(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, String, String) -> Unit
 
 pub async fn insert_team_hook(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, String, Array[Event], Bool) -> Int64
+
+pub async fn insert_team_ping(@database.DbTransaction, Int64, Int64, String, String) -> Unit
 
 pub async fn is_current(@database.Database, Assignment) -> Bool
 
@@ -57,9 +63,13 @@ pub async fn recovery_page(@database.Database, Int64) -> Array[Recovery]
 
 pub async fn redeliver(@database.DbTransaction, Int64, Int64) -> Int32
 
+pub async fn redeliver_team_delivery(@database.DbTransaction, Int64, Int64) -> Int32
+
 pub async fn team_hook_count(@database.DbTransaction, Int64) -> Int64
 
 pub async fn update_hook(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Array[Event], Bool, Int64, Int64) -> Int32
+
+pub async fn update_team_hook(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, String, Array[Event], Bool, Int64, Int64) -> Int32
 
 // Errors
 

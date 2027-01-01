@@ -2,6 +2,7 @@
 package "hackwaly/moonhub/cli"
 
 import {
+  "moonbitlang/async/http",
   "moonbitlang/core/json",
 }
 
@@ -9,6 +10,8 @@ import {
 pub async fn execute(ArrayView[String]) -> Int32
 
 pub async fn request(String, String, String, @json.Json?, allow_http? : Bool, raw_body? : Bytes) -> @json.Json
+
+pub async fn request_with_method(String, String, @http.RequestMethod, String, @json.Json?, allow_http? : Bool) -> @json.Json
 
 pub async fn run(ArrayView[String]) -> Int32
 

@@ -104,6 +104,7 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
   let (server, token) = credentials(matches, allow_http)
   match group {
     "api" => run_api(options, server, token, allow_http~)
+    "org" => run_org(action, options, server, token, allow_http~)
     "repo" =>
       return run_repository(
         action,
@@ -144,6 +145,8 @@ async fn run_outcome(outcome : @argparse.ParseOutcome) -> Int32 {
         "ci" => return run_ci(action, base, options, server, token, allow_http~)
         "webhook" =>
           run_webhook(action, base, options, server, token, allow_http~)
+        "collaborator" =>
+          run_collaborator(action, base, options, server, token, allow_http~)
         "secret" | "variable" =>
           run_setting(group, action, base, options, server, token, allow_http~)
         _ => raise Invalid("unsupported command")

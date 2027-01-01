@@ -133,6 +133,21 @@ pub let org_settings_module : @moonback.Module = Module(ctx => {
       "/\{team.name_key}?tab=settings&notice=webhook-created"
     })
   })
+  ctx.post("/:owner/-/settings/webhooks/:hook/ping", async fn(req, res) {
+    let actor = @web_context.require_current_user(req)
+    let team = @web_context.require_organization_namespace(pool, req)
+    let _ = @web_context.protected_form(req, "org-settings-webhooks:\{team.id}")
+    guard @identity.can_manage_team(pool, actor, team.id) else {
+      raise @domain.Forbidden(message="team admin required")
+    }
+    respond_settings_action(req, res, actor, team, () => {
+      let id = @web_context.positive_resource_number(
+        @web_context.required_param(req, "hook", "webhook"),
+      )
+      @webhooks.ping_org_hook(pool, actor, team, id)
+      "/\{team.name_key}?tab=settings&notice=webhook-pinged"
+    })
+  })
   ctx.post("/:owner/-/settings/webhooks/:hook/delete", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let team = @web_context.require_organization_namespace(pool, req)

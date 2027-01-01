@@ -43,6 +43,12 @@ priv enum Output {
   Variable
   Acknowledgement
   RunResponse
+  Orgs
+  OrgSummary
+  OrgMembers
+  OrgMember
+  Collaborators
+  Collaborator
 }
 
 ///|
@@ -682,6 +688,36 @@ fn Output::schema(self : Output) -> JsonSchema {
         "updated_at": s,
       })
     Acknowledgement => record_schema({ "ok": b })
+    Orgs => list_schema(Output::OrgSummary.schema())
+    OrgSummary =>
+      record_schema(
+        {
+          "id": s,
+          "name_key": s,
+          "display_name": s,
+          "kind": s,
+          "member_count": s,
+          "repository_count": s,
+          "role": s,
+        },
+        optional=["role"],
+      )
+    OrgMembers => list_schema(Output::OrgMember.schema())
+    OrgMember =>
+      record_schema({
+        "user_id": s,
+        "name_key": s,
+        "display_name": s,
+        "role": s,
+      })
+    Collaborators => list_schema(Output::Collaborator.schema())
+    Collaborator =>
+      record_schema({
+        "username": s,
+        "display_name": s,
+        "role": s,
+        "created_at": s,
+      })
   }
 }
 

@@ -419,7 +419,13 @@ fn render_team_detail(
             let events_label = hook.events.map(e => e.name()).join(", ")
             let state_label = if hook.active { "Active" } else { "Inactive" }
             b <+
-              "<tr><td><code>\{hook.url}</code></td><td class=\"muted\">\{events_label}</td><td>\{state_label}</td><td><form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/webhooks/\{id}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{webhooks_csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{ver}\"><button class=\"danger-button secondary-button\" type=\"submit\">Delete</button></form></td></tr>"
+              "<tr><td><code>\{hook.url}</code></td><td class=\"muted\">\{events_label}</td><td>\{state_label}</td><td><div class=\"row-action-group\">"
+            if hook.active {
+              b <+
+                "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/webhooks/\{id}/ping\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{webhooks_csrf}\"><button class=\"secondary-button\" type=\"submit\">Ping</button></form>"
+            }
+            b <+
+              "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/webhooks/\{id}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{webhooks_csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{ver}\"><button class=\"danger-button secondary-button\" type=\"submit\">Delete</button></form></div></td></tr>"
           }
           b <+ "</tbody></table></div></div>"
         }

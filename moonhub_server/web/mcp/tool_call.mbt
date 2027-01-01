@@ -35,6 +35,16 @@ priv enum ToolKind {
   SetRepositoryVisibility
   ListInbox
   MarkNotificationRead
+  ListOrgs
+  GetOrg
+  CreateOrg
+  RenameOrg
+  ListOrgMembers
+  SetOrgMemberRole
+  RemoveOrgMember
+  ListCollaborators
+  SetCollaborator
+  RemoveCollaborator
   Repository(RepositoryKind)
 }
 
@@ -58,6 +68,16 @@ fn ToolKind::name(self : ToolKind) -> String {
     SetRepositoryVisibility => "moonhub_set_repository_visibility"
     ListInbox => "moonhub_list_inbox"
     MarkNotificationRead => "moonhub_mark_notification_read"
+    ListOrgs => "moonhub_list_orgs"
+    GetOrg => "moonhub_get_org"
+    CreateOrg => "moonhub_create_org"
+    RenameOrg => "moonhub_rename_org"
+    ListOrgMembers => "moonhub_list_org_members"
+    SetOrgMemberRole => "moonhub_set_org_member_role"
+    RemoveOrgMember => "moonhub_remove_org_member"
+    ListCollaborators => "moonhub_list_collaborators"
+    SetCollaborator => "moonhub_set_collaborator"
+    RemoveCollaborator => "moonhub_remove_collaborator"
     Repository(action) => action.name()
   }
 }
@@ -167,6 +187,16 @@ priv enum ToolCall {
   SetRepositoryVisibility(@domain.RepoId, @v1.SetRepositoryVisibilityRequest)
   ListInbox(String, Int64)
   MarkNotificationRead(@v1.ResourceNumber)
+  ListOrgs
+  GetOrg(String)
+  CreateOrg(String, String)
+  RenameOrg(String, String)
+  ListOrgMembers(String)
+  SetOrgMemberRole(String, String, String)
+  RemoveOrgMember(String, String)
+  ListCollaborators(@domain.RepoId)
+  SetCollaborator(@domain.RepoId, String, String)
+  RemoveCollaborator(@domain.RepoId, String)
   Repository(@domain.RepoId, RepositoryCall)
 }
 
@@ -282,6 +312,30 @@ fn ToolKind::bind(self : ToolKind, args : Map[String, Json]) -> ToolCall raise {
       })
     ListInbox => ListInbox(string_arg(args, "filter", fallback="unread"), page)
     MarkNotificationRead => MarkNotificationRead(argument(args, "number"))
+    ListOrgs => ListOrgs
+    GetOrg => GetOrg(argument(args, "org"))
+    CreateOrg =>
+      CreateOrg(argument(args, "org"), argument(args, "display_name"))
+    RenameOrg =>
+      RenameOrg(argument(args, "org"), argument(args, "display_name"))
+    ListOrgMembers => ListOrgMembers(argument(args, "org"))
+    SetOrgMemberRole =>
+      SetOrgMemberRole(
+        argument(args, "org"),
+        argument(args, "username"),
+        argument(args, "role"),
+      )
+    RemoveOrgMember =>
+      RemoveOrgMember(argument(args, "org"), argument(args, "username"))
+    ListCollaborators => ListCollaborators(tool_repo(args))
+    SetCollaborator =>
+      SetCollaborator(
+        tool_repo(args),
+        argument(args, "username"),
+        argument(args, "role"),
+      )
+    RemoveCollaborator =>
+      RemoveCollaborator(tool_repo(args), argument(args, "username"))
     Repository(kind) => {
       let repo = tool_repo(args)
       let request : RepositoryCall = match kind {
