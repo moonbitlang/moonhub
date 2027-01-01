@@ -81,6 +81,22 @@ fn line(value : @model.DiffLine) -> @protocol.Line {
 }
 
 ///|
+fn original_line(index : Int32, text : String, kind : String) -> @protocol.Line {
+  { number: index + 1, segments: [{ kind, text, }], intraline: false, }
+}
+
+///|
+fn strip_ascii_whitespace(line : String) -> String {
+  let out = StringBuilder()
+  for ch in line {
+    if ch != ' ' && ch != '\t' && ch != '\r' {
+      out.write_char(ch)
+    }
+  }
+  out.to_string()
+}
+
+///|
 fn section(
   id : String,
   kind : String,
@@ -89,6 +105,7 @@ fn section(
   old_context : String?,
   new_context : String?,
   fragment : @model.DiffFragment,
+  original_lines~ : (Array[String], Array[String])? = None,
 ) -> @protocol.Section {
   let document = fragment.document.rebase(
     old.map(r => r.start).unwrap_or(0),
@@ -101,21 +118,81 @@ fn section(
       match block {
         ContextBlock(context) =>
           for c in context {
-            let segments : Array[@protocol.Segment] = [
-              { kind: "unchanged", text: c.text, },
-            ]
-            rows.push({
-              kind: "context",
-              old: Some({ number: c.old_index + 1, segments, intraline: false, }),
-              new: Some({ number: c.new_index + 1, segments, intraline: false, }),
-            })
+            match original_lines {
+              Some((orig_old, orig_new)) => {
+                let old_text = orig_old.get(c.old_index).unwrap_or(c.text)
+                let new_text = orig_new.get(c.new_index).unwrap_or(c.text)
+                rows.push({
+                  kind: "context",
+                  old: Some(original_line(c.old_index, old_text, "unchanged")),
+                  new: Some(original_line(c.new_index, new_text, "unchanged")),
+                })
+              }
+              None => {
+                let segments : Array[@protocol.Segment] = [
+                  { kind: "unchanged", text: c.text, },
+                ]
+                rows.push({
+                  kind: "context",
+                  old: Some({
+                    number: c.old_index + 1,
+                    segments,
+                    intraline: false,
+                  }),
+                  new: Some({
+                    number: c.new_index + 1,
+                    segments,
+                    intraline: false,
+                  }),
+                })
+              }
+            }
           }
         ChangeBlock(changes) | IgnoredBlock(changes) =>
           for row in changes {
-            let (left, right) = match row {
-              Paired(a, b) => (Some(line(a)), Some(line(b)))
-              OldOnly(a) => (Some(line(a)), None)
-              NewOnly(b) => (None, Some(line(b)))
+            let (left, right) = match (row, original_lines) {
+              (Paired(a, b), Some((orig_old, orig_new))) =>
+                (
+                  Some(
+                    original_line(
+                      a.index,
+                      orig_old.get(a.index).unwrap_or(""),
+                      "changed",
+                    ),
+                  ),
+                  Some(
+                    original_line(
+                      b.index,
+                      orig_new.get(b.index).unwrap_or(""),
+                      "changed",
+                    ),
+                  ),
+                )
+              (OldOnly(a), Some((orig_old, _))) =>
+                (
+                  Some(
+                    original_line(
+                      a.index,
+                      orig_old.get(a.index).unwrap_or(""),
+                      "changed",
+                    ),
+                  ),
+                  None,
+                )
+              (NewOnly(b), Some((_, orig_new))) =>
+                (
+                  None,
+                  Some(
+                    original_line(
+                      b.index,
+                      orig_new.get(b.index).unwrap_or(""),
+                      "changed",
+                    ),
+                  ),
+                )
+              (Paired(a, b), None) => (Some(line(a)), Some(line(b)))
+              (OldOnly(a), None) => (Some(line(a)), None)
+              (NewOnly(b), None) => (None, Some(line(b)))
             }
             rows.push({
               kind: if block is IgnoredBlock(_) {
@@ -178,11 +255,13 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
       mode="line",
       ignore_comments=false,
       ignore_tests=false,
+      ignore_whitespace=request.options.ignores_whitespace(),
       context_lines=request.options.context_lines.unwrap_or(
         @protocol.context_lines,
       ),
     )
   }
+  let ignore_ws_line = !syntax && options.ignores_whitespace()
   let (document, status, ignore_reason) = if syntax {
     let result = @mbtdiff.diff(
       old,
@@ -207,6 +286,26 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
         IgnoredOnly => "ignored_only"
       },
       result.ignore_reason().map(r => Repr(r).to_string()),
+    )
+  } else if ignore_ws_line {
+    let norm_old = left.lines.map(strip_ascii_whitespace)
+    let norm_new = right.lines.map(strip_ascii_whitespace)
+    let line_doc = @linediff.line_diff(
+      old=norm_old[:],
+      new=norm_new[:],
+      context=options.context_lines.unwrap_or(@protocol.context_lines),
+    )
+    let (status, reason) = if old == new {
+      ("identical", None)
+    } else if line_doc.hunks.is_empty() {
+      ("ignored_only", Some("WhitespaceOnly"))
+    } else {
+      ("changed", None)
+    }
+    (
+      @model.DiffDocument::Whole({ document: line_doc, fallbacks: [], }),
+      status,
+      reason,
     )
   } else {
     (
@@ -241,6 +340,11 @@ pub fn compute(request : @protocol.Request) -> @protocol.Response {
           None,
           None,
           fragment,
+          original_lines=if ignore_ws_line {
+            Some((left.lines, right.lines))
+          } else {
+            None
+          },
         ),
       )
       "whole"

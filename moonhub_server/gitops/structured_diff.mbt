@@ -52,19 +52,22 @@ pub fn diff_options(
   mode~ : String = "lexical",
   ignore_comments~ : String = "true",
   ignore_tests~ : String = "true",
+  ignore_whitespace~ : String = "false",
   context_lines~ : Int32 = @diff_protocol.context_lines,
 ) -> @diff_protocol.Options raise {
   guard context_lines >= 0 &&
     context_lines <= @diff_protocol.line_limit &&
     ["lexical", "ast", "line"].contains(mode) &&
     ["true", "false"].contains(ignore_comments) &&
-    ["true", "false"].contains(ignore_tests) else {
+    ["true", "false"].contains(ignore_tests) &&
+    ["true", "false"].contains(ignore_whitespace) else {
     raise @domain.BadRequest(message="invalid structured diff options")
   }
   @diff_protocol.Options::new(
     mode~,
     ignore_comments=ignore_comments == "true",
     ignore_tests=ignore_tests == "true",
+    ignore_whitespace=ignore_whitespace == "true",
     context_lines~,
   )
 }
@@ -121,6 +124,7 @@ pub async fn DiffExecutor::file(
       mode="line",
       ignore_comments=false,
       ignore_tests=false,
+      ignore_whitespace=options.ignores_whitespace(),
       context_lines=options.context_lines.unwrap_or(
         @diff_protocol.context_lines,
       ),
@@ -273,6 +277,7 @@ pub fn diff_selection(
   mode~ : String?,
   ignore_comments~ : String?,
   ignore_tests~ : String?,
+  ignore_whitespace~ : String? = None,
   context_lines~ : Int64?,
 ) -> DiffSelection? raise {
   if document_id is None &&
@@ -282,6 +287,7 @@ pub fn diff_selection(
     mode is None &&
     ignore_comments is None &&
     ignore_tests is None &&
+    ignore_whitespace is None &&
     context_lines is None {
     return None
   }
@@ -311,6 +317,7 @@ pub fn diff_selection(
       mode=mode.unwrap_or("lexical"),
       ignore_comments=ignore_comments.unwrap_or("true"),
       ignore_tests=ignore_tests.unwrap_or("true"),
+      ignore_whitespace=ignore_whitespace.unwrap_or("false"),
       context_lines=lines.to_int(),
     ),
   })

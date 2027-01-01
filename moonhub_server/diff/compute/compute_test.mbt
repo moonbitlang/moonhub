@@ -6,6 +6,7 @@ fn calculate(
   mode~ : String = "lexical",
   ignore_comments~ : Bool = true,
   ignore_tests~ : Bool = true,
+  ignore_whitespace~ : Bool = false,
 ) -> @protocol.Document {
   let response = @compute.compute({
     protocol: @protocol.protocol_version,
@@ -13,7 +14,12 @@ fn calculate(
     new_path: path,
     old_source: old,
     new_source: new,
-    options: @protocol.Options::new(mode~, ignore_comments~, ignore_tests~),
+    options: @protocol.Options::new(
+      mode~,
+      ignore_comments~,
+      ignore_tests~,
+      ignore_whitespace~,
+    ),
   })
   response.document.unwrap()
 }
@@ -201,4 +207,51 @@ test "line limit includes a final unterminated line and byte limit counts Unicod
       assert_true(response.error == Some("source limit exceeded"))
     }
   }
+}
+
+///|
+test "ignore_whitespace hides whitespace-only changes and preserves original lines and coordinates" {
+  let ws_old = "alpha  beta\n  gamma\t\n"
+  let ws_new = "alpha beta\n    gamma\n"
+  let shown = calculate(
+    Some(ws_old),
+    Some(ws_new),
+    path="notes.txt",
+    mode="line",
+  )
+  assert_eq(shown.status, "changed")
+  assert_true(shown.ignore_reason is None)
+  assert_true(!shown.sections[0].hunks.is_empty())
+  let hidden = calculate(
+    Some(ws_old),
+    Some(ws_new),
+    path="notes.txt",
+    mode="line",
+    ignore_whitespace=true,
+  )
+  assert_eq(hidden.status, "ignored_only")
+  assert_eq(hidden.ignore_reason, Some("WhitespaceOnly"))
+  assert_eq(hidden.options.ignore_whitespace, Some(true))
+  assert_true(hidden.sections[0].hunks.is_empty())
+
+  let mixed_old = "  line 1\n\tline 2\nline 3\nline 4\nline 5\n  before value\nline 7\n"
+  let mixed_new = "line 1\n  line 2  \nline 3\nline 4\nline 5\n    after value\nline 7\n"
+  let mixed = calculate(
+    Some(mixed_old),
+    Some(mixed_new),
+    path="notes.txt",
+    mode="line",
+    ignore_whitespace=true,
+  )
+  assert_eq(mixed.status, "changed")
+  assert_eq(mixed.sections[0].hunks.length(), 1)
+  let rows = mixed.sections[0].hunks[0].rows
+  // Only the substantive edit at line 6 (plus surrounding context) appears;
+  // lines 1-2 whitespace-only reformatting is excluded.
+  assert_true(rows.iter().all(r => r.old.map(l => l.number).unwrap_or(0) >= 3))
+  let changed = rows.iter().find_first(r => r.kind == "change").unwrap()
+  assert_eq(changed.old.unwrap().number, 6)
+  assert_eq(changed.new.unwrap().number, 6)
+  assert_eq(changed.old.unwrap().segments[0].text, "  before value")
+  assert_eq(changed.new.unwrap().segments[0].text, "    after value")
 }

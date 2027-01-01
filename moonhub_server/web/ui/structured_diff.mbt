@@ -3,7 +3,13 @@ fn diff_option_query(options : @diff_protocol.Options) -> String {
   let context = options.context_lines
     .map(n => "&context_lines=" + n.to_string())
     .unwrap_or("")
+  let whitespace = if options.ignores_whitespace() {
+    "&ignore_whitespace=true"
+  } else {
+    ""
+  }
   context +
+  whitespace +
   "&mode=\{options.mode}&ignore_comments=\{(options.ignore_comments).to_string()}&ignore_tests=\{(options.ignore_tests).to_string()}"
 }
 
@@ -31,8 +37,14 @@ pub fn render_diff_document(result : @gitops.FileDiff) -> @moonback.Html {
     }
     if result.document is Some(document) {
       if document.ignore_reason is Some(reason) {
-        b <+
-          "<p class=\"filtered-file\">\{if reason == "TestFile" { "Test changes are hidden. Turn off “Ignore tests” to show them." } else { "Filters hide these changes. Select Line to see the original comparison." }}</p>"
+        let message = if reason == "TestFile" {
+          "Test changes are hidden. Turn off “Ignore tests” to show them."
+        } else if reason == "WhitespaceOnly" {
+          "Only whitespace changed. Turn off “Ignore whitespace” to show formatting differences."
+        } else {
+          "Filters hide these changes. Select Line to see the original comparison."
+        }
+        b <+ "<p class=\"filtered-file\">\{message}</p>"
       }
       if file_side is None &&
         (
@@ -98,14 +110,21 @@ pub fn render_diff_options(
   let context = options.context_lines
     .map(n => "&context_lines=" + n.to_string())
     .unwrap_or("")
+  let ignore_ws = options.ignores_whitespace()
+  let ws_param = if ignore_ws { "&amp;ignore_whitespace=true" } else { "" }
+  let toggled_ws_param = if !ignore_ws {
+    "&amp;ignore_whitespace=true"
+  } else {
+    ""
+  }
   Html(b => {
     b <+ "<nav aria-label=\"Diff options\">"
     for mode in ["lexical", "ast", "line"] {
       b <+
-        "<a href=\"\{view_url}&amp;mode=\{mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{context}#diff-code\">\{mode}</a> "
+        "<a href=\"\{view_url}&amp;mode=\{mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{ws_param}\{context}#diff-code\">\{mode}</a> "
     }
     b <+
-      "<a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(!options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{context}#diff-code\">Ignore comments: \{(options.ignore_comments).to_string()}</a> <a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(!options.ignore_tests).to_string()}\{context}#diff-code\">Ignore tests: \{(options.ignore_tests).to_string()}</a></nav>"
+      "<a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(!options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{ws_param}\{context}#diff-code\">Ignore comments: \{(options.ignore_comments).to_string()}</a> <a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(!options.ignore_tests).to_string()}\{ws_param}\{context}#diff-code\">Ignore tests: \{(options.ignore_tests).to_string()}</a> <a href=\"\{view_url}&amp;mode=\{options.mode}&amp;ignore_comments=\{(options.ignore_comments).to_string()}&amp;ignore_tests=\{(options.ignore_tests).to_string()}\{toggled_ws_param}\{context}#diff-code\">Ignore whitespace: \{ignore_ws.to_string()}</a></nav>"
   })
 }
 
@@ -170,7 +189,7 @@ pub fn render_structured_diff(
           .map(entry => entry.viewed)
           .unwrap_or(false)
         b <+
-          "<form method=\"post\" action=\"\{viewed_url}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">\{range_fields}<input type=\"hidden\" name=\"commit\" value=\"\{commit}\"><input type=\"hidden\" name=\"page\" value=\"\{manifest.page.to_string()}\"><input type=\"hidden\" name=\"file_id\" value=\"\{file.id}\"><input type=\"hidden\" name=\"mode\" value=\"\{options.mode}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{options.ignore_comments.to_string()}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{options.ignore_tests.to_string()}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{options.context_lines.unwrap_or(@diff_protocol.context_lines).to_string()}\"><input type=\"hidden\" name=\"viewed\" value=\"\{(!viewed).to_string()}\"><button type=\"submit\">\{if viewed { "Mark unviewed" } else { "Mark viewed" }}</button></form>"
+          "<form method=\"post\" action=\"\{viewed_url}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\">\{range_fields}<input type=\"hidden\" name=\"commit\" value=\"\{commit}\"><input type=\"hidden\" name=\"page\" value=\"\{manifest.page.to_string()}\"><input type=\"hidden\" name=\"file_id\" value=\"\{file.id}\"><input type=\"hidden\" name=\"mode\" value=\"\{options.mode}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{options.ignore_comments.to_string()}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{options.ignore_tests.to_string()}\"><input type=\"hidden\" name=\"ignore_whitespace\" value=\"\{options.ignores_whitespace().to_string()}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{options.context_lines.unwrap_or(@diff_protocol.context_lines).to_string()}\"><input type=\"hidden\" name=\"viewed\" value=\"\{(!viewed).to_string()}\"><button type=\"submit\">\{if viewed { "Mark unviewed" } else { "Mark viewed" }}</button></form>"
       }
       if !single && file.old_mode != file.new_mode {
         b <+ " · Mode: \{file.old_mode} → \{file.new_mode}"
