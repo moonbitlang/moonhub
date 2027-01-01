@@ -200,3 +200,145 @@ test "Repository references use literal source markers in CommonMark text" {
     "<p>参考😀 <a href=\"/alice/demo/issues/34\" rel=\"nofollow noreferrer\">#34</a> &amp; !12 #56 and <a href=\"/alice/demo/merge-requests/78\" rel=\"nofollow noreferrer\">!78</a></p>\n",
   )
 }
+
+///|
+test "Repository-relative Markdown images resolve at the viewed commit and reject escapes" {
+  let sha = "".pad_start(40, 'a')
+  let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+  let docs_ctx = Some(MarkdownFileContext::{
+    repo,
+    commit_sha: sha,
+    directory: "docs",
+  })
+  let html = markdown_html(
+    "![Setup](./images/setup.png \"Install\") ![Space](<./images/my setup.png>) ![Parent](../assets/logo.png) [![Badge](./images/badge.png)](https://example.org/build)",
+    repo=Some(repo),
+    file_context=docs_ctx,
+  )
+  assert_true(
+    html.contains(
+      "<img src=\"/alice/demo/raw-image/\{sha}/docs/images/setup.png\" alt=\"Setup\" loading=\"lazy\" decoding=\"async\" title=\"Install\">",
+    ),
+  )
+  assert_true(
+    html.contains(
+      "<img src=\"/alice/demo/raw-image/\{sha}/docs/images/my%20setup.png\" alt=\"Space\"",
+    ),
+  )
+  assert_true(
+    html.contains(
+      "<img src=\"/alice/demo/raw-image/\{sha}/assets/logo.png\" alt=\"Parent\"",
+    ),
+  )
+  assert_true(
+    html.contains(
+      "<a href=\"https://example.org/build\" rel=\"nofollow noreferrer\"><img src=\"/alice/demo/raw-image/\{sha}/docs/images/badge.png\" alt=\"Badge\"",
+    ),
+  )
+  // Comments / contexts without file_context never resolve relative paths.
+  let no_ctx = markdown_html("![Setup](./images/setup.png)", repo=Some(repo))
+  assert_false(no_ctx.contains("<img"))
+  assert_true(no_ctx.contains("Setup"))
+  // Path escapes (plain and encoded), leading slashes, and unsafe schemes are rejected.
+  for
+    bad in [
+      "../../etc/passwd", "%2e%2e/%2e%2e/secret.png", "%2e%2e%2fsecret.png", "..\\secret.png",
+      "/alice/demo/blob/master/a.png", "javascript:alert(1)", "https://evil.example/x.png",
+    ] {
+    let rendered = markdown_html(
+      "![Bad](<\{bad}>)",
+      repo=Some(repo),
+      file_context=docs_ctx,
+    )
+    assert_false(rendered.contains("<img"), msg=bad)
+  }
+}
+
+///|
+test "Sized HTML img tags use strict allowlist, fresh escaping, and shared source policy" {
+  let sha = "".pad_start(40, 'b')
+  let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+  let ctx = Some(MarkdownFileContext::{
+    repo,
+    commit_sha: sha,
+    directory: "docs",
+  })
+  let att_id = "".pad_start(64, 'c')
+  let att_url = "/alice/demo/attachments/\{att_id}"
+  // Standalone sized HTML <img> and attachment <img> (without file_context).
+  let standalone = markdown_html(
+    "<img src=\"./images/logo.png\" alt=\"Logo\" title=\"Brand\" width=\"160\" height=\"80\">",
+    repo=Some(repo),
+    file_context=ctx,
+  )
+  assert_true(
+    standalone.contains(
+      "<img src=\"/alice/demo/raw-image/\{sha}/docs/images/logo.png\" alt=\"Logo\" loading=\"lazy\" decoding=\"async\" title=\"Brand\" width=\"160\" height=\"80\">",
+    ),
+  )
+  let att_img = markdown_html(
+    "<img src=\"\{att_url}\" alt='Say \"hi\" &amp; &lt;ok&gt;' width=\"240\" />",
+    repo=Some(repo),
+  )
+  assert_true(
+    att_img.contains(
+      "<img src=\"\{att_url}\" alt=\"Say &quot;hi&quot; &amp; &lt;ok&gt;\" loading=\"lazy\" decoding=\"async\" width=\"240\">",
+    ),
+  )
+  // Inside a Markdown link, no nested <a> is emitted.
+  let linked = markdown_html(
+    "[<img src=\"./images/logo.png\" alt=\"Logo\" width=\"120\">](https://example.org)",
+    repo=Some(repo),
+    file_context=ctx,
+  )
+  assert_true(
+    linked.contains(
+      "<a href=\"https://example.org\" rel=\"nofollow noreferrer\"><img src=\"/alice/demo/raw-image/\{sha}/docs/images/logo.png\" alt=\"Logo\" loading=\"lazy\" decoding=\"async\" width=\"120\"></a>",
+    ),
+  )
+  // Mixed-case attributes and dangerous attributes are stripped; invalid dimensions omitted.
+  let stripped = markdown_html(
+    "<IMG SRC=\"./images/logo.png\" ALT=\"Clean\" WIDTH=\"160\" HEIGHT=\"0\" ONERROR=\"alert(1)\" ONLOAD=\"evil()\" STYLE=\"width:9999px\" SRCSET=\"https://evil/x.png 2x\" DATA-X=\"1\">",
+    repo=Some(repo),
+    file_context=ctx,
+  )
+  assert_true(stripped.contains("width=\"160\""))
+  assert_false(stripped.contains("height="))
+  assert_false(stripped.to_lower().contains("onerror"))
+  assert_false(stripped.to_lower().contains("onload"))
+  assert_false(stripped.to_lower().contains("style="))
+  assert_false(stripped.to_lower().contains("srcset"))
+  assert_false(stripped.to_lower().contains("data-x"))
+  // Entity-encoded unsafe schemes, disallowed origins, duplicate src, and malformed tags produce no <img> or executable markup.
+  for
+    attack in [
+      "<img src=\"&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;alert(1)\" alt=\"XSS\">",
+      "<img src=\"&#x6a;avascript:alert(1)\" alt=\"HexXSS\">", "<img src=\"https://evil.example/track.png\" alt=\"Remote\">",
+      "<img src=\"./images/logo.png\" src=\"https://evil.example/b.png\" alt=\"Dup\">",
+      "<img src=\"./images/logo.png\" alt=\"unclosed>",
+    ] {
+    let rendered = markdown_html(attack, repo=Some(repo), file_context=ctx)
+    assert_false(rendered.contains("<img"), msg=attack)
+    assert_false(rendered.contains("<script"), msg=attack)
+  }
+  // Images mixed with disallowed HTML escape disallowed tags while keeping safe <img> rendering.
+  let mixed_script = markdown_html(
+    "<img src=\"./images/logo.png\" alt=\"Logo\"><script>alert(1)</script>",
+    repo=Some(repo),
+    file_context=ctx,
+  )
+  assert_false(mixed_script.contains("<script"))
+  assert_true(mixed_script.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
+  assert_true(
+    mixed_script.contains(
+      "<img src=\"/alice/demo/raw-image/\{sha}/docs/images/logo.png\"",
+    ),
+  )
+  let mixed_div = markdown_html(
+    "<div><img src=\"./images/logo.png\" alt=\"Logo\"></div>",
+    repo=Some(repo),
+    file_context=ctx,
+  )
+  assert_false(mixed_div.contains("<div>"))
+  assert_true(mixed_div.contains("&lt;div&gt;"))
+}

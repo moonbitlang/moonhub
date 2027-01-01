@@ -429,8 +429,21 @@ async fn render_tree(
         }
         b <+ "</h2>"
         if readme_body is Some(text) {
+          let readme_dir = match readme_symlink_target {
+            Some(target_path) =>
+              match target_path.rev_find("/") {
+                Some(i) => target_path[:i].to_owned()
+                None => ""
+              }
+            None => path
+          }
+          let file_context = revision.sha.map(commit_sha => @web_ui.MarkdownFileContext::{
+            repo,
+            commit_sha,
+            directory: readme_dir,
+          })
           b <+
-            "<div class=\"markdown-body\">\{@web_ui.markdown(text, repo=Some(repo))}</div>"
+            "<div class=\"markdown-body\">\{@web_ui.markdown(text, repo=Some(repo), file_context~)}</div>"
         } else {
           let file = if path.is_empty() {
             entry.name
@@ -632,7 +645,7 @@ async fn render_blob(
       }
       if markdown && !is_symlink {
         b <+
-          "<div class=\"file-preview-tabs\" hidden><button class=\"secondary-button\" type=\"button\" data-file-tab=\"preview\" aria-pressed=\"true\">Preview</button><button class=\"secondary-button\" type=\"button\" data-file-tab=\"code\" aria-pressed=\"false\">Code</button></div><section class=\"markdown-body file-markdown-preview\" data-file-preview>\{@web_ui.markdown(content, repo=Some(repo))}</section>"
+          "<div class=\"file-preview-tabs\" hidden><button class=\"secondary-button\" type=\"button\" data-file-tab=\"preview\" aria-pressed=\"true\">Preview</button><button class=\"secondary-button\" type=\"button\" data-file-tab=\"code\" aria-pressed=\"false\">Code</button></div><section class=\"markdown-body file-markdown-preview\" data-file-preview>\{@web_ui.markdown(content, repo=Some(repo), file_context=Some({ repo, commit_sha: sha, directory }))}</section>"
       }
       let lines = content.split("\n").collect()
       let line_number_digits = lines.length().to_string().length()

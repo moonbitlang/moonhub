@@ -315,6 +315,71 @@ fn register_repo_browser(
       browse_response(req, scope, tree_history, git_dir, asset_path_map)
     })
   })
+  ctx.get("/:owner/:repo/raw-image/:rev/*path", async fn(req, res) {
+    let scope = read_scope(req)
+    let sha = @web_context.rev_param(req)
+    guard sha.length() == 40 &&
+      sha.iter().all(c => c.is_ascii_digit() || (c >= 'a' && c <= 'f')) else {
+      raise @domain.NotFound(message="image not found")
+    }
+    let path = @web_context.path_param(req)
+    guard @domain.valid_repo_path(path) else {
+      raise @domain.NotFound(message="image not found")
+    }
+    let (reader, git_dir) = open_repo(req, scope)
+    defer reader.close()
+    guard @gitops.lookup_blob(git_dir, sha, path) is Some(blob) else {
+      raise @domain.NotFound(message="image not found")
+    }
+    guard blob.size > 0L && blob.size <= @domain.MAX_IMAGE_BYTES.to_int64() else {
+      res.send_text("Unsupported image size", status=415, headers={
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      })
+      return
+    }
+    let bytes = blob.read_bytes(@domain.MAX_IMAGE_BYTES)
+    check_scope(req, scope)
+    reader.close()
+    let media_type : String? = if bytes.length() >= 24 &&
+      bytes[:8] == b"\x89PNG\r\n\x1a\n" &&
+      bytes[12:16] == b"IHDR" {
+      Some("image/png")
+    } else if bytes.length() >= 4 &&
+      bytes[:3] == b"\xff\xd8\xff" &&
+      bytes[bytes.length() - 2:] == b"\xff\xd9" {
+      Some("image/jpeg")
+    } else if bytes.length() >= 13 &&
+      (bytes[:6] == b"GIF87a" || bytes[:6] == b"GIF89a") {
+      Some("image/gif")
+    } else if bytes.length() >= 16 &&
+      bytes[:4] == b"RIFF" &&
+      bytes[8:12] == b"WEBP" &&
+      (
+        bytes[12:16] == b"VP8 " ||
+        bytes[12:16] == b"VP8L" ||
+        bytes[12:16] == b"VP8X"
+      ) {
+      Some("image/webp")
+    } else {
+      None
+    }
+    guard media_type is Some(content_type) else {
+      res.send_text("Unsupported image format", status=415, headers={
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      })
+      return
+    }
+    let writer = res.respond(headers={
+      "Content-Type": content_type,
+      "Content-Length": bytes.length().to_string(),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
+    writer.write(bytes)
+  })
   ctx.get("/:owner/:repo/blob", (req, _res) => {
     ignore(read_scope(req))
     raise @domain.NotFound(message="file not found")
