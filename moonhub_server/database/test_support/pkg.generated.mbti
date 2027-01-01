@@ -510,6 +510,8 @@ pub async fn make_demo_private(@database.Database) -> Int32
 
 pub async fn make_public_repo_private(@database.Database) -> Int32
 
+pub async fn make_ref_garbage_due_now(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int32
+
 pub async fn make_repository_private(@database.Database) -> Int32
 
 pub async fn make_repository_public(@database.Database) -> Int32
@@ -776,6 +778,10 @@ pub async fn restore_reset(@database.Database) -> Unit
 
 pub async fn restore_transferred_repository(@database.Database) -> Unit
 
+pub async fn retention_attempt_log_state(@database.Database, Int64) -> RetentionAttemptLogState
+
+pub async fn retention_run_summary(@database.Database, Int64) -> RetentionRunSummary
+
 pub async fn retry_attachment_cleanup(@database.Database) -> Int32
 
 pub async fn retry_count(@database.Database) -> Int32
@@ -1005,6 +1011,16 @@ pub async fn seed_reserved_names(@database.Database) -> Unit
 pub async fn seed_reset_accounts(@database.Database) -> Unit
 
 pub async fn seed_reset_invitation(@database.Database) -> Int32
+
+pub async fn seed_retention_active_run(@database.Database, Int64, String, String, String) -> Int64
+
+pub async fn seed_retention_completed_run(@database.Database, Int64, String, String, String, log_text? : String) -> (Int64, Int64)
+
+pub async fn seed_retention_merge_check_run(@database.Database, Int64, Int64, String, String, String, open? : Bool) -> Int64
+
+pub async fn seed_retention_ref_event(@database.Database, String, String, String, String, String) -> Int64
+
+pub async fn seed_retention_reused_consumer(@database.Database, Int64, Int64, String, String, String) -> Int64
 
 pub async fn seed_secret_delivery(@database.Database, @ids.Id[@ids.AttemptTag], String, String, String) -> Int32
 
@@ -1453,6 +1469,19 @@ pub struct ResetMessageRow {
 pub struct ResetMessagesRow {
   body : String
   status : String
+}
+
+pub struct RetentionAttemptLogState {
+  log_bytes : Int64
+  logs_expired_at : String?
+  chunk_count : Int64
+  tail_count : Int64
+}
+
+pub struct RetentionRunSummary {
+  status : String
+  conclusion : String?
+  source_ref : String
 }
 
 pub struct ScheduleProgressRow {

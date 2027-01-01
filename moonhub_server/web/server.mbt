@@ -150,6 +150,9 @@ pub async fn serve(config : Config) -> Unit {
         results.cleanup_artifacts(config.root) catch {
           _ => println("artifact cleanup failed; will retry")
         }
+        ignore(@runtime.process_repository_ref_garbage(pool, config.root)) catch {
+          _ => println("repository ref cleanup failed; will retry")
+        }
         @async.sleep(60000)
       }
     })

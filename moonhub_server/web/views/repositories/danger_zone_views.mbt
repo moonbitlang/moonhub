@@ -38,7 +38,9 @@ fn render_danger_zone(
       }
       if action == "" {
         b <+
-          "<div class=\"danger-zone-panel\"><div class=\"danger-zone-row\"><div><h2>Repository visibility</h2><p>This repository is currently <strong>\{settings.visibility}</strong>.</p></div><a class=\"button-link danger-button secondary-button\" href=\"\{base}/visibility\">Change visibility</a></div>"
+          "<div class=\"danger-zone-panel\"><div class=\"danger-zone-row\"><div><h2>Storage &amp; retention</h2><p>Inspect pipeline log bytes, internal Git refs, and saved source archive quota, preview cleanup, and configure retention periods.</p></div><a class=\"button-link secondary-button\" href=\"\{@web_ui.repo_link(repo)}/settings/retention\">Manage retention</a></div>"
+        b <+
+          "<div class=\"danger-zone-row\"><div><h2>Repository visibility</h2><p>This repository is currently <strong>\{settings.visibility}</strong>.</p></div><a class=\"button-link danger-button secondary-button\" href=\"\{base}/visibility\">Change visibility</a></div>"
         b <+
           "<div class=\"danger-zone-row\"><div><h2>Transfer ownership</h2><p>Move this repository to another namespace you manage.</p></div><a class=\"button-link danger-button secondary-button\" href=\"\{base}/transfer\">Transfer repository</a></div>"
         b <+

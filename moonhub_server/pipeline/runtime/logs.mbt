@@ -123,6 +123,16 @@ pub async fn Coordinator::read_log_page(
       stream: row.stream,
       text: row.content,
     })
+    if chunks.is_empty() &&
+      after == 0L &&
+      attempt.logs_expired_at is Some(expired_at) {
+      chunks.push({
+        id: "0",
+        step: "",
+        stream: "stderr",
+        text: "Logs for this attempt expired on \{expired_at} UTC under repository retention policy.\n",
+      })
+    }
     {
       chunks,
       next_cursor: @v1.Cursor::new(

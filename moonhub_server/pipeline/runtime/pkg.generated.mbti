@@ -19,6 +19,8 @@ import {
 }
 
 // Values
+pub async fn apply_repository_retention(@database.Database, String, @repository.RepositoryScope, RetentionPolicy, now_utc? : String, archive_limit? : Int64, delete_ref? : async (String, String, String) -> Unit, execute_journal? : Bool) -> RetentionCleanupResult
+
 pub async fn cancel_run_in_transaction(@database.DbTransaction, @ids.Id[@ids.RunTag], now? : Int64?) -> Unit
 
 pub async fn check_runs(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, page? : Int64, per_page? : Int64) -> @hackwaly/moonhub_server/database/runtime.CheckRunPage
@@ -36,6 +38,8 @@ pub async fn dependency_grants(@database.Database, @moonhub_domain.CurrentUser, 
 pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> @hackwaly/moonhub_server/database/runtime.Run
 
 pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> @hackwaly/moonhub_server/database/runtime.Run
+
+pub async fn inspect_repository_retention(@database.Database, @repository.RepositoryScope, String, RetentionPolicy, now_utc? : String, archive_limit? : Int64) -> RetentionUsage
 
 pub async fn job_deployments(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Array[@v1.JobDeployment]
 
@@ -61,9 +65,13 @@ pub async fn merge_check_context(@database.Database, @moonhub_domain.CurrentUser
 
 pub fn parse_attempt_id(String) -> @ids.Id[@ids.AttemptTag] raise
 
+pub async fn process_repository_ref_garbage(@database.Database, String, repository_id? : @ids.Id[@ids.RepositoryTag], delete_ref? : async (String, String, String) -> Unit, retry_delay_seconds? : Int64) -> Int32
+
 pub fn push_event(String, String, String, String) -> Map[String, @json.Json]
 
 pub fn release_event(String, String, @model.PublishedRelease, published~ : Bool) -> Map[String, @json.Json]
+
+pub async fn repository_retention_policy(@database.Database, @repository.RepositoryScope) -> RetentionPolicy
 
 pub async fn require_run_author(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
@@ -86,6 +94,8 @@ pub async fn save_team_secret(@database.Database, @moonhub_domain.CurrentUser, @
 pub async fn save_variable(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String, Int64) -> @v1.Variable
 
 pub async fn source_archive_needs_freeze(String, String, @workflow.Workflow) -> Bool
+
+pub async fn update_repository_retention_policy(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, RetentionPolicy) -> Unit
 
 pub fn validate_workflow_path(String) -> Unit raise
 
@@ -238,6 +248,12 @@ pub struct LiveRunSnapshot {
   deployments : Array[@v1.JobDeployment]
 }
 
+pub(all) struct ProtectedRetentionItem {
+  kind : String
+  reference : String
+  reason : String
+}
+
 #derive(@debug.Debug)
 pub struct Provider {
   id : Int64
@@ -317,6 +333,51 @@ pub(all) enum RerunSelection {
   AllJobs
   FailedJobs
   AllJobsOnSavedRunner
+}
+
+pub(all) struct RetentionCleanupResult {
+  expired_log_attempts : Int64
+  reclaimed_log_bytes : Int64
+  journaled_refs : Int64
+  deleted_refs : Int32
+  pending_journal_items : Int64
+}
+
+pub(all) struct RetentionPolicy {
+  log_retention_days : Int64?
+  archive_retention_days : Int64?
+  ref_retention_days : Int64?
+}
+
+pub(all) struct RetentionRefCandidate {
+  kind : String
+  ref_name : String
+  oid : String
+  size : Int64
+  run_id : Int64?
+}
+
+pub(all) struct RetentionUsage {
+  completed_runs : Int64
+  active_runs : Int64
+  log_bytes : Int64
+  reclaimable_log_bytes : Int64
+  reclaimable_log_attempts : Int64
+  pipeline_pin_refs : Int64
+  source_archive_refs : Int64
+  push_event_refs : Int64
+  push_base_refs : Int64
+  archive_logical_bytes : Int64
+  archive_quota_bytes : Int64
+  archive_remaining_bytes : Int64
+  reclaimable_archive_bytes : Int64
+  reclaimable_archive_refs : Int64
+  reclaimable_pipeline_pin_refs : Int64
+  reclaimable_push_event_refs : Int64
+  pending_journal_items : Int64
+  protected_items : Array[ProtectedRetentionItem]
+  reclaimable_refs : Array[RetentionRefCandidate]
+  quota_note : String
 }
 
 #derive(@debug.Debug, @json.ToJson)
