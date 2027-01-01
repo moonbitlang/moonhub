@@ -222,6 +222,8 @@ pub async fn corrupt_account_token(@database.Database, Int64) -> Int32
 
 pub async fn corrupt_token_permissions(@database.Database, Int64) -> Int32
 
+pub async fn create_org_repository(@database.Database, Int64, String) -> Int64
+
 pub async fn current_environment_count(@database.Database, Int64) -> Int64
 
 pub let database_test_slot : @semaphore.Semaphore
@@ -710,6 +712,8 @@ pub async fn replace_merge_with_team(@database.Database) -> Unit
 
 pub async fn replace_transfer_target(@database.Database) -> Unit
 
+pub async fn repo_webhook_event_count(@database.Database, Int64) -> Int64
+
 pub async fn reported_conclusion(@database.Database) -> String
 
 pub async fn repository_attachment_count(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int32
@@ -1131,6 +1135,10 @@ pub async fn transfer_audit(@database.Database) -> TransferAuditRow
 pub async fn transfer_count(@database.Database) -> Int32
 
 pub async fn transferred_repository(@database.Database, String) -> TransferredRepositoryRow
+
+pub async fn trigger_org_repo_issue_activity(@database.Database, Int64, Int64, Int64) -> Unit
+
+pub async fn trigger_org_repo_merge_review_and_pipeline(@database.Database, Int64, Int64, Int64) -> Unit
 
 pub async fn trust_mirror_host(@database.Database, String) -> Int32
 

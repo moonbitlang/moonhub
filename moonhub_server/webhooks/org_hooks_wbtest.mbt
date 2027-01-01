@@ -95,3 +95,102 @@ async test "organization webhook worker retries HTTP 500 and cancels revoked cre
     })
   })
 }
+
+///|
+async test "schema 98 triggers fan out issue, merge_request, review, merge-push, and workflow_run to org webhooks without repo webhooks" {
+  @db_test.with_ssh_test_db(pool => {
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      defer server.close()
+      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      let received_events : Array[String] = []
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((req, body, conn) => {
+          let payload = body.read_all().text()
+          assert_eq(
+            req.headers.get("X-MoonHub-Signature-256"),
+            Some(signature("0123456789abcdef", payload)),
+          )
+          received_events.push(req.headers.get("X-MoonHub-Event").unwrap_or(""))
+          conn.send_response(204, "No Content", extra_headers={
+            "Content-Length": "0",
+          })
+          conn.end_response()
+        })
+      })
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let bob = @identity.active_user_by_name(pool, "bob")
+      assert_true(
+        @identity.create_team(pool, alice, "acme-triggers", "Acme Triggers"),
+      )
+      let team = @identity.get_team_by_name_key(pool, "acme-triggers").unwrap()
+      @db_test.add_team_member(pool, team.id, bob.id.0, "member")
+      let repo_id = @db_test.create_org_repository(pool, team.id, "app")
+      let policy = Policy::new(allowed_origins=[origin])
+      // Note: ZERO repository_webhook rows exist on acme-triggers/app.
+      let hook = create_org_hook(
+        pool,
+        alice,
+        team,
+        origin + "/org-all",
+        "0123456789abcdef",
+        [Issue, MergeRequest, Review, Push, WorkflowRun],
+        true,
+        policy,
+      )
+      @db_test.trigger_org_repo_issue_activity(pool, repo_id, alice.id.0, 1L)
+      @db_test.trigger_org_repo_merge_review_and_pipeline(
+        pool,
+        repo_id,
+        alice.id.0,
+        bob.id.0,
+      )
+      let pending = list_org_deliveries(pool, alice, team, hook.id)
+      // 1 issue + 2 merge_request (opened, merged) + 3 review (req gen1, req gen2, approved) + 1 push (merge-push) + 2 workflow_run (queued, completed) = 9
+      assert_eq(pending.length(), 9)
+      let mut delivered = 0
+      while deliver_next(pool, policy) {
+        delivered += 1
+      }
+      assert_eq(delivered, 9)
+      let after = list_org_deliveries(pool, alice, team, hook.id)
+      assert_true(after.iter().all(d => d.status == "succeeded"))
+      let count_kind = fn(kind : String) -> Int32 {
+        received_events.filter(e => e == kind).length()
+      }
+      assert_eq(count_kind("issue"), 1)
+      assert_eq(count_kind("merge_request"), 2)
+      assert_eq(count_kind("review"), 3)
+      assert_eq(count_kind("push"), 1)
+      assert_eq(count_kind("workflow_run"), 2)
+      // Negative check: an org webhook subscribed only to push must not emit orphan issue events.
+      assert_true(
+        @identity.create_team(pool, alice, "acme-push-only", "Acme Push Only"),
+      )
+      let push_team = @identity.get_team_by_name_key(pool, "acme-push-only").unwrap()
+      let quiet_repo_id = @db_test.create_org_repository(
+        pool,
+        push_team.id,
+        "quiet",
+      )
+      let _ = create_org_hook(
+        pool,
+        alice,
+        push_team,
+        origin + "/org-push",
+        "0123456789abcdef",
+        [Push],
+        true,
+        policy,
+      )
+      @db_test.trigger_org_repo_issue_activity(
+        pool,
+        quiet_repo_id,
+        alice.id.0,
+        1L,
+      )
+      assert_eq(@db_test.repo_webhook_event_count(pool, quiet_repo_id), 0L)
+      assert_eq(@db_test.team_webhook_event_count(pool, push_team.id), 0L)
+    })
+  })
+}

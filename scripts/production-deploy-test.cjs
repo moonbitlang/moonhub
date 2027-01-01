@@ -79,6 +79,8 @@ try {
   db.query('UPDATE moonhub_schema SET version=97');
   assert.equal(probe(config).status, 0, 'schema 97 failed upgrade preflight');
   db.query('UPDATE moonhub_schema SET version=98');
+  assert.equal(probe(config).status, 0, 'schema 98 failed upgrade preflight');
+  db.query('UPDATE moonhub_schema SET version=99');
   assert.notEqual(probe(config).status, 0, 'unsupported version passed upgrade preflight');
   db.query(`UPDATE moonhub_schema SET version=84; CREATE TABLE pipeline_job_attempt(status TEXT);
     CREATE TABLE pipeline_worker(state TEXT, provider_id BIGINT, applied_revision BIGINT NOT NULL DEFAULT 1);
@@ -172,9 +174,9 @@ try {
   const restored = stream('production-provider-state', 'restore', saved.stdout);
   assert.equal(restored.status, 0, restored.stderr);
   assert.deepEqual(db.query('SELECT id, paused FROM pipeline_provider').rows, [{id:largeId, paused:false}]);
-  db.query('UPDATE moonhub_schema SET version=98');
-  assert.notEqual(stream('active-attempts').status, 0, 'active-attempts accepted unsupported schema 98');
-  assert.notEqual(check('replacement', true).status, 0, 'production-readiness accepted unsupported schema 98');
+  db.query('UPDATE moonhub_schema SET version=99');
+  assert.notEqual(stream('active-attempts').status, 0, 'active-attempts accepted unsupported schema 99');
+  assert.notEqual(check('replacement', true).status, 0, 'production-readiness accepted unsupported schema 99');
   db.query('UPDATE moonhub_schema SET version=84');
   assert.equal(stream('active-attempts').status, 0, 'active-attempts rejected supported schema 84');
   const { SUPPORTED_SCHEMA_VERSIONS } = require('../deploy/postgres-client.cjs');
