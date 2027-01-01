@@ -689,6 +689,8 @@ async test "expired attempts become lost and never revive or overwrite a fresh a
     } noraise {
       _ => fail("renewed expired lease")
     }
+    assert_eq(coordinator.runtime.expire_attempts(), 1)
+    assert_eq(coordinator.runtime.expire_attempts(), 0)
     let actor = @identity.active_user_by_name(pool, "alice")
     let expired = coordinator.runtime.read_log_page(
       actor,
@@ -1912,5 +1914,111 @@ async test "diagnostics have a separate quota and never renew or revive a runnin
     assert_eq(chunks[65].step, "check")
     assert_true(chunks[65].text.contains("Job deadline reached"))
     assert_true(chunks[65].text.contains("Last confirmed log sequence: 1"))
+  })
+}
+
+///|
+async test "runner log, step, heartbeat, and complete requests do not reconcile unrelated expired attempts" {
+  with_protocol_fixture((coordinator, pool, root, run1, _, clock) => {
+    let actor = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let provider2_token = "c".repeat(64)
+    ignore(
+      coordinator.runtime.create_provider(
+        admin,
+        "second-runner",
+        provider2_token,
+        ["self-hosted", "linux"],
+        [protocol_repo],
+      ),
+    )
+    let run2 = create_run(
+      pool, root, actor, protocol_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let claim1 = coordinator.runtime
+      .claim(provider_secret, claim_request(id="1", secret=attempt_secret))
+      .unwrap()
+    let id1 = @runtime.parse_attempt_id(claim1.attempt_id)
+    // Start run2 shortly before run1's startup lease expires so run2 stays well within its 1m deadline.
+    let lease1 = @protocol.parse_decimal(claim1.lease_until_ms).unwrap()
+    clock.val = lease1 - 10000L
+    let secret2 = "e".repeat(64)
+    let claim2 = coordinator.runtime
+      .claim(provider2_token, claim_request(id="2", secret=secret2))
+      .unwrap()
+    let id2 = @runtime.parse_attempt_id(claim2.attempt_id)
+    let _ = coordinator.runtime.start(
+      id2,
+      secret2,
+      1,
+      execution_id="f".repeat(32),
+    )
+    clock.val = lease1 + 1000L
+
+    // Runner 2's hot-path requests succeed and must NOT expire run1's unrelated attempt.
+    ignore(coordinator.runtime.heartbeat(id2, secret2, 1))
+    ignore(
+      coordinator.runtime.append_log(id2, secret2, log_request(1L, "running")),
+    )
+    ignore(
+      coordinator.runtime.update_step(id2, secret2, {
+        version: 1,
+        step_id: "check",
+        report: Running,
+      }),
+    )
+    assert_true(
+      @runtime.get_run(pool, actor, protocol_repo, run1.number).state is Running,
+    )
+
+    // Meanwhile run1's own expired attempt is still rejected immediately on local lease checks.
+    try ignore(coordinator.runtime.heartbeat(id1, attempt_secret, 1)) catch {
+      @runtime.Conflict(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("expired attempt renewed lease")
+    }
+    try
+      ignore(
+        coordinator.runtime.append_log(
+          id1,
+          attempt_secret,
+          log_request(1L, "too late"),
+        ),
+      )
+    catch {
+      @runtime.Conflict(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("expired attempt appended log")
+    }
+    assert_true(
+      @runtime.get_run(pool, actor, protocol_repo, run1.number).state is Running,
+    )
+
+    // Completing run2 also does not reconcile run1.
+    ignore(
+      coordinator.runtime.update_step(id2, secret2, {
+        version: 1,
+        step_id: "check",
+        report: Finished(Success),
+      }),
+    )
+    ignore(coordinator.runtime.complete(id2, secret2, completion(last=1L)))
+    assert_true(
+      @runtime.get_run(pool, actor, protocol_repo, run2.number).state
+      is Completed(Success),
+    )
+    assert_true(
+      @runtime.get_run(pool, actor, protocol_repo, run1.number).state is Running,
+    )
+
+    // Background lease reconciliation finishes run1 once and is idempotent on repeat calls.
+    assert_eq(coordinator.runtime.expire_attempts(), 1)
+    assert_eq(coordinator.runtime.expire_attempts(), 0)
+    assert_true(
+      @runtime.get_run(pool, actor, protocol_repo, run1.number).state
+      is Completed(Lost),
+    )
   })
 }

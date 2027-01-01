@@ -377,7 +377,6 @@ pub async fn Coordinator::step_secrets(
 ) -> @protocol.SecretResponse {
   check_version(request.version)
   self.authenticate_attempt(id, token)
-  ignore(self.expire_attempts())
   self.pool.with_transaction(tx => {
     @queries.lock_attempt(tx, id, pipeline_config=true)
     let row = load_live_attempt(tx, id, token, (self.clock)())
