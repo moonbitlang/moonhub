@@ -157,6 +157,7 @@ pub async fn Coordinator::provider_control(Self, @moonhub_domain.CurrentUser, In
 pub async fn Coordinator::queue_reasons(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> Map[String, QueueReason]
 pub async fn Coordinator::read_acceptance_reports(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> @v1.RunAcceptanceReports
 pub async fn Coordinator::read_display(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> RunDisplay
+pub async fn Coordinator::read_live_snapshot(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> LiveRunSnapshot
 pub async fn Coordinator::read_log_page(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag], after? : Int64) -> @v1.LogPage
 pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag]) -> @protocol.JobReport
 pub async fn Coordinator::read_run_reports(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> @v1.RunReportsResponse
@@ -226,6 +227,15 @@ pub struct LiveAttempt {
   // private fields
 }
 pub fn LiveAttempt::job(Self) -> @workflow.Job raise
+
+pub struct LiveRunSnapshot {
+  run : @hackwaly/moonhub_server/database/runtime.Run
+  reasons : Map[String, QueueReason]
+  environments : Map[String, @environment.Definition]
+  jobs : Array[@hackwaly/moonhub_server/database/runtime.JobRun]
+  display : RunDisplay
+  deployments : Array[@v1.JobDeployment]
+}
 
 #derive(@debug.Debug)
 pub struct Provider {

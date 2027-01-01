@@ -98,6 +98,8 @@ pub async fn authenticate_attempt(@database.Database, @ids.Id[@ids.AttemptTag], 
 
 pub async fn authenticated_attempt(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String) -> Attempt?
 
+pub async fn authorized_providers(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[AuthorizedProvider]
+
 pub async fn available_evidence_artifacts(@database.Database, @ids.Id[@ids.RepositoryTag], Array[Int64], Int64) -> Array[AvailableEvidenceArtifact]
 
 pub async fn available_provider(@database.DbTransaction, Int64) -> Unit?
@@ -107,6 +109,8 @@ pub async fn bind_execution(@database.DbTransaction, @ids.Id[@ids.AttemptTag], S
 pub async fn blob_grant(@database.DbReadSnapshot, Int64, String, String, Int64, String) -> BlobGrantLookup
 
 pub async fn blocked_job(@database.Database, Int64) -> Unit?
+
+pub async fn blocked_matrix_jobs(@database.Database, @ids.Id[@ids.RunTag], Array[Int64]) -> Array[Int64]
 
 pub async fn busy_worker(@database.DbTransaction, Int64, Int64?) -> Bool
 
@@ -176,6 +180,8 @@ pub async fn complete_job(@database.DbTransaction, @ids.Id[@ids.JobTag], String,
 
 pub async fn concurrency_wait(@database.Database, @ids.Id[@ids.RunTag], Int64) -> Unit?
 
+pub async fn concurrency_wait_jobs(@database.Database, @ids.Id[@ids.RunTag], Array[Int64]) -> (Bool, Array[Int64])
+
 pub async fn config_revision(@database.DbTransaction, Int64) -> Int64
 
 pub async fn configured_provider(@database.DbTransaction, Int64) -> ProviderRecord?
@@ -241,6 +247,8 @@ pub async fn deployment_gates(@database.Database, @ids.Id[@ids.RepositoryTag], @
 pub async fn deployment_policy(@database.DbTransaction, @ids.Id[@ids.ResourceTag], @ids.Id[@ids.RepositoryTag]) -> DeploymentPolicy?
 
 pub async fn deployment_reviews(@database.Database, @ids.Id[@ids.JobTag]) -> Array[@v1.DeploymentReview]
+
+pub async fn deployment_reviews_by_jobs(@database.Database, Array[Int64]) -> Map[Int64, Array[@v1.DeploymentReview]]
 
 pub async fn deployment_snapshot(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Map[String, DeploymentSnapshot]
 
@@ -424,7 +432,11 @@ pub async fn job_key(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> String
 
 pub async fn job_needs(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Array[JobNeed]
 
+pub async fn job_routing_status(@database.Database, Array[Int64]) -> Array[(Int64, Bool, Bool)]
+
 pub async fn job_waiting(@database.Database, Int64) -> Unit?
+
+pub async fn jobs_with_environment(@database.Database, Array[Int64]) -> Array[Int64]
 
 pub async fn last_active_run(@database.DbTransaction) -> Int64
 
@@ -493,6 +505,8 @@ pub async fn merge_event(@database.DbTransaction, @ids.Id[@ids.MergeCheckTag]) -
 pub async fn next_candidate(@database.DbTransaction, Int64, Array[String], Int64) -> Candidate?
 
 pub async fn next_run_number(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> @ids.Id[@ids.RunNumberTag]
+
+pub async fn online_environment_unavailable_jobs(@database.Database, Array[Int64], @ids.Id[@ids.RepositoryTag], Int64) -> Array[Int64]
 
 pub async fn online_provider(@database.Database, @ids.Id[@ids.JobTag], @ids.Id[@ids.RepositoryTag], Int64) -> Unit?
 
@@ -612,6 +626,8 @@ pub async fn reviewer_access(@database.DbTransaction, @ids.Id[@ids.RepositoryTag
 
 pub async fn revoke_provider(@database.DbTransaction, Int64) -> Int32
 
+pub async fn routing_matches(@database.Database, Array[Int64], @ids.Id[@ids.RepositoryTag]) -> Array[(Int64, Int64)]
+
 pub async fn run_acceptance_reports(@database.Database, @ids.Id[@ids.RunTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> Array[RunAcceptanceReportRow]
 
 pub async fn run_attempts(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.PublicRunTag]) -> Array[Run]
@@ -708,6 +724,8 @@ pub async fn valid_reviewer(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]
 
 pub async fn variable_version(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> @ids.Version[@ids.ResourceTag]?
 
+pub async fn waiting_deployment_jobs(@database.Database, Array[Int64]) -> Array[Int64]
+
 pub async fn waiting_for_admission(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
 
 pub async fn waiting_for_slot(@database.DbTransaction, @ids.Id[@ids.JobTag]) -> Bool
@@ -792,6 +810,14 @@ pub struct Attempt {
   commit_sha : String
   job : JobDefinition
   environment : @hackwaly/moonhub_shared_types/environment.Definition?
+}
+
+pub struct AuthorizedProvider {
+  id : Int64
+  paused : Bool
+  last_seen_ms : Int64?
+  supports_containers : Bool
+  idle : Bool
 }
 
 pub struct AvailableEvidenceArtifact {

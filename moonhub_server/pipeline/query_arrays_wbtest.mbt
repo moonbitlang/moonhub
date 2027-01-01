@@ -40,3 +40,60 @@ async test "attempt expiration skips a locked repository until its scheduling lo
     assert_eq(coordinator.runtime.expire_attempts(), 0)
   })
 }
+
+///|
+async test "batched queue_reasons and read_live_snapshot handle a 32-job matrix consistently" {
+  let matrix_values = Array::makei(32, i => "m\{i}").join(", ")
+  let workflow =
+    $|name: Matrix32
+    $|on: workflow_dispatch
+    $|jobs:
+    $|  work:
+    $|    runs-on: [self-hosted, linux]
+    $|    strategy:
+    $|      max-parallel: 1
+    $|      matrix:
+    $|        shard: [\{matrix_values}]
+    $|    steps:
+    $|      - id: run
+    $|        run: echo ok
+    $|  after:
+    $|    needs: work
+    $|    runs-on: [self-hosted, linux]
+    $|    steps:
+    $|      - id: done
+    $|        run: echo done
+  with_protocol_fixture(
+    (coordinator, pool, _, run, _, _) => {
+      let actor = @identity.active_user_by_name(pool, "alice")
+      // Claim one matrix shard so max-parallel: 1 blocks the remaining 31 shards.
+      ignore(
+        coordinator.runtime.claim(provider_secret, claim_request()).unwrap(),
+      )
+      let snapshot = coordinator.runtime.read_live_snapshot(
+        actor,
+        protocol_repo,
+        run.number,
+      )
+      assert_eq(snapshot.jobs.length(), 33)
+      assert_eq(snapshot.display.jobs.length(), 33)
+      assert_true(snapshot.reasons.get("after") is Some(WaitingDependencies))
+      let mut matrix_blocked = 0
+      for job in snapshot.jobs {
+        if job.job_key != "after" &&
+          snapshot.reasons.get(job.job_key) is Some(WaitingMatrixCapacity) {
+          matrix_blocked += 1
+        }
+      }
+      assert_eq(matrix_blocked, 31)
+      // Single-call queue_reasons matches read_live_snapshot reasons identically.
+      let direct = coordinator.runtime.queue_reasons(
+        actor,
+        protocol_repo,
+        run.number,
+      )
+      assert_eq(direct, snapshot.reasons)
+    },
+    workflow~,
+  )
+}
