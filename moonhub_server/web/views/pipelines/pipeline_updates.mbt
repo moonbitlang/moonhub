@@ -19,38 +19,36 @@ priv struct PipelineUpdate {
 
 ///|
 let pipeline_updates_module : @moonback.Module = Module(ctx => {
-  let pool = ctx.require(@web_context.config_db_pool)
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
   ctx.get("/:owner/:repo/pipelines/:number/live/updates", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let repo = @web_context.repo_param(req)
     let number = pipeline_number(req)
-    let run = @runtime.get_run(pool, actor, repo, number)
-    let reasons = coordinator.queue_reasons(actor, repo, number)
-    let environments = coordinator.job_environments(actor, repo, number)
-    let visible = @runtime.list_jobs(pool, actor, repo, number)
-    let display = coordinator.read_display(actor, repo, number)
+    let snapshot = coordinator.read_live_snapshot(actor, repo, number)
+    let display_by_id : Map[String, @runtime.JobDisplay] = Map([])
+    for item in snapshot.display.jobs {
+      display_by_id[item.id] = item
+    }
     let jobs = [
-      for job in visible => {
-        let presentation = display.jobs
-          .iter()
-          .find_first(item => item.id == job.id.to_string())
-          .unwrap()
+      for job in snapshot.jobs => {
+        let id = job.id.to_string()
+        let presentation = display_by_id.get(id).unwrap()
         JobUpdate::{
-          id: job.id.to_string(),
+          id,
           report_revision: job.report_revision.to_string(),
-          job: @dto.job_detail(job, environments.get(job.job_key)),
-          reason: reasons.get(job.job_key).map(queue_reason_text).unwrap_or(""),
+          job: @dto.job_detail(job, snapshot.environments.get(job.job_key)),
+          reason: snapshot.reasons
+          .get(job.job_key)
+          .map(queue_reason_text)
+          .unwrap_or(""),
           display: presentation,
         }
       }
     ]
     let update = PipelineUpdate::{
-      display,
-      deployment_signature: ToJson::to_json(
-        @runtime.job_deployments(pool, actor, repo, number),
-      ).stringify(),
-      run: run.state,
+      display: snapshot.display,
+      deployment_signature: ToJson::to_json(snapshot.deployments).stringify(),
+      run: snapshot.run.state,
       jobs,
     }
     res.send_json(

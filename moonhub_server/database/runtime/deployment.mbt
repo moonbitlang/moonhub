@@ -346,6 +346,40 @@ pub async fn deployment_reviews(
 }
 
 ///|
+pub async fn deployment_reviews_by_jobs(
+  client : @database.Database,
+  job_ids : Array[Int64],
+) -> Map[Int64, Array[@v1.DeploymentReview]] {
+  let result : Map[Int64, Array[@v1.DeploymentReview]] = Map([])
+  if job_ids.is_empty() {
+    return result
+  }
+  let sql =
+    // language = SQL
+    #|SELECT job_id, actor_id, decision,
+    #|  policy_version, created_at
+    #|FROM pipeline_deployment_review
+    #|WHERE job_id = ANY($1::bigint[])
+    #|ORDER BY id
+  for row in client.query_all(sql, params=[job_ids]) {
+    let job_id : Int64 = row.get_name("job_id")
+    let reviews = result.get_or_init(job_id, () => [])
+    reviews.push({
+      actor_id: Nullable(
+        match (row.get_name("actor_id") : Int64?) {
+          Some(n) => Some(@ids.Id::new(n))
+          None => None
+        },
+      ),
+      decision: @v1.ReviewOutcome::parse(row.get_name("decision")),
+      policy_version: @ids.Version::new(row.get_name("policy_version")),
+      created_at: row.get_name("created_at"),
+    })
+  }
+  result
+}
+
+///|
 pub struct PendingReview {
   environment_id : @v1.ResourceId
   policy_version : @v1.Version

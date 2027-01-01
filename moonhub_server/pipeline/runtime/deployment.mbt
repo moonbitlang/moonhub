@@ -126,22 +126,30 @@ pub async fn job_deployments(
   number : RunNumber,
 ) -> Array[JobDeployment] {
   let run = get_run(pool, actor, repo, number)
+  job_deployments_for_run(pool, actor, run)
+}
+
+///|
+async fn job_deployments_for_run(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  run : Run,
+) -> Array[JobDeployment] {
   let rows = @queries.deployment_gates(
     pool,
     run.repository_id,
     actor.id,
     run.id,
   )
-
+  let gate_job_ids = rows.map(row => row.job_id.0)
+  let reviews_by_job = @queries.deployment_reviews_by_jobs(pool, gate_job_ids)
   [
     for row in rows => {
       let job_id : JobId = row.job_id
       let reviewers = row.reviewers
       let version = row.policy_version
       let state = row.state
-
-      let reviews = @queries.deployment_reviews(pool, job_id)
-
+      let reviews = reviews_by_job.get(job_id.0).unwrap_or([])
       {
         job_id: row.current_job_id,
         job_key: row.job_key,

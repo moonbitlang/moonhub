@@ -48,8 +48,44 @@ pub async fn Coordinator::read_display(
   number : RunNumber,
 ) -> RunDisplay {
   let scope = @repository.repository_scope(self.pool, actor, repo)
+  self.read_display_for_scope(scope.id, number)
+}
+
+///|
+pub struct LiveRunSnapshot {
+  run : Run
+  reasons : Map[String, QueueReason]
+  environments : Map[String, @environment.Definition]
+  jobs : Array[JobRun]
+  display : RunDisplay
+  deployments : Array[JobDeployment]
+}
+
+///|
+pub async fn Coordinator::read_live_snapshot(
+  self : Coordinator,
+  actor : @domain.CurrentUser,
+  repo : @domain.RepoId,
+  number : RunNumber,
+) -> LiveRunSnapshot {
+  let run = get_run(self.pool, actor, repo, number)
+  let reasons = self.queue_reasons_for_run(run)
+  let environments = @queries.job_environments(self.pool, run.id)
+  let jobs = @queries.list_jobs(self.pool, run.id)
+  let display = self.read_display_for_scope(run.repository_id, number)
+  let deployments = job_deployments_for_run(self.pool, actor, run)
+  { run, reasons, environments, jobs, display, deployments, }
+}
+
+///|
+async fn Coordinator::read_display_for_scope(
+  self : Coordinator,
+  repository_id : @domain.RepositoryId,
+  number : RunNumber,
+) -> RunDisplay {
   let (row, rows, records, edges) = self.pool.with_read_snapshot(snapshot => {
-    guard @queries.load_display_rows(snapshot, scope.id, number) is Some(record) else {
+    guard @queries.load_display_rows(snapshot, repository_id, number)
+      is Some(record) else {
       raise @domain.NotFound(message="pipeline run not found")
     }
     record

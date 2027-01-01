@@ -423,10 +423,15 @@ export function mountPipelineLogs(signal: AbortSignal) {
         const update = await read<RunUpdate>(`${base}/live/updates`, request);
         await refreshPresentation(update, request); updateStatus(update);
       }
-      for (const job of jobs.values()) {
-        const attempt = job.element.dataset.attemptId; if (!attempt || job.panel.dataset.logComplete === 'true') continue;
-        const page = await read<LogPage>(`${base}/live/attempts/${encodeURIComponent(attempt)}/logs?after=${job.panel.dataset.logCursor}`, request);
-        ingest(job, page); if (page.has_more) delay = 0;
+      const activeJobs = [...jobs.values()].filter(job => job.element.dataset.attemptId && job.panel.dataset.logComplete !== 'true');
+      for (let i = 0; i < activeJobs.length; i += 4) {
+        const pages = await Promise.all(activeJobs.slice(i, i + 4).map(async job => ({
+          job,
+          page: await read<LogPage>(`${base}/live/attempts/${encodeURIComponent(job.element.dataset.attemptId!)}/logs?after=${job.panel.dataset.logCursor}`, request),
+        })));
+        for (const { job, page } of pages) {
+          ingest(job, page); if (page.has_more) delay = 0;
+        }
       }
       retryDelay = 2000; error.hidden = true;
       if (settled()) { stopped = true; run!.dataset.polling = 'stopped'; }
