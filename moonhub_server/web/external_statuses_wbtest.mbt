@@ -19,7 +19,7 @@ async test "external commit status gate requires exact App identity, status name
     assert_eq(settings_res.code, 200)
     assert_true(settings_html.contains("External status Apps"))
     let csrf = @http_test.extract_attr(
-      settings_html, "name=\"csrf_token\"", "value",
+      settings_html, "action=\"/alice/demo/settings/branches/apps\"", "value=\"",
     )
     let (create_app_res, create_app_html) = @http_test.http_post_path_with_cookie(
       port,
