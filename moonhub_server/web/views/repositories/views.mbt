@@ -202,17 +202,18 @@ async fn render_tree(
   let rev = revision.rev
   let path = revision.path
   let pinned = revision.sha
-  let (head, entries) = if pinned is Some(sha) {
+  let (head, root_tree, entries) = if pinned is Some(sha) {
     let summary = tree_history.summary(repo_id, git_dir, sha)
     (
       Some(summary.commit),
+      Some(summary.tree),
       tree_history.directory(repo_id, git_dir, summary.tree, path),
     )
   } else {
     guard path.is_empty() else {
       raise @domain.NotFound(message="tree not found")
     }
-    (None, [])
+    (None, None, [])
   }
   let latest_release = if path.is_empty() {
     Some(release_service.latest(@releases.access(repo, current_user))) catch {
@@ -251,12 +252,46 @@ async fn render_tree(
       entry.kind == "blob" &&
       ["readme.md", "readme.markdown"].contains(entry.name.to_lower())
     })
-  let readme_body = if readme is Some(entry) {
-    tree_history.preview(repo_id, git_dir, entry.object_id, 262144) catch {
-      _ => None
+  let symlink_targets : Map[String, @gitops.ResolvedSymlink] = Map([])
+  if root_tree is Some(tree_oid) {
+    for entry in entries {
+      if entry.path_is_utf8 && entry.is_symlink() {
+        let child = if path.is_empty() {
+          entry.name
+        } else {
+          "\{path}/\{entry.name}"
+        }
+        symlink_targets[entry.name] = tree_history.resolve_symlink(
+          repo_id, git_dir, tree_oid, child, entry,
+        )
+      }
+    }
+  }
+  let (readme_body, readme_symlink_target) : (String?, String?) = if readme
+    is Some(entry) {
+    if entry.is_symlink() {
+      match symlink_targets.get(entry.name) {
+        Some(File(target_path, target_entry)) => {
+          let body = tree_history.preview(
+            repo_id,
+            git_dir,
+            target_entry.object_id,
+            262144,
+          ) catch {
+            _ => None
+          }
+          (body, Some(target_path))
+        }
+        _ => (None, None)
+      }
+    } else {
+      let body = tree_history.preview(repo_id, git_dir, entry.object_id, 262144) catch {
+        _ => None
+      }
+      (body, None)
     }
   } else {
-    None
+    (None, None)
   }
   @web_ui.layout(
     repo.path(),
@@ -317,7 +352,14 @@ async fn render_tree(
             "<tr><td><a href=\"\{parent}\" aria-label=\"Parent directory\">..</a></td><td></td></tr>"
         }
         for index, entry in entries {
-          let icon = if entry.kind == "tree" { "folder" } else { "file" }
+          let is_symlink = entry.is_symlink()
+          let icon = if entry.kind == "tree" {
+            "folder"
+          } else if is_symlink {
+            "link"
+          } else {
+            "file"
+          }
           let label = @moonback.Html(b => {
             b <+
               "<span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span>\{entry.name}"
@@ -338,11 +380,27 @@ async fn render_tree(
             let child_url = @web_context.url_escape_path(child)
             let href = if entry.kind == "tree" {
               "\{base}/\{child_url}"
+            } else if is_symlink {
+              match symlink_targets.get(entry.name) {
+                Some(Directory(target_path)) =>
+                  if target_path.is_empty() {
+                    base
+                  } else {
+                    "\{base}/\{@web_context.url_escape_path(target_path)}"
+                  }
+                _ =>
+                  "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{child_url}"
+              }
             } else {
               "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{child_url}"
             }
-            b <+
-              "<tr><td><a class=\"file-link\" href=\"\{href}\">\{label}</a></td><td>"
+            if is_symlink {
+              b <+
+                "<tr><td><div class=\"file-name-cell\"><a class=\"file-link\" href=\"\{href}\">\{label}</a><span class=\"muted\">symlink</span></div></td><td>"
+            } else {
+              b <+
+                "<tr><td><a class=\"file-link\" href=\"\{href}\">\{label}</a></td><td>"
+            }
           }
           let entry_path = if path.is_empty() {
             entry.name
@@ -364,7 +422,12 @@ async fn render_tree(
         b <+ "</tbody></table></div></div>"
       }
       if readme is Some(entry) {
-        b <+ "<section class=\"readme-preview\"><h2>\{entry.name}</h2>"
+        b <+ "<section class=\"readme-preview\"><h2>\{entry.name}"
+        if readme_symlink_target is Some(target_path) {
+          b <+
+            " <span class=\"muted\">→ <a href=\"\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(target_path)}\">\{target_path}</a></span>"
+        }
+        b <+ "</h2>"
         if readme_body is Some(text) {
           b <+
             "<div class=\"markdown-body\">\{@web_ui.markdown(text, repo=Some(repo))}</div>"
@@ -445,6 +508,31 @@ async fn render_blob(
     is Some(entry) else {
     raise @domain.NotFound(message="file not found")
   }
+  let is_symlink = entry.is_symlink()
+  let resolved_symlink : @gitops.ResolvedSymlink? = if is_symlink {
+    Some(
+      tree_history.resolve_symlink(scope.id, git_dir, summary.tree, path, entry),
+    )
+  } else {
+    None
+  }
+  let sibling_symlink_targets : Map[String, @gitops.ResolvedSymlink] = Map([])
+  for sibling in siblings {
+    if sibling.path_is_utf8 && sibling.is_symlink() {
+      let child = if directory.is_empty() {
+        sibling.name
+      } else {
+        directory + "/" + sibling.name
+      }
+      sibling_symlink_targets[sibling.name] = tree_history.resolve_symlink(
+        scope.id,
+        git_dir,
+        summary.tree,
+        child,
+        sibling,
+      )
+    }
+  }
   let content = tree_history.preview(
     scope.id,
     git_dir,
@@ -460,27 +548,46 @@ async fn render_blob(
         "\{@web_ui.render_repo_nav(repo, clone_url, https_url~, controls=render_code_controls(repo, scope.id, revision, current_dir=directory, history=true))}"
       b <+
         "\{render_file_breadcrumbs(repo, link_rev, path)}<div class=\"file-workspace\"><nav class=\"directory-navigation\" aria-label=\"Directory navigation\"><h3>Files</h3>"
-      for entry in siblings {
-        if entry.kind == "commit" {
+      for sibling in siblings {
+        if sibling.kind == "commit" {
           b <+
-            "<span class=\"directory-file-name\">\{entry.name} (submodule)</span>"
+            "<span class=\"directory-file-name\">\{sibling.name} (submodule)</span>"
           continue
         }
-        if !entry.path_is_utf8 {
-          b <+ "<span class=\"directory-file-name\">\{entry.name}</span>"
+        if !sibling.path_is_utf8 {
+          b <+ "<span class=\"directory-file-name\">\{sibling.name}</span>"
           continue
         }
         let child = if directory.is_empty() {
-          entry.name
+          sibling.name
         } else {
-          directory + "/" + entry.name
+          directory + "/" + sibling.name
         }
-        b <+
-          "<a href=\"\{@web_ui.repo_link(repo)}/\{if entry.kind == "tree" { "tree" } else { "blob" }}/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(child)}\""
+        let href = if sibling.kind == "tree" {
+          "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(child)}"
+        } else if sibling.is_symlink() {
+          match sibling_symlink_targets.get(sibling.name) {
+            Some(Directory(target_path)) =>
+              if target_path.is_empty() {
+                "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}"
+              } else {
+                "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(target_path)}"
+              }
+            _ =>
+              "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(child)}"
+          }
+        } else {
+          "\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(child)}"
+        }
+        b <+ "<a href=\"\{href}\""
         if child == path {
           b <+ " aria-current=\"page\""
         }
-        b <+ ">\{entry.name}</a>"
+        if sibling.is_symlink() {
+          b <+ ">\{sibling.name} (symlink)</a>"
+        } else {
+          b <+ ">\{sibling.name}</a>"
+        }
       }
       b <+
         "</nav><div class=\"file-content\"><div class=\"file-toolbar\"><code>\{path}</code><button class=\"secondary-button\" type=\"button\" data-copy-path hidden disabled>Copy path</button>"
@@ -490,12 +597,40 @@ async fn render_blob(
       }
       b <+
         "<a class=\"button-link secondary-button\" href=\"\{@web_ui.repo_link(repo)}/blob/\{sha}/\{@web_context.url_escape_path(path)}?download=1\" download>Download file</a><span data-copy-status role=\"status\"></span></div>"
+      if resolved_symlink is Some(resolved) {
+        let raw_target = content.unwrap_or("")
+        b <+
+          "<p class=\"settings-notice\" role=\"status\"><strong>Symbolic link</strong> → <code>\{raw_target}</code>"
+        match resolved {
+          File(target_path, _) =>
+            b <+
+              " · <a href=\"\{@web_ui.repo_link(repo)}/blob/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(target_path)}\">Open target file (\{target_path})</a>"
+          Directory(target_path) => {
+            let target_href = if target_path.is_empty() {
+              "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}"
+            } else {
+              "\{@web_ui.repo_link(repo)}/tree/\{@web_context.url_escape_path(link_rev)}/\{@web_context.url_escape_path(target_path)}"
+            }
+            let target_label = if target_path.is_empty() {
+              "repository root"
+            } else {
+              target_path
+            }
+            b <+
+              " · <a href=\"\{target_href}\">Open target directory (\{target_label})</a>"
+          }
+          Broken(_) =>
+            b <+
+              " · <span class=\"muted\">Target cannot be resolved within this repository revision.</span>"
+        }
+        b <+ "</p>"
+      }
       guard content is Some(content) else {
         b <+
           "<span data-file-name hidden>\{path}</span><p class=\"muted\">Preview is available for UTF-8 text up to 256 KiB and 2,000 lines.</p></div></div>"
         return
       }
-      if markdown {
+      if markdown && !is_symlink {
         b <+
           "<div class=\"file-preview-tabs\" hidden><button class=\"secondary-button\" type=\"button\" data-file-tab=\"preview\" aria-pressed=\"true\">Preview</button><button class=\"secondary-button\" type=\"button\" data-file-tab=\"code\" aria-pressed=\"false\">Code</button></div><section class=\"markdown-body file-markdown-preview\" data-file-preview>\{@web_ui.markdown(content, repo=Some(repo))}</section>"
       }

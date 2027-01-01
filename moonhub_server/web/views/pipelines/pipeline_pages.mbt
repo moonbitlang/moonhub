@@ -371,6 +371,13 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         } else {
           []
         },
+        workflows=if tab == "runs" {
+          @pipeline.list_default_branch_workflows(pool, root, actor, scope.repo) catch {
+            _ => []
+          }
+        } else {
+          []
+        },
         manager,
         if tab == "settings" {
           @repository.pipeline_push_enabled(pool, actor, scope.repo)

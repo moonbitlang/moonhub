@@ -192,3 +192,95 @@ async test "pipeline runs sidebar excludes the 51st pagination lookahead run" {
     )
   })
 }
+
+///|
+async test "default-branch workflows remain discoverable in the Pipelines sidebar before any runs" {
+  @test_support.with_git_test_repo((root, git_dir) => {
+    let manual_wf =
+      #|name: Manual Release
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  release:
+      #|    runs-on: [self-hosted, linux]
+      #|    steps:
+      #|      - run: echo release
+    let ci_wf =
+      #|name: Continuous Integration
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  test:
+      #|    runs-on: [self-hosted, linux]
+      #|    steps:
+      #|      - run: echo test
+    let manual_blob = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input=manual_wf,
+      )
+      .trim()
+      .to_owned()
+    let ci_blob = @gitops.merge_git(
+        git_dir,
+        ["hash-object", "-w", "--stdin"],
+        input=ci_wf,
+      )
+      .trim()
+      .to_owned()
+    let wf_tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="100644 blob \{ci_blob}\tci.yml\n100644 blob \{manual_blob}\tmanual.yml\n",
+      )
+      .trim()
+      .to_owned()
+    let gh_tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="040000 tree \{wf_tree}\tworkflows\n",
+      )
+      .trim()
+      .to_owned()
+    let root_tree = @gitops.merge_git(
+        git_dir,
+        ["mktree"],
+        input="040000 tree \{gh_tree}\t.github\n",
+      )
+      .trim()
+      .to_owned()
+    let commit = @gitops.merge_git(git_dir, [
+        "commit-tree", root_tree, "-m", "Add default-branch workflows",
+      ])
+      .trim()
+      .to_owned()
+    ignore(
+      @gitops.merge_git(git_dir, ["update-ref", "refs/heads/master", commit]),
+    )
+    @page_test.with_test_app(
+      pipeline_module,
+      (port, pool, sessions) => {
+        ignore(@db_test.add_bob_to_alice(pool))
+        let bob = sessions.bob
+        let (list_res, list_body) = @http_test.http_get_path_with_cookie(
+          port, "/alice/demo/pipelines", bob,
+        )
+        assert_eq(list_res.code, 200)
+        assert_true(list_body.contains("No pipeline runs yet"))
+        assert_true(list_body.contains("Manual Release"))
+        assert_true(list_body.contains("Continuous Integration"))
+        assert_true(list_body.contains("workflow=.github/workflows/manual.yml"))
+        assert_true(list_body.contains("workflow=.github/workflows/ci.yml"))
+
+        let (filtered_res, filtered_body) = @http_test.http_get_path_with_cookie(
+          port, "/alice/demo/pipelines?tab=runs&workflow=.github/workflows/manual.yml",
+          bob,
+        )
+        assert_eq(filtered_res.code, 200)
+        assert_true(filtered_body.contains("No matching runs"))
+        assert_true(filtered_body.contains("Manual Release"))
+        assert_true(filtered_body.contains("Continuous Integration"))
+        assert_true(filtered_body.contains("All workflows"))
+      },
+      repo_root=root,
+    )
+  })
+}
