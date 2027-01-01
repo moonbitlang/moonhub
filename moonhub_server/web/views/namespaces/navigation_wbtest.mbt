@@ -13,7 +13,7 @@ async test "workspace shell selects the team view and keeps private actions auth
       assert_true(body.contains("id=\"app-sidebar\""))
       assert_true(body.contains("id=\"main-content\""))
       let label = match tab {
-        "repositories" => "Team repositories"
+        "repositories" => "Organization repositories"
         "members" => "Members"
         _ => "Invitations"
       }

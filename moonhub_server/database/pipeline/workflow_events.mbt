@@ -81,10 +81,10 @@ fn decode_event_candidate(row : @pgclient.Row) -> EventCandidate raise {
 pub async fn next_event(c : @database.Database) -> EventCandidate? {
   let sql =
     // language = SQL
-    #|SELECT e.*, t.name_key AS owner, r.name AS repo, u.name_key AS actor
+    #|SELECT e.*, n.name_key AS owner, r.name AS repo, u.name_key AS actor
     #|FROM pipeline_workflow_event e
     #|JOIN repository r ON r.id = e.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN "user" u ON u.id = e.actor_id
     #|WHERE e.state = 'pending'
     #|  AND e.retry_after <= floor(extract(epoch FROM clock_timestamp()))::bigint

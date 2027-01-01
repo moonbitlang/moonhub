@@ -66,14 +66,14 @@ pub async fn next_group(client : @database.Database) -> GroupCandidate? {
     #|  g.*,
     #|  COALESCE(q.queue_target_branch, m.target_branch) AS target_branch,
     #|  u.name_key AS actor,
-    #|  t.name_key AS owner,
+    #|  n.name_key AS owner,
     #|  r.name AS repository_name
     #|FROM merge_queue_group g
     #|JOIN merge_queue_entry q ON q.id = g.entry_id
     #|JOIN merge_job j ON j.merge_request_id = q.merge_request_id
     #|JOIN merge_request m ON m.id = q.merge_request_id
     #|JOIN repository r ON r.id = m.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN "user" u ON u.id = j.actor_id
     #|WHERE g.state = 'pending'
     #|  AND q.active = TRUE

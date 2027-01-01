@@ -179,7 +179,7 @@ pub let org_settings_module : @moonback.Module = Module(ctx => {
     respond_settings_action(req, res, actor, team, () => {
       let confirmation = form.get("confirmation").unwrap_or("")
       @identity.delete_empty_team(pool, actor, team, confirmation)
-      "/-/teams?notice=deleted"
+      "/-/orgs?notice=deleted"
     })
   })
 })

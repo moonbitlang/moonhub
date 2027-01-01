@@ -5,12 +5,13 @@ pub async fn add_team_member(
   user_id : Int64,
   role : String,
 ) -> Unit {
-  ignore(
-    pool.execute(
-      "INSERT INTO team_member (team_id, user_id, role) VALUES ($1, $2, $3)",
-      params=[team_id, user_id, role],
-    ),
+  let inserted = pool.execute(
+    "INSERT INTO organization_member (organization_id, user_id, role) SELECT organization_id, $2, $3 FROM namespace WHERE id = $1 AND organization_id IS NOT NULL ON CONFLICT (organization_id, user_id) DO UPDATE SET role = excluded.role",
+    params=[team_id, user_id, role],
   )
+  guard inserted > 0 else {
+    fail("add_team_member: namespace \{team_id} is not an organization")
+  }
 }
 
 ///|
@@ -23,7 +24,7 @@ pub async fn rolled_back_team_member_insert(
     let _ : Int32 = pool.with_transaction(tx => {
       ignore(
         tx.execute(
-          "INSERT INTO team_member (team_id, user_id, role) VALUES ($1, $2, 'member')",
+          "INSERT INTO organization_member (organization_id, user_id, role) SELECT organization_id, $2, 'member' FROM namespace WHERE id = $1 AND organization_id IS NOT NULL",
           params=[team_id, user_id],
         ),
       )
@@ -45,7 +46,7 @@ pub async fn team_webhook_event_count(
 ) -> Int64 {
   pool
   .query_one(
-    "SELECT COUNT(*) AS c FROM team_webhook_event WHERE team_id = $1",
+    "SELECT COUNT(*) AS c FROM organization_webhook_event e JOIN namespace n ON n.organization_id = e.organization_id WHERE n.id = $1",
     params=[team_id],
   )
   .get_name("c")
@@ -177,7 +178,7 @@ pub async fn retry_team_delivery(
   delivery_id : Int64,
 ) -> Int32 {
   pool.execute(
-    "UPDATE team_webhook_delivery SET next_attempt_at = '2000-01-01 00:00:00' WHERE id = $1 AND status = 'pending'",
+    "UPDATE organization_webhook_delivery SET next_attempt_at = '2000-01-01 00:00:00' WHERE id = $1 AND status = 'pending'",
     params=[delivery_id],
   )
 }
@@ -188,7 +189,7 @@ pub async fn expire_team_delivery_claim(
   delivery_id : Int64,
 ) -> Int32 {
   pool.execute(
-    "UPDATE team_webhook_delivery SET next_attempt_at = '2000-01-01 00:00:00' WHERE id = $1 AND status = 'sending'",
+    "UPDATE organization_webhook_delivery SET next_attempt_at = '2000-01-01 00:00:00' WHERE id = $1 AND status = 'sending'",
     params=[delivery_id],
   )
 }
@@ -201,7 +202,7 @@ pub async fn create_org_repository(
 ) -> Int64 {
   pool
   .query_one(
-    "INSERT INTO repository (team_id, name, ready) VALUES ($1, $2, TRUE) RETURNING id",
+    "INSERT INTO repository (namespace_id, name, ready) VALUES ($1, $2, TRUE) RETURNING id",
     params=[team_id, name],
   )
   .get_name("id")

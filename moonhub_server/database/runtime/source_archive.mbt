@@ -63,7 +63,7 @@ pub async fn archive_access(
     #|FROM (
     $|  \{running_attempt_sql}
     #|) live
-    #|JOIN team t ON t.id = live.team_id
+    #|JOIN namespace t ON t.id = live.team_id
     #|JOIN pipeline_current_run r ON r.id = live.run_id
     #|JOIN pipeline_current_run original ON original.id = COALESCE(r.public_run_id, r.id)
     #|JOIN pipeline_job j ON j.id = live.job_id

@@ -1,13 +1,13 @@
 ///|
 let managed_transfer_namespaces : String =
   // language = SQL
-  #|SELECT t.id, t.name_key
-  #|FROM team t
+  #|SELECT n.id, n.name_key
+  #|FROM namespace n
   #|JOIN "user" u ON u.id = $1
   #|  AND u.status = 'active'
-  #|LEFT JOIN team_member m ON m.team_id = t.id
+  #|LEFT JOIN organization_member m ON m.organization_id = n.organization_id
   #|  AND m.user_id = u.id
-  #|WHERE (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
+  #|WHERE (u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR m.role IN ('owner', 'admin'))
 
 ///|
 pub struct Team {
@@ -24,8 +24,8 @@ pub async fn transfer_targets(
   let sql =
     // language = SQL
     $|\{managed_transfer_namespaces}
-    #|  AND t.id <> $2
-    #|ORDER BY t.name_key
+    #|  AND n.id <> $2
+    #|ORDER BY n.name_key
   client
   .query_all(sql, params=[actor_id.0, source_team_id])
   .map(row => Team::{
@@ -48,7 +48,7 @@ pub async fn transfer_name(
   let sql =
     // language = SQL
     $|\{managed_transfer_namespaces}
-    #|  AND t.id = $2
+    #|  AND n.id = $2
   client
   .query_opt(sql, params=[actor_id.0, team_id])
   .map(row => TeamName::{ name_key: row.get_name("name_key"), })
@@ -90,7 +90,7 @@ pub async fn begin_transfer(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository_transfer (repository_id, target_team_id, name)
+    #|INSERT INTO repository_transfer (repository_id, target_namespace_id, name)
     #|VALUES ($1, $2, $3)
   tx.execute(sql, params=[id, target_team_id, name])
 }
@@ -117,14 +117,30 @@ pub async fn finish_transfer(
     // language = SQL
     #|UPDATE repository
     #|SET
-    #|  team_id = $1,
+    #|  namespace_id = $1,
     #|  ready = TRUE,
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $2
-    #|  AND team_id = $3
+    #|  AND namespace_id = $3
     #|  AND name = $4
     #|  AND ready = FALSE
-  tx.execute(sql, params=[target_team_id, id, source_team_id, name])
+  let changed = tx.execute(sql, params=[
+    target_team_id, id, source_team_id, name,
+  ])
+  if changed == 1 {
+    ignore(
+      tx.execute("DELETE FROM team_repository WHERE repository_id = $1", params=[
+        id,
+      ]),
+    )
+    ignore(
+      tx.execute(
+        "DELETE FROM organization_secret_repository WHERE repository_id = $1",
+        params=[id],
+      ),
+    )
+  }
+  changed
 }
 
 ///|
@@ -183,14 +199,14 @@ pub async fn pending_transfer(
     #|SELECT r.id
     #|FROM repository_transfer x
     #|JOIN repository r ON r.id = x.repository_id
-    #|JOIN team s ON s.id = r.team_id
-    #|JOIN team t ON t.id = x.target_team_id
+    #|JOIN namespace s ON s.id = r.namespace_id
+    #|JOIN namespace t ON t.id = x.target_namespace_id
     #|WHERE r.id = $1
-    #|  AND r.team_id = $2
+    #|  AND r.namespace_id = $2
     #|  AND r.name = x.name
     #|  AND r.name = $3
     #|  AND r.ready = FALSE
-    #|  AND x.target_team_id = $4
+    #|  AND x.target_namespace_id = $4
     #|  AND s.name_key = $5
     #|  AND t.name_key = $6
   client
@@ -245,15 +261,15 @@ pub async fn transfers(
     // language = SQL
     #|SELECT
     #|  r.id,
-    #|  r.team_id,
-    #|  x.target_team_id,
+    #|  r.namespace_id AS team_id,
+    #|  x.target_namespace_id AS target_team_id,
     #|  x.name,
     #|  s.name_key AS source,
     #|  t.name_key AS target
     #|FROM repository_transfer x
     #|JOIN repository r ON r.id = x.repository_id
-    #|JOIN team s ON s.id = r.team_id
-    #|JOIN team t ON t.id = x.target_team_id
+    #|JOIN namespace s ON s.id = r.namespace_id
+    #|JOIN namespace t ON t.id = x.target_namespace_id
     #|WHERE r.id > $1
     #|ORDER BY r.id
     #|LIMIT 20

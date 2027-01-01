@@ -566,6 +566,8 @@ pub async fn mirror_attempt_count(@database.Database) -> Int32
 
 pub async fn mirror_key_exists(@database.Database, Int64) -> Bool
 
+pub async fn move_repository_to_workshop(@database.Database, repository_id? : Int64) -> Unit
+
 pub async fn namespace_count(@database.Database, String, String) -> Int64
 
 pub async fn namespace_pending_cleanup(@database.Database, String) -> Bool
@@ -706,7 +708,7 @@ pub async fn rename_issue(@database.Database) -> Int32
 
 pub async fn rename_source_branch(@database.Database, Int64) -> Int32
 
-pub async fn replace_demo(@database.Database) -> Unit
+pub async fn replace_demo(@database.Database, namespace_id? : Int64) -> Unit
 
 pub async fn replace_merge_with_team(@database.Database) -> Unit
 
@@ -727,6 +729,8 @@ pub async fn repository_cleanup_failure(@database.Database) -> RepositoryCleanup
 pub async fn repository_garbage_count(@database.Database) -> Int32
 
 pub async fn repository_job_count(@database.Database) -> Int64
+
+pub async fn repository_org_binding_counts(@database.Database, Int64) -> (Int64, Int64, Int64)
 
 pub async fn repository_secret_count(@database.Database) -> Int32
 
@@ -1029,6 +1033,8 @@ pub async fn seed_windows_job(@database.Database, String, Int64) -> Int32
 pub async fn seed_windows_run(@database.Database, String, String, String, Int64, String, String, String) -> Int32
 
 pub async fn seed_worker_history(@database.Database, Int64, String, String) -> Int32
+
+pub async fn seed_workshop_team_and_secret_bindings(@database.Database, Int64) -> Unit
 
 pub async fn sent_mail_count(@database.Database) -> Int64
 

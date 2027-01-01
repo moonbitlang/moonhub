@@ -87,7 +87,7 @@ async test "push intents recover after ref commit and run exact snapshots once d
 ///|
 async test "push trigger settings filters invalid workflows aborted updates and revoked authors fail closed" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let actor = @identity.active_user_by_name(pool, "alice")
     let git_dir = repo.git_dir(root)
     let scope = @repository.repository_scope(pool, actor, repo)

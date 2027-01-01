@@ -12,10 +12,10 @@ pub async fn recovery_page(
 ) -> Array[Recovery] {
   let sql =
     // language = SQL
-    #|SELECT DISTINCT r.id, r.team_id, r.name, t.name_key AS owner
+    #|SELECT DISTINCT r.id, r.namespace_id AS team_id, r.name, n.name_key AS owner
     #|FROM webhook_ref_intent e
     #|JOIN repository r ON r.id = e.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE e.state = 'prepared'
     #|  AND r.id > $1
     #|ORDER BY r.id

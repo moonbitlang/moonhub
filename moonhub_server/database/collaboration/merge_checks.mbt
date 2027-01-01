@@ -80,14 +80,15 @@ pub async fn ref_actor(
     #|  ORDER BY id DESC LIMIT 1
     #|) e
     #|JOIN "user" u ON u.id = e.actor_id
-    #|LEFT JOIN team_member tm ON tm.user_id = u.id
-    #|  AND tm.team_id = $1
+    #|LEFT JOIN namespace n ON n.id = $1
+    #|LEFT JOIN organization_member om ON om.user_id = u.id
+    #|  AND om.organization_id = n.organization_id
     #|WHERE e.new_sha = $4
     #|  AND NOT EXISTS (SELECT FROM repository_last_push p
     #|    WHERE p.repository_id=$2 AND p.branch=$3
     #|      AND p.source_key <> e.source_key)
     #|  AND u.status = 'active'
-    #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+    #|  AND (u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR om.role IN ('owner', 'admin'))
   tx
   .query_opt(sql, params=[team_id, repository_id.0, branch, source_sha])
   .map(decode_refactor)
@@ -166,13 +167,14 @@ let approved_execution_from_sql : String =
   #|JOIN merge_request m ON m.id = a.merge_request_id AND m.target_branch = a.target_branch
   #|  AND m.check_generation = a.generation AND m.head_sha = a.source_sha
   #|JOIN "user" u ON u.id = a.user_id
-  #|LEFT JOIN team_member tm ON tm.user_id = u.id
-  #|  AND tm.team_id = $1
+  #|LEFT JOIN namespace n ON n.id = $1
+  #|LEFT JOIN organization_member om ON om.user_id = u.id
+  #|  AND om.organization_id = n.organization_id
   #|WHERE a.merge_request_id = $2
   #|  AND a.generation = $3
   #|  AND a.source_sha = $4
   #|  AND u.status = 'active'
-  #|  AND (u.is_site_admin = TRUE OR tm.role IN ('owner', 'admin'))
+  #|  AND (u.is_site_admin = TRUE OR (n.kind = 'user' AND n.user_id = u.id) OR om.role IN ('owner', 'admin'))
 
 ///|
 pub async fn approved_execution(

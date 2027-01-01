@@ -4,50 +4,59 @@ async test "checkout requires a live authorized attempt and denies stale source 
     reason in [
       "leased", "expired", "completed", "cancelled", "revoked", "grant", "actor",
     ] {
-    with_protocol_fixture((coordinator, pool, root, run, provider, clock) => {
-      let id = @runtime.parse_attempt_id(
-        coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-      )
-      if reason != "leased" {
-        ignore(coordinator.runtime.start(id, attempt_secret, 1))
-        let archive = coordinator.runtime.read_source(root, id, attempt_secret)
-        assert_true(archive.length() > 1024)
-      }
-      let admin = @identity.active_user_by_name(pool, "admin")
-      match reason {
-        "expired" => clock.val += @protocol.lease_ms
-        "completed" =>
-          ignore(coordinator.runtime.complete(id, attempt_secret, completion()))
-        "cancelled" =>
-          coordinator.runtime.cancel_run(admin, protocol_repo, run.number)
-        "revoked" => coordinator.runtime.revoke_provider(admin, provider.id)
-        "grant" =>
-          coordinator.runtime.set_provider_scope(
-            admin,
-            provider.id,
-            @runtime.ProviderScope::parse("selected"),
-            [],
+    with_protocol_fixture(
+      (coordinator, pool, root, run, provider, clock) => {
+        let org_repo : @domain.RepoId = { owner: "workshop", name: "demo", }
+        let id = @runtime.parse_attempt_id(
+          coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
+        )
+        if reason != "leased" {
+          ignore(coordinator.runtime.start(id, attempt_secret, 1))
+          let archive = coordinator.runtime.read_source(
+            root, id, attempt_secret,
           )
-        "actor" => @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
-        _ => ()
-      }
-      try
-        ignore(coordinator.runtime.read_source(root, id, attempt_secret))
-      catch {
-        @runtime.Conflict(_) => ()
-        err => raise err
-      } noraise {
-        _ => fail("stale attempt retrieved source")
-      }
-      try
-        ignore(coordinator.runtime.read_source(root, id, provider_secret))
-      catch {
-        @domain.Unauthorized(_) => ()
-        err => raise err
-      } noraise {
-        _ => fail("provider credential retrieved source")
-      }
-    })
+          assert_true(archive.length() > 1024)
+        }
+        let admin = @identity.active_user_by_name(pool, "admin")
+        match reason {
+          "expired" => clock.val += @protocol.lease_ms
+          "completed" =>
+            ignore(
+              coordinator.runtime.complete(id, attempt_secret, completion()),
+            )
+          "cancelled" =>
+            coordinator.runtime.cancel_run(admin, org_repo, run.number)
+          "revoked" => coordinator.runtime.revoke_provider(admin, provider.id)
+          "grant" =>
+            coordinator.runtime.set_provider_scope(
+              admin,
+              provider.id,
+              @runtime.ProviderScope::parse("selected"),
+              [],
+            )
+          "actor" =>
+            @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
+          _ => ()
+        }
+        try
+          ignore(coordinator.runtime.read_source(root, id, attempt_secret))
+        catch {
+          @runtime.Conflict(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("stale attempt retrieved source")
+        }
+        try
+          ignore(coordinator.runtime.read_source(root, id, provider_secret))
+        catch {
+          @domain.Unauthorized(_) => ()
+          err => raise err
+        } noraise {
+          _ => fail("provider credential retrieved source")
+        }
+      },
+      org=true,
+    )
   }
 }
 
@@ -643,38 +652,42 @@ async test "contents none denies both archive and Git source credentials" {
 
 ///|
 async test "archive records revoked access before sending a second chunk" {
-  with_protocol_fixture((c, pool, root, run, _, clock) => {
-    let dir = protocol_repo.git_dir(root)
-    let reference = run.source_ref.replace_all(
-      old="/pipelines/",
-      new="/source-archives/",
-    )
-    let object = @gitops.merge_git(
-        dir,
-        ["hash-object", "-w", "--stdin"],
-        input="x".repeat(131072),
+  with_protocol_fixture(
+    (c, pool, root, run, _, clock) => {
+      let org_repo : @domain.RepoId = { owner: "workshop", name: "demo", }
+      let dir = org_repo.git_dir(root)
+      let reference = run.source_ref.replace_all(
+        old="/pipelines/",
+        new="/source-archives/",
       )
-      .trim()
-      .to_owned()
-    ignore(@gitops.merge_git(dir, ["update-ref", reference, object]))
-    let id = @runtime.parse_attempt_id(
-      c.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-    )
-    ignore(c.runtime.start(id, attempt_secret, 1))
-    let mut chunks = 0
-    try
-      c.runtime.stream_source_archive(root, id, attempt_secret, _ => {
-        chunks += 1
-        @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
-      })
-    catch {
-      @runtime.Conflict(_) => ()
-      err => raise err
-    } noraise {
-      _ => fail("revocation did not stop the archive")
-    }
-    assert_eq(chunks, 1)
-    let row = @db_test.cancellation_time(pool, id)
-    assert_eq((row.cancel_at_ms : Int64?), Some(clock.val))
-  })
+      let object = @gitops.merge_git(
+          dir,
+          ["hash-object", "-w", "--stdin"],
+          input="x".repeat(131072),
+        )
+        .trim()
+        .to_owned()
+      ignore(@gitops.merge_git(dir, ["update-ref", reference, object]))
+      let id = @runtime.parse_attempt_id(
+        c.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
+      )
+      ignore(c.runtime.start(id, attempt_secret, 1))
+      let mut chunks = 0
+      try
+        c.runtime.stream_source_archive(root, id, attempt_secret, _ => {
+          chunks += 1
+          @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
+        })
+      catch {
+        @runtime.Conflict(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("revocation did not stop the archive")
+      }
+      assert_eq(chunks, 1)
+      let row = @db_test.cancellation_time(pool, id)
+      assert_eq((row.cancel_at_ms : Int64?), Some(clock.val))
+    },
+    org=true,
+  )
 }

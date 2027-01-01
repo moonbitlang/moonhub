@@ -8,9 +8,9 @@ pub struct Name {
 pub async fn local_name(client : @database.Database, id : Int64) -> Name? {
   let sql =
     // language = SQL
-    #|SELECT t.name_key AS owner, r.name
+    #|SELECT n.name_key AS owner, r.name
     #|FROM repository AS r
-    #|JOIN team AS t ON t.id = r.team_id
+    #|JOIN namespace AS n ON n.id = r.namespace_id
     #|WHERE r.id = $1
     #|  AND r.ready = TRUE
   client
@@ -36,8 +36,8 @@ pub async fn local_id(
     // language = SQL
     #|SELECT r.id
     #|FROM repository AS r
-    #|JOIN team AS t ON t.id = r.team_id
-    #|WHERE t.name_key = $1
+    #|JOIN namespace AS n ON n.id = r.namespace_id
+    #|WHERE n.name_key = $1
     #|  AND r.name = $2
     #|  AND r.ready = TRUE
   client

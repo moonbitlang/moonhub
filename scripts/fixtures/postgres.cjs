@@ -134,6 +134,19 @@ const SHA_SCHEMA_FILES = [
   'sha-checks.sql',
   'sha-history.sql',
 ];
+const POST_SHA_MIGRATION_FILES = [
+  'migrate-88-to-89.sql',
+  'migrate-89-to-90.sql',
+  'migrate-90-to-91.sql',
+  'migrate-91-to-92.sql',
+  'migrate-92-to-93.sql',
+  'migrate-93-to-94.sql',
+  'migrate-94-to-95.sql',
+  'migrate-95-to-96.sql',
+  'migrate-96-to-97.sql',
+  'migrate-97-to-98.sql',
+  'migrate-98-to-99.sql',
+];
 
 function currentSchemaVersion() {
   const source = fs.readFileSync(
@@ -167,6 +180,9 @@ function bootstrapCurrentSchema(db) {
       DROP TABLE merge_review;
     `);
     for (const file of SHA_SCHEMA_FILES) {
+      db.query(fs.readFileSync(path.join(sqlDir, file), 'utf8'));
+    }
+    for (const file of POST_SHA_MIGRATION_FILES) {
       db.query(fs.readFileSync(path.join(sqlDir, file), 'utf8'));
     }
     db.query('INSERT INTO moonhub_schema VALUES ($1)', [version]);

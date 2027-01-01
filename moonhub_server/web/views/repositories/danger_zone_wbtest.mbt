@@ -73,10 +73,11 @@ async test "Danger Zone permissions follow settings for owners admins members an
     @page_test.with_test_app(
       danger_zone_module,
       (port, pool, sessions) => {
+        ignore(@test_support.move_demo_to_workshop(pool, root))
         let alice = sessions.alice
         let bob = sessions.bob
         let admin = sessions.admin
-        let base = "/alice/demo/settings/danger-zone"
+        let base = "/workshop/demo/settings/danger-zone"
         for cookie in [alice, admin] {
           for suffix in ["", "/visibility", "/transfer", "/delete"] {
             let (allowed, _) = @http_test.http_get_path_with_cookie(
@@ -91,7 +92,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           port, base, bob,
         )
         assert_eq(outsider.code, 404)
-        ignore(@db_test.add_bob_to_alice(pool))
+        @db_test.add_team_member(pool, 3L, @db_test.bob_id.0, "member")
         for suffix in ["", "/visibility", "/transfer", "/delete"] {
           let (ordinary, _) = @http_test.http_get_path_with_cookie(
             port,
@@ -100,8 +101,13 @@ async test "Danger Zone permissions follow settings for owners admins members an
           )
           assert_eq(ordinary.code, 403)
         }
-        @db_test.set_team_role(pool, 1L, @db_test.bob_id, "admin")
-        let token = @http_test.danger_form_token(port, bob, "visibility")
+        @db_test.set_team_role(pool, 3L, @db_test.bob_id, "admin")
+        let token = @http_test.danger_form_token(
+          port,
+          bob,
+          "visibility",
+          repo="workshop/demo",
+        )
         let (changed, _) = @http_test.http_post_path_with_cookie(
           port,
           base + "/visibility",
@@ -109,7 +115,7 @@ async test "Danger Zone permissions follow settings for owners admins members an
           bob,
         )
         assert_eq(changed.code, 303)
-        @db_test.set_team_role(pool, 1L, @db_test.bob_id, "member")
+        @db_test.set_team_role(pool, 3L, @db_test.bob_id, "member")
         let (revoked, _) = @http_test.http_post_path_with_cookie(
           port,
           base + "/visibility",

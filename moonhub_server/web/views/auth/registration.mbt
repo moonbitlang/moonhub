@@ -11,7 +11,7 @@ let registration_module : @moonback.Module = Module(ctx => {
     if @web_context.current_user_from_request(req) is Some(_) {
       res.send_void(
         status=303,
-        headers=@web_context.redirect_headers("/-/teams"),
+        headers=@web_context.redirect_headers("/-/orgs"),
       )
       return
     }
@@ -161,7 +161,7 @@ let registration_module : @moonback.Module = Module(ctx => {
       err => raise err
     }
     verify_limiter.record_success(client_ip, email)
-    let headers = @web_context.private_page_headers(location="/-/teams").to_mut()
+    let headers = @web_context.private_page_headers(location="/-/orgs").to_mut()
     headers.add_set_cookie(@web_context.session_cookie(token))
     headers.add_set_cookie(
       @http.Cookie(

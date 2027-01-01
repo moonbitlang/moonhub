@@ -13,11 +13,11 @@ pub async fn deploy_key_binding(
 ) -> DeployBinding? {
   let sql =
     // language = SQL
-    #|SELECT r.id, r.team_id, t.name_key AS owner, r.name,
+    #|SELECT r.id, r.namespace_id AS team_id, n.name_key AS owner, r.name,
     #|  k.write_access
     #|FROM repository_deploy_key k
     #|JOIN repository r ON r.id = k.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE k.id = $1
     #|  AND k.revoked_at IS NULL
     #|  AND r.ready = TRUE

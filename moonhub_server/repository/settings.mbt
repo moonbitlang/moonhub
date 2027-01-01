@@ -27,7 +27,10 @@ fn authorized_settings(
   let admin : Bool = row.is_site_admin
   let role : String? = row.role
   let visibility : String = row.visibility
-  guard admin || role is Some(_) || visibility == "public" else {
+  guard admin ||
+    role is Some(_) ||
+    row.collaborator_role is Some(_) ||
+    visibility == "public" else {
     raise @domain.NotFound(message="repository not found or access denied")
   }
   guard admin || role is Some("owner" | "admin") else {

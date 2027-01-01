@@ -194,11 +194,11 @@ pub async fn due_schedules(
     #|  s.rule_snapshot::text AS saved_rules,
     #|  r.default_branch,
     #|  r.name,
-    #|  t.name_key owner,
+    #|  n.name_key owner,
     #|  u.name_key actor
     #|FROM pipeline_schedule_config s
     #|JOIN repository r ON r.id = s.repository_id
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN "user" u ON u.id = s.actor_id
     #|WHERE s.enabled = TRUE
     #|  AND r.ready = TRUE
@@ -273,10 +273,10 @@ pub async fn advance_schedule(
     #|  AND EXISTS (
     #|    SELECT 1
     #|    FROM repository r
-    #|    JOIN team t ON t.id = r.team_id
+    #|    JOIN namespace n ON n.id = r.namespace_id
     #|    WHERE r.id = pipeline_schedule_config.repository_id
     #|      AND r.ready = TRUE
-    #|      AND t.name_key = $8
+    #|      AND n.name_key = $8
     #|      AND r.name = $9
     #|  )
   tx.execute(sql, params=[

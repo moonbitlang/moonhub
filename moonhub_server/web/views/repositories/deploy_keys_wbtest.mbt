@@ -97,12 +97,13 @@ async test "repository deploy key forms create change permissions and revoke wit
 ///|
 async test "deploy key HTTP authorization is scoped to manager repository and session" {
   @page_test.with_test_app(deploy_keys_module, (port, pool, sessions) => {
+    @db_test.move_repository_to_workshop(pool)
     let alice = sessions.alice
     let bob = sessions.bob
     let admin = sessions.admin
-    let route = "/alice/demo/settings/deploy-keys"
+    let route = "/workshop/demo/settings/deploy-keys"
     let actor = @identity.active_user_by_name(pool, "alice")
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo : @domain.RepoId = { owner: "workshop", name: "demo", }
     let id = @ssh.add_repository_deploy_key(
       pool,
       actor,
@@ -110,7 +111,7 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
       "Private title",
       @ssh.parse_ssh_public_key(@test_support.test_ssh_public_key),
     )
-    let token = deploy_form_token(port, alice)
+    let token = deploy_form_token(port, alice, repo="workshop/demo")
     for suffix in ["", "/new", "/\{id}/access", "/\{id}/revoke"] {
       let (anonymous, _) = @http_test.http_get_path(port, route + suffix)
       assert_eq(anonymous.code, 303)
@@ -169,13 +170,13 @@ async test "deploy key HTTP authorization is scoped to manager repository and se
       port, "/alice/public/settings/deploy-keys", bob,
     )
     assert_eq(public.code, 403)
-    ignore(@db_test.add_bob_to_alice(pool))
+    @db_test.add_team_member(pool, 3L, @db_test.bob_id.0, "member")
     let (member_response, _) = @http_test.http_get_path_with_cookie(
       port, route, bob,
     )
     assert_eq(member_response.code, 403)
-    @db_test.set_team_role(pool, 1L, @db_test.bob_id, "admin")
-    let bob_token = deploy_form_token(port, bob)
+    @db_test.set_team_role(pool, 3L, @db_test.bob_id, "admin")
+    let bob_token = deploy_form_token(port, bob, repo="workshop/demo")
     let (saved, _) = @http_test.http_post_path_with_cookie(
       port,
       "\{route}/\{id}/access",

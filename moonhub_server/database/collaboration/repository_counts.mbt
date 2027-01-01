@@ -57,8 +57,8 @@ pub async fn public_counts(
     #|      AND status = 'open'
     #|  ) AS pull_requests
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
-    #|WHERE t.name_key = $1
+    #|JOIN namespace n ON n.id = r.namespace_id
+    #|WHERE n.name_key = $1
     #|  AND r.name = $2
     #|  AND r.ready = TRUE
     #|  AND r.visibility = 'public'
@@ -88,10 +88,10 @@ pub async fn readable_counts(
     #|      AND status = 'open'
     #|  ) AS pull_requests
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN collaboration_access a ON a.repository_id = r.id
     #|  AND a.user_id = $3
-    #|WHERE t.name_key = $1
+    #|WHERE n.name_key = $1
     #|  AND r.name = $2
   client.query_opt(sql, params=[owner, name, actor_id.0]).map(decode_counts)
 }

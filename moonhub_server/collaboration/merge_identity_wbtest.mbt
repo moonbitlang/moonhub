@@ -108,7 +108,7 @@ async test "queue rebase rejects invalid raw bytes, unsupported encodings and lo
 ///|
 async test "disabled merger blocks publication and a new job uses its own actor even with an inactive MR author" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let dir = repo.git_dir(root)
     let alice = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")
@@ -167,7 +167,7 @@ async test "disabled merger blocks publication and a new job uses its own actor 
 ///|
 async test "direct merge publication rechecks a disabled actor after preparing the commit" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let dir = repo.git_dir(root)
     let admin = @identity.active_user_by_name(pool, "admin")
     let scope = @repository.repository_scope(pool, admin, repo)
@@ -228,7 +228,7 @@ async test "direct merge publication rechecks a disabled actor after preparing t
 ///|
 async test "merge batch publication drops a demoted operator and invalidates only dependent candidates" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let dir = repo.git_dir(root)
     let alice = @identity.active_user_by_name(pool, "alice")
     let admin = @identity.active_user_by_name(pool, "admin")
@@ -308,7 +308,7 @@ async test "merge batch publication drops a demoted operator and invalidates onl
 ///|
 async test "strict publication retries Git errors and rejects a target advance after batch selection" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let dir = repo.git_dir(root)
     let actor = @identity.active_user_by_name(pool, "alice")
     let scope = @repository.repository_scope(pool, actor, repo)
@@ -383,7 +383,7 @@ async test "strict publication retries Git errors and rejects a target advance a
 ///|
 async test "queue accepts a new merge base with an identical full diff and retries failed comparisons" {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let dir = repo.git_dir(root)
     let actor = @identity.active_user_by_name(pool, "alice")
     let reviewer = @identity.active_user_by_name(pool, "admin")

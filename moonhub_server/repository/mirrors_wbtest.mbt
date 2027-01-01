@@ -279,7 +279,8 @@ async test "mirror intents capture committed branch and tag deletions, recover i
 
 ///|
 async test "mirror configuration requires manager, validates hosts and versions, disables and rechecks revoked access" {
-  mirror_fixture((pool, root, actor, repo, config, _) => {
+  mirror_fixture((pool, root, actor, _repo, config, _) => {
+    let repo = @test_support.move_demo_to_workshop(pool, root)
     let id = save_fixture_mirror(
       pool,
       root,
@@ -354,7 +355,7 @@ async test "mirror configuration requires manager, validates hosts and versions,
       ),
     )
     assert_false(sync_next_mirror(pool, root, config))
-    ignore(@db_test.add_bob_to_alice(pool))
+    @db_test.add_team_member(pool, 3L, @db_test.bob_id.0, "member")
     let contributor = @identity.active_user_by_name(pool, "bob")
     try push_mirrors(pool, contributor, repo) catch {
       @domain.Forbidden(_) => ()

@@ -668,10 +668,10 @@ pub async fn find_repository_scope(
 ) -> (@ids.RepositoryId, Int64)? {
   let sql =
     // language = SQL
-    #|SELECT r.id, r.team_id
+    #|SELECT r.id, r.namespace_id AS team_id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
-    #|WHERE t.name_key = $1
+    #|JOIN namespace n ON n.id = r.namespace_id
+    #|WHERE n.name_key = $1
     #|  AND r.name = $2
     #|  AND r.ready = TRUE
   match client.query_opt(sql, params=[owner, name]) {

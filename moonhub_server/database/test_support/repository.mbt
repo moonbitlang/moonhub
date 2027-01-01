@@ -222,7 +222,7 @@ pub async fn delete_repository_in_transaction(
 ///|
 let insert_repository_sql : String =
   // language = SQL
-  #|INSERT INTO repository (team_id, name)
+  #|INSERT INTO repository (namespace_id, name)
   #|VALUES (1, 'demo')
 
 ///|
@@ -402,7 +402,7 @@ pub async fn enable_push_pipeline(client : @database.Database) -> Int32 {
     // language = SQL
     #|UPDATE repository
     #|SET pipeline_push_enabled = TRUE
-    #|WHERE team_id = 1
+    #|WHERE namespace_id = 1
     #|  AND name = 'demo'
   client.execute(sql)
 }
@@ -520,25 +520,35 @@ pub async fn claim_repository_job(
 
 ///|
 pub async fn set_bob_role(client : @database.Database, role : String) -> Int32 {
+  guard role == "member" else {
+    fail(
+      "set_bob_role(\{role}) is not valid on personal namespace 1; use add_team_member/set_team_role on an organization",
+    )
+  }
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, 2, $1)
-    #|ON CONFLICT (team_id, user_id) DO UPDATE
-    #|SET role = excluded.role
-  client.execute(sql, params=[role])
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES (1, 2, 'write')
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE
+    #|SET role = 'write'
+  client.execute(sql)
 }
 
 ///|
-pub async fn replace_demo(client : @database.Database) -> Unit {
-  let sql =
+pub async fn replace_demo(
+  client : @database.Database,
+  namespace_id~ : Int64 = 1L,
+) -> Unit {
+  let delete_sql =
     // language = SQL
     #|DELETE FROM repository
-    #|WHERE id = 1;
-    #|
-    #|INSERT INTO repository (team_id, name, visibility)
-    #|VALUES (1, 'demo', 'private');
-  client.batch_execute(sql)
+    #|WHERE id = 1
+  let insert_sql =
+    // language = SQL
+    #|INSERT INTO repository (namespace_id, name, visibility)
+    #|VALUES ($1, 'demo', 'private')
+  ignore(client.execute(delete_sql))
+  ignore(client.execute(insert_sql, params=[namespace_id]))
 }
 
 ///|
@@ -850,7 +860,7 @@ pub async fn replace_merge_with_team(client : @database.Database) -> Unit {
     // language = SQL
     #|DELETE FROM merge_job;
     #|
-    #|INSERT INTO repository (team_id, name, ready)
+    #|INSERT INTO repository (namespace_id, name, ready)
     #|VALUES (3, 'demo', FALSE);
   client.batch_execute(sql)
 }
@@ -860,7 +870,7 @@ pub async fn replace_transfer_target(client : @database.Database) -> Unit {
   let sql =
     // language = SQL
     #|DELETE FROM repository
-    #|WHERE team_id = 3;
+    #|WHERE namespace_id = 3;
     #|
     #|INSERT INTO repository_file_garbage (repository_id, owner, name, kind, resource_id, path)
     #|VALUES (9, 'workshop', 'demo', 'git', 9, 'workshop/demo.git');
@@ -925,8 +935,9 @@ pub async fn grant_token_membership(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
-    #|VALUES (1, $1, 'member')
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES (1, $1, 'write')
+    #|ON CONFLICT (repository_id, user_id) DO UPDATE SET role = 'write'
   client.execute(sql, params=[admin_id.0])
 }
 
@@ -996,7 +1007,7 @@ pub async fn seed_named_repository(
 ) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name)
+    #|INSERT INTO repository (namespace_id, name)
     #|VALUES (1, $1)
   client.execute(sql, params=[name])
 }
@@ -1058,7 +1069,7 @@ pub async fn reserved_team_count(client : @database.Database) -> Int64 {
   let sql =
     // language = SQL
     #|SELECT count(*) n
-    #|FROM team
+    #|FROM namespace
     #|WHERE name_key IN ('api', 'twirp', 'assets', '-')
   client.query_one(sql).get_name("n")
 }
@@ -1078,18 +1089,27 @@ pub async fn seed_browser_repository_entry(
   repo_owner : String,
   repo_name : String,
 ) -> Unit {
-  let insert_team_sql =
+  let check_ns_sql =
     // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ($1, $2, 'org')
-    #|ON CONFLICT DO NOTHING
+    #|SELECT id FROM namespace WHERE name_key = $1
+  let insert_org_sql =
+    // language = SQL
+    #|WITH org AS (
+    #|  INSERT INTO organization (name_key, display_name)
+    #|  VALUES ($1, $2)
+    #|  RETURNING id
+    #|)
+    #|INSERT INTO namespace (name_key, kind, organization_id)
+    #|SELECT $1, 'organization', id FROM org
   let insert_public_repository_sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name, visibility)
+    #|INSERT INTO repository (namespace_id, name, visibility)
     #|SELECT id, $1, 'public'
-    #|FROM team
+    #|FROM namespace
     #|WHERE name_key = $2
-  let _ = client.execute(insert_team_sql, params=[repo_owner, repo_owner])
+  if client.query_opt(check_ns_sql, params=[repo_owner]) is None {
+    let _ = client.execute(insert_org_sql, params=[repo_owner, repo_owner])
+  }
   let _ = client.execute(insert_public_repository_sql, params=[
     repo_name, repo_owner,
   ])
@@ -1267,7 +1287,7 @@ pub async fn seed_busy_mirror(client : @database.Database) -> Unit {
 pub async fn grant_demo_access(client : @database.Database) -> Unit {
   let sql =
     // language = SQL
-    #|INSERT INTO team_member (team_id, user_id, role)
+    #|INSERT INTO organization_member (organization_id, user_id, role)
     #|VALUES (3, 2, 'member');
     #|
     #|INSERT INTO issue (repository_id, number, author_id, title)
@@ -1339,10 +1359,71 @@ pub async fn delete_unregistered_repository(
 pub async fn seed_org_repositories(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name, visibility)
+    #|INSERT INTO repository (namespace_id, name, visibility)
     #|VALUES (3, 'org-public', 'public'),
     #|  (3, 'org-private', 'private')
   client.execute(sql)
+}
+
+///|
+pub async fn move_repository_to_workshop(
+  client : @database.Database,
+  repository_id~ : Int64 = 1L,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|UPDATE repository
+    #|SET namespace_id = 3
+    #|WHERE id = $1
+  ignore(client.execute(sql, params=[repository_id]))
+}
+
+///|
+pub async fn seed_workshop_team_and_secret_bindings(
+  client : @database.Database,
+  repository_id : Int64,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|WITH t AS (
+    #|  INSERT INTO team (organization_id, slug, display_name)
+    #|  VALUES (3, 'core', 'Core')
+    #|  RETURNING id
+    #|)
+    #|INSERT INTO team_repository (organization_id, team_id, repository_id, role)
+    #|SELECT 3, id, $1, 'write' FROM t;
+  let secret_sql =
+    // language = SQL
+    #|INSERT INTO organization_secret (organization_id, name, value, visibility)
+    #|VALUES (3, 'SELECTED_SECRET', 'enc', 'selected');
+  let allow_sql =
+    // language = SQL
+    #|INSERT INTO organization_secret_repository (organization_id, secret_name, repository_id)
+    #|VALUES (3, 'SELECTED_SECRET', $1);
+  let collab_sql =
+    // language = SQL
+    #|INSERT INTO repository_collaborator (repository_id, user_id, role)
+    #|VALUES ($1, 2, 'write')
+    #|ON CONFLICT (repository_id, user_id) DO NOTHING;
+  ignore(client.execute(sql, params=[repository_id]))
+  ignore(client.execute(secret_sql))
+  ignore(client.execute(allow_sql, params=[repository_id]))
+  ignore(client.execute(collab_sql, params=[repository_id]))
+}
+
+///|
+pub async fn repository_org_binding_counts(
+  client : @database.Database,
+  repository_id : Int64,
+) -> (Int64, Int64, Int64) {
+  let sql =
+    // language = SQL
+    #|SELECT
+    #|  (SELECT COUNT(*) FROM team_repository WHERE repository_id = $1) AS teams,
+    #|  (SELECT COUNT(*) FROM organization_secret_repository WHERE repository_id = $1) AS secrets,
+    #|  (SELECT COUNT(*) FROM repository_collaborator WHERE repository_id = $1) AS collabs
+  let row = client.query_one(sql, params=[repository_id])
+  (row.get_name("teams"), row.get_name("secrets"), row.get_name("collabs"))
 }
 
 ///|
@@ -1384,8 +1465,13 @@ pub async fn seed_browser_user(
 pub async fn seed_browser_team(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO team (name_key, display_name, kind)
-    #|VALUES ('alice', 'Alice', 'personal')
+    #|WITH u AS (
+    #|  INSERT INTO "user" (name_key, display_name, password_hash)
+    #|  VALUES ('alice', 'Alice', 'test')
+    #|  RETURNING id
+    #|)
+    #|INSERT INTO namespace (name_key, kind, user_id)
+    #|SELECT 'alice', 'user', id FROM u
   client.execute(sql)
 }
 
@@ -1393,9 +1479,9 @@ pub async fn seed_browser_team(client : @database.Database) -> Int32 {
 pub async fn seed_browser_repository(client : @database.Database) -> Int32 {
   let sql =
     // language = SQL
-    #|INSERT INTO repository (team_id, name, visibility)
+    #|INSERT INTO repository (namespace_id, name, visibility)
     #|SELECT id, 'demo', 'private'
-    #|FROM team
+    #|FROM namespace
     #|WHERE name_key = 'alice'
   client.execute(sql)
 }

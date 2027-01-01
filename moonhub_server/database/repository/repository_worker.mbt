@@ -32,11 +32,11 @@ pub async fn running_job(
     // language = SQL
     #|SELECT r.id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|JOIN repository_job j ON j.repository_id = r.id
     #|WHERE r.id = $1
-    #|  AND r.team_id = $2
-    #|  AND t.name_key = $3
+    #|  AND r.namespace_id = $2
+    #|  AND n.name_key = $3
     #|  AND r.name = $4
     #|  AND r.ready = FALSE
     #|  AND j.status = 'running'

@@ -9,6 +9,7 @@ pub(all) struct InvitationSession {
 ///|
 pub(all) struct TeamSummary {
   id : Int64
+  organization_id : Int64?
   name_key : String
   display_name : String
   kind : String

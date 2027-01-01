@@ -82,9 +82,14 @@ async fn with_dag_fixture(
     @runtime.Run,
     String,
   ) -> Unit,
+  org~ : Bool = false,
 ) -> Unit {
   @test_support.with_repository_test_data((pool, root) => {
-    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let repo : @domain.RepoId = if org {
+      @test_support.move_demo_to_workshop(pool, root)
+    } else {
+      { owner: "alice", name: "demo", }
+    }
     ignore(@test_support.workflow_commit(repo.git_dir(root), dag_workflow))
     let coordinator = test_services(pool)
     let provider_token = @identity.random_hex(32)
@@ -294,8 +299,14 @@ async fn with_protocol_fixture(
   ) -> Unit,
   workflow~ : String = @test_support.single_job_workflow,
   inputs~ : Map[String, Json] = Map([]),
+  org~ : Bool = false,
 ) -> Unit {
   @test_support.with_repository_test_data((pool, root) => {
+    let repo = if org {
+      @test_support.move_demo_to_workshop(pool, root)
+    } else {
+      protocol_repo
+    }
     let clock = Ref(1700000000000L)
     let coordinator = test_services(pool, clock=() => clock.val)
     let admin = @identity.active_user_by_name(pool, "admin")
@@ -304,14 +315,14 @@ async fn with_protocol_fixture(
       "default",
       provider_secret,
       ["self-hosted", "linux"],
-      [protocol_repo],
+      [repo],
     )
-    ignore(@test_support.workflow_commit(protocol_repo.git_dir(root), workflow))
+    ignore(@test_support.workflow_commit(repo.git_dir(root), workflow))
     let run = create_run(
       pool,
       root,
       @identity.active_user_by_name(pool, "alice"),
-      protocol_repo,
+      repo,
       "pipeline",
       ".github/workflows/build.yml",
       inputs=Some(@dispatch.DispatchInputs::decode(Json(inputs))),
@@ -888,48 +899,52 @@ async test "provider pause preserves active work but revocation requests cancell
 
 ///|
 async test "revoked repository grant and revoked actor both stop active attempts" {
+  let org_repo : @domain.RepoId = { owner: "workshop", name: "demo", }
   for revoke_actor in [false, true] {
-    with_protocol_fixture((coordinator, pool, _, run, provider, clock) => {
-      let id = @runtime.parse_attempt_id(
-        coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
-      )
-      ignore(coordinator.runtime.start(id, attempt_secret, 1))
-      if revoke_actor {
-        @db_test.set_team_role(pool, 1L, @db_test.alice_id, "member")
-      } else {
-        coordinator.runtime.set_provider_scope(
-          @identity.active_user_by_name(pool, "admin"),
-          provider.id,
-          @runtime.ProviderScope::parse("selected"),
-          [],
+    with_protocol_fixture(
+      (coordinator, pool, _, run, provider, clock) => {
+        let id = @runtime.parse_attempt_id(
+          coordinator.runtime.claim(provider_secret, claim_request()).unwrap().attempt_id,
         )
-      }
-      assert_true(
-        coordinator.runtime.heartbeat(id, attempt_secret, 1).cancel_requested,
-      )
-      clock.val += @protocol.cancel_grace_ms
-      assert_eq(coordinator.runtime.expire_attempts(), 1)
-      let page = coordinator.runtime.read_log_page(
-        @identity.active_user_by_name(pool, "admin"),
-        protocol_repo,
-        run.number,
-        id,
-      )
-      assert_true(
-        page.chunks.last().unwrap().text.contains(
-          "Cancellation grace period ended",
-        ),
-      )
-      assert_true(
-        @runtime.get_run(
-          pool,
+        ignore(coordinator.runtime.start(id, attempt_secret, 1))
+        if revoke_actor {
+          @db_test.set_team_role(pool, 3L, @db_test.alice_id, "member")
+        } else {
+          coordinator.runtime.set_provider_scope(
+            @identity.active_user_by_name(pool, "admin"),
+            provider.id,
+            @runtime.ProviderScope::parse("selected"),
+            [],
+          )
+        }
+        assert_true(
+          coordinator.runtime.heartbeat(id, attempt_secret, 1).cancel_requested,
+        )
+        clock.val += @protocol.cancel_grace_ms
+        assert_eq(coordinator.runtime.expire_attempts(), 1)
+        let page = coordinator.runtime.read_log_page(
           @identity.active_user_by_name(pool, "admin"),
-          protocol_repo,
+          org_repo,
           run.number,
-        ).state
-        is Completed(Lost),
-      )
-    })
+          id,
+        )
+        assert_true(
+          page.chunks.last().unwrap().text.contains(
+            "Cancellation grace period ended",
+          ),
+        )
+        assert_true(
+          @runtime.get_run(
+            pool,
+            @identity.active_user_by_name(pool, "admin"),
+            org_repo,
+            run.number,
+          ).state
+          is Completed(Lost),
+        )
+      },
+      org=true,
+    )
   }
 }
 

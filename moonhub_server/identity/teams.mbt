@@ -18,16 +18,16 @@ pub async fn require_team_member_access(
 async fn with_org_lock(
   pool : @database.Database,
   team : TeamSummary,
-  action : async (@database.DbTransaction) -> Unit,
+  action : async (@database.DbTransaction, Int64) -> Unit,
 ) -> Unit {
-  guard team.kind == "org" else {
+  guard team.kind == "org" && team.organization_id is Some(org_id) else {
     raise @domain.BadRequest(
       message="personal namespace membership cannot be changed",
     )
   }
   pool.with_transaction(tx => {
     tx.lock(Namespace(team.name_key))
-    action(tx)
+    action(tx, org_id)
   })
 }
 
@@ -35,9 +35,9 @@ async fn with_org_lock(
 async fn require_member_manager_tx(
   tx : @database.DbTransaction,
   actor : @domain.CurrentUser,
-  team_id : Int64,
+  org_id : Int64,
 ) -> Bool {
-  let actor_role = @queries.team_role_tx(tx, team_id, actor.id)
+  let actor_role = @queries.org_role_tx(tx, org_id, actor.id)
   let can_manage_owners = actor.is_site_admin || actor_role == Some("owner")
   guard can_manage_owners || actor_role == Some("admin") else {
     raise @domain.Forbidden(message="team admin required")
@@ -55,13 +55,12 @@ pub async fn update_team_member_role(
   target_user_id : @domain.UserId,
   new_role : String,
 ) -> Unit {
-  with_org_lock(pool, team, tx => {
-    let can_manage_owners = require_member_manager_tx(tx, actor, team.id)
+  with_org_lock(pool, team, (tx, org_id) => {
+    let can_manage_owners = require_member_manager_tx(tx, actor, org_id)
     guard new_role == "owner" || new_role == "admin" || new_role == "member" else {
       raise @domain.BadRequest(message="invalid role")
     }
-    guard @queries.team_role_tx(tx, team.id, target_user_id)
-      is Some(current_role) else {
+    guard @queries.org_role_tx(tx, org_id, target_user_id) is Some(current_role) else {
       raise @domain.NotFound(message="team member not found")
     }
     if !can_manage_owners && (current_role == "owner" || new_role == "owner") {
@@ -71,18 +70,13 @@ pub async fn update_team_member_role(
       return
     }
     if current_role == "owner" {
-      guard @queries.count_team_owners_tx(tx, team.id) > 1L else {
+      guard @queries.count_team_owners_tx(tx, org_id) > 1L else {
         raise @domain.BadRequest(
           message="An organization must keep at least one owner.",
         )
       }
     }
-    guard @queries.update_team_member_role(
-        tx,
-        team.id,
-        target_user_id,
-        new_role,
-      ) ==
+    guard @queries.update_team_member_role(tx, org_id, target_user_id, new_role) ==
       1 else {
       raise @domain.NotFound(message="team member not found")
     }
@@ -98,23 +92,22 @@ pub async fn remove_team_member(
   team : TeamSummary,
   target_user_id : @domain.UserId,
 ) -> Unit {
-  with_org_lock(pool, team, tx => {
-    let can_manage_owners = require_member_manager_tx(tx, actor, team.id)
-    guard @queries.team_role_tx(tx, team.id, target_user_id)
-      is Some(current_role) else {
+  with_org_lock(pool, team, (tx, org_id) => {
+    let can_manage_owners = require_member_manager_tx(tx, actor, org_id)
+    guard @queries.org_role_tx(tx, org_id, target_user_id) is Some(current_role) else {
       raise @domain.NotFound(message="team member not found")
     }
     if !can_manage_owners && current_role == "owner" {
       raise @domain.Forbidden(message="team owner required")
     }
     if current_role == "owner" {
-      guard @queries.count_team_owners_tx(tx, team.id) > 1L else {
+      guard @queries.count_team_owners_tx(tx, org_id) > 1L else {
         raise @domain.BadRequest(
           message="An organization must keep at least one owner.",
         )
       }
     }
-    guard @queries.delete_team_member(tx, team.id, target_user_id) == 1 else {
+    guard @queries.delete_team_member(tx, org_id, target_user_id) == 1 else {
       raise @domain.NotFound(message="team member not found")
     }
   })
@@ -127,18 +120,18 @@ pub async fn leave_team(
   actor : @domain.CurrentUser,
   team : TeamSummary,
 ) -> Unit {
-  with_org_lock(pool, team, tx => {
-    guard @queries.team_role_tx(tx, team.id, actor.id) is Some(current_role) else {
+  with_org_lock(pool, team, (tx, org_id) => {
+    guard @queries.org_role_tx(tx, org_id, actor.id) is Some(current_role) else {
       raise @domain.Forbidden(message="team membership required")
     }
     if current_role == "owner" {
-      guard @queries.count_team_owners_tx(tx, team.id) > 1L else {
+      guard @queries.count_team_owners_tx(tx, org_id) > 1L else {
         raise @domain.BadRequest(
           message="You are the last owner of this organization. Promote another member to owner before leaving.",
         )
       }
     }
-    guard @queries.delete_team_member(tx, team.id, actor.id) == 1 else {
+    guard @queries.delete_team_member(tx, org_id, actor.id) == 1 else {
       raise @domain.Forbidden(message="team membership required")
     }
   })
@@ -159,9 +152,9 @@ pub async fn update_team_display_name(
       message="Display name must be between 1 and 100 characters.",
     )
   }
-  with_org_lock(pool, team, tx => {
-    ignore(require_member_manager_tx(tx, actor, team.id))
-    guard @queries.update_team_display_name(tx, team.id, trimmed) == 1 else {
+  with_org_lock(pool, team, (tx, org_id) => {
+    ignore(require_member_manager_tx(tx, actor, org_id))
+    guard @queries.update_team_display_name(tx, org_id, trimmed) == 1 else {
       raise @domain.NotFound(message="organization not found")
     }
   })
@@ -183,21 +176,21 @@ pub async fn delete_empty_team(
       message="Type the exact organization handle to confirm deletion.",
     )
   }
-  with_org_lock(pool, team, tx => {
-    let actor_role = @queries.team_role_tx(tx, team.id, actor.id)
+  with_org_lock(pool, team, (tx, org_id) => {
+    let actor_role = @queries.org_role_tx(tx, org_id, actor.id)
     guard actor.is_site_admin || actor_role == Some("owner") else {
       raise @domain.Forbidden(message="team owner required")
     }
-    guard @queries.count_team_repositories_tx(tx, team.id) == 0L &&
-      @queries.count_team_pending_transfers_tx(tx, team.id) == 0L else {
+    guard @queries.count_team_repositories_tx(tx, org_id) == 0L &&
+      @queries.count_team_pending_transfers_tx(tx, org_id) == 0L else {
       raise @domain.BadRequest(
         message="Delete or transfer all repositories before deleting this organization.",
       )
     }
-    let invitation_ids = @queries.team_invitation_ids_tx(tx, team.id)
+    let invitation_ids = @queries.team_invitation_ids_tx(tx, org_id)
     @outbox.invalidate_invitations(tx, invitation_ids)
-    @queries.delete_team_org_resources_tx(tx, team.id)
-    guard @queries.delete_org_team_tx(tx, team.id) == 1 else {
+    @queries.delete_team_org_resources_tx(tx, org_id)
+    guard @queries.delete_org_team_tx(tx, org_id) == 1 else {
       raise @domain.NotFound(message="organization not found")
     }
   })

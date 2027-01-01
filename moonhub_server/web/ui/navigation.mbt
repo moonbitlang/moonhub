@@ -64,7 +64,7 @@ pub fn namespace_back_label(team : @identity.TeamSummary) -> String {
   if team.kind == "personal" {
     "Repositories"
   } else {
-    "Team"
+    "Organization"
   }
 }
 
@@ -144,7 +144,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
   let items : Array[(String, String?)] = match navigation {
     WorkspaceNavigation(section) => {
       let (label, href) = match section {
-        "teams" => ("Teams", "/-/teams")
+        "orgs" | "teams" => ("Organizations", "/-/orgs")
         "notifications" => ("Inbox", "/-/notifications")
         _ => ("Repositories", "/")
       }
@@ -158,7 +158,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
         _ => "Repositories"
       }
       [
-        ("Teams", Some("/-/teams")),
+        ("Organizations", Some("/-/orgs")),
         (team.display_name, Some("/\{team.name_key}")),
         (label, Some("/\{team.name_key}?tab=\{active}")),
       ]
@@ -260,7 +260,8 @@ fn render_sidebar(
   collapsible : Bool,
 ) -> @moonback.Html {
   let (name, subtitle, icon) = match navigation {
-    TeamNavigation(team, _) => (team.display_name, "Team workspace", "users")
+    TeamNavigation(team, _) =>
+      (team.display_name, "Organization workspace", "users")
     PublicTeamNavigation(team) =>
       (team.display_name, "Public repositories", "users")
     PersonalNavigation(team) =>
@@ -268,7 +269,7 @@ fn render_sidebar(
     RepositoryNavigation(repo, _, _) => (repo.name, repo.owner, "book-open")
     AccountNavigation(_) => ("Your account", "Personal settings", "user")
     SiteNavigation(_) => ("Administration", "Site settings", "settings")
-    _ => ("Workspace", "Your repositories & teams", "grid")
+    _ => ("Workspace", "Your repositories & organizations", "grid")
   }
   let mobile_only_switcher = navigation
     is RepositoryNavigation(_, active, manager) &&
@@ -277,7 +278,7 @@ fn render_sidebar(
     is ("issues" | "merge-requests" | "pipelines")
   Html(b => {
     b <+
-      "<aside id=\"app-sidebar\" class=\"sidebar\" aria-label=\"\{if navigation is RepositoryNavigation(_, _, _) { "Repository sections" } else { "Workspace navigation" }}\"><div class=\"sidebar-mobile-heading\"><strong>Navigation</strong><button type=\"button\" class=\"icon-button\" data-sidebar-close aria-label=\"Close navigation\" title=\"Close navigation\"><span class=\"ui-icon\" data-icon=\"x\" aria-hidden=\"true\"></span></button></div><details class=\"context-switcher\{if mobile_only_switcher { " context-switcher--mobile-only" } else { "" }}\" data-dismissable><summary aria-label=\"Switch workspace\" title=\"Switch workspace\"><span class=\"context-icon\"><span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span></span><span class=\"context-text\"><strong>\{name}</strong><span>\{subtitle}</span></span><span class=\"ui-icon context-chevron\" data-icon=\"chevrons-up-down\" aria-hidden=\"true\"></span></summary><div class=\"context-menu\"><a href=\"/\">All repositories</a><a href=\"/-/teams\">All teams</a>"
+      "<aside id=\"app-sidebar\" class=\"sidebar\" aria-label=\"\{if navigation is RepositoryNavigation(_, _, _) { "Repository sections" } else { "Workspace navigation" }}\"><div class=\"sidebar-mobile-heading\"><strong>Navigation</strong><button type=\"button\" class=\"icon-button\" data-sidebar-close aria-label=\"Close navigation\" title=\"Close navigation\"><span class=\"ui-icon\" data-icon=\"x\" aria-hidden=\"true\"></span></button></div><details class=\"context-switcher\{if mobile_only_switcher { " context-switcher--mobile-only" } else { "" }}\" data-dismissable><summary aria-label=\"Switch workspace\" title=\"Switch workspace\"><span class=\"context-icon\"><span class=\"ui-icon\" data-icon=\"\{icon}\" aria-hidden=\"true\"></span></span><span class=\"context-text\"><strong>\{name}</strong><span>\{subtitle}</span></span><span class=\"ui-icon context-chevron\" data-icon=\"chevrons-up-down\" aria-hidden=\"true\"></span></summary><div class=\"context-menu\"><a href=\"/\">All repositories</a><a href=\"/-/orgs\">All organizations</a>"
     if navigation is RepositoryNavigation(repo, _, _) {
       b <+ "<a href=\"/\{repo.owner}\">\{repo.owner} workspace</a>"
     }
@@ -286,7 +287,7 @@ fn render_sidebar(
       navigation is TeamNavigation(_, _)) {
       b <+ "<nav class=\"nav-group\" aria-label=\"Workspace\">"
       b <+
-        "\{render_navigation_item("/", "Repositories", "folders", navigation is WorkspaceNavigation("repositories"))}\{render_navigation_item("/-/teams", "Teams", "users", navigation is WorkspaceNavigation("teams"))}"
+        "\{render_navigation_item("/", "Repositories", "folders", navigation is WorkspaceNavigation("repositories"))}\{render_navigation_item("/-/orgs", "Organizations", "users", navigation is WorkspaceNavigation("orgs" | "teams"))}"
       if current_user is Some(_) {
         b <+
           "\{render_navigation_item("/-/notifications", "Inbox", "mail", navigation is WorkspaceNavigation("notifications"))}"
@@ -296,12 +297,12 @@ fn render_sidebar(
     match navigation {
       TeamNavigation(team, active) => {
         b <+
-          "<nav class=\"nav-group\" aria-label=\"Team\"><p class=\"nav-group-label\">\{team.display_name}</p>"
+          "<nav class=\"nav-group\" aria-label=\"Organization\"><p class=\"nav-group-label\">\{team.display_name}</p>"
         let base = "/\{team.name_key}"
         let show_settings = team.role is Some("owner" | "admin") ||
           current_user.map(user => user.is_site_admin).unwrap_or(false)
         let items : Array[(String, String, String)] = [
-          ("repositories", "Team repositories", "book-open"),
+          ("repositories", "Organization repositories", "book-open"),
           ("members", "Members", "contact"),
           ("invitations", "Invitations", "mail"),
         ]
@@ -490,7 +491,7 @@ fn render_global_navigation(
 ) -> @moonback.Html {
   Html(b => {
     b <+
-      "<details class=\"global-navigation\" data-dismissable><summary class=\"icon-button\" aria-label=\"Global navigation\" title=\"Global navigation\"><span class=\"ui-icon\" data-icon=\"menu\" aria-hidden=\"true\"></span></summary><div class=\"global-navigation-scrim\"></div><nav class=\"global-navigation-panel\" aria-label=\"Global navigation\"><a class=\"brand\" href=\"/\" aria-label=\"moonhub home\"><span class=\"brand-mark\"><span class=\"ui-icon\" data-icon=\"moon\" aria-hidden=\"true\"></span></span><span>moonhub</span></a><p class=\"nav-group-label\">Workspace</p>\{render_navigation_item("/", "Repositories", "folders", false)}\{render_navigation_item("/-/teams", "Teams", "users", false)}"
+      "<details class=\"global-navigation\" data-dismissable><summary class=\"icon-button\" aria-label=\"Global navigation\" title=\"Global navigation\"><span class=\"ui-icon\" data-icon=\"menu\" aria-hidden=\"true\"></span></summary><div class=\"global-navigation-scrim\"></div><nav class=\"global-navigation-panel\" aria-label=\"Global navigation\"><a class=\"brand\" href=\"/\" aria-label=\"moonhub home\"><span class=\"brand-mark\"><span class=\"ui-icon\" data-icon=\"moon\" aria-hidden=\"true\"></span></span><span>moonhub</span></a><p class=\"nav-group-label\">Workspace</p>\{render_navigation_item("/", "Repositories", "folders", false)}\{render_navigation_item("/-/orgs", "Organizations", "users", false)}"
     if current_user is Some(user) {
       b <+
         "\{render_navigation_item("/-/notifications", "Inbox", "mail", false)}"

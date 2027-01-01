@@ -1,10 +1,13 @@
 // Invoked only by the root-owned deployment on the Web host.
 const { openPostgres, SUPPORTED_SCHEMA_VERSIONS } = require(require('node:path').resolve(__dirname,
   process.argv[1] === '-' ? 'deploy/postgres-client.cjs' : 'postgres-client.cjs'));
-const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98'];
+const supportedSchemas = SUPPORTED_SCHEMA_VERSIONS || ['84', '85', '86', '87', '88', '89', '90', '91', '92', '93', '94', '95', '96', '97', '98', '99'];
 const { isDeepStrictEqual } = require('node:util');
 
-async function runnerState(db, request) {
+async function runnerState(db, request, schemaVersion) {
+  const ownerJoin = Number(schemaVersion) >= 99
+    ? 'JOIN namespace t ON t.id=repo.namespace_id'
+    : 'JOIN team t ON t.id=repo.team_id';
   const provider = async (id, includeRevoked = false) => {
     const query = `SELECT id,name,mode,paused,config_json,config_revision,observed_revision,revoked,
       applied_revision,control_status,controller_until_ms FROM pipeline_provider WHERE id=$1`;
@@ -45,7 +48,7 @@ async function runnerState(db, request) {
       FROM pipeline_runner_group g
       JOIN pipeline_runner_group_repository grant_repo ON grant_repo.group_id=g.id
       JOIN repository repo ON repo.id=grant_repo.repository_id
-      JOIN team t ON t.id=repo.team_id
+      ${ownerJoin}
       LEFT JOIN pipeline_runner_group_provider member ON member.group_id=g.id
       LEFT JOIN pipeline_provider p ON p.id=member.provider_id
       LEFT JOIN pipeline_provider_repository binding ON binding.provider_id=p.id AND binding.repository_id=repo.id
@@ -69,7 +72,7 @@ async function runnerState(db, request) {
             AND EXISTS (SELECT 1 FROM pipeline_step s WHERE s.attempt_id=a.id AND s.step_id='verify-head' AND s.state='success')) AS checked_out
       FROM pipeline_run r JOIN pipeline_job j ON j.run_id=r.id
       JOIN pipeline_job_attempt a ON a.job_id=j.id LEFT JOIN pipeline_worker w ON w.id=a.worker_id
-      JOIN repository repo ON repo.id=r.repository_id JOIN team t ON t.id=repo.team_id
+      JOIN repository repo ON repo.id=r.repository_id ${ownerJoin}
       WHERE t.name_key=$1 AND repo.name=$2 AND r.number=$3 AND j.job_key=$4 AND r.commit_sha=$5`, [request.owner, request.repo, BigInt(request.number), request.job, request.commit])).rows;
     if (matches.length !== 1) throw new Error('Expected exactly one canary attempt and runner binding');
     const row = matches[0];
@@ -114,7 +117,7 @@ async function main() {
       await db.query('SELECT id FROM pipeline_provider WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE',
         [request.providers.map(entry => BigInt(entry.id))]);
     }
-    const value = await runnerState(db, request);
+    const value = await runnerState(db, request, schema[0].version);
     await db.query('COMMIT');
     console.log(JSON.stringify(value));
   } catch (error) {

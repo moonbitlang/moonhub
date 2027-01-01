@@ -8,7 +8,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       let token = @identity.create_access_token(
         pool, actor, "structured", "write", 1,
       )
-      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let repo = @test_support.move_demo_to_workshop(pool, root)
       let scope = @repository.repository_scope(pool, actor, repo)
       let dir = repo.git_dir(root)
       let base = @gitops.branch_sha(dir, "master")
@@ -30,7 +30,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       let mr = @collaboration.create_merge_request(
         pool, scope, dir, actor, "Structured", "", "feature", "master", false,
       )
-      let url = "/repos/alice/demo/mrs/1/diff?page=1"
+      let url = "/repos/workshop/demo/mrs/1/diff?page=1"
       let (status, legacy) = @http_test.api_request(
         port,
         url + "&mode=invalid",
@@ -90,7 +90,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       }
       let (status, created) = @http_test.api_request(
         port,
-        "/repos/alice/demo/mrs/1/inline-comment",
+        "/repos/workshop/demo/mrs/1/inline-comment",
         token,
         Some(Json(body)),
         prefix="/-/api/v1",
@@ -109,7 +109,7 @@ async test "structured diff preserves patch compatibility permissions and valida
         partial.remove(key)
         let (status, _) = @http_test.api_request(
           port,
-          "/repos/alice/demo/mrs/1/inline-comment",
+          "/repos/workshop/demo/mrs/1/inline-comment",
           token,
           Some(Json(partial)),
           prefix="/-/api/v1",
@@ -119,7 +119,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       body.set("document_id", Json("0".repeat(64)))
       let (status, stale) = @http_test.api_request(
         port,
-        "/repos/alice/demo/mrs/1/inline-comment",
+        "/repos/workshop/demo/mrs/1/inline-comment",
         token,
         Some(Json(body)),
         prefix="/-/api/v1",
@@ -132,7 +132,7 @@ async test "structured diff preserves patch compatibility permissions and valida
       body.set("end_line", Json("101"))
       let (status, _) = @http_test.api_request(
         port,
-        "/repos/alice/demo/mrs/1/inline-comment",
+        "/repos/workshop/demo/mrs/1/inline-comment",
         token,
         Some(Json(body)),
         prefix="/-/api/v1",
@@ -155,20 +155,20 @@ async test "structured diff preserves patch compatibility permissions and valida
       )
       assert_eq(status, 400)
       let (page, html) = @http_test.http_get_path_with_cookie(
-        port, "/alice/demo/merge-requests/1?tab=changes", cookie,
+        port, "/workshop/demo/merge-requests/1?tab=changes", cookie,
       )
       assert_eq(page.code, 200)
       assert_true(html.contains("<moonhub-structured-diff"))
       let (page, html) = @http_test.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1?tab=changes&file_id=" + file_id,
+        "/workshop/demo/merge-requests/1?tab=changes&file_id=" + file_id,
         cookie,
       )
       assert_eq(page.code, 200)
       assert_true(html.contains("new 1: changed"))
       let (page, response) = @http_test.http_get_path_with_cookie(
         port,
-        "/alice/demo/merge-requests/1/diff?file_id=" + file_id,
+        "/workshop/demo/merge-requests/1/diff?file_id=" + file_id,
         cookie,
       )
       assert_eq(page.code, 200)

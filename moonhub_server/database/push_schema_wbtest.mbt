@@ -5,10 +5,10 @@ async test "baseline disables push workflows by default" {
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'test', 'Test', 'hash');
     #|
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'test', 'Test', 'personal');
+    #|INSERT INTO namespace (id, name_key, kind, user_id)
+    #|VALUES (1, 'test', 'user', 1);
     #|
-    #|INSERT INTO repository (id, team_id, name, visibility)
+    #|INSERT INTO repository (id, namespace_id, name, visibility)
     #|VALUES (1, 1, 'repo', 'private');
     #|
     #|INSERT INTO pipeline_run (

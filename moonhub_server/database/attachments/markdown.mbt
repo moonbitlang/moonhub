@@ -50,9 +50,9 @@ pub async fn reference_repository(
 ) -> @domain.RepoId? {
   let sql =
     // language = SQL
-    #|SELECT t.name_key AS owner, r.name AS name
+    #|SELECT n.name_key AS owner, r.name AS name
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.id = $1
   let (_, owner_id, owner_scope) = reference_owner(target)
   guard tx.query_opt(owner_scope, params=[owner_id, repository_id.0]) is Some(_) else {

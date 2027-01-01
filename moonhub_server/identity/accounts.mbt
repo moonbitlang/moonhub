@@ -101,7 +101,7 @@ async fn ensure_personal_namespace(
     let inserted = @queries.insert_personal_namespace(
       tx,
       user.name_key,
-      user.display_name,
+      user.id,
     )
 
     guard inserted else { return }
@@ -274,7 +274,10 @@ pub async fn list_team_members(
   pool : @database.Database,
   team : TeamSummary,
 ) -> Array[TeamMemberSummary] {
-  @queries.team_members(pool, team.id)
+  match team.organization_id {
+    Some(org_id) => @queries.team_members(pool, org_id)
+    None => []
+  }
 }
 
 ///|
@@ -282,7 +285,10 @@ pub async fn count_team_members(
   pool : @database.Database,
   team : TeamSummary,
 ) -> Int64 {
-  @queries.count_team_members(pool, team.id)
+  match team.organization_id {
+    Some(org_id) => @queries.count_team_members(pool, org_id)
+    None => 0L
+  }
 }
 
 ///|
@@ -290,7 +296,10 @@ pub async fn list_invitations(
   pool : @database.Database,
   team : TeamSummary,
 ) -> Array[InvitationSummary] {
-  @queries.invitations(pool, team.id)
+  match team.organization_id {
+    Some(org_id) => @queries.invitations(pool, org_id)
+    None => []
+  }
 }
 
 ///|
@@ -301,7 +310,7 @@ pub async fn invite_team_member(
   recipient : String,
   role : String,
 ) -> Int64 {
-  guard team.kind == "org" else {
+  guard team.kind == "org" && team.organization_id is Some(org_id) else {
     raise @domain.BadRequest(
       message="personal namespace membership cannot be changed",
     )
@@ -341,12 +350,12 @@ pub async fn invite_team_member(
     }
     let user_id : @domain.UserId = user.id
     let name_key : String = user.name_key
-    guard !@queries.is_member(tx, team.id, user_id) else {
+    guard !@queries.is_member(tx, org_id, user_id) else {
       raise @domain.BadRequest(
         message="This user is already a member of the team.",
       )
     }
-    let expired = @queries.expire_invitations(tx, team.id, user_id)
+    let expired = @queries.expire_invitations(tx, org_id, user_id)
     @outbox.invalidate_invitations(tx, expired)
     // Username invitations leave the account's email out of the team history.
     let submitted_email = if by_email { recipient } else { "-" }
@@ -355,7 +364,7 @@ pub async fn invite_team_member(
       tx,
       submitted_email,
       name_key,
-      team.id,
+      org_id,
       role,
       actor.id,
       user_id,
@@ -373,7 +382,7 @@ pub async fn invite_team_member(
     let body =
       $|You have been invited to join \{team.display_name} (\{team.name_key}) on MoonHub as \{role}.
       $|
-      $|Sign in with your existing account and open Teams to accept the invitation.
+      $|Sign in with your existing account and open Organizations to accept the invitation.
     let subject = "You have been invited to \{team.display_name} on moonhub"
 
     let _ = @outbox.enqueue_invitation(tx, invitation_id, email, subject, body)

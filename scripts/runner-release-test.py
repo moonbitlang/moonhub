@@ -1025,8 +1025,9 @@ class RolloutTest(unittest.TestCase):
           const currentVersion = bootstrapCurrentSchema(db);
           db.query(`UPDATE moonhub_schema SET version=84;
             INSERT INTO "user"(id, name_key, display_name, password_hash) VALUES (1, 'ops-user', 'Ops', 'hash');
-            INSERT INTO team(id, name_key, display_name, kind) VALUES (1, 'ops', 'Ops', 'org');
-            INSERT INTO repository(id, team_id, name, ready) VALUES (1, 1, 'checkout', true);
+            INSERT INTO organization(id, name_key, display_name) VALUES (1, 'ops', 'Ops');
+            INSERT INTO namespace(id, name_key, kind, organization_id) VALUES (1, 'ops', 'organization', 1);
+            INSERT INTO repository(id, namespace_id, name, ready) VALUES (1, 1, 'checkout', true);
             INSERT INTO pipeline_provider(id, name, token_hash, mode, paused, config_json, config_revision, observed_revision, applied_revision, control_status, controller_until_ms, revoked, repository_scope)
             VALUES
               (1, 'linux', 'tok-1', 'asg', true, '{}', 6, 6, 5, 'pending', ${Date.now() + 60000}, false, 'all'),

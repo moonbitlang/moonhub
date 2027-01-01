@@ -916,7 +916,7 @@ async fn mcp_org_summary(
   let repos = @repository.namespace_repositories(pool, Some(actor), team, false)
   let role = @identity.team_role(pool, actor, team.id)
   {
-    id: @v1.ResourceId::new(team.id),
+    id: @v1.ResourceId::new(team.organization_id.unwrap_or(team.id)),
     name_key: team.name_key,
     display_name: team.display_name,
     kind: team.kind,

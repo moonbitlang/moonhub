@@ -86,8 +86,8 @@ pub async fn ready_repository_id(
     // language = SQL
     #|SELECT r.id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
-    #|WHERE t.name_key = $1
+    #|JOIN namespace n ON n.id = r.namespace_id
+    #|WHERE n.name_key = $1
     #|  AND r.name = $2
     #|  AND r.ready = TRUE
   @ids.Id::new(c.query_one(sql, params=[repo.owner, repo.name]).get_name("id"))

@@ -165,7 +165,8 @@ async test "schema 87 ambiguous execution grant needs explicit reapproval before
         @database.database_schema_version,
       )
       assert_eq(@db_test.execution_approval_targets(pool), [None])
-      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      @db_test.move_repository_to_workshop(pool)
+      let repo : @domain.RepoId = { owner: "workshop", name: "demo", }
       let alice = @identity.active_user_by_name(pool, "alice")
       let scope = @repository.repository_scope(pool, alice, repo)
       let mr = require_merge_request(pool, scope, 42L)

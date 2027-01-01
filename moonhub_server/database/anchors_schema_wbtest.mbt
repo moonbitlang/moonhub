@@ -5,10 +5,10 @@ async test "baseline preserves unanchored discussions and prevents moving saved 
     #|INSERT INTO "user" (id, name_key, display_name, password_hash)
     #|VALUES (1, 'alice', 'Alice', 'hash');
     #|
-    #|INSERT INTO team (id, name_key, display_name, kind)
-    #|VALUES (1, 'alice', 'Alice', 'personal');
+    #|INSERT INTO namespace (id, name_key, kind, user_id)
+    #|VALUES (1, 'alice', 'user', 1);
     #|
-    #|INSERT INTO repository (id, team_id, name)
+    #|INSERT INTO repository (id, namespace_id, name)
     #|VALUES (1, 1, 'demo');
     #|
     #|INSERT INTO merge_request (

@@ -301,11 +301,11 @@ pub async fn source_repo_matches(
     // language = SQL
     #|SELECT r.id
     #|FROM repository r
-    #|JOIN team t ON t.id = r.team_id
+    #|JOIN namespace n ON n.id = r.namespace_id
     #|WHERE r.id = $1
     #|  AND r.ready = TRUE
     #|  AND r.name = $2
-    #|  AND t.name_key = $3
+    #|  AND n.name_key = $3
   tx.query_opt(sql, params=[repository_id.0, name, owner]) is Some(_)
 }
 

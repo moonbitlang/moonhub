@@ -8,13 +8,13 @@ fn render_teams(
   notice~ : String? = None,
 ) -> @moonback.Html {
   @web_ui.layout(
-    "Teams",
+    "Organizations",
     asset_path_map,
     Html(b => {
       b <+
         #|<section class="page-heading page-heading--actions">
-        #|<div class="heading-title"><h1>Teams</h1></div>
-        #|<a class="button-link" href="/-/teams/new"><span class="ui-icon" data-icon="plus" aria-hidden="true"></span>New team</a>
+        #|<div class="heading-title"><h1>Organizations</h1></div>
+        #|<a class="button-link" href="/-/orgs/new"><span class="ui-icon" data-icon="plus" aria-hidden="true"></span>New organization</a>
         #|</section>
       if notice is Some(notice) {
         b <+
@@ -25,7 +25,7 @@ fn render_teams(
         for invitation in invitations {
           let id = invitation.id.to_string()
           b <+
-            $|<li><form aria-labelledby="team-invitation-\{id}" method="post" action="/-/teams/invitations/\{id}/accept">
+            $|<li><form aria-labelledby="team-invitation-\{id}" method="post" action="/-/orgs/invitations/\{id}/accept">
             $|<input type="hidden" name="csrf_token" value="\{csrf}">
             $|<span id="team-invitation-\{id}"><strong>\{invitation.team_display_name}</strong> (\{invitation.team_name_key}) · \{invitation.role}</span>
             $|<button type="submit" class="secondary-button">Accept invitation</button></form></li>
@@ -34,10 +34,10 @@ fn render_teams(
       }
       if teams.is_empty() {
         b <+
-          "<section class=\"empty-state\"><p class=\"muted\">No teams available.</p></section>"
+          "<section class=\"empty-state\"><p class=\"muted\">No organizations available.</p></section>"
       } else {
         b <+
-          "<section class=\"table-frame\"><div class=\"table-scroll\"><table class=\"teams-table\"><thead><tr><th>Team</th><th>Your role</th></tr></thead><tbody>"
+          "<section class=\"table-frame\"><div class=\"table-scroll\"><table class=\"teams-table\"><thead><tr><th>Organization</th><th>Your role</th></tr></thead><tbody>"
         for team in teams {
           let role = team.role.unwrap_or(
             if user.is_site_admin {
@@ -53,7 +53,7 @@ fn render_teams(
       }
     }),
     current_user=Some(user),
-    navigation=@web_ui.WorkspaceNavigation("teams"),
+    navigation=@web_ui.WorkspaceNavigation("orgs"),
   )
 }
 
@@ -65,25 +65,25 @@ fn render_new_team(
   message : String?,
 ) -> @moonback.Html {
   @web_ui.layout(
-    "New team",
+    "New organization",
     asset_path_map,
     Html(b => {
       b <+
         #|<section class="page-heading">
-        #|<h1>New team</h1>
+        #|<h1>New organization</h1>
         #|</section>
-        $|<section class="panel"><form class="form-stack" method="post" action="/-/teams"><input type="hidden" name="csrf_token" value="\{csrf}">
+        $|<section class="panel"><form class="form-stack" method="post" action="/-/orgs"><input type="hidden" name="csrf_token" value="\{csrf}">
       if message is Some(message) {
         b <+ "<p class=\"flash-error\">\{message}</p>"
       }
       b <+
-        #|<label class="field"><span>Team handle</span><input name="name_key" autocomplete="off" required></label>
+        #|<label class="field"><span>Organization handle</span><input name="name_key" autocomplete="off" required></label>
         #|<label class="field"><span>Display name</span><input name="display_name" required></label>
-        #|<p class="form-actions"><button type="submit">Create team</button></p>
+        #|<p class="form-actions"><button type="submit">Create organization</button></p>
         #|</form></section>
     }),
     current_user=Some(user),
-    navigation=@web_ui.WorkspaceNavigation("teams"),
+    navigation=@web_ui.WorkspaceNavigation("orgs"),
     body_class="form-page",
   )
 }
@@ -171,10 +171,10 @@ fn render_team_detail(
           if actor_role is Some(_) {
             if actor_is_sole_owner {
               b <+
-                "<button class=\"danger-button secondary-button\" type=\"button\" disabled aria-describedby=\"team-sole-owner-hint\">Leave team</button>"
+                "<button class=\"danger-button secondary-button\" type=\"button\" disabled aria-describedby=\"team-sole-owner-hint\">Leave organization</button>"
             } else {
               b <+
-                "<details class=\"row-menu member-confirm-menu\" data-dismissable><summary class=\"button-link danger-button secondary-button\">Leave team</summary><div class=\"row-menu-panel member-confirm-panel\"><p class=\"member-confirm-text\">Leave <strong>\{team.display_name}</strong>? You will immediately lose access to this team and its private repositories.</p><div class=\"member-confirm-actions\"><button class=\"secondary-button\" type=\"button\" data-close-details>Cancel</button><form method=\"post\" action=\"/\{team.name_key}/-/members/leave\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{leave_team_csrf}\"><button class=\"danger-button\" type=\"submit\">Confirm leave</button></form></div></div></details>"
+                "<details class=\"row-menu member-confirm-menu\" data-dismissable><summary class=\"button-link danger-button secondary-button\">Leave organization</summary><div class=\"row-menu-panel member-confirm-panel\"><p class=\"member-confirm-text\">Leave <strong>\{team.display_name}</strong>? You will immediately lose access to this organization and its private repositories.</p><div class=\"member-confirm-actions\"><button class=\"secondary-button\" type=\"button\" data-close-details>Cancel</button><form method=\"post\" action=\"/\{team.name_key}/-/members/leave\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{leave_team_csrf}\"><button class=\"danger-button\" type=\"submit\">Confirm leave</button></form></div></div></details>"
             }
           }
           if can_manage {
@@ -186,7 +186,7 @@ fn render_team_detail(
         b <+ "</div>"
         if actor_is_sole_owner {
           b <+
-            "<p id=\"team-sole-owner-hint\" class=\"member-sole-owner-note\">You are the only owner of this team. Promote another member to owner before leaving.</p>"
+            "<p id=\"team-sole-owner-hint\" class=\"member-sole-owner-note\">You are the only owner of this organization. Promote another member to owner before leaving.</p>"
         }
         if member_error is Some(err) {
           b <+ "<p class=\"flash-error\" role=\"alert\">\{err}</p>"

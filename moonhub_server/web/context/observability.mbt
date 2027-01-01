@@ -492,6 +492,8 @@ pub fn normalize_route_template(path : StringView) -> String {
           join_tail("/-/settings/\{page}", rest)
         _ => "/-/settings/*"
       }
+    ["-", "orgs"] => "/-/orgs"
+    ["-", "orgs", "new"] => "/-/orgs/new"
     ["-", "teams"] => "/-/teams"
     ["-", "teams", "new"] => "/-/teams/new"
     ["-", page] if page == "notifications" ||

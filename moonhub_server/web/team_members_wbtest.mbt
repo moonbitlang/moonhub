@@ -58,12 +58,12 @@ async test "team owners manage roles enforce admin boundaries and guard the last
     assert_true(body.contains(">owner<"))
     assert_true(
       body.contains(
-        "disabled=\"\" aria-describedby=\"team-sole-owner-hint\">Leave team",
+        "disabled=\"\" aria-describedby=\"team-sole-owner-hint\">Leave organization",
       ),
     )
     assert_true(
       body.contains(
-        "id=\"team-sole-owner-hint\" class=\"member-sole-owner-note\">You are the only owner of this team. Promote another member to owner before leaving.",
+        "id=\"team-sole-owner-hint\" class=\"member-sole-owner-note\">You are the only owner of this organization. Promote another member to owner before leaving.",
       ),
     )
     assert_true(body.contains("data-change-guard=\"\""))
@@ -194,9 +194,9 @@ async test "leaving or removing a member immediately revokes team and private re
     // Voluntary leave revokes team and private repo access immediately.
     let (left, _) = leave(bob)
     assert_eq(left.code, 303)
-    assert_eq(left.headers.get("location"), Some("/-/teams?notice=left"))
-    let (_, tb) = get(bob, "/-/teams?notice=left")
-    assert_true(tb.contains("You left the team."))
+    assert_eq(left.headers.get("location"), Some("/-/orgs?notice=left"))
+    let (_, tb) = get(bob, "/-/orgs?notice=left")
+    assert_true(tb.contains("You left the organization."))
     assert_true(!tb.contains("href=\"/workshop\""))
     let (bob_public, bob_public_body) = get(bob, "/workshop")
     assert_eq(bob_public.code, 200)
@@ -224,7 +224,7 @@ async test "leaving or removing a member immediately revokes team and private re
     )
     let (alice_left, _) = leave(alice)
     assert_eq(alice_left.code, 303)
-    assert_eq(alice_left.headers.get("location"), Some("/-/teams?notice=left"))
+    assert_eq(alice_left.headers.get("location"), Some("/-/orgs?notice=left"))
     let (alice_left_public, alice_left_body) = get(alice, "/workshop")
     assert_eq(alice_left_public.code, 200)
     assert_true(alice_left_body.contains("/workshop/org-public"))
