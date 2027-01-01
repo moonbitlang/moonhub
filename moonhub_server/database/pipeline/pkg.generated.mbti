@@ -55,7 +55,7 @@ pub async fn existing_event(@database.Database, @ids.Id[@ids.RepositoryTag], Str
 
 pub async fn expire_retries(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Int32
 
-pub async fn fail_group(@database.Database, String, Int64) -> Int32
+pub async fn fail_group(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn fail_ref(@database.Database, String, Int64) -> Int32
 

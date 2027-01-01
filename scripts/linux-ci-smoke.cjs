@@ -91,6 +91,15 @@ async function runWithConcurrency(items, limit, run) {
   }));
   if (failure) throw failure;
 }
+function serviceHealthOptions(containerMode) {
+  if (containerMode === 'startup') {
+    return ['--health-cmd', 'false', '--health-interval', '1s', '--health-retries', '1', '--health-timeout', '1s'];
+  }
+  // Concurrent postgres:16-bookworm containers perform initdb + temporary startup
+  // on the same CI VM; allow a start period so slow initialization does not trip
+  // unhealthy before the first pg_isready succeeds.
+  return ['--health-cmd', 'pg_isready -U postgres', '--health-interval', '1s', '--health-start-period', '20s', '--health-retries', '5', '--health-timeout', '2s'];
+}
 async function scenario(cancel, containerMode = '') {
   const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'moonhub-ci-smoke-'));
   const name = 'moonhub-ci-smoke-' + crypto.randomBytes(8).toString('hex');
@@ -135,7 +144,7 @@ async function scenario(cancel, containerMode = '') {
       steps: [{id: 'probe', name: 'Probe', kind: ['Run',{run:script,shell:'bash',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0}]}};
   if (containerMode) {
     const spec = (image, env = {}, options = []) => ({ image, env, options, ports: [] });
-    const plan = { job: spec('postgres:16-bookworm'), services: { database: spec('postgres:16-bookworm', { POSTGRES_PASSWORD: 'fixture-password' }, ['--health-cmd', containerMode === 'startup' ? 'false' : 'pg_isready -U postgres', '--health-interval', '1s', '--health-retries', containerMode === 'startup' ? '1' : '3', '--health-timeout', '1s']) } };
+    const plan = { job: spec('postgres:16-bookworm'), services: { database: spec('postgres:16-bookworm', { POSTGRES_PASSWORD: 'fixture-password' }, serviceHealthOptions(containerMode)) } };
     const step = (id, run, extra = {}) => ({ id, name: id, kind: ['Run',{run,shell:'',working_directory:'.'}],settings:{bindings:{}}, timeout_minutes: 0, ...extra });
     assignment.job.context = { container_plan: JSON.stringify(plan), run_attempt: '1', ref: 'refs/heads/main' };
     assignment.job.steps = [
@@ -193,7 +202,7 @@ async function scenario(cancel, containerMode = '') {
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fs.promises.rm(root, {recursive: true, force: true});
   }
 }
-module.exports = {createRunnerFixture, runWithConcurrency};
+module.exports = {createRunnerFixture, runWithConcurrency, serviceHealthOptions};
 if (require.main === module) {
   assert.equal(process.platform, 'linux');
   (async () => {

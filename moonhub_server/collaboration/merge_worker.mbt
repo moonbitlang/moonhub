@@ -414,6 +414,7 @@ fn spawn_wakeup_worker(
   cond : @async.CondVar,
   generation : Ref[Int64],
   step : async () -> MergeJobStep,
+  idle_wait_ms~ : Int32 = 1000,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     let mut busy_backoff = 10
@@ -428,7 +429,7 @@ fn spawn_wakeup_worker(
             cur
           } else {
             busy_backoff = 10
-            1000
+            idle_wait_ms
           }
           ignore(@async.with_timeout_opt(wait_ms, () => cond.wait()))
         }
@@ -444,26 +445,33 @@ pub fn start_merge_worker(
   root : String,
   group : @async.TaskGroup[Unit],
   on_queue_group~ : () -> Unit = () => (),
+  idle_wait_ms~ : Int32 = 1000,
 ) -> Unit {
-  spawn_wakeup_worker(group, merge_worker_cond, merge_worker_generation, () => {
-    let q = run_next_merge_queue_step(pool, root, on_queue_group~) catch {
-      err => {
-        println("merge queue worker error: \{err}")
+  spawn_wakeup_worker(
+    group,
+    merge_worker_cond,
+    merge_worker_generation,
+    () => {
+      let q = run_next_merge_queue_step(pool, root, on_queue_group~) catch {
+        err => {
+          println("merge queue worker error: \{err}")
+          Idle
+        }
+      }
+      let j = run_next_merge_job_step(pool, root) catch {
+        err => {
+          println("merge worker error: \{err}")
+          Idle
+        }
+      }
+      if q is Processed || j is Processed {
+        Processed
+      } else if q is Busy || j is Busy {
+        Busy
+      } else {
         Idle
       }
-    }
-    let j = run_next_merge_job_step(pool, root) catch {
-      err => {
-        println("merge worker error: \{err}")
-        Idle
-      }
-    }
-    if q is Processed || j is Processed {
-      Processed
-    } else if q is Busy || j is Busy {
-      Busy
-    } else {
-      Idle
-    }
-  })
+    },
+    idle_wait_ms~,
+  )
 }

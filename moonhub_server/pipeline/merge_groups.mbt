@@ -184,6 +184,7 @@ async fn run_next_merge_group_workflow_step(
       _ => ()
     }
   })
+  let mut should_wake_merge_worker = false
   try {
     let actor = @identity.active_user_by_name(pool, row.actor)
     let scope = @runtime.require_run_author(pool, actor, repo)
@@ -270,15 +271,21 @@ async fn run_next_merge_group_workflow_step(
       ignore(@queries.mark_group_started(tx, diagnostic, id))
       ignore(@queries.wake_queue_entry(tx, (row.entry_id : Int64)))
     })
-    @collaboration.wake_merge_worker()
+    should_wake_merge_worker = true
   } catch {
     @domain.Forbidden(_) | @domain.Unauthorized(_) | @domain.NotFound(_) =>
       ignore(@queries.defer_group(pool, id))
     @domain.BadRequest(message~) => {
-      ignore(@queries.fail_group(pool, message, id))
-      @collaboration.wake_merge_worker()
+      pool.with_transaction(tx => {
+        ignore(@queries.fail_group(tx, message, id))
+        ignore(@queries.wake_queue_entry(tx, (row.entry_id : Int64)))
+      })
+      should_wake_merge_worker = true
     }
     err => raise err
+  }
+  if should_wake_merge_worker {
+    @collaboration.wake_merge_worker()
   }
   Processed
 }

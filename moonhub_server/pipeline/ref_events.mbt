@@ -336,6 +336,7 @@ pub fn start_ref_event_worker(
   pool : @database.Database,
   root : String,
   group : @async.TaskGroup[Unit],
+  idle_wait_ms~ : Int32 = 1000,
 ) -> Unit {
   group.spawn_bg(no_wait=true, () => {
     let mut busy_backoff = 10
@@ -368,7 +369,7 @@ pub fn start_ref_event_worker(
           current
         } else {
           busy_backoff = 10
-          1000
+          idle_wait_ms
         }
         ignore(
           @async.with_timeout_opt(wait_ms, () => ref_event_worker_cond.wait()),

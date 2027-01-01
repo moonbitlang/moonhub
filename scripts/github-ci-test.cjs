@@ -1095,6 +1095,94 @@ test('disposable test PostgreSQL containers disable crash-recovery durability ov
   assert.doesNotMatch(compose, /fsync=off|synchronous_commit=off|full_page_writes=off|tmpfs/);
 });
 
+test('start-test-postgres.sh retries transient Docker Hub pull failures and skips pull when cached', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'moonhub-start-pg-test-'));
+  try {
+    const bin = path.join(fixture, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'docker'), `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "$FAKE_DOCKER_LOG"
+case "$1" in
+  image)
+    [[ "\${FAKE_IMAGE_PRESENT:-0}" == 1 ]]
+    ;;
+  pull)
+    count=0
+    if [[ -f "$FAKE_PULL_COUNT" ]]; then count=$(cat "$FAKE_PULL_COUNT"); fi
+    count=$((count + 1))
+    echo "$count" > "$FAKE_PULL_COUNT"
+    if ((count <= FAKE_PULL_FAILURES)); then
+      echo 'Error response from daemon: received unexpected HTTP status: 502 Bad Gateway' >&2
+      exit 1
+    fi
+    ;;
+  run)
+    echo 'fake-container-id'
+    ;;
+  exec)
+    exit 0
+    ;;
+  port)
+    echo '127.0.0.1:54321'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`, { mode: 0o755 });
+
+    const runScript = (name, extraEnv) => {
+      const caseDir = path.join(fixture, name);
+      fs.mkdirSync(caseDir);
+      const githubEnv = path.join(caseDir, 'github.env');
+      const dockerLog = path.join(caseDir, 'docker.log');
+      const pullCount = path.join(caseDir, 'pull.count');
+      fs.writeFileSync(githubEnv, '');
+      const result = spawnSync('bash', [path.join(root, 'scripts/start-test-postgres.sh')], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          TMPDIR: caseDir,
+          GITHUB_ENV: githubEnv,
+          GITHUB_ACTIONS: 'false',
+          TEST_POSTGRES_VERSION: '16',
+          FAKE_DOCKER_LOG: dockerLog,
+          FAKE_PULL_COUNT: pullCount,
+          FAKE_IMAGE_PRESENT: '0',
+          FAKE_PULL_FAILURES: '0',
+          ...extraEnv,
+        },
+      });
+      return {
+        result,
+        githubEnv: fs.readFileSync(githubEnv, 'utf8'),
+        log: fs.existsSync(dockerLog) ? fs.readFileSync(dockerLog, 'utf8').trim().split('\n') : [],
+      };
+    };
+
+    const retried = runScript('retry-success', { FAKE_PULL_FAILURES: '2' });
+    assert.equal(retried.result.status, 0, retried.result.stderr);
+    assert.equal(retried.log.filter(line => line === 'pull postgres:16-alpine').length, 3);
+    assert.ok(retried.log.some(line => line.startsWith('run ') && line.includes('postgres:16-alpine')));
+    assert.match(retried.githubEnv, /^MOONHUB_TEST_POSTGRES_CONFIG=/m);
+
+    const cached = runScript('cached', { FAKE_IMAGE_PRESENT: '1', FAKE_PULL_FAILURES: '9' });
+    assert.equal(cached.result.status, 0, cached.result.stderr);
+    assert.equal(cached.log.filter(line => line.startsWith('pull ')).length, 0);
+    assert.ok(cached.log.some(line => line.startsWith('run ')));
+
+    const exhausted = runScript('exhausted', { FAKE_PULL_FAILURES: '9' });
+    assert.equal(exhausted.result.status, 1);
+    assert.equal(exhausted.log.filter(line => line === 'pull postgres:16-alpine').length, 4);
+    assert.equal(exhausted.log.filter(line => line.startsWith('run ')).length, 0);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
 test('frontend Playwright workflow shards evenly across isolated runners while keeping one worker per server', () => {
   const frontend = fs.readFileSync(path.join(root, '.github/workflows/frontend-checks.yml'), 'utf8');
   const playwrightConfig = fs.readFileSync(path.join(root, 'js/playwright.config.ts'), 'utf8');
