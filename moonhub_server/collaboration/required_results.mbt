@@ -4,9 +4,12 @@ pub fn parse_required_check(value : String) -> @v1.RequiredCheck raise {
   if parts.length() == 1 {
     return Workflow(value)
   }
+  if parts.length() == 3 && parts[0] == "app" {
+    return Status(parts[1], parts[2])
+  }
   guard parts.length() == 3 && ["job", "check"].contains(parts[1]) else {
     raise @domain.BadRequest(
-      message="named results use workflow.yml::job::name or workflow.yml::check::name",
+      message="named results use workflow.yml::job::name, workflow.yml::check::name, or app::slug::status",
     )
   }
   if parts[1] == "job" {

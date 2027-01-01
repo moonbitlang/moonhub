@@ -66,24 +66,39 @@ pub async fn save_branch_rule(
   }
   let unique : Array[@v1.RequiredCheck] = []
   for selector in checks {
-    let (path, kind, name) = selector.parts()
-    if !kind.is_empty() &&
-      (
-        name.trim().is_empty() ||
-        name.length() > 200 ||
-        name.contains("::") ||
-        name.iter().any(c => c.to_int() < 32)
-      ) {
-      raise @domain.BadRequest(
-        message="named results use workflow.yml::job::name or workflow.yml::check::name",
-      )
+    match selector {
+      Status(app_slug, context) => {
+        guard valid_status_app_slug(app_slug) && valid_status_context(context) else {
+          raise @domain.BadRequest(
+            message="external status selectors use app::slug::context with a valid App slug and status name",
+          )
+        }
+        guard !unique.contains(selector) else {
+          raise @domain.BadRequest(message="required checks must be unique")
+        }
+        unique.push(selector)
+      }
+      _ => {
+        let (path, kind, name) = selector.parts()
+        if !kind.is_empty() &&
+          (
+            name.trim().is_empty() ||
+            name.length() > 200 ||
+            name.contains("::") ||
+            name.iter().any(c => c.to_int() < 32)
+          ) {
+          raise @domain.BadRequest(
+            message="named results use workflow.yml::job::name, workflow.yml::check::name, or app::slug::status",
+          )
+        }
+        guard @domain.valid_workflow_path(path) && !unique.contains(selector) else {
+          raise @domain.BadRequest(
+            message="required checks must be unique YAML paths directly under .github/workflows or app::slug::status selectors",
+          )
+        }
+        unique.push(selector)
+      }
     }
-    guard @domain.valid_workflow_path(path) && !unique.contains(selector) else {
-      raise @domain.BadRequest(
-        message="required checks must be unique YAML paths directly under .github/workflows",
-      )
-    }
-    unique.push(selector)
   }
   pool.with_transaction(tx => {
     // A token can be revoked while the request waits for the body or lock.
@@ -137,8 +152,26 @@ pub async fn save_branch_rule(
       let _ = @store.delete_rule(tx, scope.id, branch)
     }
     ignore(@store.clear_checks(tx, scope.id, branch))
+    ignore(@store.clear_required_statuses(tx, scope.id, branch))
     for check in checks {
-      @store.put_check(tx, scope.id, branch, check)
+      match check {
+        Status(app_slug, context) => {
+          let app = @store.find_active_status_app_by_slug(
+            tx,
+            scope.id,
+            app_slug,
+          )
+          guard app is Some(app) else {
+            raise @domain.BadRequest(
+              message="unknown or revoked external status App: " + app_slug,
+            )
+          }
+          ignore(
+            @store.put_required_status(tx, scope.id, branch, app.id, context),
+          )
+        }
+        _ => @store.put_check(tx, scope.id, branch, check)
+      }
     }
     ignore(
       @store.refresh_checks(

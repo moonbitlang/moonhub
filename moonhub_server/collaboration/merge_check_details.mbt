@@ -56,6 +56,9 @@ pub async fn merge_check_details(
   let whole : Map[String, Bool] = Map([])
   for rule in requirements {
     let (path, kind, name) = rule.parts()
+    if kind == "status" {
+      continue
+    }
     if kind.is_empty() {
       whole[path] = true
     } else {
@@ -149,7 +152,10 @@ pub async fn merge_check_details(
     }
   }
   for selector in requirements {
-    let (path, _, _) = selector.parts()
+    let (path, kind, _) = selector.parts()
+    if kind == "status" {
+      continue
+    }
     if !groups.contains(path) {
       let results = rules
         .get(path)

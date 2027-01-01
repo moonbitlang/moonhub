@@ -1387,6 +1387,7 @@ pub(all) enum RequiredCheck {
   Workflow(String)
   Job(String, String)
   Check(String, String)
+  Status(String, String)
 }
 pub fn RequiredCheck::parts(Self) -> (String, String, String)
 pub fn RequiredCheck::selector(Self) -> String

@@ -229,10 +229,15 @@ test "branch checks retain structured names and reject ambiguous selectors" {
         { "kind": "workflow", "workflow": "ci.yml" },
         { "kind": "job", "workflow": "ci.yml", "name": "build" },
         { "kind": "check", "workflow": "ci.yml", "name": "lint" },
+        { "kind": "status", "app": "ci-bot", "name": "external-build" },
       ] : Array[Json]) {
     let check : @v1.RequiredCheck = @json.from_json(item)
     assert_true(ToJson::to_json(check) == item)
   }
+  assert_eq(
+    @v1.RequiredCheck::Status("ci-bot", "external-build").selector(),
+    "app::ci-bot::external-build",
+  )
   for
     item in (
       [
@@ -240,6 +245,14 @@ test "branch checks retain structured names and reject ambiguous selectors" {
         { "kind": "job", "workflow": "ci.yml" },
         { "kind": "workflow", "workflow": "x::job::y" },
         { "kind": "unknown", "workflow": "ci.yml", "name": "x" },
+        { "kind": "status", "app": "ci-bot" },
+        { "kind": "status", "app": "bad::app", "name": "build" },
+        {
+          "kind": "status",
+          "workflow": "ci.yml",
+          "app": "ci-bot",
+          "name": "build",
+        },
       ] : Array[Json]) {
     assert_true((decode(item) : @v1.RequiredCheck?) is None)
   }

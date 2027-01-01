@@ -112,6 +112,27 @@ whole workflow to succeed, including when it is combined with named selectors.
 Reruns use their own check records; a publisher whose previous job was reused by
 a failed-only rerun must be rerun explicitly to publish a new check.
 
+## External commit statuses
+
+Repository administrators can register external status Apps under **Branch
+protection** and require a named commit status from a specific App using
+`app::<app-slug>::<context>` (or `{"kind":"status","app":"<slug>","name":"<context>"}`
+in the native branch protection API).
+
+- Each external status App receives a repository-scoped Bearer token (`mha_...`)
+  that authenticates `POST /repos/:owner/:repo/statuses/:sha` with
+  `state` (`pending`, `success`, `failure`, `error`), `context`, and optional
+  `description` and `target_url`.
+- `GET /repos/:owner/:repo/commits/:sha/statuses` and
+  `GET /repos/:owner/:repo/commits/:sha/status` return the recorded statuses and
+  their App identity for a commit.
+- A required external status only satisfies the merge gate (and merge queue) when
+  the exact pinned candidate SHA, status `context`, and App identity all match
+  with `state = "success"`. Results with the same name from another App, a
+  workflow job check run, or an older candidate SHA leave the requirement
+  unsatisfied, and the MR Checks view shows which App source the gate is waiting
+  for.
+
 ## Execution Permission
 
 The existing manager-only execution policy remains in effect:

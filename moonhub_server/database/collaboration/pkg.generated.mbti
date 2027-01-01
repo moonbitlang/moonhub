@@ -40,6 +40,8 @@ pub async fn approved_source(@database.DbReadSnapshot, Int64, Int64, Int64, Stri
 
 pub async fn assignees(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[Person]
 
+pub async fn authenticate_status_app_by_token_hash(@database.Database, String, String, String) -> StatusAppRow?
+
 pub async fn auto_retarget(@database.DbTransaction, String, Int64, Int64, @ids.Version[@ids.MergeEditTag]) -> Int32
 
 pub async fn available_evidence_runs(@database.Database, @ids.Id[@ids.RepositoryTag], Array[Int64]) -> Array[(Int64, Int64)]
@@ -74,6 +76,8 @@ pub async fn clear_bisect_state(@database.DbTransaction, @ids.Id[@ids.Repository
 
 pub async fn clear_checks(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
+pub async fn clear_required_statuses(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
+
 pub async fn close_issue(@database.DbTransaction, Int64) -> Int32
 
 pub async fn closing_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> Identifier?
@@ -103,6 +107,8 @@ pub async fn count_pending_comments_tx(@database.DbTransaction, Int64, @ids.Id[@
 pub async fn count_unresolved(@database.Database, Int64) -> Int64
 
 pub async fn counts(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Counts
+
+pub async fn create_status_app(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, String, @ids.Id[@ids.UserTag]) -> StatusAppRow?
 
 pub async fn current_check_inputs(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], MergeRequest) -> String?
 
@@ -178,6 +184,8 @@ pub async fn fail_queued_job(@database.DbTransaction, String, Int64) -> Int32
 
 pub async fn file_comments(@database.Database, Int64, Int64) -> Array[Activity]
 
+pub async fn find_active_status_app_by_slug(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> StatusAppRow?
+
 pub async fn find_issue(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue?
 
 pub async fn find_merge(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) -> MergeRequest?
@@ -185,6 +193,8 @@ pub async fn find_merge(@database.Database, @ids.Id[@ids.RepositoryTag], Int64) 
 pub async fn find_notification(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Unit?
 
 pub async fn find_org_team_id(@database.DbTransaction, Int64, String) -> Int64?
+
+pub async fn find_status_app_by_slug_read(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> StatusAppRow?
 
 pub async fn finish_comparison(@database.DbTransaction, Int64, String, Int64) -> Int32
 
@@ -238,6 +248,8 @@ pub async fn leave_queue(@database.DbTransaction, Int64) -> Int32
 
 pub async fn legacy_range(@database.Database, Int64, Int64) -> Revision?
 
+pub async fn list_commit_statuses_for_sha(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Array[CommitStatusRow]
+
 pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, String, String, String, Int64) -> Array[Discussion]
 
 pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, assignee? : Int64) -> Array[MergeRequest]
@@ -247,6 +259,8 @@ pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.Repository
 pub async fn list_pending_comments(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Array[PendingComment]
 
 pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
+
+pub async fn list_status_apps(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[StatusAppRow]
 
 pub async fn lock_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue?
 
@@ -324,6 +338,8 @@ pub async fn published_queue_sources(@database.Database, @ids.Id[@ids.Repository
 
 pub async fn put_check(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, @v1.RequiredCheck) -> Unit
 
+pub async fn put_required_status(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, String) -> Int32
+
 pub async fn put_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, Int64, Bool, @v1.MergeQueuePolicy?, Bool, Bool, Bool, String) -> Int32
 
 pub async fn queue_checks(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
@@ -394,6 +410,8 @@ pub async fn required_paths(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]
 
 pub async fn required_results(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag], String) -> Array[@v1.RequiredCheck]
 
+pub async fn required_statuses(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> Array[RequiredStatusRow]
+
 pub async fn reserve_range_activity(@database.DbTransaction) -> Int64
 
 pub async fn reset_batch(@database.DbTransaction, Int64) -> Int32
@@ -417,6 +435,8 @@ pub async fn review_team_candidates(@database.Database, @ids.Id[@ids.RepositoryT
 pub async fn reviewers(@database.Database, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Array[Person]
 
 pub async fn revision(@database.Database, Int64, Int64) -> Revision?
+
+pub async fn revoke_status_app(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64) -> StatusAppRow?
 
 pub async fn roots(@database.Database, Array[Int64]) -> Array[Activity]
 
@@ -487,6 +507,8 @@ pub async fn update_comment_body(@database.DbTransaction, String, Int64, Int64) 
 pub async fn update_pending_comment(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, String) -> Int32
 
 pub async fn updated_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue
+
+pub async fn upsert_commit_status(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, String, String, String, String, String) -> CommitStatusRow
 
 pub async fn user_id_by_name_key(@database.Database, String) -> Int64?
 
@@ -628,6 +650,22 @@ pub struct CommitMerge {
   sha : String
   number : Int64
   merged_by : @moonhub_domain.UserSummary?
+}
+
+pub struct CommitStatusRow {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  app_id : Int64
+  app_slug : String
+  app_name : String
+  commit_sha : String
+  context : String
+  state : String
+  description : String
+  target_url : String
+  created_at : String
+  updated_at : String
+  updated_at_ms : Int64
 }
 
 pub struct Counts {
@@ -897,6 +935,13 @@ pub struct Remap {
   failures : Int32
 }
 
+pub struct RequiredStatusRow {
+  app_id : Int64
+  app_slug : String
+  app_name : String
+  context : String
+}
+
 pub struct ResultEntry {
   job_id : @ids.Id[@ids.JobTag]
   job_key : String
@@ -977,6 +1022,16 @@ pub struct StackPeerEntry {
   merge_request_id : Int64
   number : Int64
   queue_target : String
+}
+
+pub struct StatusAppRow {
+  id : Int64
+  repository_id : @ids.Id[@ids.RepositoryTag]
+  slug : String
+  name : String
+  created_by_user_id : @ids.Id[@ids.UserTag]?
+  created_at : String
+  revoked_at : String?
 }
 
 pub struct Subscription {
