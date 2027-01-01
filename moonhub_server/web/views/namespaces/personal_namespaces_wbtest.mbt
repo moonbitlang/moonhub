@@ -1,6 +1,6 @@
 ///|
 async test "a personal namespace is not a team anywhere in the product" {
-  @page_test.with_test_app(namespace_module, (port, _, sessions) => {
+  @page_test.with_test_app(namespace_module, (port, pool, sessions) => {
     let alice = sessions.alice
     let bob = sessions.bob
     let admin = sessions.admin
@@ -73,9 +73,32 @@ async test "a personal namespace is not a team anywhere in the product" {
     )
     assert_eq(credentials.code, 404)
     // The same endpoints keep working for an organization team.
+    let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
+    let invite_csrf = @web_context.form_csrf_token(
+      alice.value,
+      "team-invite:\{workshop.id}",
+    )
     let (org_invite, _) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob&role=member", alice,
+      port,
+      "/workshop/-/invitations",
+      "csrf_token=\{invite_csrf}&email=bob&role=member",
+      alice,
     )
     assert_eq(org_invite.code, 303)
+    // Identity layer also rejects inviting into a personal namespace directly.
+    let alice_user = @identity.active_user_by_name(pool, "alice")
+    let alice_personal = @identity.get_team_by_name_key(pool, "alice").unwrap()
+    try
+      ignore(
+        @identity.invite_team_member(
+          pool, alice_user, alice_personal, "bob", "member",
+        ),
+      )
+    catch {
+      @domain.BadRequest(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("personal namespace must reject invite_team_member")
+    }
   })
 }

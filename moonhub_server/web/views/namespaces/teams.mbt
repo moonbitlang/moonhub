@@ -88,11 +88,20 @@ pub let teams_module : @moonback.Module = Module(ctx => {
   })
   ctx.get("/-/teams/new", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
-    res.send_html(render_new_team(asset_path_map, actor, None))
+    res.send_html(
+      render_new_team(
+        asset_path_map,
+        actor,
+        @web_context.request_form_token(req, "team-create"),
+        None,
+      ),
+      headers=@web_context.private_page_headers(),
+    )
   })
   ctx.post("/-/teams", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
-    let form = @web_context.read_form(req)
+    let form = @web_context.protected_form(req, "team-create")
+    let csrf = @web_context.request_form_token(req, "team-create")
     let name_key = @web_context.required_form_value(
       form, "name_key", "team name_key",
     )
@@ -104,22 +113,45 @@ pub let teams_module : @moonback.Module = Module(ctx => {
         render_new_team(
           asset_path_map,
           actor,
+          csrf,
           Some(
             "Invalid namespace name; assets, api and twirp are reserved for system routes.",
           ),
         ),
         status=400,
-      )
-    } else if !@identity.create_team(pool, actor, name_key, display_name) {
-      res.send_html(
-        render_new_team(asset_path_map, actor, Some("team already exists")),
-        status=400,
+        headers=@web_context.private_page_headers(),
       )
     } else {
-      res.send_void(
-        status=303,
-        headers=@web_context.redirect_headers("/\{name_key}"),
-      )
+      let created = Ok(
+        @identity.create_team(pool, actor, name_key, display_name),
+      ) catch {
+        @domain.BadRequest(message~) => Err(message)
+        err => raise err
+      }
+      match created {
+        Err(message) =>
+          res.send_html(
+            render_new_team(asset_path_map, actor, csrf, Some(message)),
+            status=400,
+            headers=@web_context.private_page_headers(),
+          )
+        Ok(false) =>
+          res.send_html(
+            render_new_team(
+              asset_path_map,
+              actor,
+              csrf,
+              Some("team already exists"),
+            ),
+            status=400,
+            headers=@web_context.private_page_headers(),
+          )
+        Ok(true) =>
+          res.send_void(
+            status=303,
+            headers=@web_context.private_page_headers(location="/\{name_key}"),
+          )
+      }
     }
   })
   ctx.post("/-/teams/invitations/:invitation/accept", async fn(req, res) {
@@ -140,10 +172,10 @@ pub let teams_module : @moonback.Module = Module(ctx => {
   ctx.post("/:owner/-/invitations", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let team = @web_context.require_organization_namespace(pool, req)
+    let form = @web_context.protected_form(req, "team-invite:\{team.id}")
     guard @identity.can_manage_team(pool, actor, team.id) else {
       raise @domain.Forbidden(message="team admin required")
     }
-    let form = @web_context.read_form(req)
     let recipient = form.get("email").unwrap_or("")
     let role = @web_context.optional_form_value(form, "role").unwrap_or(
       "member",
@@ -211,18 +243,26 @@ pub let teams_module : @moonback.Module = Module(ctx => {
   ctx.post("/:owner/-/invitations/:invitation/revoke", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let team = @web_context.require_organization_namespace(pool, req)
+    let _ = @web_context.protected_form(
+      req,
+      "team-invitation-revoke:\{team.id}",
+    )
     let invitation_id = require_invitation_id(req)
     let _ = @identity.revoke_invitation(pool, actor, team.id, invitation_id)
     res.send_void(
       status=303,
-      headers=@web_context.redirect_headers(
-        "/\{team.name_key}?tab=invitations&notice=revoked",
+      headers=@web_context.private_page_headers(
+        location="/\{team.name_key}?tab=invitations&notice=revoked",
       ),
     )
   })
   ctx.post("/:owner/-/invitations/:invitation/resend", async fn(req, res) {
     let actor = @web_context.require_current_user(req)
     let team = @web_context.require_organization_namespace(pool, req)
+    let _ = @web_context.protected_form(
+      req,
+      "team-invitation-resend:\{team.id}",
+    )
     let invitation_id = require_invitation_id(req)
     let _ = @identity.resend_invitation_email(
       pool,
@@ -232,8 +272,8 @@ pub let teams_module : @moonback.Module = Module(ctx => {
     )
     res.send_void(
       status=303,
-      headers=@web_context.redirect_headers(
-        "/\{team.name_key}?tab=invitations&notice=resent",
+      headers=@web_context.private_page_headers(
+        location="/\{team.name_key}?tab=invitations&notice=resent",
       ),
     )
   })

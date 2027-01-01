@@ -7,10 +7,14 @@ pub async fn invite_and_accept(
   team : @identity.TeamSummary,
   role : String,
 ) -> Unit {
+  let csrf = @web_context.form_csrf_token(
+    inviter.value,
+    "team-invite:\{team.id}",
+  )
   let (invited, body) = @http_test.http_post_path_with_cookie(
     port,
     "/\{team.name_key}/-/invitations",
-    "email=\{recipient}&role=\{role}",
+    "csrf_token=\{csrf}&email=\{recipient}&role=\{role}",
     inviter,
   )
   assert_eq(invited.code, 303, msg=body)
