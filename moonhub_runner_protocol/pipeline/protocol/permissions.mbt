@@ -99,6 +99,23 @@ pub fn JobPermissions::intersect(
 }
 
 ///|
+pub fn JobPermissions::untrusted_fork_read_only(
+  self : JobPermissions,
+) -> JobPermissions {
+  {
+    contents: match self.contents {
+      Write => Read
+      other => other
+    },
+    actions_read: self.actions_read,
+    pull_requests_write: false,
+    checks_write: false,
+    packages_write: false,
+    id_token_write: false,
+  }
+}
+
+///|
 pub fn JobPermissions::api_mask(self : JobPermissions) -> Int32 {
   (match self.contents {
     Denied | SourceOnly => 0

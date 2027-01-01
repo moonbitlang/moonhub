@@ -33,6 +33,7 @@ pub async fn with_pull_publication(
   revision : @gitops.Revision?,
   initial~ : Bool = false,
   retain_range~ : Bool = true,
+  verify_source_head~ : Bool = true,
   write : async (@database.DbTransaction) -> Unit,
 ) -> Unit {
   recover_publication_locked(pool, scope, dir)
@@ -73,6 +74,7 @@ pub async fn with_pull_publication(
       before,
       after,
       retain_range~,
+      verify_source_head~,
     )
   })
 }

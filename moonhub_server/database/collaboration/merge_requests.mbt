@@ -59,16 +59,21 @@ pub async fn existing_merge(
   repository_id : @domain.RepositoryId,
   source : String,
   target : String,
+  source_repository_id~ : @domain.RepositoryId? = None,
 ) -> Unit? {
   let sql =
     // language = SQL
     #|SELECT id
     #|FROM merge_request
     #|WHERE repository_id = $1
-    #|  AND source_branch = $2
-    #|  AND target_branch = $3
+    #|  AND COALESCE(source_repository_id, repository_id) = $2
+    #|  AND source_branch = $3
+    #|  AND target_branch = $4
     #|  AND status = 'open'
-  tx.query_opt(sql, params=[repository_id.0, source, target]).map(_ => ())
+  let effective_source = source_repository_id.unwrap_or(repository_id)
+  tx
+  .query_opt(sql, params=[repository_id.0, effective_source.0, source, target])
+  .map(_ => ())
 }
 
 ///|
@@ -108,6 +113,7 @@ pub async fn insert_merge(
   draft : Bool,
   issue_id : @ids.IssueId?,
   assignee_id~ : @domain.UserId? = None,
+  source_repository_id~ : @domain.RepositoryId? = None,
 ) -> Int64 {
   let sql =
     // language = SQL
@@ -121,9 +127,10 @@ pub async fn insert_merge(
     #|  target_branch,
     #|  draft,
     #|  issue_id,
-    #|  assignee_id
+    #|  assignee_id,
+    #|  source_repository_id
     #|)
-    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     #|RETURNING id
   tx
   .query_one(sql, params=[
@@ -137,6 +144,7 @@ pub async fn insert_merge(
     draft,
     issue_id.map(id => id.0),
     assignee_id.map(id => id.0),
+    source_repository_id.map(id => id.0),
   ])
   .get_name("id")
 }

@@ -379,8 +379,13 @@ fn render_merge_list(
       for i, mr in rows {
         if i < 50 {
           let meta = metadata.get(mr.id)
+          let source_label = if mr.source_repository_id is Some(_) {
+            "\{mr.source_repository_owner}/\{mr.source_repository_name}:\{mr.source}"
+          } else {
+            mr.source
+          }
           b <+
-            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a>\{@web_ui.merge_status(mr).badge()}</div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{mr.source}</span> into <span class=\"path\">\{mr.target}</span>\{if mr.assignee.is_empty() { "" } else { " · Assigned to " + mr.assignee }}\{@web_ui.merge_credit(mr.merged_by)}</p>"
+            "<li><div class=\"mr-list-title\"><a href=\"\{base}/\{mr.number.to_string()}\"><span class=\"ui-icon\" data-icon=\"git-pull-request\" aria-hidden=\"true\"></span>\{mr.title}</a>\{@web_ui.merge_status(mr).badge()}</div><p class=\"muted\">!\{mr.number.to_string()} by \{mr.author} <span class=\"path\">\{source_label}</span> into <span class=\"path\">\{mr.target}</span>\{if mr.assignee.is_empty() { "" } else { " · Assigned to " + mr.assignee }}\{@web_ui.merge_credit(mr.merged_by)}</p>"
           if meta is Some(meta) {
             b <+
               "<div class=\"record-meta\"><span>\{meta.approvals.to_string()} approvals</span><span>\{meta.requested.to_string()} review requests pending</span>"
@@ -773,8 +778,13 @@ fn render_merge_detail(
         ("merged" | "closed", _) => b <+ "\{mr.author} proposed merging"
         _ => b <+ "\{mr.author} wants to merge"
       }
-      b <+
-        " \{render_merge_branch(repo, mr.source, available_refs)} into \{render_merge_branch(repo, target, available_refs)}"
+      if mr.source_repository_id is Some(_) {
+        b <+
+          " <code class=\"path\">\{mr.source_repository_owner}/\{mr.source_repository_name}:\{mr.source}</code> into \{render_merge_branch(repo, target, available_refs)}"
+      } else {
+        b <+
+          " \{render_merge_branch(repo, mr.source, available_refs)} into \{render_merge_branch(repo, target, available_refs)}"
+      }
       match (mr.status, target == mr.target) {
         ("merged", true) => b <+ " · Opened by \{mr.author}"
         ("merged", false) =>

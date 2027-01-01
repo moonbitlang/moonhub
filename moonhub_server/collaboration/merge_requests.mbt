@@ -135,6 +135,7 @@ async fn with_comparison_change(
     revision,
     initial=mr.head_sha is None && revision is Some(_),
     retain_range~,
+    verify_source_head=mr.source_repository_id is None,
     apply_change,
   )
 }
@@ -356,6 +357,207 @@ pub async fn create_merge_request(
     prepare_merge_checks(pool, scope, git_dir, created)
   }
   created
+}
+
+///|
+pub async fn create_fork_merge_request(
+  pool : @database.Database,
+  root : String,
+  target_scope : @repository.RepositoryScope,
+  source_scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  title : String,
+  description : String,
+  source : String,
+  target : String,
+  draft : Bool,
+) -> MergeRequest {
+  @repository.require_repository_read(pool, Some(actor), target_scope)
+  @repository.authorize_repository(
+    pool,
+    actor,
+    source_scope.repo,
+    @repository.Write,
+  )
+  guard source_scope.id != target_scope.id else {
+    raise @domain.BadRequest(
+      message="fork pull requests require a fork repository distinct from the target repository",
+    )
+  }
+  guard @repository.fork_source_repository_id(pool, source_scope.id) ==
+    Some(target_scope.id) else {
+    raise @domain.BadRequest(
+      message="source repository is not a fork of the target repository",
+    )
+  }
+  let title = title.trim().to_owned()
+  guard !title.is_empty() &&
+    title.length() <= 200 &&
+    description.length() <= 20000 else {
+    raise @domain.BadRequest(
+      message="title must be 1-200 characters and description at most 20000 characters",
+    )
+  }
+  guard !@gitops.is_merge_queue_branch(source) &&
+    !@gitops.is_merge_queue_branch(target) else {
+    raise @domain.BadRequest(
+      message="merge queue branches cannot be used in pull requests",
+    )
+  }
+  let (source_lock, fork_git_dir) = @repository.open_repository_read(
+    pool,
+    root,
+    Some(actor),
+    source_scope,
+  )
+  defer source_lock.close()
+  let target_lock = @repository.repository_write_lock(root, target_scope.repo)
+  defer target_lock.close()
+  let target_git_dir = @repository.resolve_repository_dir(
+    root,
+    target_scope.repo,
+  )
+  let source_sha = @gitops.fetch_fork_branch(
+    target_git_dir, fork_git_dir, source,
+  )
+  let target_sha = @gitops.branch_sha(target_git_dir, target)
+  let comparison = @gitops.compare_commits(
+    target_git_dir, source_sha, target_sha, target,
+  )
+  guard comparison.source_sha != comparison.base_sha else {
+    raise @domain.BadRequest(message="source branch has no new commits")
+  }
+  let revision = calculate_comparison(target_git_dir, comparison)
+  let number = @store.proposed_number(pool, target_scope.id)
+  @repository.with_pull_publication(
+    pool,
+    target_scope,
+    target_git_dir,
+    number,
+    source,
+    Some(revision),
+    initial=true,
+    verify_source_head=false,
+    tx => {
+      guard @store.existing_merge(
+          tx,
+          target_scope.id,
+          source,
+          target,
+          source_repository_id=Some(source_scope.id),
+        )
+        is None else {
+        raise @domain.BadRequest(
+          message="an open merge request already exists for these branches",
+        )
+      }
+      let row = @store.next_merge(tx, target_scope.id)
+      guard row.number == number else {
+        raise @domain.StaleVersion(message="merge request number changed")
+      }
+      let id : Int64 = @store.insert_merge(
+        tx,
+        target_scope.id,
+        number,
+        actor.id,
+        title,
+        description,
+        source,
+        target,
+        draft,
+        None,
+        source_repository_id=Some(source_scope.id),
+      )
+      @attachments.replace_references(
+        tx,
+        target_scope.id,
+        actor.id,
+        MergeRequest(id),
+        description,
+      )
+      let mr = @store.lock_merge(tx, target_scope.id, id)
+      publish_comparison_state(tx, mr, revision, None)
+      finish_comparison(tx, mr, "current")
+    },
+  )
+  let created = require_merge_request(pool, target_scope, number)
+  prepare_merge_checks(pool, target_scope, target_git_dir, created)
+  created
+}
+
+///|
+pub async fn refresh_fork_merge_request(
+  pool : @database.Database,
+  root : String,
+  target_scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+) -> MergeRequest {
+  guard mr.source_repository_id is Some(source_repo_id) else {
+    let target_lock = @repository.repository_write_lock(root, target_scope.repo)
+    defer target_lock.close()
+    let target_git_dir = @repository.resolve_repository_dir(
+      root,
+      target_scope.repo,
+    )
+    return refresh_merge_request(pool, target_scope, target_git_dir, mr)
+  }
+  if mr.status != "open" ||
+    mr.job_status == "pending" ||
+    mr.job_status == "running" {
+    return mr
+  }
+  guard @repository.repository_repo_id(pool, source_repo_id) is Some(fork_repo) else {
+    raise @domain.NotFound(message="fork repository no longer exists")
+  }
+  let fork_lock = @repository.repository_read_lock(root, fork_repo)
+  defer fork_lock.close()
+  let fork_git_dir = @repository.resolve_repository_dir(root, fork_repo)
+  let target_lock = @repository.repository_write_lock(root, target_scope.repo)
+  defer target_lock.close()
+  let target_git_dir = @repository.resolve_repository_dir(
+    root,
+    target_scope.repo,
+  )
+  let source_sha = @gitops.fetch_fork_branch(
+    target_git_dir,
+    fork_git_dir,
+    mr.source,
+  )
+  let target_sha = @gitops.branch_sha(target_git_dir, mr.target)
+  let comparison = @gitops.compare_commits(
+    target_git_dir,
+    source_sha,
+    target_sha,
+    mr.target,
+  )
+  let previous = if mr.head_sha is Some(_) {
+    Some(current_comparison(mr))
+  } else {
+    None
+  }
+  if previous is Some(previous) &&
+    previous.source_sha == comparison.source_sha &&
+    previous.target_sha == comparison.target_sha &&
+    previous.target_branch == mr.target {
+    @repository.recover_publication_locked(pool, target_scope, target_git_dir)
+    pool.with_transaction(tx => finish_comparison(tx, mr, "current"))
+    return require_merge_request(pool, target_scope, mr.number)
+  }
+  let revision = calculate_comparison(target_git_dir, comparison)
+  with_comparison_change(
+    pool,
+    target_scope,
+    target_git_dir,
+    mr,
+    Some(revision),
+    (tx, _) => {
+      publish_comparison_state(tx, mr, revision, previous)
+      finish_comparison(tx, mr, "current")
+    },
+  )
+  let updated = require_merge_request(pool, target_scope, mr.number)
+  prepare_merge_checks(pool, target_scope, target_git_dir, updated)
+  updated
 }
 
 ///|
@@ -1201,9 +1403,21 @@ pub async fn require_current_merge_comparison(
     return
   }
   let revision = current_comparison(mr)
-  let heads = @gitops.branch_shas(git_dir, [mr.source, mr.target])
-  let source = heads.get(mr.source)
-  let target = heads.get(mr.target)
+  let (source, target) = if mr.source_repository_id is Some(_) {
+    let pull_head = @gitops.read_pull_refs(git_dir, mr.number).head
+    let target_heads = @gitops.branch_shas(git_dir, [mr.target])
+    (
+      if pull_head.is_empty() {
+        None
+      } else {
+        Some(pull_head)
+      },
+      target_heads.get(mr.target),
+    )
+  } else {
+    let heads = @gitops.branch_shas(git_dir, [mr.source, mr.target])
+    (heads.get(mr.source), heads.get(mr.target))
+  }
   guard source == Some(revision.source_sha) &&
     target == Some(revision.target_sha) &&
     revision.target_branch == mr.target else {

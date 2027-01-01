@@ -1,5 +1,5 @@
 ///|
-async test "schema 106 rejects other versions and preserves native flags on reopen" {
+async test "schema 107 rejects other versions and preserves native flags on reopen" {
   let set_schema_version_sql =
     // language = SQL
     #|UPDATE moonhub_schema
@@ -139,7 +139,7 @@ async test "UTC defaults and epoch boundaries survive a non-UTC session" {
 }
 
 ///|
-async test "schema 106 rolls back failed backfill and preserves only unambiguous historical mergers" {
+async test "schema 107 rolls back failed backfill and preserves only unambiguous historical mergers" {
   let legacy =
     // language = SQL
     #|ALTER TABLE merge_request DROP COLUMN merged_by_user_id;

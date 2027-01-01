@@ -472,6 +472,17 @@ pub async fn Coordinator::claim(
     } else {
       (Map([]), Map([]), Map([]))
     }
+    let untrusted_fork = @queries.is_untrusted_fork_run(tx, row.run_id)
+    let effective_permissions = if untrusted_fork {
+      job.permissions.untrusted_fork_read_only()
+    } else {
+      job.permissions
+    }
+    let effective_dependencies = if untrusted_fork {
+      @protocol.DependencyAccess::Denied
+    } else {
+      job.dependency_access()
+    }
     let environment = row.environment
     Some({
       environment,
@@ -492,8 +503,8 @@ pub async fn Coordinator::claim(
         outputs: job.outputs,
         needs: job_needs_context(tx, row.run_id, job),
         context,
-        dependencies: job.dependency_access(),
-        permissions: job.permissions,
+        dependencies: effective_dependencies,
+        permissions: effective_permissions,
         matrix: job.matrix,
         strategy: job.strategy,
         id: if job.matrix_group.is_empty() {

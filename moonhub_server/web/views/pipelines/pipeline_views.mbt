@@ -109,6 +109,7 @@ fn render_pipeline_list(
   workflow : String,
   saved : Bool,
   workflows~ : Array[@pipeline.WorkflowSummary] = [],
+  fork_pr_check_policy~ : String = "disabled",
 ) -> @moonback.Html {
   let base = @web_ui.repo_link(scope.repo) + "/pipelines"
   @web_ui.layout(
@@ -152,7 +153,25 @@ fn render_pipeline_list(
           b <+ " checked"
         }
         b <+
-          "><span>Run push workflows</span></label><p class=\"muted\">Provider access and matching job labels still apply. Provider administration is managed separately at site level.</p><div><button type=\"submit\">Save settings</button></div></form></section>"
+          "><span>Run push workflows</span></label><label class=\"field\"><span>Fork pull request checks</span><select name=\"fork_pr_check_policy\">"
+        for
+          (value, label) in [
+            ("disabled", "Disabled (do not run checks for fork PRs)"),
+            (
+              "approval_required", "Require manager approval (untrusted, no secrets or write tokens)",
+            ),
+            (
+              "untrusted", "Run automatically under untrusted policy (no secrets or write tokens)",
+            ),
+          ] {
+          b <+ "<option value=\"\{value}\""
+          if value == fork_pr_check_policy {
+            b <+ " selected"
+          }
+          b <+ ">\{label}</option>"
+        }
+        b <+
+          "</select></label><p class=\"muted\">Fork PR checks always run under untrusted isolation without target repository secrets, OIDC tokens, or write-capable job tokens. Provider access and matching job labels still apply.</p><div><button type=\"submit\">Save settings</button></div></form></section>"
       } else if tab == "events" {
         b <+
           "<p class=\"page-subtitle\">Automatic workflow triggers and their outcomes. Automatic push runs require push workflows to be enabled and a push by a repository owner or team administrator.</p><ul class=\"event-list\">"

@@ -268,6 +268,7 @@ pub async fn insert_run_snapshot(
   tx : @database.DbTransaction,
   request : RunSnapshotRequest,
   now? : Int64,
+  untrusted_fork~ : Bool = false,
 ) -> Run {
   let scope = match request {
     Initial(_, data) => data.repository_id
@@ -397,9 +398,25 @@ pub async fn insert_run_snapshot(
     }
     title
   }
+  let effective_untrusted_fork = match request {
+    Rerun({ previous, .. }) =>
+      untrusted_fork || @queries.is_untrusted_fork_run(tx, previous.id)
+    _ => untrusted_fork
+  }
   let run = @queries.insert_run(
-    tx, data, number, display_title, event_id, merge_check_id, context, public_id,
-    run_attempt, workflow_event_id, workflow_run_number, merge_group_id,
+    tx,
+    data,
+    number,
+    display_title,
+    event_id,
+    merge_check_id,
+    context,
+    public_id,
+    run_attempt,
+    workflow_event_id,
+    workflow_run_number,
+    merge_group_id,
+    untrusted_fork=effective_untrusted_fork,
   )
   if request is Rerun({ selection: AllJobsOnSavedRunner, previous, .. }) {
     @queries.copy_saved_environments(tx, run.id, previous.id)

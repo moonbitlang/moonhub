@@ -111,6 +111,35 @@ async fn merge_check_input_current(
 }
 
 ///|
+async fn authorize_merge_check_actor(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : @collaboration.MergeRequest,
+  actor : @domain.CurrentUser,
+) -> Bool {
+  if mr.source_repository_id is Some(_) {
+    let policy = @repository.fork_pr_check_policy_by_id(pool, scope.id)
+    match policy {
+      "disabled" => return false
+      "untrusted" => {
+        guard @repository.can_read_repository(pool, Some(actor), scope.repo) else {
+          raise @domain.Forbidden(
+            message="fork pull request author no longer has access to target repository",
+          )
+        }
+        return true
+      }
+      _ => {
+        ignore(@runtime.require_run_author(pool, actor, scope.repo))
+        return true
+      }
+    }
+  }
+  ignore(@runtime.require_run_author(pool, actor, scope.repo))
+  true
+}
+
+///|
 // Return false when publication needs to retry a busy repository lock.
 async fn try_create_merge_check_run(
   pool : @database.Database,
@@ -124,7 +153,8 @@ async fn try_create_merge_check_run(
   workflow_path : String,
 ) -> Bool {
   let actor = @identity.active_user_by_name(pool, actor_name)
-  ignore(@runtime.require_run_author(pool, actor, scope.repo))
+  guard authorize_merge_check_actor(pool, scope, mr, actor) else { return true }
+  let is_fork = mr.source_repository_id is Some(_)
   @runtime.validate_workflow_path(workflow_path)
   let source = read_workflow_source(git_dir, sha, workflow_path)
   let trigger = @workflow.triggers(source)
@@ -160,7 +190,7 @@ async fn try_create_merge_check_run(
   guard merge_check_input_current(pool, scope, mr) else { return true }
   @collaboration.require_current_merge_comparison(pool, git_dir, mr)
   let actor = @identity.active_user_by_name(pool, actor_name)
-  ignore(@runtime.require_run_author(pool, actor, scope.repo))
+  guard authorize_merge_check_actor(pool, scope, mr, actor) else { return true }
   let eligible = @queries.may_approve_check(pool, check_id, actor.id) is Some(_)
   guard eligible else { return true }
   if !trigger.pull_request &&
@@ -178,7 +208,9 @@ async fn try_create_merge_check_run(
     definition,
     () => {
       @repository.require_current_scope(pool, scope)
-      ignore(@runtime.require_run_author(pool, actor, scope.repo))
+      guard authorize_merge_check_actor(pool, scope, mr, actor) else {
+        return ((), false)
+      }
       let committed = pool.with_transaction(tx => {
         guard @queries.lock_check_approval(tx, check_id, actor.id) is Some(_) else {
           return false
@@ -202,6 +234,7 @@ async fn try_create_merge_check_run(
               definition,
               repository: context.repository,
             }),
+            untrusted_fork=is_fork,
           ),
         )
         true

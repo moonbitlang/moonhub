@@ -81,10 +81,22 @@ async fn prepare_merge_checks_tx(
   reapprove : Bool,
 ) -> Unit {
   let generation = mr.check_generation
+  let is_fork = mr.source_repository_id is Some(_)
+  let fork_policy = if is_fork {
+    @repo_db.fork_pr_check_policy_tx(tx, scope.id)
+  } else {
+    ""
+  }
   // A recorded push may grant fresh permission, but cannot resolve an
   // ambiguous target left by the schema 87 migration.
   let explicit = manager is Some(_)
-  let requester = if explicit {
+  let requester = if is_fork {
+    match fork_policy {
+      "untrusted" => Some(manager.unwrap_or(mr.author_id))
+      "approval_required" => manager
+      _ => None
+    }
+  } else if explicit {
     manager
   } else {
     @store.ref_actor(
@@ -95,17 +107,21 @@ async fn prepare_merge_checks_tx(
       revision.source_sha,
     ).map(row => row.actor_id)
   }
-  let approved_by = if requester is Some(user_id) &&
+  let approved_by = if is_fork && fork_policy == "disabled" {
+    None
+  } else if requester is Some(user_id) &&
     @store.approve_execution(
       tx,
       mr.id,
       generation,
       revision.source_sha,
       user_id,
-      explicit~,
+      explicit=explicit || (is_fork && fork_policy == "untrusted"),
     ) ==
     1 {
     requester
+  } else if is_fork && fork_policy == "untrusted" {
+    Some(manager.unwrap_or(mr.author_id))
   } else {
     // A conflict can mean an inactive grant. Reuse only a valid approval
     // for this target, preferring the requester on a repeated approval.
@@ -145,6 +161,8 @@ async fn prepare_merge_checks_tx(
       inserted = true
     }
     if approved_by is Some(approved_by) {
+      let effective_explicit = explicit ||
+        (is_fork && fork_policy == "untrusted")
       ignore(
         @store.request_check(
           tx,
@@ -152,8 +170,8 @@ async fn prepare_merge_checks_tx(
           mr.id,
           generation,
           path,
-          explicit,
-          reapprove && explicit,
+          effective_explicit,
+          reapprove && effective_explicit,
         ),
       )
     }

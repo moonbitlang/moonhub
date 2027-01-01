@@ -384,6 +384,11 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
         } else {
           false
         },
+        fork_pr_check_policy=if tab == "settings" {
+          @repository.fork_pr_check_policy(pool, actor, scope.repo)
+        } else {
+          "disabled"
+        },
         @web_context.request_form_token(req, "pipelines:settings"),
         if tab == "events" {
           @runtime.list_trigger_events(pool, actor, scope.repo)
@@ -417,6 +422,15 @@ pub let pipeline_pages_module : @moonback.Module = Module(ctx => {
       scope.repo,
       form.get("push_enabled") == Some("1"),
     )
+    if form.get("fork_pr_check_policy") is Some(policy) {
+      @repository.set_fork_pr_check_policy(
+        pool,
+        root,
+        actor,
+        scope.repo,
+        policy,
+      )
+    }
     res.send_void(
       status=303,
       headers=@web_context.private_page_headers(

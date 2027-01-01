@@ -50,6 +50,14 @@ pub async fn effective_ssh_endpoint(@database.Database, SshAddressConfig) -> Ssh
 
 pub async fn enqueue_repository(@database.Database, String, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, String, String, addresses? : SshAddressConfig, write_token? : String) -> @moonhub_domain.RepoId
 
+pub async fn fork_pr_check_policy(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> String
+
+pub async fn fork_pr_check_policy_by_id(@database.Database, @ids.Id[@ids.RepositoryTag]) -> String
+
+pub async fn fork_repository(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String) -> RepositoryScope
+
+pub async fn fork_source_repository_id(@database.Database, @ids.Id[@ids.RepositoryTag]) -> @ids.Id[@ids.RepositoryTag]?
+
 pub async fn initialize_mirror_host(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, MirrorConfig, write_token? : String) -> Unit
 
 pub async fn initialize_namespace_ssh_import(@database.Database, String, @moonhub_domain.CurrentUser, @identity.TeamSummary) -> Unit
@@ -124,6 +132,8 @@ pub async fn repository_read_lock(String, @moonhub_domain.RepoId) -> @filelock.F
 
 pub async fn repository_reader_lock(String, @ids.Id[@ids.RepositoryTag]) -> @filelock.FileLock
 
+pub async fn repository_repo_id(@database.Database, @ids.Id[@ids.RepositoryTag]) -> @moonhub_domain.RepoId?
+
 pub async fn repository_scope(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> RepositoryScope
 
 pub async fn repository_scope_tx(@database.DbTransaction, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, operation? : RepoOperation) -> RepositoryScope
@@ -170,6 +180,8 @@ pub async fn save_ssh_endpoint(@database.Database, @moonhub_domain.CurrentUser, 
 
 pub async fn scan_namespace_ssh_import_host(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, MirrorConfig) -> NamespacePendingHostCheck
 
+pub async fn set_fork_pr_check_policy(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String) -> Unit
+
 pub async fn set_namespace_ssh_import_enabled(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Bool) -> Unit
 
 pub async fn set_pipeline_push_enabled(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Bool) -> Unit
@@ -202,9 +214,11 @@ pub async fn try_repository_write_lock(String, @moonhub_domain.RepoId) -> @filel
 
 pub async fn upsert_repository_collaborator(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, String) -> RepositoryCollaborator
 
+pub fn valid_fork_pr_check_policy(String) -> Bool
+
 pub async fn visible_repositories(@database.Database, @moonhub_domain.CurrentUser?) -> Array[@moonhub_domain.RepoId]
 
-pub async fn with_pull_publication(@database.Database, RepositoryScope, String, Int64, String, @gitops.Revision?, initial? : Bool, retain_range? : Bool, async (@database.DbTransaction) -> Unit) -> Unit
+pub async fn with_pull_publication(@database.Database, RepositoryScope, String, Int64, String, @gitops.Revision?, initial? : Bool, retain_range? : Bool, verify_source_head? : Bool, async (@database.DbTransaction) -> Unit) -> Unit
 
 pub async fn[A] with_repository_write(@database.Database, String, @moonhub_domain.CurrentUser, RepositoryScope, async (RepositoryScope, String) -> A) -> A
 

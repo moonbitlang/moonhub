@@ -321,6 +321,7 @@ pub fn JobPermissions::intersect(Self, Self) -> Self
 pub fn JobPermissions::requires_dependencies(Self, Array[StepKind]) -> Bool
 pub fn JobPermissions::script_backend(Self, Array[StepPlan], DependencyAccess, containers~ : @actions.ContainerPlan?, reports~ : Bool, outputs~ : Map[String, String]) -> ScriptBackend
 pub fn JobPermissions::supported_by(Self, Array[String], Array[StepPlan], DependencyAccess, containers~ : @actions.ContainerPlan?, reports~ : Bool, outputs~ : Map[String, String]) -> Bool
+pub fn JobPermissions::untrusted_fork_read_only(Self) -> Self
 pub impl @json.FromJson for JobPermissions
 
 #derive(@debug.Debug, @json.FromJson, @json.ToJson)

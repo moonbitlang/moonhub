@@ -527,6 +527,9 @@ pub(all) struct MergeRequest {
   created_at : String
   source : String
   target : String
+  source_repository_id : @domain.RepositoryId?
+  source_repository_owner : String
+  source_repository_name : String
   draft : Bool
   status : String
   range_activity_id : Int64
@@ -560,6 +563,8 @@ let merge_request_select : String =
   #|  u.name_key AS author_name_key,
   #|  COALESCE(assignee.display_name, '') AS assignee,
   #|  COALESCE(assignee.name_key, '') AS assignee_name_key,
+  #|  COALESCE(sn.name_key, '') AS source_repository_owner,
+  #|  COALESCE(sr.name, '') AS source_repository_name,
   #|  COALESCE(m.merged_sha, '') AS merged_commit,
   #|  COALESCE(j.status, '') AS job_status,
   #|  COALESCE(j.last_error, '') AS job_error,
@@ -574,6 +579,8 @@ let merge_request_select : String =
   #|FROM merge_request AS m
   #|JOIN "user" AS u ON u.id = m.author_id
   #|LEFT JOIN "user" AS assignee ON assignee.id = m.assignee_id
+  #|LEFT JOIN repository AS sr ON sr.id = m.source_repository_id
+  #|LEFT JOIN namespace AS sn ON sn.id = sr.namespace_id
   #|LEFT JOIN merge_job AS j ON j.merge_request_id = m.id
   $|\{merge_actor_join}
 
@@ -594,6 +601,11 @@ fn MergeRequest::from_row(row : @pgclient.Row) -> MergeRequest raise {
     created_at: row.get_name("created_at"),
     source: row.get_name("source_branch"),
     target: row.get_name("target_branch"),
+    source_repository_id: (row.get_name("source_repository_id") : Int64?).map(
+      @ids.Id::new,
+    ),
+    source_repository_owner: row.get_name("source_repository_owner"),
+    source_repository_name: row.get_name("source_repository_name"),
     draft: row.get_name("draft"),
     status: row.get_name("status"),
     range_activity_id: row.get_name("range_activity_id"),

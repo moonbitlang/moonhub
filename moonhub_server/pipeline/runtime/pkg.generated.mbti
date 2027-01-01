@@ -39,7 +39,7 @@ pub async fn get_package_version(@database.Database, @moonhub_domain.CurrentUser
 
 pub async fn get_run(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag]) -> @hackwaly/moonhub_server/database/runtime.Run
 
-pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64) -> @hackwaly/moonhub_server/database/runtime.Run
+pub async fn insert_run_snapshot(@database.DbTransaction, RunSnapshotRequest, now? : Int64, untrusted_fork? : Bool) -> @hackwaly/moonhub_server/database/runtime.Run
 
 pub async fn inspect_repository_retention(@database.Database, @repository.RepositoryScope, String, RetentionPolicy, now_utc? : String, archive_limit? : Int64) -> RetentionUsage
 

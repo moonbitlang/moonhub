@@ -82,6 +82,31 @@ fn change_pull_ref(
 }
 
 ///|
+pub async fn fetch_fork_branch(
+  target_git_dir : String,
+  fork_git_dir : String,
+  source_branch : String,
+) -> String {
+  let expected_sha = branch_sha(fork_git_dir, source_branch)
+  ignore(
+    merge_git(target_git_dir, [
+      "fetch",
+      "--no-tags",
+      fork_git_dir,
+      "refs/heads/\{source_branch}",
+    ]),
+  )
+  let fetched = merge_git(target_git_dir, [
+    "rev-parse", "--verify", "FETCH_HEAD^{commit}",
+  ])
+  let sha = fetched.trim().to_owned()
+  guard sha == expected_sha && valid_commit_sha(sha) else {
+    raise Failure(message="fetched fork commit did not match fork branch head")
+  }
+  sha
+}
+
+///|
 // Publish the four movable refs and protect the previous objects in one Git
 // transaction. Archive pins are shared and only the archive audit removes them.
 pub async fn publish_pull_comparison(
@@ -93,6 +118,7 @@ pub async fn publish_pull_comparison(
   before : PullRefs,
   after : PullRefs,
   retain_range~ : Bool,
+  verify_source_head~ : Bool = true,
 ) -> Unit {
   let commands = StringBuilder()
   commands.write_string("start\n")
@@ -105,9 +131,15 @@ pub async fn publish_pull_comparison(
       after.tree == r.merge_tree else {
       raise Failure(message="invalid comparison object")
     }
-    commands.write_string(
-      "verify refs/heads/\{source} \{r.source_sha}\nverify refs/heads/\{r.target_branch} \{r.target_sha}\n",
-    )
+    if verify_source_head {
+      commands.write_string(
+        "verify refs/heads/\{source} \{r.source_sha}\nverify refs/heads/\{r.target_branch} \{r.target_sha}\n",
+      )
+    } else {
+      commands.write_string(
+        "verify refs/heads/\{r.target_branch} \{r.target_sha}\n",
+      )
+    }
     if retain_range {
       append_archive_pins(git_dir, commands, [
         r.source_sha,
