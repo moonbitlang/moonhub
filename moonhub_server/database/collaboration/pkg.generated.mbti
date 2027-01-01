@@ -56,6 +56,8 @@ pub async fn carry_forward_equivalent_approvals(@database.DbTransaction, Int64) 
 
 pub async fn check_acceptance_reports(@database.Database, Int64, String, String, String, String, Bool) -> Array[CheckAcceptanceRow]
 
+pub async fn check_deployment_links(@database.Database, Int64, String, String, String, String, Bool) -> Array[CheckDeploymentLinkRow]
+
 pub async fn check_generation(@database.DbTransaction, Int64) -> Int64
 
 pub async fn check_reports(@database.Database, Int64, String, String, String, String, Bool) -> Array[CheckReportRow]
@@ -531,6 +533,16 @@ pub struct CheckAcceptanceRow {
   summary_status : String
   payload_json : String
   created_at : String
+}
+
+pub struct CheckDeploymentLinkRow {
+  environment : String
+  url : String
+  state : String
+  job_id : @ids.Id[@ids.JobTag]
+  job_key : String
+  run_number : @ids.Id[@ids.RunNumberTag]
+  candidate_sha : String
 }
 
 pub struct CheckReportRow {

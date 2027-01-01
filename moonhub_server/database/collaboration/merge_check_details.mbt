@@ -382,3 +382,74 @@ pub async fn available_evidence_runs(
   .query_all(sql, params=[artifact_ids, repository_id.0])
   .map(row => (row.get_name("id"), row.get_name("run_id")))
 }
+
+///|
+pub struct CheckDeploymentLinkRow {
+  environment : String
+  url : String
+  state : String
+  job_id : @ids.JobId
+  job_key : String
+  run_number : @ids.RunNumber
+  candidate_sha : String
+}
+
+///|
+/// Load generic candidate-bound deployment URLs recorded on the current
+/// merge-check runs for one MR comparison revision (RFC 0002 Interface 3).
+pub async fn check_deployment_links(
+  client : @database.Database,
+  merge_id : Int64,
+  head : String,
+  tip : String,
+  target : String,
+  base : String,
+  use_rules : Bool,
+) -> Array[CheckDeploymentLinkRow] {
+  let sql =
+    // language = SQL
+    #|WITH request AS (
+    #|  SELECT id, check_generation, $6::boolean AS live
+    #|  FROM merge_request WHERE id=$1
+    #|), selected AS (
+    #|  SELECT id FROM merge_check
+    #|  WHERE merge_request_id=$1 AND active AND head_sha=$2 AND target_sha=$3 AND target_branch=$4 AND merge_base_sha=$5
+    #|    AND generation=(SELECT check_generation FROM request WHERE live)
+    #|  UNION ALL
+    #|  SELECT max(id) FROM merge_check
+    #|  WHERE merge_request_id=$1 AND head_sha=$2 AND target_sha=$3 AND target_branch=$4 AND merge_base_sha=$5
+    #|    AND NOT (SELECT live FROM request)
+    #|  GROUP BY workflow_path
+    #|)
+    #|SELECT
+    #|  dep.name AS environment,
+    #|  dep.url,
+    #|  dep.state,
+    #|  j.id AS job_id,
+    #|  j.job_key,
+    #|  r.number AS run_number,
+    #|  c.candidate_sha
+    #|FROM selected s
+    #|JOIN merge_check_result c ON c.id = s.id
+    #|JOIN merge_request m ON m.id = c.merge_request_id
+    #|JOIN pipeline_current_run r ON (r.merge_check_id = c.id OR COALESCE(r.public_run_id, r.id) = c.head_run_id)
+    #|  AND r.number = c.run_number
+    #|  AND r.workflow_path = c.workflow_path
+    #|  AND r.commit_sha = c.candidate_sha
+    #|  AND r.repository_id = m.repository_id
+    #|JOIN pipeline_job j ON j.run_id = r.id
+    #|JOIN pipeline_job_deployment dep ON dep.job_id = j.id
+    #|WHERE dep.url <> ''
+    #|ORDER BY dep.name, j.ordinal, j.id
+  client
+  .query_all(sql, params=[merge_id, head, tip, target, base, use_rules])
+  .map(row => {
+    environment: row.get_name("environment"),
+    url: row.get_name("url"),
+    state: row.get_name("state"),
+    job_id: @ids.Id::new(row.get_name("job_id")),
+    job_key: row.get_name("job_key"),
+    run_number: @ids.Id::new(row.get_name("run_number")),
+    candidate_sha: row.get_name("candidate_sha"),
+  })
+}

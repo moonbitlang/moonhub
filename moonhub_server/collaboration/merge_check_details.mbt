@@ -467,3 +467,68 @@ pub async fn merge_check_acceptance_reports(
   }
   out
 }
+
+///|
+pub struct MergeDeploymentLink {
+  environment : String
+  url : String
+  state : String
+  job_id : Int64
+  job_key : String
+  run_number : Int64
+  candidate_sha : String
+}
+
+///|
+/// Return generic HTTPS deployment links strictly bound to the MR's current
+/// comparison revision, check generation, and candidate SHA (RFC 0002).
+pub async fn merge_check_deployment_links(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+  comparison : MergeRevision,
+) -> Array[MergeDeploymentLink] {
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  let use_rules = mr.head_sha == Some(comparison.source_sha) &&
+    mr.target_sha == Some(comparison.target_sha) &&
+    mr.target == comparison.target_branch &&
+    mr.merge_base_sha == Some(comparison.base_sha) &&
+    mr.status == "open" &&
+    !mr.draft
+  @store.check_deployment_links(
+    pool,
+    mr.id,
+    comparison.source_sha,
+    comparison.target_sha,
+    comparison.target_branch,
+    comparison.base_sha,
+    use_rules,
+  )
+  .filter(row => row.url.has_prefix("https://"))
+  .map(row => {
+    environment: row.environment,
+    url: row.url,
+    state: row.state,
+    job_id: row.job_id.0,
+    job_key: row.job_key,
+    run_number: row.run_number.0,
+    candidate_sha: row.candidate_sha,
+  })
+}
+
+///|
+pub async fn current_merge_check_deployment_links(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  mr : MergeRequest,
+) -> Array[MergeDeploymentLink] {
+  guard mr.head_sha is Some(_) &&
+    mr.target_sha is Some(_) &&
+    mr.merge_base_sha is Some(_) else {
+    return []
+  }
+  let comparison = current_comparison(mr) catch { _ => return [] }
+  merge_check_deployment_links(pool, scope, mr, comparison)
+}

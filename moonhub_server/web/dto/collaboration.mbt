@@ -114,6 +114,7 @@ pub fn merge_checks_response(
   checks : Array[@collaboration.MergeCheck],
   readiness : @collaboration.MergeReadiness,
   annotations~ : Array[@collaboration.MergeCheckAnnotation] = [],
+  deployments~ : Array[@collaboration.MergeDeploymentLink] = [],
 ) -> @v1.MergeChecksResponse raise {
   let mapped = annotations.map(item => @v1.MergeCheckAnnotationItem::{
     workflow: item.workflow,
@@ -129,6 +130,15 @@ pub fn merge_checks_response(
     level: item.severity,
     title: item.title,
     message: item.message,
+  })
+  let mapped_deployments = deployments.map(item => @v1.MergeDeploymentLink::{
+    environment: item.environment,
+    url: item.url,
+    state: item.state,
+    job_id: @v1.ResourceId::new(item.job_id),
+    job_key: item.job_key,
+    run_number: @v1.RunNumber::new(item.run_number),
+    candidate_sha: @v1.CommitId::parse(item.candidate_sha),
   })
   {
     head: {
@@ -146,6 +156,11 @@ pub fn merge_checks_response(
       None
     } else {
       Some(mapped)
+    },
+    deployments: if mapped_deployments.is_empty() {
+      None
+    } else {
+      Some(mapped_deployments)
     },
   }
 }

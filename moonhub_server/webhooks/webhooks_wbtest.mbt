@@ -590,7 +590,7 @@ test "subscription order is canonical and duplicate choices collapse" {
   assert_eq(events.map(e => e.name()).join(" "), "push review ping")
   assert_eq(
     event_kinds.map(e => e.name()).join(" "),
-    "push issue merge_request merge_group review workflow_run ping",
+    "push issue merge_request merge_group review workflow_run check_run deployment_status team_membership ping",
   )
 }
 

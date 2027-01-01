@@ -626,3 +626,228 @@ async test "repository members cannot manage secrets and revoked provider grants
     }
   })
 }
+
+///|
+async test "org-level shared secrets support fallback, repo override precedence, shadowing, and MR check isolation" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    assert_true(@identity.create_team(pool, alice, "acme-sec", "Acme Sec"))
+    let org = @identity.get_team_by_name_key(pool, "acme-sec").unwrap()
+    let org_repo : @domain.RepoId = { owner: "acme-sec", name: "app", }
+    @repository.create_managed_repository(
+      pool, root, org_repo, "private", false,
+    )
+    let workflow =
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  build:
+      #|    runs-on: [self-hosted, linux]
+      #|    steps:
+      #|      - id: check
+      #|        env:
+      #|          ORG_VAR: ${{ secrets.ORG_ONLY }}
+      #|          SHARED_VAR: ${{ secrets.SHARED_KEY }}
+      #|        run: printf '%s:%s' "$ORG_VAR" "$SHARED_VAR"
+    let sha = @test_support.workflow_commit(org_repo.git_dir(root), workflow)
+    ignore(
+      @gitops.merge_git(org_repo.git_dir(root), [
+        "update-ref", "refs/heads/master", sha,
+      ]),
+    )
+    // Save org-level secrets
+    ignore(
+      @runtime.save_team_secret(pool, alice, org, "ORG_ONLY", "from-org", 0L),
+    )
+    ignore(
+      @runtime.save_team_secret(
+        pool, alice, org, "SHARED_KEY", "from-org-shared", 0L,
+      ),
+    )
+    ignore(
+      @runtime.save_team_secret(
+        pool, alice, org, "BRANCH_GUARDED", "org-fallback", 0L,
+      ),
+    )
+    // Override SHARED_KEY at repository level on pipeline branch
+    let scope = @repository.repository_scope(pool, alice, org_repo)
+    ignore(
+      @runtime.save_secret(
+        pool,
+        root,
+        alice,
+        scope,
+        "SHARED_KEY",
+        Some("from-repo-override"),
+        "pipeline",
+        ".github/workflows/build.yml",
+        0L,
+      ),
+    )
+    // Define a branch-restricted repo secret on master; must shadow org secret on pipeline
+    ignore(
+      @runtime.save_secret(
+        pool,
+        root,
+        alice,
+        scope,
+        "BRANCH_GUARDED",
+        Some("repo-master-only"),
+        "master",
+        ".github/workflows/build.yml",
+        0L,
+      ),
+    )
+    // Verify trusted dispatch delivers org fallback + repo override
+    let run = create_run(
+      pool, root, alice, org_repo, "pipeline", ".github/workflows/build.yml",
+    )
+    let coordinator = test_services(pool)
+    ignore(
+      coordinator.runtime.create_provider(
+        admin,
+        "org-secrets",
+        provider_secret,
+        ["self-hosted", "linux"],
+        [org_repo],
+      ),
+    )
+    let assigned = coordinator.runtime
+      .claim(provider_secret, claim_request())
+      .unwrap()
+    let attempt_id = @runtime.parse_attempt_id(assigned.attempt_id)
+    let request : @protocol.SecretRequest = {
+      version: 1,
+      execution_id: "c".repeat(32),
+      step_id: "check",
+    }
+    ignore(
+      coordinator.runtime.start(
+        attempt_id,
+        attempt_secret,
+        1,
+        execution_id=request.execution_id,
+      ),
+    )
+    ignore(
+      coordinator.runtime.update_step(attempt_id, attempt_secret, {
+        version: 1,
+        step_id: "check",
+        report: Running,
+      }),
+    )
+    let delivered = coordinator.runtime.step_secrets(
+      attempt_id, attempt_secret, request,
+    )
+    assert_eq(delivered.env.get("ORG_VAR"), Some("from-org"))
+    assert_eq(delivered.env.get("SHARED_VAR"), Some("from-repo-override"))
+    // Verify repo-policy shadowing prevents org fallback on disallowed branch
+    let guarded_workflow =
+      #|on: workflow_dispatch
+      #|jobs:
+      #|  build:
+      #|    runs-on: [self-hosted, linux]
+      #|    steps:
+      #|      - id: check
+      #|        env:
+      #|          GUARDED: ${{ secrets.BRANCH_GUARDED }}
+      #|        run: echo "$GUARDED"
+    ignore(
+      @test_support.workflow_commit(org_repo.git_dir(root), guarded_workflow),
+    )
+    try
+      ignore(
+        create_run(
+          pool, root, alice, org_repo, "pipeline", ".github/workflows/build.yml",
+        ),
+      )
+    catch {
+      @domain.BadRequest(_) | @domain.Forbidden(_) => ()
+      err => raise err
+    } noraise {
+      _ =>
+        fail("repo-restricted secret fell back to org secret on wrong branch")
+    }
+    // Verify untrusted pull_request, merge_group, and tag push events are strictly denied org secrets
+    let pr_repo : @database.EventRepository = { full_name: "acme-sec/app", }
+    for
+      trigger in (
+        [
+          PullRequest(@runtime.WorkflowEventId::new(1L), {
+            action: "opened",
+            number: 1.0,
+            reference: "refs/pull/1/merge",
+            repository: pr_repo,
+            pull_request: {
+              id: 1.0,
+              number: 1.0,
+              title: "Untrusted PR",
+              body: "",
+              draft: false,
+              merged: false,
+              state: "open",
+              head: {
+                sha: run.commit_sha,
+                reference: "feature",
+                repo: pr_repo,
+              },
+              base: { sha: run.commit_sha, reference: "master", repo: pr_repo, },
+            },
+          }),
+          MergeGroup(@runtime.MergeGroupId::new(1L), {
+            action: "checks_requested",
+            reference: "refs/heads/mq",
+            merge_group: {
+              head_sha: run.commit_sha,
+              head_ref: "refs/heads/mq",
+              base_sha: run.commit_sha,
+              base_ref: "refs/heads/master",
+            },
+            repository: {
+              id: run.repository_id.0.to_string(),
+              full_name: "acme-sec/app",
+            },
+            sender: {
+              login: "alice",
+              username: "alice",
+              id: alice.id.0.to_string(),
+            },
+            schema_version: Some(1),
+            event: Some("merge_group"),
+            occurred_at: None,
+          }),
+          Push(@runtime.RefEventId::new(1L), {
+            reference: "refs/tags/untrusted",
+            before: "0".repeat(40),
+            after: run.commit_sha,
+          }),
+        ] : Array[@runtime.RunTrigger]) {
+      try
+        pool.with_transaction(tx => {
+          ignore(
+            @runtime.insert_run_snapshot(
+              tx,
+              Initial(trigger, {
+                repository_id: run.repository_id,
+                actor_id: alice.id,
+                workflow_path: run.workflow_path,
+                workflow_name: run.workflow_name,
+                branch: "pipeline",
+                sha: run.commit_sha,
+                pin: "refs/moonhub/pipelines/org-rejected",
+                source: run.workflow_source,
+                definition: run.definition,
+                repository: "acme-sec/app",
+              }),
+            ),
+          )
+        })
+      catch {
+        @domain.BadRequest(_) | @domain.Forbidden(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("untrusted trigger accessed org-level secret")
+      }
+    }
+  })
+}

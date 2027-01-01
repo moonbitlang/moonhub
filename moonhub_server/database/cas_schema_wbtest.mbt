@@ -1,5 +1,21 @@
 ///|
-async test "schema 96 installs oauth-sso/acceptance-report/queue-batch/rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..95 cleanly" {
+async test "schema 97 installs meta-infra/oauth-sso/acceptance-report/queue-batch/rebase-approval/collaborators/Xet/CAS tables and upgrades schemas 89..96 cleanly" {
+  let drop_meta_infra_sql =
+    // language = SQL
+    #|DROP TRIGGER IF EXISTS webhook_team_membership_change ON team_member;
+    #|DROP TRIGGER IF EXISTS webhook_deployment_status_change ON pipeline_job_deployment;
+    #|DROP TRIGGER IF EXISTS webhook_check_run_change ON pipeline_check_run;
+    #|DROP TRIGGER IF EXISTS webhook_event_team_fanout ON webhook_event;
+    #|DROP TRIGGER IF EXISTS team_webhook_event_deliveries ON team_webhook_event;
+    #|DROP FUNCTION IF EXISTS mh_webhook_team_membership();
+    #|DROP FUNCTION IF EXISTS mh_webhook_deployment_status();
+    #|DROP FUNCTION IF EXISTS mh_webhook_check_run();
+    #|DROP FUNCTION IF EXISTS mh_repo_event_to_team_webhook();
+    #|DROP FUNCTION IF EXISTS mh_team_webhook_event_deliveries();
+    #|DROP TABLE team_webhook_delivery;
+    #|DROP TABLE team_webhook_event;
+    #|DROP TABLE team_webhook;
+    #|DROP TABLE team_secret;
   let drop_oauth_sso_sql =
     // language = SQL
     #|DROP TABLE oauth_authorization_code;
@@ -44,34 +60,43 @@ async test "schema 96 installs oauth-sso/acceptance-report/queue-batch/rebase-ap
     #|DROP TABLE cas_upload_session;
     #|DROP TABLE repo_lfs_object;
     #|DROP TABLE cas_object;
-  let downgrade_95_sql = drop_oauth_sso_sql +
+  let downgrade_96_sql = drop_meta_infra_sql +
+    "UPDATE moonhub_schema SET version = 96;"
+  let downgrade_95_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     "UPDATE moonhub_schema SET version = 95;"
-  let downgrade_94_sql = drop_oauth_sso_sql +
+  let downgrade_94_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     drop_acceptance_sql +
     "UPDATE moonhub_schema SET version = 94;"
-  let downgrade_93_sql = drop_oauth_sso_sql +
+  let downgrade_93_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     drop_acceptance_sql +
     drop_queue_batch_sql +
     "UPDATE moonhub_schema SET version = 93;"
-  let downgrade_92_sql = drop_oauth_sso_sql +
+  let downgrade_92_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     "UPDATE moonhub_schema SET version = 92;"
-  let downgrade_91_sql = drop_oauth_sso_sql +
+  let downgrade_91_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     restore_view_sql +
     "UPDATE moonhub_schema SET version = 91;"
-  let downgrade_90_sql = drop_oauth_sso_sql +
+  let downgrade_90_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
     restore_view_sql +
     drop_xet_sql +
     "UPDATE moonhub_schema SET version = 90;"
-  let downgrade_89_sql = drop_oauth_sso_sql +
+  let downgrade_89_sql = drop_meta_infra_sql +
+    drop_oauth_sso_sql +
     drop_acceptance_sql +
     drop_queue_batch_sql +
     drop_rebase_sql +
@@ -95,8 +120,8 @@ async test "schema 96 installs oauth-sso/acceptance-report/queue-batch/rebase-ap
     }
     for
       downgrade in [
-        downgrade_95_sql, downgrade_94_sql, downgrade_93_sql, downgrade_92_sql, downgrade_91_sql,
-        downgrade_90_sql, downgrade_89_sql,
+        downgrade_96_sql, downgrade_95_sql, downgrade_94_sql, downgrade_93_sql, downgrade_92_sql,
+        downgrade_91_sql, downgrade_90_sql, downgrade_89_sql,
       ] {
       pool.batch_execute(downgrade)
       initialize_db(pool)

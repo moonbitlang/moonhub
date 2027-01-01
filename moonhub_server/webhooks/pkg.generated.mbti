@@ -5,12 +5,17 @@ import {
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/database",
+  "hackwaly/moonhub_server/database/identity",
   "hackwaly/moonhub_server/repository",
   "moonbitlang/async",
 }
 
 // Values
+pub async fn create_org_hook(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, String, String, Array[@hackwaly/moonhub_server/database/webhooks.Event], Bool, Policy) -> @hackwaly/moonhub_server/database/webhooks.Hook
+
 pub async fn delete_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Unit
+
+pub async fn delete_org_hook(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Int64, Int64) -> Unit
 
 pub async fn deliver_next(@database.Database, Policy) -> Bool
 
@@ -23,6 +28,10 @@ pub let event_kinds : Array[@hackwaly/moonhub_server/database/webhooks.Event]
 pub async fn get_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> @hackwaly/moonhub_server/database/webhooks.Hook
 
 pub async fn list_hooks(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> Array[@hackwaly/moonhub_server/database/webhooks.Hook]
+
+pub async fn list_org_deliveries(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Int64) -> Array[@hackwaly/moonhub_server/database/webhooks.Delivery]
+
+pub async fn list_org_hooks(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/webhooks.Hook]
 
 pub fn parse_events(Array[String]) -> Array[@hackwaly/moonhub_server/database/webhooks.Event] raise
 

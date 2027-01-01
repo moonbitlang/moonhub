@@ -2,6 +2,20 @@
 async test "schema 89 installs moonhub-cli client and upgrades schema 88 cleanly" {
   let downgrade_sql =
     // language = SQL
+    #|DROP TRIGGER IF EXISTS webhook_team_membership_change ON team_member;
+    #|DROP TRIGGER IF EXISTS webhook_deployment_status_change ON pipeline_job_deployment;
+    #|DROP TRIGGER IF EXISTS webhook_check_run_change ON pipeline_check_run;
+    #|DROP TRIGGER IF EXISTS webhook_event_team_fanout ON webhook_event;
+    #|DROP TRIGGER IF EXISTS team_webhook_event_deliveries ON team_webhook_event;
+    #|DROP FUNCTION IF EXISTS mh_webhook_team_membership();
+    #|DROP FUNCTION IF EXISTS mh_webhook_deployment_status();
+    #|DROP FUNCTION IF EXISTS mh_webhook_check_run();
+    #|DROP FUNCTION IF EXISTS mh_repo_event_to_team_webhook();
+    #|DROP FUNCTION IF EXISTS mh_team_webhook_event_deliveries();
+    #|DROP TABLE team_webhook_delivery;
+    #|DROP TABLE team_webhook_event;
+    #|DROP TABLE team_webhook;
+    #|DROP TABLE team_secret;
     #|DROP TABLE oauth_authorization_code;
     #|ALTER TABLE "access_token" DROP COLUMN oauth_scopes;
     #|ALTER TABLE "access_token" DROP CONSTRAINT IF EXISTS access_token_permission_check;

@@ -925,7 +925,16 @@ async fn invoke_tool(
       let annotations = @collaboration.current_merge_check_annotations(
         pool, scope, mr,
       )
-      @dto.merge_checks_response(mr, checks, readiness, annotations~)
+      let deployments = @collaboration.current_merge_check_deployment_links(
+        pool, scope, mr,
+      )
+      @dto.merge_checks_response(
+        mr,
+        checks,
+        readiness,
+        annotations~,
+        deployments~,
+      )
     }
     GetMergeRequestStack(id) => {
       let mr = @collaboration.require_merge_request(pool, scope, id.0)

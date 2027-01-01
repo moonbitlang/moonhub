@@ -93,6 +93,20 @@ pub(all) struct MergeCheck {
 }
 
 ///|
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct MergeDeploymentLink {
+  environment : String
+  url : String
+  state : String
+  job_id : ResourceId
+  job_key : String
+  run_number : RunNumber
+  candidate_sha : CommitId
+}
+
+///|
 #derive(ToJson, FromJson)
 pub(all) struct MergeChecksResponse {
   head : MergeBranch
@@ -101,4 +115,5 @@ pub(all) struct MergeChecksResponse {
   checks : Array[MergeCheck]
   merge_readiness : MergeReadiness
   annotations : Array[MergeCheckAnnotationItem]?
+  deployments : Array[MergeDeploymentLink]?
 }
