@@ -90,6 +90,8 @@ pub async fn comparison_work(@database.Database, @ids.Id[@ids.RepositoryTag]) ->
 
 pub async fn complete_cleanup(@database.Database, Int64) -> Int32
 
+pub async fn complete_review_request(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
 pub async fn conflicting_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> Unit?
 
 pub async fn conversation(@database.Database, Int64, Int64, Int64, String, Bool) -> Array[Activity]

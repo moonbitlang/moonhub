@@ -157,6 +157,22 @@ pub async fn open_merge_for_review_management(
 }
 
 ///|
+pub async fn complete_review_request(
+  tx : @database.DbTransaction,
+  merge_id : Int64,
+  reviewer : @domain.UserId,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE merge_review_request
+    #|SET pending = FALSE
+    #|WHERE merge_request_id = $1
+    #|  AND user_id = $2
+    #|  AND pending = TRUE
+  tx.execute(sql, params=[merge_id, reviewer.0])
+}
+
+///|
 pub async fn remove_review_request(
   tx : @database.DbTransaction,
   merge_id : Int64,

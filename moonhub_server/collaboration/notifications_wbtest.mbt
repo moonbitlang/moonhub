@@ -419,3 +419,59 @@ async test "removing a reviewer stops push reactivation and preserves submitted 
     remove_merge_review_request(pool, alice, scope, latest, admin.id)
   })
 }
+
+///|
+async test "formal comment review completes review request without approving or blocking while conversation comments leave it pending" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let git_dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(git_dir, "master")
+    ignore(
+      @test_support.merge_test_commit(
+        git_dir, "comment-review-req", base, "first\n",
+      ),
+    )
+    let mr = create_merge_request(
+      pool, scope, git_dir, alice, "Formal comment review", "", "comment-review-req",
+      "master", false,
+    )
+    request_merge_review(pool, alice, scope, mr, admin.id)
+    assert_eq(review_requests(pool, alice, scope, mr).length(), 1)
+    assert_true(review_requests(pool, alice, scope, mr)[0].pending)
+    assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
+
+    // Ordinary discussion comment keeps the review request pending.
+    submit_merge_comment(pool, admin, mr, "Quick question on the timeline")
+    assert_true(review_requests(pool, alice, scope, mr)[0].pending)
+    assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
+
+    // Formal Comment review completes the review request without counting as approval or changes requested.
+    submit_merge_review(
+      pool,
+      scope,
+      git_dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Comment("Reviewed with non-blocking feedback"),
+    )
+    let after_formal = review_requests(pool, alice, scope, mr)
+    assert_eq(after_formal.length(), 1)
+    assert_false(after_formal[0].pending)
+    assert_true(inbox_items(pool, admin, "reviews", 1L).is_empty())
+    let (approvals, changes_requested) = merge_review_counts(pool, scope, mr)
+    assert_eq(approvals, 0L)
+    assert_eq(changes_requested, 0L)
+
+    // Author can re-request review after the formal Comment review completed it.
+    request_merge_review(pool, alice, scope, mr, admin.id)
+    let rerequested = review_requests(pool, alice, scope, mr)
+    assert_eq(rerequested.length(), 1)
+    assert_true(rerequested[0].pending)
+    assert_eq(rerequested[0].request_round.0, 2L)
+    assert_eq(inbox_items(pool, admin, "reviews", 1L).length(), 1)
+  })
+}
