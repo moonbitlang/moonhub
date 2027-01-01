@@ -30,6 +30,7 @@ async fn with_artifact_http(
   workflow~ : String = artifact_http_workflow,
   inputs~ : Map[String, Json] = Map([]),
   variables~ : Map[String, String] = Map([]),
+  blob_module~ : @moonback.Module = artifact_blob_module,
 ) -> Unit {
   @test_support.with_repository_test_data((pool, root) => {
     let repo : @domain.RepoId = { owner: "alice", name: "demo", }
@@ -137,7 +138,7 @@ async fn with_artifact_http(
           App(
             Module(child => {
               child.use_(dependencies)
-              child.use_(artifact_blob_module)
+              child.use_(blob_module)
             }),
           ),
         )
@@ -726,4 +727,88 @@ async test "artifact upload rejects an expired attempt with an otherwise valid c
     assert_eq(client.put(path, b"y").code, 401)
     assert_true(client.read_all().json() is { "code": "unauthenticated", .. })
   })
+}
+
+///|
+async test "artifact blob GET returns 401 and 503 instead of 500 on queued revocation or capacity timeout" {
+  let transfers = @async.Semaphore(1)
+  with_artifact_http(
+    blob_module=artifact_blob_module_with(transfers~, transfer_timeout_ms=100),
+    (port, c, pool, _, a, lease) => {
+      let id = @runtime.parse_attempt_id(a.attempt_id)
+      let execution = "e".repeat(32)
+      ignore(c.runtime.start(id, lease, 1, execution_id=execution))
+      let origin = "http://127.0.0.1:\{port}"
+      let grant = c.results.artifact_runtime(id, lease, {
+        version: 1,
+        execution_id: execution,
+        origin,
+      })
+      let created = c.results.cache_rpc(grant.token, "CreateCacheEntry", {
+        "key": "blob-get-race",
+        "version": "v1",
+      })
+      guard created is { "signed_upload_url": String(upload_url), .. } else {
+        fail("missing cache upload url")
+      }
+      let client = @http.Client(origin)
+      defer client.close()
+      let upload_path = upload_url.strip_prefix(origin).unwrap().to_owned()
+      assert_eq(
+        client.put(upload_path + "&comp=block&blockid=YQ%3D%3D", b"cached").code,
+        201,
+      )
+      ignore(client.read_all())
+      assert_eq(
+        client.put(
+          upload_path + "&comp=blocklist",
+          "<BlockList><Latest>YQ==</Latest></BlockList>",
+        ).code,
+        201,
+      )
+      ignore(client.read_all())
+      assert_true(
+        c.results.cache_rpc(grant.token, "FinalizeCacheEntryUpload", {
+          "key": "blob-get-race",
+          "version": "v1",
+          "size_bytes": "6",
+        })
+        is { "ok": true, .. },
+      )
+      let dl = c.results.cache_rpc(grant.token, "GetCacheEntryDownloadURL", {
+        "key": "blob-get-race",
+        "version": "v1",
+      })
+      guard dl is { "signed_download_url": String(dl_url), .. } else {
+        fail("missing cache download url")
+      }
+      let dl_path = dl_url.strip_prefix(origin).unwrap().to_owned()
+
+      // 1. Saturated transfer semaphore timeout before headers -> 503 + Retry-After, never 500.
+      transfers.acquire()
+      let res503 = client.get(dl_path)
+      assert_eq(res503.code, 503)
+      assert_eq(res503.headers.get("retry-after"), Some("2"))
+      assert_true(client.read_all().json() is { "code": "unavailable", .. })
+
+      // 2. Capability revoked (run cancelled) AFTER artifact_blob() succeeded while waiting on transfers -> 401, never 500.
+      let alice = @identity.active_user_by_name(pool, "alice")
+      let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+      let runs = @runtime.list_runs(pool, alice, repo)
+      @async.with_task_group(group => {
+        let req_task = group.spawn(async fn() -> (Int32, Json) {
+          let c2 = @http.Client(origin)
+          defer c2.close()
+          let response = c2.get(dl_path)
+          (response.code, c2.read_all().json())
+        })
+        @async.sleep(30)
+        c.runtime.cancel_run(alice, repo, runs[0].number)
+        transfers.release()
+        let (code, body) = req_task.wait()
+        assert_eq(code, 401)
+        assert_true(body is { "code": "unauthenticated", .. })
+      })
+    },
+  )
 }
