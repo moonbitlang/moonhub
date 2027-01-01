@@ -95,6 +95,7 @@ struct Store {
   descriptor : Location
   node : String
   helper : String
+  pool : S3BridgePool?
 }
 
 ///|
@@ -117,6 +118,7 @@ pub fn filesystem(root : String) -> Store raise {
     descriptor: Local(FilesystemLocation::{ kind: "fs", root, }),
     node: "node",
     helper: "",
+    pool: None,
   }
 }
 

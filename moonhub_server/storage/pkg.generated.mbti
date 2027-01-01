@@ -2,14 +2,23 @@
 package "hackwaly/moonhub_server/storage"
 
 import {
+  "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
+pub fn close_s3_bridge_pool() -> Unit
+
+pub fn configure_s3_bridge_pool(@async.TaskGroup[Unit], workers? : Int32, max_pending? : Int32, timeout_ms? : Int32) -> Unit
+
 pub fn filesystem(String) -> Store raise
 
 pub fn resolve(String, legacy_root~ : String) -> Store raise
+
+pub fn s3_bridge_pool_reuses() -> Int64
+
+pub fn s3_bridge_pool_spawns() -> Int64
 
 // Errors
 pub suberror StorageError {
