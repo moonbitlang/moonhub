@@ -168,6 +168,19 @@ type CiAnnotation = {
   end_column: number;
 };
 
+const emptyAnnotations: CiAnnotation[] = [];
+const annotationsStorageKey = "moonhub.diff.annotations";
+
+function readAnnotationsPreference(): boolean {
+  try { return localStorage.getItem(annotationsStorageKey) !== "hidden"; }
+  catch { return true; }
+}
+
+function writeAnnotationsPreference(visible: boolean) {
+  try { localStorage.setItem(annotationsStorageKey, visible ? "shown" : "hidden"); }
+  catch { /* Storage can be disabled. */ }
+}
+
 function ciAnnotationMatchesFile(annotation: CiAnnotation, file: File): boolean {
   if (!annotation.file) return false;
   return annotation.file === file.new_path || annotation.file === file.old_path;
@@ -918,11 +931,11 @@ function FileTree({ files, link, jump, progress, ciCounts }: { files: IndexedFil
 // Restored drafts have a directory target and selection but no navigation signal.
 type FileTarget = { id: string; signal?: AbortSignal };
 
-function VirtualFile({ item, loader, initial, unified, wrap, select, threads, annotations, repoUrl, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats }: {
+function VirtualFile({ item, loader, initial, unified, wrap, select, threads, annotations, hasAnnotations, annotationsVisible, onToggleAnnotations, repoUrl, selection, composer, notice, progress, viewed, viewedError, viewport, request, context, setContext, onSettled, jump, link, sourceURL, retryStats }: {
   sourceURL?: string;
   retryStats: (item: IndexedFile) => Promise<void>; item: IndexedFile; loader: Loader; initial?: FileResult; unified: boolean; wrap: boolean;
   select: (result: FileResult, hunk: Hunk, side: "old" | "new", number: number, extend: boolean) => void;
-  threads: Thread[]; annotations: CiAnnotation[]; repoUrl?: string; selection?: Selection; composer?: HTMLDivElement; notice: string;
+  threads: Thread[]; annotations: CiAnnotation[]; hasAnnotations: boolean; annotationsVisible: boolean; onToggleAnnotations: (visible: boolean) => void; repoUrl?: string; selection?: Selection; composer?: HTMLDivElement; notice: string;
   progress: Progress; viewed?: (item: IndexedFile, state: boolean) => Promise<void>; viewedError?: string; viewport: FileViewport; request?: FileTarget;
   context: number; setContext: (context: number) => void;
   onSettled: (id: string, loaded: boolean) => void; jump: (item: IndexedFile) => void; link: string;
@@ -1008,6 +1021,7 @@ function VirtualFile({ item, loader, initial, unified, wrap, select, threads, an
       <button type="button" className="workspace-copy" aria-label={`Copy path ${pathOf(file)}`} onClick={() => { void navigator.clipboard?.writeText(pathOf(file)).then(() => setError("Path copied.")).catch(() => setError("Unable to copy path.")); }}>Copy path</button>
       {viewed && <label className="workspace-viewed"><input type="checkbox" checked={viewedValue} disabled={saving} onChange={() => { void setViewed(); }} />Viewed</label>}
       <details className="workspace-file-menu" data-dismissable=""><summary aria-label={`File actions ${pathOf(file)}`}>•••</summary><div>
+        {hasAnnotations && <label className="workspace-file-menu-toggle"><input type="checkbox" checked={annotationsVisible} onChange={event => onToggleAnnotations(event.target.checked)} />Show annotations</label>}
         {sourceURL && <a href={sourceURL} target="_blank" rel="noopener noreferrer" onClick={event => { event.currentTarget.closest("details")!.open = false; }}>View file</a>}
         <a href={link}>Open file link</a>
         <button type="button" onClick={() => { void navigator.clipboard?.writeText(new URL(link, location.href).href); }}>Copy file link</button></div></details>
@@ -1065,6 +1079,8 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const contextFor = (id: string) => contextsRef.current.get(id) ?? initialOptions.context_lines ?? defaultContextLines();
   const [unified, setUnified] = useState(() => narrowDiff.matches);
   const [wrap, setWrap] = useState(true);
+  const [showAnnotations, setShowAnnotations] = useState<boolean>(readAnnotationsPreference);
+  const [annotationOverrides, setAnnotationOverrides] = useState(() => new Map<string, boolean>());
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [hideViewed, setHideViewed] = useState(false);
@@ -1086,6 +1102,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
   const filePages = useRef(new Map<string, number>());
   const columnRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const annotationsToggleRef = useRef<HTMLInputElement>(null);
   const treeRef = useRef<HTMLElement>(null);
   const drawerButton = useRef<HTMLButtonElement>(null);
   const fragmentController = useRef<AbortController | null>(null);
@@ -1101,22 +1118,65 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     (!status || file.status.startsWith(status)) &&
     (file.old_path + "\n" + file.new_path).toLocaleLowerCase().includes(lowerQuery));
   const matchingIds = new Set(matching.map(({ file }) => file.id));
-  const ciCounts = useMemo(() => {
+  const { ciCounts, ciByFile } = useMemo(() => {
     const counts = new Map<string, { errors: number; warnings: number; total: number }>();
-    if (!ciAnnotations.length) return counts;
+    const byFile = new Map<string, CiAnnotation[]>();
+    if (!ciAnnotations.length) return { ciCounts: counts, ciByFile: byFile };
     for (const item of ordered) {
-      let errors = 0, warnings = 0, total = 0;
+      let errors = 0, warnings = 0;
+      const matched: CiAnnotation[] = [];
       for (const annotation of ciAnnotations) {
         if (ciAnnotationMatchesFile(annotation, item.file)) {
-          total++;
+          matched.push(annotation);
           if (annotation.severity === "error") errors++;
           else if (annotation.severity === "warning") warnings++;
         }
       }
-      if (total > 0) counts.set(item.file.id, { errors, warnings, total });
+      if (matched.length > 0) {
+        counts.set(item.file.id, { errors, warnings, total: matched.length });
+        byFile.set(item.file.id, matched);
+      }
     }
-    return counts;
+    return { ciCounts: counts, ciByFile: byFile };
   }, [ordered, ciAnnotations]);
+  const hasInlineAnnotations = ciByFile.size > 0;
+  let visibleAnnotationFiles = 0;
+  for (const id of ciByFile.keys()) {
+    if (annotationOverrides.get(id) ?? showAnnotations) visibleAnnotationFiles++;
+  }
+  const allAnnotationsShown = hasInlineAnnotations ? visibleAnnotationFiles === ciByFile.size : showAnnotations;
+  const someAnnotationsShown = visibleAnnotationFiles > 0 && visibleAnnotationFiles < ciByFile.size;
+  const toggleAllAnnotations = useCallback((visible: boolean) => {
+    setShowAnnotations(visible);
+    setAnnotationOverrides(previous => previous.size ? new Map() : previous);
+    writeAnnotationsPreference(visible);
+    setNotice(visible ? "Showing inline CI annotations." : "Inline CI annotations hidden.");
+  }, []);
+  const toggleFileAnnotations = useCallback((fileId: string, path: string, visible: boolean) => {
+    setAnnotationOverrides(previous => {
+      const next = new Map(previous);
+      next.set(fileId, visible);
+      return next;
+    });
+    setNotice(visible ? `Showing inline CI annotations for ${path}.` : `Inline CI annotations hidden for ${path}.`);
+  }, []);
+  useEffect(() => {
+    if (annotationsToggleRef.current) annotationsToggleRef.current.indeterminate = someAnnotationsShown;
+  }, [someAnnotationsShown, hasInlineAnnotations]);
+  useEffect(() => {
+    if (!hasInlineAnnotations) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.key !== "a") return;
+      const target = event.composedPath()[0];
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable], .CodeMirror, .EasyMDEContainer, [role=textbox]"))) return;
+      if (drawer || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      toggleAllAnnotations(!allAnnotationsShown);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [hasInlineAnnotations, drawer, allAnnotationsShown, toggleAllAnnotations]);
   const currentMatchingIds = useRef(matchingIds);
   const absorbThreads = () => {
     const found: Thread[] = [];
@@ -1505,6 +1565,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         <label><input type="checkbox" checked={options.ignore_comments} disabled={options.mode === "line"} onChange={event => changeOptions({ ...options, ignore_comments: event.target.checked })} />Ignore comments</label>
         <label><input type="checkbox" checked={options.ignore_tests} disabled={options.mode === "line"} onChange={event => changeOptions({ ...options, ignore_tests: event.target.checked })} />Ignore tests</label>
         <label><input type="checkbox" checked={wrap} onChange={event => { setWrap(event.target.checked); setNotice(event.target.checked ? "Lines wrap to fit the view." : "Lines scroll horizontally; Split sides scroll independently."); }} />Wrap lines</label>
+        {hasInlineAnnotations && <label title="Toggle inline CI annotations (a)"><input ref={annotationsToggleRef} type="checkbox" aria-keyshortcuts="a" checked={allAnnotationsShown} onChange={event => toggleAllAnnotations(event.target.checked)} />Show annotations</label>}
       </div>
       <div className="structured-toolbar-group structured-change-navigation" role="group" aria-label="Change navigation">
         {([[-1, "Previous change", "chevron-up"], [1, "Next change", "chevron-down"]] as const).map(([direction, label, icon]) =>
@@ -1535,17 +1596,26 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         <FileTree files={shown} progress={progress} ciCounts={ciCounts} link={item => fileURL(host, options, item).href} jump={jumpFile} />
       </aside>
       <div className="workspace-code" ref={columnRef}>
-        {loader && shown.map(item => <VirtualFile key={item.file.id} item={item} loader={loader}
-          initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
-          select={select} threads={threads} annotations={ciAnnotations.filter(a => ciAnnotationMatchesFile(a, item.file))} repoUrl={host.dataset.repoUrl} selection={selection} composer={composerOpen ? composer : undefined}
-          notice={notice} progress={progress} viewed={markViewed} viewedError={viewedErrors.get(item.file.id)?.message} viewport={viewport} retryStats={retryStats}
-          request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? defaultContextLines()}
-          setContext={context => {
-            if (viewport.request?.kind !== "change") viewport.release();
-            setContexts(previous => new Map(previous).set(item.file.id, context));
-          }}
-          sourceURL={reviewedFileURL(host.dataset.repoUrl, manifest, item.file)}
-          onSettled={onSettled} jump={jumpFile} link={fileURL(host, options, item).href} />)}
+        {loader && shown.map(item => {
+          const fileAnnotations = ciByFile.get(item.file.id) ?? emptyAnnotations;
+          const fileAnnotationsVisible = annotationOverrides.get(item.file.id) ?? showAnnotations;
+          return <VirtualFile key={item.file.id} item={item} loader={loader}
+            initial={initial?.file.id === item.file.id ? initial : undefined} unified={unified} wrap={wrap}
+            select={select} threads={threads}
+            annotations={fileAnnotationsVisible ? fileAnnotations : emptyAnnotations}
+            hasAnnotations={fileAnnotations.length > 0}
+            annotationsVisible={fileAnnotationsVisible}
+            onToggleAnnotations={visible => toggleFileAnnotations(item.file.id, pathOf(item.file), visible)}
+            repoUrl={host.dataset.repoUrl} selection={selection} composer={composerOpen ? composer : undefined}
+            notice={notice} progress={progress} viewed={markViewed} viewedError={viewedErrors.get(item.file.id)?.message} viewport={viewport} retryStats={retryStats}
+            request={target?.id === item.file.id ? target : undefined} context={contexts.get(item.file.id) ?? initialOptions.context_lines ?? defaultContextLines()}
+            setContext={context => {
+              if (viewport.request?.kind !== "change") viewport.release();
+              setContexts(previous => new Map(previous).set(item.file.id, context));
+            }}
+            sourceURL={reviewedFileURL(host.dataset.repoUrl, manifest, item.file)}
+            onSettled={onSettled} jump={jumpFile} link={fileURL(host, options, item).href} />;
+        })}
       </div>
     </div>
   </section>;
