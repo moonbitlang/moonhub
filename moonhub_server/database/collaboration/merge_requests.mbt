@@ -607,6 +607,40 @@ pub async fn self_allowed(
 }
 
 ///|
+pub async fn open_merge_using_branch(
+  client : @database.Database,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Unit? {
+  let sql =
+    // language = SQL
+    #|SELECT id
+    #|FROM merge_request
+    #|WHERE repository_id = $1
+    #|  AND status = 'open'
+    #|  AND (source_branch = $2 OR target_branch = $2)
+    #|LIMIT 1
+  client.query_opt(sql, params=[repository_id.0, branch]).map(_ => ())
+}
+
+///|
+pub async fn open_merge_using_branch_tx(
+  tx : @database.DbTransaction,
+  repository_id : @domain.RepositoryId,
+  branch : String,
+) -> Unit? {
+  let sql =
+    // language = SQL
+    #|SELECT id
+    #|FROM merge_request
+    #|WHERE repository_id = $1
+    #|  AND status = 'open'
+    #|  AND (source_branch = $2 OR target_branch = $2)
+    #|LIMIT 1
+  tx.query_opt(sql, params=[repository_id.0, branch]).map(_ => ())
+}
+
+///|
 pub struct Approvals {
   required_approvals : Int64
 }

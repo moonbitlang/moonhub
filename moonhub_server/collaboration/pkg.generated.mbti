@@ -26,6 +26,8 @@ pub async fn approve_merge_checks(@database.Database, @repository.RepositoryScop
 
 pub async fn branch_rules(@database.Database, @repository.RepositoryScope) -> Array[BranchRule]
 
+pub async fn can_delete_merged_source_branch(@database.Database, @repository.RepositoryScope, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Bool
+
 pub async fn change_branch_rule(@database.Database, String, @moonhub_domain.CurrentUser, @repository.RepositoryScope, String, BranchRuleMutation, write_token? : String, dismiss_stale_approvals? : Bool, require_last_push_approval? : Bool, preserve_approvals_on_equivalent_rebase? : Bool, check_policy? : String) -> Unit
 
 pub async fn check_received_ref_rules(@database.Database, @repository.RepositoryScope, String, ref_transaction? : Bool) -> Unit
@@ -48,7 +50,11 @@ pub async fn current_merge_check_annotations(@database.Database, @repository.Rep
 
 pub async fn current_merge_check_deployment_links(@database.Database, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[MergeDeploymentLink]
 
+pub async fn delete_merged_source_branch(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, expected_sha~ : String) -> Unit
+
 pub async fn dequeue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, Int64) -> Unit
+
+pub async fn edit_merge_comment(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, Int64, String) -> Unit
 
 pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, MergeEdit, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit
 

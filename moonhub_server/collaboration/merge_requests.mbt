@@ -908,6 +908,117 @@ pub async fn merge_self_approval_allowed(
 }
 
 ///|
+/// Report whether a merged pull request's source branch is eligible for
+/// deletion: still exists at the exact merged head SHA, is not the target or
+/// default branch, is not protected, and is not referenced by any open PR.
+pub async fn can_delete_merged_source_branch(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  mr : MergeRequest,
+) -> Bool {
+  guard mr.repository_id == scope.id &&
+    mr.status == "merged" &&
+    mr.source != mr.target &&
+    mr.head_sha is Some(expected_sha) else {
+    return false
+  }
+  let default_branch = @gitops.default_ref(git_dir) catch { _ => "" }
+  guard mr.source != default_branch else { return false }
+  let tip = @gitops.branch_shas(git_dir, [mr.source]).get(mr.source) catch {
+    _ => None
+  }
+  guard tip == Some(expected_sha) else { return false }
+  guard @store.protected_branch(pool, scope.id, mr.source) is None else {
+    return false
+  }
+  @store.open_merge_using_branch(pool, scope.id, mr.source) is None
+}
+
+///|
+/// Delete a merged pull request's source branch under the repository write
+/// lock, verifying authorization, branch protection, open-PR references, and
+/// exact merged head SHA before running `git update-ref -d`.
+pub async fn delete_merged_source_branch(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  git_dir : String,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  expected_sha~ : String,
+) -> Unit {
+  @repository.authorize_repository(pool, actor, scope.repo, @repository.Write)
+  guard mr.repository_id == scope.id else {
+    raise @domain.NotFound(message="merge request not found")
+  }
+  guard actor.id == mr.author_id ||
+    @identity.can_manage_team(pool, actor, scope.team_id) else {
+    raise @domain.Forbidden(
+      message="only the author or a team administrator may delete the source branch",
+    )
+  }
+  guard mr.status == "merged" else {
+    raise @domain.BadRequest(
+      message="only merged pull requests can delete their source branch",
+    )
+  }
+  guard mr.source != mr.target else {
+    raise @domain.BadRequest(message="cannot delete the target branch")
+  }
+  guard mr.head_sha is Some(head_sha) && head_sha == expected_sha else {
+    raise @domain.StaleVersion(
+      message="pull request head SHA changed; reload before deleting the source branch",
+    )
+  }
+  let default_branch = @gitops.default_ref(git_dir) catch { _ => "" }
+  guard mr.source != default_branch else {
+    raise @domain.Forbidden(message="default branch cannot be deleted")
+  }
+  pool.with_transaction(tx => {
+    let locked = @store.lock_merge(tx, scope.id, mr.id)
+    guard locked.status == "merged" && locked.head_sha == Some(head_sha) else {
+      raise @domain.StaleVersion(
+        message="pull request changed; reload before deleting the source branch",
+      )
+    }
+    guard @store.lock_rule(tx, scope.id, locked.source) is None else {
+      raise @domain.Forbidden(message="protected branch cannot be deleted")
+    }
+    guard @store.open_merge_using_branch_tx(tx, scope.id, locked.source) is None else {
+      raise @domain.BadRequest(
+        message="source branch is still used by another open pull request",
+      )
+    }
+    let tip = @gitops.branch_shas(git_dir, [locked.source]).get(locked.source)
+    guard tip is Some(current_sha) else { return }
+    guard current_sha == head_sha else {
+      raise @domain.StaleVersion(
+        message="source branch has new commits since merge and cannot be deleted from this pull request",
+      )
+    }
+    ignore(
+      @gitops.merge_git(git_dir, [
+        "update-ref",
+        "--no-deref",
+        "-d",
+        "refs/heads/" + locked.source,
+        head_sha,
+      ]),
+    )
+    @repo_db.record_source_push(
+      tx,
+      [locked.id],
+      "pr-source-delete:\{locked.id}:\{head_sha}",
+      Some(actor.id),
+      None,
+      "source_deleted",
+      Some(head_sha),
+      None,
+    )
+  })
+}
+
+///|
 pub async fn required_merge_approvals(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
