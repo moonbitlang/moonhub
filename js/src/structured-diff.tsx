@@ -60,6 +60,33 @@ function optionsURL(base: string, options: Options) {
   return url;
 }
 
+function syncInlineDiscussionLinks(root: ParentNode | null, options: Options) {
+  if (!root) return;
+  const targets: ParentNode[] = root instanceof Element && root.matches("[data-discussion-anchor], .inline-discussions")
+    ? [root]
+    : [...root.querySelectorAll<HTMLElement>("[data-discussion-anchor], .inline-discussions")];
+  for (const container of targets) {
+    for (const link of container.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      const raw = link.getAttribute("href");
+      if (!raw || raw.startsWith("#")) continue;
+      const url = new URL(raw, location.href);
+      if (url.origin !== location.origin || url.searchParams.get("tab") !== "changes") continue;
+      const updated = optionsURL(url.href, options);
+      updated.hash = url.hash;
+      link.setAttribute("href", `${updated.pathname}${updated.search}${updated.hash}`);
+    }
+    for (const form of container.querySelectorAll<HTMLFormElement>("form[action]")) {
+      const raw = form.getAttribute("action");
+      if (!raw) continue;
+      const url = new URL(raw, location.href);
+      if (url.origin !== location.origin || url.searchParams.get("tab") !== "changes") continue;
+      const updated = optionsURL(url.href, options);
+      updated.hash = url.hash;
+      form.setAttribute("action", `${updated.pathname}${updated.search}${updated.hash}`);
+    }
+  }
+}
+
 // A single generation owns all its requests and highlight worker. Disposing it
 // cancels in-flight fetches, queued work and responses from the previous mode.
 class Loader {
@@ -1289,7 +1316,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
     try {
       let cursor = "";
       do {
-        const url = new URL(host.dataset.endpoint!, location.href); url.pathname += "/discussions";
+        const url = optionsURL(host.dataset.endpoint!, options); url.pathname += "/discussions";
         url.searchParams.set("file_id", id); url.searchParams.set("page", String(filePages.current.get(id) ?? manifest.page)); if (cursor) url.searchParams.set("after", cursor);
         const response = await fetch(url, { cache: "no-store", signal: indexController.current?.signal });
         if (!response.ok) throw new Error("Unable to load discussions. Retry discussions.");
@@ -1319,6 +1346,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         }
       } while (cursor);
       const storage = host.closest(".mr-main")?.querySelector(".inline-discussions");
+      if (storage) syncInlineDiscussionLinks(storage, options);
       if (storage && fragmentController.current) { mountDraftForms(fragmentController.current.signal, storage); mountMarkdownEditors(fragmentController.current.signal, storage); }
       document.dispatchEvent(new Event("moonhub:times-added"));
       discussionLoaded.current.add(id); absorbThreads();
@@ -1337,7 +1365,7 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
       if (!item) return;
       button.disabled = true;
       void (async () => {
-        const url = new URL(host.dataset.endpoint!, location.href); url.pathname += "/discussions";
+        const url = optionsURL(host.dataset.endpoint!, options); url.pathname += "/discussions";
         url.searchParams.set("file_id", item.file.id); url.searchParams.set("page", String(item.page));
         url.searchParams.set("discussion", button.dataset.discussion!); url.searchParams.set("after", button.dataset.after!);
         const response = await fetch(url, { cache: "no-store", signal: fragmentController.current?.signal });
@@ -1354,12 +1382,18 @@ function StructuredDiff({ host, manifest, initial, initialOptions }: { host: HTM
         document.dispatchEvent(new Event("moonhub:times-added"));
         if (page.dataset.next) button.dataset.after = page.dataset.next;
         else button.remove();
+        syncInlineDiscussionLinks(thread, options);
         if (fragmentController.current) { mountDraftForms(fragmentController.current.signal, thread); mountMarkdownEditors(fragmentController.current.signal, thread); }
       })().catch(error => setNotice(error.message)).finally(() => { button.disabled = false; });
     };
     host.addEventListener("click", click, true);
     return () => host.removeEventListener("click", click, true);
-  }, [host, ordered, manifest]);
+  }, [host, ordered, manifest, options]);
+
+  useEffect(() => {
+    syncInlineDiscussionLinks(host, options);
+    syncInlineDiscussionLinks(host.closest(".mr-main")?.querySelector(".inline-discussions") ?? null, options);
+  }, [host, options]);
 
   const onSettled = (id: string, loaded: boolean) => {
     if (loaded) void loadDiscussions(id);

@@ -83,6 +83,82 @@ async test "ignore_whitespace diff option hides whitespace-only hunks and preser
       assert_eq(anchor.side, "new")
       assert_eq(anchor.start_line, 6L)
       assert_eq(anchor.end_line, 6L)
+
+      // Inline comment edit link, form action, cancel link, validation recovery,
+      // and post-save redirect must preserve mode=line and ignore_whitespace=true.
+      let discussion_id = discussions[0].id
+      let comment_id = discussions[0].root.id
+      let (inline_page_res, inline_page_html) = @http_test.http_get_path_with_cookie(
+        port,
+        "\{url}?tab=changes&\{coords}&file_id=\{file.id}&mode=line&ignore_comments=false&ignore_tests=false&ignore_whitespace=true&discussion=\{discussion_id}",
+        cookie,
+      )
+      assert_eq(inline_page_res.code, 200)
+      assert_true(
+        inline_page_html.contains(
+          "mode=line&amp;ignore_comments=false&amp;ignore_tests=false&amp;ignore_whitespace=true&amp;discussion=\{discussion_id}&amp;edit_comment=\{comment_id}",
+        ),
+      )
+
+      let edit_query = "tab=changes&\{coords}&file_id=\{file.id}&mode=line&ignore_comments=false&ignore_tests=false&ignore_whitespace=true"
+      let (edit_get_res, edit_get_html) = @http_test.http_get_path_with_cookie(
+        port,
+        "\{url}?\{edit_query}&discussion=\{discussion_id}&edit_comment=\{comment_id}",
+        cookie,
+      )
+      assert_eq(edit_get_res.code, 200)
+      assert_true(edit_get_html.contains("&quot;mode&quot;:&quot;line&quot;"))
+      assert_true(edit_get_html.contains("&quot;ignore_whitespace&quot;:true"))
+      assert_true(
+        edit_get_html.contains(
+          "/edit-comment?tab=changes&amp;\{coords.replace_all(old="&", new="&amp;")}&amp;file_id=\{file.id}&amp;mode=line&amp;ignore_comments=false&amp;ignore_tests=false&amp;ignore_whitespace=true\"",
+        ),
+      )
+      assert_true(
+        edit_get_html.contains(
+          "mode=line&amp;ignore_comments=false&amp;ignore_tests=false&amp;ignore_whitespace=true&amp;discussion=\{discussion_id}#comment-\{comment_id}\">Cancel</a>",
+        ),
+      )
+
+      // Validation error on edit preserves mode=line & ignore_whitespace=true in page & recovery header.
+      let edit_csrf = @http_test.extract_attr(
+        edit_get_html, "name=\"csrf_token\"", "value=\"",
+      )
+      let comment_version = discussions[0].root.version
+      let (bad_edit_res, bad_edit_html) = @http_test.http_post_path_with_cookie(
+        port,
+        "\{url}/edit-comment?\{edit_query}",
+        "csrf_token=\{edit_csrf}&comment=\{comment_id}&discussion=\{discussion_id}&version=\{comment_version}&body=+++",
+        cookie,
+      )
+      assert_eq(bad_edit_res.code, 400)
+      let recovery_loc = bad_edit_res.headers
+        .get("x-moonhub-recovery-location")
+        .unwrap()
+      assert_true(recovery_loc.contains("tab=changes"))
+      assert_true(recovery_loc.contains("mode=line"))
+      assert_true(recovery_loc.contains("ignore_whitespace=true"))
+      assert_true(recovery_loc.contains("edit_comment=\{comment_id}"))
+      assert_true(bad_edit_html.contains("&quot;mode&quot;:&quot;line&quot;"))
+      assert_true(bad_edit_html.contains("&quot;ignore_whitespace&quot;:true"))
+
+      // Saving edited comment redirects with mode=line & ignore_whitespace=true preserved.
+      let (save_edit_res, _) = @http_test.http_post_path_with_cookie(
+        port,
+        "\{url}/edit-comment?\{edit_query}",
+        "csrf_token=\{edit_csrf}&comment=\{comment_id}&discussion=\{discussion_id}&version=\{comment_version}&body=Edited+inline+on+line+6",
+        cookie,
+      )
+      assert_eq(save_edit_res.code, 303)
+      let save_location = save_edit_res.headers.get("location").unwrap()
+      assert_true(save_location.contains("tab=changes"))
+      assert_true(save_location.contains("mode=line"))
+      assert_true(save_location.contains("ignore_whitespace=true"))
+      assert_true(save_location.contains("discussion=\{discussion_id}"))
+      let saved_thread = @collaboration.merge_discussion(
+        pool, scope, actor, mr, discussion_id,
+      )
+      assert_eq(saved_thread.root.body, "Edited inline on line 6")
     },
     moondiff=true,
     diff_executor=executor,

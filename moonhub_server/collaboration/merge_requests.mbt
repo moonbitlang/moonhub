@@ -955,7 +955,7 @@ async fn persist_review(
         )
       }
     }
-    if mr.head_sha is Some(_) {
+    if submission is Formal(_, _) && mr.head_sha is Some(_) {
       guard @store.submit_review(tx, mr.id, actor.id, decision) == 1 else {
         raise ObservationConflict(
           field=Comparison,

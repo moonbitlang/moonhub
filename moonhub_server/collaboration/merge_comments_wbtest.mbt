@@ -217,3 +217,63 @@ async test "authors can edit published comments while preserving anchors replies
     }
   })
 }
+
+///|
+async test "conversation comments do not move last_review_sha baseline while formal Comment reviews do" {
+  @test_support.with_repository_test_data((pool, root) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let admin = @identity.active_user_by_name(pool, "admin")
+    let repo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, alice, repo)
+    let dir = repo.git_dir(root)
+    let base = @gitops.branch_sha(dir, "master")
+    let commit_a = @test_support.merge_test_commit(
+      dir, "baseline-feature", base, "commit A\n",
+    )
+    let mr = create_merge_request(
+      pool, scope, dir, alice, "Baseline check", "", "baseline-feature", "master",
+      false,
+    )
+    request_merge_review(pool, alice, scope, mr, admin.id)
+    // Before any review, posting an ordinary conversation comment leaves last_review_sha absent.
+    assert_eq(last_review_sha(pool, mr, admin), None)
+    submit_merge_comment(pool, admin, mr, "Quick question before reviewing")
+    assert_eq(last_review_sha(pool, mr, admin), None)
+    // Submit a formal review on commit A -> baseline becomes commit A.
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      admin,
+      mr.number,
+      observed_range(mr),
+      Comment("Reviewed commit A"),
+    )
+    assert_eq(last_review_sha(pool, mr, admin), Some(commit_a))
+    // Push commit B and re-request review.
+    let commit_b = @test_support.merge_test_commit(
+      dir, "baseline-feature", commit_a, "commit B\n",
+    )
+    let mr_b = refresh_merge_request(pool, scope, dir, mr)
+    assert_eq(mr_b.head_sha, Some(commit_b))
+    request_merge_review(pool, alice, scope, mr_b, admin.id)
+    // Posting an ordinary conversation comment on B must NOT advance baseline from A to B.
+    submit_merge_comment(pool, admin, mr_b, "Follow-up chat on commit B")
+    assert_eq(last_review_sha(pool, mr_b, admin), Some(commit_a))
+    assert_true(review_requests(pool, alice, scope, mr_b)[0].pending)
+    // Submitting a formal Comment review on B advances baseline to B and completes the request
+    // without adding an approval.
+    submit_merge_review(
+      pool,
+      scope,
+      dir,
+      admin,
+      mr_b.number,
+      observed_range(mr_b),
+      Comment("Formal comment review on B"),
+    )
+    assert_eq(last_review_sha(pool, mr_b, admin), Some(commit_b))
+    assert_false(review_requests(pool, alice, scope, mr_b)[0].pending)
+    assert_eq(merge_review_counts(pool, scope, mr_b), (0L, 0L))
+  })
+}
