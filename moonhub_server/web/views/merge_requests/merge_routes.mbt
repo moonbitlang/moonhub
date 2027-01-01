@@ -99,6 +99,84 @@ priv struct MergeManifest {
 }
 
 ///|
+fn is_valid_diff_file_id(id : String) -> Bool {
+  id.length() == 64 &&
+  id.iter().all(c => c.is_ascii_digit() || (c >= 'a' && c <= 'f'))
+}
+
+///|
+fn changes_diff_query(
+  options : @diff_protocol.Options,
+  page? : Int32,
+  file_id? : String,
+) -> String {
+  let out = StringBuilder()
+  if page is Some(p) && p > 1 {
+    out.write_string("&page=\{p}")
+  }
+  if file_id is Some(id) && is_valid_diff_file_id(id) {
+    out.write_string("&file_id=\{id}")
+  }
+  out.write_string(
+    "&mode=\{options.mode}&ignore_comments=\{options.ignore_comments}&ignore_tests=\{options.ignore_tests}",
+  )
+  if options.ignores_whitespace() {
+    out.write_string("&ignore_whitespace=true")
+  }
+  if options.context_lines is Some(lines) {
+    out.write_string("&context_lines=\{lines}")
+  }
+  out.to_string()
+}
+
+///|
+fn form_or_query_diff_query(
+  req : @moonback.Request,
+  form : Map[String, String],
+) -> String {
+  let query = req.query()
+  let pick = (key : String) => {
+    match form.get(key) {
+      Some(value) if !value.is_empty() => Some(value)
+      _ => query.get(key)
+    }
+  }
+  let has_any = pick("mode") is Some(_) ||
+    pick("ignore_comments") is Some(_) ||
+    pick("ignore_tests") is Some(_) ||
+    pick("ignore_whitespace") is Some(_) ||
+    pick("context_lines") is Some(_) ||
+    pick("page") is Some(_) ||
+    pick("diff_page") is Some(_) ||
+    pick("file_id") is Some(_)
+  if !has_any {
+    return ""
+  }
+  let context_lines = match pick("context_lines") {
+    Some(value) => Some(@string.parse_int(value)) catch { _ => None }
+    None => None
+  }
+  let options = @gitops.diff_options(
+    mode?=pick("mode"),
+    ignore_comments?=pick("ignore_comments"),
+    ignore_tests?=pick("ignore_tests"),
+    ignore_whitespace?=pick("ignore_whitespace"),
+    context_lines?,
+  ) catch {
+    _ => @web_context.structured_diff_options(req) catch { _ => return "" }
+  }
+  let page = match pick("diff_page") {
+    Some(value) => Some(@string.parse_int(value)) catch { _ => None }
+    None =>
+      match query.get("page") {
+        Some(value) => Some(@string.parse_int(value)) catch { _ => None }
+        None => None
+      }
+  }
+  changes_diff_query(options, page?, file_id?=pick("file_id"))
+}
+
+///|
 #derive(ToJson)
 priv struct ViewedResponse {
   file_id : String
@@ -133,6 +211,12 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         page=@web_context.diff_page(req),
         object_mode=RawObjects,
       )
+      let options = @web_context.structured_diff_options(req)
+      let diff_query = changes_diff_query(
+        options,
+        page=manifest.page,
+        file_id?=req.query().get("file_id"),
+      )
       (
         actor,
         scope,
@@ -140,7 +224,8 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         manifest,
         "tab=changes" +
         range.query() +
-        comparison.commit.map(c => "&commit=" + c.hash).unwrap_or(""),
+        comparison.commit.map(c => "&commit=" + c.hash).unwrap_or("") +
+        diff_query,
       )
     })
   }
@@ -1443,6 +1528,26 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           mr.job_status == "running"
         ),
     ).to_mut()
+    let changes_options = inline_selection
+      .map(value => value.options)
+      .unwrap_or_else(() => @web_context.structured_diff_options(req))
+    let changes_page = inline_selection
+      .map(value => value.page)
+      .unwrap_or_else(() => @web_context.diff_page(req))
+    let changes_file_id = (if edit_mode == "inline" {
+      inline_form.get("file_id")
+    } else {
+      req.query().get("file_id")
+    }).filter(id => !id.is_empty())
+    let changes_query = if tab == "changes" {
+      changes_diff_query(
+        changes_options,
+        page=changes_page,
+        file_id?=changes_file_id,
+      )
+    } else {
+      ""
+    }
     let detail = "\{@web_ui.repo_link(scope.repo)}/merge-requests/\{number}"
     if discussion_recovery is Some((id, _)) {
       let view = if req.query().get("tab") == Some("discussion") {
@@ -1451,12 +1556,23 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         } else {
           "tab=discussion&"
         }
+      } else if req.query().get("tab") == Some("changes") {
+        "tab=changes\{range_query}" +
+        selected_commit
+        .map(value => "&commit=" + @web_context.url_escape_path(value))
+        .unwrap_or("") +
+        changes_query +
+        "&"
       } else {
         ""
       }
+      let recovery_suffix = match editing_comment {
+        Some(comment_id) => "&edit_comment=\{comment_id}#comment-\{comment_id}"
+        None => "#discussion-\{id}"
+      }
       headers.set(
         "X-MoonHub-Recovery-Location",
-        "\{detail}?\{view}discussion=\{id}#discussion-\{id}",
+        "\{detail}?\{view}discussion=\{id}\{recovery_suffix}",
       )
     } else if edit_mode == "inline" {
       headers.set(
@@ -1551,6 +1667,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
         can_delete_source_branch~,
         editing_comment~,
         edit_comment_body~,
+        changes_query~,
       ),
       status=if action_error is Some(_) { error_status } else { 200 },
       headers=headers.to_immut(),
@@ -2329,12 +2446,7 @@ pub let merge_requests_module : @moonback.Module = Module(ctx => {
           .get("commit")
           .map(value => "&commit=" + @web_context.url_escape_path(value))
           .unwrap_or("") +
-          (if form.get("ignore_whitespace") == Some("true") ||
-            req.query().get("ignore_whitespace") == Some("true") {
-            "&ignore_whitespace=true"
-          } else {
-            ""
-          }) +
+          form_or_query_diff_query(req, form) +
           "&"
         } else {
           ""

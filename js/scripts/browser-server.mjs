@@ -57,6 +57,14 @@ try {
   git(['update-ref', 'refs/heads/workspace-feature', diffHead]);
   const singleTree = (files) => git(['mktree'], Object.entries(files).map(([name, value]) =>
     `${name === 'metadata.txt' && value.startsWith('after') ? '100755' : '100644'} blob ${git(['hash-object', '-w', '--stdin'], value)}\t${JSON.stringify(name)}\n`).join(''));
+  const wsBase = git(['commit-tree', singleTree({
+    'notes.txt': '  header one\n\theader two\nline 3\nline 4\nline 5\n  old body\nline 7\n',
+  }), '-p', 'master', '-m', 'Whitespace edit base']);
+  const wsHead = git(['commit-tree', singleTree({
+    'notes.txt': 'header one\n  header two  \nline 3\nline 4\nline 5\n    new body\nline 7\n',
+  }), '-p', wsBase, '-m', 'Whitespace and body edits']);
+  git(['update-ref', 'refs/heads/whitespace-edit-base', wsBase]);
+  git(['update-ref', 'refs/heads/whitespace-edit-head', wsHead]);
   const groupedTree = version => {
     const api = name => singleTree({ 'pkg.generated.mbti': version, [name + '.mbt']: version });
     const core = git(['mktree'], `040000 tree ${api('calc_rat')}\tcalc_rat\n040000 tree ${api('compute')}\tcompute\n`);

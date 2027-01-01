@@ -687,6 +687,7 @@ fn render_merge_detail(
   can_delete_source_branch~ : Bool = false,
   editing_comment~ : Int64? = None,
   edit_comment_body~ : String? = None,
+  changes_query~ : String = "",
 ) -> @moonback.Html {
   let repo = @web_ui.repo_link(scope.repo)
   let base = "\{repo}/merge-requests/\{mr.number}"
@@ -700,6 +701,11 @@ fn render_merge_detail(
   let target = revision.map(value => value.target_branch).unwrap_or(mr.target)
   let range_query = range.map(r => r.query()).unwrap_or("")
   let view_query = "tab=\{tab}" + range_query + commit_query
+  let inline_view_query = if tab == "changes" {
+    view_query + changes_query
+  } else {
+    view_query
+  }
   let view_url = "\{base}?\{view_query}"
   let busy = mr.job_status == "pending" || mr.job_status == "running"
   let editable = contributor &&
@@ -984,26 +990,26 @@ fn render_merge_detail(
             if i < 50 {
               let selected = selected_discussion == Some(discussion.id)
               b <+
-                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, author_id=mr.author_id, presentation=Inline, conversation=Some(view_query), reply_body=if selected { reply_body } else { None }, editing_comment~, edit_comment_body~, edit_comment_error=if editing_comment is Some(_) { action_error } else { None })}"
+                "\{render_merge_discussion(scope.repo, base, csrf, user, discussion, contributor, manager, selected, discussion_page, author_id=mr.author_id, presentation=Inline, conversation=Some(inline_view_query), reply_body=if selected { reply_body } else { None }, editing_comment~, edit_comment_body~, edit_comment_error=if editing_comment is Some(_) { action_error } else { None })}"
             }
           }
           if selected_discussion is Some(id) {
             if discussion_page > 1L {
               b <+
-                "<a href=\"\{base}?\{view_query}&amp;discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page - 1L).to_string()}#discussion-\{id.to_string()}\">Earlier replies</a>"
+                "<a href=\"\{base}?\{inline_view_query}&amp;discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page - 1L).to_string()}#discussion-\{id.to_string()}\">Earlier replies</a>"
             }
             if discussions[0].reply_count > discussion_page * 50L {
               b <+
-                "<a href=\"\{base}?\{view_query}&amp;discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page + 1L).to_string()}#discussion-\{id.to_string()}\">Later replies</a>"
+                "<a href=\"\{base}?\{inline_view_query}&amp;discussion=\{id.to_string()}&amp;discussion_page=\{(discussion_page + 1L).to_string()}#discussion-\{id.to_string()}\">Later replies</a>"
             }
           } else {
             if discussion_page > 1L {
               b <+
-                "<a href=\"\{base}?tab=changes\{range_query}\{commit_query}&amp;discussion_page=\{(discussion_page - 1L).to_string()}\">Newer code discussions</a>"
+                "<a href=\"\{base}?\{inline_view_query}&amp;discussion_page=\{(discussion_page - 1L).to_string()}\">Newer code discussions</a>"
             }
             if discussions.length() > 50 {
               b <+
-                "<a href=\"\{base}?tab=changes\{range_query}\{commit_query}&amp;discussion_page=\{(discussion_page + 1L).to_string()}\">Older code discussions</a>"
+                "<a href=\"\{base}?\{inline_view_query}&amp;discussion_page=\{(discussion_page + 1L).to_string()}\">Older code discussions</a>"
             }
           }
           b <+ "</div>"
