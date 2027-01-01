@@ -53,8 +53,10 @@ async test "maintenance releases write lock before object repack while keeping s
     )
     assert_true(excl_reader is None)
 
-    // Object maintenance succeeds even while a concurrent writer holds write_lock.
+    // Object maintenance succeeds even while a concurrent writer holds write_lock,
+    // and leaves loose-object pruning deferred until write_lock is available.
     assert_true(@gitops.maintain_repository_objects(dir))
     assert_true(@gitops.has_commit_graph(dir))
+    assert_true(prune_packed_with_write_lock(root, repo, dir) is Busy)
   })
 }
