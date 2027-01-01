@@ -2,41 +2,18 @@
 package "hackwaly/moonhub_io/xet"
 
 import {
-  "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
-pub fn bytes_to_hex(BytesView) -> String
-
 pub fn coalesce_reconstruction_terms(Array[ChunkLocation]) -> Array[ReconstructionTerm]
 
 pub fn decode_term_range(BytesView, ReconstructionTerm, (Bytes) -> Unit raise) -> Unit raise
 
 pub fn decode_verified_chunk(BytesView, ChunkCodec, Int32, String) -> Bytes raise XetCodecError
 
-pub let default_avg_chunk_size : Int32
-
-pub let default_max_chunk_size : Int32
-
-pub let default_min_chunk_size : Int32
-
 pub fn fastcdc_chunk_bytes(BytesView, min_size? : Int32, avg_size? : Int32, max_size? : Int32) -> Array[ChunkSpan]
-
-pub fn hex_to_bytes32(String) -> Bytes raise XetCodecError
-
-pub fn lz4_compress(BytesView) -> Bytes
-
-pub fn lz4_decompress(BytesView, Int32) -> Bytes raise XetCodecError
-
-pub let max_xorb_chunks : Int32
-
-pub let max_xorb_raw_bytes : Int32
-
-pub fn parse_xorb_header(BytesView) -> Array[XorbChunkEntry] raise XetCodecError
-
-pub fn sha256_bytes(BytesView) -> Bytes
 
 pub fn sha256_hex(BytesView) -> String
 
@@ -67,9 +44,7 @@ pub(all) enum ChunkCodec {
   Raw
   Lz4
 }
-pub fn ChunkCodec::from_code(Byte) -> Self raise XetCodecError
 pub fn ChunkCodec::from_name(String) -> Self raise XetCodecError
-pub fn ChunkCodec::to_code(Self) -> Byte
 pub fn ChunkCodec::to_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
@@ -90,13 +65,7 @@ pub(all) struct ChunkSpan {
   hash : String
 }
 
-pub struct FastCdcStream {
-  min_size : Int32
-  avg_size : Int32
-  max_size : Int32
-  buf : @buffer.Buffer
-  mut total_offset : Int64
-}
+type FastCdcStream
 pub fn FastCdcStream::finish(Self, (Int64, Bytes, String) -> Unit raise) -> Unit raise
 pub fn FastCdcStream::new(min_size? : Int32, avg_size? : Int32, max_size? : Int32) -> Self
 pub fn FastCdcStream::push(Self, BytesView, (Int64, Bytes, String) -> Unit raise) -> Unit raise
@@ -111,16 +80,10 @@ pub(all) struct ReconstructionTerm {
   raw_length : Int32
   chunks : Array[TermChunk]
 }
-pub fn ReconstructionTerm::from_json_value(@json.Json) -> Self raise XetCodecError
-pub fn ReconstructionTerm::to_json_value(Self) -> @json.Json
+pub impl @json.FromJson for ReconstructionTerm
+pub impl @json.ToJson for ReconstructionTerm
 
-pub struct Sha256Hasher {
-  state : FixedArray[UInt32]
-  block : FixedArray[Byte]
-  mut block_len : Int32
-  mut total_bytes : UInt64
-  w : FixedArray[UInt32]
-}
+type Sha256Hasher
 pub fn Sha256Hasher::finalize_bytes(Self) -> Bytes
 pub fn Sha256Hasher::finalize_hex(Self) -> String
 pub fn Sha256Hasher::new() -> Self

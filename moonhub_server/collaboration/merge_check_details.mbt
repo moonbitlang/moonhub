@@ -401,11 +401,15 @@ pub async fn merge_check_acceptance_reports(
     comparison.base_sha,
     use_rules,
   )
-  let parsed : Array[(@store.CheckAcceptanceRow, @v1.AcceptanceReportDocument)] = []
+  let parsed : Array[
+    (@store.CheckAcceptanceRow, @acceptance.AcceptanceReportDocument),
+  ] = []
   let seen : Map[Int64, Bool] = Map([])
   let all_ids : Array[Int64] = []
   for row in rows {
-    let doc = @v1.parse_and_validate_acceptance_report_json(row.payload_json) catch {
+    let doc = @acceptance.parse_and_validate_acceptance_report_json(
+      row.payload_json,
+    ) catch {
       _ => continue
     }
     for id in doc.artifact_ids() {
@@ -426,8 +430,8 @@ pub async fn merge_check_acceptance_reports(
   let out : Array[MergeAcceptanceReport] = []
   for pair in parsed {
     let (row, doc) = pair
-    let (summary_status, checks) = @v1.evaluate_acceptance_report(doc, resolve_evidence=raw_id => {
-      match @v1.parse_acceptance_artifact_id(raw_id) {
+    let (summary_status, checks) = @acceptance.evaluate_acceptance_report(doc, resolve_evidence=raw_id => {
+      match @acceptance.parse_acceptance_artifact_id(raw_id) {
         Some(art_id) =>
           match available.get(art_id) {
             Some(run_id) =>
@@ -448,7 +452,7 @@ pub async fn merge_check_acceptance_reports(
       item: {
         attempt_id: row.attempt_id,
         reused_from_attempt_id: row.reused_from_attempt_id,
-        job_id: @v1.ResourceId::new(row.job_id.0),
+        job_id: row.job_id,
         job_key: row.job_key,
         job_name: row.job_name.unwrap_or(row.job_key),
         job_status: row.job_status,

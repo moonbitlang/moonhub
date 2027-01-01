@@ -506,7 +506,7 @@ pub let runner_api_module : @moonback.Module = Module(ctx => {
       guard mime == "application/json" else {
         raise @domain.BadRequest(message="application/json required")
       }
-      let limit = @v1.acceptance_envelope_max_bytes
+      let limit = @acceptance.acceptance_envelope_max_bytes
       if req.headers.get("content-length") is Some(length) {
         let length = @string.parse_int64(length) catch {
           _ => raise @domain.BadRequest(message="invalid content length")

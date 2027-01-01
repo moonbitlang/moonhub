@@ -90,7 +90,7 @@ let orgs_api_module : @moonback.Module = Module(ctx => {
         items: members.map(item => {
           (
             {
-              user_id: @v1.ResourceId::new(item.user_id.0),
+              user_id: item.user_id,
               name_key: item.name_key,
               display_name: item.display_name,
               role: item.role,

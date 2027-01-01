@@ -32,7 +32,7 @@ fn write_extra_len(out : @buffer.Buffer, len : Int32) -> Unit {
 
 ///|
 /// Compress a block using standard LZ4 block format (no frame header).
-pub fn lz4_compress(src : BytesView) -> Bytes {
+fn lz4_compress(src : BytesView) -> Bytes {
   let n = src.length()
   let out = Buffer(capacity=n + n / 255 + 16)
   if n == 0 {
@@ -105,7 +105,7 @@ pub fn lz4_compress(src : BytesView) -> Bytes {
 ///|
 /// Decompress a standard LZ4 block into an exact expected raw byte length,
 /// strictly validating all bounds against corrupt or malicious input.
-pub fn lz4_decompress(
+fn lz4_decompress(
   src : BytesView,
   expected_raw_len : Int32,
 ) -> Bytes raise XetCodecError {
