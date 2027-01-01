@@ -80,9 +80,15 @@ export function mountMarkdownEditors(signal: AbortSignal, root: ParentNode = doc
       addImage.setAttribute('aria-label', 'Attach files');
       addImage.textContent = 'Paste, drop, or click to add files';
       help.replaceChildren(addImage);
-      const submit = form.querySelector<HTMLButtonElement>('button[type=submit]') ?? form.closest('.review-composer')?.querySelector<HTMLButtonElement>('button[form="pr-comment-form"]');
-      if (submit instanceof HTMLButtonElement && !submit.disabled) {
-        const update = () => { submit.disabled = !textarea.value.trim(); };
+      const submits = [...form.querySelectorAll<HTMLButtonElement>('button[type=submit]')];
+      const externalSubmit = form.closest('.review-composer')?.querySelector<HTMLButtonElement>('button[form="pr-comment-form"]');
+      if (externalSubmit && !submits.includes(externalSubmit)) submits.push(externalSubmit);
+      const enabledSubmits = submits.filter(button => !button.disabled);
+      if (enabledSubmits.length > 0) {
+        const update = () => {
+          const empty = !textarea.value.trim();
+          for (const button of enabledSubmits) button.disabled = empty;
+        };
         textarea.addEventListener('input', update, { signal });
         update();
       }
