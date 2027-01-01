@@ -16,9 +16,9 @@ async fn validate_issue_assignee(
   id : @domain.UserId?,
 ) -> Unit {
   guard id is Some(id) else { return }
-  guard @store.eligible_assignee(tx, scope.team_id, id) is Some(_) else {
+  guard @store.eligible_assignee(tx, scope.id, id) is Some(_) else {
     raise @domain.BadRequest(
-      message="assignee must be an active member of this team",
+      message="assignee must be an active member or write collaborator of this repository",
     )
   }
 }

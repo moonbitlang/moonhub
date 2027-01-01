@@ -206,8 +206,18 @@ pub async fn transfer_repository(
           message="Repository has changed during transfer",
         )
       }
+      let cleared = @repo_db.clear_collaborators(tx, scope.id)
       retarget_attachment_links(tx, @domain.RepositoryId::new(id), repo, target)
       ignore(@repo_db.retarget_email(tx, repo.path(), target.path(), id))
+      if cleared > 0 {
+        @repo_db.record_audit(
+          tx,
+          scope.id,
+          actor.id,
+          "collaborators_cleared",
+          "cleared \{cleared} collaborator(s) during transfer \{repo.path()} -> \{target.path()}",
+        )
+      }
       @repo_db.record_audit(
         tx,
         scope.id,
