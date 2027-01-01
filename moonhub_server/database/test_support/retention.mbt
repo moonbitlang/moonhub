@@ -32,7 +32,7 @@ pub async fn seed_retention_completed_run(
     #|VALUES (
     #|  1, $1, 1, 'build.yml', 'Build',
     #|  'master', $2, $3, 10, 'workflow',
-    #|  '{}', 'completed', 'success', $4, $4, 1700000000000
+    #|  '{"run_name":"","name":"Build","jobs":[]}', 'completed', 'success', $4, $4, 1700000000000
     #|)
     #|RETURNING id
   let run_id : Int64 = client
@@ -89,7 +89,7 @@ pub async fn seed_retention_active_run(
     #|VALUES (
     #|  1, $1, 1, 'build.yml', 'Build',
     #|  'master', $2, $3, 10, 'workflow',
-    #|  '{}', 'running', $4, $4
+    #|  '{"run_name":"","name":"Build","jobs":[]}', 'running', $4, $4
     #|)
     #|RETURNING id
   client
@@ -135,7 +135,7 @@ pub async fn seed_retention_merge_check_run(
     #|VALUES (
     #|  1, $1, 1, 'build.yml', 'Build',
     #|  'feature', $2, $3, 10, 'workflow',
-    #|  '{}', 'completed', 'success', $4, $4, 1700000000000, $5
+    #|  '{"run_name":"","name":"Build","jobs":[]}', 'completed', 'success', $4, $4, 1700000000000, $5
     #|)
     #|RETURNING id
   client
