@@ -285,6 +285,14 @@ try {
   git(['update-ref', 'refs/heads/file-preview-stability', previewCommit]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(repos, 'alice/demo.git'), join(repos, 'alice/public.git')]);
   execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(root, 'testdata/repos/alice/demo.git'), join(repos, 'alice/many-refs.git')]);
+  execFileSync('git', ['clone', '--bare', '--no-hardlinks', '--quiet', join(root, 'testdata/repos/alice/demo.git'), join(repos, 'alice/retention-fixture.git')]);
+  const retentionGit = (args, input) => execFileSync('git', ['--git-dir', join(repos, 'alice/retention-fixture.git'), ...args], { encoding: 'utf8', input }).trim();
+  const retentionHead = retentionGit(['rev-parse', 'master']);
+  for (const [suffix, payload] of [['old90', 'archive-90-days'], ['mid12', 'archive-12-days'], ['new2', 'archive-2-days']]) {
+    const archiveBlob = retentionGit(['hash-object', '-w', '--stdin'], payload);
+    retentionGit(['update-ref', `refs/moonhub/pipelines/${suffix}`, retentionHead]);
+    retentionGit(['update-ref', `refs/moonhub/source-archives/${suffix}`, archiveBlob]);
+  }
   const manyRefsHead = execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
   const manyRefUpdates = Array.from({ length: 140 }, (_, i) => `create refs/tags/release-${String(i + 1).padStart(3, '0')} ${manyRefsHead}\n`).join('');
   execFileSync('git', ['--git-dir', join(repos, 'alice/many-refs.git'), 'update-ref', '--stdin'], { input: manyRefUpdates });
@@ -318,7 +326,7 @@ try {
     db.query('INSERT INTO "user" (name_key, display_name, password_hash, is_site_admin) VALUES ($1, $2, $3, TRUE)', ['alice', 'Alice', password_hash]);
     db.query('INSERT INTO "user" (name_key, display_name, password_hash) VALUES ($1, $2, $3)', ['outsider', 'Outside user', password_hash]);
     db.query(`INSERT INTO namespace (name_key, kind, user_id) VALUES ('alice', 'user', 1);
-      INSERT INTO repository (namespace_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master'), (1, 'many-refs', 'private', 'master');`);
+      INSERT INTO repository (namespace_id, name, visibility, default_branch) VALUES (1, 'demo', 'private', 'master'), (1, 'public', 'public', 'master'), (1, 'empty', 'private', 'master'), (1, 'many-refs', 'private', 'master'), (1, 'retention-fixture', 'private', 'master');`);
     db.query(`INSERT INTO issue (repository_id, number, author_id, title) VALUES (2, 1, 1, 'Public issue');
       INSERT INTO merge_request (repository_id, number, author_id, title, source_branch, target_branch, draft) VALUES
         (2, 1, 1, 'Public pull request', 'feature/breadcrumbs', 'master', FALSE),
@@ -358,6 +366,27 @@ try {
       {step_id:'second',summary:'## Second summary\nAll done',annotations:[{severity:'notice',message:'completed successfully',title:'',file:'',line:0,end_line:0,column:0,end_column:0}]}
     ]};
     db.query('INSERT INTO pipeline_attempt_report(attempt_id,revision,payload_hash,content_json) VALUES($1,1,$2,$3)', [reportAttempt,'browser-fixture',JSON.stringify(report)]);
+    for (const [number, suffix, daysAgo, logText] of [
+      [1, 'old90', 90, 'old 90-day log line\n'.repeat(20)],
+      [2, 'mid12', 12, 'mid 12-day log line\n'.repeat(20)],
+      [3, 'new2', 2, 'new 2-day log line\n'.repeat(20)],
+    ]) {
+      const ts = db.query(`SELECT to_char((clock_timestamp() AT TIME ZONE 'UTC') - ($1::bigint * interval '1 day'), 'YYYY-MM-DD HH24:MI:SS') AS ts`, [daysAgo]).rows[0].ts;
+      const runId = db.query(
+        `INSERT INTO pipeline_current_run
+          (repository_id, number, requested_by_user_id, workflow_path, workflow_name, source_branch,
+           commit_sha, source_ref, definition_version, workflow_source, definition_json, status, conclusion, created_at, updated_at, finished_at_ms)
+         VALUES (5, $1, 1, '.github/workflows/build.yml', 'Build', 'master', $2, $3, 10, '', '{"name":"Build","run_name":"","jobs":[]}', 'completed', 'success', $4, $4, 1700000000000)
+         RETURNING id`,
+        [number, retentionHead, `refs/moonhub/pipelines/${suffix}`, ts],
+      ).rows[0].id;
+      const jobId = db.query("INSERT INTO pipeline_job(run_id,job_key,ordinal,status,conclusion) VALUES($1,'build',0,'completed','success') RETURNING id", [runId]).rows[0].id;
+      const attemptId = db.query(
+        "INSERT INTO pipeline_job_attempt(job_id,number,status,conclusion,created_at,finished_at,log_sequence,log_bytes) VALUES($1,1,'completed','success',$2,$2,1,$3) RETURNING id",
+        [jobId, ts, Buffer.byteLength(logText)],
+      ).rows[0].id;
+      db.query("INSERT INTO pipeline_log_chunk(attempt_id,sequence,step_id,stream,content,payload_hash) VALUES($1,1,'build','stdout',$2,'ret-hash')", [attemptId, logText]);
+    }
     const oauthCallbackPort = process.env.MOONHUB_OAUTH_CALLBACK_PORT ?? '18093';
     db.query(
       `INSERT INTO oauth_client (client_id, name, client_type, client_secret_hash, allowed_grants, max_scopes, redirect_uris, enabled)
@@ -370,9 +399,9 @@ try {
     for (const [table, expected] of [
       ['issue_counter', [[2, 1]]],
       ['merge_request_counter', [[2, 2]]],
-      ['pipeline_run_counter', [[1, 2]]],
-      ['run_attempt_counter', [[1, 1], [2, 1]]],
-      ['job_attempt_counter', [[1, 1]]],
+      ['pipeline_run_counter', [[1, 2], [5, 3]]],
+      ['run_attempt_counter', [[1, 1], [2, 1], [3, 1], [4, 1], [5, 1]]],
+      ['job_attempt_counter', [[1, 1], [2, 1], [3, 1], [4, 1]]],
     ]) {
       const { rows } = db.query(`SELECT scope_id, last_number FROM ${table} ORDER BY scope_id`);
       assert.deepEqual(rows.map(row => [Number(row.scope_id), Number(row.last_number)]), expected, table);

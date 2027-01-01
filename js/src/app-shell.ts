@@ -6,6 +6,7 @@ import { mountPipelineLogs } from './pipeline-logs';
 import { mountTimes } from './time';
 import { mountRepositoryBrowser } from './repository-browser';
 import { mountRegistrationCodeCopy } from './registration-codes';
+import { mountRetentionControls } from './retention';
 
 const pageType = 'application/vnd.moonhub.page+json';
 let lifetime = new AbortController();
@@ -27,6 +28,7 @@ function enhance() {
   mountRepoClone(signal);
   mountRegistrationCodeCopy(signal);
   mountPipelineLogs(signal);
+  mountRetentionControls(signal);
   // Custom elements own their children and unmount themselves on disconnection.
   if (document.querySelector('moonhub-file-view, moonhub-commit-diff, moonhub-structured-diff')) {
     void import('./custom-elements').catch(error => console.error('Code view unavailable', error));
