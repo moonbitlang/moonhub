@@ -30,7 +30,7 @@ pub async fn cleanup_deleted_repositories(@database.Database, String) -> Unit
 
 pub async fn confirm_mirror_host(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64, String, write_token? : String) -> Unit
 
-pub async fn create_empty_repository(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, SshAddressConfig, write_token~ : String) -> @v1.RepositoryResponse
+pub async fn create_empty_repository(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, String, SshAddressConfig, write_token~ : String, https_origin? : String) -> @v1.RepositoryResponse
 
 pub async fn create_managed_repository(@database.Database, String, @moonhub_domain.RepoId, String, Bool, archive_imported_refs? : Bool) -> Unit
 
@@ -102,7 +102,7 @@ pub async fn remove_repository_collaborator(@database.Database, @moonhub_domain.
 
 pub fn repo_import_config_from_env() -> RepoImportConfig? raise
 
-pub async fn repository_details(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, SshAddressConfig, expected_id? : @ids.Id[@ids.RepositoryTag]) -> @v1.RepositoryResponse
+pub async fn repository_details(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, SshAddressConfig, expected_id? : @ids.Id[@ids.RepositoryTag], https_origin? : String) -> @v1.RepositoryResponse
 
 pub async fn repository_job_source(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/repository.RepositoryJob, SshAddressConfig) -> SshImportSource?
 
@@ -154,7 +154,7 @@ pub async fn save_ssh_endpoint(@database.Database, @moonhub_domain.CurrentUser, 
 
 pub async fn set_pipeline_push_enabled(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Bool) -> Unit
 
-pub async fn set_repository_visibility(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @v1.RepositoryVisibility, SshAddressConfig, write_token~ : String) -> @v1.RepositoryResponse
+pub async fn set_repository_visibility(@database.Database, String, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @v1.RepositoryVisibility, SshAddressConfig, write_token~ : String, https_origin? : String) -> @v1.RepositoryResponse
 
 pub fn ssh_address_config_from_env() -> SshAddressConfig raise
 

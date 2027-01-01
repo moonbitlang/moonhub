@@ -63,6 +63,10 @@ async fn require_matching_git_origin(
     remote_url == ssh_url {
     return
   }
+  if details.https_clone_url is Some(https_url) &&
+    (remote_url == https_url || remote_url + ".git" == https_url) {
+    return
+  }
   guard remote_repo(remote_url, server) is Some(remote) && remote.path() == repo else {
     raise Invalid(message)
   }
@@ -70,6 +74,17 @@ async fn require_matching_git_origin(
     guard remote_url.has_prefix(server + "/") else {
       raise Invalid("HTTP Git origin must match the configured MoonHub origin")
     }
+  }
+}
+
+///|
+fn parse_push_protocol(value : String?) -> String? raise CliError {
+  match value {
+    None => None
+    Some("https") => Some("https")
+    Some("ssh") => Some("ssh")
+    Some(other) =>
+      raise Invalid("--protocol must be https or ssh, got '\{other}'")
   }
 }
 
@@ -96,6 +111,10 @@ async fn create_cli_merge_request(
   }
   let explicit_target = option(options, "target")
   let push = options.flags.get("push").unwrap_or(false)
+  let protocol = parse_push_protocol(option(options, "protocol"))
+  if protocol is Some(_) && !push {
+    raise Invalid("--protocol can only be used with --push")
+  }
   let details = if push || explicit_target is None {
     Some(
       (
@@ -118,13 +137,31 @@ async fn create_cli_merge_request(
     raise Invalid("source and target branches must differ")
   }
   if push && details is Some(details) {
-    require_matching_git_origin(repo, server, details, push=true)
     let current = local_git(
       ["symbolic-ref", "--quiet", "--short", "HEAD"],
       "--push requires a checked-out source branch",
     )
     guard current == source else {
       raise Invalid("--push requires the source branch to be checked out")
+    }
+    let remote_target = match protocol {
+      Some("https") =>
+        match details.https_clone_url {
+          Some(url) => url
+          None => "\{server}/\{repo}.git"
+        }
+      Some("ssh") =>
+        match details.clone_url.0 {
+          Some(url) => url
+          None =>
+            raise Invalid(
+              "SSH clone URL is unavailable on this server; pass --protocol https or configure SSH",
+            )
+        }
+      _ => {
+        require_matching_git_origin(repo, server, details, push=true)
+        "origin"
+      }
     }
     let reference = "refs/heads/" + source
     ignore(
@@ -133,10 +170,10 @@ async fn create_cli_merge_request(
           "push",
           "--no-follow-tags",
           "--recurse-submodules=no",
-          "origin",
+          remote_target,
           reference + ":" + reference,
         ],
-        "Git push failed; check Git credentials and the remote branch",
+        "Git push failed; check Git credentials (run `moonhub auth setup-git` for HTTPS) and the remote branch",
         timeout=60000,
       ),
     )

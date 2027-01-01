@@ -6,6 +6,7 @@ pub async fn create_repository(
   addresses : @repository.SshAddressConfig,
   token : String,
   input : @v1.CreateRepositoryRequest,
+  https_origin? : String,
 ) -> @v1.RepositoryResponse {
   @repository.create_empty_repository(
     pool,
@@ -15,6 +16,7 @@ pub async fn create_repository(
     input.visibility.unwrap_or(Private).to_string(),
     addresses,
     write_token=token,
+    https_origin?,
   )
 }
 

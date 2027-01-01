@@ -272,24 +272,37 @@ fn render_repository(
     println("Default branch: \{branch}")
   }
   let clone_url = details.clone_url.0.map(value => terminal_text(value))
+  let https_clone_url = details.https_clone_url.map(value => {
+    terminal_text(value)
+  })
   if details.state is Transferring {
     println("Repository transfer in progress.")
     return
   }
-  match clone_url {
-    Some(url) => println("Clone URL: \{url}")
-    None =>
-      println(
-        "Clone URL unavailable: a site administrator must configure the SSH address.",
-      )
+  if clone_url is Some(url) {
+    println("Clone URL: \{url}")
+  }
+  if https_clone_url is Some(url) {
+    println("HTTPS Clone URL: \{url}")
+  }
+  if clone_url is None && https_clone_url is None {
+    println(
+      "Clone URL unavailable: a site administrator must configure SSH or HTTPS Git access.",
+    )
+  }
+  let preferred_url = match (clone_url, https_clone_url) {
+    (Some(url), _) => Some((url, false))
+    (None, Some(url)) => Some((url, true))
+    (None, None) => None
   }
   match details.state {
-    Ready if create && clone_url is Some(url) => {
+    Ready if create && preferred_url is Some((url, is_https)) => {
       let refspec = branch
         .map(branch => "HEAD:refs/heads/" + branch)
         .unwrap_or("HEAD")
+      let auth_hint = if is_https { "  moonhub auth setup-git\n" } else { "" }
       println(
-        "Next:\n  git remote add origin \{shell_argument(url)}\n  git push -u origin \{shell_argument(refspec)}",
+        "Next:\n\{auth_hint}  git remote add origin \{shell_argument(url)}\n  git push -u origin \{shell_argument(refspec)}",
       )
     }
     Ready | Transferring => ()

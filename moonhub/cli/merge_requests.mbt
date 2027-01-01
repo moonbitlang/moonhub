@@ -139,6 +139,10 @@ fn mr_command() -> @argparse.Command {
             about="Merge request description text.",
           ),
           body_file_option(),
+          @argparse.OptionArg(
+            "protocol",
+            about="Git protocol for --push (https or ssh).",
+          ),
         ],
         flags=[
           @argparse.FlagArg(

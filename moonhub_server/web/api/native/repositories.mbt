@@ -3,6 +3,10 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
   let addresses = ctx.require(@web_context.config_ssh_addresses)
+  let https_origin = ctx
+    .config()
+    .get_custom(@web_context.git_https_origin_key)
+    .unwrap_or(None)
   ctx.get(
     "/repos",
     api_handler(req => {
@@ -25,7 +29,13 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
       )
       let body : @v1.CreateRepositoryRequest = read_request(req)
       @commands.create_repository(
-        pool, root, actor, addresses, write_token, body,
+        pool,
+        root,
+        actor,
+        addresses,
+        write_token,
+        body,
+        https_origin?,
       )
     }),
   )
@@ -40,6 +50,7 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
         repo,
         addresses,
         expected_id?=bound,
+        https_origin?,
       )
     }),
   )
@@ -60,6 +71,7 @@ let repositories_api_module : @moonback.Module = Module(ctx => {
         body.visibility,
         addresses,
         write_token~,
+        https_origin?,
       )
     }),
   )

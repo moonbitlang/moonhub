@@ -3,6 +3,7 @@
 priv struct AuthConfig {
   server : String
   token : String
+  username : String?
 }
 
 ///|
@@ -93,6 +94,27 @@ fn auth_command() -> @argparse.Command {
           #|Delete the local login. Revoke the token separately in account settings.
           #|Example: moonhub auth logout
         ),
+      ),
+      @argparse.Command(
+        "setup-git",
+        about=(
+          #|Configure Git to use MoonHub credentials for HTTPS operations on the configured server.
+          #|Example: moonhub auth setup-git
+        ),
+      ),
+      @argparse.Command(
+        "git-credential",
+        about=(
+          #|Git credential helper that answers `get` using the saved MoonHub login without storing tokens in Git config.
+          #|Example: moonhub auth git-credential get
+        ),
+        positionals=[
+          @argparse.PositionArg(
+            "operation",
+            num_args=@argparse.ValueRange(lower=0, upper=1),
+            about="Git credential helper operation (get, store, erase).",
+          ),
+        ],
       ),
       @argparse.Command(
         "token",
@@ -222,7 +244,7 @@ async fn credential_directory_exists(directory : @path.Path) -> Bool {
 }
 
 ///|
-async fn read_credentials() -> (String, String)? {
+async fn read_saved_auth() -> AuthConfig? {
   let (directory, path) = credential_paths()
   if !credential_directory_exists(directory) {
     return None
@@ -248,7 +270,12 @@ async fn read_credentials() -> (String, String)? {
   let config : AuthConfig = @json.from_json(@json.parse(@utf8.decode(data))) catch {
     _ => raise invalid
   }
-  Some((config.server, config.token))
+  Some(config)
+}
+
+///|
+async fn read_credentials() -> (String, String)? {
+  read_saved_auth().map(config => (config.server, config.token))
 }
 
 ///|
@@ -342,6 +369,225 @@ async fn credentials(
 }
 
 ///|
+fn parse_server_origin(server : String) -> (String, String)? {
+  let (scheme, rest) = if server.strip_prefix("https://") is Some(rest) {
+    ("https", rest)
+  } else if server.strip_prefix("http://") is Some(rest) {
+    ("http", rest)
+  } else {
+    return None
+  }
+  let host = rest.split("/").next().unwrap_or("").to_owned()
+  guard !host.is_empty() && !host.contains("@") else { return None }
+  Some((scheme, host))
+}
+
+///|
+fn parse_git_credential_input(lines : Array[String]) -> Map[String, String] {
+  let attrs : Map[String, String] = Map([])
+  for raw in lines {
+    let line = raw.trim_end(chars="\r\n").to_owned()
+    if line.is_empty() {
+      break
+    }
+    if line.split_once("=") is Some((key, value)) {
+      attrs[key.to_owned()] = value.to_owned()
+    }
+  }
+  attrs
+}
+
+///|
+fn resolve_git_credential_reply(
+  attrs : Map[String, String],
+  server : String,
+  token : String,
+  username : String,
+) -> String? {
+  guard !username.is_empty() &&
+    !token.is_empty() &&
+    !username.contains("\n") &&
+    !username.contains("\r") &&
+    !token.contains("\n") &&
+    !token.contains("\r") else {
+    return None
+  }
+  guard parse_server_origin(server) is Some((scheme, host)) else { return None }
+  let req_protocol = attrs.get("protocol").unwrap_or("").to_lower()
+  let req_host = attrs.get("host").unwrap_or("").to_lower()
+  guard req_protocol == scheme && req_host == host.to_lower() else {
+    return None
+  }
+  if attrs.get("username") is Some(requested_user) &&
+    !requested_user.is_empty() &&
+    requested_user != username {
+    return None
+  }
+  Some(
+    "protocol=\{scheme}\nhost=\{host}\nusername=\{username}\npassword=\{token}\n",
+  )
+}
+
+///|
+fn git_credential_helper_command(
+  executable : String,
+  allow_http~ : Bool,
+) -> String {
+  let quoted = if @async.platform is Windows {
+    "\"" + executable.replace_all(old="\"", new="\\\"") + "\""
+  } else {
+    shell_argument(executable)
+  }
+  let extra = if allow_http { " --allow-http" } else { "" }
+  "!\{quoted}\{extra} auth git-credential"
+}
+
+///|
+async fn read_git_credential_stdin() -> Array[String] {
+  let lines : Array[String] = []
+  for i = 0; i < 64; i = i + 1 {
+    let line = @stdio.stdin.read_until("\n") catch { _ => None }
+    match line {
+      None => break
+      Some(value) => {
+        let trimmed = value.trim_end(chars="\r\n").to_owned()
+        if trimmed.is_empty() {
+          break
+        }
+        lines.push(trimmed)
+      }
+    }
+  }
+  lines
+}
+
+///|
+async fn run_git_credential(
+  options : @argparse.Matches,
+  allow_http~ : Bool,
+) -> Unit {
+  let operation = options.values
+    .get("operation")
+    .bind(values => values.get(0))
+    .unwrap_or("")
+  if operation != "get" {
+    return
+  }
+  let lines = read_git_credential_stdin()
+  let attrs = parse_git_credential_input(lines)
+  let saved = read_saved_auth() catch { _ => return }
+  let env_token = @env.get_env_var("MOONHUB_TOKEN").filter(value => {
+    !value.is_empty()
+  })
+  let configured_server = option(options, "server").unwrap_or(
+    saved.map(cfg => cfg.server).unwrap_or(""),
+  )
+  if configured_server.is_empty() {
+    return
+  }
+  let allow_http = allow_http ||
+    (
+      configured_server.has_prefix("http://") &&
+      attrs.get("protocol") == Some("http")
+    )
+  let server = validate_server(configured_server, allow_http) catch {
+    _ => return
+  }
+  let token = env_token.unwrap_or(
+    saved
+    .filter(cfg => cfg.server == server)
+    .map(cfg => cfg.token)
+    .unwrap_or(""),
+  )
+  if token.is_empty() {
+    return
+  }
+  // Check origin match before hitting the network for legacy configs without a saved username.
+  guard parse_server_origin(server) is Some((scheme, host)) else { return }
+  guard attrs.get("protocol").unwrap_or("").to_lower() == scheme &&
+    attrs.get("host").unwrap_or("").to_lower() == host.to_lower() else {
+    return
+  }
+  let username = match
+    saved
+    .filter(cfg => cfg.server == server && cfg.token == token)
+    .bind(cfg => cfg.username)
+    .filter(name => !name.is_empty()) {
+    Some(name) => name
+    None => {
+      let user_resp = request(server, token, "/user", None, allow_http~) catch {
+        _ => return
+      }
+      let (_, account) : (Json, @v1.CurrentUserResponse) = checked_output(
+        user_resp,
+      ) catch {
+        _ => return
+      }
+      account.username
+    }
+  }
+  if resolve_git_credential_reply(attrs, server, token, username) is Some(reply) {
+    @stdio.stdout.write(reply)
+  }
+}
+
+///|
+async fn run_setup_git(options : @argparse.Matches, allow_http~ : Bool) -> Unit {
+  let saved = read_saved_auth()
+  let configured_server = option(options, "server").unwrap_or(
+    saved.map(cfg => cfg.server).unwrap_or(""),
+  )
+  guard !configured_server.is_empty() else {
+    raise Invalid(
+      "No MoonHub server configured. Sign in with `moonhub auth login --server SERVER` first.",
+    )
+  }
+  let server = validate_server(configured_server, allow_http)
+  guard parse_server_origin(server) is Some((scheme, host)) else {
+    raise Invalid("invalid MoonHub server origin: \{server}")
+  }
+  let origin = "\{scheme}://\{host}"
+  let raw_exe = @env.args().get(0).unwrap_or("moonhub")
+  let executable = if raw_exe.contains("/") || raw_exe.contains("\\") {
+    @fs.realpath(raw_exe) catch {
+      _ => raw_exe
+    }
+  } else {
+    raw_exe
+  }
+  let helper = git_credential_helper_command(
+    executable,
+    allow_http=scheme == "http",
+  )
+  let key = "credential.\{origin}.helper"
+  // Ignore exit code 5 when no previous helper was configured for this origin.
+  let (unset_status, _, _) = @process.collect_output("git", [
+    "config", "--global", "--unset-all", key,
+  ]) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => raise Invalid("Failed to run `git config`; ensure Git is installed.")
+  }
+  guard unset_status == 0 || unset_status == 5 else {
+    raise Invalid(
+      "Failed to clear existing Git credential helper for \{origin}.",
+    )
+  }
+  ignore(
+    local_git(
+      ["config", "--global", "--add", key, ""],
+      "Failed to configure Git credential helper for \{origin}.",
+    ),
+  )
+  ignore(
+    local_git(
+      ["config", "--global", "--add", key, helper],
+      "Failed to configure Git credential helper for \{origin}.",
+    ),
+  )
+  println("Configured Git HTTPS credential helper for \{origin}.")
+}
+
+///|
 async fn run_auth(
   action : String,
   options : @argparse.Matches,
@@ -354,6 +600,14 @@ async fn run_auth(
       "https://your-moonhub-server"
     }
     println(setup_instructions(server))
+    return
+  }
+  if action == "setup-git" {
+    run_setup_git(options, allow_http~)
+    return
+  }
+  if action == "git-credential" {
+    run_git_credential(options, allow_http~)
     return
   }
   if action == "logout" {
@@ -417,7 +671,11 @@ async fn run_auth(
     }
   }
   if destination is Some((directory, path)) {
-    save_credentials(directory, path, { server, token, }) catch {
+    save_credentials(directory, path, {
+      server,
+      token,
+      username: Some(account.username),
+    }) catch {
       err if @async.is_being_cancelled() => raise err
       Invalid(_) as err => raise err
       _ =>

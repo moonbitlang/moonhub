@@ -95,6 +95,7 @@ pub async fn set_repository_visibility(
   target : @v1.RepositoryVisibility,
   addresses : SshAddressConfig,
   write_token~ : String,
+  https_origin? : String,
 ) -> @v1.RepositoryResponse {
   let expected = repository_settings(pool, actor, repo).scope
   let target = target.to_string()
@@ -126,6 +127,7 @@ pub async fn set_repository_visibility(
     repo,
     addresses,
     expected_id=expected.id,
+    https_origin?,
   )
 }
 
