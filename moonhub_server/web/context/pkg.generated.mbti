@@ -6,7 +6,6 @@ import {
   "hackwaly/moonhub_domain",
   "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/database",
-  "hackwaly/moonhub_server/database/identity",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/pipeline/oidc",
   "hackwaly/moonhub_server/pipeline/results",
@@ -58,7 +57,7 @@ pub let config_root : @moonback.TypedKey[String]
 
 pub let config_ssh_addresses : @moonback.TypedKey[@repository.SshAddressConfig]
 
-pub fn current_invitation_from_request(@moonback.Request) -> @identity.InvitationSession?
+pub fn current_invitation_from_request(@moonback.Request) -> @hackwaly/moonhub_server/database/identity.InvitationSession?
 
 pub fn current_user_from_request(@moonback.Request) -> @moonhub_domain.CurrentUser?
 
@@ -85,6 +84,8 @@ pub let http_metrics_key : @moonback.TypedKey[HttpMetrics]
 pub fn http_observability_middleware(HttpMetrics) -> @moonback.Middleware
 
 pub fn http_security_headers_middleware() -> @moonback.Middleware
+
+pub let human_oidc_signer_key : @moonback.TypedKey[@hackwaly/moonhub_server/identity.HumanOidcSigner?]
 
 pub fn login_headers(String, String, secure? : Bool) -> @moonback.Headers
 
@@ -132,13 +133,13 @@ pub fn request_is_https(@moonback.Request) -> Bool
 
 pub fn require_current_user(@moonback.Request) -> @moonhub_domain.CurrentUser raise @moonhub_domain.AppError
 
-pub fn require_invitation_session(@moonback.Request) -> @identity.InvitationSession raise @moonhub_domain.AppError
+pub fn require_invitation_session(@moonback.Request) -> @hackwaly/moonhub_server/database/identity.InvitationSession raise @moonhub_domain.AppError
 
 pub fn require_login_middleware() -> @moonback.Middleware
 
-pub async fn require_organization_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary
+pub async fn require_organization_namespace(@database.Database, @moonback.Request) -> @hackwaly/moonhub_server/database/identity.TeamSummary
 
-pub async fn require_owner_namespace(@database.Database, @moonback.Request) -> @identity.TeamSummary
+pub async fn require_owner_namespace(@database.Database, @moonback.Request) -> @hackwaly/moonhub_server/database/identity.TeamSummary
 
 pub fn required_form_value(Map[String, String], String, String) -> String raise @moonhub_domain.AppError
 

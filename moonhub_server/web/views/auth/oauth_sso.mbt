@@ -11,8 +11,10 @@ priv struct HumanOidcHolder {
 }
 
 ///|
-fn HumanOidcHolder::new() -> HumanOidcHolder {
-  { signer: None, init_lock: @async.Semaphore(1), }
+fn HumanOidcHolder::new(
+  configured : @identity.HumanOidcSigner?,
+) -> HumanOidcHolder {
+  { signer: configured, init_lock: @async.Semaphore(1), }
 }
 
 ///|

@@ -19,6 +19,8 @@ pub async fn delete_org_hook(@database.Database, @moonhub_domain.CurrentUser, @i
 
 pub async fn deliver_next(@database.Database, Policy) -> Bool
 
+pub async fn deliver_next_org(@database.Database, Policy) -> Bool
+
 pub async fn deliveries(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, page? : Int64, lookahead? : Bool) -> Array[@hackwaly/moonhub_server/database/webhooks.Delivery]
 
 pub async fn delivery_detail(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> @v1.DeliveryDetail
