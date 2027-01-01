@@ -12,6 +12,7 @@ priv struct UploadError {
 
 ///|
 pub let attachments_module : @moonback.Module = Module(ctx => {
+  ctx.get("/-/external-image", handle_external_image_proxy)
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
   ctx.post(

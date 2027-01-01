@@ -29,12 +29,18 @@ test "managed images render safely and reject arbitrary origins and data" {
   let html = markdown_html("![<test>](/alice/demo/attachments/\{id})")
   assert_true(html.contains("<img src=\"/alice/demo/attachments/\{id}\""))
   assert_true(html.contains("alt=\"&lt;test&gt;\""))
+  // External HTTPS images route exclusively through the signed same-origin proxy.
+  let remote = markdown_html("![test](https://outside.example/image.png)")
+  assert_true(remote.contains("<img src=\"/-/external-image?url="))
+  assert_true(remote.contains("&amp;sig="))
+  assert_false(remote.contains("src=\"https://outside.example/image.png\""))
   for
     url in [
-      "data:image/svg+xml;base64,PHN2Zz4=", "https://outside.example/image.png",
+      "data:image/svg+xml;base64,PHN2Zz4=", "http://outside.example/image.png", "https://user:pass@outside.example/image.png",
+      "https://127.0.0.1/image.png", "https://localhost/image.png", "https://outside.example:8443/image.png",
       "/alice/demo/attachments/../secret",
     ] {
-    assert_false(markdown_html("![test](\{url})").contains("<img"))
+    assert_false(markdown_html("![test](\{url})").contains("<img"), msg=url)
   }
 }
 
@@ -183,8 +189,19 @@ test "CommonMark links and images retain MoonHub destination rules" {
     #|[blocked][url] <javascript:example> ![remote][image]
     #|
     #|[url]: jav&#x61;script:example
-    #|[image]: https://example.com/image.png
+    #|[image]: http://example.com/image.png
   assert_eq(markdown_html(source), "<p>blocked javascript:example remote</p>\n")
+  let badge = markdown_html(
+    "[![Build](https://img.shields.io/badge/build-passing-green \"CI\")](https://example.org/build)",
+  )
+  assert_true(
+    badge.contains(
+      "<a href=\"https://example.org/build\" rel=\"nofollow noreferrer\"><img src=\"/-/external-image?url=",
+    ),
+  )
+  assert_true(badge.contains("alt=\"Build\""))
+  assert_true(badge.contains("title=\"CI\""))
+  assert_false(badge.contains("src=\"https://img.shields.io"))
   let url = "/alice/demo/attachments/" + "".pad_start(64, 'a')
   assert_eq(
     markdown_html("[![**diagram**][image]](/alice/demo)\n\n[image]: \{url}"),
@@ -243,7 +260,8 @@ test "Repository-relative Markdown images resolve at the viewed commit and rejec
   for
     bad in [
       "../../etc/passwd", "%2e%2e/%2e%2e/secret.png", "%2e%2e%2fsecret.png", "..\\secret.png",
-      "/alice/demo/blob/master/a.png", "javascript:alert(1)", "https://evil.example/x.png",
+      "/alice/demo/blob/master/a.png", "javascript:alert(1)", "http://evil.example/x.png",
+      "https://user@evil.example/x.png", "https://internal.local/x.png",
     ] {
     let rendered = markdown_html(
       "![Bad](<\{bad}>)",
@@ -309,12 +327,23 @@ test "Sized HTML img tags use strict allowlist, fresh escaping, and shared sourc
   assert_false(stripped.to_lower().contains("style="))
   assert_false(stripped.to_lower().contains("srcset"))
   assert_false(stripped.to_lower().contains("data-x"))
+  // External HTTPS HTML <img> tags route through the signed same-origin proxy too.
+  let proxied_html_img = markdown_html(
+    "<img src=\"https://cdn.example/shot.png\" alt=\"Remote\" width=\"320\">",
+    repo=Some(repo),
+    file_context=ctx,
+  )
+  assert_true(proxied_html_img.contains("<img src=\"/-/external-image?url="))
+  assert_true(proxied_html_img.contains("width=\"320\""))
+  assert_false(
+    proxied_html_img.contains("src=\"https://cdn.example/shot.png\""),
+  )
   // Entity-encoded unsafe schemes, disallowed origins, duplicate src, and malformed tags produce no <img> or executable markup.
   for
     attack in [
       "<img src=\"&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;alert(1)\" alt=\"XSS\">",
-      "<img src=\"&#x6a;avascript:alert(1)\" alt=\"HexXSS\">", "<img src=\"https://evil.example/track.png\" alt=\"Remote\">",
-      "<img src=\"./images/logo.png\" src=\"https://evil.example/b.png\" alt=\"Dup\">",
+      "<img src=\"&#x6a;avascript:alert(1)\" alt=\"HexXSS\">", "<img src=\"http://evil.example/track.png\" alt=\"PlainHttp\">",
+      "<img src=\"https://user:pass@evil.example/track.png\" alt=\"Creds\">", "<img src=\"./images/logo.png\" src=\"https://evil.example/b.png\" alt=\"Dup\">",
       "<img src=\"./images/logo.png\" alt=\"unclosed>",
     ] {
     let rendered = markdown_html(attack, repo=Some(repo), file_context=ctx)

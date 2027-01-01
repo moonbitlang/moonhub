@@ -14,6 +14,10 @@ pub fn commit_message(@moonhub_domain.RepoId, String) -> @moonback.Html
 
 pub fn committer_credit(String?) -> @moonback.Html
 
+pub fn external_image_allowed_origins() -> Array[String]
+
+pub fn external_image_proxy_url(String) -> String
+
 pub fn form_error(String) -> @moonback.Html
 
 pub fn layout(String, Map[String, String], @moonback.Html, head_end? : @moonback.Html, header_content? : @moonback.Html?, body_class? : String, sidebar_content? : @moonback.Html?, current_user? : @moonhub_domain.CurrentUser?, navigation? : PageNavigation) -> @moonback.Html
@@ -29,6 +33,8 @@ pub fn namespace_back_label(@identity.TeamSummary) -> String
 pub fn namespace_navigation(@identity.TeamSummary, String) -> PageNavigation
 
 pub fn page_middleware(open_counts? : async (@moonback.Request, @moonhub_domain.RepoId) -> (Int64, Int64)) -> @moonback.Middleware
+
+pub fn parse_external_image_url(String, allowed_origins? : Array[String]) -> ExternalImageTarget?
 
 pub fn render_breadcrumb_trail(Array[(String, String?)], label? : String, file_path? : Bool, slash_separator? : Bool, current_page? : Bool) -> @moonback.Html
 
@@ -52,6 +58,10 @@ pub fn repo_link(@moonhub_domain.RepoId) -> String
 
 pub fn repository_status_label(String, Bool) -> String
 
+pub fn resolve_external_image_url(String) -> String?
+
+pub fn set_external_image_allowed_origins_for_test(Array[String]?) -> Unit
+
 pub fn status_badge(String, String, StatusTone, extra_class? : String, icon? : String) -> @moonback.Html
 
 pub fn thread_status_badge(String) -> @moonback.Html
@@ -60,9 +70,21 @@ pub fn timestamp(String, relative? : Bool, time_zone? : String?) -> @moonback.Ht
 
 pub fn url_escape_path(String) -> String
 
+pub fn verify_external_image_signature(String, String) -> Bool
+
 // Errors
 
 // Types and methods
+pub(all) struct ExternalImageTarget {
+  url : String
+  host : String
+  authority : String
+  port : Int32
+  path : String
+  tls : Bool
+  private_allowed : Bool
+}
+
 pub(all) struct MarkdownFileContext {
   repo : @moonhub_domain.RepoId
   commit_sha : String

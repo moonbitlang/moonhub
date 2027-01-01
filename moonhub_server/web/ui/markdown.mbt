@@ -126,8 +126,8 @@ fn resolve_repo_relative_image_url(
 }
 
 ///|
-// Restrict inline images to repository attachment paths or, when rendering a
-// repository file preview, repository-relative paths at the viewed commit.
+// Restrict inline images to repository attachment paths, repository-relative
+// paths at the viewed commit, or privacy-preserving proxied HTTPS image URLs.
 fn resolve_markdown_image_url(
   value : String,
   file_context : MarkdownFileContext?,
@@ -135,10 +135,12 @@ fn resolve_markdown_image_url(
   if markdown_image_url(value) {
     return Some(value)
   }
-  match file_context {
-    Some(ctx) => resolve_repo_relative_image_url(value, ctx)
-    None => None
+  if file_context is Some(ctx) {
+    if resolve_repo_relative_image_url(value, ctx) is Some(repo_url) {
+      return Some(repo_url)
+    }
   }
+  resolve_external_image_url(value)
 }
 
 ///|
