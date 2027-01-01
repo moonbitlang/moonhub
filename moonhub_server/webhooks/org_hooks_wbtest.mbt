@@ -194,3 +194,109 @@ async test "schema 98 triggers fan out issue, merge_request, review, merge-push,
     })
   })
 }
+
+///|
+async test "organization webhook update, ping, and redeliver preserve secret and enforce version and active state" {
+  @db_test.with_ssh_test_db(pool => {
+    @async.with_task_group(group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      defer server.close()
+      let origin = "http://127.0.0.1:\{server.addr.port()}"
+      let seen_events : Array[(String, String)] = []
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((req, body, conn) => {
+          let payload = body.read_all().text()
+          let sig = req.headers.get("X-MoonHub-Signature-256").unwrap_or("")
+          assert_eq(sig, signature("0123456789abcdef", payload))
+          seen_events.push(
+            (req.path, req.headers.get("X-MoonHub-Event").unwrap_or("")),
+          )
+          conn.send_response(204, "No Content", extra_headers={
+            "Content-Length": "0",
+          })
+          conn.end_response()
+        })
+      })
+      let alice = @identity.active_user_by_name(pool, "alice")
+      assert_true(
+        @identity.create_team(pool, alice, "acme-hookops", "Acme HookOps"),
+      )
+      let team = @identity.get_team_by_name_key(pool, "acme-hookops").unwrap()
+      let policy = Policy::new(allowed_origins=[origin])
+      let hook1 = create_org_hook(
+        pool,
+        alice,
+        team,
+        origin + "/v1",
+        "0123456789abcdef",
+        [Push],
+        true,
+        policy,
+      )
+      let hook2 = create_org_hook(
+        pool,
+        alice,
+        team,
+        origin + "/other",
+        "fedcba9876543210",
+        [Ping],
+        true,
+        policy,
+      )
+      // Ping addresses ONLY hook1 even though hook2 subscribes to ping
+      ping_org_hook(pool, alice, team, hook1.id)
+      assert_eq(list_org_deliveries(pool, alice, team, hook1.id).length(), 1)
+      assert_eq(list_org_deliveries(pool, alice, team, hook2.id).length(), 0)
+      // Update hook1 URL without passing secret -> preserves signing secret, bumps version, cancels pending ping
+      let updated = update_org_hook(
+        pool,
+        alice,
+        team,
+        hook1.id,
+        hook1.version,
+        origin + "/v2",
+        "",
+        [Push, Issue],
+        true,
+        policy,
+      )
+      assert_eq(updated.version, 2L)
+      assert_eq(updated.url, origin + "/v2")
+      let cancelled_id = list_org_deliveries(pool, alice, team, hook1.id)[0].id
+      assert_eq(
+        list_org_deliveries(pool, alice, team, hook1.id)[0].status,
+        "cancelled",
+      )
+      // Stale version update is rejected
+      try
+        ignore(
+          update_org_hook(
+            pool,
+            alice,
+            team,
+            hook1.id,
+            1L,
+            origin + "/stale",
+            "",
+            [Push],
+            true,
+            policy,
+          ),
+        )
+      catch {
+        @domain.BadRequest(_) => ()
+        err => raise err
+      } noraise {
+        _ => fail("expected stale update rejection")
+      }
+      // Redeliver the cancelled ping -> sends to /v2 with preserved secret
+      redeliver_org_delivery(pool, alice, team, hook1.id, cancelled_id)
+      assert_true(deliver_next(pool, policy))
+      assert_eq(
+        list_org_deliveries(pool, alice, team, hook1.id)[0].status,
+        "succeeded",
+      )
+      assert_eq(seen_events, [("/v2", "ping")])
+    })
+  })
+}

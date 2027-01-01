@@ -39,7 +39,11 @@ pub fn parse_events(Array[String]) -> Array[@hackwaly/moonhub_server/database/we
 
 pub async fn ping(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64) -> Unit
 
+pub async fn ping_org_hook(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Int64) -> Unit
+
 pub async fn redeliver(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, Int64, Int64) -> Unit
+
+pub async fn redeliver_org_delivery(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Int64, Int64) -> Unit
 
 pub async fn require_manager(@database.Database, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId) -> @repository.RepositoryScope
 
@@ -48,6 +52,8 @@ pub async fn save_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub
 pub fn signature(String, String) -> String
 
 pub fn start_worker(@database.Database, String, Policy, @async.TaskGroup[Unit]) -> Unit
+
+pub async fn update_org_hook(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Int64, Int64, String, String, Array[@hackwaly/moonhub_server/database/webhooks.Event], Bool, Policy) -> @hackwaly/moonhub_server/database/webhooks.Hook
 
 // Errors
 

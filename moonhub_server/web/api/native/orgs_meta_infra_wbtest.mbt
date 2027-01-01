@@ -622,5 +622,81 @@ async test "native org lifecycle, member management, and invitation API endpoint
       org_api_call(port, Get, "/orgs/acme-empty", alice_read, None).0,
       404,
     )
+    // Org webhook PATCH, ping, and delivery redeliver via Native API
+    let (h_status, h_json) = org_api_call(
+      port,
+      Post,
+      "/orgs/acme-lc/webhooks",
+      alice_write,
+      Some({
+        "url": "https://example.com/hook-v1",
+        "secret": "0123456789abcdef",
+        "events": ["push"],
+      }),
+    )
+    assert_eq(h_status, 200)
+    guard h_json is { "id": String(hook_id), "version": String(hook_ver), .. } else {
+      fail("unexpected webhook create: " + h_json.stringify())
+    }
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/orgs/acme-lc/webhooks/\{hook_id}/ping",
+        alice_write,
+        Some({}),
+      ).0,
+      200,
+    )
+    let (u_status, u_json) = org_api_call(
+      port,
+      Patch,
+      "/orgs/acme-lc/webhooks/\{hook_id}",
+      alice_write,
+      Some({
+        "version": hook_ver,
+        "url": "https://example.com/hook-v2",
+        "events": ["push", "issue"],
+        "active": true,
+      }),
+    )
+    assert_eq(u_status, 200)
+    assert_true(
+      u_json
+      is {
+        "url": String("https://example.com/hook-v2"),
+        "version": String("2"),
+        ..
+      },
+      msg=u_json.stringify(),
+    )
+    let (d_status, d_json) = org_api_call(
+      port,
+      Get,
+      "/orgs/acme-lc/webhooks/\{hook_id}/deliveries",
+      alice_read,
+      None,
+    )
+    assert_eq(d_status, 200)
+    guard d_json
+      is {
+        "items": [
+          { "id": String(del_id), "status": String("cancelled"), .. },
+          ..,
+        ],
+        ..
+      } else {
+      fail("expected cancelled delivery after update: " + d_json.stringify())
+    }
+    assert_eq(
+      org_api_call(
+        port,
+        Post,
+        "/orgs/acme-lc/webhooks/\{hook_id}/deliveries/\{del_id}/redeliver",
+        alice_write,
+        Some({}),
+      ).0,
+      200,
+    )
   })
 }

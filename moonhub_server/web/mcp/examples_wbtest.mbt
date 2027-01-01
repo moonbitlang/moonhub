@@ -321,5 +321,49 @@ fn Output::encoded_example(self : Output) -> Json raise {
         ),
         value => (@json.from_json(value) : @v1.RunResponse),
       )
+    Orgs =>
+      encode_fixture(
+        (
+          #|{"items":[{"id":"1","name_key":"acme","display_name":"Acme","kind":"org","member_count":"2","repository_count":"1","role":"owner"}]}
+        ),
+        value => (@json.from_json(value) : @v1.ListResponse[@v1.OrgSummary]),
+      )
+    OrgSummary =>
+      encode_fixture(
+        (
+          #|{"id":"1","name_key":"acme","display_name":"Acme","kind":"org","member_count":"2","repository_count":"1"}
+        ),
+        value => (@json.from_json(value) : @v1.OrgSummary),
+      )
+    OrgMembers =>
+      encode_fixture(
+        (
+          #|{"items":[{"user_id":"1","name_key":"alice","display_name":"Alice","role":"owner"}]}
+        ),
+        value => (@json.from_json(value) : @v1.ListResponse[@v1.OrgMember]),
+      )
+    OrgMember =>
+      encode_fixture(
+        (
+          #|{"user_id":"1","name_key":"alice","display_name":"Alice","role":"owner"}
+        ),
+        value => (@json.from_json(value) : @v1.OrgMember),
+      )
+    Collaborators =>
+      encode_fixture(
+        (
+          #|{"items":[{"username":"bob","display_name":"Bob","role":"write","created_at":"2026-12-16 08:00:00"}]}
+        ),
+        value => {
+          (@json.from_json(value) : @v1.ListResponse[@v1.RepositoryCollaborator])
+        },
+      )
+    Collaborator =>
+      encode_fixture(
+        (
+          #|{"username":"bob","display_name":"Bob","role":"write","created_at":"2026-12-16 08:00:00"}
+        ),
+        value => (@json.from_json(value) : @v1.RepositoryCollaborator),
+      )
   }
 }

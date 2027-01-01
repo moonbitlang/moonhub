@@ -66,6 +66,41 @@ pub impl WriteRequest for CreateOrgWebhook with fn fields() {
 
 ///|
 #derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct UpdateOrgWebhook {
+  version : WriteVersion
+  url : String
+  secret : String?
+  events : Array[String]
+  active : Bool?
+}
+
+///|
+pub impl WriteRequest for UpdateOrgWebhook with fn fields() {
+  ["version", "url", "secret", "events", "active"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct RepositoryCollaborator {
+  username : String
+  display_name : String
+  role : String
+  created_at : String
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct SetCollaborator {
+  role : String
+}
+
+///|
+pub impl WriteRequest for SetCollaborator with fn fields() {
+  ["role"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct CreateOrg {
   name_key : String
   display_name : String

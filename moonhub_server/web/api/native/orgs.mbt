@@ -365,6 +365,52 @@ let orgs_api_module : @moonback.Module = Module(ctx => {
     }),
   )
   ctx.add_route(
+    Patch,
+    "/orgs/:org/webhooks/:id",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let id = @common.number(@web_context.required_param(req, "id", "webhook"))
+      let body : @v1.UpdateOrgWebhook = read_request(req)
+      let hook = @webhooks.update_org_hook(
+        pool,
+        actor,
+        team,
+        id,
+        body.version.0,
+        body.url,
+        body.secret.unwrap_or(""),
+        @webhooks.parse_events(body.events),
+        body.active.unwrap_or(true),
+        policy,
+      )
+      org_webhook_response(hook)
+    }),
+  )
+  ctx.post(
+    "/orgs/:org/webhooks/:id/ping",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let id = @common.number(@web_context.required_param(req, "id", "webhook"))
+      @webhooks.ping_org_hook(pool, actor, team, id)
+      @v1.Acknowledgement::{ ok: true, }
+    }),
+  )
+  ctx.post(
+    "/orgs/:org/webhooks/:id/deliveries/:delivery/redeliver",
+    api_handler(req => {
+      let actor = api_actor(pool, req, "write")
+      let team = require_org_team(pool, req)
+      let id = @common.number(@web_context.required_param(req, "id", "webhook"))
+      let delivery = @common.number(
+        @web_context.required_param(req, "delivery", "delivery"),
+      )
+      @webhooks.redeliver_org_delivery(pool, actor, team, id, delivery)
+      @v1.Acknowledgement::{ ok: true, }
+    }),
+  )
+  ctx.add_route(
     Delete,
     "/orgs/:org/webhooks/:id",
     api_handler(req => {

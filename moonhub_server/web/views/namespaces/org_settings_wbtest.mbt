@@ -95,7 +95,25 @@ async test "organization settings UI manages profile, secrets, webhooks, and emp
     )
     assert_eq(after_hook.code, 200)
     assert_true(after_hook_body.contains("https://example.com/hook"))
+    assert_true(after_hook_body.contains("/ping"))
     assert_false(after_hook_body.contains("0123456789abcdef"))
+    let hooks = @webhooks.list_org_hooks(pool, alice_user, team)
+    assert_eq(hooks.length(), 1)
+    let (pinged, _) = @http_test.http_post_path_with_cookie(
+      port,
+      "/acme-ui/-/settings/webhooks/\{hooks[0].id}/ping",
+      "csrf_token=\{webhooks_csrf}",
+      alice,
+    )
+    assert_eq(pinged.code, 303)
+    assert_eq(
+      pinged.headers.get("location"),
+      Some("/acme-ui?tab=settings&notice=webhook-pinged"),
+    )
+    assert_eq(
+      @webhooks.list_org_deliveries(pool, alice_user, team, hooks[0].id).length(),
+      1,
+    )
     // Promote bob to admin: admin can open settings, cannot delete org
     @identity.update_team_member_role(
       pool,

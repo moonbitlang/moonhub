@@ -46,7 +46,9 @@ fn command() -> @argparse.Command {
     subcommands=[
       auth_command(),
       api_command(),
+      org_command(),
       repo_command(),
+      collaborator_command(),
       release_command(),
       ssh_key_command(),
       branch_protection_command(),

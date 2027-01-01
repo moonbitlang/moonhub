@@ -35,7 +35,13 @@ fn Tool::definition(self : Tool) -> ToolDefinition {
     | SetBranchProtection
     | RemoveBranchProtection =>
       " and repository team owner or administrator access."
-    ListSshKeys | AddSshKey | RevokeSshKey => " for the authenticated account."
+    ListSshKeys | AddSshKey | RevokeSshKey | ListOrgs | CreateOrg =>
+      " for the authenticated account."
+    GetOrg | ListOrgMembers => " and organization membership."
+    RenameOrg | SetOrgMemberRole | RemoveOrgMember =>
+      " and organization owner or administrator access."
+    ListCollaborators | SetCollaborator | RemoveCollaborator =>
+      " and repository administrator or maintainer access."
     _ => " and existing repository access."
   }
   let read_only = self.permission == "read" || self.call is ListSshKeys
@@ -756,6 +762,112 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
     {
+      call: ListOrgs,
+      outputs: [Orgs],
+      description: "List organizations the authenticated account belongs to.",
+      permission: "read",
+      arguments: [],
+    },
+    {
+      call: GetOrg,
+      outputs: [OrgSummary],
+      description: "Read an organization's metadata, member count, repository count, and caller role.",
+      permission: "read",
+      arguments: [required("org", Text, description="Organization handle.")],
+    },
+    {
+      call: CreateOrg,
+      outputs: [OrgSummary],
+      description: "Create a new organization namespace owned by the authenticated account. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required(
+          "display_name",
+          Text,
+          description="Organization display name (1-100 characters).",
+        ),
+      ],
+    },
+    {
+      call: RenameOrg,
+      outputs: [OrgSummary],
+      description: "Update an organization's display name. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required(
+          "display_name",
+          Text,
+          description="New display name (1-100 characters).",
+        ),
+      ],
+    },
+    {
+      call: ListOrgMembers,
+      outputs: [OrgMembers],
+      description: "List members and roles of an organization.",
+      permission: "read",
+      arguments: [required("org", Text, description="Organization handle.")],
+    },
+    {
+      call: SetOrgMemberRole,
+      outputs: [OrgMember],
+      description: "Change an organization member's role. Enforces owner/admin boundaries and last-owner protection. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("username", Text, description="Member username."),
+        required(
+          "role",
+          Choice(["owner", "admin", "member"]),
+          description="Target organization role.",
+        ),
+      ],
+    },
+    {
+      call: RemoveOrgMember,
+      outputs: [Acknowledgement],
+      description: "Remove a member from an organization. Enforces owner/admin boundaries and last-owner protection. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        required("org", Text, description="Organization handle."),
+        required("username", Text, description="Member username."),
+      ],
+    },
+    {
+      call: ListCollaborators,
+      outputs: [Collaborators],
+      description: "List external single-repository collaborators and their roles.",
+      permission: "read",
+      arguments: [repository_arg],
+    },
+    {
+      call: SetCollaborator,
+      outputs: [Collaborator],
+      description: "Add or update an external single-repository collaborator role. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        repository_arg,
+        required("username", Text, description="Collaborator username."),
+        required(
+          "role",
+          Choice(["read", "write", "maintain"]),
+          description="Single-repository collaborator role.",
+        ),
+      ],
+    },
+    {
+      call: RemoveCollaborator,
+      outputs: [Acknowledgement],
+      description: "Remove an external single-repository collaborator. Requires explicit user intent.",
+      permission: "write",
+      arguments: [
+        repository_arg,
+        required("username", Text, description="Collaborator username."),
+      ],
+    },
+    {
       call: Repository(MergeMergeRequest),
       outputs: [MergeRequestResponse],
       description: "Submit an MR merge for the observed head, target, merge base and generation, subject to branch rules and checks. Successful merge closes existing open same-repository issues declared by Closes/Fixes/Resolves #123 in description; inspect closing_issue_numbers and pass the observed edit_version to confirm closures. Requires explicit user intent to merge.",
@@ -779,6 +891,39 @@ fn tool_catalog() -> Array[Tool] {
       ],
     },
   ]
+}
+
+///|
+async fn mcp_require_org(
+  pool : @database.Database,
+  org : String,
+) -> @identity.TeamSummary {
+  guard @identity.get_team_by_name_key(pool, org.trim().to_owned())
+    is Some(team) &&
+    team.kind == "org" else {
+    raise @domain.NotFound(message="organization not found")
+  }
+  team
+}
+
+///|
+async fn mcp_org_summary(
+  pool : @database.Database,
+  actor : @domain.CurrentUser,
+  team : @identity.TeamSummary,
+) -> @v1.OrgSummary {
+  let member_count = @identity.count_team_members(pool, team)
+  let repos = @repository.namespace_repositories(pool, Some(actor), team, false)
+  let role = @identity.team_role(pool, actor, team.id)
+  {
+    id: @v1.ResourceId::new(team.id),
+    name_key: team.name_key,
+    display_name: team.display_name,
+    kind: team.kind,
+    member_count: @v1.Count::new(member_count),
+    repository_count: @v1.Count::new(repos.length().to_int64()),
+    role,
+  }
 }
 
 ///|
@@ -896,6 +1041,108 @@ async fn invoke_tool(
       return @v1.NotificationLink::{
         url: @collaboration.mark_notification_read(pool, actor, number.0).url(),
       }
+    ListOrgs => {
+      let teams = @identity.list_teams(pool, actor)
+      let items : Array[@v1.OrgSummary] = []
+      for team in teams {
+        items.push(mcp_org_summary(pool, actor, team))
+      }
+      return @v1.ListResponse::{ items, }
+    }
+    GetOrg(org) => {
+      let team = mcp_require_org(pool, org)
+      @identity.require_team_member_access(pool, actor, team)
+      return mcp_org_summary(pool, actor, team)
+    }
+    CreateOrg(org, display_name) => {
+      let name_key = org.trim().to_owned()
+      let display_name = display_name.trim().to_owned()
+      guard @domain.valid_name_key(name_key) else {
+        raise @domain.BadRequest(
+          message="Invalid namespace name; assets, api and twirp are reserved for system routes.",
+        )
+      }
+      guard @identity.create_team(pool, actor, name_key, display_name) else {
+        raise @commands.MergeConflict(
+          code="conflict",
+          message="organization already exists",
+        )
+      }
+      let team = mcp_require_org(pool, name_key)
+      return mcp_org_summary(pool, actor, team)
+    }
+    RenameOrg(org, display_name) => {
+      let team = mcp_require_org(pool, org)
+      let updated = @identity.update_team_display_name(
+        pool, actor, team, display_name,
+      )
+      return mcp_org_summary(pool, actor, updated)
+    }
+    ListOrgMembers(org) => {
+      let team = mcp_require_org(pool, org)
+      @identity.require_team_member_access(pool, actor, team)
+      let members = @identity.list_team_members(pool, team)
+      return @v1.ListResponse::{
+        items: members.map(item => {
+          (
+            {
+              user_id: item.user_id,
+              name_key: item.name_key,
+              display_name: item.display_name,
+              role: item.role,
+            } : @v1.OrgMember)
+        }),
+      }
+    }
+    SetOrgMemberRole(org, username, role) => {
+      let team = mcp_require_org(pool, org)
+      let target = @identity.active_user_by_name(pool, username)
+      @identity.update_team_member_role(pool, actor, team, target.id, role)
+      let updated_role = @identity.team_role(pool, target, team.id).unwrap_or(
+        role,
+      )
+      return @v1.OrgMember::{
+        user_id: target.id,
+        name_key: target.name_key,
+        display_name: target.display_name,
+        role: updated_role,
+      }
+    }
+    RemoveOrgMember(org, username) => {
+      let team = mcp_require_org(pool, org)
+      let target = @identity.active_user_by_name(pool, username)
+      @identity.remove_team_member(pool, actor, team, target.id)
+      return @v1.Acknowledgement::{ ok: true, }
+    }
+    ListCollaborators(repo) => {
+      let items = @repository.list_repository_collaborators(pool, actor, repo)
+      return @v1.ListResponse::{
+        items: items.map(item => {
+          (
+            {
+              username: item.username,
+              display_name: item.display_name,
+              role: item.role,
+              created_at: item.created_at,
+            } : @v1.RepositoryCollaborator)
+        }),
+      }
+    }
+    SetCollaborator(repo, username, role) => {
+      let saved = @repository.upsert_repository_collaborator(
+        pool, actor, repo, username, role,
+      )
+      return @v1.RepositoryCollaborator::{
+        username: saved.username,
+        display_name: saved.display_name,
+        role: saved.role,
+        created_at: saved.created_at,
+      }
+    }
+    RemoveCollaborator(repo, username) => {
+      @repository.remove_repository_collaborator(pool, actor, repo, username)
+      return @v1.Acknowledgement::{ ok: true, }
+    }
     Repository(repo, action) => (repo, action)
   }
   let scope = @repository.repository_scope(pool, actor, repo)

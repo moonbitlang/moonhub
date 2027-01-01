@@ -106,6 +106,7 @@ pub let namespaces_module : @moonback.Module = Module(ctx => {
           Some("secret-saved") => Some("Organization secret saved.")
           Some("secret-deleted") => Some("Organization secret deleted.")
           Some("webhook-created") => Some("Organization webhook created.")
+          Some("webhook-pinged") => Some("Organization webhook ping queued.")
           Some("webhook-deleted") => Some("Organization webhook deleted.")
           _ => None
         },

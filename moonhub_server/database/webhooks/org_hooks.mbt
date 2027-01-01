@@ -54,6 +54,127 @@ pub async fn insert_team_hook(
 }
 
 ///|
+pub async fn get_team_hook(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  id : Int64,
+) -> Hook? {
+  let sql =
+    // language = SQL
+    #|SELECT id, url, events, active, version
+    #|FROM team_webhook
+    #|WHERE id = $1
+    #|  AND team_id = $2
+  tx.query_opt(sql, params=[id, team_id]).map(hook_row)
+}
+
+///|
+pub async fn update_team_hook(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  actor_id : @domain.UserId,
+  url : String,
+  secret : String,
+  events : Array[Event],
+  active : Bool,
+  id : Int64,
+  expected : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE team_webhook
+    #|SET
+    #|  creator_id = $1,
+    #|  url = $2,
+    #|  secret = CASE WHEN $3 = '' THEN secret ELSE $4 END,
+    #|  events = $5,
+    #|  active = $6,
+    #|  version = version + 1,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $7
+    #|  AND team_id = $8
+    #|  AND version = $9
+  tx.execute(sql, params=[
+    actor_id.0,
+    url,
+    secret,
+    secret,
+    events.map(e => e.name()).join(","),
+    active,
+    id,
+    team_id,
+    expected,
+  ])
+}
+
+///|
+pub async fn cancel_team_deliveries(
+  tx : @database.DbTransaction,
+  hook_id : Int64,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|UPDATE team_webhook_delivery
+    #|SET
+    #|  status = 'cancelled',
+    #|  last_error = 'Webhook configuration changed',
+    #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE webhook_id = $1
+    #|  AND status IN ('pending', 'sending')
+  ignore(tx.execute(sql, params=[hook_id]))
+}
+
+///|
+pub async fn redeliver_team_delivery(
+  tx : @database.DbTransaction,
+  hook_id : Int64,
+  delivery_id : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE team_webhook_delivery
+    #|SET
+    #|  status = 'pending',
+    #|  max_attempts = attempts + 5,
+    #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+    #|  last_error = '',
+    #|  completed_at = NULL
+    #|WHERE id = $1
+    #|  AND webhook_id = $2
+    #|  AND status IN ('failed', 'succeeded', 'cancelled')
+  tx.execute(sql, params=[delivery_id, hook_id])
+}
+
+///|
+pub async fn insert_team_ping(
+  tx : @database.DbTransaction,
+  team_id : Int64,
+  hook_id : Int64,
+  key : String,
+  payload : String,
+) -> Unit {
+  let insert_event_sql =
+    // language = SQL
+    #|INSERT INTO team_webhook_event (team_id, repository_id, event_key, kind, payload)
+    #|VALUES ($1, NULL, $2, 'ping', $3)
+    #|RETURNING id
+  let delete_deliveries_sql =
+    // language = SQL
+    #|DELETE FROM team_webhook_delivery
+    #|WHERE event_id = $1
+  let insert_delivery_sql =
+    // language = SQL
+    #|INSERT INTO team_webhook_delivery (webhook_id, event_id)
+    #|VALUES ($1, $2)
+  let event_id : Int64 = tx
+    .query_one(insert_event_sql, params=[team_id, key, payload])
+    .get_name("id")
+  // A ping is addressed solely to this webhook, independent of subscriptions.
+  ignore(tx.execute(delete_deliveries_sql, params=[event_id]))
+  ignore(tx.execute(insert_delivery_sql, params=[hook_id, event_id]))
+}
+
+///|
 pub async fn delete_team_hook(
   tx : @database.DbTransaction,
   team_id : Int64,

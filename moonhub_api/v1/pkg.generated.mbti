@@ -1219,6 +1219,14 @@ pub(all) struct ReleaseAsset {
   created_at : String
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RepositoryCollaborator {
+  username : String
+  display_name : String
+  role : String
+  created_at : String
+}
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct RepositoryDispatch {
   event_type : String
@@ -1512,6 +1520,12 @@ pub(all) struct SetBranchProtection {
 }
 pub impl WriteRequest for SetBranchProtection
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SetCollaborator {
+  role : String
+}
+pub impl WriteRequest for SetCollaborator
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct SetDependencyGrant {
   kind : String
@@ -1619,6 +1633,16 @@ pub(all) struct UpdateOrgMemberRole {
   role : String
 }
 pub impl WriteRequest for UpdateOrgMemberRole
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct UpdateOrgWebhook {
+  version : WriteVersion
+  url : String
+  secret : String?
+  events : Array[String]
+  active : Bool?
+}
+pub impl WriteRequest for UpdateOrgWebhook
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct UserSummary {
