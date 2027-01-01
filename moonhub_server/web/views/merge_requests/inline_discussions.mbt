@@ -45,7 +45,8 @@ fn render_inline_composer(
         "<label class=\"field\">End line<input type=\"number\" name=\"end_line\" min=\"1\" required value=\"\{form.get("end_line").unwrap_or("")}\"></label>"
       b <+
         "<label class=\"field\">Comment<textarea name=\"body\" rows=\"4\" required maxlength=\"20000\">\{form.get("body").unwrap_or("")}</textarea></label>"
-      b <+ "<button type=\"submit\">Comment</button></form></details>"
+      b <+
+        "<div class=\"inline-editor-actions\"><button type=\"submit\" name=\"submit_mode\" value=\"pending\" class=\"secondary-button\">Add to review</button><button type=\"submit\">Comment</button></div></form></details>"
       if error is Some(_) {
         return
       }
@@ -67,6 +68,48 @@ fn render_inline_composer(
         "<p class=\"inline-recovery-location\">Saved location: \{form.get("path").unwrap_or("")} · \{form.get("side").unwrap_or("new")} lines \{form.get("start_line").unwrap_or("")}–\{form.get("end_line").unwrap_or("")}. Your comment is preserved below.</p>"
     }
     b <+
-      "<form class=\"form-stack mr-form\" data-inline-form method=\"post\" action=\"\{action}\">\{coordinates}<input type=\"hidden\" name=\"document_id\" value=\"\{form.get("document_id").unwrap_or("")}\"><input type=\"hidden\" name=\"file_id\" value=\"\{form.get("file_id").unwrap_or("")}\"><input type=\"hidden\" name=\"hunk_id\" value=\"\{form.get("hunk_id").unwrap_or("")}\"><input type=\"hidden\" name=\"diff_page\" value=\"\{form.get("diff_page").unwrap_or("")}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{form.get("context_lines").unwrap_or(@diff_protocol.context_lines.to_string())}\"><input type=\"hidden\" name=\"mode\" value=\"\{form.get("mode").unwrap_or("")}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{form.get("ignore_comments").unwrap_or("")}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{form.get("ignore_tests").unwrap_or("")}\"><input type=\"hidden\" name=\"ignore_whitespace\" value=\"\{form.get("ignore_whitespace").unwrap_or("")}\"><input type=\"hidden\" name=\"path\" value=\"\{form.get("path").unwrap_or("")}\"><input type=\"hidden\" name=\"side\" value=\"\{form.get("side").unwrap_or("new")}\"><input type=\"hidden\" name=\"start_line\" value=\"\{form.get("start_line").unwrap_or("")}\"><input type=\"hidden\" name=\"end_line\" value=\"\{form.get("end_line").unwrap_or("")}\"><label class=\"field\"><span>Comment</span><textarea placeholder=\"Leave a comment\" name=\"body\" required maxlength=\"20000\" rows=\"4\">\{form.get("body").unwrap_or("")}</textarea></label><div class=\"inline-editor-actions\"><button type=\"button\" class=\"text-button\" data-inline-discard hidden>Discard draft</button><button type=\"button\" class=\"secondary-button\" data-inline-cancel hidden>Cancel</button><button type=\"submit\">Comment</button></div></form></div>"
+      "<form class=\"form-stack mr-form\" data-inline-form method=\"post\" action=\"\{action}\">\{coordinates}<input type=\"hidden\" name=\"document_id\" value=\"\{form.get("document_id").unwrap_or("")}\"><input type=\"hidden\" name=\"file_id\" value=\"\{form.get("file_id").unwrap_or("")}\"><input type=\"hidden\" name=\"hunk_id\" value=\"\{form.get("hunk_id").unwrap_or("")}\"><input type=\"hidden\" name=\"diff_page\" value=\"\{form.get("diff_page").unwrap_or("")}\"><input type=\"hidden\" name=\"context_lines\" value=\"\{form.get("context_lines").unwrap_or(@diff_protocol.context_lines.to_string())}\"><input type=\"hidden\" name=\"mode\" value=\"\{form.get("mode").unwrap_or("")}\"><input type=\"hidden\" name=\"ignore_comments\" value=\"\{form.get("ignore_comments").unwrap_or("")}\"><input type=\"hidden\" name=\"ignore_tests\" value=\"\{form.get("ignore_tests").unwrap_or("")}\"><input type=\"hidden\" name=\"ignore_whitespace\" value=\"\{form.get("ignore_whitespace").unwrap_or("")}\"><input type=\"hidden\" name=\"path\" value=\"\{form.get("path").unwrap_or("")}\"><input type=\"hidden\" name=\"side\" value=\"\{form.get("side").unwrap_or("new")}\"><input type=\"hidden\" name=\"start_line\" value=\"\{form.get("start_line").unwrap_or("")}\"><input type=\"hidden\" name=\"end_line\" value=\"\{form.get("end_line").unwrap_or("")}\"><label class=\"field\"><span>Comment</span><textarea placeholder=\"Leave a comment\" name=\"body\" required maxlength=\"20000\" rows=\"4\">\{form.get("body").unwrap_or("")}</textarea></label><div class=\"inline-editor-actions\"><button type=\"button\" class=\"text-button\" data-inline-discard hidden>Discard draft</button><button type=\"button\" class=\"secondary-button\" data-inline-cancel hidden>Cancel</button><button type=\"submit\" name=\"submit_mode\" value=\"pending\" class=\"secondary-button\">Add to review</button><button type=\"submit\">Comment</button></div></form></div>"
+  })
+}
+
+///|
+fn pending_anchor_label(anchor : @gitops.DiffAnchor) -> String {
+  let path = if anchor.side == "old" && !anchor.old_path.is_empty() {
+    anchor.old_path
+  } else if !anchor.new_path.is_empty() {
+    anchor.new_path
+  } else {
+    anchor.old_path
+  }
+  let lines = if anchor.start_line == anchor.end_line {
+    "line \{anchor.start_line.to_string()}"
+  } else {
+    "lines \{anchor.start_line.to_string()}–\{anchor.end_line.to_string()}"
+  }
+  "\{path} · \{anchor.side} \{lines}"
+}
+
+///|
+fn render_pending_review_panel(
+  repo : @domain.RepoId,
+  base : String,
+  csrf : String,
+  pending : Array[@collaboration.PendingMergeComment],
+  view_query : String,
+) -> @moonback.Html {
+  Html(b => {
+    if pending.is_empty() {
+      return
+    }
+    let count = pending.length()
+    let noun = if count == 1 { "comment" } else { "comments" }
+    b <+
+      "<section class=\"pending-review-panel\" id=\"pending-review\" aria-label=\"Pending review comments\"><header class=\"pending-review-header\"><div><strong>Pending review</strong> <span class=\"badge badge-pending\">\{count.to_string()} pending \{noun}</span><p class=\"muted\">Only visible to you until you submit your review.</p></div><div class=\"pending-review-actions\"><form method=\"post\" action=\"\{base}/discard-pending-review?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><button type=\"submit\" class=\"text-button\">Discard all</button></form><button type=\"button\" data-review-open>Finish review (\{count.to_string()})</button></div></header><div class=\"pending-review-list\">"
+    for item in pending {
+      let id_str = item.id.to_string()
+      b <+
+        "<article class=\"pending-comment-card\" id=\"pending-comment-\{id_str}\" data-pending-comment-id=\"\{id_str}\"><header class=\"pending-comment-header\"><span class=\"badge badge-pending\">Pending</span><code>\{pending_anchor_label(item.anchor)}</code></header><div class=\"markdown-body\">\{@web_ui.markdown(item.body, repo=Some(repo))}</div><div class=\"pending-comment-controls\"><details class=\"pending-comment-edit\"><summary>Edit</summary><form class=\"form-stack mr-form\" data-no-draft method=\"post\" action=\"\{base}/edit-pending-comment?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"pending_comment\" value=\"\{id_str}\"><label class=\"field\"><span>Pending comment</span><textarea name=\"body\" rows=\"3\" required maxlength=\"20000\">\{item.body}</textarea></label><div class=\"inline-editor-actions\"><button type=\"submit\">Save</button></div></form></details><form method=\"post\" action=\"\{base}/discard-pending-comment?\{view_query}\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{csrf}\"><input type=\"hidden\" name=\"pending_comment\" value=\"\{id_str}\"><button type=\"submit\" class=\"text-button\">Discard</button></form></div></article>"
+    }
+    b <+ "</div></section>"
   })
 }

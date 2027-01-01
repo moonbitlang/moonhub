@@ -529,3 +529,124 @@ async fn remap_next_discussion(
   }
   true
 }
+
+///|
+pub struct PendingMergeComment {
+  id : Int64
+  version : Int64
+  anchor : @gitops.DiffAnchor
+  body : String
+  created_at : String
+  updated_at : String
+}
+
+///|
+const MAX_PENDING_REVIEW_COMMENTS : Int64 = 100L
+
+///|
+pub async fn list_pending_merge_comments(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+) -> Array[PendingMergeComment] {
+  require_discussion_access(pool, scope, actor, mr, false)
+  @store.list_pending_comments(pool, mr.id, actor.id).map(row => {
+    id: row.id,
+    version: row.version,
+    anchor: row.anchor,
+    body: row.body,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  })
+}
+
+///|
+pub async fn create_pending_merge_comment(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  prepared : PreparedDiscussion,
+) -> Int64 {
+  require_discussion_access(pool, scope, actor, mr, true)
+  let { actor_id, scope_id, mr_id, range, anchor, body, } = prepared
+  guard actor.id == actor_id && scope.id == scope_id && mr.id == mr_id else {
+    raise @domain.StaleVersion(
+      message="comparison changed; refresh before commenting",
+    )
+  }
+  let version = range.revalidate(pool, mr, !anchor.commit_sha.is_empty())
+  pool.with_transaction(tx => {
+    let locked = @store.lock_merge(tx, scope.id, mr.id)
+    let count = @store.count_pending_comments_tx(tx, locked.id, actor.id)
+    guard count < MAX_PENDING_REVIEW_COMMENTS else {
+      raise @domain.BadRequest(
+        message="at most 100 pending review comments are allowed per pull request",
+      )
+    }
+    @store.insert_pending_comment(
+      tx,
+      locked.id,
+      actor.id,
+      version,
+      anchor,
+      body,
+    )
+  })
+}
+
+///|
+pub async fn edit_pending_merge_comment(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  id : Int64,
+  body : String,
+) -> Unit {
+  require_discussion_access(pool, scope, actor, mr, true)
+  let body = body.trim().to_owned()
+  guard !body.is_empty() && body.length() <= 20000 else {
+    raise @domain.BadRequest(
+      message="comment must contain 1–20000 characters",
+    )
+  }
+  pool.with_transaction(tx => {
+    let locked = @store.lock_merge(tx, scope.id, mr.id)
+    guard @store.update_pending_comment(tx, locked.id, actor.id, id, body) == 1 else {
+      raise @domain.NotFound(message="pending review comment not found")
+    }
+  })
+}
+
+///|
+pub async fn discard_pending_merge_comment(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+  id : Int64,
+) -> Unit {
+  require_discussion_access(pool, scope, actor, mr, true)
+  pool.with_transaction(tx => {
+    let locked = @store.lock_merge(tx, scope.id, mr.id)
+    guard @store.delete_pending_comment(tx, locked.id, actor.id, id) == 1 else {
+      raise @domain.NotFound(message="pending review comment not found")
+    }
+  })
+}
+
+///|
+pub async fn discard_pending_merge_review(
+  pool : @database.Database,
+  scope : @repository.RepositoryScope,
+  actor : @domain.CurrentUser,
+  mr : MergeRequest,
+) -> Unit {
+  require_discussion_access(pool, scope, actor, mr, true)
+  pool.with_transaction(tx => {
+    let locked = @store.lock_merge(tx, scope.id, mr.id)
+    ignore(@store.delete_all_pending_comments(tx, locked.id, actor.id))
+  })
+}

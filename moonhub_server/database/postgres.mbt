@@ -212,7 +212,10 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         if version <= 99L {
           install_pr_assignee_schema(tx)
         }
-        install_team_review_and_webhook_schema(tx)
+        if version <= 100L {
+          install_team_review_and_webhook_schema(tx)
+        }
+        install_pending_review_comments_schema(tx)
         guard tx.execute(upgrade_sql, params=[database_schema_version, version]) ==
           1 else {
           raise @domain.BadRequest(
@@ -244,6 +247,7 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         install_org_team_model_schema(tx)
         install_pr_assignee_schema(tx)
         install_team_review_and_webhook_schema(tx)
+        install_pending_review_comments_schema(tx)
         ignore(
           tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
@@ -360,6 +364,13 @@ async fn install_pr_assignee_schema(tx : DbTransaction) -> Unit {
 async fn install_team_review_and_webhook_schema(tx : DbTransaction) -> Unit {
   tx.batch_execute(
     @fs.read_file(database_asset_path("db/postgres/migrate-100-to-101.sql")).text(),
+  )
+}
+
+///|
+async fn install_pending_review_comments_schema(tx : DbTransaction) -> Unit {
+  tx.batch_execute(
+    @fs.read_file(database_asset_path("db/postgres/migrate-101-to-102.sql")).text(),
   )
 }
 

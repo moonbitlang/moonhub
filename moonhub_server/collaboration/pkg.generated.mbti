@@ -42,6 +42,8 @@ pub async fn create_issue(@database.Database, @repository.RepositoryScope, @moon
 
 pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, String, String, String, String, Bool, issue? : @ids.Id[@ids.IssueNumberTag], assignee? : @ids.Id[@ids.UserTag], authorize_checks? : Bool) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
 
+pub async fn create_pending_merge_comment(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, PreparedDiscussion) -> Int64
+
 pub async fn create_prepared_merge_discussion(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, PreparedDiscussion) -> Int64
 
 pub fn current_comparison(@hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @gitops.Revision raise
@@ -54,9 +56,15 @@ pub async fn delete_merged_source_branch(@database.Database, @repository.Reposit
 
 pub async fn dequeue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, Int64) -> Unit
 
+pub async fn discard_pending_merge_comment(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64) -> Unit
+
+pub async fn discard_pending_merge_review(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Unit
+
 pub async fn edit_merge_comment(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, Int64, String) -> Unit
 
 pub async fn edit_merge_request(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, MergeEdit, expected? : @ids.Version[@ids.MergeEditTag]) -> Unit
+
+pub async fn edit_pending_merge_comment(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest, Int64, String) -> Unit
 
 pub async fn enqueue_merge(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, Int64, ObservedMerge, target_sha? : String, merge_token? : String, jump_queue? : Bool, authorize_queue_checks? : Bool) -> Unit
 
@@ -87,6 +95,8 @@ pub async fn list_merge_discussions(@database.Database, @repository.RepositorySc
 pub async fn list_merge_requests(@database.Database, @repository.RepositoryScope, String, Int64, query? : String, author? : Int64, reviewer? : Int64, assignee? : Int64, target? : String) -> Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest]
 
 pub async fn list_merge_requests_with_counts(@database.Database, @repository.RepositoryScope, String, Int64, query~ : String, author~ : Int64, reviewer~ : Int64, assignee? : Int64, target? : String, recently_updated? : Bool) -> (Array[@hackwaly/moonhub_server/database/collaboration.MergeRequest], @hackwaly/moonhub_server/database/collaboration.MergeStatusCounts)
+
+pub async fn list_pending_merge_comments(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> Array[PendingMergeComment]
 
 pub async fn managed_branch_rules(@database.Database, @moonhub_domain.CurrentUser, @repository.RepositoryScope) -> Array[BranchRule]
 
@@ -495,6 +505,15 @@ pub(all) struct ObservedReviewRange {
   target : String
   merge_base_sha : String
   check_generation : Int64
+}
+
+pub struct PendingMergeComment {
+  id : Int64
+  version : Int64
+  anchor : @model.DiffAnchor
+  body : String
+  created_at : String
+  updated_at : String
 }
 
 type PreparedDiscussion

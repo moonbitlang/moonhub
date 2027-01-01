@@ -98,6 +98,8 @@ pub async fn conversation(@database.Database, Int64, Int64, Int64, String, Bool)
 
 pub async fn count_comments(@database.Database, Int64, String) -> Int64
 
+pub async fn count_pending_comments_tx(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int64
+
 pub async fn count_unresolved(@database.Database, Int64) -> Int64
 
 pub async fn counts(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Counts
@@ -117,6 +119,10 @@ pub async fn defer_remap(@database.Database, Remap, failed~ : Bool) -> Unit
 pub async fn delay_cleanup(@database.Database, Int64) -> Int32
 
 pub async fn delay_comparison(@database.DbTransaction, Int64) -> Int32
+
+pub async fn delete_all_pending_comments(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Int32
+
+pub async fn delete_pending_comment(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64) -> Int32
 
 pub async fn delete_rule(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
@@ -202,6 +208,8 @@ pub async fn insert_issue_comment(@database.DbTransaction, @ids.Id[@ids.IssueTag
 
 pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?, assignee_id? : @ids.Id[@ids.UserTag]?) -> Int64
 
+pub async fn insert_pending_comment(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, @model.DiffAnchor, String) -> Int64
+
 pub async fn insert_reply(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64, Int64) -> Int64
 
 pub async fn insert_root(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], String, Int64) -> Int64
@@ -235,6 +243,8 @@ pub async fn list_discussions(@database.Database, Int64, String, Bool, Int64, St
 pub async fn list_merges(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, assignee? : Int64) -> Array[MergeRequest]
 
 pub async fn list_merges_with_counts(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64, Int64, target? : String, assignee? : Int64, recently_updated? : Bool) -> (Array[MergeRequest], MergeStatusCounts)
+
+pub async fn list_pending_comments(@database.Database, Int64, @ids.Id[@ids.UserTag]) -> Array[PendingComment]
 
 pub async fn list_rules(@database.DbReadSnapshot, @ids.Id[@ids.RepositoryTag]) -> Array[Rule]
 
@@ -454,6 +464,8 @@ pub async fn subscription(@database.Database, @ids.Id[@ids.UserTag], @ids.Id[@id
 
 pub async fn succeed_job(@database.DbTransaction, Int64, String, @ids.Id[@ids.UserTag]) -> Int64?
 
+pub async fn take_pending_comments(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag]) -> Array[PendingComment]
+
 pub async fn team_eligible_reviewers(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> Array[@ids.Id[@ids.UserTag]]
 
 pub async fn team_has_repo_access(@database.DbTransaction, Int64, Int64, @ids.Id[@ids.RepositoryTag]) -> Bool
@@ -471,6 +483,8 @@ pub async fn unread(@database.Database, @ids.Id[@ids.UserTag]) -> Int64
 pub async fn unview_file(@database.Database, @ids.Id[@ids.UserTag], Int64, String) -> Int32
 
 pub async fn update_comment_body(@database.DbTransaction, String, Int64, Int64) -> Int32
+
+pub async fn update_pending_comment(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, String) -> Int32
 
 pub async fn updated_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.IssueNumberTag]) -> Issue
 
@@ -824,6 +838,17 @@ pub struct NextQueue {
   owner : String
   name : String
   target_branch : String
+}
+
+pub struct PendingComment {
+  id : Int64
+  merge_request_id : Int64
+  author_id : @ids.Id[@ids.UserTag]
+  version : Int64
+  anchor : @model.DiffAnchor
+  body : String
+  created_at : String
+  updated_at : String
 }
 
 pub struct Person {
