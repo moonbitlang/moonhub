@@ -15,7 +15,7 @@ async fn advance_run_jobs(
   run_id : RunId,
   now : Int64,
 ) -> Unit {
-  // Claim reconciliation visits active runs too. Avoid decoding a potentially
+  // Background reconciliation visits active runs too. Avoid decoding a potentially
   // 1-MiB snapshot when every job is already queued or executing.
   if !@queries.has_waiting_job(tx, run_id) {
     return

@@ -535,6 +535,8 @@ async test "queued approval rechecks reviewer membership before consuming capaci
       .claim(provider_secret, claim_request(id="2", secret="c".repeat(64)))
       .unwrap()
     assert_eq(claimed.job.id, "stage")
+    // Background reconciliation rechecks stale queued approvals and releases their slot.
+    c.runtime.reconcile_runs()
     assert_eq(
       @runtime.job_deployments(pool, actor, protocol_repo, run.number)[0].state,
       Pending,

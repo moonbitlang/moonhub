@@ -163,6 +163,7 @@ pub async fn Coordinator::read_report(Self, @moonhub_domain.CurrentUser, @moonhu
 pub async fn Coordinator::read_run_reports(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], attempt_id? : @ids.Id[@ids.AttemptTag]) -> @v1.RunReportsResponse
 pub async fn Coordinator::read_source(Self, String, @ids.Id[@ids.AttemptTag], String) -> Bytes
 pub async fn Coordinator::read_steps(Self, @moonhub_domain.CurrentUser, @moonhub_domain.RepoId, @ids.Id[@ids.RunNumberTag], @ids.Id[@ids.AttemptTag]) -> Array[@protocol.StepState]
+pub async fn Coordinator::reconcile_runs(Self) -> Unit
 pub async fn Coordinator::register_runner(Self, String, @protocol.RegisterProviderRequest) -> @protocol.ProviderSnapshot
 pub async fn Coordinator::register_worker(Self, String, @protocol.WorkerRegistration) -> @protocol.WorkerView
 pub async fn Coordinator::require_active_provider(Self, @moonhub_domain.CurrentUser, Int64) -> Provider

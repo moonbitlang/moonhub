@@ -279,8 +279,6 @@ pub async fn Coordinator::sync_provider(
       raise @domain.BadRequest(message="Invalid configuration acknowledgement.")
     _ => raise @domain.Unauthorized(message="invalid runner credentials")
   }
-  ignore(self.expire_attempts())
-  self.advance_all_runs()
   self.pool.with_transaction(tx => {
     @queries.lock_provider_credentials(tx, @identity.hash_token(token))
     let row = authenticate_provider(tx.reader(), token)

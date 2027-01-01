@@ -263,8 +263,6 @@ pub async fn Coordinator::claim(
       raise @domain.Forbidden(message="Managed controllers cannot claim tasks.")
     None => raise @domain.Unauthorized(message="invalid runner credentials")
   }
-  ignore(self.expire_attempts())
-  self.advance_all_runs()
   self.pool.with_transaction(tx => {
     let hash = @identity.hash_token(request.attempt_token)
     tx.lock(RunnerCredential(hash))
@@ -687,7 +685,7 @@ pub fn Coordinator::start_lease_worker(
     for ;; {
       try {
         if @queries.has_active_runs(self.pool) {
-          self.advance_all_runs()
+          self.reconcile_runs()
         }
       } catch {
         _ => println("pipeline run reconciliation failed")
@@ -695,6 +693,11 @@ pub fn Coordinator::start_lease_worker(
       @async.sleep(2000)
     }
   })
+}
+
+///|
+pub async fn Coordinator::reconcile_runs(self : Coordinator) -> Unit {
+  self.advance_all_runs()
 }
 
 ///|
