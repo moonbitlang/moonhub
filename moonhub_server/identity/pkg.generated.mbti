@@ -36,6 +36,8 @@ pub async fn authenticate_repository_token_tx(@database.DbTransaction, String, S
 
 pub async fn authenticate_user(@database.Database, String, String) -> LoginResult?
 
+pub async fn can_manage_org_team_members(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, Int64) -> Bool
+
 pub async fn can_manage_team(@database.Database, @moonhub_domain.CurrentUser, Int64) -> Bool
 
 pub async fn can_manage_team_tx(@database.DbTransaction, @moonhub_domain.CurrentUser, Int64) -> Bool
@@ -48,6 +50,8 @@ pub async fn create_access_token(@database.Database, @moonhub_domain.CurrentUser
 
 pub async fn create_invitation_session_token(@database.DbTransaction, Int64) -> String
 
+pub async fn create_org_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String, description? : String) -> @hackwaly/moonhub_server/database/identity.OrgTeamSummary
+
 pub async fn create_session_token(@database.DbTransaction, @ids.Id[@ids.UserTag]) -> String
 
 pub async fn create_team(@database.Database, @moonhub_domain.CurrentUser, String, String) -> Bool
@@ -56,6 +60,8 @@ pub async fn decide_device_authorization(@database.Database, @moonhub_domain.Cur
 
 pub async fn delete_empty_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> Unit
 
+pub async fn delete_org_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> Unit
+
 pub fn display_time_zones() -> Array[String]
 
 pub async fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit
@@ -63,6 +69,8 @@ pub async fn ensure_root_invitation(@database.Database, RootUserConfig) -> Unit
 pub async fn exchange_oauth_authorization_code(@database.Database, HumanOidcSigner, String, String, String?, String, String, String, ttl_seconds? : Int64) -> Result[OAuthIssuedAuthCodeToken, DeviceOAuthError]
 
 pub async fn generate_registration_codes(@database.Database, @moonhub_domain.CurrentUser, Int32, String) -> Unit
+
+pub async fn get_org_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> @hackwaly/moonhub_server/database/identity.OrgTeamSummary
 
 pub async fn get_registration_code(@database.Database, @moonhub_domain.CurrentUser, Int64) -> @hackwaly/moonhub_server/database/identity.RegistrationCode
 
@@ -90,7 +98,15 @@ pub async fn list_invitations(@database.Database, @hackwaly/moonhub_server/datab
 
 pub async fn list_oauth_clients(@database.Database, @moonhub_domain.CurrentUser) -> Array[@hackwaly/moonhub_server/database/identity.OAuthClientFull]
 
+pub async fn list_org_team_members(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> Array[@hackwaly/moonhub_server/database/identity.OrgTeamMember]
+
+pub async fn list_org_team_repositories(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String) -> Array[@hackwaly/moonhub_server/database/identity.OrgTeamRepository]
+
+pub async fn list_org_teams(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/identity.OrgTeamSummary]
+
 pub async fn list_registration_codes(@database.Database, @moonhub_domain.CurrentUser, query? : String, status? : String, page? : Int64) -> RegistrationCodePage
+
+pub async fn list_repository_org_teams(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Array[@hackwaly/moonhub_server/database/identity.RepositoryOrgTeamGrant]
 
 pub async fn list_team_members(@database.Database, @hackwaly/moonhub_server/database/identity.TeamSummary) -> Array[@hackwaly/moonhub_server/database/identity.TeamMemberSummary]
 
@@ -124,6 +140,10 @@ pub async fn register_user(@database.Database, String, String, String, String, S
 
 pub async fn registration_email(@database.Database, String) -> String?
 
+pub async fn remove_org_team_member(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String) -> Unit
+
+pub async fn remove_org_team_repository(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String) -> Unit
+
 pub async fn remove_team_member(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, @ids.Id[@ids.UserTag]) -> Unit
 
 pub async fn request_password_reset(@database.Database, String) -> Unit
@@ -144,11 +164,19 @@ pub async fn revoke_registration_code(@database.Database, @moonhub_domain.Curren
 
 pub async fn revoke_session(@database.Database, String) -> Unit
 
+pub async fn set_org_team_member(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String, String) -> @hackwaly/moonhub_server/database/identity.OrgTeamMember
+
+pub async fn set_org_team_repository(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String, String) -> @hackwaly/moonhub_server/database/identity.OrgTeamRepository
+
 pub async fn set_registration_code_mnemonic(@database.Database, @moonhub_domain.CurrentUser, Int64, String) -> Unit
 
 pub async fn start_device_authorization(@database.Database, String, String, device_name? : String, expires_days? : Int32) -> Result[DeviceAuthorizationStart, DeviceOAuthError]
 
 pub async fn team_role(@database.Database, @moonhub_domain.CurrentUser, Int64) -> String?
+
+pub async fn update_org_settings(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, String) -> @hackwaly/moonhub_server/database/identity.TeamSummary
+
+pub async fn update_org_team(@database.Database, @moonhub_domain.CurrentUser, @hackwaly/moonhub_server/database/identity.TeamSummary, String, new_slug? : String?, display_name? : String?, description? : String?) -> @hackwaly/moonhub_server/database/identity.OrgTeamSummary
 
 pub async fn update_profile(@database.Database, @moonhub_domain.CurrentUser, String, String?) -> Unit
 
@@ -165,6 +193,8 @@ pub fn valid_display_time_zone(String?) -> Bool
 pub fn valid_oauth_redirect_uri(String) -> Bool
 
 pub fn valid_repository_token(String) -> Bool
+
+pub fn valid_team_slug(String) -> Bool
 
 pub async fn validate_oauth_authorize(@database.Database, String, String, String, String, String, String, String, nonce? : String) -> Result[OAuthAuthorizeChallenge, DeviceOAuthError]
 
@@ -315,11 +345,19 @@ pub using @hackwaly/moonhub_server/database/identity {type OAuthClientFull}
 
 pub using @hackwaly/moonhub_server/database/identity {type OAuthUserTeam}
 
+pub using @hackwaly/moonhub_server/database/identity {type OrgTeamMember}
+
+pub using @hackwaly/moonhub_server/database/identity {type OrgTeamRepository}
+
+pub using @hackwaly/moonhub_server/database/identity {type OrgTeamSummary}
+
 pub using @hackwaly/moonhub_server/database/identity {type PendingTeamInvitation}
 
 pub using @model {type Permission}
 
 pub using @hackwaly/moonhub_server/database/identity {type RegistrationCode}
+
+pub using @hackwaly/moonhub_server/database/identity {type RepositoryOrgTeamGrant}
 
 pub using @hackwaly/moonhub_server/database/identity {type TeamMemberSummary}
 

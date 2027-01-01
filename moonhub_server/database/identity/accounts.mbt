@@ -465,6 +465,7 @@ fn decode_team(row : @pgclient.Row) -> TeamSummary raise {
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     kind: row.get_name("kind"),
+    default_repo_permission: row.get_name("default_repo_permission"),
     role: row.get_name("role"),
   }
 }
@@ -482,6 +483,7 @@ pub async fn all_teams(
     #|  o.name_key,
     #|  o.display_name,
     #|  'org'::text AS kind,
+    #|  o.default_repo_permission,
     #|  om.role AS role
     #|FROM organization o
     #|JOIN namespace n ON n.organization_id = o.id
@@ -504,6 +506,7 @@ pub async fn member_teams(
     #|  o.name_key,
     #|  o.display_name,
     #|  'org'::text AS kind,
+    #|  o.default_repo_permission,
     #|  om.role AS role
     #|FROM organization o
     #|JOIN namespace n ON n.organization_id = o.id
@@ -525,7 +528,8 @@ pub async fn find_team(
     #|  n.organization_id,
     #|  n.name_key,
     #|  COALESCE(o.display_name, u.display_name) AS display_name,
-    #|  CASE WHEN n.kind = 'organization' THEN 'org' ELSE 'personal' END AS kind
+    #|  CASE WHEN n.kind = 'organization' THEN 'org' ELSE 'personal' END AS kind,
+    #|  COALESCE(o.default_repo_permission, 'write') AS default_repo_permission
     #|FROM namespace n
     #|LEFT JOIN organization o ON o.id = n.organization_id
     #|LEFT JOIN "user" u ON u.id = n.user_id
@@ -538,6 +542,7 @@ pub async fn find_team(
     name_key: row.get_name("name_key"),
     display_name: row.get_name("display_name"),
     kind: row.get_name("kind"),
+    default_repo_permission: row.get_name("default_repo_permission"),
     role: None,
   })
 }
@@ -716,6 +721,27 @@ pub async fn update_team_display_name(
     #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id = $1
   let params : Array[&@pgclient.ToSql] = [organization_id, display_name]
+  tx.execute(sql, params~)
+}
+
+///|
+pub async fn update_org_settings(
+  tx : @database.DbTransaction,
+  organization_id : Int64,
+  display_name : String,
+  default_repo_permission : String,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|UPDATE organization
+    #|SET
+    #|  display_name = $2,
+    #|  default_repo_permission = $3,
+    #|  updated_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|WHERE id = $1
+  let params : Array[&@pgclient.ToSql] = [
+    organization_id, display_name, default_repo_permission,
+  ]
   tx.execute(sql, params~)
 }
 

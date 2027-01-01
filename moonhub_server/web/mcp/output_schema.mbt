@@ -47,6 +47,12 @@ priv enum Output {
   OrgSummary
   OrgMembers
   OrgMember
+  OrgTeams
+  OrgTeam
+  OrgTeamMembers
+  OrgTeamMember
+  OrgTeamRepos
+  OrgTeamRepo
   Collaborators
   Collaborator
 }
@@ -696,6 +702,7 @@ fn Output::schema(self : Output) -> JsonSchema {
           "name_key": s,
           "display_name": s,
           "kind": s,
+          "default_repo_permission": s,
           "member_count": s,
           "repository_count": s,
           "role": s,
@@ -709,6 +716,36 @@ fn Output::schema(self : Output) -> JsonSchema {
         "name_key": s,
         "display_name": s,
         "role": s,
+      })
+    OrgTeams => list_schema(Output::OrgTeam.schema())
+    OrgTeam =>
+      record_schema({
+        "id": s,
+        "slug": s,
+        "display_name": s,
+        "description": s,
+        "member_count": s,
+        "repository_count": s,
+        "created_at": s,
+        "updated_at": s,
+      })
+    OrgTeamMembers => list_schema(Output::OrgTeamMember.schema())
+    OrgTeamMember =>
+      record_schema({
+        "user_id": s,
+        "name_key": s,
+        "display_name": s,
+        "role": s,
+        "created_at": s,
+      })
+    OrgTeamRepos => list_schema(Output::OrgTeamRepo.schema())
+    OrgTeamRepo =>
+      record_schema({
+        "repository_id": s,
+        "name": s,
+        "visibility": s,
+        "role": s,
+        "created_at": s,
       })
     Collaborators => list_schema(Output::Collaborator.schema())
     Collaborator =>

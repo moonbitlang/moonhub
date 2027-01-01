@@ -105,6 +105,8 @@ fn render_team_detail(
   active_tab~ : String = "repositories",
   invite_open~ : Bool = false,
   invitation_form~ : Map[String, String] = Map([]),
+  org_teams~ : Array[@identity.OrgTeamSummary] = [],
+  team_error~ : String? = None,
   org_secrets~ : Array[@runtime.TeamSecret] = [],
   org_webhooks~ : Array[@webhooks.Hook] = [],
   settings_error~ : String? = None,
@@ -142,7 +144,34 @@ fn render_team_detail(
         b <+ " hidden"
       }
       b <+
-        ">\{@web_ui.render_team_repositories(team, repositories, can_manage)}</div><section id=\"team-members\""
+        ">\{@web_ui.render_team_repositories(team, repositories, can_manage)}</div>"
+      if active_tab == "teams" {
+        let team_create_csrf = @web_context.request_form_token(
+          req,
+          "org-team-create:\{team.id}",
+        )
+        b <+
+          "<section id=\"team-org-teams\" class=\"ssh-settings\"><div class=\"section-heading\"><h2>Teams</h2></div>"
+        if team_error is Some(err) {
+          b <+ "<p class=\"flash-error\" role=\"alert\">\{err}</p>"
+        }
+        if can_manage {
+          b <+
+            "<section class=\"panel\"><h3>New team</h3><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/teams\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{team_create_csrf}\"><div class=\"invite-fields\"><label class=\"field\" for=\"org-team-slug\"><span>Team slug</span><input id=\"org-team-slug\" name=\"slug\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"compiler\" maxlength=\"40\" required></label><label class=\"field\" for=\"org-team-display-name\"><span>Display name</span><input id=\"org-team-display-name\" name=\"display_name\" maxlength=\"100\" required></label></div><label class=\"field\" for=\"org-team-description\"><span>Description (optional)</span><input id=\"org-team-description\" name=\"description\" maxlength=\"500\"></label><div class=\"form-actions\"><button type=\"submit\">Create team</button></div></form></section>"
+        }
+        b <+
+          "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"members-table\"><thead><tr><th>Team</th><th>Description</th><th>Members</th><th>Repositories</th></tr></thead><tbody>"
+        if org_teams.is_empty() {
+          b <+ "<tr><td colspan=\"4\" class=\"muted\">No teams yet.</td></tr>"
+        } else {
+          for item in org_teams {
+            b <+
+              "<tr><td><a href=\"/\{team.name_key}/-/teams/\{item.slug}\"><strong>\{item.display_name}</strong></a><div class=\"cell-secondary\">@\{team.name_key}/\{item.slug}</div></td><td class=\"muted\">\{item.description}</td><td>\{item.member_count.to_string()}</td><td>\{item.repository_count.to_string()}</td></tr>"
+          }
+        }
+        b <+ "</tbody></table></div></div></section>"
+      }
+      b <+ "<section id=\"team-members\""
       if active_tab != "members" {
         b <+ " hidden></section><section id=\"team-invitations\""
       } else {
@@ -379,18 +408,53 @@ fn render_team_detail(
           b <+ "<p class=\"flash-error\" role=\"alert\">\{err}</p>"
         }
         b <+
-          "<section class=\"panel\"><h2>Organization profile</h2><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/profile\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{profile_csrf}\"><label class=\"field\" for=\"org-display-name\"><span>Display name</span><input id=\"org-display-name\" name=\"display_name\" value=\"\{team.display_name}\" maxlength=\"100\" required></label><div class=\"form-actions\"><button type=\"submit\">Save display name</button></div></form></section>"
+          "<section class=\"panel\"><h2>Organization profile</h2><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/profile\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{profile_csrf}\"><label class=\"field\" for=\"org-display-name\"><span>Display name</span><input id=\"org-display-name\" name=\"display_name\" value=\"\{team.display_name}\" maxlength=\"100\" required></label><div class=\"field\"><label for=\"org-default-repo-permission\">Default repository permission</label><select id=\"org-default-repo-permission\" name=\"default_repo_permission\">"
+        for
+          (perm_val, perm_label) in [
+            ("none", "No access (team grants only)"),
+            ("read", "Read"),
+            ("write", "Write"),
+          ] {
+          b <+ "<option value=\"\{perm_val}\""
+          if team.default_repo_permission == perm_val {
+            b <+ " selected"
+          }
+          b <+ ">\{perm_label}</option>"
+        }
         b <+
-          "<section class=\"panel\"><h2>Organization CI secrets</h2><p class=\"muted\">Shared secrets are injected into workflows across this organization unless overridden by a repository secret. Secret values are never displayed after saving.</p><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"0\"><div class=\"invite-fields\"><label class=\"field\" for=\"org-secret-name\"><span>Secret name</span><input id=\"org-secret-name\" name=\"name\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required></label><label class=\"field\" for=\"org-secret-value\"><span>Value</span><input id=\"org-secret-value\" name=\"value\" type=\"password\" autocomplete=\"new-password\" required></label></div><div class=\"form-actions\"><button type=\"submit\">Add secret</button></div></form>"
+          "</select></div><div class=\"form-actions\"><button type=\"submit\">Save display name</button></div></form></section>"
+        b <+
+          "<section class=\"panel\"><h2>Organization CI secrets</h2><p class=\"muted\">Shared secrets are injected into workflows across this organization unless overridden by a repository secret. Secret values are never displayed after saving.</p><form class=\"form-stack\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"0\"><div class=\"invite-fields\"><label class=\"field\" for=\"org-secret-name\"><span>Secret name</span><input id=\"org-secret-name\" name=\"name\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required></label><label class=\"field\" for=\"org-secret-value\"><span>Value</span><input id=\"org-secret-value\" name=\"value\" type=\"password\" autocomplete=\"new-password\" required></label></div><div class=\"invite-fields\"><div class=\"field\"><label for=\"org-secret-visibility\">Repository access</label><select id=\"org-secret-visibility\" name=\"visibility\"><option value=\"all\" selected>All organization repositories</option><option value=\"selected\">Selected repositories only</option></select></div><label class=\"field\" for=\"org-secret-repositories\"><span>Selected repositories (comma-separated)</span><input id=\"org-secret-repositories\" name=\"repositories\" autocomplete=\"off\" placeholder=\"repo-a, repo-b\"></label></div><div class=\"invite-fields\"><label class=\"field\" for=\"org-secret-branch\"><span>Branch restriction (optional)</span><input id=\"org-secret-branch\" name=\"branch\" autocomplete=\"off\" placeholder=\"main\"></label><label class=\"field\" for=\"org-secret-workflow\"><span>Workflow path restriction (optional)</span><input id=\"org-secret-workflow\" name=\"workflow_path\" autocomplete=\"off\" placeholder=\".github/workflows/release.yml\"></label></div><div class=\"form-actions\"><button type=\"submit\">Add secret</button></div></form>"
         if org_secrets.is_empty() {
           b <+ "<p class=\"muted\">No organization secrets configured.</p>"
         } else {
           b <+
-            "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"members-table\"><thead><tr><th>Name</th><th>Updated</th><th><span class=\"sr-only\">Actions</span></th></tr></thead><tbody>"
+            "<div class=\"table-frame\"><div class=\"table-scroll\"><table class=\"members-table\"><thead><tr><th>Name</th><th>Scope</th><th>Policy</th><th>Updated</th><th><span class=\"sr-only\">Actions</span></th></tr></thead><tbody>"
           for secret in org_secrets {
             let ver = secret.version.to_string()
+            let scope_label = if secret.visibility == "selected" {
+              if secret.repositories.is_empty() {
+                "Selected (none)"
+              } else {
+                "Selected: " + secret.repositories.join(", ")
+              }
+            } else {
+              "All repositories"
+            }
+            let policy_parts : Array[String] = []
+            if !secret.branch.is_empty() {
+              policy_parts.push("branch=" + secret.branch)
+            }
+            if !secret.workflow_path.is_empty() {
+              policy_parts.push("workflow=" + secret.workflow_path)
+            }
+            let policy_label = if policy_parts.is_empty() {
+              "Any branch & workflow"
+            } else {
+              policy_parts.join(", ")
+            }
             b <+
-              "<tr><td><code>\{secret.name}</code></td><td class=\"muted\">\{@web_ui.timestamp(secret.updated_at)}</td><td><form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets/\{secret.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{ver}\"><button class=\"danger-button secondary-button\" type=\"submit\">Delete</button></form></td></tr>"
+              "<tr><td><code>\{secret.name}</code></td><td class=\"muted\">\{scope_label}</td><td class=\"muted\">\{policy_label}</td><td class=\"muted\">\{@web_ui.timestamp(secret.updated_at)}</td><td><form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/settings/secrets/\{secret.name}/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{secrets_csrf}\"><input type=\"hidden\" name=\"version\" value=\"\{ver}\"><button class=\"danger-button secondary-button\" type=\"submit\">Delete</button></form></td></tr>"
           }
           b <+ "</tbody></table></div></div>"
         }

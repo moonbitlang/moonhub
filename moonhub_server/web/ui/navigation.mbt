@@ -152,6 +152,7 @@ fn render_breadcrumbs(navigation : PageNavigation) -> @moonback.Html {
     }
     TeamNavigation(team, active) => {
       let label = match active {
+        "teams" => "Teams"
         "members" => "Members"
         "invitations" => "Invitations"
         "settings" => "Settings"
@@ -303,6 +304,7 @@ fn render_sidebar(
           current_user.map(user => user.is_site_admin).unwrap_or(false)
         let items : Array[(String, String, String)] = [
           ("repositories", "Organization repositories", "book-open"),
+          ("teams", "Teams", "users"),
           ("members", "Members", "contact"),
           ("invitations", "Invitations", "mail"),
         ]

@@ -54,7 +54,12 @@ pub let teams_module : @moonback.Module = Module(ctx => {
             team,
             @identity.list_team_members(pool, team),
             @identity.list_invitations(pool, team),
-            repositories=@repository.team_repositories(pool, team),
+            repositories=@repository.namespace_repositories(
+              pool,
+              Some(actor),
+              team,
+              can_manage,
+            ),
             can_manage~,
             actor_role~,
             member_error=Some(message),

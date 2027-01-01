@@ -1,6 +1,6 @@
 ///|
 async test "MCP org and collaborator tools enforce scopes, RBAC, and typed responses" {
-  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, _, _) => {
+  @repo_test.with_repository_test_app(mcp_test_module, (port, pool, root, _) => {
     let alice = @identity.active_user_by_name(pool, "alice")
     let bob = @identity.active_user_by_name(pool, "bob")
     let alice_read = @identity.create_access_token(
@@ -176,6 +176,156 @@ async test "MCP org and collaborator tools enforce scopes, RBAC, and typed respo
         ..
       },
       msg=collab_removed.stringify(),
+    )
+    // RFC 0009 Phase 2: MCP flat org teams + default_repo_permission end-to-end
+    let (_, updated_perm) = mcp_tool(port, alice_write, "moonhub_rename_org", {
+      "org": Json("acme-mcp"),
+      "default_repo_permission": Json("none"),
+    })
+    assert_true(
+      updated_perm
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": { "default_repo_permission": String("none"), .. },
+          ..
+        },
+        ..
+      },
+      msg=updated_perm.stringify(),
+    )
+    @db_test.add_team_member(pool, team.id, bob.id.0, "member")
+    let (_, team_created) = mcp_tool(
+      port,
+      alice_write,
+      "moonhub_create_org_team",
+      {
+        "org": Json("acme-mcp"),
+        "slug": Json("runtime"),
+        "display_name": Json("Runtime"),
+        "description": Json("Runtime engineers"),
+      },
+    )
+    assert_true(
+      team_created
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": { "slug": String("runtime"), .. },
+          ..
+        },
+        ..
+      },
+      msg=team_created.stringify(),
+    )
+    let (_, team_list) = mcp_tool(port, bob_read, "moonhub_list_org_teams", {
+      "org": Json("acme-mcp"),
+    })
+    assert_true(team_list.stringify().contains("\"runtime\""))
+    let (_, team_member_saved) = mcp_tool(
+      port,
+      alice_write,
+      "moonhub_set_org_team_member",
+      {
+        "org": Json("acme-mcp"),
+        "team": Json("runtime"),
+        "username": Json("bob"),
+        "role": Json("maintainer"),
+      },
+    )
+    assert_true(
+      team_member_saved
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "name_key": String("bob"),
+            "role": String("maintainer"),
+            ..
+          },
+          ..
+        },
+        ..
+      },
+      msg=team_member_saved.stringify(),
+    )
+    // Create private repo under acme-mcp and verify bob cannot read via MCP until team grant
+    let mcp_repo : @domain.RepoId = { owner: "acme-mcp", name: "core", }
+    @repository.create_managed_repository(
+      pool, root, mcp_repo, "private", false,
+    )
+    let (_, bob_repo_denied) = mcp_tool(
+      port,
+      bob_read,
+      "moonhub_get_repository",
+      { "repository": Json("acme-mcp/core") },
+    )
+    assert_true(bob_repo_denied is { "result": { "isError": True, .. }, .. })
+    // Team maintainer bob CANNOT bind repository via MCP
+    let (_, bob_bind_denied) = mcp_tool(
+      port,
+      bob_write,
+      "moonhub_set_org_team_repo",
+      {
+        "org": Json("acme-mcp"),
+        "team": Json("runtime"),
+        "repo": Json("core"),
+        "role": Json("write"),
+      },
+    )
+    assert_true(bob_bind_denied is { "result": { "isError": True, .. }, .. })
+    // Owner alice grants team read access -> bob can now read via MCP
+    let (_, repo_granted) = mcp_tool(
+      port,
+      alice_write,
+      "moonhub_set_org_team_repo",
+      {
+        "org": Json("acme-mcp"),
+        "team": Json("runtime"),
+        "repo": Json("core"),
+        "role": Json("read"),
+      },
+    )
+    assert_true(
+      repo_granted
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": {
+            "name": String("core"),
+            "role": String("read"),
+            ..
+          },
+          ..
+        },
+        ..
+      },
+      msg=repo_granted.stringify(),
+    )
+    let (_, bob_repo_ok) = mcp_tool(port, bob_read, "moonhub_get_repository", {
+      "repository": Json("acme-mcp/core"),
+    })
+    assert_true(
+      bob_repo_ok is { "result": { "isError": False, .. }, .. },
+      msg=bob_repo_ok.stringify(),
+    )
+    let (_, team_deleted) = mcp_tool(
+      port,
+      alice_write,
+      "moonhub_delete_org_team",
+      { "org": Json("acme-mcp"), "team": Json("runtime") },
+    )
+    assert_true(
+      team_deleted
+      is {
+        "result": {
+          "isError": False,
+          "structuredContent": { "ok": True, .. },
+          ..
+        },
+        ..
+      },
+      msg=team_deleted.stringify(),
     )
   })
 }

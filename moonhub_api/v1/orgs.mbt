@@ -5,6 +5,7 @@ pub(all) struct OrgSummary {
   name_key : String
   display_name : String
   kind : String
+  default_repo_permission : String
   member_count : Count
   repository_count : Count
   role : String?
@@ -23,6 +24,10 @@ pub(all) struct OrgMember {
 #derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct OrgSecretMetadata {
   name : String
+  visibility : String
+  repositories : Array[String]
+  branch : String
+  workflow_path : String
   version : Version
   created_at : String
   updated_at : String
@@ -31,13 +36,17 @@ pub(all) struct OrgSecretMetadata {
 ///|
 #derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct SaveOrgSecret {
-  value : String
+  value : String?
   version : WriteVersion?
+  visibility : String?
+  repositories : Array[String]?
+  branch : String?
+  workflow_path : String?
 }
 
 ///|
 pub impl WriteRequest for SaveOrgSecret with fn fields() {
-  ["value", "version"]
+  ["value", "version", "visibility", "repositories", "branch", "workflow_path"]
 }
 
 ///|
@@ -114,12 +123,94 @@ pub impl WriteRequest for CreateOrg with fn fields() {
 ///|
 #derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct UpdateOrg {
-  display_name : String
+  display_name : String?
+  default_repo_permission : String?
 }
 
 ///|
 pub impl WriteRequest for UpdateOrg with fn fields() {
-  ["display_name"]
+  ["display_name", "default_repo_permission"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct OrgTeamSummary {
+  id : ResourceId
+  slug : String
+  display_name : String
+  description : String
+  member_count : Count
+  repository_count : Count
+  created_at : String
+  updated_at : String
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct CreateOrgTeam {
+  slug : String
+  display_name : String
+  description : String?
+}
+
+///|
+pub impl WriteRequest for CreateOrgTeam with fn fields() {
+  ["slug", "display_name", "description"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct UpdateOrgTeam {
+  slug : String?
+  display_name : String?
+  description : String?
+}
+
+///|
+pub impl WriteRequest for UpdateOrgTeam with fn fields() {
+  ["slug", "display_name", "description"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct OrgTeamMember {
+  user_id : UserId
+  name_key : String
+  display_name : String
+  role : String
+  created_at : String
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct SetOrgTeamMember {
+  role : String?
+}
+
+///|
+pub impl WriteRequest for SetOrgTeamMember with fn fields() {
+  ["role"]
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct OrgTeamRepository {
+  repository_id : ResourceId
+  name : String
+  visibility : String
+  role : String
+  created_at : String
+}
+
+///|
+#derive(ToJson, FromJson, Eq, Debug)
+pub(all) struct SetOrgTeamRepository {
+  role : String
+}
+
+///|
+pub impl WriteRequest for SetOrgTeamRepository with fn fields() {
+  ["role"]
 }
 
 ///|

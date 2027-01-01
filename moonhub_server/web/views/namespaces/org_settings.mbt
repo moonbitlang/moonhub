@@ -62,8 +62,13 @@ pub let org_settings_module : @moonback.Module = Module(ctx => {
     }
     respond_settings_action(req, res, actor, team, () => {
       let display_name = form.get("display_name").unwrap_or("")
+      let default_repo_permission = form
+        .get("default_repo_permission")
+        .unwrap_or(team.default_repo_permission)
       ignore(
-        @identity.update_team_display_name(pool, actor, team, display_name),
+        @identity.update_org_settings(
+          pool, actor, team, display_name, default_repo_permission,
+        ),
       )
       "/\{team.name_key}?tab=settings&notice=profile-updated"
     })
@@ -80,12 +85,41 @@ pub let org_settings_module : @moonback.Module = Module(ctx => {
     }
     respond_settings_action(req, res, actor, team, () => {
       let name = form.get("name").unwrap_or("").trim().to_owned()
-      let value = form.get("value").unwrap_or("")
+      let raw_value = form.get("value").unwrap_or("")
+      let value : String? = if raw_value.is_empty() {
+        None
+      } else {
+        Some(raw_value)
+      }
       let raw_version = form.get("version").unwrap_or("0").trim().to_owned()
       let version = @string.parse_int64(raw_version) catch {
         _ => raise @domain.BadRequest(message="Invalid secret version.")
       }
-      ignore(@runtime.save_team_secret(pool, actor, team, name, value, version))
+      let visibility = form.get("visibility").unwrap_or("all")
+      let raw_repos = form.get("repositories").unwrap_or("")
+      let repositories : Array[String] = []
+      for part in raw_repos.split(",") {
+        let item = part.trim().to_owned()
+        if !item.is_empty() {
+          repositories.push(item)
+        }
+      }
+      let branch = form.get("branch").unwrap_or("")
+      let workflow_path = form.get("workflow_path").unwrap_or("")
+      ignore(
+        @runtime.save_org_secret(
+          pool,
+          actor,
+          team,
+          name,
+          value,
+          version,
+          visibility~,
+          repositories~,
+          branch~,
+          workflow_path~,
+        ),
+      )
       "/\{team.name_key}?tab=settings&notice=secret-saved"
     })
   })
@@ -182,4 +216,5 @@ pub let org_settings_module : @moonback.Module = Module(ctx => {
       "/-/orgs?notice=deleted"
     })
   })
+  register_org_team_routes(ctx)
 })

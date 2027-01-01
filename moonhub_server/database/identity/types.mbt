@@ -13,7 +13,49 @@ pub(all) struct TeamSummary {
   name_key : String
   display_name : String
   kind : String
+  default_repo_permission : String
   role : String?
+}
+
+///|
+pub(all) struct OrgTeamSummary {
+  id : Int64
+  organization_id : Int64
+  slug : String
+  display_name : String
+  description : String
+  member_count : Int64
+  repository_count : Int64
+  created_at : String
+  updated_at : String
+}
+
+///|
+pub(all) struct OrgTeamMember {
+  user_id : @domain.UserId
+  name_key : String
+  display_name : String
+  email : String?
+  role : String
+  created_at : String
+}
+
+///|
+pub(all) struct OrgTeamRepository {
+  repository_id : @domain.RepositoryId
+  name : String
+  visibility : String
+  role : String
+  created_at : String
+}
+
+///|
+pub(all) struct RepositoryOrgTeamGrant {
+  team_id : Int64
+  slug : String
+  display_name : String
+  role : String
+  created_at : String
 }
 
 ///|

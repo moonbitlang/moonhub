@@ -29,3 +29,15 @@ pub using @queries {type InvitationSummary}
 
 ///|
 pub using @queries {type PendingTeamInvitation}
+
+///|
+pub using @queries {type OrgTeamSummary}
+
+///|
+pub using @queries {type OrgTeamMember}
+
+///|
+pub using @queries {type OrgTeamRepository}
+
+///|
+pub using @queries {type RepositoryOrgTeamGrant}

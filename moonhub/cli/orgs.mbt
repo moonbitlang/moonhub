@@ -20,6 +20,16 @@ fn org_command() -> @argparse.Command {
     num_args=@argparse.ValueRange::single(),
     about="Organization secret name.",
   )
+  let team_arg = @argparse.PositionArg(
+    "team",
+    num_args=@argparse.ValueRange::single(),
+    about="Team slug.",
+  )
+  let repo_arg = @argparse.PositionArg(
+    "repo",
+    num_args=@argparse.ValueRange::single(),
+    about="Repository name within the organization.",
+  )
   let display_name = @argparse.OptionArg(
     "display-name",
     required=true,
@@ -73,6 +83,24 @@ fn org_command() -> @argparse.Command {
         ),
         positionals=[org_arg],
         options=[display_name],
+      ),
+      @argparse.Command(
+        "edit",
+        about=(
+          #|Update an organization's display name and/or default repository permission.
+          #|Example: moonhub org edit acme --default-repo-permission none
+        ),
+        positionals=[org_arg],
+        options=[
+          @argparse.OptionArg(
+            "display-name",
+            about="Updated organization display name (1-100 characters).",
+          ),
+          @argparse.OptionArg(
+            "default-repo-permission",
+            about="Default repository permission for members: none, read, or write.",
+          ),
+        ],
       ),
       @argparse.Command(
         "delete",
@@ -178,15 +206,34 @@ fn org_command() -> @argparse.Command {
       @argparse.Command(
         "secret-set",
         about=(
-          #|Create or rotate an organization shared CI secret from a private file.
-          #|Example: moonhub org secret-set acme DEPLOY_TOKEN --body-file secret.txt
+          #|Create or update an organization shared CI secret and its repository/branch/workflow policy.
+          #|Example: moonhub org secret-set acme DEPLOY_TOKEN --body-file secret.txt --visibility selected --repositories app,api
         ),
         positionals=[org_arg, secret_arg],
         options=[
-          body_file,
+          @argparse.OptionArg(
+            "body-file",
+            about="Private UTF-8 input file (required when creating a secret; optional when updating policy at --version > 0).",
+          ),
           @argparse.OptionArg(
             "version",
-            about="Observed version when rotating an existing secret (omit or 0 to create).",
+            about="Observed version when updating an existing secret (omit or 0 to create).",
+          ),
+          @argparse.OptionArg(
+            "visibility",
+            about="Repository scope: all (default) or selected.",
+          ),
+          @argparse.OptionArg(
+            "repositories",
+            about="Comma-separated repository names when --visibility selected.",
+          ),
+          @argparse.OptionArg(
+            "branch",
+            about="Optional branch restriction (empty allows any branch).",
+          ),
+          @argparse.OptionArg(
+            "workflow",
+            about="Optional workflow path restriction (e.g. .github/workflows/release.yml).",
           ),
         ],
       ),
@@ -265,6 +312,124 @@ fn org_command() -> @argparse.Command {
         positionals=[org_arg, id_arg],
         options=[version_opt],
       ),
+      @argparse.Command(
+        "team-list",
+        about=(
+          #|List flat teams within an organization.
+          #|Example: moonhub org team-list acme
+        ),
+        positionals=[org_arg],
+      ),
+      @argparse.Command(
+        "team-view",
+        about=(
+          #|Show metadata and counts for a team within an organization.
+          #|Example: moonhub org team-view acme compiler
+        ),
+        positionals=[org_arg, team_arg],
+      ),
+      @argparse.Command(
+        "team-create",
+        about=(
+          #|Create a flat team within an organization.
+          #|Example: moonhub org team-create acme compiler --display-name "Compiler"
+        ),
+        positionals=[org_arg, team_arg],
+        options=[
+          @argparse.OptionArg(
+            "display-name",
+            required=true,
+            about="Team display name (1-100 characters).",
+          ),
+          @argparse.OptionArg(
+            "description",
+            about="Optional team description (up to 500 characters).",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "team-edit",
+        about=(
+          #|Update a team's slug, display name, or description.
+          #|Example: moonhub org team-edit acme compiler --description "Core compiler team"
+        ),
+        positionals=[org_arg, team_arg],
+        options=[
+          @argparse.OptionArg("slug", about="New team slug."),
+          @argparse.OptionArg("display-name", about="New team display name."),
+          @argparse.OptionArg("description", about="New team description."),
+        ],
+      ),
+      @argparse.Command(
+        "team-delete",
+        about=(
+          #|Delete a team from an organization.
+          #|Example: moonhub org team-delete acme compiler
+        ),
+        positionals=[org_arg, team_arg],
+      ),
+      @argparse.Command(
+        "team-members",
+        about=(
+          #|List members of an organization team.
+          #|Example: moonhub org team-members acme compiler
+        ),
+        positionals=[org_arg, team_arg],
+      ),
+      @argparse.Command(
+        "team-member-set",
+        about=(
+          #|Add an organization member to a team or update their team role.
+          #|Example: moonhub org team-member-set acme compiler bob --role maintainer
+        ),
+        positionals=[org_arg, team_arg, user_arg],
+        options=[
+          @argparse.OptionArg(
+            "role",
+            default_values=["member"],
+            about="Team role: member or maintainer.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "team-member-remove",
+        about=(
+          #|Remove a member from an organization team.
+          #|Example: moonhub org team-member-remove acme compiler bob
+        ),
+        positionals=[org_arg, team_arg, user_arg],
+      ),
+      @argparse.Command(
+        "team-repos",
+        about=(
+          #|List repositories assigned to an organization team.
+          #|Example: moonhub org team-repos acme compiler
+        ),
+        positionals=[org_arg, team_arg],
+      ),
+      @argparse.Command(
+        "team-repo-set",
+        about=(
+          #|Grant or update a team's permission on a repository in the same organization.
+          #|Example: moonhub org team-repo-set acme compiler demo --role write
+        ),
+        positionals=[org_arg, team_arg, repo_arg],
+        options=[
+          @argparse.OptionArg(
+            "role",
+            required=true,
+            about="Repository permission: read, write, or maintain.",
+          ),
+        ],
+      ),
+      @argparse.Command(
+        "team-repo-remove",
+        about=(
+          #|Revoke a team's permission on a repository.
+          #|Example: moonhub org team-repo-remove acme compiler demo
+        ),
+        positionals=[org_arg, team_arg, repo_arg],
+      ),
     ],
   )
 }
@@ -327,7 +492,7 @@ async fn run_org(
       } else {
         println(
           terminal_text(
-            "\{item.name_key} (\{item.display_name}) role=\{item.role.unwrap_or("site admin")} members=\{item.member_count.0} repos=\{item.repository_count.0}",
+            "\{item.name_key} (\{item.display_name}) role=\{item.role.unwrap_or("site admin")} default_repo_permission=\{item.default_repo_permission} members=\{item.member_count.0} repos=\{item.repository_count.0}",
           ),
         )
       }
@@ -360,7 +525,8 @@ async fn run_org(
     "rename" => {
       let org = valid_org_arg(options)
       let input : @v1.UpdateOrg = {
-        display_name: required(options, "display-name"),
+        display_name: Some(required(options, "display-name")),
+        default_repo_permission: None,
       }
       let result = request_with_method(
         server,
@@ -376,6 +542,35 @@ async fn run_org(
       } else {
         println(
           terminal_text("Renamed \{item.name_key} to \{item.display_name}"),
+        )
+      }
+    }
+    "edit" => {
+      let org = valid_org_arg(options)
+      let display_name = option(options, "display-name")
+      let default_repo_permission = option(options, "default-repo-permission")
+      guard display_name is Some(_) || default_repo_permission is Some(_) else {
+        raise Invalid(
+          "provide at least one of --display-name or --default-repo-permission",
+        )
+      }
+      let input : @v1.UpdateOrg = { display_name, default_repo_permission, }
+      let result = request_with_method(
+        server,
+        token,
+        @http.Patch,
+        "/orgs/\{escape(org)}",
+        Some(ToJson::to_json(input)),
+        allow_http~,
+      )
+      let item : @v1.OrgSummary = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(
+          terminal_text(
+            "Updated \{item.name_key} (\{item.display_name}, default_repo_permission=\{item.default_repo_permission})",
+          ),
         )
       }
     }
@@ -564,20 +759,45 @@ async fn run_org(
     "secret-set" => {
       let org = valid_org_arg(options)
       let name = required(options, "name")
-      let value = read_text_input(
-        required(options, "body-file"),
-        16384L,
-        "org secret --body-file",
-      )
-      guard !value.is_empty() && !value.contains("\u{0000}") else {
-        raise Invalid("secret value must be 1 to 16384 UTF-8 bytes without NUL")
+      let value : String? = match option(options, "body-file") {
+        Some(path) => {
+          let text = read_text_input(path, 16384L, "org secret --body-file")
+          guard !text.is_empty() && !text.contains("\u{0000}") else {
+            raise Invalid(
+              "secret value must be 1 to 16384 UTF-8 bytes without NUL",
+            )
+          }
+          Some(text)
+        }
+        None => None
       }
       let version : @v1.WriteVersion? = if option(options, "version") is Some(_) {
         Some(contract_option(options, "version"))
       } else {
         None
       }
-      let input : @v1.SaveOrgSecret = { value, version, }
+      let repositories : Array[String]? = match
+        option(options, "repositories") {
+        Some(raw) => {
+          let items : Array[String] = []
+          for part in raw.split(",") {
+            let trimmed = part.trim().to_owned()
+            if !trimmed.is_empty() {
+              items.push(trimmed)
+            }
+          }
+          Some(items)
+        }
+        None => None
+      }
+      let input : @v1.SaveOrgSecret = {
+        value,
+        version,
+        visibility: option(options, "visibility"),
+        repositories,
+        branch: option(options, "branch"),
+        workflow_path: option(options, "workflow"),
+      }
       let result = request_with_method(
         server,
         token,
@@ -717,6 +937,258 @@ async fn run_org(
       )
       require_acknowledgement(result)
       println(result.stringify())
+    }
+    "team-list" => {
+      let org = valid_org_arg(options)
+      let result = request_with_method(
+        server,
+        token,
+        @http.Get,
+        "/orgs/\{escape(org)}/teams",
+        None,
+        allow_http~,
+      )
+      let list : @v1.ListResponse[@v1.OrgTeamSummary] = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        for item in list.items {
+          println(
+            terminal_text(
+              "\{item.slug}\t\{item.display_name}\t\{item.member_count.0} members\t\{item.repository_count.0} repos",
+            ),
+          )
+        }
+      }
+    }
+    "team-view" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let result = request_with_method(
+        server,
+        token,
+        @http.Get,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}",
+        None,
+        allow_http~,
+      )
+      let item : @v1.OrgTeamSummary = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(
+          terminal_text(
+            "@\{org}/\{item.slug} (\{item.display_name}) members=\{item.member_count.0} repos=\{item.repository_count.0}",
+          ),
+        )
+      }
+    }
+    "team-create" => {
+      let org = valid_org_arg(options)
+      let input : @v1.CreateOrgTeam = {
+        slug: required(options, "team"),
+        display_name: required(options, "display-name"),
+        description: option(options, "description"),
+      }
+      let result = request_with_method(
+        server,
+        token,
+        @http.Post,
+        "/orgs/\{escape(org)}/teams",
+        Some(ToJson::to_json(input)),
+        allow_http~,
+      )
+      let item : @v1.OrgTeamSummary = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(
+          terminal_text(
+            "Created team @\{org}/\{item.slug} (\{item.display_name})",
+          ),
+        )
+      }
+    }
+    "team-edit" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let input : @v1.UpdateOrgTeam = {
+        slug: option(options, "slug"),
+        display_name: option(options, "display-name"),
+        description: option(options, "description"),
+      }
+      let result = request_with_method(
+        server,
+        token,
+        @http.Patch,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}",
+        Some(ToJson::to_json(input)),
+        allow_http~,
+      )
+      let item : @v1.OrgTeamSummary = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(
+          terminal_text(
+            "Updated team @\{org}/\{item.slug} (\{item.display_name})",
+          ),
+        )
+      }
+    }
+    "team-delete" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let result = request_with_method(
+        server,
+        token,
+        @http.Delete,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}",
+        None,
+        allow_http~,
+      )
+      require_acknowledgement(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(terminal_text("Deleted team @\{org}/\{team}"))
+      }
+    }
+    "team-members" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let result = request_with_method(
+        server,
+        token,
+        @http.Get,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}/members",
+        None,
+        allow_http~,
+      )
+      let list : @v1.ListResponse[@v1.OrgTeamMember] = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        for person in list.items {
+          println(
+            terminal_text(
+              "\{person.name_key}\t\{person.display_name}\t\{person.role}",
+            ),
+          )
+        }
+      }
+    }
+    "team-member-set" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let username = required(options, "username")
+      let input : @v1.SetOrgTeamMember = { role: option(options, "role"), }
+      let result = request_with_method(
+        server,
+        token,
+        @http.Put,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}/members/\{escape(username)}",
+        Some(ToJson::to_json(input)),
+        allow_http~,
+      )
+      let person : @v1.OrgTeamMember = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(
+          terminal_text(
+            "Updated @\{org}/\{team} member \{person.name_key} (\{person.role})",
+          ),
+        )
+      }
+    }
+    "team-member-remove" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let username = required(options, "username")
+      let result = request_with_method(
+        server,
+        token,
+        @http.Delete,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}/members/\{escape(username)}",
+        None,
+        allow_http~,
+      )
+      require_acknowledgement(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(terminal_text("Removed \{username} from @\{org}/\{team}"))
+      }
+    }
+    "team-repos" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let result = request_with_method(
+        server,
+        token,
+        @http.Get,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}/repos",
+        None,
+        allow_http~,
+      )
+      let list : @v1.ListResponse[@v1.OrgTeamRepository] = decode_response(
+        result,
+      )
+      if json {
+        println(result.stringify())
+      } else {
+        for item in list.items {
+          println(
+            terminal_text("\{item.name}\t\{item.visibility}\t\{item.role}"),
+          )
+        }
+      }
+    }
+    "team-repo-set" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let repo = required(options, "repo")
+      let input : @v1.SetOrgTeamRepository = {
+        role: required(options, "role"),
+      }
+      let result = request_with_method(
+        server,
+        token,
+        @http.Put,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}/repos/\{escape(repo)}",
+        Some(ToJson::to_json(input)),
+        allow_http~,
+      )
+      let item : @v1.OrgTeamRepository = decode_response(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(
+          terminal_text(
+            "Updated @\{org}/\{team} access to \{item.name} (\{item.role})",
+          ),
+        )
+      }
+    }
+    "team-repo-remove" => {
+      let org = valid_org_arg(options)
+      let team = required(options, "team")
+      let repo = required(options, "repo")
+      let result = request_with_method(
+        server,
+        token,
+        @http.Delete,
+        "/orgs/\{escape(org)}/teams/\{escape(team)}/repos/\{escape(repo)}",
+        None,
+        allow_http~,
+      )
+      require_acknowledgement(result)
+      if json {
+        println(result.stringify())
+      } else {
+        println(terminal_text("Revoked @\{org}/\{team} access to \{repo}"))
+      }
     }
     _ => raise Invalid("unsupported command")
   }
