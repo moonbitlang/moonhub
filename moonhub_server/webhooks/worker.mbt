@@ -85,29 +85,87 @@ pub async fn deliver_next(pool : @database.Database, policy : Policy) -> Bool {
 }
 
 ///|
+fn parse_worker_count(
+  raw : String?,
+  default_value : Int32,
+  min_value : Int32,
+  max_value : Int32,
+) -> Int32 {
+  match raw {
+    Some(text) => {
+      let trimmed = text.trim()
+      if trimmed.is_empty() {
+        default_value
+      } else {
+        let parsed = Some(@string.parse_int(trimmed)) catch { _ => None }
+        match parsed {
+          Some(value) if value < min_value => min_value
+          Some(value) if value > max_value => max_value
+          Some(value) => value
+          None => default_value
+        }
+      }
+    }
+    None => default_value
+  }
+}
+
+///|
+fn configured_worker_count() -> Int32 {
+  parse_worker_count(@env.get_env_var("MOONHUB_WEBHOOK_WORKERS"), 4, 1, 16)
+}
+
+///|
 pub fn start_worker(
   pool : @database.Database,
   root : String,
   policy : Policy,
   group : @async.TaskGroup[Unit],
+  workers? : Int32,
 ) -> Unit {
+  let count = match workers {
+    Some(n) if n < 1 => 1
+    Some(n) if n > 16 => 16
+    Some(n) => n
+    None => configured_worker_count()
+  }
+  // Run ref-event recovery independently so slow repository locks or stalled
+  // webhook destinations cannot delay each other.
   group.spawn_bg(no_wait=true, allow_failure=true, () => {
     let mut recovery_after = 0L
     for ;; {
-      let processed = try {
-        recovery_after = recover_refs(pool, root, after=recovery_after)
-        deliver_next(pool, policy)
-      } catch {
+      let next = recover_refs(pool, root, after=recovery_after) catch {
+        err if @async.is_being_cancelled() => raise err
         _ => {
-          println("webhook worker could not process an event; retrying")
-          false
+          println("webhook ref recovery failed; retrying")
+          recovery_after
         }
       }
-      if !processed {
+      recovery_after = next
+      if recovery_after == 0L {
         @async.sleep(1000)
       }
     }
   })
+  // Bound outbound delivery concurrency with atomic SKIP LOCKED claims so a
+  // slow destination occupies at most one worker slot while unrelated hooks
+  // continue delivering.
+  for _ in 0..<count {
+    group.spawn_bg(no_wait=true, allow_failure=true, () => {
+      for ;; {
+        let processed = deliver_next(pool, policy) catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => {
+            println("webhook worker could not process an event; retrying")
+            false
+          }
+        }
+        if !processed {
+          @async.sleep(1000)
+        }
+      }
+    })
+  }
 }
 
 ///|

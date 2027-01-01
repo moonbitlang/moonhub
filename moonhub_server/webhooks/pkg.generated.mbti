@@ -51,7 +51,7 @@ pub async fn save_hook(@database.Database, @moonhub_domain.CurrentUser, @moonhub
 
 pub fn signature(String, String) -> String
 
-pub fn start_worker(@database.Database, String, Policy, @async.TaskGroup[Unit]) -> Unit
+pub fn start_worker(@database.Database, String, Policy, @async.TaskGroup[Unit], workers? : Int32) -> Unit
 
 pub async fn update_org_hook(@database.Database, @moonhub_domain.CurrentUser, @identity.TeamSummary, Int64, Int64, String, String, Array[@hackwaly/moonhub_server/database/webhooks.Event], Bool, Policy) -> @hackwaly/moonhub_server/database/webhooks.Hook
 

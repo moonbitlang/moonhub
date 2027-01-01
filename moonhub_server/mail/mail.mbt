@@ -147,14 +147,45 @@ pub async fn mail_transport_from_db(
 }
 
 ///|
+fn configured_mail_workers() -> Int32 {
+  match @env.get_env_var("MOONHUB_MAIL_WORKERS") {
+    Some(raw) => {
+      let trimmed = raw.trim()
+      if trimmed.is_empty() {
+        2
+      } else {
+        let parsed = Some(@string.parse_int(trimmed)) catch { _ => None }
+        match parsed {
+          Some(n) if n < 1 => 1
+          Some(n) if n > 8 => 8
+          Some(n) => n
+          None => 2
+        }
+      }
+    }
+    None => 2
+  }
+}
+
+///|
 pub fn start_mail_worker(
   pool : @database.Database,
   group : @async.TaskGroup[Unit],
+  workers? : Int32,
 ) -> Unit {
-  let worker_id = mail_worker_id()
-  group.spawn_bg(no_wait=true, allow_failure=true, () => {
-    run_mail_worker(pool, worker_id)
-  })
+  let count = match workers {
+    Some(n) if n < 1 => 1
+    Some(n) if n > 8 => 8
+    Some(n) => n
+    None => configured_mail_workers()
+  }
+  let base_id = mail_worker_id()
+  for i in 0..<count {
+    let worker_id = if count == 1 { base_id } else { "\{base_id}-\{i + 1}" }
+    group.spawn_bg(no_wait=true, allow_failure=true, () => {
+      run_mail_worker(pool, worker_id)
+    })
+  }
 }
 
 ///|
