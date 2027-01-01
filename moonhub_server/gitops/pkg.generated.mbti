@@ -96,6 +96,8 @@ pub async fn pack_repository_refs(String, pack_refs_threshold? : Int32, timeout_
 
 pub async fn prepare_import_refs(String, archive~ : Bool) -> Unit
 
+pub async fn prune_packed_objects(String, timeout_ms? : Int32) -> Bool
+
 pub async fn publish_pull_comparison(String, Int64, String, Revision?, Int64, @model.PullRefs, @model.PullRefs, retain_range~ : Bool) -> Unit
 
 pub async fn read_blob(String, String, String) -> String

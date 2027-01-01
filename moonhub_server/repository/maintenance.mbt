@@ -41,11 +41,29 @@ async fn prepare_and_pack_refs(
     }
     return (Clean, None, None, false)
   }
-  // Only pack-refs mutates ref storage and requires the exclusive write lock.
-  // Returning releases write_lock immediately so slow repack/commit-graph work
-  // runs under reader_lock without stalling concurrent Git pushes or merges.
-  let packed = @gitops.pack_repository_refs(dir, pack_refs_threshold~)
-  (Maintained, Some(dir), reader_lock, packed)
+  // Only pack-refs and prune-packed mutate ref storage or rmdir loose fanout
+  // directories and require the exclusive write lock. Returning releases
+  // write_lock immediately so object packing, MIDX consolidation, and
+  // commit-graph generation run under reader_lock without stalling pushes.
+  let mut did_work = @gitops.pack_repository_refs(dir, pack_refs_threshold~)
+  if @gitops.loose_objects_exceed(dir, 512) && @gitops.prune_packed_objects(dir) {
+    did_work = true
+  }
+  (Maintained, Some(dir), reader_lock, did_work)
+}
+
+///|
+async fn prune_packed_with_write_lock(
+  root : String,
+  repo : @domain.RepoId,
+  dir : String,
+) -> MaintenanceOutcome {
+  guard try_repository_write_lock(root, repo) is Some(write_lock) else {
+    return Busy
+  }
+  defer write_lock.close()
+  ignore(@gitops.prune_packed_objects(dir))
+  Maintained
 }
 
 ///|
@@ -62,16 +80,24 @@ async fn maintain_repository_indexes_outcome(
     !@gitops.needs_browse_maintenance(git_dir, pack_refs_threshold~) {
     return Clean
   }
-  let (outcome, resolved_dir, reader_lock, packed_refs) = prepare_and_pack_refs(
+  let (outcome, resolved_dir, reader_lock, locked_work) = prepare_and_pack_refs(
     root, repo, repository_id, pack_refs_threshold, force_commit_graph,
   )
   defer (if reader_lock is Some(lock) { lock.close() })
   guard outcome is Maintained && resolved_dir is Some(dir) else {
     return outcome
   }
-  let mut did_work = packed_refs
+  let mut did_work = locked_work
+  let had_excess_loose = @gitops.loose_objects_exceed(dir, 512)
   if @gitops.maintain_repository_objects(dir, force_commit_graph~) {
     did_work = true
+  }
+  if had_excess_loose {
+    match prune_packed_with_write_lock(root, repo, dir) {
+      Busy => return Busy
+      Maintained => did_work = true
+      Clean => ()
+    }
   }
   if did_work {
     Maintained

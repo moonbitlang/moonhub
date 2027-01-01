@@ -51,6 +51,16 @@ async test "browse maintenance packs internal refs/moonhub buildup and repacks l
     }
     assert_true(loose_objects_exceed(dir, 64))
 
+    // Unlocked object maintenance packs loose objects without removing loose
+    // fanout directories, avoiding rmdir races with concurrent receive-pack.
+    assert_true(maintain_repository_objects(dir, loose_objects_threshold=64))
+    assert_true(loose_objects_exceed(dir, 64))
+
+    // Exclusive-locked prune-packed removes the redundant loose copies while
+    // keeping unreferenced blobs accessible in the packfile.
+    assert_true(prune_packed_objects(dir))
+    assert_false(loose_objects_exceed(dir, 64))
+
     maintain_browse_indexes(
       dir,
       pack_refs_threshold=128,
