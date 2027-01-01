@@ -29,8 +29,8 @@ test "RFC 0004 examples validate and evaluate to fail, pass, and incomplete" {
     #|    }
     #|  ]
     #|}
-  let doc = @v1.parse_and_validate_acceptance_report_json(office_fail)
-  let (summary, results) = @v1.evaluate_acceptance_report(doc)
+  let doc = @acceptance.parse_and_validate_acceptance_report_json(office_fail)
+  let (summary, results) = @acceptance.evaluate_acceptance_report(doc)
   assert_eq(summary, "fail")
   assert_eq(results[0].status, "pass")
   assert_eq(results[1].status, "fail")
@@ -39,8 +39,12 @@ test "RFC 0004 examples validate and evaluate to fail, pass, and incomplete" {
 
   // Change candidate value 124 -> 100 => delta is exactly 20 <= 20 => pass!
   let office_pass = office_fail.replace(old="124", new="100")
-  let pass_doc = @v1.parse_and_validate_acceptance_report_json(office_pass)
-  let (pass_summary, pass_results) = @v1.evaluate_acceptance_report(pass_doc)
+  let pass_doc = @acceptance.parse_and_validate_acceptance_report_json(
+    office_pass,
+  )
+  let (pass_summary, pass_results) = @acceptance.evaluate_acceptance_report(
+    pass_doc,
+  )
   assert_eq(pass_summary, "pass")
   assert_eq(pass_results[1].status, "pass")
   assert_eq(pass_results[1].measured, Some(20.0))
@@ -69,10 +73,12 @@ test "RFC 0004 examples validate and evaluate to fail, pass, and incomplete" {
     #|    }
     #|  ]
     #|}
-  let proof_doc = @v1.parse_and_validate_acceptance_report_json(
+  let proof_doc = @acceptance.parse_and_validate_acceptance_report_json(
     proof_incomplete,
   )
-  let (proof_summary, proof_results) = @v1.evaluate_acceptance_report(proof_doc)
+  let (proof_summary, proof_results) = @acceptance.evaluate_acceptance_report(
+    proof_doc,
+  )
   assert_eq(proof_summary, "incomplete")
   assert_eq(proof_results[0].status, "pass")
   assert_eq(proof_results[1].status, "unavailable")
@@ -82,17 +88,18 @@ test "RFC 0004 examples validate and evaluate to fail, pass, and incomplete" {
     old="\"value\": 0",
     new="\"value\": 1",
   )
-  let (mixed_summary, _) = @v1.evaluate_acceptance_report(
-    @v1.parse_and_validate_acceptance_report_json(fail_and_unavailable),
+  let (mixed_summary, _) = @acceptance.evaluate_acceptance_report(
+    @acceptance.parse_and_validate_acceptance_report_json(fail_and_unavailable),
   )
   assert_eq(mixed_summary, "fail")
 }
 
 ///|
 fn assert_invalid_acceptance(raw : String) -> Unit raise {
-  try ignore(@v1.parse_and_validate_acceptance_report_json(raw)) catch {
-    @v1.InvalidAcceptanceReport(_) => ()
-    @v1.AcceptanceReportTooLarge(_) => fail("expected InvalidAcceptanceReport")
+  try ignore(@acceptance.parse_and_validate_acceptance_report_json(raw)) catch {
+    @acceptance.InvalidAcceptanceReport(_) => ()
+    @acceptance.AcceptanceReportTooLarge(_) =>
+      fail("expected InvalidAcceptanceReport")
   } noraise {
     _ => fail("expected rejection for: " + raw)
   }
@@ -160,13 +167,14 @@ test "RFC 0004 rejects counterexamples, duplicate keys, unknown fields, and bad 
   let pad = "a".repeat(262200)
   try
     ignore(
-      @v1.parse_and_validate_acceptance_report_json(
+      @acceptance.parse_and_validate_acceptance_report_json(
         "{\"version\":1,\"x\":\"\{pad}\"}",
       ),
     )
   catch {
-    @v1.AcceptanceReportTooLarge(_) => ()
-    @v1.InvalidAcceptanceReport(_) => fail("expected AcceptanceReportTooLarge")
+    @acceptance.AcceptanceReportTooLarge(_) => ()
+    @acceptance.InvalidAcceptanceReport(_) =>
+      fail("expected AcceptanceReportTooLarge")
   } noraise {
     _ => fail("expected oversized rejection")
   }

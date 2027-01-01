@@ -415,7 +415,7 @@ async fn xet_handle_download(
         ..
       } {
       for raw_term in raw_terms {
-        let term = @xet.ReconstructionTerm::from_json_value(raw_term) catch {
+        let term : @xet.ReconstructionTerm = @json.from_json(raw_term) catch {
           _ => raise InvalidResponse
         }
         guard xorb_map.get(term.xorb_oid) is Some(Object(xobj)) &&

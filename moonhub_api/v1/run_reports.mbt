@@ -24,7 +24,7 @@ pub(all) struct RunReportStep {
 pub(all) struct RunJobReport {
   attempt_id : AttemptId
   reused_from_attempt_id : AttemptId?
-  job_id : ResourceId
+  job_id : JobId
   job_key : String
   job_name : String
   job_status : String
@@ -37,7 +37,7 @@ pub(all) struct RunJobReport {
 #derive(ToJson, FromJson, Eq, Debug)
 pub(all) struct RunReportsResponse {
   run_number : RunNumber
-  commit_sha : String
+  commit_sha : CommitId
   jobs : Array[RunJobReport]
 }
 
@@ -46,7 +46,7 @@ pub(all) struct RunReportsResponse {
 pub(all) struct MergeCheckAnnotationItem {
   workflow : String
   run_number : RunNumber
-  job_id : ResourceId
+  job_id : JobId
   job_name : String
   step_id : String
   file : String

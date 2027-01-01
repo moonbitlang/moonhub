@@ -1,10 +1,10 @@
 ///|
 /// Maximum uncompressed payload inside one immutable Xorb container (64 MiB).
-pub let max_xorb_raw_bytes : Int32 = 67108864
+let max_xorb_raw_bytes : Int32 = 67108864
 
 ///|
 /// Maximum chunks in one Xorb container.
-pub let max_xorb_chunks : Int32 = 8192
+let max_xorb_chunks : Int32 = 8192
 
 ///|
 let xorb_magic : Bytes = b"MXB1"
@@ -20,7 +20,7 @@ pub(all) enum ChunkCodec {
 }
 
 ///|
-pub fn ChunkCodec::to_code(self : ChunkCodec) -> Byte {
+fn ChunkCodec::to_code(self : ChunkCodec) -> Byte {
   match self {
     Raw => b'\x00'
     Lz4 => b'\x01'
@@ -28,7 +28,7 @@ pub fn ChunkCodec::to_code(self : ChunkCodec) -> Byte {
 }
 
 ///|
-pub fn ChunkCodec::from_code(code : Byte) -> ChunkCodec raise XetCodecError {
+fn ChunkCodec::from_code(code : Byte) -> ChunkCodec raise XetCodecError {
   match code {
     b'\x00' => Raw
     b'\x01' => Lz4
@@ -222,7 +222,7 @@ pub fn XorbBuilder::build(self : XorbBuilder) -> BuiltXorb raise XetCodecError {
 
 ///|
 /// Parse and validate an `MXB1` Xorb binary header.
-pub fn parse_xorb_header(
+fn parse_xorb_header(
   data : BytesView,
 ) -> Array[XorbChunkEntry] raise XetCodecError {
   guard data.length() >= 8 else {

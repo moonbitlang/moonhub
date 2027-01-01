@@ -317,7 +317,7 @@ fn install_xet_routes(
               "file_oid": plan.file_oid,
               "total_size": plan.total_size.to_double(),
               "xorbs": Json::object(xorbs_json),
-              "terms": Json::array(plan.terms.map(t => t.to_json_value())),
+              "terms": Json::array(plan.terms.map(ToJson::to_json)),
             },
             media_type="application/json",
           )

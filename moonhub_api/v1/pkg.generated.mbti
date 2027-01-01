@@ -10,23 +10,9 @@ import {
 }
 
 // Values
-pub let acceptance_attempt_max_bytes : Int64
-
-pub let acceptance_attempt_max_reports : Int32
-
-pub let acceptance_envelope_max_bytes : Int32
-
-pub let acceptance_max_checks : Int32
-
-pub let acceptance_max_evidence_per_check : Int32
-
-pub let acceptance_report_max_bytes : Int32
-
 pub fn[T : WriteRequest] decode_request(@json.Json) -> T raise Failure
 
 pub let default_per_page : Int64
-
-pub fn evaluate_acceptance_report(AcceptanceReportDocument, resolve_evidence? : (String) -> (Bool, String?)) -> (String, Array[AcceptanceCheckResult])
 
 pub let fixed_page_size : Int64
 
@@ -34,26 +20,9 @@ pub let max_page : Int64
 
 pub let max_per_page : Int64
 
-pub fn parse_acceptance_artifact_id(String) -> Int64?
-
-pub fn parse_and_validate_acceptance_report_json(String) -> AcceptanceReportDocument raise AcceptanceError
-
 pub fn[T, U] patch(Nullable[T]?, (T) -> U) -> @moonhub_shared_types.Patch[U]
 
-pub fn reject_duplicate_json_keys(String) -> Unit raise AcceptanceError
-
-pub fn valid_acceptance_id(String) -> Bool
-
-pub fn valid_acceptance_sha(String) -> Bool
-
-pub fn validate_acceptance_report_json(@json.Json) -> AcceptanceReportDocument raise AcceptanceError
-
 // Errors
-#derive(Eq, @debug.Debug)
-pub suberror AcceptanceError {
-  InvalidAcceptanceReport(String)
-  AcceptanceReportTooLarge(String)
-}
 
 // Types and methods
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -74,19 +43,6 @@ pub(all) struct AcceptanceCheckResult {
   evidence : Array[AcceptanceEvidenceStatus]
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) enum AcceptanceCheckSpec {
-  Metric(id~ : String, unit~ : String, value~ : Double, baseline~ : Double?, basis~ : String, op~ : String, target~ : Double, evidence~ : Array[AcceptanceEvidenceInput])
-  Assertion(id~ : String, actual~ : Bool, expected~ : Bool, evidence~ : Array[AcceptanceEvidenceInput])
-  Unavailable(id~ : String, reason~ : String, evidence~ : Array[AcceptanceEvidenceInput])
-}
-
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
-pub(all) struct AcceptanceEvidenceInput {
-  artifact_id : String
-  label : String
-}
-
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct AcceptanceEvidenceStatus {
   artifact_id : String
@@ -95,23 +51,11 @@ pub(all) struct AcceptanceEvidenceStatus {
   download_path : String?
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) struct AcceptanceReportDocument {
-  version : Int32
-  suite : String
-  profile : String
-  candidate_sha : String
-  baseline_sha : String?
-  checks : Array[AcceptanceCheckSpec]
-}
-pub fn AcceptanceReportDocument::artifact_ids(Self) -> Array[Int64]
-pub fn AcceptanceReportDocument::plain_strings(Self) -> Array[String]
-
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct AcceptanceReportItem {
   attempt_id : @ids.Id[@ids.AttemptTag]
   reused_from_attempt_id : @ids.Id[@ids.AttemptTag]?
-  job_id : @ids.Id[@ids.ResourceTag]
+  job_id : @ids.Id[@ids.JobTag]
   job_key : String
   job_name : String
   job_status : String
@@ -881,7 +825,7 @@ pub(all) struct MergeCheck {
 pub(all) struct MergeCheckAnnotationItem {
   workflow : String
   run_number : @ids.Id[@ids.RunNumberTag]
-  job_id : @ids.Id[@ids.ResourceTag]
+  job_id : @ids.Id[@ids.JobTag]
   job_name : String
   step_id : String
   file : String
@@ -916,7 +860,7 @@ pub(all) struct MergeDeploymentLink {
   environment : String
   url : String
   state : String
-  job_id : @ids.Id[@ids.ResourceTag]
+  job_id : @ids.Id[@ids.JobTag]
   job_key : String
   run_number : @ids.Id[@ids.RunNumberTag]
   candidate_sha : CommitId
@@ -1121,7 +1065,7 @@ pub impl[T : @json.ToJson] @json.ToJson for Nullable[T]
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct OrgMember {
-  user_id : @ids.Id[@ids.ResourceTag]
+  user_id : @ids.Id[@ids.UserTag]
   name_key : String
   display_name : String
   role : String
@@ -1395,7 +1339,7 @@ pub(all) struct Reviewer {
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunAcceptanceReports {
   run_number : @ids.Id[@ids.RunNumberTag]
-  commit_sha : String
+  commit_sha : CommitId
   reports : Array[AcceptanceReportItem]
 }
 
@@ -1449,7 +1393,7 @@ pub(all) struct RunIdentity {
 pub(all) struct RunJobReport {
   attempt_id : @ids.Id[@ids.AttemptTag]
   reused_from_attempt_id : @ids.Id[@ids.AttemptTag]?
-  job_id : @ids.Id[@ids.ResourceTag]
+  job_id : @ids.Id[@ids.JobTag]
   job_key : String
   job_name : String
   job_status : String
@@ -1486,7 +1430,7 @@ pub(all) struct RunReportStep {
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunReportsResponse {
   run_number : @ids.Id[@ids.RunNumberTag]
-  commit_sha : String
+  commit_sha : CommitId
   jobs : Array[RunJobReport]
 }
 

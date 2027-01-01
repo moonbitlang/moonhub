@@ -472,7 +472,7 @@ pub async fn Service::xet_commit_shard(
     )
   }
   let terms = @xet.coalesce_reconstruction_terms(locations)
-  let terms_json = Json::array(terms.map(t => t.to_json_value())).stringify()
+  let terms_json = Json::array(terms.map(ToJson::to_json)).stringify()
   let now = (self.clock)()
   self.pool.with_transaction(tx => {
     @queries.upsert_xet_reconstruction(
@@ -502,7 +502,7 @@ fn parse_reconstruction_terms_json(
   }
   let out : Array[@xet.ReconstructionTerm] = []
   for item in items {
-    let term = @xet.ReconstructionTerm::from_json_value(item) catch {
+    let term : @xet.ReconstructionTerm = @json.from_json(item) catch {
       _ => raise @domain.BadRequest(message="corrupt reconstruction term item")
     }
     out.push(term)

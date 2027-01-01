@@ -260,7 +260,7 @@ pub async fn Coordinator::read_run_reports(
     jobs.push({
       attempt_id: row.attempt_id,
       reused_from_attempt_id: row.reused_from_attempt_id,
-      job_id: @v1.ResourceId::new(row.job_id.0),
+      job_id: row.job_id,
       job_key: row.job_key,
       job_name: row.job_name.unwrap_or(row.job_key),
       job_status: row.job_status,
@@ -269,5 +269,5 @@ pub async fn Coordinator::read_run_reports(
       steps,
     })
   }
-  { run_number: number, commit_sha: run.commit_sha, jobs, }
+  { run_number: number, commit_sha: @v1.CommitId::parse(run.commit_sha), jobs, }
 }

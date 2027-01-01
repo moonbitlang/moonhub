@@ -10,6 +10,7 @@ import {
   "hackwaly/moonhub_server/attachments",
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_api/v1",
+  "hackwaly/moonhub_server/acceptance",
   "hackwaly/moonhub_server/gitops",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
