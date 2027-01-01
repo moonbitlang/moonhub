@@ -358,6 +358,8 @@ pub async fn expire_remap(@database.Database, Int64) -> Int32
 
 pub async fn expire_session(@database.Database, String) -> Int32
 
+pub async fn expire_team_delivery_claim(@database.Database, Int64) -> Int32
+
 pub async fn expire_team_invitation(@database.Database, Int64) -> Int32
 
 pub async fn extend_environment_value(@database.Database) -> Int32
@@ -783,6 +785,8 @@ pub async fn retry_mirror(@database.Database, Int64) -> Int32
 pub async fn retry_notification_mail(@database.Database) -> Int32
 
 pub async fn retry_repository_cleanup(@database.Database) -> Int32
+
+pub async fn retry_team_delivery(@database.Database, Int64) -> Int32
 
 pub async fn revert_workflow_event_schema(@database.Database) -> Unit
 

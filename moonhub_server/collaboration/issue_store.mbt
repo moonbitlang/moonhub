@@ -19,7 +19,7 @@ pub async fn issue_assignees(
   pool : @database.Database,
   scope : @repository.RepositoryScope,
 ) -> Array[IssueAssignee] {
-  @store.assignees(pool, scope.team_id).map(row => {
+  @store.assignees(pool, scope.id).map(row => {
     id: row.id,
     display_name: row.display_name,
     name_key: row.name_key,

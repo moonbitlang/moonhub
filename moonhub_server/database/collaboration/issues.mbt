@@ -1,19 +1,33 @@
 ///|
 pub async fn eligible_assignee(
   tx : @database.DbTransaction,
-  team_id : Int64,
+  repository_id : @domain.RepositoryId,
   id : @domain.UserId,
 ) -> Unit? {
   let sql =
     // language = SQL
     #|SELECT u.id
     #|FROM "user" AS u
-    #|JOIN team_member AS tm ON tm.user_id = u.id
-    #|WHERE tm.team_id = $1
-    #|  AND u.id = $2
+    #|JOIN repository AS r ON r.id = $1
+    #|WHERE u.id = $2
     #|  AND u.status = 'active'
-    #|FOR SHARE OF u,tm
-  tx.query_opt(sql, params=[team_id, id.0]).map(_ => ())
+    #|  AND (
+    #|    EXISTS (
+    #|      SELECT 1
+    #|      FROM team_member AS tm
+    #|      WHERE tm.team_id = r.team_id
+    #|        AND tm.user_id = u.id
+    #|    )
+    #|    OR EXISTS (
+    #|      SELECT 1
+    #|      FROM repository_collaborator AS rc
+    #|      WHERE rc.repository_id = r.id
+    #|        AND rc.user_id = u.id
+    #|        AND rc.role IN ('write', 'maintain')
+    #|    )
+    #|  )
+    #|FOR SHARE OF u, r
+  tx.query_opt(sql, params=[repository_id.0, id.0]).map(_ => ())
 }
 
 ///|

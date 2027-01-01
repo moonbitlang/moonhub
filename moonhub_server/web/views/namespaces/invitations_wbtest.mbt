@@ -6,16 +6,27 @@ async test "team invitations require an active account and deduplicate username 
       ignore(@db_test.set_bob_address(pool))
       @db_test.set_user_status(pool, @db_test.admin_id, "disabled")
     }
+    let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
+    let csrf = @web_context.form_csrf_token(
+      alice.value,
+      "team-invite:\{workshop.id}",
+    )
     let path = "/workshop/-/invitations"
     let (created, _) = @http_test.http_post_path_with_cookie(
-      port, path, "email=bob", alice,
+      port,
+      path,
+      "csrf_token=\{csrf}&email=bob",
+      alice,
     )
     assert_eq(created.code, 303)
     for
       (form, message) in [
-        ("email=BOB%40example.com", "already has a pending invitation"),
-        ("email=admin", "No active account"),
-        ("email=guest%40example.com", "No active account"),
+        (
+          "csrf_token=\{csrf}&email=BOB%40example.com",
+          "already has a pending invitation",
+        ),
+        ("csrf_token=\{csrf}&email=admin", "No active account"),
+        ("csrf_token=\{csrf}&email=guest%40example.com", "No active account"),
       ] {
       let (response, body) = @http_test.http_post_path_with_cookie(
         port, path, form, alice,
@@ -36,9 +47,16 @@ async test "invalid invitation submissions never disclose a team's membership to
     {
       let _ = @db_test.set_private_member_email(pool)
     }
+    let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
+    let bob_csrf = @web_context.form_csrf_token(
+      bob.value,
+      "team-invite:\{workshop.id}",
+    )
     for
       form in [
-        "", "email=invalid&name_key=guest&display_name=Guest", "email=guest@example.com&name_key=guest&display_name=Guest",
+        "csrf_token=\{bob_csrf}",
+        "csrf_token=\{bob_csrf}&email=invalid&name_key=guest&display_name=Guest",
+        "csrf_token=\{bob_csrf}&email=guest@example.com&name_key=guest&display_name=Guest",
       ] {
       let (response, body) = @http_test.http_post_path_with_cookie(
         port, "/workshop/-/invitations", form, bob,
@@ -68,10 +86,14 @@ async test "expired accepted and revoked invitation emails cannot be resent or d
         }
         let _ = @db_test.set_previous_delivery_error(pool, id)
       }
+      let resend_csrf = @web_context.form_csrf_token(
+        alice.value,
+        "team-invitation-resend:\{team.id}",
+      )
       let (response, _) = @http_test.http_post_path_with_cookie(
         port,
         "/workshop/-/invitations/\{id}/resend",
-        "",
+        "csrf_token=\{resend_csrf}",
         alice,
       )
       assert_eq(response.code, 404)
@@ -126,8 +148,16 @@ async test "invitation queue failures roll back creation and expose only a gener
       ignore(@db_test.set_bob_address(pool))
       @db_test.reject_invitation_mail(pool)
     }
+    let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
+    let csrf = @web_context.form_csrf_token(
+      alice.value,
+      "team-invite:\{workshop.id}",
+    )
     let (response, body) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob", alice,
+      port,
+      "/workshop/-/invitations",
+      "csrf_token=\{csrf}&email=bob",
+      alice,
     )
     assert_eq(response.code, 500)
     assert_true(body.contains(@domain.internal_error_message))
@@ -139,7 +169,10 @@ async test "invitation queue failures roll back creation and expose only a gener
       @db_test.allow_invitation_mail(pool)
     }
     let (response, _) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob", alice,
+      port,
+      "/workshop/-/invitations",
+      "csrf_token=\{csrf}&email=bob",
+      alice,
     )
     assert_eq(response.code, 303)
   })

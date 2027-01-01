@@ -140,3 +140,129 @@ async test "single-repository collaborators enforce read, write, maintain isolat
     assert_eq(revoked_demo, 404)
   })
 }
+
+///|
+async test "collaborators work with delegated repository tokens, issue assignees, and are cleared on repository transfer" {
+  @repo_test.with_repository_test_app(native_test_module, (port, pool, root, _) => {
+    let alice = @identity.active_user_by_name(pool, "alice")
+    let bob = @identity.active_user_by_name(pool, "bob")
+    assert_true(@identity.create_team(pool, alice, "dest-org", "Dest Org"))
+    let dest_org = @identity.get_team_by_name_key(pool, "dest-org").unwrap()
+    let demo : @domain.RepoId = { owner: "alice", name: "demo", }
+    let scope = @repository.repository_scope(pool, alice, demo)
+    let alice_tok = @identity.create_access_token(
+      pool, alice, "collab-alice-2", "read,write", 1,
+    )
+    let bob_tok = @identity.create_access_token(
+      pool, bob, "collab-bob-2", "read,write", 1,
+    )
+    // 1. Read collaborator: can delegate read token, cannot delegate write token, cannot be assigned issues.
+    assert_eq(
+      @http_test.api_request(
+        port,
+        "/repos/alice/demo/collaborators/bob",
+        alice_tok,
+        Some({ "role": "read" }),
+        verb=@http.Put,
+        prefix="/-/api/v1",
+      ).0,
+      200,
+    )
+    ignore(
+      @identity.issue_repository_token(
+        pool, bob_tok, demo, "bob-read", "read", 5L,
+      ),
+    )
+    try
+      ignore(
+        @identity.issue_repository_token(
+          pool, bob_tok, demo, "bob-write-denied", "write", 5L,
+        ),
+      )
+    catch {
+      @domain.NotFound(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("read collaborator must not issue write repository token")
+    }
+    assert_false(
+      @collaboration.issue_assignees(pool, scope).any(a => a.name_key == "bob"),
+    )
+    try
+      ignore(
+        @collaboration.create_issue(
+          pool,
+          scope,
+          alice,
+          "Read collab assignee rejected",
+          "",
+          Some(bob.id),
+        ),
+      )
+    catch {
+      @domain.BadRequest(_) => ()
+      err => raise err
+    } noraise {
+      _ => fail("read collaborator must not be eligible issue assignee")
+    }
+    // 2. Write collaborator: can delegate write token AND is eligible issue assignee.
+    assert_eq(
+      @http_test.api_request(
+        port,
+        "/repos/alice/demo/collaborators/bob",
+        alice_tok,
+        Some({ "role": "write" }),
+        verb=@http.Put,
+        prefix="/-/api/v1",
+      ).0,
+      200,
+    )
+    ignore(
+      @identity.issue_repository_token(
+        pool, bob_tok, demo, "bob-write", "write", 5L,
+      ),
+    )
+    assert_true(
+      @collaboration.issue_assignees(pool, scope).any(a => a.name_key == "bob"),
+    )
+    let issue_num = @collaboration.create_issue(
+      pool,
+      scope,
+      alice,
+      "Assigned to external write collaborator",
+      "",
+      Some(bob.id),
+    )
+    let created = @collaboration.require_issue(pool, scope, issue_num)
+    assert_eq(created.assignee_id, Some(bob.id))
+    // 3. Upgrade to maintain, then transfer repo to dest-org -> collaborators must be cleared!
+    assert_eq(
+      @http_test.api_request(
+        port,
+        "/repos/alice/demo/collaborators/bob",
+        alice_tok,
+        Some({ "role": "maintain" }),
+        verb=@http.Put,
+        prefix="/-/api/v1",
+      ).0,
+      200,
+    )
+    let transferred = @repository.transfer_repository(
+      pool,
+      root,
+      alice,
+      demo,
+      scope.id.0,
+      dest_org.id,
+      "alice/demo",
+    )
+    assert_eq(transferred.path(), "dest-org/demo")
+    assert_false(
+      @repository.can_access_repository(pool, bob, transferred, Read),
+    )
+    let remaining = @repository.list_repository_collaborators(
+      pool, alice, transferred,
+    )
+    assert_true(remaining.is_empty())
+  })
+}

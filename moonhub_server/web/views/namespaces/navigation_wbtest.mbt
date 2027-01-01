@@ -35,10 +35,17 @@ async test "workspace shell selects the team view and keeps private actions auth
 
 ///|
 async test "invalid invitation forms retain entered values in the invitations view" {
-  @page_test.with_test_app(namespace_module, (port, _, sessions) => {
+  @page_test.with_test_app(namespace_module, (port, pool, sessions) => {
     let alice = sessions.alice
+    let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
+    let csrf = @web_context.form_csrf_token(
+      alice.value,
+      "team-invite:\{workshop.id}",
+    )
     let (response, body) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=guest@example.com&name_key=INVALID&display_name=%3CGuest%3E&role=admin",
+      port,
+      "/workshop/-/invitations",
+      "csrf_token=\{csrf}&email=guest@example.com&name_key=INVALID&display_name=%3CGuest%3E&role=admin",
       alice,
     )
     assert_eq(response.code, 400)
@@ -47,7 +54,9 @@ async test "invalid invitation forms retain entered values in the invitations vi
     assert_true(body.contains("value=\"admin\" selected"))
     assert_true(body.contains("role=\"alert\""))
     let (missing, missing_body) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=guest@example.com&name_key=guest&role=member",
+      port,
+      "/workshop/-/invitations",
+      "csrf_token=\{csrf}&email=guest@example.com&name_key=guest&role=member",
       alice,
     )
     assert_eq(missing.code, 400)
@@ -64,9 +73,17 @@ async test "invalid invitation forms retain entered values in the invitations vi
 async test "successful invitation submission returns to its list with distinct acceptance and delivery states" {
   @page_test.with_test_app(namespace_module, (port, pool, sessions) => {
     let alice = sessions.alice
+    let workshop = @identity.get_team_by_name_key(pool, "workshop").unwrap()
+    let csrf = @web_context.form_csrf_token(
+      alice.value,
+      "team-invite:\{workshop.id}",
+    )
     ignore(@db_test.set_bob_address(pool))
     let (response, _) = @http_test.http_post_path_with_cookie(
-      port, "/workshop/-/invitations", "email=bob@example.com", alice,
+      port,
+      "/workshop/-/invitations",
+      "csrf_token=\{csrf}&email=bob@example.com",
+      alice,
     )
     assert_eq(response.code, 303)
     assert_true(

@@ -115,6 +115,7 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|    WHEN attempts >= max_attempts THEN to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|    ELSE NULL
     #|  END,
+    #|  next_attempt_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
     #|  last_error = 'Delivery lease expired'
     #|WHERE id IN (
     #|  SELECT id FROM team_webhook_delivery
@@ -131,20 +132,30 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|  last_error = 'Webhook disabled or owner access revoked',
     #|  completed_at = to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     #|WHERE id IN (
-    #|  SELECT id FROM team_webhook_delivery
-    #|  WHERE status = 'pending'
+    #|  SELECT d.id
+    #|  FROM team_webhook_delivery d
+    #|  JOIN team_webhook_event e ON e.id = d.event_id
+    #|  WHERE d.status = 'pending'
+    #|    AND (
+    #|      e.repository_id IS NULL
+    #|      OR NOT EXISTS (
+    #|        SELECT 1 FROM repository_transfer x WHERE x.repository_id = e.repository_id
+    #|      )
+    #|    )
     #|    AND NOT EXISTS (
     #|      SELECT 1
     #|      FROM team_webhook h
+    #|      JOIN team t ON t.id = h.team_id
     #|      JOIN "user" u ON u.id = h.creator_id
     #|        AND u.status = 'active'
-    #|      LEFT JOIN team_member m ON m.team_id = h.team_id
+    #|      LEFT JOIN team_member m ON m.team_id = t.id
     #|        AND m.user_id = u.id
-    #|      WHERE h.id = team_webhook_delivery.webhook_id
+    #|      WHERE h.id = d.webhook_id
     #|        AND h.active = TRUE
+    #|        AND t.kind = 'org'
     #|        AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
     #|    )
-    #|  ORDER BY id LIMIT 32 FOR UPDATE SKIP LOCKED
+    #|  ORDER BY d.id LIMIT 32 FOR UPDATE OF d SKIP LOCKED
     #|)
   let select_delivery_sql =
     // language = SQL
@@ -152,8 +163,12 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|FROM team_webhook_delivery d
     #|JOIN team_webhook_event e ON e.id = d.event_id
     #|JOIN team_webhook h ON h.id = d.webhook_id
+    #|JOIN team t ON t.id = h.team_id
     #|JOIN "user" u ON u.id = h.creator_id
-    #|WHERE d.status = 'pending' AND h.active AND u.status = 'active'
+    #|WHERE d.status = 'pending'
+    #|  AND h.active
+    #|  AND t.kind = 'org'
+    #|  AND u.status = 'active'
     #|  AND (u.is_site_admin OR EXISTS (
     #|    SELECT 1 FROM team_member m
     #|    WHERE m.team_id = h.team_id
@@ -162,6 +177,12 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|    FOR SHARE
     #|  ))
     #|  AND d.next_attempt_at <= to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND (
+    #|    e.repository_id IS NULL
+    #|    OR NOT EXISTS (
+    #|      SELECT 1 FROM repository_transfer x WHERE x.repository_id = e.repository_id
+    #|    )
+    #|  )
     #|ORDER BY d.next_attempt_at, d.id
     #|LIMIT 1 FOR UPDATE OF d SKIP LOCKED FOR SHARE OF h, u SKIP LOCKED
   let claim_sql =
@@ -180,9 +201,11 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|  AND EXISTS (
     #|    SELECT 1
     #|    FROM team_webhook h
+    #|    JOIN team t ON t.id = h.team_id
     #|    JOIN "user" u ON u.id = h.creator_id
     #|    WHERE h.id = team_webhook_delivery.webhook_id
     #|      AND h.active
+    #|      AND t.kind = 'org'
     #|      AND u.status = 'active'
     #|      AND (u.is_site_admin OR EXISTS (
     #|        SELECT 1 FROM team_member m
@@ -192,13 +215,13 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     #|        FOR SHARE
     #|      ))
     #|  )
-    #|RETURNING id
+    #|RETURNING next_attempt_at
   ignore(tx.execute(expire_deliveries_sql))
   ignore(tx.execute(cancel_deliveries_sql))
   guard tx.query_opt(select_delivery_sql) is Some(row) else { return None }
   let id : Int64 = row.get_name("id")
   let attempt : Int64 = (row.get_name("attempts") : Int64) + 1L
-  guard tx.query_opt(claim_sql, params=[attempt, id]) is Some(_) else {
+  guard tx.query_opt(claim_sql, params=[attempt, id]) is Some(updated) else {
     return None
   }
   Some({
@@ -209,7 +232,7 @@ pub async fn claim_team_delivery(tx : @database.DbTransaction) -> Assignment? {
     url: row.get_name("url"),
     secret: row.get_name("secret"),
     attempt,
-    lease: "",
+    lease: updated.get_name("next_attempt_at"),
   })
 }
 
@@ -221,6 +244,20 @@ pub async fn finish_team_delivery(
   code : Int32,
   error : String,
 ) -> Unit {
+  let current =
+    // language = SQL
+    #|WITH owned AS MATERIALIZED (
+    #|  SELECT id, next_attempt_at
+    #|  FROM team_webhook_delivery
+    #|  WHERE id = $1
+    #|    AND status = 'sending'
+    #|    AND attempts = $2
+    #|    AND next_attempt_at = $3
+    #|  FOR UPDATE
+    #|)
+    #|SELECT id
+    #|FROM owned
+    #|WHERE next_attempt_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
   let sql =
     // language = SQL
     #|UPDATE team_webhook_delivery
@@ -243,6 +280,11 @@ pub async fn finish_team_delivery(
     #|WHERE id = $5
     #|  AND status = 'sending'
     #|  AND attempts = $6
+    #|  AND next_attempt_at = $7
+  guard tx.query_opt(current, params=[job.id, job.attempt, job.lease])
+    is Some(_) else {
+    return
+  }
   ignore(
     tx.execute(sql, params=[
       success,
@@ -251,6 +293,7 @@ pub async fn finish_team_delivery(
       success,
       job.id,
       job.attempt,
+      job.lease,
     ]),
   )
 }
@@ -264,19 +307,35 @@ pub async fn is_current_team_delivery(
     // language = SQL
     #|SELECT d.id
     #|FROM team_webhook_delivery d
+    #|JOIN team_webhook_event e ON e.id = d.event_id
     #|JOIN team_webhook h ON h.id = d.webhook_id
+    #|JOIN team t ON t.id = h.team_id
     #|JOIN "user" u ON u.id = h.creator_id
     #|  AND u.status = 'active'
-    #|LEFT JOIN team_member m ON m.team_id = h.team_id
+    #|LEFT JOIN team_member m ON m.team_id = t.id
     #|  AND m.user_id = u.id
     #|WHERE d.id = $1
     #|  AND d.status = 'sending'
     #|  AND d.attempts = $2
+    #|  AND d.next_attempt_at = $3
     #|  AND d.next_attempt_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-    #|  AND h.url = $3
-    #|  AND h.secret = $4
+    #|  AND h.url = $4
+    #|  AND h.secret = $5
     #|  AND h.active = TRUE
+    #|  AND t.kind = 'org'
     #|  AND (u.is_site_admin = TRUE OR m.role IN ('owner', 'admin'))
-  client.query_opt(sql, params=[job.id, job.attempt, job.url, job.secret])
+    #|  AND (
+    #|    e.repository_id IS NULL
+    #|    OR NOT EXISTS (
+    #|      SELECT 1 FROM repository_transfer x WHERE x.repository_id = e.repository_id
+    #|    )
+    #|  )
+  client.query_opt(sql, params=[
+    job.id,
+    job.attempt,
+    job.lease,
+    job.url,
+    job.secret,
+  ])
   is Some(_)
 }

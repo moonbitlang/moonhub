@@ -61,6 +61,7 @@ fn render_teams(
 fn render_new_team(
   asset_path_map : Map[String, String],
   user : @domain.CurrentUser,
+  csrf : String,
   message : String?,
 ) -> @moonback.Html {
   @web_ui.layout(
@@ -71,7 +72,7 @@ fn render_new_team(
         #|<section class="page-heading">
         #|<h1>New team</h1>
         #|</section>
-        #|<section class="panel"><form class="form-stack" method="post" action="/-/teams">
+        $|<section class="panel"><form class="form-stack" method="post" action="/-/teams"><input type="hidden" name="csrf_token" value="\{csrf}">
       if message is Some(message) {
         b <+ "<p class=\"flash-error\">\{message}</p>"
       }
@@ -109,6 +110,18 @@ fn render_team_detail(
   let invitation_credentials_csrf = @web_context.request_form_token(
     req,
     "invitation-credentials:\{team.id}",
+  )
+  let invite_csrf = @web_context.request_form_token(
+    req,
+    "team-invite:\{team.id}",
+  )
+  let resend_csrf = @web_context.request_form_token(
+    req,
+    "team-invitation-resend:\{team.id}",
+  )
+  let revoke_csrf = @web_context.request_form_token(
+    req,
+    "team-invitation-revoke:\{team.id}",
   )
   let total_members = member_count.unwrap_or(members.length().to_int64())
   @web_ui.layout(
@@ -257,7 +270,8 @@ fn render_team_detail(
         if !invite_open {
           b <+ " hidden"
         }
-        b <+ "><h3 id=\"team-invite-title\">Invite member</h3>"
+        b <+
+          "><input type=\"hidden\" name=\"csrf_token\" value=\"\{invite_csrf}\"><h3 id=\"team-invite-title\">Invite member</h3>"
         if message is Some(message) {
           b <+ "<p class=\"flash-error\" role=\"alert\">\{message}</p>"
         }
@@ -318,7 +332,7 @@ fn render_team_detail(
             ) &&
             invitation.email_last_error is Some(_) {
             b <+
-              "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/invitations/\{invitation_id}/resend\"><button class=\"secondary-button\" type=\"submit\">Resend</button></form>"
+              "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/invitations/\{invitation_id}/resend\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{resend_csrf}\"><button class=\"secondary-button\" type=\"submit\">Resend</button></form>"
           }
           if (can_manage || user.is_site_admin) && invitation.status == "sent" {
             b <+
@@ -331,7 +345,7 @@ fn render_team_detail(
             }
             if can_manage {
               b <+
-                "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/invitations/\{invitation_id}/revoke\"><button class=\"danger-button secondary-button\" type=\"submit\">Revoke</button></form>"
+                "<form class=\"inline-form\" method=\"post\" action=\"/\{team.name_key}/-/invitations/\{invitation_id}/revoke\"><input type=\"hidden\" name=\"csrf_token\" value=\"\{revoke_csrf}\"><button class=\"danger-button secondary-button\" type=\"submit\">Revoke</button></form>"
             }
             b <+ "</div></details>"
           }

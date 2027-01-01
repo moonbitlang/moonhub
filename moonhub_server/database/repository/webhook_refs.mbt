@@ -28,6 +28,13 @@ pub async fn prepare_webhook(
     #|  WHERE repository_id = $8
     #|    AND active = TRUE
     #|    AND strpos(',' || events || ',', ',push,') > 0
+    #|) OR EXISTS (
+    #|  SELECT 1
+    #|  FROM team_webhook th
+    #|  JOIN repository r ON r.team_id = th.team_id
+    #|  WHERE r.id = $9
+    #|    AND th.active = TRUE
+    #|    AND strpos(',' || th.events || ',', ',push,') > 0
     #|)
     #|ON CONFLICT DO NOTHING
   tx.execute(sql, params=[
@@ -38,6 +45,7 @@ pub async fn prepare_webhook(
     reference,
     old_sha,
     new_sha,
+    repository_id.0,
     repository_id.0,
   ])
 }
