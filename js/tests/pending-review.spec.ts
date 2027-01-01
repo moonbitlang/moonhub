@@ -48,13 +48,10 @@ test('reviewer can save multiple pending inline comments, edit or discard them, 
   const firstCard = page.locator('.pending-comment-card').first();
   await firstCard.locator('summary', { hasText: 'Edit' }).click();
   const editTextarea = firstCard.locator('textarea[name=body]');
-  if (await editTextarea.getAttribute('data-markdown-source') === 'easymde') {
-    const editor = editTextarea.locator('xpath=ancestor::div[contains(@class, "markdown-editor")][1]').locator('.CodeMirror');
-    await editor.evaluate((node: any, next) => node.CodeMirror.setValue(next), 'Edited pending note one');
-    await expect(editTextarea).toHaveValue('Edited pending note one');
-  } else {
-    await editTextarea.fill('Edited pending note one');
-  }
+  await expect(editTextarea).toHaveAttribute('data-markdown-source', 'easymde');
+  const editor = editTextarea.locator('xpath=ancestor::div[contains(@class, "markdown-editor")][1]').locator('.CodeMirror');
+  await editor.evaluate((node: any, next) => node.CodeMirror.setValue(next), 'Edited pending note one');
+  await expect(editTextarea).toHaveValue('Edited pending note one');
   await firstCard.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(firstCard.locator(':scope > .markdown-body')).toContainText('Edited pending note one');
 
