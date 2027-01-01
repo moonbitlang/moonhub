@@ -191,7 +191,7 @@ let provider_job_candidates : String =
   #|  )
   $|  AND \{merge_check_execution_allowed}
   #|  AND u.status = 'active'
-  #|  AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin'))
+  #|  AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin') OR (EXISTS (SELECT 1 FROM pipeline_run pr WHERE pr.id = r.id AND pr.untrusted_fork = TRUE) AND repo.fork_pr_check_policy = 'untrusted' AND (repo.visibility = 'public' OR om.role IS NOT NULL OR EXISTS (SELECT 1 FROM repository_collaborator rc WHERE rc.repository_id = repo.id AND rc.user_id = u.id))))
   $|  AND \{provider_authorized_for_repo_sql("provider", "r.repository_id")}
   $|  AND \{provider_matches_job_os_sql("provider", "j.id")}
 
@@ -259,7 +259,7 @@ let attempt_allowed : String =
   #|      AND p.revoked = FALSE
   #|      AND repo.ready = TRUE
   #|      AND u.status = 'active'
-  #|      AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin'))
+  #|      AND (u.is_site_admin = TRUE OR (ns.kind = 'user' AND ns.user_id = u.id) OR om.role IN ('owner', 'admin') OR (EXISTS (SELECT 1 FROM pipeline_run pr WHERE pr.id = r.id AND pr.untrusted_fork = TRUE) AND repo.fork_pr_check_policy = 'untrusted' AND (repo.visibility = 'public' OR om.role IS NOT NULL OR EXISTS (SELECT 1 FROM repository_collaborator rc WHERE rc.repository_id = repo.id AND rc.user_id = u.id))))
   $|      AND \{provider_authorized_for_repo_sql("p", "repo.id")}
   #|      AND (
   #|        j.requires_containers = FALSE

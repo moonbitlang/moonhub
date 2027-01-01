@@ -116,6 +116,12 @@ pub async fn finish_transfer(@database.DbTransaction, Int64, Int64, Int64, Strin
 
 pub async fn finish_webhook(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, String, String, String) -> Int32
 
+pub async fn fork_pr_check_policy(@database.Database, @ids.Id[@ids.RepositoryTag]) -> String
+
+pub async fn fork_pr_check_policy_tx(@database.DbTransaction, @ids.Id[@ids.RepositoryTag]) -> String
+
+pub async fn fork_source_repository_id(@database.Database, @ids.Id[@ids.RepositoryTag]) -> @ids.Id[@ids.RepositoryTag]?
+
 pub async fn has_jobs(@database.Database) -> Unit?
 
 pub async fn hide_repository(@database.DbTransaction, Int64) -> Int32
@@ -125,6 +131,8 @@ pub async fn host_check(@database.DbTransaction, Int64, @ids.Id[@ids.RepositoryT
 pub async fn incoming_transfer(@database.DbReadSnapshot, String, String) -> Unit?
 
 pub async fn insert_attempt(@database.DbTransaction, Int64, Int64) -> Int64
+
+pub async fn insert_fork_repository(@database.DbTransaction, Int64, String, String, String, @ids.Id[@ids.RepositoryTag]) -> @ids.Id[@ids.RepositoryTag]?
 
 pub async fn insert_key(@database.DbTransaction, Int64, String, String) -> Int32
 
@@ -250,6 +258,8 @@ pub async fn register(@database.DbTransaction, Int64, String, String) -> Int32
 
 pub async fn remove_transfer(@database.DbTransaction, Int64) -> Int32
 
+pub async fn repository_repo_id(@database.Database, @ids.Id[@ids.RepositoryTag]) -> @moonhub_domain.RepoId?
+
 pub async fn request_comparisons(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String) -> Int32
 
 pub async fn request_sync(@database.DbTransaction, Int64) -> Int32
@@ -279,6 +289,8 @@ pub async fn save_namespace_ssh_import_host_check(@database.DbTransaction, Int64
 pub async fn sending_email(@database.DbReadSnapshot, Int64) -> Unit?
 
 pub async fn sending_webhook(@database.DbReadSnapshot, Int64) -> Unit?
+
+pub async fn set_fork_pr_check_policy(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag]) -> Int32
 
 pub async fn set_namespace_ssh_import_enabled(@database.DbTransaction, Int64, Bool, @ids.Id[@ids.UserTag]) -> Int32
 

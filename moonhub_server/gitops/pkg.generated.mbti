@@ -51,6 +51,8 @@ pub fn diff_options(mode? : String, ignore_comments? : String, ignore_tests? : S
 
 pub fn diff_selection(String?, String?, String?, Int64?, mode~ : String?, ignore_comments~ : String?, ignore_tests~ : String?, ignore_whitespace? : String?, context_lines~ : Int64?) -> DiffSelection? raise
 
+pub async fn fetch_fork_branch(String, String, String) -> String
+
 pub async fn file_lock(String, mode? : @fs.Lock) -> @filelock.FileLock
 
 pub async fn find_blob_paths(String, String) -> (Array[String], Bool)
@@ -99,7 +101,7 @@ pub async fn prepare_import_refs(String, archive~ : Bool) -> Unit
 
 pub async fn prune_packed_objects(String, timeout_ms? : Int32) -> Bool
 
-pub async fn publish_pull_comparison(String, Int64, String, Revision?, Int64, @model.PullRefs, @model.PullRefs, retain_range~ : Bool) -> Unit
+pub async fn publish_pull_comparison(String, Int64, String, Revision?, Int64, @model.PullRefs, @model.PullRefs, retain_range~ : Bool, verify_source_head? : Bool) -> Unit
 
 pub async fn read_blob(String, String, String) -> String
 

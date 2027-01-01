@@ -120,6 +120,19 @@ pub async fn actor_name(
 }
 
 ///|
+pub async fn is_untrusted_fork_run(
+  tx : @database.DbTransaction,
+  run_id : RunId,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|SELECT untrusted_fork
+    #|FROM pipeline_run
+    #|WHERE id = $1
+  tx.query_one(sql, params=[run_id.0]).get_name("untrusted_fork")
+}
+
+///|
 pub async fn insert_run(
   tx : @database.DbTransaction,
   data : SnapshotData,
@@ -133,6 +146,7 @@ pub async fn insert_run(
   workflow_event_id : WorkflowEventId?,
   workflow_run_number : Int64?,
   merge_group_id : MergeGroupId?,
+  untrusted_fork~ : Bool = false,
 ) -> Run {
   let sql =
     // language = SQL
@@ -156,7 +170,8 @@ pub async fn insert_run(
     #|  run_attempt,
     #|  workflow_event_id,
     #|  workflow_run_number,
-    #|  merge_group_id
+    #|  merge_group_id,
+    #|  untrusted_fork
     #|)
     #|VALUES
     #|  (
@@ -179,7 +194,8 @@ pub async fn insert_run(
     #|    $17,
     #|    $18,
     #|    $19,
-    #|    $20
+    #|    $20,
+    #|    $21
     #|  )
     #|RETURNING *
   let {
@@ -215,6 +231,7 @@ pub async fn insert_run(
     workflow_event_id.map(id => id.0),
     workflow_run_number,
     merge_group_id.map(id => id.0),
+    untrusted_fork,
   ])
   Run::from_row(row)
 }

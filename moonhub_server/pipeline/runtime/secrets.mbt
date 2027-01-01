@@ -398,6 +398,11 @@ pub async fn Coordinator::step_secrets(
 
     let context = run.context
 
+    guard !@queries.is_untrusted_fork_run(tx, row.run_id) else {
+      raise @domain.Forbidden(
+        message="Fork pull request checks cannot access target repository secrets.",
+      )
+    }
     guard (run.merge_check_id : Int64?) is None else {
       raise @domain.Forbidden(
         message="MR checks cannot access repository secrets.",

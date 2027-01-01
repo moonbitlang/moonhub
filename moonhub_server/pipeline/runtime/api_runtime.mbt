@@ -22,8 +22,20 @@ pub async fn Coordinator::api_runtime(
     @queries.lock_attempt(tx, id)
     let now = (self.clock)()
     let row = live_attempt(tx.reader(), id, request.execution_id, now)
-    guard row.job().permissions.api_mask() != 0 else {
-      raise @domain.Forbidden(message="job API permissions required")
+    let run = @queries.api_run(tx.reader(), row.run_id)
+    let effective_permissions = if run.untrusted_fork {
+      row.job().permissions.untrusted_fork_read_only()
+    } else {
+      row.job().permissions
+    }
+    guard effective_permissions.api_mask() != 0 else {
+      raise @domain.Forbidden(
+        message=if run.untrusted_fork {
+          "untrusted fork runs cannot acquire write-capable job tokens"
+        } else {
+          "job API permissions required"
+        },
+      )
     }
     let count : Int64 = @queries.api_grant_count(tx, id)
     guard count < 128L else {
@@ -106,7 +118,23 @@ pub async fn Coordinator::authorize_job_api(
   guard row.owner_name == repo.owner && row.repo_name == repo.name else {
     raise @domain.Forbidden(message="job API repository mismatch")
   }
-  let permissions = row.job().permissions
+  let run = @queries.api_run(tx, row.run_id)
+  if run.untrusted_fork &&
+    permission
+    is (ContentsWrite
+    | GitWrite
+    | PullRequestsWrite
+    | ChecksWrite
+    | PackagesWrite) {
+    raise @domain.Forbidden(
+      message="untrusted fork runs cannot use write-capable job tokens",
+    )
+  }
+  let permissions = if run.untrusted_fork {
+    row.job().permissions.untrusted_fork_read_only()
+  } else {
+    row.job().permissions
+  }
   let allowed = match permission {
     ContentsRead => permissions.allows(ContentsRead)
     ContentsWrite | GitWrite => permissions.allows(ContentsWrite)
@@ -119,7 +147,6 @@ pub async fn Coordinator::authorize_job_api(
     raise @domain.Forbidden(message="job API permission denied")
   }
   if permission is (ContentsWrite | GitWrite) {
-    let run = @queries.api_run(tx, row.run_id)
     let context : @workflow.RunContext = run.context
     if permission is GitWrite {
       require_secret_event(Some(context))
@@ -129,7 +156,6 @@ pub async fn Coordinator::authorize_job_api(
       raise @domain.Forbidden(message="untrusted runs cannot publish releases")
     }
   } else if permission is PackagesWrite {
-    let run = @queries.api_run(tx, row.run_id)
     let context : @workflow.RunContext = run.context
     guard (run.merge_check_id : Int64?) is None &&
       ["push", "workflow_dispatch", "schedule", "release"].contains(

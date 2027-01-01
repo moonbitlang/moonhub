@@ -41,6 +41,11 @@ async fn oidc_live(
   now : Int64,
 ) -> @runtime.LiveAttempt {
   let row = @runtime.live_attempt(tx.reader(), attempt, execution, now)
+  guard !@runtime_db.is_untrusted_fork_run(tx, row.run_id) else {
+    raise @domain.Forbidden(
+      message="untrusted fork runs cannot request OIDC tokens",
+    )
+  }
   guard row.job().permissions.allows(IdTokenWrite) else {
     raise @domain.Unauthorized(message="job does not grant id-token: write")
   }

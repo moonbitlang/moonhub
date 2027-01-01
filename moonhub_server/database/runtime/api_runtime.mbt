@@ -81,6 +81,7 @@ pub async fn api_grant(
 pub struct ApiRun {
   context : @workflow.RunContext
   merge_check_id : Int64?
+  untrusted_fork : Bool
 }
 
 ///|
@@ -90,14 +91,15 @@ fn decode_api_run(row : @pgclient.Row) -> ApiRun raise {
       (row.get_name("context_json") : String?).unwrap_or("{}"),
     ),
     merge_check_id: row.get_name("merge_check_id"),
+    untrusted_fork: row.get_name("untrusted_fork"),
   }
 }
 
 ///|
 let select_run_context_sql : String =
   // language = SQL
-  #|SELECT merge_check_id, context_json
-  #|FROM pipeline_current_run
+  #|SELECT merge_check_id, context_json, untrusted_fork
+  #|FROM pipeline_run
   #|WHERE id = $1
 
 ///|

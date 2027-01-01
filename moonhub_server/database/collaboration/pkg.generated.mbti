@@ -166,7 +166,7 @@ pub async fn entry_queue_target(@database.DbTransaction, Int64) -> String?
 
 pub async fn entry_wait_done(@database.Database, Int64, Int64) -> Bool
 
-pub async fn existing_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String) -> Unit?
+pub async fn existing_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, source_repository_id? : @ids.Id[@ids.RepositoryTag]?) -> Unit?
 
 pub async fn existing_review_user_ids(@database.DbTransaction, Int64) -> Array[@ids.Id[@ids.UserTag]]
 
@@ -216,7 +216,7 @@ pub async fn insert_issue(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], 
 
 pub async fn insert_issue_comment(@database.DbTransaction, @ids.Id[@ids.IssueTag], @ids.Id[@ids.UserTag], String) -> Int64
 
-pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?, assignee_id? : @ids.Id[@ids.UserTag]?) -> Int64
+pub async fn insert_merge(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], Int64, @ids.Id[@ids.UserTag], String, String, String, String, Bool, @ids.Id[@ids.IssueTag]?, assignee_id? : @ids.Id[@ids.UserTag]?, source_repository_id? : @ids.Id[@ids.RepositoryTag]?) -> Int64
 
 pub async fn insert_pending_comment(@database.DbTransaction, Int64, @ids.Id[@ids.UserTag], Int64, @model.DiffAnchor, String) -> Int64
 
@@ -825,6 +825,9 @@ pub(all) struct MergeRequest {
   created_at : String
   source : String
   target : String
+  source_repository_id : @ids.Id[@ids.RepositoryTag]?
+  source_repository_owner : String
+  source_repository_name : String
   draft : Bool
   status : String
   range_activity_id : Int64

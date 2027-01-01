@@ -40,6 +40,8 @@ pub async fn commit_pull_requests(@database.Database, @repository.RepositoryScop
 
 pub async fn comparison_for_activity(@database.Database, @hackwaly/moonhub_server/database/collaboration.MergeRequest, version~ : Int64) -> @gitops.Revision
 
+pub async fn create_fork_merge_request(@database.Database, String, @repository.RepositoryScope, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, String, String, String, Bool) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
+
 pub async fn create_issue(@database.Database, @repository.RepositoryScope, @moonhub_domain.CurrentUser, String, String, @ids.Id[@ids.UserTag]?, delegated_token? : String) -> @ids.Id[@ids.IssueNumberTag]
 
 pub async fn create_merge_request(@database.Database, @repository.RepositoryScope, String, @moonhub_domain.CurrentUser, String, String, String, String, Bool, issue? : @ids.Id[@ids.IssueNumberTag], assignee? : @ids.Id[@ids.UserTag], authorize_checks? : Bool) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
@@ -185,6 +187,8 @@ pub async fn prepare_merge_checks(@database.Database, @repository.RepositoryScop
 pub async fn publish_external_commit_status(@database.Database, @moonhub_domain.RepoId, String, String, String, String, description? : String, target_url? : String) -> CommitStatus
 
 pub async fn readable_repository_open_counts(@database.Database, @moonhub_domain.CurrentUser?, @moonhub_domain.RepoId) -> (Int64, Int64)
+
+pub async fn refresh_fork_merge_request(@database.Database, String, @repository.RepositoryScope, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
 
 pub async fn refresh_merge_request(@database.Database, @repository.RepositoryScope, String, @hackwaly/moonhub_server/database/collaboration.MergeRequest) -> @hackwaly/moonhub_server/database/collaboration.MergeRequest
 

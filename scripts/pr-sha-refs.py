@@ -393,7 +393,7 @@ def upgrade(timeout, preflight=False):
         subprocess.run(command, check=True)
     if manifest is not None:
         require(json.loads(subprocess.check_output(probe)) == manifest['site'],
-                'expected schema 106 in the original database before PR ref cleanup')
+                'expected schema 107 in the original database before PR ref cleanup')
         # cleanup validates every repository before changing any of them and
         # accepts a partially completed multi-repository cleanup.
         transition(manifest, 'cleanup')

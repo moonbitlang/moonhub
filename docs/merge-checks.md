@@ -158,8 +158,29 @@ before asynchronous discovery, even when no checks exist yet. A CLI/API MR
 created using a collaboration write token does not create such approval.
 Use an execute token's `approve-checks` operation or an authorized browser action.
 
-Forks and arbitrary external-contributor execution are not enabled. Approving
-a check permits both proposed YAML and repository code to run with the
+Fork pull requests follow the target repository's **Fork pull request checks**
+policy (`disabled` by default, `approval_required`, or `untrusted`):
+
+- Under `disabled`, fork pull requests do not run target-repository workflows.
+- Under `approval_required`, a target-repository owner/admin must explicitly
+  approve each fork head commit before checks run.
+- Under `untrusted`, fork pull requests automatically run discovered
+  `pull_request` workflows against a freshly fetched, pinned merge candidate in
+  the target repository; pushing a new commit to the fork branch produces a new
+  pinned candidate and fresh check results.
+- Under both `approval_required` and `untrusted`, every fork PR check run is
+  marked `untrusted_fork = TRUE` and executes with strict isolation:
+  - Target-repository, organization, and deployment environment secrets are
+    never delivered.
+  - Workflow OIDC tokens and private dependency grants are denied.
+  - Job permissions are downgraded to read-only (`contents: write`,
+    `pull-requests: write`, `checks: write`, `packages: write`, and
+    `id-token: write` are stripped from runner assignments and rejected by the
+    job API).
+  - Target-repository provider scoping and label matching remain enforced;
+    providers scoped only to a fork cannot claim target-repository runs.
+
+Approving a check permits both proposed YAML and repository code to run with the
 provider's existing isolation and network policy. This includes added commands,
 setup actions and changed trigger definitions; inspect these changes before
 approving. A new source commit needs fresh execution authorization even when

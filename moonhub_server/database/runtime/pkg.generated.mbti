@@ -428,9 +428,11 @@ pub async fn insert_profile(@database.DbTransaction, Int64, @hackwaly/moonhub_sh
 
 pub async fn insert_provider(@database.DbTransaction, String, String, String) -> Int64
 
-pub async fn insert_run(@database.DbTransaction, SnapshotData, @ids.Id[@ids.RunNumberTag], String, @ids.Id[RefEventTag]?, @ids.Id[@ids.MergeCheckTag]?, @v1.RunContext, @ids.Id[@ids.PublicRunTag]?, @ids.Id[@ids.RunAttemptTag], @ids.Id[WorkflowEventTag]?, Int64?, @ids.Id[MergeGroupTag]?) -> Run
+pub async fn insert_run(@database.DbTransaction, SnapshotData, @ids.Id[@ids.RunNumberTag], String, @ids.Id[RefEventTag]?, @ids.Id[@ids.MergeCheckTag]?, @v1.RunContext, @ids.Id[@ids.PublicRunTag]?, @ids.Id[@ids.RunAttemptTag], @ids.Id[WorkflowEventTag]?, Int64?, @ids.Id[MergeGroupTag]?, untrusted_fork? : Bool) -> Run
 
 pub async fn insert_step(@database.DbTransaction, @ids.Id[@ids.AttemptTag], String, Int64) -> Unit
+
+pub async fn is_untrusted_fork_run(@database.DbTransaction, @ids.Id[@ids.RunTag]) -> Bool
 
 pub async fn isolate_worker(@database.DbTransaction, Int64, Int64, Int64) -> Int32
 
@@ -798,6 +800,7 @@ pub struct ApiGrant {
 pub struct ApiRun {
   context : @v1.RunContext
   merge_check_id : Int64?
+  untrusted_fork : Bool
 }
 
 pub(all) enum ArchiveAccess {
