@@ -76,7 +76,7 @@ const packageRules = {
         'pipeline', 'storage', 'pipeline/runtime', 'pipeline/oidc', 'provider',
       ],
       acceptance: ['api/v1'],
-      attachments: ['database/attachments', 'filelock', 'domain', 'database', 'identity', 'repository'],
+      attachments: ['cas', 'database/attachments', 'filelock', 'domain', 'database', 'identity', 'repository'],
       'cmd/moonhub-diff-worker': ['diff/protocol', 'diff/compute'],
       collaboration: ['acceptance', 'database/repository', 'database/collaboration', 'domain', 'database', 'identity', 'gitops', 'repository', 'attachments'],
       'identity/model': [],
@@ -136,7 +136,7 @@ const packageRules = {
       'web/views/releases': ['releases', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/git_http': ['cas', 'database', 'domain', 'git_transport', 'identity', 'pipeline/runtime', 'repository', 'storage', 'web/context'],
       'web/api/native': [
-        'api/v1', 'web/api/common', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh',
+        'api/v1', 'web/api/common', 'cas', 'releases', 'webhooks', 'domain', 'database', 'identity', 'repository', 'ssh',
         'gitops', 'collaboration', 'pipeline', 'pipeline/runtime', 'attachments', 'web/dto', 'web/commands', 'web/context',
       ],
       'web/api/github': [
@@ -149,7 +149,7 @@ const packageRules = {
         'domain', 'database', 'identity', 'repository', 'ssh', 'gitops', 'collaboration', 'pipeline',
         'pipeline/runtime', 'attachments', 'web/dto', 'web/commands', 'web/context',
       ],
-      'web/commands': ['api/v1', 'domain', 'database', 'identity', 'attachments', 'collaboration', 'repository', 'gitops'],
+      'web/commands': ['api/v1', 'cas', 'domain', 'database', 'identity', 'attachments', 'collaboration', 'repository', 'gitops'],
       'web/dto': ['pipeline/environment', 'api/v1', 'domain', 'collaboration', 'pipeline/runtime', 'ssh'],
       'web/pipeline_api': [
         'acceptance', 'domain', 'identity', 'pipeline/protocol', 'pipeline/runtime', 'pipeline/results', 'pipeline/oidc',
@@ -164,7 +164,7 @@ const packageRules = {
       'web/spa': [],
       'web/client': ['web/spa', 'domain', 'diff/protocol'],
       'web/views/notifications': ['collaboration', 'domain', 'web/context', 'web/ui'],
-      'web/views/attachments': ['attachments', 'domain', 'repository', 'web/context', 'web/ui'],
+      'web/views/attachments': ['attachments', 'cas', 'domain', 'repository', 'web/context', 'web/ui'],
       'web/views/auth': ['domain', 'database', 'identity', 'web/context', 'web/ui'],
       'web/views/account': ['domain', 'identity', 'ssh', 'web/context', 'web/ui'],
       'web/views/namespaces': ['domain', 'identity', 'pipeline/runtime', 'repository', 'webhooks', 'web/context', 'web/ui'],

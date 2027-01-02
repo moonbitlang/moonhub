@@ -216,11 +216,15 @@ let cas_dependencies_module : @moonback.Module = Module(ctx => {
     config
     .get_custom(@web_context.cas_service_key)
     .unwrap_or_else(() => {
-      let root = config
-        .get_custom(@web_context.config_root)
-        .unwrap_or_else(() => {
-          raise @domain.BadRequest(message="missing CAS root")
-        })
+      let root = match ctx.resolve(@web_context.config_root) {
+        Some(root) => root
+        None =>
+          config
+          .get_custom(@web_context.config_root)
+          .unwrap_or_else(() => {
+            raise @domain.BadRequest(message="missing CAS root")
+          })
+      }
       @cas.Service::new(pool, root)
     }),
   )

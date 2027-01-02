@@ -164,6 +164,8 @@ pub async fn cancellation_time(@database.Database, @ids.Id[@ids.AttemptTag]) -> 
 
 pub async fn cancelled_webhook_attempts(@database.Database, Int64) -> Int64
 
+pub async fn cas_object_count_by_oid(@database.Database, String) -> Int64
+
 pub async fn change_config_access(@database.DbTransaction, String) -> Unit
 
 pub async fn change_default_branch(@database.Database) -> Int32
@@ -971,6 +973,8 @@ pub async fn seed_mr_deployment_check(@database.Database, Int64, Int64, Int64, S
 pub async fn seed_named_repository(@database.Database, String) -> Int32
 
 pub async fn seed_namespace_user(@database.Database, String) -> Int32
+
+pub async fn seed_oauth_scope_token(@database.Database, Int64, String, String) -> Unit
 
 pub async fn seed_oidc_grants(@database.Database, @ids.Id[@ids.AttemptTag], String, Int64, Int32) -> Unit
 

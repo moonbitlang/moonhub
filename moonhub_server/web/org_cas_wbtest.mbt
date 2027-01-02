@@ -67,11 +67,11 @@ async test "org CAS API supports streaming upload, dedup, download tokens, cross
         (cas_rw_tok, "openid,profile,teams:read,cas:read,cas:write"),
       ] {
       let (tok, scopes) = pair
-      ignore(
-        pool.execute(
-          "INSERT INTO access_token (user_id, name, token_hash, permission, permission_set, oauth_scopes, expires_at) VALUES ($1, 'OAuth CAS Test', $2, 'oauth', NULL, $3, to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 hour', 'YYYY-MM-DD HH24:MI:SS'))",
-          params=[alice.id.0, @identity.hash_token(tok), scopes],
-        ),
+      @db_test.seed_oauth_scope_token(
+        pool,
+        alice.id.0,
+        @identity.hash_token(tok),
+        scopes,
       )
     }
 

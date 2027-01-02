@@ -117,11 +117,7 @@ async test "CAS-backed attachments deduplicate per repository, isolate across re
       payload,
     )
     // Same-repo uploads share 1 cas_object; cross-repo upload has its own isolated scope.
-    let cas_count : Int64 = pool
-      .query_one("SELECT COUNT(*) AS n FROM cas_object WHERE oid = $1", params=[
-        digest,
-      ])
-      .get_name("n")
+    let cas_count = @db_test.cas_object_count_by_oid(pool, digest)
     assert_eq(cas_count, 2L)
     // GC while attachments exist MUST preserve both CAS objects.
     let gc_before = cas_service.run_gc_once(grace_ms=0L, cleanup_delay_ms=0L)
