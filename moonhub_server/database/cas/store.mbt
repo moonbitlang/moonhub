@@ -22,10 +22,24 @@ pub(all) struct RepoLfsObjectRow {
 }
 
 ///|
+pub(all) struct OrgCasObjectRow {
+  organization_id : Int64
+  service : String
+  oid : String
+  storage_scope : String
+  size : Int64
+  storage_location : String
+  storage_key : String
+  created_at : Int64
+}
+
+///|
 pub(all) struct UploadSessionRow {
   id : Int64
   storage_scope : String
-  repository_id : @ids.RepositoryId
+  repository_id : @ids.RepositoryId?
+  organization_id : Int64?
+  service : String?
   oid : String
   expected_size : Int64
   storage_location : String
@@ -33,6 +47,14 @@ pub(all) struct UploadSessionRow {
   actor_id : Int64?
   expires_at_ms : Int64
   completed_at_ms : Int64?
+}
+
+///|
+pub(all) struct CasScopeTokenRow {
+  storage_scope : String
+  oid : String
+  actor_id : Int64?
+  expires_at_ms : Int64
 }
 
 ///|
@@ -82,11 +104,28 @@ fn decode_repo_lfs_object(row : @pgclient.Row) -> RepoLfsObjectRow raise {
 }
 
 ///|
+fn decode_org_cas_object(row : @pgclient.Row) -> OrgCasObjectRow raise {
+  {
+    organization_id: row.get_name("organization_id"),
+    service: row.get_name("service"),
+    oid: row.get_name("oid"),
+    storage_scope: row.get_name("storage_scope"),
+    size: row.get_name("size"),
+    storage_location: row.get_name("storage_location"),
+    storage_key: row.get_name("storage_key"),
+    created_at: row.get_name("created_at"),
+  }
+}
+
+///|
 fn decode_upload_session(row : @pgclient.Row) -> UploadSessionRow raise {
+  let raw_repo_id : Int64? = row.get_name("repository_id")
   {
     id: row.get_name("id"),
     storage_scope: row.get_name("storage_scope"),
-    repository_id: @ids.Id::new(row.get_name("repository_id")),
+    repository_id: raw_repo_id.map(@ids.Id::new),
+    organization_id: row.get_name("organization_id"),
+    service: row.get_name("service"),
     oid: row.get_name("oid"),
     expected_size: row.get_name("expected_size"),
     storage_location: row.get_name("storage_location"),
@@ -249,6 +288,194 @@ pub async fn bind_repo_lfs_object(
 }
 
 ///|
+pub async fn upsert_cas_object(
+  tx : @database.DbTransaction,
+  storage_scope : String,
+  oid : String,
+  size : Int64,
+  storage_location : String,
+  storage_key : String,
+  now_ms : Int64,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO cas_object (
+    #|  storage_scope, oid, size, storage_location, storage_key, state, created_at, verified_at
+    #|)
+    #|VALUES ($1, $2, $3, $4, $5, 'committed', $6, $6)
+    #|ON CONFLICT (storage_scope, oid) DO NOTHING
+  ignore(
+    tx.execute(sql, params=[
+      storage_scope, oid, size, storage_location, storage_key, now_ms,
+    ]),
+  )
+}
+
+///|
+pub async fn find_org_cas_object(
+  client : @database.Database,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+) -> OrgCasObjectRow? {
+  let sql =
+    // language = SQL
+    #|SELECT o.organization_id, o.service, o.oid, o.storage_scope, o.size,
+    #|  c.storage_location, c.storage_key, o.created_at
+    #|FROM org_cas_object o
+    #|JOIN cas_object c ON c.storage_scope = o.storage_scope AND c.oid = o.oid
+    #|WHERE o.organization_id = $1
+    #|  AND o.service = $2
+    #|  AND o.oid = $3
+    #|  AND c.state = 'committed'
+  match client.query_opt(sql, params=[organization_id, service, oid]) {
+    Some(row) => Some(decode_org_cas_object(row))
+    None => None
+  }
+}
+
+///|
+pub async fn org_cas_total_bytes(
+  client : @database.Database,
+  organization_id : Int64,
+  service : String,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COALESCE(SUM(size), 0)::bigint AS total
+    #|FROM org_cas_object
+    #|WHERE organization_id = $1
+    #|  AND service = $2
+  (
+    client.query_one(sql, params=[organization_id, service]).get_name("total") :
+    Int64)
+}
+
+///|
+pub async fn bind_org_cas_object(
+  tx : @database.DbTransaction,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+  storage_scope : String,
+  size : Int64,
+  actor_id : Int64?,
+  now_ms : Int64,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO org_cas_object (
+    #|  organization_id, service, oid, storage_scope, size, created_by_user_id, created_at
+    #|)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7)
+    #|ON CONFLICT (organization_id, service, oid) DO NOTHING
+  ignore(
+    tx.execute(sql, params=[
+      organization_id, service, oid, storage_scope, size, actor_id, now_ms,
+    ]),
+  )
+}
+
+///|
+pub async fn upsert_cas_and_bind_org(
+  tx : @database.DbTransaction,
+  storage_scope : String,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+  size : Int64,
+  storage_location : String,
+  storage_key : String,
+  actor_id : Int64?,
+  now_ms : Int64,
+) -> Unit {
+  upsert_cas_object(
+    tx, storage_scope, oid, size, storage_location, storage_key, now_ms,
+  )
+  bind_org_cas_object(
+    tx, organization_id, service, oid, storage_scope, size, actor_id, now_ms,
+  )
+}
+
+///|
+pub async fn delete_org_cas_object(
+  tx : @database.DbTransaction,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+) -> Bool {
+  let sql =
+    // language = SQL
+    #|DELETE FROM org_cas_object
+    #|WHERE organization_id = $1
+    #|  AND service = $2
+    #|  AND oid = $3
+  tx.execute(sql, params=[organization_id, service, oid]) == 1
+}
+
+///|
+pub async fn create_org_upload_session(
+  tx : @database.DbTransaction,
+  token_hash : String,
+  storage_scope : String,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+  expected_size : Int64,
+  storage_location : String,
+  staging_key : String,
+  actor_id : Int64?,
+  expires_at_ms : Int64,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|INSERT INTO cas_upload_session (
+    #|  token_hash, storage_scope, organization_id, service, oid, expected_size,
+    #|  storage_location, staging_key, actor_id, expires_at_ms
+    #|)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    #|RETURNING id
+  (
+    tx
+    .query_one(sql, params=[
+      token_hash, storage_scope, organization_id, service, oid, expected_size, storage_location,
+      staging_key, actor_id, expires_at_ms,
+    ])
+    .get_name("id") : Int64)
+}
+
+///|
+pub async fn find_latest_open_org_session(
+  client : @database.Database,
+  organization_id : Int64,
+  service : String,
+  storage_scope : String,
+  oid : String,
+  now_ms : Int64,
+) -> UploadSessionRow? {
+  let sql =
+    // language = SQL
+    #|SELECT id, storage_scope, repository_id, organization_id, service, oid, expected_size,
+    #|  storage_location, staging_key, actor_id, expires_at_ms, completed_at_ms
+    #|FROM cas_upload_session
+    #|WHERE organization_id = $1
+    #|  AND service = $2
+    #|  AND storage_scope = $3
+    #|  AND oid = $4
+    #|  AND completed_at_ms IS NULL
+    #|  AND expires_at_ms > $5
+    #|ORDER BY id DESC
+    #|LIMIT 1
+  match
+    client.query_opt(sql, params=[
+      organization_id, service, storage_scope, oid, now_ms,
+    ]) {
+    Some(row) => Some(decode_upload_session(row))
+    None => None
+  }
+}
+
+///|
 pub async fn create_upload_session(
   tx : @database.DbTransaction,
   token_hash : String,
@@ -292,7 +519,7 @@ pub async fn find_upload_session_by_hash(
 ) -> UploadSessionRow? {
   let sql =
     // language = SQL
-    #|SELECT id, storage_scope, repository_id, oid, expected_size,
+    #|SELECT id, storage_scope, repository_id, organization_id, service, oid, expected_size,
     #|  storage_location, staging_key, actor_id, expires_at_ms, completed_at_ms
     #|FROM cas_upload_session
     #|WHERE token_hash = $1
@@ -312,7 +539,7 @@ pub async fn find_latest_open_session(
 ) -> UploadSessionRow? {
   let sql =
     // language = SQL
-    #|SELECT id, storage_scope, repository_id, oid, expected_size,
+    #|SELECT id, storage_scope, repository_id, organization_id, service, oid, expected_size,
     #|  storage_location, staging_key, actor_id, expires_at_ms, completed_at_ms
     #|FROM cas_upload_session
     #|WHERE repository_id = $1
@@ -482,6 +709,16 @@ pub async fn sweep_unreferenced_objects(
     #|        AND r.oid = c.oid
     #|    )
     #|    AND NOT EXISTS (
+    #|      SELECT 1 FROM org_cas_object o
+    #|      WHERE o.storage_scope = c.storage_scope
+    #|        AND o.oid = c.oid
+    #|    )
+    #|    AND NOT EXISTS (
+    #|      SELECT 1 FROM attachment a
+    #|      WHERE a.cas_storage_scope = c.storage_scope
+    #|        AND a.sha256 = c.oid
+    #|    )
+    #|    AND NOT EXISTS (
     #|      SELECT 1 FROM cas_upload_session s
     #|      WHERE s.storage_scope = c.storage_scope
     #|        AND s.oid = c.oid
@@ -639,6 +876,62 @@ pub async fn sweep_expired_lfs_tokens(
   let sql =
     // language = SQL
     #|DELETE FROM cas_lfs_token
+    #|WHERE expires_at_ms <= $1
+  tx.execute(sql, params=[now_ms])
+}
+
+///|
+pub async fn create_scope_token(
+  tx : @database.DbTransaction,
+  token_hash : String,
+  storage_scope : String,
+  oid : String,
+  actor_id : Int64?,
+  expires_at_ms : Int64,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO cas_scope_token (
+    #|  token_hash, storage_scope, oid, actor_id, expires_at_ms
+    #|)
+    #|VALUES ($1, $2, $3, $4, $5)
+  ignore(
+    tx.execute(sql, params=[
+      token_hash, storage_scope, oid, actor_id, expires_at_ms,
+    ]),
+  )
+}
+
+///|
+pub async fn find_scope_token_by_hash(
+  client : @database.Database,
+  token_hash : String,
+) -> CasScopeTokenRow? {
+  let sql =
+    // language = SQL
+    #|SELECT storage_scope, oid, actor_id, expires_at_ms
+    #|FROM cas_scope_token
+    #|WHERE token_hash = $1
+  match client.query_opt(sql, params=[token_hash]) {
+    Some(row) =>
+      Some({
+        storage_scope: row.get_name("storage_scope"),
+        oid: row.get_name("oid"),
+        actor_id: row.get_name("actor_id"),
+        expires_at_ms: row.get_name("expires_at_ms"),
+      })
+    None => None
+  }
+}
+
+///|
+pub async fn sweep_expired_scope_tokens(
+  tx : @database.DbTransaction,
+  now_ms : Int64,
+) -> Int32 {
+  let sql =
+    // language = SQL
+    #|DELETE FROM cas_scope_token
     #|WHERE expires_at_ms <= $1
   tx.execute(sql, params=[now_ms])
 }

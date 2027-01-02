@@ -49,6 +49,7 @@ let services_module : @moonback.Module = Module(ctx => {
     config.get_custom(@web_context.git_https_origin_key).unwrap_or(None),
   )
   ctx.use_(mirror_dependencies_module)
+  ctx.use_(cas_dependencies_module)
   if config.get_custom(@web_context.config_repo_import) is Some(import_config) {
     ctx.provide(@web_context.config_repo_import, import_config)
   }
@@ -100,6 +101,7 @@ let native_api_dependencies_module : @moonback.Module = Module(ctx => {
   )
   ctx.use_(webhook_dependencies_module)
   ctx.use_(release_dependencies_module)
+  ctx.use_(cas_dependencies_module)
 })
 
 ///|
@@ -201,6 +203,29 @@ let release_dependencies_module : @moonback.Module = Module(ctx => {
           raise @domain.BadRequest(message="missing release root")
         })
       @releases.Service::new(pool, root)
+    }),
+  )
+})
+
+///|
+let cas_dependencies_module : @moonback.Module = Module(ctx => {
+  let config = ctx.config()
+  let pool = ctx.require(@web_context.config_db_pool)
+  ctx.provide(
+    @web_context.cas_service_key,
+    config
+    .get_custom(@web_context.cas_service_key)
+    .unwrap_or_else(() => {
+      let root = match ctx.resolve(@web_context.config_root) {
+        Some(root) => root
+        None =>
+          config
+          .get_custom(@web_context.config_root)
+          .unwrap_or_else(() => {
+            raise @domain.BadRequest(message="missing CAS root")
+          })
+      }
+      @cas.Service::new(pool, root)
     }),
   )
 })

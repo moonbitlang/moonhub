@@ -8,11 +8,12 @@ pub async fn reserve_upload(
   media_type : String,
   byte_size : Int64,
   digest : String,
+  cas_storage_scope? : String,
 ) -> Unit {
   let sql =
     // language = SQL
-    #|INSERT INTO attachment (id, repository_id, uploader_id, filename, media_type, byte_size, sha256)
-    #|VALUES ($1, $2, $3, $4, $5, $6, $7)
+    #|INSERT INTO attachment (id, repository_id, uploader_id, filename, media_type, byte_size, sha256, cas_storage_scope)
+    #|VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
   ignore(
     tx.execute(sql, params=[
       id,
@@ -22,6 +23,7 @@ pub async fn reserve_upload(
       media_type,
       byte_size,
       digest,
+      cas_storage_scope,
     ]),
   )
 }
@@ -52,10 +54,10 @@ pub async fn download_metadata(
   id : String,
   repo : @domain.RepositoryId,
   user : @domain.UserId,
-) -> (String, String)? {
+) -> (String, String, String, String?)? {
   let sql =
     // language = SQL
-    #|SELECT filename, media_type
+    #|SELECT filename, media_type, sha256, cas_storage_scope
     #|FROM attachment a
     #|WHERE id = $1
     #|  AND repository_id = $2
@@ -71,7 +73,14 @@ pub async fn download_metadata(
   guard client.query_opt(sql, params=[id, repo.0, user.0]) is Some(row) else {
     return None
   }
-  Some((row.get_name("filename"), row.get_name("media_type")))
+  Some(
+    (
+      row.get_name("filename"),
+      row.get_name("media_type"),
+      row.get_name("sha256"),
+      row.get_name("cas_storage_scope"),
+    ),
+  )
 }
 
 ///|

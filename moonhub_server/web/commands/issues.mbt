@@ -15,6 +15,7 @@ async fn issue_markdown(
   token : String?,
   text : String,
   existing_issue? : @v1.IssueNumber,
+  cas? : @cas.Service,
 ) -> String {
   // Repository-bound credentials cannot upload inline attachments.
   if token is Some(_) {
@@ -24,7 +25,7 @@ async fn issue_markdown(
     if existing_issue is Some(number) {
       ignore(@collaboration.require_issue(pool, scope, number))
     }
-    @attachments.prepare_markdown(pool, root, scope, actor, text)
+    @attachments.prepare_markdown(pool, root, scope, actor, text, cas?)
   }
 }
 
@@ -36,6 +37,7 @@ pub async fn create_issue(
   actor : @domain.CurrentUser,
   input : @v1.CreateIssue,
   delegated_token? : String,
+  cas? : @cas.Service,
 ) -> @collaboration.Issue {
   let id = @collaboration.create_issue(
     pool,
@@ -49,6 +51,7 @@ pub async fn create_issue(
       actor,
       delegated_token,
       input.description.unwrap_or(""),
+      cas?,
     ),
     @v1.patch(input.assignee, id => id).apply(None),
     delegated_token?,
@@ -65,6 +68,7 @@ pub async fn change_issue(
   id : @v1.IssueNumber,
   action : IssueAction,
   delegated_token? : String,
+  cas? : @cas.Service,
 ) -> @collaboration.Issue {
   let mutation : @collaboration.IssueMutation = match action {
     Edit(input) =>
@@ -80,6 +84,7 @@ pub async fn change_issue(
               delegated_token,
               text,
               existing_issue=id,
+              cas?,
             ),
           )
         } else {
@@ -98,6 +103,7 @@ pub async fn change_issue(
             delegated_token,
             input.body,
             existing_issue=id,
+            cas?,
           ),
         ),
       )

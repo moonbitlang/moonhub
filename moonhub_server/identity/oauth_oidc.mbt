@@ -235,6 +235,8 @@ pub fn HumanOidcSigner::discovery_json(origin : String) -> Json {
       Json::string("openid"),
       Json::string("profile"),
       Json::string("teams:read"),
+      Json::string("cas:read"),
+      Json::string("cas:write"),
       Json::string("read"),
       Json::string("write"),
     ]),

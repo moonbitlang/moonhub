@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/attachments",
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/repository",
@@ -16,6 +17,8 @@ import {
   "hackwaly/moonhub_server/web/context" @web_context,
   "moonbitlang/moonback",
   "moonbitlang/async",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/percent",
   "hackwaly/moonhub_server/web/dto",
@@ -25,7 +28,6 @@ import {
 
 import {
   "moonbitlang/async/process",
-  "moonbitlang/core/json",
   "moonbitlang/async/fs",
   "hackwaly/moonhub_server/test_support",
   "moonbitlang/async/http",

@@ -15,6 +15,9 @@ pub let attachments_module : @moonback.Module = Module(ctx => {
   ctx.get("/-/external-image", handle_external_image_proxy)
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
+  let cas_service = ctx
+    .resolve(@web_context.cas_service_key)
+    .unwrap_or_else(() => @cas.Service::new(pool, root))
   ctx.post(
     "/:owner/:repo/attachments",
     image_request((req, res) => {
@@ -37,6 +40,7 @@ pub let attachments_module : @moonback.Module = Module(ctx => {
         actor,
         req.query().get("filename").unwrap_or("attachment"),
         bytes,
+        cas=cas_service,
       )
       res.send_json(
         ToJson::to_json(@v1.Attachment::{
@@ -64,6 +68,7 @@ pub let attachments_module : @moonback.Module = Module(ctx => {
       scope,
       actor,
       @web_context.required_param(req, "id", "attachment"),
+      cas=cas_service,
     )
     let writer = res.respond(headers={
       "Content-Type": download.media_type,

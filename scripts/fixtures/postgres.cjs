@@ -154,6 +154,7 @@ const POST_SHA_MIGRATION_FILES = [
   'migrate-104-to-105.sql',
   'migrate-105-to-106.sql',
   'migrate-106-to-107.sql',
+  'migrate-107-to-108.sql',
 ];
 
 function currentSchemaVersion() {

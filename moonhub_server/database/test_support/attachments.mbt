@@ -245,3 +245,35 @@ pub async fn attachment_exists(
     #|WHERE id = $1
   client.query_opt(sql, params=[pending_id]) is Some(_)
 }
+
+///|
+pub async fn cas_object_count_by_oid(
+  client : @database.Database,
+  oid : String,
+) -> Int64 {
+  let sql =
+    // language = SQL
+    #|SELECT COUNT(*) AS n
+    #|FROM cas_object
+    #|WHERE oid = $1
+  client.query_one(sql, params=[oid]).get_name("n")
+}
+
+///|
+pub async fn seed_oauth_scope_token(
+  client : @database.Database,
+  user_id : Int64,
+  token_hash : String,
+  scopes : String,
+) -> Unit {
+  let sql =
+    // language = SQL
+    #|INSERT INTO access_token (
+    #|  user_id, name, token_hash, permission, permission_set, oauth_scopes, expires_at
+    #|)
+    #|VALUES (
+    #|  $1, 'OAuth CAS Test', $2, 'oauth', NULL, $3,
+    #|  to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 hour', 'YYYY-MM-DD HH24:MI:SS')
+    #|)
+  ignore(client.execute(sql, params=[user_id, token_hash, scopes]))
+}
