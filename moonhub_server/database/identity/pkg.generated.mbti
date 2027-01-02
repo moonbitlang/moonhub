@@ -75,6 +75,8 @@ pub async fn find_code(@database.Database, Int64) -> RegistrationCode?
 
 pub async fn find_invitation(@database.DbTransaction, Int64) -> Invitation?
 
+pub async fn find_oauth_cas_token(@database.DbReadSnapshot, String) -> OAuthCasToken?
+
 pub async fn find_oauth_client(@database.DbTransaction, String) -> OAuthClient?
 
 pub async fn find_oauth_client_full(@database.DbReadSnapshot, String) -> OAuthClientFull?
@@ -368,6 +370,11 @@ pub struct LoginCredential {
 pub struct Membership {
   team_id : Int64
   team_role : String
+}
+
+pub(all) struct OAuthCasToken {
+  actor : @moonhub_domain.CurrentUser
+  oauth_scopes : String
 }
 
 pub(all) struct OAuthClient {

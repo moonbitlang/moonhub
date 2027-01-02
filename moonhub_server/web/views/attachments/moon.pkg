@@ -1,6 +1,7 @@
 import {
   "hackwaly/moonhub_api/v1",
   "hackwaly/moonhub_server/attachments" @image_store,
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_domain" @domain,
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/web/context" @web_context,

@@ -9,6 +9,8 @@ import {
 // Values
 pub async fn active_user_name_key(@database.Database, Int64) -> String?
 
+pub async fn bind_org_cas_object(@database.DbTransaction, Int64, String, String, String, Int64, Int64?, Int64) -> Unit
+
 pub async fn bind_repo_lfs_object(@database.DbTransaction, @ids.Id[@ids.RepositoryTag], String, String, Int64, Int64?, Int64) -> Unit
 
 pub async fn complete_cleanup_intent(@database.Database, Int64) -> Unit
@@ -19,11 +21,17 @@ pub async fn complete_xet_xorb_session(@database.DbTransaction, Int64, Int64) ->
 
 pub async fn create_lfs_token(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], Int64?, Int64?, String, String?, Int64) -> Unit
 
+pub async fn create_org_upload_session(@database.DbTransaction, String, String, Int64, String, String, Int64, String, String, Int64?, Int64) -> Int64
+
+pub async fn create_scope_token(@database.DbTransaction, String, String, String, Int64?, Int64) -> Unit
+
 pub async fn create_upload_session(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Int64
 
 pub async fn create_xet_download_token(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> Unit
 
 pub async fn create_xet_xorb_session(@database.DbTransaction, String, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Unit
+
+pub async fn delete_org_cas_object(@database.DbTransaction, Int64, String, String) -> Bool
 
 pub async fn deploy_key_valid(@database.Database, Int64, @ids.Id[@ids.RepositoryTag], Bool) -> Bool
 
@@ -37,15 +45,21 @@ pub async fn find_cas_object(@database.Database, String, String) -> CasObjectRow
 
 pub async fn find_existing_cas_oids(@database.Database, String, Array[String]) -> Map[String, Int64]
 
+pub async fn find_latest_open_org_session(@database.Database, Int64, String, String, String, Int64) -> UploadSessionRow?
+
 pub async fn find_latest_open_session(@database.Database, @ids.Id[@ids.RepositoryTag], String, String, Int64) -> UploadSessionRow?
 
 pub async fn find_lfs_token_by_hash(@database.Database, String) -> LfsTokenRow?
 
 pub async fn find_manifest(@database.Database, String, String) -> ManifestRow?
 
+pub async fn find_org_cas_object(@database.Database, Int64, String, String) -> OrgCasObjectRow?
+
 pub async fn find_repo_lfs_object(@database.Database, @ids.Id[@ids.RepositoryTag], String) -> RepoLfsObjectRow?
 
 pub async fn find_repository_scope(@database.Database, String, String) -> (@ids.Id[@ids.RepositoryTag], Int64)?
+
+pub async fn find_scope_token_by_hash(@database.Database, String) -> CasScopeTokenRow?
 
 pub async fn find_upload_session_by_hash(@database.Database, String) -> UploadSessionRow?
 
@@ -61,11 +75,15 @@ pub async fn find_xet_xorb_session_by_hash(@database.Database, String) -> XetXor
 
 pub async fn find_xet_xorbs(@database.Database, String, Array[String]) -> Map[String, XetXorbRow]
 
+pub async fn org_cas_total_bytes(@database.Database, Int64, String) -> Int64
+
 pub async fn repo_lfs_total_bytes(@database.Database, @ids.Id[@ids.RepositoryTag]) -> Int64
 
 pub async fn save_manifest(@database.DbTransaction, String, String, String, Int64, Int64, Int64) -> Unit
 
 pub async fn sweep_expired_lfs_tokens(@database.DbTransaction, Int64) -> Int32
+
+pub async fn sweep_expired_scope_tokens(@database.DbTransaction, Int64) -> Int32
 
 pub async fn sweep_expired_upload_sessions(@database.DbTransaction, Int64, Int32) -> Int32
 
@@ -73,7 +91,11 @@ pub async fn sweep_unreferenced_objects(@database.DbTransaction, Int64, Int64, I
 
 pub async fn sweep_xet_gc(@database.DbTransaction, Int64, Int64, Int64, Int32) -> (Int32, Int32)
 
+pub async fn upsert_cas_and_bind_org(@database.DbTransaction, String, Int64, String, String, Int64, String, String, Int64?, Int64) -> Unit
+
 pub async fn upsert_cas_and_bind_repo(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, String, Int64?, Int64) -> Unit
+
+pub async fn upsert_cas_object(@database.DbTransaction, String, String, Int64, String, String, Int64) -> Unit
 
 pub async fn upsert_xet_reconstruction(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], String, Int64, String, Array[String], Int64?, Int64) -> Unit
 
@@ -91,6 +113,13 @@ pub(all) struct CasObjectRow {
   state : String
   created_at : Int64
   verified_at : Int64
+}
+
+pub(all) struct CasScopeTokenRow {
+  storage_scope : String
+  oid : String
+  actor_id : Int64?
+  expires_at_ms : Int64
 }
 
 pub(all) struct CleanupIntentRow {
@@ -120,6 +149,17 @@ pub(all) struct ManifestRow {
   created_at : Int64
 }
 
+pub(all) struct OrgCasObjectRow {
+  organization_id : Int64
+  service : String
+  oid : String
+  storage_scope : String
+  size : Int64
+  storage_location : String
+  storage_key : String
+  created_at : Int64
+}
+
 pub(all) struct RepoLfsObjectRow {
   repository_id : @ids.Id[@ids.RepositoryTag]
   oid : String
@@ -133,7 +173,9 @@ pub(all) struct RepoLfsObjectRow {
 pub(all) struct UploadSessionRow {
   id : Int64
   storage_scope : String
-  repository_id : @ids.Id[@ids.RepositoryTag]
+  repository_id : @ids.Id[@ids.RepositoryTag]?
+  organization_id : Int64?
+  service : String?
   oid : String
   expected_size : Int64
   storage_location : String

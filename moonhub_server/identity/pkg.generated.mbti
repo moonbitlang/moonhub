@@ -29,6 +29,8 @@ pub async fn authenticate_access_token_tx(@database.DbTransaction, String, Strin
 
 pub async fn authenticate_account_reader(@database.Database, String) -> (@moonhub_domain.CurrentUser, Bool)
 
+pub async fn authenticate_cas_access_token(@database.Database, String, write~ : Bool) -> @moonhub_domain.CurrentUser
+
 pub async fn authenticate_git_token(@database.Database, String, write~ : Bool) -> @moonhub_domain.CurrentUser
 
 pub async fn authenticate_repository_token(@database.Database, String, String, @moonhub_domain.RepoId) -> (@moonhub_domain.CurrentUser, @ids.Id[@ids.RepositoryTag]?)

@@ -66,12 +66,15 @@ async fn upgrade_legacy_to_version(pool : Database, target : Int64) -> Unit {
     if target >= 106L {
       install_external_commit_status_schema(tx)
     }
+    if target >= 107L {
+      install_fork_pr_checks_schema(tx)
+    }
     ignore(tx.execute(set_version_sql, params=[target]))
   })
 }
 
 ///|
-async test "schema 107 installs fork PR check tables and upgrades schemas 89..106 cleanly" {
+async test "schema 108 installs org CAS and CAS-backed attachment tables and upgrades schemas 89..107 cleanly" {
   let bad_oid_sql =
     // language = SQL
     #|INSERT INTO cas_object
@@ -90,8 +93,8 @@ async test "schema 107 installs fork PR check tables and upgrades schemas 89..10
   })
   for
     version in [
-      106L, 105L, 104L, 103L, 102L, 101L, 100L, 99L, 98L, 97L, 96L, 95L, 94L, 93L,
-      92L, 91L, 90L, 89L,
+      107L, 106L, 105L, 104L, 103L, 102L, 101L, 100L, 99L, 98L, 97L, 96L, 95L, 94L,
+      93L, 92L, 91L, 90L, 89L,
     ] {
     @db_test.with_ssh_test_db(fresh=true, legacy=true, pool => {
       upgrade_legacy_to_version(pool, version)

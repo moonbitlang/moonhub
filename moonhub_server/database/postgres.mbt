@@ -230,7 +230,10 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         if version <= 105L {
           install_external_commit_status_schema(tx)
         }
-        install_fork_pr_checks_schema(tx)
+        if version <= 106L {
+          install_fork_pr_checks_schema(tx)
+        }
+        install_org_cas_and_attachments_schema(tx)
         guard tx.execute(upgrade_sql, params=[database_schema_version, version]) ==
           1 else {
           raise @domain.BadRequest(
@@ -268,6 +271,7 @@ pub async fn initialize_db(pool : Database, pr_ref_evidence? : String) -> Unit {
         install_self_service_ssh_import_schema(tx)
         install_external_commit_status_schema(tx)
         install_fork_pr_checks_schema(tx)
+        install_org_cas_and_attachments_schema(tx)
         ignore(
           tx.execute(insert_moonhub_schema_sql, params=[database_schema_version]),
         )
@@ -426,6 +430,13 @@ async fn install_external_commit_status_schema(tx : DbTransaction) -> Unit {
 async fn install_fork_pr_checks_schema(tx : DbTransaction) -> Unit {
   tx.batch_execute(
     @fs.read_file(database_asset_path("db/postgres/migrate-106-to-107.sql")).text(),
+  )
+}
+
+///|
+async fn install_org_cas_and_attachments_schema(tx : DbTransaction) -> Unit {
+  tx.batch_execute(
+    @fs.read_file(database_asset_path("db/postgres/migrate-107-to-108.sql")).text(),
   )
 }
 

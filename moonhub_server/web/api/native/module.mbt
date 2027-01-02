@@ -8,4 +8,5 @@ pub let api_module : @moonback.Module = Module(ctx => {
   ctx.use_(repositories_api_module)
   ctx.use_(ssh_keys_api_module)
   ctx.use_(orgs_api_module)
+  ctx.use_(orgs_cas_api_module)
 })

@@ -49,6 +49,7 @@ pub async fn upload(
   actor : @domain.CurrentUser,
   filename : String,
   bytes : Bytes,
+  cas? : @cas.Service,
 ) -> Attachment {
   @repository.authorize_repository(pool, actor, scope.repo, Write)
   let byte_size = bytes.length().to_int64()
@@ -73,10 +74,11 @@ pub async fn upload(
   }
   let id = @identity.random_hex(32)
   let digest = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
-  let lock = @filelock.acquire(open_attachment_storage_lock(root))
-  defer lock.close()
+  let storage_scope = @cas.repo_storage_scope(scope.id)
+  let cas_service = cas.unwrap_or_else(() => @cas.Service::new(pool, root))
   @repository.authorize_repository(pool, actor, scope.repo, Write)
-  // Reserve metadata first so a process crash leaves an expirable upload.
+  // Reserve metadata with cas_storage_scope first so CAS GC protects the object
+  // while uploading and a crash leaves an expirable unready attachment row.
   pool.with_transaction(tx => {
     @repository.require_current_scope_tx(tx, scope)
     @queries.reserve_upload(
@@ -88,28 +90,15 @@ pub async fn upload(
       media_type,
       byte_size,
       digest,
+      cas_storage_scope=storage_scope,
     )
   })
-  let path = storage_path(root, id)
   errdefer @async.protect_from_cancel(() => {
-    @fs.remove(path) catch {
-      _ => ()
-    }
-    @fs.remove(path + ".tmp") catch {
-      _ => ()
-    }
     @queries.discard_upload(pool, id) catch {
       _ => ()
     }
   })
-  @fs.write_file(
-    path + ".tmp",
-    bytes,
-    create_mode=CreateNew,
-    permission=0o600,
-    sync=Full,
-  )
-  @fs.rename(path + ".tmp", path, replace=false)
+  ignore(cas_service.put_scoped_bytes(storage_scope, bytes))
   @repository.authorize_repository(pool, actor, scope.repo, Write)
   pool.with_transaction(tx => {
     @repository.require_current_scope_tx(tx, scope)
@@ -132,20 +121,36 @@ pub async fn read(
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   id : String,
+  cas? : @cas.Service,
 ) -> Download {
   @repository.authorize_repository(pool, actor, scope.repo, Read)
   guard valid_id(id) else {
     raise @domain.NotFound(message="attachment not found")
   }
-  let (filename, media_type) : (String, String) = {
+  let (filename, media_type, sha256, cas_storage_scope) : (
+    String,
+    String,
+    String,
+    String?,
+  ) = {
     guard @queries.download_metadata(pool, id, scope.id, actor.id)
       is Some(result) else {
       raise @domain.NotFound(message="attachment not found")
     }
     result
   }
-  let bytes = @fs.read_file(storage_path(root, id)).binary() catch {
-    _ => raise @domain.NotFound(message="attachment not found")
+  let bytes = match cas_storage_scope {
+    Some(storage_scope) => {
+      let cas_service = cas.unwrap_or_else(() => @cas.Service::new(pool, root))
+      guard cas_service.read_scoped_bytes(storage_scope, sha256) is Some(data) else {
+        raise @domain.NotFound(message="attachment not found")
+      }
+      data
+    }
+    None =>
+      @fs.read_file(storage_path(root, id)).binary() catch {
+        _ => raise @domain.NotFound(message="attachment not found")
+      }
   }
   @repository.require_current_scope(pool, scope)
   @repository.authorize_repository(pool, actor, scope.repo, Read)
@@ -189,6 +194,7 @@ pub async fn prepare_markdown(
   scope : @repository.RepositoryScope,
   actor : @domain.CurrentUser,
   markdown : String,
+  cas? : @cas.Service,
 ) -> String {
   // Each UTF-16 code unit takes at most three UTF-8 bytes.
   guard markdown.length() <= @domain.MAX_MARKDOWN_SOURCE_BYTES / 3 ||
@@ -246,7 +252,7 @@ pub async fn prepare_markdown(
   let out = StringBuilder()
   let mut position = 0
   for (image, bytes) in decoded {
-    let uploaded = upload(pool, root, scope, actor, "inline-image", bytes)
+    let uploaded = upload(pool, root, scope, actor, "inline-image", bytes, cas?)
     out.write_string(markdown[position:image.start].to_owned())
     out.write_string(uploaded.url)
     position = image.end

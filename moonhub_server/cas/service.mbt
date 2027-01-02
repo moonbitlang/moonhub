@@ -189,17 +189,37 @@ pub async fn Service::upload_stream(
     guard @queries.complete_upload_session(tx, session.id, committed_at) else {
       raise @domain.BadRequest(message="CAS upload session already completed")
     }
-    @queries.upsert_cas_and_bind_repo(
-      tx,
-      session.storage_scope,
-      session.repository_id,
-      session.oid,
-      session.expected_size,
-      session.storage_location,
-      session.staging_key,
-      session.actor_id,
-      committed_at,
-    )
+    match (session.repository_id, session.organization_id, session.service) {
+      (Some(repo_id), _, _) =>
+        @queries.upsert_cas_and_bind_repo(
+          tx,
+          session.storage_scope,
+          repo_id,
+          session.oid,
+          session.expected_size,
+          session.storage_location,
+          session.staging_key,
+          session.actor_id,
+          committed_at,
+        )
+      (None, Some(org_id), Some(service)) =>
+        @queries.upsert_cas_and_bind_org(
+          tx,
+          session.storage_scope,
+          org_id,
+          service,
+          session.oid,
+          session.expected_size,
+          session.storage_location,
+          session.staging_key,
+          session.actor_id,
+          committed_at,
+        )
+      _ =>
+        raise @domain.BadRequest(
+          message="CAS upload session has invalid owner metadata",
+        )
+    }
   })
   { oid: session.oid, size: session.expected_size, }
 }
@@ -240,7 +260,7 @@ pub async fn Service::verify_upload(
       )
   }
   guard session is Some(session) &&
-    session.repository_id == scope.id &&
+    session.repository_id == Some(scope.id) &&
     session.storage_scope == storage_scope &&
     session.oid == spec.oid &&
     session.expected_size == spec.size else {
@@ -282,7 +302,7 @@ pub async fn Service::verify_upload(
     @queries.upsert_cas_and_bind_repo(
       tx,
       session.storage_scope,
-      session.repository_id,
+      scope.id,
       session.oid,
       session.expected_size,
       session.storage_location,
@@ -497,6 +517,7 @@ pub async fn Service::run_gc_once(
   let now = (self.clock)()
   let (expired_sessions, swept_objects) = self.pool.with_transaction(tx => {
     ignore(@queries.sweep_expired_lfs_tokens(tx, now))
+    ignore(@queries.sweep_expired_scope_tokens(tx, now))
     let expired = @queries.sweep_expired_upload_sessions(tx, now, batch_limit)
     let swept = @queries.sweep_unreferenced_objects(
       tx, now, grace_ms, cleanup_delay_ms, batch_limit,
@@ -702,7 +723,7 @@ pub async fn Service::verify_upload_by_session(
   }
   guard @queries.find_repository_scope(self.pool, repo.owner, repo.name)
     is Some((repo_id, team_id)) &&
-    repo_id == session.repository_id else {
+    session.repository_id == Some(repo_id) else {
     raise @domain.Unauthorized(
       message="upload session does not match repository",
     )
@@ -744,4 +765,416 @@ pub async fn Service::deploy_key_valid(
     repository_id,
     require_write,
   )
+}
+
+///|
+/// Store and commit raw bytes directly into a CAS `storage_scope` (used by
+/// in-process callers such as repository attachments). Content-addressed and
+/// deduplicated within `storage_scope`; supports both Local FS and S3 backends.
+pub async fn Service::put_scoped_bytes(
+  self : Service,
+  storage_scope : String,
+  bytes : Bytes,
+) -> (String, Int64) {
+  let oid = @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
+  let size = bytes.length().to_int64()
+  guard size >= 0L && size <= self.max_object_bytes else {
+    raise @domain.BadRequest(message="CAS object size exceeds allowed limit")
+  }
+  if @queries.find_cas_object(self.pool, storage_scope, oid) is Some(existing) {
+    guard existing.size == size else {
+      raise @domain.BadRequest(
+        message="object size does not match stored CAS digest",
+      )
+    }
+    return (oid, size)
+  }
+  let location = self.destination()
+  let store = self.store(location)
+  let storage_key = storage_key_for(storage_scope, oid)
+  let sent : Ref[Bool] = { val: false, }
+  let info = store.put_stream(storage_key, size, oid, fn() {
+    if sent.val {
+      None
+    } else {
+      sent.val = true
+      Some(bytes)
+    }
+  }) catch {
+    @storage.IntegrityFailure =>
+      raise @domain.BadRequest(
+        message="stored object size or SHA-256 digest does not match",
+      )
+    err => raise err
+  }
+  guard info.size == size && info.digest == "sha256:" + oid else {
+    raise @domain.BadRequest(message="stored object integrity mismatch")
+  }
+  let now = (self.clock)()
+  self.pool.with_transaction(tx => {
+    @queries.upsert_cas_object(
+      tx, storage_scope, oid, size, location, storage_key, now,
+    )
+  })
+  (oid, size)
+}
+
+///|
+/// Read a committed CAS object's full bytes from `storage_scope` (used by
+/// in-process callers such as repository attachments).
+pub async fn Service::read_scoped_bytes(
+  self : Service,
+  storage_scope : String,
+  oid : String,
+) -> Bytes? {
+  guard valid_oid(oid) else { return None }
+  guard @queries.find_cas_object(self.pool, storage_scope, oid) is Some(row) else {
+    return None
+  }
+  let store = self.store(row.storage_location)
+  let buf = Buffer(capacity=row.size.to_int())
+  store.with_reader(row.storage_key, row.size, async fn(reader) {
+    while reader.read() is Some(chunk) {
+      buf.write_bytesview(chunk)
+    }
+  })
+  Some(buf.to_bytes())
+}
+
+///|
+/// Plan an upload for a single object inside an organization/service isolated
+/// CAS scope (e.g. `org_<org_id>_moonchat`). Deduplicates instantly if already
+/// committed in the same `(organization_id, service)` scope.
+pub async fn Service::plan_org_upload(
+  self : Service,
+  organization_id : Int64,
+  service : String,
+  actor : @domain.CurrentUser?,
+  spec : ObjectSpec,
+) -> UploadPlan {
+  guard valid_cas_service_name(service) else {
+    raise @domain.BadRequest(message="invalid CAS service name")
+  }
+  self.validate_spec(spec)
+  let storage_scope = org_storage_scope(organization_id, service)
+  let now = (self.clock)()
+  let actor_id = actor.map(u => u.id.0)
+  let expires_in = (self.session_ttl_ms / 1000L).to_int()
+  if @queries.find_cas_object(self.pool, storage_scope, spec.oid)
+    is Some(existing) {
+    guard existing.size == spec.size else {
+      raise @domain.BadRequest(
+        message="object size does not match stored CAS digest",
+      )
+    }
+    self.pool.with_transaction(tx => {
+      @queries.bind_org_cas_object(
+        tx,
+        organization_id,
+        service,
+        spec.oid,
+        storage_scope,
+        spec.size,
+        actor_id,
+        now,
+      )
+    })
+    return {
+      oid: spec.oid,
+      size: spec.size,
+      already_present: true,
+      session_token: None,
+      presigned_put: None,
+      expires_in,
+    }
+  }
+  let used = @queries.org_cas_total_bytes(self.pool, organization_id, service)
+  guard spec.size <= self.repo_quota_bytes - used else {
+    raise @domain.BadRequest(message="organization CAS storage quota exceeded")
+  }
+  let location = self.destination()
+  let store = self.store(location)
+  let staging_key = storage_key_for(storage_scope, spec.oid)
+  let presigned_put = if store.is_s3() {
+    store.presign_put(staging_key, spec.size, spec.oid, expires_in~)
+  } else {
+    None
+  }
+  let token = @identity.random_hex(32)
+  let token_hash = @identity.hash_token(token)
+  let expires_at = now + self.session_ttl_ms
+  ignore(
+    self.pool.with_transaction(tx => {
+      @queries.create_org_upload_session(
+        tx,
+        token_hash,
+        storage_scope,
+        organization_id,
+        service,
+        spec.oid,
+        spec.size,
+        location,
+        staging_key,
+        actor_id,
+        expires_at,
+      )
+    }),
+  )
+  {
+    oid: spec.oid,
+    size: spec.size,
+    already_present: false,
+    session_token: Some(token),
+    presigned_put,
+    expires_in,
+  }
+}
+
+///|
+/// Verify and finalize an organization/service CAS upload (required after S3
+/// presigned PUT; idempotent after Local FS streaming PUT).
+pub async fn Service::verify_org_upload(
+  self : Service,
+  organization_id : Int64,
+  service : String,
+  spec : ObjectSpec,
+  token? : String,
+) -> Unit {
+  guard valid_cas_service_name(service) else {
+    raise @domain.BadRequest(message="invalid CAS service name")
+  }
+  self.validate_spec(spec)
+  if @queries.find_org_cas_object(self.pool, organization_id, service, spec.oid)
+    is Some(bound) {
+    guard bound.size == spec.size else {
+      raise @domain.BadRequest(message="verified object size mismatch")
+    }
+    return
+  }
+  let storage_scope = org_storage_scope(organization_id, service)
+  let now = (self.clock)()
+  let session = match token {
+    Some(raw) => {
+      guard !raw.is_empty() && raw.length() <= 128 else {
+        raise @domain.Unauthorized(message="invalid CAS verify token")
+      }
+      @queries.find_upload_session_by_hash(self.pool, @identity.hash_token(raw))
+    }
+    None =>
+      @queries.find_latest_open_org_session(
+        self.pool,
+        organization_id,
+        service,
+        storage_scope,
+        spec.oid,
+        now,
+      )
+  }
+  guard session is Some(session) &&
+    session.organization_id == Some(organization_id) &&
+    session.service == Some(service) &&
+    session.storage_scope == storage_scope &&
+    session.oid == spec.oid &&
+    session.expected_size == spec.size else {
+    raise @domain.NotFound(message="matching CAS upload session not found")
+  }
+  if session.completed_at_ms is Some(_) {
+    guard @queries.find_org_cas_object(
+        self.pool,
+        organization_id,
+        service,
+        spec.oid,
+      )
+      is Some(_) else {
+      raise @domain.NotFound(message="verified CAS object not found")
+    }
+    return
+  }
+  guard session.expires_at_ms > now else {
+    raise @domain.Unauthorized(message="CAS upload session expired")
+  }
+  let store = self.store(session.storage_location)
+  let valid = store.verify_digest(
+    session.staging_key,
+    session.expected_size,
+    session.oid,
+  )
+  guard valid else {
+    self.pool.with_transaction(tx => {
+      @queries.enqueue_cleanup_intent(
+        tx,
+        session.storage_location,
+        session.staging_key,
+        now,
+        now,
+      )
+    })
+    raise @domain.BadRequest(
+      message="uploaded object failed SHA-256 or size verification",
+    )
+  }
+  let committed_at = (self.clock)()
+  self.pool.with_transaction(tx => {
+    ignore(@queries.complete_upload_session(tx, session.id, committed_at))
+    @queries.upsert_cas_and_bind_org(
+      tx,
+      session.storage_scope,
+      organization_id,
+      service,
+      session.oid,
+      session.expected_size,
+      session.storage_location,
+      session.staging_key,
+      session.actor_id,
+      committed_at,
+    )
+  })
+}
+
+///|
+/// Plan a download for a single CAS object bound to `(organization_id, service)`.
+pub async fn Service::plan_org_download(
+  self : Service,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+  expires_in~ : Int32 = 900,
+) -> DownloadPlan? {
+  guard valid_cas_service_name(service) else {
+    raise @domain.BadRequest(message="invalid CAS service name")
+  }
+  guard valid_oid(oid) else {
+    raise @domain.BadRequest(message="invalid SHA-256 object ID")
+  }
+  guard @queries.find_org_cas_object(self.pool, organization_id, service, oid)
+    is Some(row) else {
+    return None
+  }
+  let store = self.store(row.storage_location)
+  let presigned_get = if store.is_s3() {
+    store.presign_get(row.storage_key, expires_in~)
+  } else {
+    None
+  }
+  Some({
+    oid: row.oid,
+    size: row.size,
+    storage_location: row.storage_location,
+    storage_key: row.storage_key,
+    presigned_get,
+  })
+}
+
+///|
+/// Stream an organization/service-bound CAS object in O(1) memory.
+pub async fn Service::with_org_object_reader(
+  self : Service,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+  consume : async (Int64, @storage.Reader) -> Unit,
+) -> Bool {
+  guard valid_cas_service_name(service) else {
+    raise @domain.BadRequest(message="invalid CAS service name")
+  }
+  guard valid_oid(oid) else {
+    raise @domain.BadRequest(message="invalid SHA-256 object ID")
+  }
+  guard @queries.find_org_cas_object(self.pool, organization_id, service, oid)
+    is Some(row) else {
+    return false
+  }
+  let store = self.store(row.storage_location)
+  store.with_reader(row.storage_key, row.size, reader => {
+    consume(row.size, reader)
+  })
+  true
+}
+
+///|
+/// Stream any committed CAS object by explicit `(storage_scope, oid)` (used by
+/// short-lived scoped download tokens).
+pub async fn Service::with_scoped_object_reader(
+  self : Service,
+  storage_scope : String,
+  oid : String,
+  consume : async (Int64, @storage.Reader) -> Unit,
+) -> Bool {
+  guard valid_oid(oid) else {
+    raise @domain.BadRequest(message="invalid SHA-256 object ID")
+  }
+  guard @queries.find_cas_object(self.pool, storage_scope, oid) is Some(row) else {
+    return false
+  }
+  let store = self.store(row.storage_location)
+  store.with_reader(row.storage_key, row.size, reader => {
+    consume(row.size, reader)
+  })
+  true
+}
+
+///|
+/// Unbind an organization/service CAS object so GC can reclaim unreferenced blobs.
+pub async fn Service::delete_org_object(
+  self : Service,
+  organization_id : Int64,
+  service : String,
+  oid : String,
+) -> Bool {
+  guard valid_cas_service_name(service) else {
+    raise @domain.BadRequest(message="invalid CAS service name")
+  }
+  guard valid_oid(oid) else {
+    raise @domain.BadRequest(message="invalid SHA-256 object ID")
+  }
+  self.pool.with_transaction(tx => {
+    @queries.delete_org_cas_object(tx, organization_id, service, oid)
+  })
+}
+
+///|
+/// Issue a short-lived `mhcasd_` download token bound to `(storage_scope, oid)`
+/// for Local FS streaming downloads.
+pub async fn Service::issue_scope_download_token(
+  self : Service,
+  storage_scope : String,
+  oid : String,
+  actor_id? : Int64,
+) -> (String, Int32) {
+  guard valid_oid(oid) else {
+    raise @domain.BadRequest(message="invalid SHA-256 object ID")
+  }
+  let token = "mhcasd_" + @identity.random_hex(32)
+  let token_hash = @identity.hash_token(token)
+  let now = (self.clock)()
+  let expires_at = now + self.session_ttl_ms
+  self.pool.with_transaction(tx => {
+    @queries.create_scope_token(
+      tx, token_hash, storage_scope, oid, actor_id, expires_at,
+    )
+  })
+  (token, (self.session_ttl_ms / 1000L).to_int())
+}
+
+///|
+/// Verify a short-lived `mhcasd_` scoped download token.
+pub async fn Service::verify_scope_download_token(
+  self : Service,
+  token : String,
+) -> CasDownloadGrant? {
+  guard token.has_prefix("mhcasd_") && token.length() == 71 else { return None }
+  let now = (self.clock)()
+  guard @queries.find_scope_token_by_hash(
+      self.pool,
+      @identity.hash_token(token),
+    )
+    is Some(row) else {
+    return None
+  }
+  guard row.expires_at_ms > now else { return None }
+  Some({
+    storage_scope: row.storage_scope,
+    oid: row.oid,
+    actor_id: row.actor_id,
+  })
 }

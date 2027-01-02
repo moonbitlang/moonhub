@@ -97,12 +97,48 @@ pub(all) struct LfsDownloadGrant {
 }
 
 ///|
+#derive(Eq, Debug)
+pub(all) struct CasDownloadGrant {
+  storage_scope : String
+  oid : String
+  actor_id : Int64?
+}
+
+///|
 /// Scope-isolated namespace for repository CAS objects.
 /// Uses characters valid in `storage` object keys (`[A-Za-z0-9_-]`) and keeps
 /// every repository in its own deduplication boundary to prevent cross-private-repo
 /// confirmation-of-a-file side channels.
 pub fn repo_storage_scope(repository_id : @ids.RepositoryId) -> String {
   "repo_" + repository_id.0.to_string()
+}
+
+///|
+/// Scope-isolated namespace for organization/service CAS objects (e.g. `moonchat`).
+/// Keeps every (organization, service) pair in its own deduplication boundary.
+pub fn org_storage_scope(organization_id : Int64, service : String) -> String {
+  "org_" + organization_id.to_string() + "_" + service
+}
+
+///|
+pub fn valid_cas_service_name(service : String) -> Bool {
+  let len = service.length()
+  if len == 0 || len > 32 {
+    return false
+  }
+  let mut idx = 0
+  for ch in service {
+    let ok = if idx == 0 {
+      ch.is_ascii_lowercase() || ch.is_ascii_digit()
+    } else {
+      ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_'
+    }
+    if !ok {
+      return false
+    }
+    idx += 1
+  }
+  true
 }
 
 ///|

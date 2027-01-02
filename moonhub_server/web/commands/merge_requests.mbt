@@ -92,6 +92,7 @@ pub async fn create_mr(
   actor : @domain.CurrentUser,
   token : String,
   input : @v1.CreateMergeRequest,
+  cas? : @cas.Service,
 ) -> @collaboration.MergeRequest {
   let description = @attachments.prepare_markdown(
     pool,
@@ -99,6 +100,7 @@ pub async fn create_mr(
     scope,
     actor,
     input.description.unwrap_or(""),
+    cas?,
   )
   @repository.with_repository_write(pool, root, actor, scope, (scope, dir) => {
     let actor = @identity.authenticate_access_token(pool, token, "write")
@@ -128,6 +130,7 @@ async fn prepare_inline(
   id : Int64,
   executor : @gitops.DiffExecutor,
   input : @v1.InlineComment,
+  cas? : @cas.Service,
 ) -> @collaboration.PreparedDiscussion {
   let selection = @gitops.diff_selection(
     input.document_id,
@@ -140,7 +143,14 @@ async fn prepare_inline(
     context_lines=input.context_lines.map(n => n.0),
   )
   let mr = @collaboration.require_merge_request(pool, scope, id)
-  let body = @attachments.prepare_markdown(pool, root, scope, actor, input.body)
+  let body = @attachments.prepare_markdown(
+    pool,
+    root,
+    scope,
+    actor,
+    input.body,
+    cas?,
+  )
   let (reader, dir) = @repository.open_repository_read(
     pool,
     root,
@@ -180,9 +190,10 @@ pub async fn change_mr(
   id : Int64,
   executor : @gitops.DiffExecutor,
   action : MergeAction,
+  cas? : @cas.Service,
 ) -> MergeResult {
   @collaboration.with_range_retry(() => {
-    apply_mr_change(pool, root, scope, actor, token, id, executor, action)
+    apply_mr_change(pool, root, scope, actor, token, id, executor, action, cas?)
   }) catch {
     @collaboration.ObservationConflict(field~, message~) => {
       let code = match field {
@@ -209,14 +220,17 @@ async fn apply_mr_change(
   id : Int64,
   executor : @gitops.DiffExecutor,
   action : MergeAction,
+  cas? : @cas.Service,
 ) -> MergeResult {
   let markdown = async fn(text : String) {
-    @attachments.prepare_markdown(pool, root, scope, actor, text)
+    @attachments.prepare_markdown(pool, root, scope, actor, text, cas?)
   }
   let action : MergeOperation[@collaboration.PreparedDiscussion] = match
     action {
     Inline(input) =>
-      Inline(prepare_inline(pool, root, scope, actor, id, executor, input))
+      Inline(
+        prepare_inline(pool, root, scope, actor, id, executor, input, cas?),
+      )
     Comment(input) => Comment({ body: markdown(input.body), })
     Reply(input) =>
       Reply({ discussion: input.discussion, body: markdown(input.body), })

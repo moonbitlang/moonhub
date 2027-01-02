@@ -199,12 +199,16 @@ async test "managed images enforce repository access and transactional claims" {
       ignore(@db_test.age_attachments(pool))
     }
     cleanup_pending(pool, root)
-    assert_true(@fs.exists(storage_path(root, image.id)))
+    assert_true(@db_test.attachment_exists(pool, image.id))
+    assert_eq(read(pool, root, scope, alice, image.id).bytes, bytes)
     let pending = upload(pool, root, scope, alice, "abandoned.png", bytes)
     ignore(@db_test.age_attachment(pool, pending.id))
     cleanup_pending(pool, root)
-    assert_false(@fs.exists(storage_path(root, pending.id)))
     assert_false(@db_test.attachment_exists(pool, pending.id))
+    // Shared CAS blob MUST remain intact while `image` still references it.
+    let cas_service = @cas.Service::new(pool, root)
+    ignore(cas_service.run_gc_once(grace_ms=0L, cleanup_delay_ms=0L))
+    assert_eq(read(pool, root, scope, alice, image.id).bytes, bytes)
   })
 }
 

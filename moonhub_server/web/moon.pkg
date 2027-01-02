@@ -61,6 +61,7 @@ import {
   "moonbitlang/core/encoding/base64",
   "hackwaly/moonhub_server/web/api/common",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/x/crypto",
   "hackwaly/moonhub_api/v1",
 } for "wbtest"
 

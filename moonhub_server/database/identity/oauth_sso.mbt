@@ -311,6 +311,43 @@ pub async fn find_oauth_userinfo_token(
 }
 
 ///|
+pub(all) struct OAuthCasToken {
+  actor : @domain.CurrentUser
+  oauth_scopes : String
+}
+
+///|
+pub async fn find_oauth_cas_token(
+  reader : @database.DbReadSnapshot,
+  token_hash : String,
+) -> OAuthCasToken? {
+  let sql =
+    // language = SQL
+    #|SELECT u.id, u.name_key, u.display_name, u.is_site_admin, a.oauth_scopes
+    #|FROM access_token a
+    #|JOIN "user" u ON u.id = a.user_id
+    #|LEFT JOIN delegated_access_token d ON d.token_id = a.id
+    #|WHERE a.token_hash = $1
+    #|  AND a.revoked_at IS NULL
+    #|  AND a.expires_at > to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    #|  AND a.oauth_scopes <> ''
+    #|  AND d.token_id IS NULL
+    #|  AND u.status = 'active'
+  reader
+  .query_opt(sql, params=[token_hash])
+  .map(r => {
+    actor: {
+      id: @ids.Id::new(r.get_name("id")),
+      name_key: r.get_name("name_key"),
+      display_name: r.get_name("display_name"),
+      is_site_admin: r.get_name("is_site_admin"),
+      time_zone: None,
+    },
+    oauth_scopes: r.get_name("oauth_scopes"),
+  })
+}
+
+///|
 pub(all) struct OAuthUserTeam {
   id : Int64
   name_key : String

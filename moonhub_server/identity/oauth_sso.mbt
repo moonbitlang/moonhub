@@ -1,5 +1,5 @@
 ///|
-const OAUTH_IDENTITY_SCOPES : String = "openid,profile,teams:read"
+const OAUTH_IDENTITY_SCOPES : String = "openid,profile,teams:read,cas:read,cas:write"
 
 ///|
 pub(all) struct OAuthClientRegistration {
@@ -649,6 +649,67 @@ pub async fn exchange_oauth_authorization_code(
       Ok({ access_token: token, expires_in: ttl_seconds, scope, id_token, })
     }
   }
+}
+
+///|
+/// Authenticate a Bearer `mh_...` token for Organization/Service CAS operations.
+/// Accepts either:
+///   1. Standard unscoped account tokens with `"write"` (for write/read) or `"read"` (for read), OR
+///   2. Least-privilege OAuth SSO tokens carrying `"cas:write"` (for write/read) or `"cas:read"` (for read).
+/// Always rejects repository-delegated tokens, revoked/expired tokens, and inactive users.
+pub async fn authenticate_cas_access_token(
+  pool : @database.Database,
+  token : String,
+  write~ : Bool,
+) -> @domain.CurrentUser {
+  guard valid_access_token(token) else {
+    raise @domain.Unauthorized(message="valid access token required")
+  }
+  let token_hash = hash_token(token)
+  let required_api = if write { "write" } else { "read" }
+  let required_cas = if write { "cas:write" } else { "cas:read" }
+  pool.with_read_snapshot(reader => {
+    match @queries.find_token(reader, token_hash) {
+      Valid(access) => {
+        require_unscoped_token(access)
+        if access.permission.allows(required_api) {
+          return access.actor
+        }
+        if @queries.find_oauth_cas_token(reader, token_hash) is Some(oauth) {
+          let scopes = split_csv_or_lines(oauth.oauth_scopes)
+          if scopes.contains("cas:write") ||
+            (!write && scopes.contains("cas:read")) {
+            return oauth.actor
+          }
+        }
+        raise @domain.Forbidden(
+          message="access token lacks \{required_cas} or \{required_api} permission",
+        )
+      }
+      InvalidPermissions =>
+        match @queries.find_oauth_cas_token(reader, token_hash) {
+          Some(oauth) => {
+            let scopes = split_csv_or_lines(oauth.oauth_scopes)
+            if scopes.contains("cas:write") ||
+              (!write && scopes.contains("cas:read")) {
+              oauth.actor
+            } else {
+              raise @domain.Forbidden(
+                message="access token lacks \{required_cas} permission",
+              )
+            }
+          }
+          None =>
+            raise @domain.Unauthorized(
+              message="access token expired, revoked or invalid",
+            )
+        }
+      Missing =>
+        raise @domain.Unauthorized(
+          message="access token expired, revoked or invalid",
+        )
+    }
+  })
 }
 
 ///|

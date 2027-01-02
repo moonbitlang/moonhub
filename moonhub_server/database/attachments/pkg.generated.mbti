@@ -12,7 +12,7 @@ pub async fn available_media_type(@database.DbTransaction, String, @ids.Id[@ids.
 
 pub async fn discard_upload(@database.Database, String) -> Unit
 
-pub async fn download_metadata(@database.Database, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> (String, String)?
+pub async fn download_metadata(@database.Database, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag]) -> (String, String, String, String?)?
 
 pub async fn due_cleanup_ids(@database.Database) -> Array[(String, String)]
 
@@ -26,7 +26,7 @@ pub async fn reference_repository(@database.DbTransaction, @ids.Id[@ids.Reposito
 
 pub async fn replace_references(@database.DbTransaction, ReferenceTarget, Array[String]) -> Unit
 
-pub async fn reserve_upload(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Int64, String) -> Unit
+pub async fn reserve_upload(@database.DbTransaction, String, @ids.Id[@ids.RepositoryTag], @ids.Id[@ids.UserTag], String, String, Int64, String, cas_storage_scope? : String) -> Unit
 
 pub async fn retry_cleanup(@database.Database, String, String, String) -> Unit
 

@@ -688,8 +688,8 @@ fn install_lfs_routes(
     }
   })
 
-  // Bounded O(1)-memory streaming FS upload: PUT /-/lfs/transfer/:token
-  ctx.add_route(@http.Put, "/-/lfs/transfer/:token", async fn(req, res) {
+  // Bounded O(1)-memory streaming FS upload: PUT /-/lfs/transfer/:token and PUT /-/cas/transfer/:token
+  let cas_transfer_put : @moonback.Handler = async fn(req, res) {
     try {
       guard writes.try_acquire() else { raise TransferCapacity }
       defer writes.release()
@@ -708,6 +708,43 @@ fn install_lfs_routes(
       })
     } catch {
       err => send_lfs_error(res, err)
+    }
+  }
+  ctx.add_route(@http.Put, "/-/lfs/transfer/:token", cas_transfer_put)
+  ctx.add_route(@http.Put, "/-/cas/transfer/:token", cas_transfer_put)
+
+  // Scoped streaming FS download for generic/org CAS: GET /-/cas/download/:token
+  ctx.get("/-/cas/download/:token", async fn(req, res) {
+    let mut started = false
+    try {
+      guard reads.try_acquire() else { raise TransferCapacity }
+      defer reads.release()
+      let token = req.params["token"].to_owned()
+      guard cas_service.verify_scope_download_token(token) is Some(grant) else {
+        raise @domain.Unauthorized(message="invalid or expired download token")
+      }
+      let found = cas_service.with_scoped_object_reader(
+        grant.storage_scope,
+        grant.oid,
+        async fn(size, reader) {
+          let writer = res.respond(status=200, headers={
+            "Cache-Control": "no-store",
+            "Content-Type": "application/octet-stream",
+            "Content-Length": size.to_string(),
+            "X-Content-Type-Options": "nosniff",
+          })
+          started = true
+          while reader.read() is Some(chunk) {
+            writer.write(chunk)
+          }
+          writer.flush()
+        },
+      )
+      if !found && !started {
+        send_lfs_json(res, 404, { "message": "Object does not exist" })
+      }
+    } catch {
+      err => if !started { send_lfs_error(res, err) }
     }
   })
 

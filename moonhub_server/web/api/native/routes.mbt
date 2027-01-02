@@ -8,6 +8,9 @@ let routes_module : @moonback.Module = Module(ctx => {
   let diff_executor = ctx.require(@web_context.diff_executor_key)
   let pool = ctx.require(@web_context.config_db_pool)
   let root = ctx.require(@web_context.config_root)
+  let cas_service = ctx
+    .resolve(@web_context.cas_service_key)
+    .unwrap_or_else(() => @cas.Service::new(pool, root))
   let coordinator = ctx.require(@web_context.pipeline_coordinator_key)
   let git_binary = ctx.require(@web_context.git_hook_binary_key)
   for advertise in [true, false] {
@@ -359,6 +362,7 @@ let routes_module : @moonback.Module = Module(ctx => {
         actor,
         req.query().get("filename").unwrap_or("attachment"),
         bytes,
+        cas=cas_service,
       )
       @v1.Attachment::{
         id: image.id,
@@ -434,6 +438,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           actor,
           api_bearer_token(req),
           body,
+          cas=cas_service,
         ),
       )
     }),
@@ -770,6 +775,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           id,
           diff_executor,
           op,
+          cas=cas_service,
         ) {
         Updated(mr) => (@dto.mr_response(mr) : &ToJson)
         Created(d) =>
@@ -839,7 +845,15 @@ let routes_module : @moonback.Module = Module(ctx => {
         body_limit=if bound is None { markdown_request_limit } else { 65536 },
       )
       @dto.issue_response(
-        @commands.create_issue(pool, root, scope, actor, body, delegated_token?),
+        @commands.create_issue(
+          pool,
+          root,
+          scope,
+          actor,
+          body,
+          delegated_token?,
+          cas=cas_service,
+        ),
       )
     }),
   )
@@ -892,6 +906,7 @@ let routes_module : @moonback.Module = Module(ctx => {
           @v1.IssueNumber::new(id),
           op,
           delegated_token?,
+          cas=cas_service,
         ),
       )
     }),

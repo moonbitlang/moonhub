@@ -5,6 +5,7 @@ import {
   "hackwaly/moonhub_server/database",
   "hackwaly/moonhub_server/identity",
   "hackwaly/moonhub_server/attachments",
+  "hackwaly/moonhub_server/cas",
   "hackwaly/moonhub_server/collaboration",
   "hackwaly/moonhub_server/repository",
   "hackwaly/moonhub_server/gitops",

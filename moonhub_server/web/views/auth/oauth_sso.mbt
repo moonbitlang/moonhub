@@ -191,6 +191,10 @@ fn render_oauth_authorize_consent(
           "profile" => "profile — read your username and display name"
           "teams:read" =>
             "teams:read — read your organization and team memberships and roles"
+          "cas:read" =>
+            "cas:read — read organization-scoped CAS attachments and blobs"
+          "cas:write" =>
+            "cas:write — upload and manage organization-scoped CAS attachments and blobs"
           _ => s
         }
         b <+ "<li>\{desc}</li>"
